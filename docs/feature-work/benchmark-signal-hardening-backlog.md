@@ -16,7 +16,7 @@ this backlog.
 ## Intake Rules
 
 - Signal IDs use `TRB-Benchmark-NNN`. The next available ID is
-  `TRB-Benchmark-010`.
+  `TRB-Benchmark-011`.
 - Assign an ID at intake and never reuse it, including after a signal closes or
   moves into a dated plan. Check this file's Git history before advancing or
   repairing the counter.
@@ -61,6 +61,36 @@ dotnet test Trailblazer.slnx --configuration ReleaseLean -p:UseLocalLsfStack=tru
 ```
 
 ## Active Signals
+
+### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
+
+- **Discovered 2026-11-28.** The GridForge sector handoff used one serial
+  navigator and two adjacent sparse sectors. Trailblazer `ac2564bc9b2c`
+  constructs A* and Flow workspaces when attaching a context. Changing only
+  `NavigationQueryLimits.MaxConcurrentNavigationQueries` from its default of
+  eight to one reduced empty attachment allocation from **81,019,896 B to
+  26,643,840 B** before any maps or actors were registered.
+- **Reproduction.** In an optimized net10.0 local-stack host, warm one
+  lifecycle. Construct a fresh `GridWorld`, then measure
+  `GC.GetAllocatedBytesForCurrentThread()` around `TrailblazerWorldContext.Attach`
+  alone. Copy the default settings for the one-slot run and preserve every
+  other limit. With tiering disabled, the disposable fixture command
+  `dotnet <host>/Cost.dll owners 0 2` reproduced each byte count four times
+  in both Release and ReleaseLean.
+- **Host impact.** The managed heap retained **77.63 / 155.29 MiB** with the
+  default at the waypoint / with both worlds live, and **25.78 / 51.58 MiB**
+  with one slot. In the one-slot Release run, a full sector slide took
+  **4.23 ms median / 28.57 ms p95** across 33 warmed samples. That timing
+  includes grid setup, map publication, actor binding, predecessor disposal
+  and the first movement commit. Attribution to Trailblazer is established
+  for the attachment allocation only.
+  [Workload, sampling and both package families](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/grid-coordinate-ranges-and-sectors-plan.md#measuring-the-window)
+- **Next isolation.** Measure attachment and first A*/Flow acquisition at
+  one, two, four and eight slots with fixed per-query capacities. Exercise
+  overlapping requests at the configured limit to establish what the extra
+  memory buys. Use one slot for the measured serial host. Revisit the
+  reservation strategy if a host needs concurrency and cannot afford the
+  corresponding live or handoff footprint.
 
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 

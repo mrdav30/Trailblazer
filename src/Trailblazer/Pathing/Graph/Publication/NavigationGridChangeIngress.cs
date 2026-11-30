@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using System.Runtime.CompilerServices;
 using GridForge.Grids;
 using GridForge.Spatial;
 using SwiftCollections;
@@ -17,7 +18,7 @@ namespace Trailblazer.Pathing;
 internal sealed unsafe class NavigationGridChangeIngress
 {
     private const int BaseRetainedBytes = 384;
-    private static readonly int EventSlotBytes = sizeof(GridEventInfo) + (2 * sizeof(int));
+    private static readonly int EventSlotBytes = Unsafe.SizeOf<GridEventInfo>() + (2 * sizeof(int));
     private static readonly int DictionaryEntryBytes = AlignToEight(
         sizeof(EventKey) + (2 * sizeof(int)) + sizeof(bool));
     private static readonly int ScopeEntryBytes = AlignToEight(
@@ -120,7 +121,14 @@ internal sealed unsafe class NavigationGridChangeIngress
             }
             int insertion = _freeHead;
             _freeHead = _next[insertion];
-            _events[insertion] = eventInfo;
+            // Graph ingress is geometry-bound. A queued lifecycle must not retain
+            // an arbitrary-length registration name outside its byte budget.
+            _events[insertion] = eventInfo.ChangeKind == GridEventKind.GridAdded || eventInfo.ChangeKind == GridEventKind.GridRemoved
+                ? new GridEventInfo(eventInfo.WorldSpawnToken, eventInfo.GridIndex, eventInfo.GridSpawnToken,
+                    eventInfo.Configuration, eventInfo.GridVersion, eventInfo.ChangeKind, eventInfo.VoxelIndex,
+                    eventInfo.AffectedBoundsMin, eventInfo.AffectedBoundsMax, eventInfo.ChangeStamp,
+                    eventInfo.HasVoxelState, eventInfo.IsVoxelPresent, eventInfo.ObstacleCount)
+                : eventInfo;
             Append(insertion);
             _count++;
             if (IsTopologyLifecycle(eventInfo))

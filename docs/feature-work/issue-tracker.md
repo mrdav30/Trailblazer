@@ -2,7 +2,7 @@
 
 ## Tracker Rules
 
-- Issue IDs use `TRB-Issue-NNN`. The next available ID is `TRB-Issue-163`.
+- Issue IDs use `TRB-Issue-NNN`. The next available ID is `TRB-Issue-164`.
 - Assign an ID when an issue enters this tracker, keep it through resolution,
   and never reuse an ID even if an entry is later removed. Check this file's Git
   history before advancing or repairing the counter.
@@ -25,6 +25,37 @@
   here until they have been investigated and confirmed as runtime defects.
 
 ## Active Issues
+
+### TRB-Issue-163 - Five coordinate-limit tests require grids that current GridForge rejects
+
+**Confirmed 2026-11-30.** On Trailblazer develop `b13c35dec257` with
+GridForge develop `b59d4fb2f3aa`, five cases failed during fixture
+admission before their traversal or anchor assertion. The same cases fail on
+the subsequent local named-registration build. These tests cover two
+coordinate boundaries:
+
+- In [side-view anchor tests](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
+  `normal-y` and `half-axis` put a unit-grid singleton at
+  `Z = Fixed64.MaxValue - Fixed64.Half`. Outward snapping the maximum center
+  would require 2,147,483,648 world units. `TryAddGrid` returns false.
+  `normal-x` remains an admitted control.
+- In the [native portal template](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
+  and [both traversal directions](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs),
+  the X corners are −1,073,741,824 and +1,073,741,824 at spacing 1,073,741,824.
+  The center span exceeds Fixed64. GridForge rejects normalization/admission
+  before the native-portal behavior from TRB-Issue-117 can execute.
+
+**Reproduction.** Run the three test methods with `dotnet test` on the
+local sibling stack in Release or ReleaseLean. Filter on
+`FullyQualifiedName~AnchorRejectsAnUnrepresentableCapsuleCenter|FullyQualifiedName~NativePortalTemplate_ShouldNotSubstituteForSaturatedFullDomainCenterSpacing|FullyQualifiedName~SaturatedNativeCenterSpacing_ShouldRejectOverlappingPrismsWithoutAPortal`.
+Check source-mode restore, build and test using `UseLocalLsfStack=true`,
+`DisableTransitiveProjectReferences=true` and serial builds.
+
+**Closure.** Replace obsolete setup with admitted inputs that still reach the
+intended anchor/edge behavior. Where the exact premise is now excluded by
+GridForge admission, keep the upstream rejection proof and document which
+downstream branch the remaining admitted fixture exercises. Preserve overflow
+and portal correctness assertions before re-running both variants.
 
 ### TRB-Issue-162 - An absent sparse coverage cell makes volume search report Stale
 

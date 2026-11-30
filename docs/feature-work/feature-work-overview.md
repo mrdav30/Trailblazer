@@ -22,6 +22,10 @@ instead of burying it in notes.
 
 ## Active Coordination
 
+- [Navigation Maps for Generated GridForge Volumes](generated-grid-navigation-map-plan.md)
+  - Bake generated physical cells into spatial Gas or Liquid maps. The first
+    host proves flying and swimming across physical Y layers, then follows a
+    body-sized route across sector seams through unload and regeneration.
 - [`Cross-Stack Issue Resolution`](issue-tracker.md)
   - Resolve cross-stack issues in dependency order: `FixedMathSharp`,
     `SwiftCollections`, `GridForge`, then `Trailblazer`.

@@ -2,7 +2,7 @@
 
 ## Tracker Rules
 
-- Issue IDs use `TRB-Issue-NNN`. The next available ID is `TRB-Issue-162`.
+- Issue IDs use `TRB-Issue-NNN`. The next available ID is `TRB-Issue-163`.
 - Assign an ID when an issue enters this tracker, keep it through resolution,
   and never reuse an ID even if an entry is later removed. Check this file's Git
   history before advancing or repairing the counter.
@@ -26,7 +26,42 @@
 
 ## Active Issues
 
-None.
+### TRB-Issue-162 - An absent sparse coverage cell makes volume search report Stale
+
+- **Confirmed 2026-11-29** on Trailblazer `85c123a32212` and GridForge
+  `537c66d`, Windows net10.0, local-stack Release and ReleaseLean. This
+  blocks the [generated volume map plan](generated-grid-navigation-map-plan.md).
+- **Minimal fixture.** Use a unit-cell sparse grid with centers from (0,0,0)
+  through (4,2,4). At each Y from 0 through 2, create the three XZ positions
+  (2,2), (3,2), (3,3). Publish a spatial map with a Gas default requiring Fly,
+  an admitting area policy, and radius and height clearances of one. Wait for
+  applied receipts and the exact grid generation to materialize. Request A*
+  and Flow with centered feet at (2,−¼,2) and (2,1¾,2), radius ¼, height ½,
+  exact matching medium/capability, transitions disabled, zero Flow goal
+  radius and 65,536 per query work limit. The central vertical route is open.
+  Both searches return `Stale` in both directions on an unchanged world.
+  Liquid/Swim reproduces the same outcome.
+- **Cause.** In
+  [NavigationVolumeAnchorEvaluator.Trace](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.cs),
+  the candidate body trace classifies incomplete coverage as `Unavailable`.
+  Its mapped grid generation and change sequence match. A required missing
+  cell at (2,0,3) has no semantic slot. The subsequent `TryGetNodeRef` failure
+  returns `Stale` before the evaluator handles physical absence. An ordinary
+  untraversable candidate can therefore abort the entire search.
+- **Controls.** Changing the XZ footprint to (2,2), (3,2), (4,2) preserves
+  the nine-cell count and both searches succeed. On the seed-42, nine-cell
+  walker extruded across three layers, A* succeeds and Flow returns `Stale`
+  with either a default or explicit entries only at present addresses.
+  Giving every in-bounds address a baked slot while keeping the identical
+  27 physical cells lets Flow succeed. Cutting the full middle Y layer
+  gives `NoPath` for both algorithms. Dormant entries are a diagnostic
+  control and would make map preparation scale with the full address space.
+- **Closure.** Regress the open route and genuine disconnection through the
+  public guide entry points. A current, absent address must be legal negative
+  coverage evidence. Preserve invalidation when the address later materializes
+  and preserve `Stale` for an unpublished or changed grid generation. Check
+  required and alternative witnesses before selecting how to retain a missing
+  address dependency without allocating a dormant slot for every sparse hole.
 
 ## Closed Investigations
 

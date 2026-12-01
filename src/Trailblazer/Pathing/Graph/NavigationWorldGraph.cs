@@ -127,6 +127,45 @@ internal sealed partial class NavigationWorldGraph
 
     internal NavigationTransitionPageRoot TransitionPages => _transitionPages;
 
+    internal bool TryGetMapId(VoxelGrid grid, out string mapId)
+    {
+        GridConfigurationKey key = grid.Configuration.ToGridKey();
+        if (grid.Name is string name && _mapIndex.TryGetValue(new NavigationMapBindingKey(key, name), out mapId!))
+            return true;
+        return TryGetMapId(key, out mapId);
+    }
+
+    internal void GetMapBindingRange(GridConfigurationKey geometry, out int start, out int end) =>
+        _mapIndex.GetGeometryRange(geometry, out start, out end);
+
+    internal bool HasNamedBinding(GridConfigurationKey key)
+    {
+        _mapIndex.GetGeometryRange(key, out int start, out int end);
+        return start < end && !_mapIndex.TryGetValue(key, out _);
+    }
+
+    internal bool TryGetMapId(in GridEventInfo change, out string mapId)
+    {
+        GridConfigurationKey key = change.Configuration.ToGridKey();
+        return TryGetMapId(key, out mapId)
+            || TryGetMapId(key, change.GridIndex, change.GridSpawnToken, out mapId);
+    }
+
+    internal bool TryGetMapId(GridConfigurationKey key, ushort gridIndex, long gridSpawnToken, out string mapId)
+    {
+        if (_instances.TryGetNamedMapId(gridIndex, out mapId) || TryGetMapId(key, out mapId))
+        {
+            bool found = _instances.TryGet(mapId, out NavigationMapInstance candidate);
+            System.Diagnostics.Debug.Assert(found, "Both indexes belong to the same graph root.");
+            NavigationGridGenerationIdentity identity = candidate.GridIdentity;
+            if (identity.IsValid && identity.GridIndex == gridIndex && identity.GridSpawnToken == gridSpawnToken
+                && identity.ConfigurationKey.Equals(key))
+                return true;
+        }
+        mapId = string.Empty;
+        return false;
+    }
+
     internal bool TryGetMapId(GridConfigurationKey key, out string mapId) =>
         _mapIndex.TryGetValue(key, out mapId!);
 
@@ -695,13 +734,14 @@ internal sealed partial class NavigationWorldGraph
             baselineCaptures[mapIndex] = default;
             NavigationMapInstance current = _instances.Get(mapIndex);
             GridConfigurationKey configurationKey = current.Map.GridBinding.Key;
-            bool isBlocked = blockAll || ContainsScope(blockedScopes, configurationKey);
+            bool isBlocked = blockAll || ContainsScope(blockedScopes, configurationKey, current.MapId);
             bool requiresRecoveryBaseline = resnapshotAll
-                || ContainsScope(resnapshotScopes, configurationKey)
+                || ContainsScope(resnapshotScopes, configurationKey, current.MapId)
                 || EventsRequireBaseline(
                     events,
                     configurationKey,
-                    current.Map.DefaultCell.HasValue);
+                    current.Map.DefaultCell.HasValue,
+                    !current.IsMaterialized && current.Map.GridName == null);
             bool operationChanged = !current.IsMaterialized
                 && IsOperationChanged(changes, changeCount, current.MapId);
             bool requiresBaseline = requiresRecoveryBaseline || operationChanged;
@@ -770,8 +810,8 @@ internal sealed partial class NavigationWorldGraph
                 remainingBaselineAddresses -= addressCount;
                 System.Diagnostics.Debug.Assert(addressCount > 0 || !isDelta,
                     "a nonmaterialized cell-only delta owns at least one new canonical address");
-                world.TryCaptureNavigationBaseline(
-                    configurationKey,
+                current.Map.TryCaptureBaseline(
+                    world,
                     baselineAddressScratch.Slice(0, addressCount),
                     out GridNavigationBaseline? baseline);
                 baselineCaptures[mapIndex] = new NavigationGridBaselineCapture(
@@ -846,10 +886,12 @@ internal sealed partial class NavigationWorldGraph
                         configurationKey,
                         deferredIdentity.WorldSpawnToken,
                         deferredIdentity.GridIndex,
-                        deferredIdentity.GridSpawnToken);
+                        deferredIdentity.GridSpawnToken,
+                        current.Map.GridName == null ? null : current.MapId);
                 }
                 else
                 {
+                    deferredScopes[..deferredScopeCount].Clear();
                     deferredScopeCount = 0;
                     deferAll = true;
                 }
@@ -960,13 +1002,14 @@ internal sealed partial class NavigationWorldGraph
             int mapIndex = affectedOrdinals[affectedIndex];
             NavigationMapInstance current = changed.Get(mapIndex);
             GridConfigurationKey configurationKey = current.Map.GridBinding.Key;
-            bool isBlocked = blockAll || ContainsScope(blockedScopes, configurationKey);
+            bool isBlocked = blockAll || ContainsScope(blockedScopes, configurationKey, current.MapId);
             bool requiresRecoveryBaseline = resnapshotAll
-                || ContainsScope(resnapshotScopes, configurationKey)
+                || ContainsScope(resnapshotScopes, configurationKey, current.MapId)
                 || EventsRequireBaseline(
                     events,
                     configurationKey,
-                    current.Map.DefaultCell.HasValue);
+                    current.Map.DefaultCell.HasValue,
+                    !current.IsMaterialized && current.Map.GridName == null);
             bool requiresBaseline = requiresRecoveryBaseline
                 || (!current.IsMaterialized && IsOperationChanged(changes, changeCount, current.MapId));
             NavigationMapInstance next;
@@ -995,7 +1038,10 @@ internal sealed partial class NavigationWorldGraph
             {
                 retainedBytes = checked(retainedBytes - current.RetainedBytes + next.RetainedBytes);
                 persistentPages += next.PersistentPageCount - current.PersistentPageCount;
-                changed = changed.With(mapIndex, next);
+                NavigationInstanceDirectory nextDirectory = changed.Set(current.MapId, next, current, out _, out _);
+                retainedBytes = checked(retainedBytes - changed.RetainedBytes + nextDirectory.RetainedBytes);
+                persistentPages += nextDirectory.PersistentPageCount - changed.PersistentPageCount;
+                changed = nextDirectory;
             }
         }
         if (ReferenceEquals(changed, _instances))
@@ -1224,7 +1270,7 @@ internal sealed partial class NavigationWorldGraph
     {
         PersistentGridConfigurationMap<string> index = PersistentGridConfigurationMap<string>.Empty;
         for (int i = 0; i < instances.Length; i++)
-            index = index.Set(instances[i].Map.GridBinding.Key, instances[i].MapId);
+            index = index.Set(instances[i].Map.BindingKey, instances[i].MapId);
         return index;
     }
 
@@ -1335,8 +1381,10 @@ internal sealed partial class NavigationWorldGraph
         int[] stamps,
         int stamp)
     {
-        if (_mapIndex.TryGetValue(key, out string mapId))
+        _mapIndex.GetGeometryRange(key, out int start, out int end);
+        for (int i = start; i < end; i++)
         {
+            string mapId = _mapIndex.GetValueAt(i);
             int ordinal = FindMapOrdinal(mapId);
             TryMarkOrdinal(ordinal, ordinals, ref count, stamps, stamp);
         }
@@ -1358,11 +1406,11 @@ internal sealed partial class NavigationWorldGraph
 
     private static bool ContainsScope(
         ReadOnlySpan<NavigationGridChangeScope> scopes,
-        GridConfigurationKey key)
+        GridConfigurationKey key, string mapId)
     {
         for (int i = 0; i < scopes.Length; i++)
         {
-            if (scopes[i].ConfigurationKey.Equals(key))
+            if (scopes[i].Covers(key, mapId))
                 return true;
         }
         return false;
@@ -1371,11 +1419,13 @@ internal sealed partial class NavigationWorldGraph
     private static bool EventsRequireBaseline(
         ReadOnlySpan<GridEventInfo> events,
         GridConfigurationKey key,
-        bool discoverDefaultPresence)
+        bool discoverDefaultPresence,
+        bool recoverAmbiguousBinding)
     {
         for (int i = 0; i < events.Length; i++)
         {
             if ((events[i].ChangeKind == GridEventKind.GridAdded
+                    || (recoverAmbiguousBinding && events[i].ChangeKind == GridEventKind.GridRemoved)
                     || events[i].ChangeKind == GridEventKind.GridChanged
                     || discoverDefaultPresence
                         && (events[i].ChangeKind == GridEventKind.SparseVoxelAdded

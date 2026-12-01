@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Spatial;
 
@@ -131,8 +132,30 @@ public sealed partial class TrailblazerPathingService
         return _navigationGraph.TryGetCellState(mapId, index, out state);
     }
 
+    internal static bool TryGetBoundMap(NavigationWorldGraph graph, VoxelGrid grid, out NavigationMapInstance? instance)
+    {
+        instance = null;
+        return graph.TryGetMapId(grid, out string mapId) && graph.TryGetMap(mapId, out instance);
+    }
+
+    internal bool HasComposedPlacement(NavigationWorldGraph graph, NavigationCellAddress address, Vector3d foot,
+        TraversalMedium medium, NavigationAgentProfile profile, NavigationAreaPolicy? policy, NavigationWorkBudget? queryBudget)
+    {
+        lock (_immediateRayWorkspace.SyncRoot)
+        {
+            NavigationRayWorkspace workspace = _immediateRayWorkspace.RayWork.Workspace;
+            NavigationWorkMeter meter = _immediateRayWorkspace.WorkMeter;
+            meter.Reset(queryBudget ?? new NavigationWorkBudget(workspace.MapCapacity, 0, 0, 0, 0,
+                0, 0, 0, 0, workspace.CoveredAddressCapacity, 0));
+            workspace.Dependencies.Reset();
+            var evaluator = new NavigationVolumeAnchorEvaluator(_context.World, graph, profile, policy, workspace);
+            return evaluator.EvaluatePlacement(address, foot, medium, meter) == NavigationVolumeAnchorStatus.Success
+                && ReferenceEquals(graph, _navigationGraph.Current);
+        }
+    }
+
     internal NavigationCommittedCellResolveStatus TryResolveCommittedCell(
-        GridForge.Configuration.GridConfigurationKey gridKey,
+        VoxelGrid grid,
         WorldVoxelIndex worldIndex,
         out NavigationCellAddress address,
         out NavigationAreaId area,
@@ -141,14 +164,13 @@ public sealed partial class TrailblazerPathingService
         EnsureUsable();
         NavigationWorldGraph graph = _navigationGraph.Current;
         graphVersion = graph.GraphVersion;
-        if (!graph.TryGetMapId(gridKey, out string mapId))
+        if (!TryGetBoundMap(graph, grid, out NavigationMapInstance? instance))
         {
             address = default;
             area = default;
             return NavigationCommittedCellResolveStatus.NoCell;
         }
-        graph.TryGetMap(mapId, out NavigationMapInstance? instance);
-        System.Diagnostics.Debug.Assert(instance != null);
+        string mapId = instance!.MapId;
         if (!instance.Map.IsSpatial)
         {
             address = default;

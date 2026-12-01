@@ -132,6 +132,31 @@ public sealed partial class NavigationTopDownTests
     }
 
     [Fact]
+    public void Endpoint_ReusesLayerOrderingStorageAcrossMultipleMaps()
+    {
+        using var context = CreateContext();
+        var plane = new GridConfiguration(Vector3d.Zero, Vector3d.Up);
+        var other = new GridConfiguration(Vector3d.Right, Vector3d.Right + Vector3d.Up);
+        context.World.TryAddGrid(plane, out _).Should().BeTrue();
+        context.World.TryAddGrid(other, out _).Should().BeTrue();
+        Publish(context, TopDown("plane", plane).SetDefaultCell(Open).Build(), 2);
+        Publish(context, TopDown("other", other).SetDefaultCell(Open).Build(), 3);
+
+        Resolve(context, Vector2d.Zero, Fixed64.Quarter, out _).Should().Be(NavigationGuideStatus.Success);
+        int matches = 0;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 64; i++)
+        {
+            if (Resolve(context, Vector2d.Zero, Fixed64.Quarter, out var address) == NavigationGuideStatus.Success
+                && address.MapId == "plane")
+                matches++;
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        matches.Should().Be(64);
+        allocated.Should().Be(0);
+    }
+
+    [Fact]
     public void Endpoint_IgnoresDormantNeighborsAndRejectsADormantSource()
     {
         using var context = CreateContext();

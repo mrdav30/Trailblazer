@@ -218,8 +218,8 @@ internal sealed class NavigationBaselineRebuild
             ref dynamicCursor,
             requestedScratch);
         ReadOnlySpan<VoxelIndex> requested = requestedScratch;
-        if (!world.TryCaptureNavigationBaseline(
-                _map.GridBinding.Key,
+        if (!_map.TryCaptureBaseline(
+                world,
                 requested,
                 out GridNavigationBaseline? baseline)
             || baseline == null)
@@ -345,8 +345,8 @@ internal sealed class NavigationBaselineRebuild
         NavigationPlanarBinding? planar = _map.PlanarBinding;
         if (cursor.Status == GridCoveredAddressCursorStatus.Stale)
         {
-            if (!world.TryCaptureNavigationBaseline(
-                    _map.GridBinding.Key,
+            if (!_map.TryCaptureBaseline(
+                    world,
                     ReadOnlySpan<VoxelIndex>.Empty,
                     out GridNavigationBaseline? identity)
                 || identity == null)
@@ -423,8 +423,8 @@ internal sealed class NavigationBaselineRebuild
         GridNavigationBaseline? baseline = null;
         if (selectedCount > 0)
         {
-            captured = world.TryCaptureNavigationBaseline(
-                    _map.GridBinding.Key,
+            captured = _map.TryCaptureBaseline(
+                    world,
                     addressScratch.Slice(0, selectedCount),
                     out baseline);
         }

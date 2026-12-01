@@ -11,6 +11,7 @@ using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using FixedMathSharp;
 using GridForge.Configuration;
+using GridForge.Grids;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using SwiftCollections.Utility;
@@ -60,6 +61,18 @@ public sealed class NavigationMap : IEquatable<NavigationMap>
     /// The normalized storage-neutral GridForge configuration binding.
     /// </summary>
     public NormalizedGridConfiguration GridBinding { get; }
+
+    /// <summary>Gets the ordinal GridForge registration name, or null for a unique-geometry binding.</summary>
+    public string? GridName { get; }
+
+    internal NavigationMapBindingKey BindingKey => new(GridBinding.Key, GridName);
+
+    internal bool TryCaptureBaseline(GridWorld world, ReadOnlySpan<VoxelIndex> addresses, out GridNavigationBaseline? baseline)
+    {
+        if (GridName != null)
+            return world.TryCaptureNamedNavigationBaseline(GridName, GridBinding.Key, addresses, out baseline);
+        return world.TryCaptureNavigationBaseline(GridBinding.Key, addresses, out baseline);
+    }
 
     /// <summary>Gets the exact planar domain, or null for a spatial bake.</summary>
     public NavigationPlanarBinding? PlanarBinding =>
@@ -122,8 +135,10 @@ public sealed class NavigationMap : IEquatable<NavigationMap>
         TraversalTransitionRule[] transitionRules,
         NavigationCell? defaultCell,
         NavigationPlanarBinding? planarBinding,
-        NavigationPlanarSupport[] supports)
+        NavigationPlanarSupport[] supports,
+        string? gridName = null)
     {
+        GridName = gridName;
         MapId = mapId;
         GridBinding = gridBinding;
         _cells = cells;
@@ -149,7 +164,7 @@ public sealed class NavigationMap : IEquatable<NavigationMap>
             return true;
         if (other is null
             || !string.Equals(MapId, other.MapId, StringComparison.Ordinal)
-            || GridBinding.Key != other.GridBinding.Key
+            || !BindingKey.Equals(other.BindingKey)
             || !Nullable.Equals(PlanarBinding, other.PlanarBinding)
             || !PlanarSupports.SequenceEqual(other.PlanarSupports)
             || !_defaultCell.Equals(other._defaultCell)
@@ -196,6 +211,8 @@ public sealed class NavigationMap : IEquatable<NavigationMap>
     {
         int mapHash = SwiftHashTools.GetDeterministicStringEqualityComparer().GetHashCode(MapId);
         int hash = SwiftHashTools.CombineHashCodes(mapHash, GridBinding.Key.GetHashCode());
+        if (GridName != null)
+            hash = SwiftHashTools.CombineHashCodes(hash, SwiftHashTools.GetDeterministicStringEqualityComparer().GetHashCode(GridName));
         hash = SwiftHashTools.CombineHashCodes(hash, GridBinding.Width);
         hash = SwiftHashTools.CombineHashCodes(hash, GridBinding.Height);
         hash = SwiftHashTools.CombineHashCodes(hash, GridBinding.Length);

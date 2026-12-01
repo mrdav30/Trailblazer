@@ -3642,6 +3642,43 @@ public sealed class NavigationTransitionEdgeTests
         (Fixed64)4,
         (Fixed64)4);
 
+    [Fact]
+    public void SolidAction_ShouldWithdrawAHiddenDestinationFromTheTraversalDispatcher()
+    {
+        var destination = new VoxelIndex(3, 0, 0);
+        var target = new NavigationCellAddress("map", destination);
+        var jump = new TraversalTransitionDefinition("jump", TraversalTransitionType.Jump,
+            default, TraversalMedium.Solid, target, TraversalMedium.Solid, actionCost: Fixed64.One);
+        using TrailblazerWorldContext context = CreateContext(default, Cell(TraversalMedia.Solid),
+            destination, Cell(TraversalMedia.Solid), jump);
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        lease.Graph.TryGetMediumStateRef(new NavigationCellAddress("map", default), TraversalMedium.Solid, out var source)
+            .Should().BeTrue();
+        bool HasJump()
+        {
+            var workspace = new NavigationRayWorkspace(4, 32, 32, 128, 32);
+            var enumerator = new NavigationTraversalEdgeEnumerator(context.World, lease.Graph, source, Profile(),
+                Policy, workspace, allowTransitions: true, emittedSurfaceOrdinal: -1);
+            var meter = new NavigationWorkMeter(Budget());
+            int edges = 64, legs = 64;
+            NavigationTraversalEdgeAdvanceStatus status;
+            do
+            {
+                status = enumerator.AdvanceOne(meter, workspace.Dependencies, ref edges, ref legs);
+                if (status == NavigationTraversalEdgeAdvanceStatus.Edge && enumerator.CurrentTransitionId == "jump")
+                    return true;
+            } while (status is NavigationTraversalEdgeAdvanceStatus.Pending or NavigationTraversalEdgeAdvanceStatus.Edge);
+            status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Complete);
+            return false;
+        }
+        HasJump().Should().BeTrue();
+        var destinationCenter = new Vector3d(6, 0, 0);
+        var mask = new GridConfiguration(destinationCenter, destinationCenter,
+            topologyMetrics: TransitionConfiguration().TopologyMetrics);
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(mask, "covered-landing", 3), out _).Should().BeTrue();
+        HasJump().Should().BeFalse();
+    }
+
     private static GridConfiguration TransitionConfiguration() => new(
         Vector3d.Zero,
         new Vector3d(8, 2, 4),

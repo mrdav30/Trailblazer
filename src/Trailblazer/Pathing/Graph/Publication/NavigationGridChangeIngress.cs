@@ -21,8 +21,7 @@ internal sealed unsafe class NavigationGridChangeIngress
     private static readonly int EventSlotBytes = Unsafe.SizeOf<GridEventInfo>() + (2 * sizeof(int));
     private static readonly int DictionaryEntryBytes = AlignToEight(
         sizeof(EventKey) + (2 * sizeof(int)) + sizeof(bool));
-    private static readonly int ScopeEntryBytes = AlignToEight(
-        sizeof(NavigationGridChangeScope) + sizeof(int));
+    private static readonly int ScopeEntryBytes = sizeof(ScopeEntry);
     private readonly object _sync = new();
     private readonly GridEventInfo[] _events;
     private readonly int[] _next;
@@ -387,10 +386,11 @@ internal sealed unsafe class NavigationGridChangeIngress
             return;
         }
 
-        var scope = new NavigationGridChangeScope(eventInfo);
+        var scope = new NavigationGridGenerationIdentity(eventInfo.WorldSpawnToken, eventInfo.GridIndex,
+            eventInfo.GridSpawnToken, eventInfo.Configuration.ToGridKey());
         for (int i = 0; i < _scopeCount; i++)
         {
-            if (!_scopes[i].Scope.Equals(scope))
+            if (!_scopes[i].Scope.ConfigurationKey.Equals(scope.ConfigurationKey))
                 continue;
             _scopes[i].Scope = scope;
             _scopes[i].Count++;
@@ -408,13 +408,13 @@ internal sealed unsafe class NavigationGridChangeIngress
     {
         if (_scopeTrackingAll || eventInfo.ChangeKind == GridEventKind.WorldReset)
             return;
-        var scope = new NavigationGridChangeScope(eventInfo);
+        var key = eventInfo.Configuration.ToGridKey();
         int matchingScopeIndex = _scopes.Length;
         for (int i = 0;
             i < _scopeCount && matchingScopeIndex == _scopes.Length;
             i++)
         {
-            if (_scopes[i].Scope.Equals(scope))
+            if (_scopes[i].Scope.ConfigurationKey.Equals(key))
                 matchingScopeIndex = i;
         }
         System.Diagnostics.Debug.Assert(
@@ -434,19 +434,19 @@ internal sealed unsafe class NavigationGridChangeIngress
         if (blockAll)
             return 0;
         for (int i = 0; i < _scopeCount; i++)
-            destination[i] = _scopes[i].Scope;
+            destination[i] = new NavigationGridChangeScope(_scopes[i].Scope);
         return _scopeCount;
     }
 
     private struct ScopeEntry
     {
-        internal ScopeEntry(NavigationGridChangeScope scope, int count)
+        internal ScopeEntry(NavigationGridGenerationIdentity scope, int count)
         {
             Scope = scope;
             Count = count;
         }
 
-        internal NavigationGridChangeScope Scope;
+        internal NavigationGridGenerationIdentity Scope;
         internal int Count;
     }
 

@@ -9,6 +9,7 @@ using System;
 using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Grids.Topology;
+using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
 
@@ -1322,6 +1323,7 @@ internal static class NavigationSelectedEdgeProgressWork
                 return NavigationGuideStatus.CapacityExceeded;
             generations[generationCount++] = generation;
         }
+        Array.Sort(generations, 0, generationCount);
         bool began = world.TryBeginCoveredAddresses(
             cursor,
             actualFootPosition,
@@ -1379,7 +1381,7 @@ internal static class NavigationSelectedEdgeProgressWork
                     flushStatus != GridCoveredAddressCursorStatus.Stale,
                     "a stale covered-address cursor cannot publish output");
                 NavigationGuideStatus candidateStatus = ConsiderCandidate(
-                    graph,
+                    world, graph,
                     payload,
                     medium,
                     actualFootPosition,
@@ -1456,8 +1458,8 @@ internal static class NavigationSelectedEdgeProgressWork
         return false;
     }
 
-    private static NavigationGuideStatus ConsiderCandidate(
-        NavigationWorldGraph graph,
+    internal static NavigationGuideStatus ConsiderCandidate(
+        GridWorld world, NavigationWorldGraph graph,
         NavigationFlowFieldPayload payload,
         TraversalMedium medium,
         Vector3d actualFootPosition,
@@ -1468,7 +1470,20 @@ internal static class NavigationSelectedEdgeProgressWork
         ref NavigationCellAddress best)
     {
         // Covered generations originate from this graph's configuration index.
-        graph.TryGetMapId(candidate.ConfigurationKey, out string mapId);
+        if (world.MayHaveOverlappingRegistrations)
+        {
+            var cell = new WorldVoxelIndex(world.SpawnToken, candidate.GridIndex, candidate.GridSpawnToken, candidate.VoxelIndex);
+            var visibility = world.GetCellVisibility(cell, meter.GetCurrentNodeLookupAllowance(), out int probes);
+            meter.TryConsumeCurrentNodeLookupProbes(probes);
+            if (visibility == GridCellVisibility.ProbeLimitReached)
+                return NavigationGuideStatus.BudgetExceeded;
+            if (visibility == GridCellVisibility.Stale)
+                return NavigationGuideStatus.Stale;
+            if (visibility != GridCellVisibility.Visible)
+                return NavigationGuideStatus.Success;
+        }
+        bool bound = graph.TryGetMapId(candidate.ConfigurationKey, candidate.GridIndex, candidate.GridSpawnToken, out string mapId);
+        System.Diagnostics.Debug.Assert(bound, "The covered generation came from this immutable graph.");
         var address = new NavigationCellAddress(mapId, candidate.VoxelIndex);
         return ConsiderCandidateAddress(
             graph,

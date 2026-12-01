@@ -183,7 +183,8 @@ internal partial class NavigationPlanarSearch
                 return NavigationTraversalEdgeAdvanceStatus.BudgetExceeded;
 
             _crossLayer = _proof.GetBoundLayer(_nextCrossLayer++);
-            Graph.TryGetMapId(_crossLayer.Generation.ConfigurationKey, out string mapId);
+            var generation = _crossLayer.Generation;
+            Graph.TryGetMapId(generation.ConfigurationKey, generation.GridIndex, generation.GridSpawnToken, out string mapId);
             if (mapId == _currentMap.MapId)
                 return NavigationTraversalEdgeAdvanceStatus.Pending;
             Graph.TryGetMap(mapId, out var candidate);

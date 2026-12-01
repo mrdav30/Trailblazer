@@ -7,12 +7,17 @@
 
 using System;
 using FixedMathSharp;
+using GridForge.Grids;
 
 namespace Trailblazer.Pathing;
 
 /// <summary>Applies shared endpoint and result rules when navigation searches finish.</summary>
 internal static class NavigationSearchFinalizationRules
 {
+    internal static bool IsWorldProofCurrent(GridWorld world, ulong readSequence, bool requireAllChanges) =>
+        world.CompositionChangeSequence <= readSequence &&
+        (!requireAllChanges || world.ChangeSequence == readSequence);
+
     internal static bool IsEpochCurrent(
         bool epochRequired,
         ulong expectedEpoch,

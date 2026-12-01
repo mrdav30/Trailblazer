@@ -101,8 +101,8 @@ public abstract partial class Navigator
         TrailblazerWorldContext context = RequireContext();
         if (!NavigatorOccupancyTracker.CanProjectRoot(
                 context.World,
-                Position,
-                replacementPosition))
+                this,
+                replacementPosition, replacement))
         {
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
         }
@@ -171,7 +171,6 @@ public abstract partial class Navigator
         TrailblazerWorldContext context)
     {
         NavigationAgentProfile previous = _navigationProfile;
-        Vector3d previousPosition = _position;
         _navigationProfile = replacement;
         _position = replacementPosition;
         _lastPosition = replacementLastPosition;
@@ -184,11 +183,11 @@ public abstract partial class Navigator
             replacementQuery,
             replacementPosition,
             replacement.Shape.Radius);
-        NavigatorOccupancyTracker.UpdateAfterRootProjection(
+        NavigatorOccupancyTracker.Update(
             context.World,
             this,
-            previousPosition,
-            replacementPosition);
+            replacementPosition,
+            retireOnFailure: true);
         try
         {
             RebuildCommittedCellState(emitChange: true);
@@ -247,35 +246,29 @@ public abstract partial class Navigator
         TrailblazerWorldContext context = RequireContext();
         if (!NavigatorOccupancyTracker.TryResolveVoxel(
                 context.World,
-                footPosition,
+                currentMedium == TraversalMedium.Solid ? NavigatorOccupancyTracker.AboveFloor(footPosition) : footPosition,
                 out VoxelGrid? grid,
-                out Voxel? voxel))
+                out Voxel? voxel, out bool outside))
         {
-            return true;
+            return outside && !replacementQuery.HasValue;
         }
 
-        string? mapId = replacementQuery?.Start.MapId
-            ?? _lastCommittedCell?.Address.MapId;
-        if (mapId == null)
+        string? requestedMap = replacementQuery?.Start.MapId;
+        NavigationWorldGraph graph = context.Pathing.NavigationGraphStore.Current;
+        if (!TrailblazerPathingService.TryGetBoundMap(graph, grid!, out NavigationMapInstance? instance))
         {
-            NavigationCommittedCellResolveStatus rootStatus =
-                context.Pathing.TryResolveCommittedCell(
-                    grid!.Configuration.ToGridKey(),
-                    voxel!.WorldIndex,
-                    out NavigationCellAddress rootAddress,
-                    out _,
-                    out _);
-            if (rootStatus == NavigationCommittedCellResolveStatus.Unavailable)
-                return false;
-            if (rootStatus == NavigationCommittedCellResolveStatus.Resolved)
-                mapId = rootAddress.MapId;
+            if (NavigationVolumeAnchorEvaluator.MayOverlapSurfaceBody(context.World, replacement, footPosition, footPosition))
+                return !replacementQuery.HasValue;
+            return requestedMap == null;
         }
-
-        if (mapId == null)
-            return true;
+        if (!instance!.GridIdentity.Matches(voxel!.WorldIndex.WorldSpawnToken, grid!.GridIndex, grid.SpawnToken))
+            return false;
+        string mapId = instance.MapId;
+        if (requestedMap != null && requestedMap != mapId)
+            return false;
 
         if (!TryGetNavigationCellAtFoot(
-                context,
+                graph,
                 grid!,
                 voxel!,
                 mapId,
@@ -302,19 +295,18 @@ public abstract partial class Navigator
             return false;
         }
 
-        if (!replacementQuery.HasValue)
-            return true;
+        NavigationAreaPolicy? policy = null;
+        if (replacementQuery.HasValue && (!graph.AreaCatalog.TryGet(replacementQuery.Value.AreaPolicy, out policy) || !policy!.GetRequiredRule(cell.Area).IsAllowed))
+            return false;
 
-        // Published policies contain exactly the context's configured area
-        // count, and map publication rejects cells outside that same range.
-        return context.Pathing.TryResolveNavigationAreaPolicy(
-                replacementQuery.Value.AreaPolicy,
-                out NavigationAreaPolicy? policy)
-            && policy!.GetRequiredRule(cell.Area).IsAllowed;
+        if (NavigationVolumeAnchorEvaluator.MayOverlapSurfaceBody(context.World, replacement, footPosition, footPosition))
+            return context.Pathing.HasComposedPlacement(graph, new NavigationCellAddress(mapId, state.Index),
+                footPosition, currentMedium, replacement, policy, replacementQuery?.Budget);
+        return true;
     }
 
     private static bool TryGetNavigationCellAtFoot(
-        TrailblazerWorldContext context,
+        NavigationWorldGraph graph,
         VoxelGrid grid,
         Voxel voxel,
         string mapId,
@@ -325,7 +317,7 @@ public abstract partial class Navigator
         grid.Configuration.TryNormalize(out NormalizedGridConfiguration binding);
         VoxelIndex baseIndex = voxel.Index;
         if (TryGetNavigationCellAtExactFloor(
-                context,
+                graph,
                 binding,
                 mapId,
                 baseIndex,
@@ -340,7 +332,7 @@ public abstract partial class Navigator
             baseIndex.y + 1,
             baseIndex.z);
         if (TryGetNavigationCellAtExactFloor(
-                context,
+                graph,
                 binding,
                 mapId,
                 aboveIndex,
@@ -352,7 +344,7 @@ public abstract partial class Navigator
 
         if (currentMedium != TraversalMedium.Solid)
         {
-            return context.Pathing.TryGetNavigationGraphCellState(
+            return NavigationGraphRuntime.TryGetCellState(graph,
                 mapId,
                 baseIndex,
                 out state);
@@ -363,7 +355,7 @@ public abstract partial class Navigator
     }
 
     private static bool TryGetNavigationCellAtExactFloor(
-        TrailblazerWorldContext context,
+        NavigationWorldGraph graph,
         NormalizedGridConfiguration binding,
         string mapId,
         VoxelIndex index,
@@ -373,7 +365,7 @@ public abstract partial class Navigator
         if (binding.TryGetCellPrism(index, out GridCellPrism prism)
             && prism.VerticalMin == footY)
         {
-            return context.Pathing.TryGetNavigationGraphCellState(
+            return NavigationGraphRuntime.TryGetCellState(graph,
                 mapId,
                 index,
                 out state);

@@ -15,5 +15,7 @@ internal enum NavigationSurfaceEdgeRouteStatus : byte
     Passable = 2,
     Impassable = 3,
     BudgetExceeded = 4,
-    CostOverflow = 5
+    CostOverflow = 5,
+    CapacityExceeded = 6,
+    Stale = 7
 }

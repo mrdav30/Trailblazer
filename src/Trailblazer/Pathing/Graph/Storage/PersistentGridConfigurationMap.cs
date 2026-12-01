@@ -19,11 +19,13 @@ internal sealed class PersistentGridConfigurationMap<T>
 
     private PersistentGridConfigurationMap(Node? root) => _root = root;
 
+    internal const long NodeBytes = 152L;
+
     internal int Count => CountOf(_root);
 
-    internal long RetainedBytes => checked(32L + ((long)Count * 144L));
+    internal long RetainedBytes => checked(32L + ((long)Count * NodeBytes));
 
-    internal bool TryGetValue(GridConfigurationKey key, out T value)
+    internal bool TryGetValue(NavigationMapBindingKey key, out T value)
     {
         Node? node = _root;
         while (node != null)
@@ -40,13 +42,37 @@ internal sealed class PersistentGridConfigurationMap<T>
         return false;
     }
 
+    internal void GetGeometryRange(GridConfigurationKey key, out int start, out int end)
+    {
+        start = FindGeometryBoundary(key, after: false);
+        end = FindGeometryBoundary(key, after: true);
+    }
+
+    private int FindGeometryBoundary(GridConfigurationKey key, bool after)
+    {
+        int ordinal = 0;
+        Node? node = _root;
+        while (node != null)
+        {
+            int comparison = CompareGeometry(key, node.Key.Geometry);
+            if (comparison > 0 || (comparison == 0 && after))
+            {
+                ordinal += CountOf(node.Left) + 1;
+                node = node.Right;
+            }
+            else
+                node = node.Left;
+        }
+        return ordinal;
+    }
+
     internal T GetValueAt(int ordinal) => GetNodeAt(ordinal).Value;
 
-    internal PersistentGridConfigurationMap<T> Set(GridConfigurationKey key, T value) =>
+    internal PersistentGridConfigurationMap<T> Set(NavigationMapBindingKey key, T value) =>
         new(Set(_root, key, value));
 
     internal PersistentGridConfigurationMap<T> Set(
-        GridConfigurationKey key,
+        NavigationMapBindingKey key,
         T value,
         out int copiedNodeCount)
     {
@@ -55,11 +81,11 @@ internal sealed class PersistentGridConfigurationMap<T>
             Set(_root, key, value, ref copiedNodeCount));
     }
 
-    internal PersistentGridConfigurationMap<T> Remove(GridConfigurationKey key) =>
+    internal PersistentGridConfigurationMap<T> Remove(NavigationMapBindingKey key) =>
         new(Remove(_root, key, out _));
 
     internal PersistentGridConfigurationMap<T> Remove(
-        GridConfigurationKey key,
+        NavigationMapBindingKey key,
         out bool removed,
         out int copiedNodeCount)
     {
@@ -68,7 +94,7 @@ internal sealed class PersistentGridConfigurationMap<T>
         return removed ? new PersistentGridConfigurationMap<T>(root) : this;
     }
 
-    private static Node Set(Node? node, GridConfigurationKey key, T value)
+    private static Node Set(Node? node, NavigationMapBindingKey key, T value)
     {
         if (node == null)
             return new Node(key, value, null, null);
@@ -82,7 +108,7 @@ internal sealed class PersistentGridConfigurationMap<T>
 
     private static Node Set(
         Node? node,
-        GridConfigurationKey key,
+        NavigationMapBindingKey key,
         T value,
         ref int copiedNodeCount)
     {
@@ -110,7 +136,7 @@ internal sealed class PersistentGridConfigurationMap<T>
                 ref copiedNodeCount);
     }
 
-    private static Node? Remove(Node? node, GridConfigurationKey key, out bool removed)
+    private static Node? Remove(Node? node, NavigationMapBindingKey key, out bool removed)
     {
         if (node == null)
         {
@@ -142,7 +168,7 @@ internal sealed class PersistentGridConfigurationMap<T>
 
     private static Node? Remove(
         Node? node,
-        GridConfigurationKey key,
+        NavigationMapBindingKey key,
         out bool removed,
         ref int copiedNodeCount)
     {
@@ -184,34 +210,14 @@ internal sealed class PersistentGridConfigurationMap<T>
             ref copiedNodeCount);
     }
 
-    private static int Compare(GridConfigurationKey left, GridConfigurationKey right)
+    private static int Compare(NavigationMapBindingKey left, NavigationMapBindingKey right)
     {
-        int value = left.BoundsMin.X.CompareTo(right.BoundsMin.X);
-        if (value != 0) return value;
-        value = left.BoundsMin.Y.CompareTo(right.BoundsMin.Y);
-        if (value != 0) return value;
-        value = left.BoundsMin.Z.CompareTo(right.BoundsMin.Z);
-        if (value != 0) return value;
-        value = left.BoundsMax.X.CompareTo(right.BoundsMax.X);
-        if (value != 0) return value;
-        value = left.BoundsMax.Y.CompareTo(right.BoundsMax.Y);
-        if (value != 0) return value;
-        value = left.BoundsMax.Z.CompareTo(right.BoundsMax.Z);
-        if (value != 0) return value;
-        value = ((int)left.TopologyKind).CompareTo((int)right.TopologyKind);
-        if (value != 0) return value;
-        value = left.TopologyMetrics.CellRadius.CompareTo(right.TopologyMetrics.CellRadius);
-        if (value != 0) return value;
-        value = left.TopologyMetrics.CellWidth.CompareTo(right.TopologyMetrics.CellWidth);
-        if (value != 0) return value;
-        value = left.TopologyMetrics.LayerHeight.CompareTo(right.TopologyMetrics.LayerHeight);
-        if (value != 0) return value;
-        value = left.TopologyMetrics.CellLength.CompareTo(right.TopologyMetrics.CellLength);
-        return value != 0
-            ? value
-            : ((int)left.TopologyMetrics.HexOrientation).CompareTo(
-                (int)right.TopologyMetrics.HexOrientation);
+        int order = CompareGeometry(left.Geometry, right.Geometry);
+        return order != 0 ? order : string.CompareOrdinal(left.GridName, right.GridName);
     }
+
+    private static int CompareGeometry(GridConfigurationKey left, GridConfigurationKey right)
+        => left.CompareTo(right);
 
     private static Node Balance(Node node)
     {
@@ -300,7 +306,7 @@ internal sealed class PersistentGridConfigurationMap<T>
     }
 
     private static Node NewNode(
-        GridConfigurationKey key,
+        NavigationMapBindingKey key,
         T value,
         Node? left,
         Node? right,
@@ -335,7 +341,7 @@ internal sealed class PersistentGridConfigurationMap<T>
 
     private sealed class Node
     {
-        internal Node(GridConfigurationKey key, T value, Node? left, Node? right)
+        internal Node(NavigationMapBindingKey key, T value, Node? left, Node? right)
         {
             Key = key;
             Value = value;
@@ -345,7 +351,7 @@ internal sealed class PersistentGridConfigurationMap<T>
             Count = CountOf(left) + CountOf(right) + 1;
         }
 
-        internal GridConfigurationKey Key { get; }
+        internal NavigationMapBindingKey Key { get; }
         internal T Value { get; }
         internal Node? Left { get; }
         internal Node? Right { get; }

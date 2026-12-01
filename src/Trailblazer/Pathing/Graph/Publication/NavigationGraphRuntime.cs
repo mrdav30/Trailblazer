@@ -68,6 +68,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
     private int _lastAffectedMapCollectionCount;
     private bool _publishedThisMaintenance;
     private bool _automaticSeamFullRebuildPending;
+    private bool _previousSnapshotHadOverlap;
     private bool _operationClosureRollbackPending;
     private NavigationSurfaceComponentKeySet? _ownedStructuralClosureBaseline;
     private bool _ownedStructuralClosureBaselineAll;
@@ -522,6 +523,11 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
             out _publicationBlockedScopeCount,
             out _publicationBlockAll,
             out bool topologyLifecycleCoverageLost);
+        bool overlaps = _world.MayHaveOverlappingRegistrations;
+        _automaticSeamFullRebuildPending |= RequiresOverlapSeamRebuild(_snapshotGraph,
+            _maintenanceEvents.AsSpan(0, _publicationEventCount), overlaps, _previousSnapshotHadOverlap,
+            _publicationBlockAll, _publicationBlockedScopeCount);
+        _previousSnapshotHadOverlap = overlaps;
         if (topologyLifecycleCoverageLost
             || (!_snapshotStartsAutomaticSeamLifecycle
                 && ContainsTopologyLifecycle(_maintenanceEvents, _publicationEventCount)))
@@ -529,6 +535,8 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
             _automaticSeamFullRebuildPending = true;
         }
         _maintenanceMeter.TryConsumeEnvelopes(_publicationEventCount);
+        _resnapshotScopes.AsSpan(0, _publicationResnapshotScopeCount).Clear();
+        _deferredScopes.AsSpan(0, _snapshotDeferredScopeCount).Clear();
         _publicationResnapshotScopeCount = PrepareResnapshotScopes(
             _publicationBlockedScopeCount,
             _publicationBlockAll);
@@ -852,6 +860,32 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         }
     }
 
+    internal static bool RequiresOverlapSeamRebuild(NavigationWorldGraph graph, ReadOnlySpan<GridEventInfo> changes,
+        bool overlaps, bool previousOverlap, bool blockAll, int blockedScopes)
+    {
+        if (graph.MapCount == 0)
+            return false;
+        if (changes.IsEmpty)
+            return overlaps && (blockAll || blockedScopes != 0);
+        foreach (GridEventInfo change in changes)
+        {
+            switch (change.ChangeKind)
+            {
+                case GridEventKind.GridAdded:
+                case GridEventKind.GridRemoved:
+                    if (overlaps || previousOverlap || graph.HasNamedBinding(change.Configuration.ToGridKey()))
+                        return true;
+                    break;
+                case GridEventKind.SparseVoxelAdded:
+                case GridEventKind.SparseVoxelRemoved:
+                    if (overlaps)
+                        return true;
+                    break;
+            }
+        }
+        return false;
+    }
+
     private bool HasRelevantAutomaticSeamLifecycleEvent(
         NavigationWorldGraph source,
         NavigationWorldGraph prepared)
@@ -992,7 +1026,12 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         out NavigationGraphCellState state)
     {
         EnsureUsable();
-        NavigationWorldGraph graph = _store.Current;
+        return TryGetCellState(_store.Current, mapId, index, out state);
+    }
+
+    internal static bool TryGetCellState(NavigationWorldGraph graph, string mapId,
+        VoxelIndex index, out NavigationGraphCellState state)
+    {
         if (!graph.TryGetMap(mapId, out NavigationMapInstance instance)
             || !instance.TryGetSlot(index, out int slot))
         {
@@ -1144,6 +1183,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         _operations.Reset();
         _areaPolicies.Reset();
         _ingress.Reset();
+        ClearBaselineScopeReferences();
         _priorBlockedScopeCount = 0;
         _priorBlockAll = false;
         _baselineRebuilds = PersistentStringMap<NavigationBaselineRebuild>.Empty;
@@ -1170,6 +1210,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        ClearBaselineScopeReferences();
         _baselineRebuilds = PersistentStringMap<NavigationBaselineRebuild>.Empty;
         _compositionWork = null;
         _materializedComponentWork = null;
@@ -1687,7 +1728,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         for (int i = 0; i < _priorBlockedScopeCount; i++)
         {
             NavigationGridChangeScope prior = _priorBlockedScopes[i];
-            if (!ContainsScope(_blockedScopes, blockedScopeCount, prior.ConfigurationKey))
+            if (!ContainsScope(_blockedScopes, blockedScopeCount, prior))
                 _resnapshotScopes[count++] = prior;
         }
         return count;
@@ -1699,6 +1740,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         int deferredScopeCount,
         bool deferAll)
     {
+        _priorBlockedScopes.AsSpan(0, _priorBlockedScopeCount).Clear();
         if (blockAll || deferAll)
         {
             _priorBlockedScopeCount = 0;
@@ -1731,10 +1773,11 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         for (int i = 0; i < deferredScopeCount; i++)
         {
             NavigationGridChangeScope deferred = deferredScopes[i];
-            if (ContainsScope(destination, count, deferred.ConfigurationKey))
+            if (ContainsScope(destination, count, deferred))
                 continue;
             if (count == destination.Length)
             {
+                destination.AsSpan(0, count).Clear();
                 blockAll = true;
                 return 0;
             }
@@ -1747,11 +1790,11 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
     private static bool ContainsScope(
         NavigationGridChangeScope[] scopes,
         int count,
-        GridForge.Configuration.GridConfigurationKey key)
+        in NavigationGridChangeScope sought)
     {
         for (int i = 0; i < count; i++)
         {
-            if (scopes[i].ConfigurationKey.Equals(key))
+            if (scopes[i].Covers(sought.ConfigurationKey, sought.MapId))
                 return true;
         }
         return false;
@@ -1849,6 +1892,13 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
     {
         for (int i = 0; i < _snapshotAffectedCount; i++)
             _baselineCaptures[_affectedMapOrdinals[i]] = default;
+    }
+
+    private void ClearBaselineScopeReferences()
+    {
+        _priorBlockedScopes.AsSpan(0, _priorBlockedScopeCount).Clear();
+        _resnapshotScopes.AsSpan(0, _publicationResnapshotScopeCount).Clear();
+        _deferredScopes.AsSpan(0, _snapshotDeferredScopeCount).Clear();
     }
 
     private void RemoveCompletedBaselineRebuilds()

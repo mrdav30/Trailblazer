@@ -223,9 +223,10 @@ internal sealed partial class NavigationWorldGraph
                 _composeOwnershipTransferred = true;
                 NavigationInstanceDirectory nextDirectory = _directory.Set(
                     _mapId!,
-                    _next,
-                    out int copiedNodes);
+                    _next, _prior,
+                    out int copiedNodes, out int copiedSlotNodes);
                 RecordPersistentCopies(copiedNodes, 64L);
+                RecordPersistentCopies(copiedSlotNodes, 72L);
                 _retainedBytes = checked(
                     _retainedBytes
                     - _directory.RetainedBytes
@@ -243,19 +244,19 @@ internal sealed partial class NavigationWorldGraph
                 return false;
             PersistentGridConfigurationMap<string> before = _mapIndex;
             if (_prior != null
-                && !_prior.Map.GridBinding.Key.Equals(_next.Map.GridBinding.Key))
+                && !_prior.Map.BindingKey.Equals(_next.Map.BindingKey))
             {
                 _mapIndex = _mapIndex.Remove(
-                    _prior.Map.GridBinding.Key,
+                    _prior.Map.BindingKey,
                     out _,
                     out int removedCopies);
-                RecordPersistentCopies(removedCopies, 144L);
+                RecordPersistentCopies(removedCopies, PersistentGridConfigurationMap<string>.NodeBytes);
             }
             _mapIndex = _mapIndex.Set(
-                _next.Map.GridBinding.Key,
+                _next.Map.BindingKey,
                 _next.MapId,
                 out int setCopies);
-            RecordPersistentCopies(setCopies, 144L);
+            RecordPersistentCopies(setCopies, PersistentGridConfigurationMap<string>.NodeBytes);
             _retainedBytes = checked(
                 _retainedBytes - before.RetainedBytes + _mapIndex.RetainedBytes);
             _persistentPages += _mapIndex.Count - before.Count;
@@ -279,10 +280,11 @@ internal sealed partial class NavigationWorldGraph
                 if (!meter.TryConsumeComponentNodes(1))
                     return false;
                 NavigationInstanceDirectory nextDirectory =
-                    _directory.Remove(mapId, out bool removed, out int copiedNodes);
+                    _directory.Remove(mapId, _prior!, out bool removed, out int copiedNodes, out int copiedSlotNodes);
                 System.Diagnostics.Debug.Assert(removed,
                     "The operation fold emits removals only for maps in its candidate.");
                 RecordPersistentCopies(copiedNodes, 64L);
+                RecordPersistentCopies(copiedSlotNodes, 72L);
                 _retainedBytes = checked(
                     _retainedBytes
                     - _directory.RetainedBytes
@@ -298,10 +300,10 @@ internal sealed partial class NavigationWorldGraph
                 return false;
             PersistentGridConfigurationMap<string> before = _mapIndex;
             _mapIndex = _mapIndex.Remove(
-                _prior!.Map.GridBinding.Key,
+                _prior!.Map.BindingKey,
                 out _,
                 out int copiedIndexNodes);
-            RecordPersistentCopies(copiedIndexNodes, 144L);
+            RecordPersistentCopies(copiedIndexNodes, PersistentGridConfigurationMap<string>.NodeBytes);
             _retainedBytes = checked(
                 _retainedBytes - before.RetainedBytes + _mapIndex.RetainedBytes);
             _persistentPages += _mapIndex.Count - before.Count;

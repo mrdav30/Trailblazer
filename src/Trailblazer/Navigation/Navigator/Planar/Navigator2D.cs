@@ -29,7 +29,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     private NavigationGuideLease? _guide;
     private NavigationAreaPolicyKey _policy;
     private NavigationWorkBudget _budget;
-    private WorldVoxelIndex? _occupied;
+    private NavigatorOccupancyTracker _occupancy;
     private string? _acceptedMapId;
     private NavigationMotionRequest2D? _pending;
     private object? _clockLifetime;
@@ -454,39 +454,20 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         var previous = LastCommittedCell;
         LastCommittedCell = cell;
-        WorldVoxelIndex? priorOccupancy = _occupied;
-        WorldVoxelIndex? nextOccupancy = voxel?.WorldIndex;
-        if (!Nullable.Equals(priorOccupancy, nextOccupancy))
-        {
-            // As in the spatial navigator, keep the occupant record alive across a successful handoff.
-            _occupied = nextOccupancy;
-            if (voxel != null && !NavigatorOccupancyTracker.TryRegisterResolvedVoxel(_context.World, grid!, voxel, this))
-                _occupied = null;
-            if (priorOccupancy is WorldVoxelIndex exited)
-                GridOccupantManager.TryRemoveVoxelOccupant(_context.World, exited, this);
-        }
+        _occupancy.TryHandoff(_context.World, grid, voxel, this, retireOnFailure: true);
         if (emitChange && !NavigationCommittedCellState.RepresentsSameCellEntry(previous, cell))
             CommittedCellChanged?.Invoke(cell);
     }
 
     private void DropExitedOccupancy()
     {
-        if (_occupied is not WorldVoxelIndex index)
+        if (_occupancy.Index is not WorldVoxelIndex index)
             return;
         GridCellPrism prism = default;
         if (_context.World.TryGetGridAndVoxel(index, out var grid, out var voxel))
             GridCellGeometry.TryGetPrism(grid!, voxel!.Index, out prism);
         if (!prism.Contains(((IVoxelOccupant)this).Position))
-            ReleaseOccupancy();
-    }
-
-    private void ReleaseOccupancy()
-    {
-        if (_occupied is WorldVoxelIndex index)
-        {
-            _occupied = null;
-            GridOccupantManager.TryRemoveVoxelOccupant(_context.World, index, this);
-        }
+            _occupancy.Release(_context.World, this);
     }
 
     private void ResetWorld()
@@ -507,7 +488,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _jumpCount = 0;
         InvalidateSupport();
         if (releaseOccupancy)
-            ReleaseOccupancy();
+            _occupancy.Release(_context.World, this);
     }
 
     private void ValidatePreparedFrame()

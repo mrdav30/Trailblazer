@@ -114,7 +114,7 @@ internal sealed partial class NavigationPlanarWork
             if (!meter.TryConsumeLookupProbes(1))
                 return NavigationGuideStatus.BudgetExceeded;
             var covered = cells[i];
-            graph.TryGetMapId(covered.ConfigurationKey, out string mapId);
+            graph.TryGetMapId(covered.ConfigurationKey, covered.Cell.GridIndex, covered.Cell.GridSpawnToken, out string mapId);
             graph.TryGetMap(mapId, out var source);
             if (GridTracer.ArePlanarCoverageNeighborsOrCoincident(source.Map.GridBinding, covered.Cell.VoxelIndex,
                 target, candidate))

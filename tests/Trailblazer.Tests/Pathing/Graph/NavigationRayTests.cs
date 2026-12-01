@@ -2143,7 +2143,7 @@ public sealed class NavigationRayTests
             fixture.DefaultProfile,
             fixture.Start,
             fixture.End));
-        work.Advance(meter).Should().Be(NavigationRayStatus.Success);
+        work.Advance(meter).Should().Be(NavigationRayStatus.Blocked, "the wider unmapped grid only partially overlaps the route cells");
 
         workspace.TraceIntervals
             .GroupBy(interval => interval.TieGroupId)

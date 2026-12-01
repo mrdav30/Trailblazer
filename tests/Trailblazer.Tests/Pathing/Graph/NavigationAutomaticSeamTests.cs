@@ -8,13 +8,15 @@ using GridForge.Grids;
 using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
+using Trailblazer.Tests.Navigation;
 using Xunit;
 
 namespace Trailblazer.Tests.Pathing.Graph;
 
 [Collection("PathingCollection")]
-public sealed class NavigationAutomaticSeamTests
+public sealed partial class NavigationAutomaticSeamTests
 {
     [Theory]
     [InlineData(true, false, false, false, false)]
@@ -512,13 +514,15 @@ public sealed class NavigationAutomaticSeamTests
     [InlineData(false, false, false, true, false, 1)]
     [InlineData(false, true, false, true, true, 0)]
     [InlineData(true, true, true, false, false, 1)]
+    [InlineData(true, true, false, true, false, 1, false)]
     public void DiscoveryCursorStart_ShouldApplyExactMissingAndStaleEffects(
         bool began,
         bool completedCursorCurrent,
         bool hadRunStamp,
         bool runStampMatches,
         bool expectedProgress,
-        int expectedRevision)
+        int expectedRevision,
+        bool scopeCurrent = true)
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         GridConfiguration configuration = CreateConfiguration(
@@ -561,7 +565,8 @@ public sealed class NavigationAutomaticSeamTests
                 began,
                 completedCursorCurrent,
                 hadRunStamp,
-                runStampMatches)
+                runStampMatches,
+                scopeCurrent)
             .Should().Be(expectedProgress);
 
         work.Revision.Should().Be(expectedRevision);
@@ -715,6 +720,353 @@ public sealed class NavigationAutomaticSeamTests
                 new NavigationCellAddress("source", default),
                 "target")
             .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NamedDefaultMaps_ShouldTrackIndependentPhysicalGenerationsAcrossSlotReuse()
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        var geometry = new GridConfiguration(Vector3d.Zero, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var otherGeometry = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var left = new VoxelIndex(0, 0, 0);
+        var right = new VoxelIndex(1, 0, 0);
+        var red = new GridRegistrationDefinition(geometry, "red", 3);
+        var blue = new GridRegistrationDefinition(geometry, "blue", 4);
+        context.World.TryRegisterGrid(red, new[] { left }, out ushort originalSlot).Should().BeTrue();
+        context.World.TryRegisterGrid(blue, new[] { right }, out _).Should().BeTrue();
+        var first = new NavigationMapBuilder("first", geometry).BindGridName("red").SetDefaultCell(SeamCell).Build();
+        var second = new NavigationMapBuilder("second", geometry).BindGridName("blue").SetDefaultCell(SeamCell).Build();
+        AdmitMap(context, first, 1);
+        var install = AdmitMap(context, second, 2);
+        SimulateUntilTerminal(context, install.Receipt);
+        install.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        AwaitMaterialization(context, "first", context.World.ActiveGrids[originalSlot].SpawnToken);
+        using (NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!)
+        {
+            lease.Graph.TryGetMap("first", out NavigationMapInstance a).Should().BeTrue();
+            lease.Graph.TryGetMap("second", out NavigationMapInstance b).Should().BeTrue();
+            a.IsPhysicallyPresent(left).Should().BeTrue();
+            a.IsPhysicallyPresent(right).Should().BeFalse();
+            b.IsPhysicallyPresent(left).Should().BeFalse();
+            b.IsPhysicallyPresent(right).Should().BeTrue();
+        }
+
+        long oldGeneration = context.World.ActiveGrids[originalSlot].SpawnToken;
+        context.World.TryRemoveGrid(originalSlot).Should().BeTrue();
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(otherGeometry, "red"), new[] { left }, out ushort wrong).Should().BeTrue();
+        AwaitMaterialization(context, "first", null);
+        using (NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!)
+        {
+            lease.Graph.TryGetMap("first", out NavigationMapInstance a).Should().BeTrue();
+            a.IsMaterialized.Should().BeFalse();
+            lease.Graph.TryGetMap("second", out NavigationMapInstance b).Should().BeTrue();
+            b.IsPhysicallyPresent(right).Should().BeTrue();
+        }
+        context.World.TryRemoveGrid(wrong).Should().BeTrue();
+        context.World.TryRegisterGrid(red, new[] { right }, out ushort replacementSlot).Should().BeTrue();
+        replacementSlot.Should().Be(originalSlot);
+        AwaitMaterialization(context, "first", context.World.ActiveGrids[replacementSlot].SpawnToken);
+        using NavigationWorldGraphLease restored = context.Pathing.TryAcquireNavigationGraph()!;
+        restored.Graph.TryGetMap("first", out NavigationMapInstance live).Should().BeTrue();
+        live.IsPhysicallyPresent(right).Should().BeTrue();
+        restored.Graph.TryGetMapId(first.GridBinding.Key, replacementSlot, oldGeneration, out _).Should().BeFalse();
+        restored.Graph.TryGetMapId(first.GridBinding.Key, replacementSlot, live.GridIdentity.GridSpawnToken, out string id).Should().BeTrue();
+        id.Should().Be("first");
+        var discovery = new NavigationAutomaticSeamRefreshWork(context.World, restored.Graph, restored.Graph,
+            Array.Empty<NavigationOperationFrameChange>(), 0);
+        discovery.TryResolveContactMap(new WorldVoxelIndex(context.World.SpawnToken, replacementSlot, oldGeneration, right), out _)
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public void NamedDirectory_ShouldPreserveBothOwnersWhenMapsExchangeResidentSlots()
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        var geometry = new GridConfiguration(Vector3d.Zero, Vector3d.Zero);
+        var red = new GridRegistrationDefinition(geometry, "red");
+        var blue = new GridRegistrationDefinition(geometry, "blue");
+        context.World.TryRegisterGrid(red, out ushort firstSlot).Should().BeTrue();
+        context.World.TryRegisterGrid(blue, out ushort secondSlot).Should().BeTrue();
+        AdmitMap(context, new NavigationMapBuilder("first", geometry).BindGridName("red").SetDefaultCell(SeamCell).Build(), 1);
+        var install = AdmitMap(context, new NavigationMapBuilder("second", geometry).BindGridName("blue").SetDefaultCell(SeamCell).Build(), 2);
+        SimulateUntilTerminal(context, install.Receipt);
+        AwaitMaterialization(context, "first", context.World.ActiveGrids[firstSlot].SpawnToken);
+        AwaitMaterialization(context, "second", context.World.ActiveGrids[secondSlot].SpawnToken);
+        using NavigationWorldGraphLease prior = context.Pathing.TryAcquireNavigationGraph()!;
+        prior.Graph.TryGetMap("first", out var oldFirst).Should().BeTrue();
+        prior.Graph.TryGetMap("second", out var oldSecond).Should().BeTrue();
+        var directory = NavigationInstanceDirectory.Create(new[] { oldFirst, oldSecond });
+
+        context.World.TryRemoveGrid(firstSlot).Should().BeTrue();
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(geometry, "temporary"), out ushort temporary).Should().BeTrue();
+        context.World.TryRemoveGrid(secondSlot).Should().BeTrue();
+        context.World.TryRegisterGrid(red, out ushort newRed).Should().BeTrue();
+        context.World.TryRemoveGrid(temporary).Should().BeTrue();
+        context.World.TryRegisterGrid(blue, out ushort newBlue).Should().BeTrue();
+        newRed.Should().Be(secondSlot);
+        newBlue.Should().Be(firstSlot);
+        AwaitMaterialization(context, "first", context.World.ActiveGrids[newRed].SpawnToken);
+        AwaitMaterialization(context, "second", context.World.ActiveGrids[newBlue].SpawnToken);
+        using NavigationWorldGraphLease next = context.Pathing.TryAcquireNavigationGraph()!;
+        next.Graph.TryGetMap("first", out var newFirst).Should().BeTrue();
+        next.Graph.TryGetMap("second", out var newSecond).Should().BeTrue();
+        // Fold the same pair of snapshots directly, including the intermediate recycled slot.
+        directory = directory.Set("first", newFirst, oldFirst, out _, out _);
+        directory = directory.Set("second", newSecond, oldSecond, out _, out _);
+        directory.TryGetNamedMapId(newRed, out string first).Should().BeTrue();
+        first.Should().Be("first");
+        directory.TryGetNamedMapId(newBlue, out string second).Should().BeTrue();
+        second.Should().Be("second");
+    }
+
+    [Fact]
+    public void NamedBindingAdmission_ShouldRejectAmbiguousMapOwnersAndPreserveLegacyRebinding()
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        var geometry = new GridConfiguration(Vector3d.Zero, Vector3d.Zero);
+        var named = new GridRegistrationDefinition(geometry, "A");
+        var peer = new GridRegistrationDefinition(geometry, "B");
+        context.World.TryRegisterGrid(named, out ushort firstSlot).Should().BeTrue();
+        var legacy = new NavigationMapBuilder("legacy", geometry).AddCell(default, SeamCell).Build();
+        var first = new NavigationMapBuilder("first", geometry).BindGridName("A").AddCell(default, SeamCell).Build();
+        var second = new NavigationMapBuilder("second", geometry).BindGridName("B").AddCell(default, SeamCell).Build();
+        var alias = new NavigationMapBuilder("alias", geometry).BindGridName("A").AddCell(default, SeamCell).Build();
+        var duplicate = new NavigationMapBuilder("first", geometry).BindGridName("A").AddCell(default, SeamCell).Build();
+        first.Equals(duplicate).Should().BeTrue();
+        first.GetHashCode().Should().Be(duplicate.GetHashCode());
+        NavigationMapCommitOperation original = AdmitMap(context, legacy, 1);
+        SimulateUntilTerminal(context, original.Receipt);
+        long initialSpawn = context.World.ActiveGrids[firstSlot].SpawnToken;
+        AwaitMaterialization(context, "legacy", initialSpawn);
+        var mixed = AdmitMap(context, first, 2);
+        SimulateUntilTerminal(context, mixed.Receipt);
+        mixed.Receipt.Rejection.Should().Be(NavigationOperationRejection.ValidationFailed);
+        context.World.TryRegisterGrid(peer, out ushort peerSlot).Should().BeTrue();
+        AwaitMaterialization(context, "legacy", null);
+        context.World.TryRemoveGrid(peerSlot).Should().BeTrue();
+        AwaitMaterialization(context, "legacy", initialSpawn);
+        var remove = new NavigationMapRemoveOperation("legacy", 3, context.FrameCount + 1);
+        context.Pathing.Admit(remove).Should().BeTrue();
+        SimulateUntilTerminal(context, remove.Receipt);
+
+        AdmitMap(context, first, 4);
+        var peers = AdmitMap(context, second, 5);
+        SimulateUntilTerminal(context, peers.Receipt);
+        var sameName = AdmitMap(context, alias, 6);
+        SimulateUntilTerminal(context, sameName.Receipt);
+        sameName.Receipt.Rejection.Should().Be(NavigationOperationRejection.ValidationFailed);
+        var allNames = AdmitMap(context, new NavigationMapBuilder("ambiguous", geometry).Build(), 7);
+        SimulateUntilTerminal(context, allNames.Receipt);
+        allNames.Receipt.Rejection.Should().Be(NavigationOperationRejection.ValidationFailed);
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        lease.Graph.GetMapBindingRange(first.GridBinding.Key, out int start, out int end);
+        (end - start).Should().Be(2);
+        lease.Graph.TryGetMap("first", out var active).Should().BeTrue();
+        NavigationGraphRuntime.RequiresOverlapSeamRebuild(lease.Graph, ReadOnlySpan<GridEventInfo>.Empty,
+            overlaps: true, previousOverlap: false, blockAll: false, blockedScopes: 1).Should().BeTrue();
+        NavigationGraphRuntime.RequiresOverlapSeamRebuild(lease.Graph, ReadOnlySpan<GridEventInfo>.Empty,
+            overlaps: true, previousOverlap: true, blockAll: true, blockedScopes: 0).Should().BeTrue();
+        var directory = NavigationInstanceDirectory.Create(new[] { active });
+        directory.TryGetNamedMapId(firstSlot, out string found).Should().BeTrue();
+        found.Should().Be("first");
+        var removeLast = new NavigationMapRemoveOperation("first", 8, context.FrameCount + 1);
+        context.Pathing.Admit(removeLast).Should().BeTrue();
+        SimulateUntilTerminal(context, removeLast.Receipt);
+        using NavigationWorldGraphLease afterRemoval = context.Pathing.TryAcquireNavigationGraph()!;
+        afterRemoval.Graph.GetMapBindingRange(first.GridBinding.Key, out start, out end);
+        (end - start).Should().Be(1);
+        afterRemoval.Graph.TryGetMap("second", out var survivor).Should().BeTrue();
+        survivor.Map.Should().Be(second);
+    }
+
+    [Fact]
+    public void IncompatibleOverlappingRegistrationShouldWithdrawPreviouslyCertifiedSeams()
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        var left = new GridConfiguration(Vector3d.Zero, Vector3d.Zero);
+        var right = new GridConfiguration(Vector3d.Right, Vector3d.Right);
+        var bank = new NavigationCellAddress("banks", default);
+        var deck = new NavigationCellAddress("crossing", default);
+        context.World.TryAddGrid(left, out _).Should().BeTrue();
+        context.World.TryAddGrid(right, out _).Should().BeTrue();
+        AdmitMap(context, new NavigationMapBuilder("banks", left).AddCell(default, SeamCell).Build(), 1);
+        var install = AdmitMap(context, new NavigationMapBuilder("crossing", right).AddCell(default, SeamCell).Build(), 2);
+        SimulateUntilTerminal(context, install.Receipt);
+        GetCrossMapTargets(context, bank, "crossing").Should().Equal(deck);
+        var partial = new GridConfiguration(Vector3d.Right, Vector3d.Right,
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.Half));
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(partial, "misaligned", 5), out ushort slot).Should().BeTrue();
+        AwaitPublishedCrossings(context, bank, 0);
+        context.World.TryRemoveGrid(slot).Should().BeTrue();
+        AwaitPublishedCrossings(context, bank, 1);
+    }
+
+    [Fact]
+    public void RebindingAMapToItsOwnRegistration_ShouldPreserveOrdinalIdentityThroughReplacement()
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        var grid = new GridConfiguration(Vector3d.Zero, Vector3d.Zero);
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(grid, "only"), out ushort slot).Should().BeTrue();
+        var first = AdmitMap(context, new NavigationMapBuilder("nav", grid).AddCell(default, SeamCell).Build(), 1);
+        SimulateUntilTerminal(context, first.Receipt);
+        var map = new NavigationMapBuilder("nav", grid).BindGridName("only").AddCell(default, SeamCell).Build();
+        for (int revision = 2; revision <= 3; revision++)
+        {
+            var replace = new NavigationMapCommitOperation(new PreparedNavigationMap(map, revision),
+                OverlayReplacementPolicy.Clear, revision, context.FrameCount + 1);
+            context.Pathing.Admit(replace).Should().BeTrue();
+            SimulateUntilTerminal(context, replace.Receipt);
+            replace.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        }
+        AwaitMaterialization(context, "nav", context.World.ActiveGrids[slot].SpawnToken);
+    }
+
+    private static void AwaitMaterialization(TrailblazerWorldContext context, string mapId, long? generation)
+    {
+        for (int frame = 0; frame < 512; frame++)
+        {
+            context.Simulate();
+            using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+            if (!lease.Graph.HasClosedStructuralScope && lease.Graph.TryGetMap(mapId, out NavigationMapInstance instance)
+                && (generation.HasValue ? instance.GridIdentity.GridSpawnToken == generation.Value : !instance.IsMaterialized))
+                return;
+        }
+        throw new Xunit.Sdk.XunitException($"The named map {mapId} did not reach the requested generation.");
+    }
+
+    private static void AwaitPublishedCrossings(TrailblazerWorldContext context, NavigationCellAddress bank, int count)
+    {
+        for (int frame = 0; frame < 512; frame++)
+        {
+            context.Simulate();
+            using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+            if (!lease.Graph.HasClosedStructuralScope && GetCrossMapTargets(lease.Graph, bank, "crossing").Count == count)
+                return;
+        }
+        throw new Xunit.Sdk.XunitException("The bridge publication did not settle.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NamedBridge_ShouldCarryAutomaticRoutesUntilTheWinningDeckDisappears(bool bridgeFirst)
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        var banks = new GridConfiguration(Vector3d.Zero, Vector3d.Right * (Fixed64)2, storageKind: GridStorageKind.Sparse);
+        var span = new GridConfiguration(Vector3d.Right, Vector3d.Right);
+        var shore = new GridRegistrationDefinition(banks, "shore");
+        var sparseDeck = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var bridge = new GridRegistrationDefinition(sparseDeck, "deck", 5);
+        var underlay = new GridRegistrationDefinition(span, "debris", -1);
+        var left = new VoxelIndex(0, 0, 0);
+        var right = new VoxelIndex(2, 0, 0);
+        if (bridgeFirst)
+            context.World.TryRegisterGrid(bridge, new[] { default(VoxelIndex) }, out _).Should().BeTrue();
+        context.World.TryRegisterGrid(shore, new[] { left, right }, out _).Should().BeTrue();
+        context.World.TryRegisterGrid(underlay, out _).Should().BeTrue();
+        if (!bridgeFirst)
+            context.World.TryRegisterGrid(bridge, new[] { default(VoxelIndex) }, out _).Should().BeTrue();
+        var shoreMap = new NavigationMapBuilder("banks", banks).BindGridName("shore")
+            .AddCell(left, SeamCell).AddCell(right, SeamCell).Build();
+        var deckMap = new NavigationMapBuilder("crossing", span).BindGridName("deck").AddCell(default, SeamCell).Build();
+        var debrisMap = new NavigationMapBuilder("lower", span).BindGridName("debris").AddCell(default, SeamCell).Build();
+        AdmitMap(context, shoreMap, 1);
+        AdmitMap(context, debrisMap, 2);
+        NavigationMapCommitOperation publish = AdmitMap(context, deckMap, 3);
+        SimulateUntilTerminal(context, publish.Receipt);
+        publish.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        var west = new NavigationCellAddress("banks", left);
+        var east = new NavigationCellAddress("banks", right);
+        using (NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!)
+        {
+            GetCrossMapTargets(lease.Graph, new NavigationCellAddress("crossing", default), "banks").Should().Equal(west, east);
+            GetCrossMapTargets(lease.Graph, west, "lower").Should().BeEmpty();
+            lease.Graph.TryGetMap("lower", out NavigationMapInstance lower).Should().BeTrue();
+            lower.IsMaterialized.Should().BeTrue();
+        }
+
+        var policy = new NavigationAreaPolicyCommitOperation(NavigationAStarExitTestHarness.Policy, 4, context.FrameCount + 1);
+        context.Pathing.Admit(policy).Should().BeTrue();
+        SimulateUntilTerminal(context, policy.Receipt);
+        policy.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, Fixed64.Zero),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
+        var budget = new NavigationWorkBudget(8192, 128, 128, 1024, 1024, 0, 0, 1024, 1024, 1024, 0);
+        var query = new PathQuery(new NavigationEndpoint(NavigationAStarExitTestHarness.GetFoot(shoreMap.GridBinding, left)),
+            new NavigationEndpoint(NavigationAStarExitTestHarness.GetFoot(shoreMap.GridBinding, right)), profile,
+            NavigationAStarExitTestHarness.Policy.Key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid),
+            PathAlgorithm.AStar, budget, allowTransitions: false);
+        context.Guides.RequestGuide(query, out NavigationGuideLease? acquired).Should().Be(NavigationGuideStatus.Success);
+        using NavigationGuideLease retained = acquired!.Value;
+        context.Guides.Schedule(query, out NavigationGuideRequest? scheduled).Should().Be(NavigationGuideStatus.Pending);
+        using (NavigationGuideRequest request = scheduled!)
+        {
+            for (int i = 0; i < 512 && request.Status == NavigationGuideStatus.Pending; i++)
+                context.Simulate();
+            request.TryTakeGuide(out NavigationGuideLease? completed).Should().BeTrue();
+            using NavigationGuideLease result = completed!.Value;
+            result.TotalCost.Should().Be(retained.TotalCost);
+            var walker = new TestNavigator(context);
+            Vector3d startFoot = NavigationAStarExitTestHarness.GetFoot(shoreMap.GridBinding, left);
+            walker.Activate(new TrekCondition { Medium = TraversalMedium.Solid, SurfaceLevel = startFoot.Y,
+                GroundState = new GroundCondition() }, startFoot, profile);
+            var steps = new List<NavigationCellAddress>();
+            var occupied = new List<NavigationCellAddress>();
+            walker.CommitFrameMotion();
+            walker.LastCommittedCell!.Value.Address.Should().Be(west);
+            for (int i = 0; i < result.StepCount; i++)
+            {
+                result.TryGetCurrentStep(out NavigationGuideStep step).Should().Be(NavigationGuideStatus.Success);
+                steps.Add(step.Address);
+                walker.AddPositionDelta(step.Position - walker.Position);
+                walker.CommitFrameMotion();
+                occupied.Add(walker.LastCommittedCell!.Value.Address);
+                var registrations = GridOccupantManager.GetOccupiedIndices(context.World, walker);
+                registrations.Should().Equal(walker.Occupancy.Index!.Value);
+                GridOccupantManager.TryGetOccupancyTicket(context.World, walker, walker.Occupancy.Index.Value, out var ticket)
+                    .Should().BeTrue();
+                ticket.IsValid.Should().BeTrue();
+                result.TryAdvanceStep().Should().Be(NavigationGuideStatus.Success);
+            }
+            steps.Should().Contain(new NavigationCellAddress("crossing", default));
+            steps.Should().Contain(east);
+            occupied.Should().Contain(new NavigationCellAddress("crossing", default));
+            occupied[^1].Should().Be(east);
+            walker.Reset();
+        }
+
+        // Even an unmapped, empty winning registration removes the visible seam.
+        var hole = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(hole, "mask", 9), Array.Empty<VoxelIndex>(), out ushort mask).Should().BeTrue();
+        AwaitPublishedCrossings(context, west, 0);
+        CountCrossMapTargets(context, west, "crossing").Should().Be(0);
+        retained.TryGetCurrentStep(out _).Should().Be(NavigationGuideStatus.Stale);
+        context.Guides.RequestGuide(query, out NavigationGuideLease? masked).Should().Be(NavigationGuideStatus.NoPath);
+        masked.Should().BeNull();
+        context.World.TryRemoveGrid(mask).Should().BeTrue();
+        AwaitPublishedCrossings(context, west, 1);
+        CountCrossMapTargets(context, west, "crossing").Should().Be(1);
+        context.World.TryGetNamedGrid("deck", out VoxelGrid? deck).Should().BeTrue();
+        deck!.TryRemoveVoxel(default).Should().BeTrue();
+        AwaitPublishedCrossings(context, west, 0);
+        deck.TryAddVoxel(default, out Voxel? plank).Should().BeTrue();
+        AwaitPublishedCrossings(context, west, 1);
+        var blocker = context.World.AllocateObstacleToken();
+        deck.TryAddObstacle(plank!, blocker).Should().BeTrue();
+        context.Simulate();
+        context.Guides.RequestGuide(query, out NavigationGuideLease? blocked).Should().Be(NavigationGuideStatus.NoPath);
+        blocked.Should().BeNull();
+        deck.TryRemoveObstacle(plank!, blocker).Should().BeTrue();
+        context.Simulate();
+        context.Guides.RequestGuide(query, out NavigationGuideLease? reopened).Should().Be(NavigationGuideStatus.Success);
+        reopened!.Value.Dispose();
+        context.World.TryRemoveGrid(deck.GridIndex).Should().BeTrue();
+        AwaitPublishedCrossings(context, west, 0);
+        CountCrossMapTargets(context, west, "crossing").Should().Be(0);
+        context.Guides.RequestGuide(query, out NavigationGuideLease? removed).Should().Be(NavigationGuideStatus.NoPath);
+        removed.Should().BeNull();
+        // The lower sparse grid still owns the gap over the negative-priority registration.
+        CountCrossMapTargets(context, west, "lower").Should().Be(0);
     }
 
     [Fact]

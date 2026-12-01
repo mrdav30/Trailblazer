@@ -2181,7 +2181,7 @@ public sealed class NavigationExplicitConnectionTests
     public void SurfaceEnumeration_ShouldMergeByDurableEndpointBeforeEdgeKind()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
-        NormalizedGridConfiguration destinationBinding = AddGrid(context, -3);
+        NormalizedGridConfiguration destinationBinding = AddGridWithExtent(context, -3, 2);
         NormalizedGridConfiguration sourceBinding = AddGrid(context, 0);
         VoxelIndex sourceIndex = default;
         VoxelIndex nativeIndex = new(1, 0, 0);
@@ -2240,7 +2240,7 @@ public sealed class NavigationExplicitConnectionTests
     public void SurfaceEnumeration_ShouldOrderExplicitHeadsByDestinationBeforeConnectionId()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
-        NormalizedGridConfiguration destinationBinding = AddGrid(context, -3);
+        NormalizedGridConfiguration destinationBinding = AddGridWithExtent(context, -3, 2);
         NormalizedGridConfiguration sourceBinding = AddGrid(context, 0);
         VoxelIndex sourceIndex = default;
         VoxelIndex nativeIndex = new(1, 0, 0);
@@ -2646,7 +2646,7 @@ public sealed class NavigationExplicitConnectionTests
     public void WarmedSurfaceEnumerationAndExplicitEvaluation_ShouldAllocateZeroBytes()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
-        NormalizedGridConfiguration left = AddGrid(context, 0);
+        NormalizedGridConfiguration left = AddGridWithExtent(context, 0, 2);
         NormalizedGridConfiguration right = AddGrid(context, 3);
         VoxelIndex sourceIndex = new(2, 0, 0);
         VoxelIndex destinationIndex = default;
@@ -2905,7 +2905,7 @@ public sealed class NavigationExplicitConnectionTests
                 new[] { new NavigationAreaRule(true, Fixed64.Zero) }),
             TraversalMedium.Solid);
 
-    private static TrailblazerWorldContext CreateExplicitEvaluationContext()
+    private static TrailblazerWorldContext CreateExplicitEvaluationContext(Fixed64 anchorOffset = default)
     {
         TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         try
@@ -2932,8 +2932,8 @@ public sealed class NavigationExplicitConnectionTests
                 "shortcut",
                 source,
                 new NavigationCellAddress("map", destination),
-                GetFoot(binding, source),
-                GetFoot(binding, destination),
+                GetFoot(binding, source) + Vector3d.Right * anchorOffset,
+                GetFoot(binding, destination) - Vector3d.Right * anchorOffset,
                 Fixed64.Half,
                 Fixed64.One,
                 new[] { new NavigationCellAddress("map", witness) },
@@ -2964,6 +2964,147 @@ public sealed class NavigationExplicitConnectionTests
         Fixed64.Zero,
         TraversalMedia.Solid,
         TraversalCapability.None);
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void ExplicitRoute_ShouldCheckBothPinnedEndpointsAndEveryInteriorWitness(int maskedX, bool expected)
+    {
+        using TrailblazerWorldContext context = CreateExplicitEvaluationContext();
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(
+            new GridConfiguration(new Vector3d(maskedX, 0, 0), new Vector3d(maskedX, 0, 0)), "cover", 3), out _)
+            .Should().BeTrue();
+        var result = AdvanceExplicitRoute(context, lease.Graph, 1024, out var meter);
+        result.Should().Be(expected ? NavigationTraversalEdgeAdvanceStatus.Edge : NavigationTraversalEdgeAdvanceStatus.Complete);
+        meter.LookupProbes.Should().BePositive();
+    }
+
+    [Fact]
+    public void ExplicitRoute_ShouldDistinguishAnExhaustedVisibilityBudgetFromARecycledSource()
+    {
+        using TrailblazerWorldContext context = CreateExplicitEvaluationContext();
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var overlay = new GridRegistrationDefinition(new GridConfiguration(Vector3d.Right, Vector3d.Right), "cover", 3);
+        context.World.TryRegisterGrid(overlay, out _).Should().BeTrue();
+        AdvanceExplicitRoute(context, lease.Graph, 1, out var meter).Should().Be(NavigationTraversalEdgeAdvanceStatus.BudgetExceeded);
+        meter.LookupProbes.Should().Be(1);
+        context.World.TryRemoveGrid(0).Should().BeTrue();
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(new GridConfiguration(Vector3d.Right, Vector3d.Right), "other"), out _)
+            .Should().BeTrue();
+        AdvanceExplicitRoute(context, lease.Graph, 1024, out _).Should().Be(NavigationTraversalEdgeAdvanceStatus.Stale);
+    }
+
+    [Fact]
+    public void ExplicitRoute_ShouldChargeThePublishedEntryWitnessAndExitBodyLegs()
+    {
+        using TrailblazerWorldContext context = CreateExplicitEvaluationContext(Fixed64.Quarter);
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var lower = new GridRegistrationDefinition(new GridConfiguration(Vector3d.Zero, Vector3d.Right * Fixed64.Two),
+            "underlay", -1);
+        context.World.TryRegisterGrid(lower, out _).Should().BeTrue();
+        AdvanceExplicitRoute(context, lease.Graph, 1024, out var full).Should().Be(NavigationTraversalEdgeAdvanceStatus.Edge);
+        full.VolumeUnionChecks.Should().Be(7, "the two portal legs share one interior witness and have distinct authored anchors");
+        for (int limit = 0; limit < full.CoveredVoxelIntervals; limit++)
+            AdvanceExplicitRoute(context, lease.Graph, 1024, out _, limit).Should().Be(
+                NavigationTraversalEdgeAdvanceStatus.BudgetExceeded, $"the body proof consumed {full.CoveredVoxelIntervals} intervals at full budget");
+        AdvanceExplicitRoute(context, lease.Graph, 1024, out _, full.CoveredVoxelIntervals).Should().Be(NavigationTraversalEdgeAdvanceStatus.Edge);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExplicitPortal_ShouldRespectItsNeighborCeilingAndVisibleLanding(bool shoulderAboveCeiling)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var high = new GridConfiguration(Vector3d.Zero, Vector3d.Zero,
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.Two, (Fixed64)3, Fixed64.Two));
+        var right = new Vector3d(2, -1, 0);
+        var low = new GridConfiguration(right, right,
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.Two, Fixed64.One, Fixed64.Two));
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(high, "high", 1), out _).Should().BeTrue();
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(low, "low", 1), out _).Should().BeTrue();
+        high.TryNormalize(out var highBinding).Should().BeTrue();
+        low.TryNormalize(out var lowBinding).Should().BeTrue();
+        var destination = new NavigationCellAddress("low", default);
+        var cell = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default, Fixed64.Zero,
+            Fixed64.Quarter, Fixed64.Half);
+        var entry = new Vector3d(Fixed64.FromFraction(7, 8),
+            shoulderAboveCeiling ? Fixed64.FromFraction(-3, 4) : Fixed64.FromFraction(-5, 4), Fixed64.Zero);
+        var route = new NavigationConnection("cross", default, destination, entry, GetFoot(lowBinding, default),
+            Fixed64.Quarter, Fixed64.Half, Array.Empty<NavigationCellAddress>());
+        var lowMap = Admit(context, new NavigationMapBuilder("low", lowBinding).BindGridName("low").AddCell(default, cell).Build(), 1);
+        SimulateUntilTerminal(context, lowMap.Receipt);
+        var highMap = Admit(context, new NavigationMapBuilder("map", highBinding).BindGridName("high").AddCell(default, cell)
+            .AddConnection(route).Build(), 2);
+        SimulateUntilTerminal(context, highMap.Receipt);
+        if (shoulderAboveCeiling)
+        {
+            highMap.Receipt.Status.Should().Be(NavigationOperationStatus.Rejected,
+                "the moving capsule already protrudes above the low ceiling while its foot is inside the high cell");
+            return;
+        }
+        highMap.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        using var lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var shape = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, Fixed64.Zero),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        AdvanceExplicitRoute(context, lease.Graph, 1024, out _, profile: shape).Should().Be(NavigationTraversalEdgeAdvanceStatus.Edge);
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(high, "underlay", -1), out _).Should().BeTrue();
+        AdvanceExplicitRoute(context, lease.Graph, 1024, out _, profile: shape).Should().Be(NavigationTraversalEdgeAdvanceStatus.Edge,
+            "a buried registration preserves the visible corridor");
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(low, "missing-landing", 3), out _).Should().BeTrue();
+        AdvanceExplicitRoute(context, lease.Graph, 1024, out _, profile: shape).Should().Be(NavigationTraversalEdgeAdvanceStatus.Complete,
+            "the winning landing has no navigation map");
+
+        NavigationNodeRef source = ResolveNode(lease.Graph, default);
+        var edge = FindExplicitEdge(lease.Graph, source, "cross");
+        var policy = CreateExplicitEvaluationPolicy();
+        var routeWork = new NavigationSurfaceEdgeRouteWork();
+        routeWork.Begin(new TraversalEvaluator(lease.Graph, shape, policy, TraversalMedium.Solid),
+            source, edge, emitPoints: true).Should().Be(NavigationSurfaceEdgeRouteStatus.Pending);
+        context.World.TryGetNamedGrid("high", out var highGrid).Should().BeTrue();
+        highGrid!.TryGetVoxel(default(VoxelIndex), out var origin).Should().BeTrue();
+        highGrid.TryAddObstacle(origin!, context.World.AllocateObstacleToken()).Should().BeTrue();
+        var workspace = new NavigationRayWorkspace(8, 64, 64, 128, 128);
+        var body = new NavigationVolumeAnchorEvaluator(context.World, lease.Graph, shape, policy, workspace);
+        var meter = new NavigationWorkMeter(new NavigationWorkBudget(128, 0, 0, 64, 64, 0, 0, 0, 64, 128, 0));
+        int steps = 4;
+        routeWork.Advance(meter, ref steps, body, workspace.Dependencies).Should().Be(NavigationSurfaceEdgeRouteStatus.Stale,
+            "a still-visible source changed after the graph lease, before the landing was examined");
+        routeWork.HasCurrentPoint.Should().BeFalse();
+    }
+
+    private static NavigationTraversalEdgeAdvanceStatus AdvanceExplicitRoute(TrailblazerWorldContext context,
+        NavigationWorldGraph graph, int lookupBudget, out NavigationWorkMeter meter, int coveredBudget = 128, NavigationAgentProfile? profile = null)
+    {
+        NavigationNodeRef source = ResolveNode(graph, default);
+        var edges = graph.EnumerateStructuralSurfaceEdges(source);
+        while (edges.MoveNext())
+        {
+            if (edges.Current.Kind == NavigationGraphEdgeKind.Explicit)
+                break;
+        }
+        edges.Current.Kind.Should().Be(NavigationGraphEdgeKind.Explicit);
+        var workspace = new NavigationRayWorkspace(8, 64, 64, 128, 64);
+        var dispatcher = new NavigationTraversalEdgeEnumerator(context.World, graph,
+            new NavigationMediumStateRef(source, TraversalMedium.Solid),
+            profile ?? CreateExplicitEvaluationProfile(), CreateExplicitEvaluationPolicy(), workspace,
+            allowTransitions: false, emittedSurfaceOrdinal: edges.CurrentOrdinal);
+        meter = new NavigationWorkMeter(new NavigationWorkBudget(lookupBudget, 0, 0, 64, 64, 0, 0, 0, 64, coveredBudget, 0));
+        int steps = 64, legs = 64;
+        NavigationTraversalEdgeAdvanceStatus status;
+        do
+        {
+            int sliceLookups = 1;
+            status = dispatcher.AdvanceOne(meter, workspace.Dependencies, ref steps, ref legs, ref sliceLookups);
+            while (dispatcher.HasCurrentSurfacePoint)
+                dispatcher.ConsumeCurrentSurfacePoint();
+        } while (status == NavigationTraversalEdgeAdvanceStatus.Pending
+            || (status == NavigationTraversalEdgeAdvanceStatus.Edge && dispatcher.CurrentSurfaceEdge.Kind != NavigationGraphEdgeKind.Explicit));
+        return status;
+    }
 
     private static NavigationAreaPolicy CreateExplicitEvaluationPolicy() => new(
         new NavigationAreaPolicyKey("explicit", 1),

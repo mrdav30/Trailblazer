@@ -4,6 +4,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Spatial;
+using GridForge.Utility;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -177,6 +178,32 @@ public sealed partial class NavigationDirectRayTests
         CompareMappingAttempt(warm, scene.Request(), Scene.Budget).Should().Be(NavigationRayStatus.Stale);
         scene.PublishWall();
         CompareMappingAttempt(warm, scene.Request(), Scene.Budget).Should().Be(NavigationRayStatus.CertifiedObstruction);
+    }
+
+    [Fact]
+    public void Mapping_ShouldSkipDormantBindingsAndRejectAnIntervalWhoseGridHasSinceRetired()
+    {
+        using var scene = new Scene(endZ: 5);
+        var world = scene.Context.World;
+        GridConfiguration configuration = scene.Grid.Configuration;
+        world.TryRemoveGrid(scene.Grid.GridIndex).Should().BeTrue();
+        for (int frame = 0; frame < 1024 && scene.Graph.GetInstance(0).IsMaterialized; frame++)
+            scene.Context.Simulate();
+        scene.Graph.GetInstance(0).IsMaterialized.Should().BeFalse();
+        world.TryAddGrid(configuration, out ushort replacement).Should().BeTrue();
+
+        var workspace = new NavigationRayWorkspace(1, 32, 32, 256, 256);
+        GridTracer.TraceIntervalsInto(world, scene.Start, scene.End, workspace.TraceIntervals, workspace.TraceScratch,
+            1, 256, 256, 65536).IntervalCount.Should().BeGreaterThan(0);
+        var interval = workspace.TraceIntervals[0];
+        var ray = new NavigationRayWork(workspace);
+        ray.Begin(scene.Request());
+        var meter = new NavigationWorkMeter(Scene.Budget);
+        GuideSampleWorkMeter unused = default;
+        ray.MapOne(0, interval, meter, ref unused, false).Should().Be(NavigationRayStatus.Pending);
+
+        world.TryRemoveGrid(replacement).Should().BeTrue();
+        ray.MapOne(0, interval, meter, ref unused, false).Should().Be(NavigationRayStatus.Stale);
     }
 
     [Fact]

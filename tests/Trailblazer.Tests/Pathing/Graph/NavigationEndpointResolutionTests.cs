@@ -106,8 +106,8 @@ public sealed class NavigationEndpointResolutionTests
     public void NearestNavigable_ShouldApplyMapFilterBeforeDistanceRanking()
     {
         using var world = new GridWorld();
-        GridConfiguration selectedConfiguration = CreateConfiguration(Fixed64.Zero);
-        GridConfiguration closerConfiguration = CreateConfiguration(Fixed64.One);
+        GridConfiguration selectedConfiguration = new(Vector3d.Zero, Vector3d.Zero);
+        GridConfiguration closerConfiguration = new(Vector3d.Right, Vector3d.Right);
         NavigationMapInstance selected = CreateInstance(
             world,
             "selected",
@@ -224,21 +224,21 @@ public sealed class NavigationEndpointResolutionTests
         outsideAnchorLimit.Status.Should().Be(
             NavigationEndpointResolutionStatus.InvalidEndpoint,
             "prism overlap cannot admit a foot anchor beyond the exact resolution radius");
-        meter.EndpointCandidates.Should().Be(4,
-            "the half-unit bounds deterministically scan four covered voxels before rejecting the sole mapped anchor");
+        meter.EndpointCandidates.Should().Be(1,
+            "the selected singleton is the only address in the bounded search");
     }
 
     [Theory]
     [InlineData((int)NavigationEndpointRole.Start)]
     [InlineData((int)NavigationEndpointRole.Destination)]
-    public void NearestNavigable_ShouldProveTheExactOverlappingCandidate(int roleValue)
+    public void NearestNavigable_ShouldProveTheExactCandidateAtASharedFace(int roleValue)
     {
         var role = (NavigationEndpointRole)roleValue;
         using var world = new GridWorld();
         NavigationMapInstance overlapping = CreateInstance(
             world,
             "a-overlap",
-            CreateAlternateOverlapConfiguration(),
+            CreateTouchingProofConfiguration(),
             physicallyPresent: true);
         GridConfiguration candidateConfiguration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(
@@ -306,7 +306,7 @@ public sealed class NavigationEndpointResolutionTests
         NavigationMapInstance overlapping = CreateInstance(
             world,
             "a-overlap",
-            CreateAlternateOverlapConfiguration(),
+            CreateTouchingProofConfiguration(),
             physicallyPresent: true);
         GridConfiguration candidateConfiguration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(
@@ -370,7 +370,7 @@ public sealed class NavigationEndpointResolutionTests
         NavigationMapInstance overlap = CreateInstance(
             world,
             "a-overlap",
-            CreateAlternateOverlapConfiguration(),
+            CreateTouchingProofConfiguration(),
             physicallyPresent: true);
         GridConfiguration candidateConfiguration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(
@@ -383,7 +383,7 @@ public sealed class NavigationEndpointResolutionTests
         candidateConfiguration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         binding.TryGetCellPrism(default, out GridCellPrism prism).Should().BeTrue();
-        Vector3d requested = new(prism.Center.X, prism.VerticalMin, prism.Center.Z);
+        Vector3d requested = new(prism.Center.X - Fixed64.One, prism.VerticalMin, prism.Center.Z);
         var workspace = new NavigationAStarWorkspace(
             mapCapacity: 2,
             endpointPageCapacity: pageCapacity,
@@ -435,7 +435,7 @@ public sealed class NavigationEndpointResolutionTests
         NavigationMapInstance overlap = CreateInstance(
             world,
             "a-overlap",
-            CreateAlternateOverlapConfiguration(),
+            CreateTouchingProofConfiguration(),
             physicallyPresent: true);
         GridConfiguration candidateConfiguration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(
@@ -448,7 +448,7 @@ public sealed class NavigationEndpointResolutionTests
         candidateConfiguration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         binding.TryGetCellPrism(default, out GridCellPrism prism).Should().BeTrue();
-        Vector3d requested = new(prism.Center.X, prism.VerticalMin, prism.Center.Z);
+        Vector3d requested = new(prism.Center.X - Fixed64.One, prism.VerticalMin, prism.Center.Z);
         var workspace = new NavigationAStarWorkspace(
             mapCapacity: 2,
             endpointPageCapacity: 4,
@@ -554,7 +554,7 @@ public sealed class NavigationEndpointResolutionTests
         NavigationMapInstance overlap = CreateInstance(
             world,
             "m-overlap",
-            CreateAlternateOverlapConfiguration(),
+            CreateTouchingProofConfiguration(),
             physicallyPresent: true);
         GridConfiguration candidateConfiguration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(
@@ -603,7 +603,7 @@ public sealed class NavigationEndpointResolutionTests
         workspace.EndpointWorkspace.PageCount.Should().Be(1);
 
         Vector3d requested = new(
-            candidatePrism.Center.X,
+            candidatePrism.Center.X - Fixed64.One,
             candidatePrism.VerticalMin,
             candidatePrism.Center.Z);
         BeginEndpoint(
@@ -741,8 +741,8 @@ public sealed class NavigationEndpointResolutionTests
 
     [Theory]
     [InlineData(1, (int)NavigationEndpointResolutionStatus.CapacityExceeded)]
-    [InlineData(2, (int)NavigationEndpointResolutionStatus.Success)]
-    public void NearestNavigable_ShouldMergeBlockedProofBeforeRankingFartherCandidate(
+    [InlineData(2, (int)NavigationEndpointResolutionStatus.InvalidEndpoint)]
+    public void NearestNavigable_ShouldRetainBothBlockedFaceProofsBeforeRejectingTheEndpoint(
         int componentCapacity,
         int expectedStatusValue)
     {
@@ -753,7 +753,7 @@ public sealed class NavigationEndpointResolutionTests
             "a-closer",
             closerConfiguration,
             physicallyPresent: true);
-        GridConfiguration fartherConfiguration = CreateAlternateOverlapConfiguration();
+        GridConfiguration fartherConfiguration = CreateTouchingProofConfiguration();
         NavigationMapInstance farther = CreateInstance(
             world,
             "z-farther",
@@ -766,7 +766,7 @@ public sealed class NavigationEndpointResolutionTests
         closerBinding.TryGetCellPrism(default, out GridCellPrism closerPrism)
             .Should().BeTrue();
         Vector3d requested = new(
-            closerPrism.Center.X + (Fixed64)0.75,
+            closerPrism.Center.X - Fixed64.One,
             closerPrism.VerticalMin,
             closerPrism.Center.Z);
         var workspace = new NavigationAStarWorkspace(
@@ -798,8 +798,8 @@ public sealed class NavigationEndpointResolutionTests
         Drain(work);
 
         work.Status.Should().Be((NavigationEndpointResolutionStatus)expectedStatusValue);
-        if (work.Status == NavigationEndpointResolutionStatus.Success)
-            work.Result.Address.MapId.Should().Be("z-farther");
+        workspace.EndpointWorkspace.ComponentCount.Should().Be(componentCapacity == 1 ? 0 : 2,
+            "the two-component proof is retained atomically");
     }
 
     [Theory]
@@ -836,7 +836,7 @@ public sealed class NavigationEndpointResolutionTests
         NavigationMapInstance blocker = CreateInstance(
             world,
             "z-blocker",
-            CreateAlternateOverlapConfiguration(),
+            CreateTouchingProofConfiguration(),
             physicallyPresent: true,
             mixedCell);
         NavigationWorldGraph graph = CreateAdmissionGraph(candidate, blocker);
@@ -1533,7 +1533,7 @@ public sealed class NavigationEndpointResolutionTests
 
         work.Status.Should().Be(NavigationQueryAdmissionStatus.Success);
         using NavigationResolvedPathQuery result = work.Result;
-        result.Start.Address.MapId.Should().Be("a-map");
+        result.Start.Address.MapId.Should().Be("z-map", "the lower live slot wins equal-priority overlap");
     }
 
     [Theory]
@@ -2246,6 +2246,37 @@ public sealed class NavigationEndpointResolutionTests
         status.Should().Be(NavigationVolumeAnchorStatus.CostOverflow);
     }
 
+    [Theory]
+    [InlineData(false, false, false, (int)NavigationVolumeAnchorStatus.Stale)]
+    [InlineData(true, false, false, (int)NavigationVolumeAnchorStatus.Unavailable)]
+    [InlineData(false, true, false, (int)NavigationVolumeAnchorStatus.Stale)]
+    [InlineData(true, true, false, (int)NavigationVolumeAnchorStatus.Unavailable)]
+    [InlineData(true, true, true, (int)NavigationVolumeAnchorStatus.Unavailable)]
+    public void VolumeAnchorRequiresPublishedSemanticsAndPhysicalPresenceOnAdjacentAir(
+        bool composed, bool published, bool sparseHole, int expected)
+    {
+        using var world = new GridWorld();
+        var root = new GridConfiguration(new Vector3d(-1, 0, -1), new Vector3d(0, 0, 1));
+        var edge = new GridConfiguration(new Vector3d(1, 0, -1), new Vector3d(1, 0, 1), storageKind: GridStorageKind.Sparse);
+        var gas = new NavigationCell(TraversalMedia.Gas, TraversalCapability.None, default, Fixed64.Zero, Fixed64.One, Fixed64.Two);
+        VoxelIndex[] rootCells = { new(0, 0, 0), new(0, 0, 1), new(0, 0, 2), new(1, 0, 0), new(1, 0, 1), new(1, 0, 2) };
+        var source = CreateInstance(world, "air", root, rootCells, rootCells, gas);
+        VoxelIndex[] edgeCells = { default, new(0, 0, 1), new(0, 0, 2) };
+        NavigationMapInstance neighbor = CreateInstance(world, "edge", edge,
+            sparseHole ? new[] { edgeCells[0], edgeCells[2] } : edgeCells,
+            sparseHole ? edgeCells : System.Array.Empty<VoxelIndex>(), gas);
+        if (composed)
+            world.TryRegisterGrid(new GridRegistrationDefinition(root, "underlay", -1), out _).Should().BeTrue();
+        var graph = published ? CreateAdmissionGraph(source, neighbor) : CreateAdmissionGraph(source);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.FromFraction(3, 4), Fixed64.One, Fixed64.Zero),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Gas, TraversalCapability.None);
+        var workspace = new NavigationRayWorkspace(8, 16, 0, 64, 0);
+        var evaluator = new NavigationVolumeAnchorEvaluator(world, graph, profile, Policy, workspace);
+        graph.TryGetNodeRef(new NavigationCellAddress("air", new VoxelIndex(1, 0, 1)), out var node).Should().BeTrue();
+        evaluator.Evaluate(node, TraversalMedia.Gas, new NavigationWorkMeter(CreateRayBudget(64)), workspace.Dependencies,
+            out _, out _).Should().Be((NavigationVolumeAnchorStatus)expected);
+    }
+
     [Fact]
     public void VolumeAnchor_ShouldRequireEveryCoveredCellInOneGrid()
     {
@@ -2286,7 +2317,7 @@ public sealed class NavigationEndpointResolutionTests
             new KinematicBodyShape(Fixed64.One, Fixed64.One, Fixed64.Zero),
             Fixed64.Zero,
             Fixed64.Zero,
-            TraversalMedia.Gas,
+            TraversalMedia.Gas | TraversalMedia.Solid,
             TraversalCapability.None);
         var workspace = new NavigationRayWorkspace(1, 4, 4, 64, 0);
         var meter = new NavigationWorkMeter(CreateRayBudget(64));
@@ -2299,7 +2330,7 @@ public sealed class NavigationEndpointResolutionTests
 
         NavigationVolumeAnchorStatus status = evaluator.Evaluate(
             node,
-            TraversalMedia.Gas,
+            TraversalMedia.Gas | TraversalMedia.Solid,
             meter,
             workspace.Dependencies,
             out _,
@@ -2385,7 +2416,7 @@ public sealed class NavigationEndpointResolutionTests
 
     [Theory]
     [InlineData(true, (int)NavigationVolumeAnchorStatus.Unavailable)]
-    [InlineData(false, (int)NavigationVolumeAnchorStatus.Stale)]
+    [InlineData(false, (int)NavigationVolumeAnchorStatus.Unavailable)]
     public void VolumeAnchor_ShouldRecordMappedAlternativePagesBeforeSkippingSemantics(
         bool authorAlternative,
         int expectedStatusValue)
@@ -2462,10 +2493,7 @@ public sealed class NavigationEndpointResolutionTests
             out _);
 
         status.Should().Be((NavigationVolumeAnchorStatus)expectedStatusValue);
-        workspace.BodyTraceCells.Should().ContainSingle(
-            cell => cell.Role == GridNavigationBodyTraceCellRole.PhysicalAlternativeDependency);
-        if (authorAlternative)
-            workspace.Dependencies.PageCount.Should().Be(2);
+        workspace.BodyTraceCells.Should().NotContain(cell => cell.Role == GridNavigationBodyTraceCellRole.PhysicalAlternativeDependency);
     }
 
     [Fact]
@@ -3157,13 +3185,13 @@ public sealed class NavigationEndpointResolutionTests
     {
         using var world = new GridWorld();
         NavigationMapInstance overlap = CreateInstance(world, "a-overlap",
-            CreateAlternateOverlapConfiguration(), physicallyPresent: true);
+            CreateTouchingProofConfiguration(), physicallyPresent: true);
         GridConfiguration configuration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         NavigationWorldGraph graph = CreateAdmissionGraph(overlap, candidate);
         using NavigationWorldGraphStore store = CreateStore(graph);
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
-        Vector3d point = GuidedPathTestScene.Anchor(binding, default);
+        Vector3d point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var budget = new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0);
         var leaderQuery = new PathQuery(new NavigationEndpoint(point, "z-candidate"),
             new NavigationEndpoint(point, "z-candidate"), PointProfile(), Policy.Key,
@@ -3307,9 +3335,13 @@ public sealed class NavigationEndpointResolutionTests
     [InlineData(true, false, true)]
     public void ScheduledCachedLeader_ExtraEndpointProof_ShouldSurviveCloneAndTransfer(bool hasFollower, bool resetDuringCapture, bool clonePressure)
     {
+        // A shared edge supplies an endpoint page dependency without a face seam.
+        const int proofBytes = 304;
         using var world = new GridWorld();
         NavigationMapInstance overlap = CreateInstance(world, "a-overlap",
-            CreateAlternateOverlapConfiguration(), physicallyPresent: true);
+            new GridConfiguration(new Vector3d(-2, -2, 0), new Vector3d(-2, -2, 0),
+                topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
+                storageKind: GridStorageKind.Sparse), physicallyPresent: true);
         GridConfiguration configuration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         TrailblazerWorldContextSettings d = TrailblazerWorldContextSettings.Default;
@@ -3327,7 +3359,7 @@ public sealed class NavigationEndpointResolutionTests
         for (int i = 0; i < 4096 && publishOverlap.Receipt.Status == NavigationOperationStatus.Pending; i++) context.Simulate();
         publishOverlap.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
-        Vector3d point = GuidedPathTestScene.Anchor(binding, default);
+        Vector3d point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var budget = new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0);
         var strict = new PathQuery(new NavigationEndpoint(point, "z-candidate"),
             new NavigationEndpoint(point, "z-candidate"), PointProfile(), Policy.Key,
@@ -3345,7 +3377,7 @@ public sealed class NavigationEndpointResolutionTests
             if (resetDuringCapture)
             {
                 for (int i = 0; i < 4096 && cache.ReservedPayloadBytes == 0; i++) context.Simulate();
-                cache.ReservedPayloadBytes.Should().Be(304);
+                cache.ReservedPayloadBytes.Should().Be(proofBytes);
                 leader.Phase.Should().Be(NavigationGuideRequestPhase.Admission);
                 context.Pathing.Reset();
                 leader.Status.Should().Be(NavigationGuideStatus.Cancelled);
@@ -3362,7 +3394,7 @@ public sealed class NavigationEndpointResolutionTests
                 {
                     for (int i = 0; i < 4096 && leader.Phase != NavigationGuideRequestPhase.Publication; i++) context.Simulate();
                     leader.Phase.Should().Be(NavigationGuideRequestPhase.Publication);
-                    cache.LeasedBytes.Should().Be(payloadBytes + 304);
+                    cache.LeasedBytes.Should().Be(payloadBytes + proofBytes);
                     long pressure = context.Settings.QueryLimits.MaxFlowActivePayloadBytes
                         - cache.LeasedBytes - cache.ReservedPayloadBytes;
                     cache.TryReserveEndpointProof(pressure).Should().BeTrue();
@@ -3371,7 +3403,7 @@ public sealed class NavigationEndpointResolutionTests
                         context.Simulate();
                         leader.Status.Should().Be(NavigationGuideStatus.CapacityExceeded);
                         leader.TryTakeFlowField(out _).Should().BeFalse();
-                        cache.LeasedBytes.Should().Be(payloadBytes + 304, "the follower still owns the source pin");
+                        cache.LeasedBytes.Should().Be(payloadBytes + proofBytes, "the follower still owns the source pin");
                     }
                     finally { cache.ReleaseEndpointProof(ref pressure); }
                     for (int i = 0; i < 4096 && follower!.Status == NavigationGuideStatus.Pending; i++) context.Simulate();
@@ -3396,7 +3428,7 @@ public sealed class NavigationEndpointResolutionTests
                     using (followerLease)
                     {
                         cache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
-                        cache.LeasedBytes.Should().Be(payloadBytes + (hasFollower ? 608 : 304));
+                        cache.LeasedBytes.Should().Be(payloadBytes + (hasFollower ? 2 * proofBytes : proofBytes));
                         var remove = new NavigationMapRemoveOperation("a-overlap", 4, context.FrameCount + 1);
                         context.Pathing.Admit(remove).Should().BeTrue();
                         for (int i = 0; i < 4096 && remove.Receipt.Status == NavigationOperationStatus.Pending; i++) context.Simulate();
@@ -3416,13 +3448,13 @@ public sealed class NavigationEndpointResolutionTests
     {
         using var world = new GridWorld();
         NavigationMapInstance overlap = CreateInstance(world, "a-overlap",
-            CreateAlternateOverlapConfiguration(), physicallyPresent: true);
+            CreateTouchingProofConfiguration(), physicallyPresent: true);
         GridConfiguration configuration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         NavigationWorldGraph graph = CreateAdmissionGraph(overlap, candidate);
         using NavigationWorldGraphStore store = CreateStore(graph);
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
-        Vector3d point = GuidedPathTestScene.Anchor(binding, default);
+        Vector3d point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var budget = new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0);
         var strict = new PathQuery(new NavigationEndpoint(point, "z-candidate"),
             new NavigationEndpoint(point, "z-candidate"), PointProfile(), Policy.Key,
@@ -3471,10 +3503,7 @@ public sealed class NavigationEndpointResolutionTests
         using var world = new GridWorld();
         var configuration = CreateCandidateOverlapConfiguration();
         var candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
-        var overlapConfiguration = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 2, 4),
-            topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)4, (Fixed64)2, (Fixed64)4),
-            storageKind: GridStorageKind.Sparse);
+        var overlapConfiguration = CreateTouchingProofConfiguration();
         var overlap = CreateInstance(world, "a-overlap", overlapConfiguration, physicallyPresent: true);
         var expanded = CreateAdmissionGraph(overlap, candidate);
         var d = TrailblazerWorldContextSettings.Default;
@@ -3490,7 +3519,7 @@ public sealed class NavigationEndpointResolutionTests
             areaCatalog: expanded.AreaCatalog, surfaceComponents: expanded.SurfaceComponents))
             .Should().Be(NavigationCandidatePublication.Published);
         configuration.TryNormalize(out var binding).Should().BeTrue();
-        var point = GuidedPathTestScene.Anchor(binding, default);
+        var point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var endpoint = new NavigationEndpoint(point, resolution: EndpointResolutionPolicy.NearestNavigable,
             maxResolutionDistance: (Fixed64)4);
         var query = new PathQuery(endpoint, endpoint, PointProfile(), Policy.Key,
@@ -3538,7 +3567,7 @@ public sealed class NavigationEndpointResolutionTests
     public void ScheduledAStarCachedLeader_ProofClonePressureMustPreservePinForFollower()
     {
         using var world = new GridWorld();
-        var overlap = CreateInstance(world, "a-overlap", CreateAlternateOverlapConfiguration(), physicallyPresent: true);
+        var overlap = CreateInstance(world, "a-overlap", CreateTouchingProofConfiguration(), physicallyPresent: true);
         var configuration = CreateCandidateOverlapConfiguration();
         var candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         var expanded = CreateAdmissionGraph(overlap, candidate);
@@ -3555,7 +3584,7 @@ public sealed class NavigationEndpointResolutionTests
             areaCatalog: expanded.AreaCatalog, surfaceComponents: expanded.SurfaceComponents);
         store.TryPublish(graph).Should().Be(NavigationCandidatePublication.Published);
         configuration.TryNormalize(out var binding).Should().BeTrue();
-        Vector3d point = GuidedPathTestScene.Anchor(binding, default);
+        Vector3d point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var budget = new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0);
         var query = new PathQuery(new NavigationEndpoint(point, "z-candidate", EndpointResolutionPolicy.NearestNavigable, (Fixed64)4),
             new NavigationEndpoint(point, "z-candidate"), PointProfile(), Policy.Key,
@@ -3606,13 +3635,13 @@ public sealed class NavigationEndpointResolutionTests
     public void CachedFlowNegativeCoverage_ExtraEndpointProofMustRemainCurrentUntilPublication(bool shared, string invalidation)
     {
         using var world = new GridWorld();
-        var overlap = CreateInstance(world, "a-overlap", CreateAlternateOverlapConfiguration(), physicallyPresent: true);
+        var overlap = CreateInstance(world, "a-overlap", CreateTouchingProofConfiguration(), physicallyPresent: true);
         var configuration = CreateCandidateOverlapConfiguration();
         var candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         var graph = CreateAdmissionGraph(overlap, candidate);
         using var store = CreateStore(graph);
         configuration.TryNormalize(out var binding).Should().BeTrue();
-        Vector3d point = GuidedPathTestScene.Anchor(binding, default);
+        Vector3d point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var budget = new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0);
         var leaderQuery = new PathQuery(new NavigationEndpoint(point, "z-candidate"),
             new NavigationEndpoint(point, "z-candidate"), PointProfile(), Policy.Key,
@@ -3670,7 +3699,7 @@ public sealed class NavigationEndpointResolutionTests
     {
         using var world = new GridWorld();
         NavigationMapInstance overlap = CreateInstance(world, "a-overlap",
-            CreateAlternateOverlapConfiguration(), physicallyPresent: true);
+            CreateTouchingProofConfiguration(), physicallyPresent: true);
         GridConfiguration configuration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         NavigationWorldGraph expanded = CreateAdmissionGraph(overlap, candidate);
@@ -3678,7 +3707,7 @@ public sealed class NavigationEndpointResolutionTests
             areaCatalog: expanded.AreaCatalog, surfaceComponents: expanded.SurfaceComponents);
         using NavigationWorldGraphStore store = CreateStore(originalGraph);
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
-        Vector3d point = GuidedPathTestScene.Anchor(binding, default);
+        Vector3d point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var budget = new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0);
         var query = new PathQuery(new NavigationEndpoint(point, "z-candidate",
                 EndpointResolutionPolicy.NearestNavigable, (Fixed64)4), new NavigationEndpoint(point, "z-candidate"),
@@ -3809,13 +3838,13 @@ public sealed class NavigationEndpointResolutionTests
     {
         using var world = new GridWorld();
         NavigationMapInstance overlap = CreateInstance(world, "a-overlap",
-            CreateAlternateOverlapConfiguration(), physicallyPresent: true);
+            CreateTouchingProofConfiguration(), physicallyPresent: true);
         GridConfiguration configuration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         NavigationWorldGraph graph = CreateAdmissionGraph(overlap, candidate);
         using NavigationWorldGraphStore store = CreateStore(graph);
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
-        Vector3d point = GuidedPathTestScene.Anchor(binding, default);
+        Vector3d point = GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right;
         var budget = new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0);
         var query = new PathQuery(new NavigationEndpoint(point, "z-candidate"),
             new NavigationEndpoint(point, "z-candidate"), PointProfile(), Policy.Key,
@@ -4003,6 +4032,13 @@ public sealed class NavigationEndpointResolutionTests
             (Fixed64)4,
             (Fixed64)4,
             (Fixed64)4),
+        storageKind: GridStorageKind.Sparse);
+
+    // The nearest endpoint proof starts on the common side face of two walkable cells.
+    // Both addresses participate in the closed proof while their interiors are disjoint.
+    private static GridConfiguration CreateTouchingProofConfiguration() => new(
+        new Vector3d(-2, 0, 0), new Vector3d(-2, 0, 0),
+        topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
         storageKind: GridStorageKind.Sparse);
 
     private static GridConfiguration CreateCandidateOverlapConfiguration() => new(

@@ -584,18 +584,8 @@ public sealed class NavigationNativeSurfaceEdgeTests
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 (Fixed64)1_073_741_824, Fixed64.One, Fixed64.One));
-        configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
-        binding.Width.Should().Be(3);
-        NavigationMap map = new NavigationMapBuilder("map", binding).Build();
-        binding.TryGetCellPrism(new VoxelIndex(1, 0, 0), out GridCellPrism source).Should().BeTrue();
-        binding.TryGetCellPrism(new VoxelIndex(2, 0, 0), out GridCellPrism target).Should().BeTrue();
-        map.GetNativePortalTemplate(3).TryTranslate(source.Center, out GridNavigationPortal translated)
-            .Should().BeTrue();
-
-        source.Center.X.Should().Be(Fixed64.Zero);
-        target.Center.X.m_rawValue.Should().Be(4_611_686_018_427_387_903L);
-        translated.SourceToTarget.X.m_rawValue.Should().Be(4_611_686_018_427_387_904L);
-        GridCellGeometry.TryCreateNavigationPortal(source, target, out _).Should().BeFalse();
+        configuration.TryNormalize(out _).Should().BeFalse(
+            "the current GridForge coordinate domain rejects a saturated span before geometry reaches navigation");
     }
 
     [Theory]
@@ -713,7 +703,7 @@ public sealed class NavigationNativeSurfaceEdgeTests
         var prepared = new PreparedNavigationMap(map, bakeVersion: 1);
         long expectedTemplateBytes = 24L
             + ((long)map.NativePortalTemplateCount * Unsafe.SizeOf<GridNavigationPortal>());
-        long expectedPreparedBytes = 128L
+        long expectedPreparedBytes = 136L
             + (map.MapId.Length * sizeof(char))
             + ((long)map.Cells.Count * 96L)
             + prepared.BakedCellLookup.RetainedBytes

@@ -62,7 +62,8 @@ public partial class NavSteering
         ISteer? closest = null;
         Fixed64 closestDistSq = avoidRadius * avoidRadius;
 
-        GridScanManager.ScanRadiusInto<ISteer>(
+        // Independent agents continue to steer around each other when terrain overlays change.
+        GridScanManager.Resident.ScanRadiusInto<ISteer>(
             context.World,
             position,
             scanRadius,

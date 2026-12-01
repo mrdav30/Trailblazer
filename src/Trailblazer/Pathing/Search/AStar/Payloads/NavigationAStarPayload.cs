@@ -35,7 +35,7 @@ internal class NavigationAStarPayload
         Fixed64 cost,
         GraphDependencyStamp dependencies,
         ulong? worldChangeSequence,
-        NavigationSurfaceAStarStatus status)
+        NavigationSurfaceAStarStatus status, ulong compositionReadSequence = 0)
     {
         ChronicleGuard.ThrowIfNull(guidePoints, nameof(guidePoints));
         ChronicleGuard.ThrowIfNull(
@@ -51,7 +51,8 @@ internal class NavigationAStarPayload
         TransitionInstructions = transitionInstructions;
         Cost = cost;
         Dependencies = dependencies;
-        WorldChangeSequence = worldChangeSequence;
+        CompositionReadSequence = worldChangeSequence ?? compositionReadSequence;
+        _requiresWorldStamp = worldChangeSequence.HasValue;
         Status = status;
     }
 
@@ -67,7 +68,9 @@ internal class NavigationAStarPayload
 
     internal GraphDependencyStamp Dependencies { get; }
 
-    internal ulong? WorldChangeSequence { get; }
+    private readonly bool _requiresWorldStamp;
+    internal ulong CompositionReadSequence { get; }
+    internal ulong? WorldChangeSequence => _requiresWorldStamp ? CompositionReadSequence : null;
 
     internal NavigationSurfaceAStarStatus Status { get; }
 

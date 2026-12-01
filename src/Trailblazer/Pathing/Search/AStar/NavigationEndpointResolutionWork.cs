@@ -9,6 +9,7 @@ using System;
 using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Grids.Topology;
+using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
 
@@ -208,6 +209,7 @@ internal sealed class NavigationEndpointResolutionWork
                 return Finish(NavigationEndpointResolutionStatus.CostOverflow);
             // Generation storage and the cursor are constructed from the same map capacity,
             // and Begin rejects a graph whose count exceeds that storage before discovery.
+            Array.Sort(_workspace.CoveredAddressGenerations, 0, _workspace.CoveredAddressGenerationCount);
             _world.TryBeginCoveredAddresses(
                 _workspace.CoveredAddressCursor,
                 minimum,
@@ -300,10 +302,25 @@ internal sealed class NavigationEndpointResolutionWork
         _discoveryComplete = _mapOrdinal >= _graph.MapCount;
     }
 
-    private bool ConsiderCandidate(GridCoveredAddress candidate)
+    internal bool ConsiderCandidate(GridCoveredAddress candidate)
     {
-        // Covered generations originate from this graph's configuration index.
-        _graph.TryGetMapId(candidate.ConfigurationKey, out string mapId);
+        // A map-qualified spatial request narrows discovery to that generation.
+        // The candidate and its body still occupy the world's visible cells.
+        if (_world.MayHaveOverlappingRegistrations)
+        {
+            var cell = new WorldVoxelIndex(_world.SpawnToken, candidate.GridIndex, candidate.GridSpawnToken, candidate.VoxelIndex);
+            var visibility = _world.GetCellVisibility(cell, _meter.RemainingLookupProbes, out int probes);
+            _meter.TryConsumeLookupProbes(probes);
+            if (visibility == GridCellVisibility.ProbeLimitReached || visibility == GridCellVisibility.Stale)
+            {
+                Finish(visibility == GridCellVisibility.Stale ? NavigationEndpointResolutionStatus.Stale
+                    : NavigationEndpointResolutionStatus.BudgetExceeded);
+                return false;
+            }
+            if (visibility != GridCellVisibility.Visible)
+                return true;
+        }
+        _graph.TryGetMapId(candidate.ConfigurationKey, candidate.GridIndex, candidate.GridSpawnToken, out string mapId);
         if (!_graph.TryGetNodeRef(
                 new NavigationCellAddress(mapId, candidate.VoxelIndex),
                 out NavigationNodeRef node))
@@ -617,17 +634,20 @@ internal sealed class NavigationEndpointResolutionWork
             && (!_arrivalRadius.HasValue || GridCellGeometry.IsNavigationBodyAnchorValid(
                 prism, state.FootAnchor, _evaluator.Profile.Shape.Radius, _evaluator.Profile.Shape.Height, default)))
         {
-            if (!ConsiderMedium(
-                    TraversalMedium.Solid,
-                    state.FootAnchor,
-                    ref qualifyingMedia,
-                    ref resolutionMedium,
-                    ref footAnchor,
-                    ref distance))
+            bool available = true;
+            if (_world.MayHaveOverlappingRegistrations)
             {
-                Finish(NavigationEndpointResolutionStatus.CostOverflow);
-                return false;
+                var placement = _volumeEvaluator.EvaluateSurfaceSegment(node, node, state.FootAnchor, state.FootAnchor,
+                    _meter, _workspace.Dependencies);
+                if (placement > NavigationVolumeAnchorStatus.Unavailable)
+                {
+                    Finish((NavigationEndpointResolutionStatus)((byte)placement + 2));
+                    return false;
+                }
+                available = placement == NavigationVolumeAnchorStatus.Success;
             }
+            if (available && !ConsiderSolid(state.FootAnchor, ref qualifyingMedia, ref resolutionMedium, ref footAnchor, ref distance))
+                return false;
         }
 
         TraversalMedia requestedVolume = _media & TraversalMedia.AnyVolume;
@@ -668,6 +688,15 @@ internal sealed class NavigationEndpointResolutionWork
             }
         }
         return qualifyingMedia != TraversalMedia.None;
+    }
+
+    private bool ConsiderSolid(Vector3d candidateAnchor, ref TraversalMedia qualifyingMedia,
+        ref TraversalMedium resolutionMedium, ref Vector3d footAnchor, ref Fixed64 distance)
+    {
+        if (ConsiderMedium(TraversalMedium.Solid, candidateAnchor, ref qualifyingMedia, ref resolutionMedium, ref footAnchor, ref distance))
+            return true;
+        Finish(NavigationEndpointResolutionStatus.CostOverflow);
+        return false;
     }
 
     private bool ConsiderMedium(

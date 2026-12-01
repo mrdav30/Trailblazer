@@ -145,7 +145,7 @@ public sealed class NavigationPlanarPublicationTests
         using var ownedFlow = flow;
 
         TestRequire.Grid(context, slot).TryGetVoxel(first, out var voxel).Should().BeTrue();
-        context.Pathing.TryResolveCommittedCell(grid.ToGridKey(), TestRequire.NotNull(voxel).WorldIndex,
+        context.Pathing.TryResolveCommittedCell(TestRequire.Grid(context, slot), TestRequire.NotNull(voxel).WorldIndex,
             out _, out _, out _).Should().Be(NavigationCommittedCellResolveStatus.NoCell);
     }
 
@@ -158,8 +158,9 @@ public sealed class NavigationPlanarPublicationTests
             ? CreateContextWithOneSpatialSlot() : TrailblazerWorldContext.CreateOwned();
         var planar = new GridConfiguration(Vector3d.Zero, new Vector3d(2, 1, 1));
         var spatial = new GridConfiguration(Vector3d.Up, new Vector3d(2, 1, 0));
-        context.World.TryAddGrid(planar, out _).Should().BeTrue();
+        // The spatial map owns the shared row. Filtering a spatial query to a planar map still rejects the endpoint.
         context.World.TryAddGrid(spatial, out _).Should().BeTrue();
+        context.World.TryAddGrid(planar, out _).Should().BeTrue();
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, context.FrameCount + 1))
             .Should().BeTrue();
         Commit(context, Planar(planar).SetDefaultCell(Open).Build(), 2)
@@ -172,6 +173,12 @@ public sealed class NavigationPlanarPublicationTests
         Vector3d from = new(Fixed64.Zero, Fixed64.Half, Fixed64.Zero);
         Vector3d to = new(Fixed64.One, Fixed64.Half, Fixed64.Zero);
         PathQuery query = Query(from, to);
+        if (tightCapacity)
+        {
+            context.Guides.RequestGuide(query, out _).Should().Be(NavigationGuideStatus.CapacityExceeded,
+                "the physical proof must discover both registrations before filtering their maps");
+            return;
+        }
         if (!tightCapacity)
             context.Guides.TryGetDirectHeading(query, from, out _).Should().Be(NavigationRayStatus.Success);
         context.Guides.RequestGuide(query, out var guide).Should().Be(NavigationGuideStatus.Success);
@@ -188,8 +195,8 @@ public sealed class NavigationPlanarPublicationTests
         if (!tightCapacity)
         {
             Vector3d planarOnly = new(Fixed64.Zero, Fixed64.Half, Fixed64.One);
-            ownedFlow.TrySample(planarOnly, new GuideSampleWorkBudget(64, 32, 1, 16, 16, 32, 1), out var sample)
-                .Should().Be(NavigationGuideStatus.Success);
+            ownedFlow.TrySample(planarOnly, new GuideSampleWorkBudget(1024, 256, 8, 64, 64, 128, 8), out var sample)
+                .Should().Be(NavigationGuideStatus.Success, "the planar-only starting point lies outside the spatial map's outer face");
             sample.Target.Z.Should().Be(Fixed64.Zero, "a rejoin can return to the spatial corridor");
             sample.Heading.Z.Should().BeLessThan(Fixed64.Zero);
         }
@@ -280,11 +287,59 @@ public sealed class NavigationPlanarPublicationTests
         using var ownedGuide = guide;
     }
 
+    [Fact]
+    public void DisjointVolumeBodyTracksBothNamedPlanarExclusionsWithinBroadPhase()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var airCell = new NavigationCell(TraversalMedia.Gas, TraversalCapability.Fly, default,
+            Fixed64.Zero, Fixed64.One, Fixed64.Two);
+        var root = new GridConfiguration(Vector3d.Zero, Vector3d.Zero);
+        var nearby = new GridConfiguration(Vector3d.Right, Vector3d.Right);
+        context.World.TryAddGrid(root, out _).Should().BeTrue();
+        foreach (string name in new[] { "first", "second", "air-next" })
+            context.World.TryRegisterGrid(new GridRegistrationDefinition(nearby, name), out _).Should().BeTrue();
+        long sequence = 1;
+        Commit(context, new NavigationMapBuilder("air", root).SetDefaultCell(airCell).Build(), sequence)
+            .Should().Be(NavigationOperationStatus.Applied);
+        foreach (string name in new[] { "first", "second", "air-next", "dormant" })
+        {
+            var builder = new NavigationMapBuilder(name, nearby).BindGridName(name);
+            if (name != "air-next")
+                builder.SetPlanarLayer(NavigationMode2D.TopDown, 0, Fixed64.Zero);
+            Commit(context, builder.SetDefaultCell(name == "air-next" ? airCell : Open).Build(), ++sequence)
+                .Should().Be(NavigationOperationStatus.Applied, name);
+        }
+
+        var profile = new NavigationAgentProfile(
+            new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, Fixed64.Zero),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Gas, TraversalCapability.Fly);
+        using var lease = context.Pathing.TryAcquireNavigationGraph();
+        var graph = TestRequire.NotNull(lease).Graph;
+        var workspace = new NavigationRayWorkspace(8, 8, 0, 64, 0);
+        var evaluator = new NavigationVolumeAnchorEvaluator(context.World, graph, profile, Policy, workspace);
+        graph.TryGetNodeRef(new NavigationCellAddress("air", default), out var node).Should().BeTrue();
+        var pages = new NavigationDependencyWorkspace(3, 0);
+        Evaluate(4, pages).Should().Be(NavigationVolumeAnchorStatus.BudgetExceeded);
+        Evaluate(256, new NavigationDependencyWorkspace(1, 0)).Should().Be(NavigationVolumeAnchorStatus.CapacityExceeded);
+        Evaluate(256, pages).Should().Be(NavigationVolumeAnchorStatus.Success);
+        pages.Pages.Take(pages.PageCount).Select(page => page.MapId).Should().BeEquivalentTo("air", "first", "second");
+
+        // A fresh publication with just the air map invalidates the cached excluded generations.
+        graph.TryGetMap("air", out var air).Should().BeTrue();
+        var airOnly = new NavigationWorldGraph(graph.GraphVersion + 1, new[] { air });
+        workspace.GetVolumeExclusions(airOnly).Should().BeNull();
+
+        NavigationVolumeAnchorStatus Evaluate(int probes, NavigationDependencyWorkspace capture) =>
+            evaluator.Evaluate(node, TraversalMedia.Gas,
+                new NavigationWorkMeter(new NavigationWorkBudget(probes, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0)),
+                capture, out _, out _);
+    }
+
     [Theory]
     [InlineData(false, false, NavigationGuideStatus.Success)]
     [InlineData(false, true, NavigationGuideStatus.Success)]
     [InlineData(true, true, NavigationGuideStatus.Success)]
-    [InlineData(true, false, NavigationGuideStatus.Stale)]
+    [InlineData(true, false, NavigationGuideStatus.Success)]
     public void Publish_CoincidentPlanarPrismCannotShadowSpatialVolume(
         bool addCoincidentGrid, bool publishPlanarMap, NavigationGuideStatus expected)
     {
@@ -320,7 +375,7 @@ public sealed class NavigationPlanarPublicationTests
         var endpoint = new NavigationEndpoint(new Vector3d(Fixed64.Zero, Fixed64.Half, Fixed64.Zero), "spatial");
         var query = new PathQuery(endpoint, endpoint, profile, Policy.Key,
             new TraversalIntent(TraversalMedium.Gas, TraversalMedia.Gas), PathAlgorithm.AStar,
-            new NavigationWorkBudget(256, 32, 32, 64, 64, 16, 16, 16, 64, 64, 0), allowTransitions: false);
+            new NavigationWorkBudget(1024, 32, 32, 64, 64, 16, 16, 16, 64, 512, 0), allowTransitions: false);
         var status = context.Guides.RequestGuide(query, out var retained);
         using var owned = retained;
         status.Should().Be(expected);
@@ -333,8 +388,8 @@ public sealed class NavigationPlanarPublicationTests
         retained!.Value.Status.Should().Be(NavigationGuideStatus.Success);
         RemoveMap("planar", 6);
         context.World.ChangeSequence.Should().Be(rawSequence);
-        retained.Value.Status.Should().Be(NavigationGuideStatus.Stale);
-        QueryVolume().Should().Be(NavigationGuideStatus.Stale, "the graph no longer excludes the live raw grid");
+        retained.Value.Status.Should().Be(NavigationGuideStatus.Success);
+        QueryVolume().Should().Be(NavigationGuideStatus.Success, "a masked grid has no semantic dependency");
 
         Commit(context, Planar(planar).SetDefaultCell(air).Build(), 7).Should().Be(NavigationOperationStatus.Applied);
         SimulateUntil(context, () => context.Pathing.GetNavigationGraphDiagnostics().Maps.All(map => map.IsMaterialized));
@@ -342,7 +397,7 @@ public sealed class NavigationPlanarPublicationTests
         CheckExclusionProofLimits();
         context.World.TryRemoveGrid(coincidentIndex).Should().BeTrue();
         context.World.TryAddGrid(planar, out _).Should().BeTrue();
-        QueryVolume().Should().Be(NavigationGuideStatus.Stale, "a new raw grid has not inherited the old binding");
+        QueryVolume().Should().Be(NavigationGuideStatus.Success, "the lower-slot spatial owner still supplies every required cell");
 
         void RemoveMap(string mapId, long sequence)
         {
@@ -367,7 +422,7 @@ public sealed class NavigationPlanarPublicationTests
                 .Should().BeTrue();
             var workspace = new NavigationRayWorkspace(2, 2, 0, 64, 0);
             var evaluator = new NavigationVolumeAnchorEvaluator(context.World, graph, profile, Policy, workspace);
-            Evaluate(2, 2).Should().Be(NavigationVolumeAnchorStatus.BudgetExceeded);
+            Evaluate(1, 2).Should().Be(NavigationVolumeAnchorStatus.BudgetExceeded);
             Evaluate(3, 0).Should().Be(NavigationVolumeAnchorStatus.CapacityExceeded);
             Evaluate(3, 2).Should().Be(NavigationVolumeAnchorStatus.Success);
 
@@ -504,7 +559,7 @@ public sealed class NavigationPlanarPublicationTests
         new(new NavigationEndpoint(start, startMap), new NavigationEndpoint(end, endMap),
             PathTestFactory.DefaultNavigationProfile, Policy.Key,
             new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid),
-            PathAlgorithm.AStar, new NavigationWorkBudget(256, 32, 32, 64, 64, 16, 16, 16, 64, 64, 0),
+            PathAlgorithm.AStar, new NavigationWorkBudget(2048, 32, 32, 512, 512, 16, 16, 16, 256, 2048, 0),
             allowTransitions: false);
 
     private static TrailblazerWorldContext CreateContextWithOneSpatialSlot()

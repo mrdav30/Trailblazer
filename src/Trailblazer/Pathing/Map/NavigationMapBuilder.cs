@@ -24,6 +24,7 @@ public sealed class NavigationMapBuilder
     private readonly SwiftList<NavigationConnection> _connections = new();
     private readonly SwiftList<TraversalTransitionDefinition> _transitions = new();
     private readonly SwiftList<TraversalTransitionRule> _transitionRules = new();
+    private string? GridName { get; set; }
     private NavigationCell? _defaultCell;
     private NavigationPlanarBinding? _planarBinding;
     private SwiftList<NavigationPlanarSupport>? _planarSupports;
@@ -66,6 +67,14 @@ public sealed class NavigationMapBuilder
         GridConfiguration gridConfiguration)
         : this(mapId, Normalize(gridConfiguration))
     {
+    }
+
+    /// <summary>Binds this bake to the named GridForge registration with the expected normalized geometry.</summary>
+    public NavigationMapBuilder BindGridName(string gridName)
+    {
+        ChronicleGuard.ThrowIfArgument(string.IsNullOrWhiteSpace(gridName), nameof(gridName));
+        GridName = gridName;
+        return this;
     }
 
     /// <summary>Sets the selected grid layer and world Y embedding for a planar bake.</summary>
@@ -185,7 +194,8 @@ public sealed class NavigationMapBuilder
             transitionRules,
             _defaultCell,
             _planarBinding,
-            supports);
+            supports,
+            GridName);
     }
 
     private NavigationPlanarSupport[] BuildPlanarSupports()

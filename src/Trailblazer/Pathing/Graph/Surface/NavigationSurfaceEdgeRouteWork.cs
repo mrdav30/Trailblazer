@@ -36,6 +36,7 @@ internal struct NavigationSurfaceEdgeRouteWork
     private int _targetPointOrdinal;
     private bool _emitPoints;
     private bool _explicit;
+    private bool _previousUnequalPortal;
     private bool _hasDependencyNode;
 
     internal NavigationSurfaceEdgeRouteStatus Begin(
@@ -65,19 +66,65 @@ internal struct NavigationSurfaceEdgeRouteWork
 
     internal NavigationSurfaceEdgeRouteStatus Advance(
         NavigationWorkMeter meter,
-        ref int connectionStepRemaining)
+        ref int connectionStepRemaining,
+        NavigationVolumeAnchorEvaluator? body = null,
+        NavigationDependencyWorkspace? dependencies = null)
     {
         if (_pointOrdinal < _pointCount)
             return NavigationSurfaceEdgeRouteStatus.Point;
         if (_completionStatus != NavigationSurfaceEdgeRouteStatus.Pending)
             return _completionStatus;
-        return _explicit
-            ? AdvanceExplicit(meter, ref connectionStepRemaining)
-            : AdvanceSimple();
+        if (_explicit)
+            return AdvanceExplicit(meter, ref connectionStepRemaining, body, dependencies);
+
+        TraversalEvaluationStatus evaluation = _evaluator.EvaluateEdge(_source, _edge, out TraversalEdgeEvidence evidence);
+        if (evaluation == TraversalEvaluationStatus.CostOverflow)
+            return Complete(NavigationSurfaceEdgeRouteStatus.CostOverflow);
+        if (evaluation != TraversalEvaluationStatus.Passable)
+            return Complete(NavigationSurfaceEdgeRouteStatus.Impassable);
+        if (body.HasValue)
+        {
+            // The published route turns at the compiled portal, including offset mixed-grid faces.
+            bool certified = body.Value.CanCertifyRectangularPortal(evidence, false, out _)
+                && GridCellGeometry.IsNavigationBodySegmentValid(evidence.SourcePrism, evidence.SourceFootAnchor,
+                    evidence.SourcePortalAnchor, _evaluator.Profile.Shape.Radius, _evaluator.Profile.Shape.Height,
+                    default, evidence.Portal, GridNavigationBodySegmentEndpointAllowance.None)
+                && GridCellGeometry.IsNavigationBodySegmentValid(evidence.TargetPrism, evidence.TargetPortalAnchor,
+                    evidence.TargetFootAnchor, _evaluator.Profile.Shape.Radius, _evaluator.Profile.Shape.Height,
+                    evidence.Portal, default, GridNavigationBodySegmentEndpointAllowance.None);
+            NavigationVolumeAnchorStatus status = certified ? body.Value.EvaluatePortalVisibility(evidence, meter)
+                : CheckPortal(body.Value, evidence, evidence.SourceFootAnchor, evidence.TargetFootAnchor, meter, dependencies!);
+            if (status != NavigationVolumeAnchorStatus.Success)
+                return Complete(MapSurfaceProofFailure(status));
+        }
+        return CompleteSimple(evidence);
     }
 
-    internal Fixed64 Cost => _cost;
+    private static NavigationVolumeAnchorStatus CheckPortal(in NavigationVolumeAnchorEvaluator body,
+        in TraversalEdgeEvidence evidence, Vector3d start, Vector3d? destination,
+        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+    {
+        var status = body.EvaluateSurfaceSegment(evidence.SourceAddress, evidence.SourceAddress,
+            start, evidence.SourcePortalAnchor, meter, dependencies);
+        if (status == NavigationVolumeAnchorStatus.Success)
+            status = body.EvaluateSurfaceSegment(evidence.SourceAddress, evidence.TargetAddress,
+                evidence.SourcePortalAnchor, evidence.TargetPortalAnchor, meter, dependencies);
+        if (status == NavigationVolumeAnchorStatus.Success && destination.HasValue)
+            status = body.EvaluateSurfaceSegment(evidence.TargetAddress, evidence.TargetAddress,
+                evidence.TargetPortalAnchor, destination.Value, meter, dependencies);
+        return status;
+    }
 
+    internal static NavigationSurfaceEdgeRouteStatus MapSurfaceProofFailure(NavigationVolumeAnchorStatus failure) => failure switch
+    {
+        NavigationVolumeAnchorStatus.BudgetExceeded => NavigationSurfaceEdgeRouteStatus.BudgetExceeded,
+        NavigationVolumeAnchorStatus.CapacityExceeded => NavigationSurfaceEdgeRouteStatus.CapacityExceeded,
+        NavigationVolumeAnchorStatus.CostOverflow => NavigationSurfaceEdgeRouteStatus.CostOverflow,
+        NavigationVolumeAnchorStatus.Stale => NavigationSurfaceEdgeRouteStatus.Stale,
+        _ => NavigationSurfaceEdgeRouteStatus.Impassable
+    };
+
+    internal Fixed64 Cost => _cost;
     internal bool HasCurrentPoint => _pointOrdinal < _pointCount;
 
     internal NavigationAStarGuidePoint CurrentPoint => new(
@@ -138,19 +185,12 @@ internal struct NavigationSurfaceEdgeRouteWork
         _targetPointOrdinal = -1;
         _emitPoints = false;
         _explicit = false;
+        _previousUnequalPortal = false;
         _hasDependencyNode = false;
     }
 
-    private NavigationSurfaceEdgeRouteStatus AdvanceSimple()
+    private NavigationSurfaceEdgeRouteStatus CompleteSimple(in TraversalEdgeEvidence evidence)
     {
-        TraversalEvaluationStatus evaluation = _evaluator.EvaluateEdge(
-            _source,
-            _edge,
-            out TraversalEdgeEvidence evidence);
-        if (evaluation == TraversalEvaluationStatus.CostOverflow)
-            return Complete(NavigationSurfaceEdgeRouteStatus.CostOverflow);
-        if (evaluation != TraversalEvaluationStatus.Passable)
-            return Complete(NavigationSurfaceEdgeRouteStatus.Impassable);
 #if DEBUG
         // Keep assertion-only geometry out of Release, including its prerequisite work.
         bool validSourceSegment = GridCellGeometry.IsNavigationBodySegmentValid(
@@ -204,8 +244,8 @@ internal struct NavigationSurfaceEdgeRouteWork
     }
 
     private NavigationSurfaceEdgeRouteStatus AdvanceExplicit(
-        NavigationWorkMeter meter,
-        ref int connectionStepRemaining)
+        NavigationWorkMeter meter, ref int connectionStepRemaining,
+        NavigationVolumeAnchorEvaluator? body, NavigationDependencyWorkspace? dependencies)
     {
         if (connectionStepRemaining == 0)
         {
@@ -237,7 +277,10 @@ internal struct NavigationSurfaceEdgeRouteWork
         Vector3d sourceAnchor = evidence.SourcePortalAnchor;
         Vector3d targetAnchor = evidence.TargetPortalAnchor;
 
-        if (_portalOrdinal == 0)
+        bool first = _portalOrdinal == 0;
+        Vector3d approachStart = first ? connection.EntryAnchor : _incomingTargetAnchor;
+        bool final = semantic == TraversalExplicitEdgeStatus.Passable;
+        if (first)
         {
             if (!GridCellGeometry.IsNavigationBodySegmentValid(
                     evidence.SourcePrism,
@@ -288,7 +331,7 @@ internal struct NavigationSurfaceEdgeRouteWork
         _portalOrdinal++;
         _incomingPortal = outgoing;
         _incomingTargetAnchor = targetAnchor;
-        if (semantic == TraversalExplicitEdgeStatus.Passable)
+        if (final)
         {
             if (!GridCellGeometry.IsNavigationBodySegmentValid(
                     evidence.TargetPrism,
@@ -320,6 +363,31 @@ internal struct NavigationSurfaceEdgeRouteWork
             _cost = evidence.Cost;
             _completionStatus = NavigationSurfaceEdgeRouteStatus.Passable;
         }
+        if (body.HasValue)
+        {
+            bool certified = body.Value.CanCertifyRectangularPortal(evidence, _previousUnequalPortal, out bool unequal);
+            _previousUnequalPortal = certified && unequal;
+            NavigationVolumeAnchorStatus status;
+            if (certified)
+            {
+                status = body.Value.EvaluatePortalVisibility(evidence, meter);
+            }
+            else
+            {
+                status = NavigationVolumeAnchorStatus.Success;
+                if (first && evidence.SourceFootAnchor != connection.EntryAnchor)
+                    status = body.Value.EvaluateSurfaceSegment(evidence.SourceAddress, evidence.SourceAddress,
+                        evidence.SourceFootAnchor, connection.EntryAnchor, meter, dependencies!);
+                if (status == NavigationVolumeAnchorStatus.Success)
+                    status = CheckPortal(body.Value, evidence, approachStart, final ? connection.ExitAnchor : null,
+                        meter, dependencies!);
+                if (status == NavigationVolumeAnchorStatus.Success && final && connection.ExitAnchor != evidence.TargetFootAnchor)
+                    status = body.Value.EvaluateSurfaceSegment(evidence.TargetAddress, evidence.TargetAddress,
+                        connection.ExitAnchor, evidence.TargetFootAnchor, meter, dependencies!);
+            }
+            if (status != NavigationVolumeAnchorStatus.Success)
+                return Complete(MapSurfaceProofFailure(status));
+        }
         return _pointCount == 0
             ? _completionStatus
             : NavigationSurfaceEdgeRouteStatus.Point;
@@ -328,6 +396,7 @@ internal struct NavigationSurfaceEdgeRouteWork
     private NavigationSurfaceEdgeRouteStatus Complete(
         NavigationSurfaceEdgeRouteStatus status)
     {
+        _pointCount = 0;
         _completionStatus = status;
         return status;
     }

@@ -14,6 +14,56 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DTests
 {
     [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void BankBoundNavigatorRequiresItsOwnPlanarFloorAcrossASpatialBridge(PathAlgorithm algorithm)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var banks = new GridConfiguration(Vector3d.Zero, Vector3d.Right * 2,
+            storageKind: GridForge.Grids.Storage.GridStorageKind.Sparse);
+        var deck = new GridConfiguration(Vector3d.Right, Vector3d.Right);
+        VoxelIndex gap = new VoxelIndex(1, 0, 0);
+        VoxelIndex east = new VoxelIndex(2, 0, 0);
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(banks, "shore"),
+            new[] { default(VoxelIndex), east }, out ushort shore).Should().BeTrue();
+        context.World.TryRegisterGrid(new GridRegistrationDefinition(deck, "bridge", 5), out ushort bridge).Should().BeTrue();
+        context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)).Should().BeTrue();
+        PublishLayer(context, new NavigationMapBuilder("plane", banks).BindGridName("shore")
+            .SetPlanarLayer(NavigationMode2D.TopDown, 0, Fixed64.Zero).SetDefaultCell(Open).Build(), 2);
+        PublishLayer(context, new NavigationMapBuilder("spatial-deck", deck).BindGridName("bridge")
+            .SetDefaultCell(Open).Build(), 3);
+        context.World.PickPhysicalCell(Vector3d.Right, out var winner, out _)
+            .Should().Be(GridForge.Grids.Topology.GridPhysicalPickStatus.Present);
+        winner!.GridIndex.Should().Be(bridge);
+
+        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        var destination = new NavigationCellAddress("plane", east);
+        navigator.ApplyGuidedTrekRequest(destination, Policy.Key, algorithm, Budget).Should().Be(NavigationGuideStatus.NoPath);
+        navigator.Pose.Center.Should().Be(Vector2d.Zero);
+
+        // Keep the physical winner in place. Only the bank's own local middle address changes.
+        context.World.ActiveGrids[shore].TryAddVoxel(gap, out _).Should().BeTrue();
+        for (int i = 0; i < 16; i++)
+        {
+            context.Simulate();
+            context.LateSimulate();
+        }
+        navigator.ApplyGuidedTrekRequest(destination, Policy.Key, algorithm, Budget).Should().Be(NavigationGuideStatus.Success);
+        var occupied = new List<VoxelIndex>();
+        for (int i = 0; i < 16 && !navigator.HasArrived; i++)
+        {
+            Step(context, navigator);
+            WorldVoxelIndex exact = Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, navigator));
+            exact.GridIndex.Should().Be(shore);
+            occupied.Add(exact.VoxelIndex);
+        }
+        occupied.Should().Contain(gap);
+        navigator.HasArrived.Should().BeTrue();
+        navigator.LastCommittedCell!.Value.Address.Should().Be(destination);
+    }
+
+    [Theory]
     [InlineData(PathAlgorithm.AStar, false)]
     [InlineData(PathAlgorithm.FlowField, false)]
     [InlineData(PathAlgorithm.AStar, true)]

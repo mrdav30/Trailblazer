@@ -1335,7 +1335,7 @@ public sealed class NavigationGraphCapacityTests
         }
 
         NavigationGraphDiagnosticsSnapshot diagnostics = context.Pathing.GetNavigationGraphDiagnostics();
-        maximumObservedActiveSnapshotBytes.Should().Be(50_855_688,
+        maximumObservedActiveSnapshotBytes.Should().Be(50_855_768,
             "the active envelope includes the published root plus retained operation, "
             + "composition, the exact unpublished materialized candidate, and affected-component "
             + "work at the largest overlay boundary "
@@ -1349,7 +1349,7 @@ public sealed class NavigationGraphCapacityTests
             + "whole-map, and transition-refresh source nodes beyond the batch count");
         diagnostics.ActiveSnapshotBytes.Should().BeLessThanOrEqualTo(settings.MaxActiveSnapshotBytes);
         diagnostics.PersistentGraphPageCount.Should().BeLessThanOrEqualTo(settings.MaxPersistentGraphPages);
-        diagnostics.ActiveSnapshotBytes.Should().Be(17_996_832,
+        diagnostics.ActiveSnapshotBytes.Should().Be(17_996_904,
             "endpoint incidence adds a 32-byte index field block, a 288-byte outer root, "
             + "262,528 bytes for four 1,025-address inner maps, and 885,600 bytes for "
             + "4,100 one-page owner rows; the automatic seam index adds its 224-byte "

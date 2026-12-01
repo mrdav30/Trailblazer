@@ -63,7 +63,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/SwiftCollections
-          ref: 7c2fa696f10d88194f5a895aaafd7debd8e27574
+          ref: 4d22e574c8de08b944b6796027c9f253ddde91a7
           path: SwiftCollections
           persist-credentials: false
 
@@ -72,7 +72,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/GridForge
-          ref: 7f929b7ec0ec13566c40094a0c424d5a2b701a28
+          ref: 7bbb14210b26c4dbf6737db69beadf68acab26e7
           path: GridForge
           persist-credentials: false
 
@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/Gravitas
-          ref: 9c372a74274022d9a737cb1747a014c44b4b9732
+          ref: f219c076cdbc5108e46d6595ed9fb3b4b1f6ee40
           path: Gravitas
           persist-credentials: false
 

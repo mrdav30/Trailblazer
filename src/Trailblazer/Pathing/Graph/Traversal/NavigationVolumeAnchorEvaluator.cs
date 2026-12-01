@@ -7,7 +7,9 @@
 
 using System;
 using FixedMathSharp;
+using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using GridForge.Utility;
 
@@ -19,14 +21,14 @@ internal readonly struct NavigationVolumeAnchorEvaluator
     private readonly GridWorld _world;
     private readonly NavigationWorldGraph _graph;
     private readonly NavigationAgentProfile _profile;
-    private readonly NavigationAreaPolicy _areaPolicy;
+    private readonly NavigationAreaPolicy? _areaPolicy;
     private readonly NavigationRayWorkspace _workspace;
 
     internal NavigationVolumeAnchorEvaluator(
         GridWorld world,
         NavigationWorldGraph graph,
         NavigationAgentProfile profile,
-        NavigationAreaPolicy areaPolicy,
+        NavigationAreaPolicy? areaPolicy,
         NavigationRayWorkspace workspace)
     {
         _world = world;
@@ -98,6 +100,82 @@ internal readonly struct NavigationVolumeAnchorEvaluator
             out _);
     }
 
+    internal static bool MayOverlapSurfaceBody(GridWorld world, NavigationAgentProfile profile, Vector3d start, Vector3d end)
+    {
+        if (!world.MayHaveOverlappingRegistrations)
+            return false;
+        Fixed64 radius = profile.Shape.Radius;
+        Vector3d min = Vector3d.Min(start, end) - new Vector3d(radius, Fixed64.Zero, radius);
+        Vector3d max = Vector3d.Max(start, end) + new Vector3d(radius, profile.Shape.Height, radius);
+        return world.MayHaveOverlapInBounds(min, max);
+    }
+
+    internal NavigationVolumeAnchorStatus EvaluatePlacement(NavigationCellAddress address, Vector3d foot,
+        TraversalMedium medium, NavigationWorkMeter meter)
+    {
+        return Trace(address, address, foot, foot, NavigationCell.ToMedia(medium), meter, _workspace.Dependencies, out _);
+    }
+
+    internal bool CanCertifyRectangularPortal(in TraversalEdgeEvidence evidence, bool previousUnequal,
+        out bool unequal)
+    {
+        _graph.TryGetMap(evidence.SourceAddress.MapId, out var source);
+        _graph.TryGetMap(evidence.TargetAddress.MapId, out var target);
+        unequal = source.Map.GridBinding.Key.TopologyMetrics != target.Map.GridBinding.Key.TopologyMetrics;
+        return CanCertifyRectangularPortal(unequal || previousUnequal, evidence.Portal.FaceKind,
+            evidence.SourcePrism, evidence.TargetPrism, _profile.Shape.Radius);
+    }
+
+    internal static bool CanCertifyRectangularPortal(bool heterogeneous, VoxelContactFaceKind face,
+        in GridCellPrism source, in GridCellPrism target, Fixed64 radius) =>
+        heterogeneous && face == VoxelContactFaceKind.Vertical
+        && source.TopologyKind == GridTopologyKind.RectangularPrism
+        && target.TopologyKind == GridTopologyKind.RectangularPrism
+        && radius <= FixedMath.Min(source.PlanarInradius, target.PlanarInradius);
+
+    internal NavigationVolumeAnchorStatus EvaluatePortalVisibility(in TraversalEdgeEvidence evidence, NavigationWorkMeter meter)
+    {
+        // Per-prism clearance constrains the body at every nonportal wall and over the
+        // exact opening height. A rectangular neighbor at least a diameter deep covers
+        // the portion beyond that face. Whole-cell visibility preserves that certificate
+        // even when unequal metrics cannot form a shared GridForge body-trace lattice.
+        var source = EvaluateSurfaceVisibility(evidence.SourceAddress, meter);
+        return source == NavigationVolumeAnchorStatus.Success ? EvaluateSurfaceVisibility(evidence.TargetAddress, meter) : source;
+    }
+
+    internal NavigationVolumeAnchorStatus EvaluateSurfaceVisibility(NavigationCellAddress address, NavigationWorkMeter meter)
+    {
+        _graph.TryGetMap(address.MapId, out var map);
+        var visibility = _world.GetCellVisibility(NavigationPlanarWork.Pin(map, address.Index), meter.RemainingLookupProbes,
+            out int probes, out ulong gridStamp);
+        bool charged = meter.TryConsumeLookupProbes(probes);
+        System.Diagnostics.Debug.Assert(charged, "GridForge obeys the supplied lookup ceiling.");
+        return visibility switch
+        {
+            GridCellVisibility.Visible => gridStamp == map.GridLastChangeSequence
+                ? NavigationVolumeAnchorStatus.Success : NavigationVolumeAnchorStatus.Stale,
+            GridCellVisibility.Stale => NavigationVolumeAnchorStatus.Stale,
+            GridCellVisibility.ProbeLimitReached => NavigationVolumeAnchorStatus.BudgetExceeded,
+            _ => NavigationVolumeAnchorStatus.Unavailable
+        };
+    }
+
+    internal NavigationVolumeAnchorStatus EvaluateSurfaceSegment(NavigationNodeRef source, NavigationNodeRef target,
+        Vector3d startFoot, Vector3d endFoot, NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+    {
+        _graph.TryGetNodeAddress(source, out NavigationCellAddress sourceAddress);
+        _graph.TryGetNodeAddress(target, out NavigationCellAddress targetAddress);
+        return EvaluateSurfaceSegment(sourceAddress, targetAddress, startFoot, endFoot, meter, dependencies);
+    }
+
+    internal NavigationVolumeAnchorStatus EvaluateSurfaceSegment(NavigationCellAddress sourceAddress, NavigationCellAddress targetAddress,
+        Vector3d startFoot, Vector3d endFoot, NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+    {
+        if (!MayOverlapSurfaceBody(_world, _profile, startFoot, endFoot))
+            return NavigationVolumeAnchorStatus.Success;
+        return Trace(sourceAddress, targetAddress, startFoot, endFoot, TraversalMedia.Solid, meter, dependencies, out _);
+    }
+
     private NavigationVolumeAnchorStatus Trace(
         NavigationCellAddress sourceAddress,
         NavigationCellAddress targetAddress,
@@ -132,9 +210,14 @@ internal readonly struct NavigationVolumeAnchorEvaluator
             meter.RemainingCoveredVoxelIntervals);
         long candidateWorkLimit = meter.RemainingGridCandidateWork;
         meter.RecordVolumeUnionCheck();
-        var exclusions = _workspace.GetVolumeExclusions(_graph);
+        bool composed = MayOverlapSurfaceBody(_world, _profile, sourceFootAnchor, targetFootAnchor);
+        var exclusions = composed ? null : _workspace.GetVolumeExclusions(_graph);
         var excludedCandidates = exclusions != null ? _workspace.ExcludedVolumeCandidates : null;
-        GridNavigationBodyTraceReport report = GridTracer.TraceNavigationBodyInto(
+        GridNavigationBodyTraceReport report =
+            composed ? GridTracer.TraceEffectiveNavigationBodyInto(_world, sourceCell, targetCell, sourceFootAnchor,
+                targetFootAnchor, _profile.Shape.Radius, _profile.Shape.Height, _workspace.BodyTraceCells,
+                _workspace.BodyTraceScratch, gridLimit, addressLimit, _workspace.CoveredAddressCapacity, candidateWorkLimit) :
+            GridTracer.TraceNavigationBodyInto(
             _world,
             sourceCell,
             targetCell,
@@ -173,23 +256,33 @@ internal readonly struct NavigationVolumeAnchorEvaluator
 
         if (excludedCandidates is { Count: > 0 })
         {
-            if (!meter.TryConsumeLookupProbes(excludedCandidates.Count))
-                return NavigationVolumeAnchorStatus.BudgetExceeded;
-            foreach (var configuration in excludedCandidates)
+            // GridForge returns excluded candidates in geometry order. Two named planar
+            // registrations may both lie in the expanded discovery region outside the body.
+            GridConfigurationKey? previous = null;
+            foreach (GridConfigurationKey geometry in excludedCandidates)
             {
-                bool found = _graph.TryGetMapId(configuration, out string excludedMapId);
-                System.Diagnostics.Debug.Assert(found, "Excluded generations belong to the captured graph.");
-                if (!dependencies.TryRecordPage(excludedMapId, 0))
-                    return NavigationVolumeAnchorStatus.CapacityExceeded;
+                if (previous == geometry)
+                    continue;
+                previous = geometry;
+                _graph.GetMapBindingRange(geometry, out int start, out int end);
+                if (!meter.TryConsumeLookupProbes(end - start))
+                    return NavigationVolumeAnchorStatus.BudgetExceeded;
+                for (int i = start; i < end; i++)
+                {
+                    if (_graph.TryGetCoveredAddressGeneration(i, out string excludedMap, out var generation)
+                        && exclusions!.Contains(generation.GridSpawnToken)
+                        && !dependencies.TryRecordPage(excludedMap, 0))
+                        return NavigationVolumeAnchorStatus.CapacityExceeded;
+                }
             }
         }
 
-        TraversalMedia passableMedia = requestedMedia & TraversalMedia.AnyVolume;
+        TraversalMedia passableMedia = requestedMedia;
         for (int i = 0; i < _workspace.BodyTraceCells.Count; i++)
         {
             GridNavigationBodyTraceCell traceCell = _workspace.BodyTraceCells[i];
-            if (!_graph.TryGetMapId(traceCell.ConfigurationKey, out string mapId))
-                return NavigationVolumeAnchorStatus.Stale;
+            if (!_graph.TryGetMapId(traceCell.ConfigurationKey, traceCell.Cell.GridIndex, traceCell.Cell.GridSpawnToken, out string mapId))
+                return composed ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Stale;
             bool hasTraceInstance = _graph.TryGetMap(
                 mapId,
                 out NavigationMapInstance traceInstance);
@@ -197,7 +290,7 @@ internal readonly struct NavigationVolumeAnchorEvaluator
                 hasTraceInstance,
                 "the immutable configuration index and map directory are built and replaced together");
             if (!traceInstance.Map.IsSpatial)
-                return NavigationVolumeAnchorStatus.Stale;
+                return NavigationVolumeAnchorStatus.Unavailable;
             if (!IsTraceGenerationCurrent(
                     traceInstance.GridIdentity.Matches(
                         traceCell.Cell.WorldSpawnToken,
@@ -211,17 +304,17 @@ internal readonly struct NavigationVolumeAnchorEvaluator
 
             var traceAddress = new NavigationCellAddress(mapId, traceCell.Cell.VoxelIndex);
             if (!_graph.TryGetNodeRef(traceAddress, out NavigationNodeRef traceNode))
-                return NavigationVolumeAnchorStatus.Stale;
+                return composed ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Stale;
             if (!dependencies.TryRecordPage(
                     mapId,
                     traceNode.CellSlot / NavigationSemanticPage.SlotCount))
             {
                 return NavigationVolumeAnchorStatus.CapacityExceeded;
             }
-            if (traceCell.Role != GridNavigationBodyTraceCellRole.RequiredCoverage)
-                continue;
             if (!traceCell.IsPhysicallyPresent)
             {
+                // The resident trace can also report absent alternatives when its required
+                // prism is missing. Their pages count toward the same negative proof.
                 passableMedia = TraversalMedia.None;
                 continue;
             }
@@ -290,27 +383,21 @@ internal readonly struct NavigationVolumeAnchorEvaluator
         NavigationNodeRef node,
         TraversalMedia media)
     {
-        if ((media & TraversalMedia.Gas) != 0
-            && !new TraversalEvaluator(
-                    _graph,
-                    _profile,
-                    _areaPolicy,
-                    TraversalMedium.Gas)
-                .TryGetPassableNodeState(node, out _))
-        {
+        if ((media & TraversalMedia.Solid) != 0 && !IsPassable(node, TraversalMedium.Solid))
+            media &= ~TraversalMedia.Solid;
+        if ((media & TraversalMedia.Gas) != 0 && !IsPassable(node, TraversalMedium.Gas))
             media &= ~TraversalMedia.Gas;
-        }
-        if ((media & TraversalMedia.Liquid) != 0
-            && !new TraversalEvaluator(
-                    _graph,
-                    _profile,
-                    _areaPolicy,
-                    TraversalMedium.Liquid)
-                .TryGetPassableNodeState(node, out _))
-        {
+        if ((media & TraversalMedia.Liquid) != 0 && !IsPassable(node, TraversalMedium.Liquid))
             media &= ~TraversalMedia.Liquid;
-        }
         return media;
     }
 
+    private bool IsPassable(NavigationNodeRef node, TraversalMedium medium)
+    {
+        TraversalMedia flag = NavigationCell.ToMedia(medium);
+        return _graph.TryGetNodeState(node, medium, out NavigationNodeState state, out _)
+            && state.IsPresent && !state.IsBlocked
+            && (_profile.AllowedMedia & flag) != 0 && _profile.Shape.Height <= state.Cell.HeightClearance
+            && TraversalEvaluator.IsCellPassable(state.Cell, flag, _profile.Capabilities, _profile.Shape.Radius, _areaPolicy, out _);
+    }
 }

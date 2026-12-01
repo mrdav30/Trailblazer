@@ -148,8 +148,7 @@ internal sealed partial class NavigationAStarPayloadCache
     internal GridWorld World => _world;
 
     internal bool IsWorldCurrent(NavigationAStarPayload payload) =>
-        payload.WorldChangeSequence is not ulong sequence
-        || _world.ChangeSequence == sequence;
+        NavigationSearchFinalizationRules.IsWorldProofCurrent(_world, payload.CompositionReadSequence, payload.WorldChangeSequence.HasValue);
 
     internal NavigationAStarQueryStatus TryCreateGuide(
         NavigationWorldGraphStore store,

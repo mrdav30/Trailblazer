@@ -598,10 +598,8 @@ public sealed class TraversalEvaluatorTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SaturatedNativeCenterSpacing_ShouldRejectOverlappingPrismsWithoutAPortal(bool reverse)
+    [Fact]
+    public void SaturatedNativeCenterSpacing_ShouldRejectTheGridBeforeTraversal()
     {
         GridConfiguration configuration = new(
             new Vector3d(-1_073_741_824, 0, 0),
@@ -610,18 +608,22 @@ public sealed class TraversalEvaluatorTests
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 (Fixed64)1_073_741_824, Fixed64.One, Fixed64.One),
             storageKind: GridStorageKind.Sparse);
-        var sourceIndex = new VoxelIndex(reverse ? 2 : 1, 0, 0);
-        var targetIndex = new VoxelIndex(reverse ? 1 : 2, 0, 0);
-        NavigationCell cell = Cell(radius: Fixed64.Half, height: Fixed64.One);
-        using TrailblazerWorldContext context = CreateContext(
-            configuration, sourceIndex, targetIndex, cell, cell, targetPhysicallyPresent: true);
-        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
-        NavigationNodeRef source = Resolve(lease.Graph, sourceIndex);
-        NavigationGraphEdge edge = FindEdge(lease.Graph, source, Resolve(lease.Graph, targetIndex));
+        configuration.TryNormalize(out _).Should().BeFalse(
+            "the current GridForge coordinate domain rejects a saturated span before geometry reaches navigation");
+    }
 
-        new TraversalEvaluator(lease.Graph, Profile(), DefaultPolicy, TraversalMedium.Solid)
-            .EvaluateEdge(source, edge, out _)
-            .Should().Be(TraversalEvaluationStatus.Impassable);
+    [Fact]
+    public void NativePortalTemplate_ShouldRejectAnEdgeWhoseSuppliedSourceOverlapsItsTarget()
+    {
+        using TrailblazerWorldContext context = CreateContext(Cell(), Cell());
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        NavigationNodeRef expectedSource = Resolve(lease.Graph, default);
+        NavigationNodeRef target = Resolve(lease.Graph, new VoxelIndex(1, 0, 0));
+        NavigationGraphEdge edge = FindEdge(lease.Graph, expectedSource, target);
+        var evaluator = new TraversalEvaluator(lease.Graph, Profile(), DefaultPolicy, TraversalMedium.Solid);
+        evaluator.EvaluateEdge(expectedSource, edge, out _).Should().Be(TraversalEvaluationStatus.Passable);
+        // Native edge targets and their source are separate inputs at the traversal boundary.
+        evaluator.EvaluateEdge(target, edge, out _).Should().Be(TraversalEvaluationStatus.Impassable);
     }
 
     [Fact]

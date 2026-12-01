@@ -9,14 +9,16 @@ using System;
 using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Grids.Topology;
+using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
 
 /// <summary>Applies bounded incident automatic-seam changes to one unpublished graph candidate.</summary>
 internal sealed partial class NavigationAutomaticSeamRefreshWork
 {
-    internal const long FixedRetainedBytes = 3_480L;
+    internal const long FixedRetainedBytes = 3_392L;
 
+    private const long EffectiveCursorAdditionalBytes = 280L;
     private const int CursorHeight = 64;
     private const int PairDeltaNodeBytes = 104;
     private const int AddressDeltaNodeBytes = 80;
@@ -117,7 +119,9 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
     private int _sealedIndexPages;
 
     private string? _modeMapId;
-    private GridConfigurationKey _pendingDiscoveryKey;
+    private string? _pendingDiscoveryMapId;
+    private bool _validatedEffectiveRun;
+    private bool _effectiveRun;
     private int _changeIndex;
     private int _overlayMapIndex;
     private int _overlayCellIndex;
@@ -219,6 +223,8 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
 
     internal long RetainedBytes => checked(
         FixedRetainedBytes
+        + (_cursor is GridEffectiveBoundaryContactCursor ? EffectiveCursorAdditionalBytes : 0L)
+        + (_validatorCursor is GridEffectiveBoundaryContactCursor ? EffectiveCursorAdditionalBytes : 0L)
         + (ReferenceEquals(_changedMapIds, PersistentStringMap<bool>.Empty)
             ? 0L
             : _changedMapIds.RetainedBytes)
@@ -332,7 +338,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
             string mapId = _discoveryMapIds.GetKeyAt(_discoveryMapIndex++);
             if (_preparedGraph.TryGetMap(mapId, out NavigationMapInstance instance))
             {
-                _pendingDiscoveryKey = instance.Map.GridBinding.Key;
+                _pendingDiscoveryMapId = instance.MapId;
                 BeginMapMode(mapId, WorkMode.RevalidateMap);
                 return true;
             }
@@ -352,12 +358,12 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
                     continue;
                 if (prior == null)
                 {
-                    BeginDiscovery(next.Map.GridBinding.Key);
+                    BeginDiscovery(next.MapId);
                     return true;
                 }
-                if (!prior.Map.GridBinding.Key.Equals(next.Map.GridBinding.Key))
+                if (!prior.Map.BindingKey.Equals(next.Map.BindingKey))
                 {
-                    _pendingDiscoveryKey = next.Map.GridBinding.Key;
+                    _pendingDiscoveryMapId = next.MapId;
                     BeginMapMode(mapId, WorkMode.RemoveMap);
                     return true;
                 }
@@ -422,7 +428,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
                 return false;
             BeginDiscovery(
                 _preparedGraph.GetInstance(_fullRebuildDiscoverMapIndex++)
-                    .Map.GridBinding.Key);
+                    .MapId);
             return true;
         }
         return false;
@@ -452,12 +458,11 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
             if (!meter.TryConsumeComponentNodes(1))
                 return false;
             GridEventInfo eventInfo = _gridEvents[_gridEventIndex];
-            GridConfigurationKey key = eventInfo.Configuration.ToGridKey();
             switch (eventInfo.ChangeKind)
             {
                 case GridEventKind.GridRemoved:
                     _gridEventIndex++;
-                    if (_sourceGraph.TryGetMapId(key, out string removedMapId))
+                    if (_sourceGraph.TryGetMapId(eventInfo, out string removedMapId))
                     {
                         BeginMapMode(removedMapId, WorkMode.RemoveMap);
                         return true;
@@ -465,9 +470,9 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
                     break;
                 case GridEventKind.GridAdded:
                     _gridEventIndex++;
-                    if (_preparedGraph.TryGetMapId(key, out _))
+                    if (_preparedGraph.TryGetMapId(eventInfo, out string addedMapId))
                     {
-                        BeginDiscovery(key);
+                        BeginDiscovery(addedMapId);
                         return true;
                     }
                     break;
@@ -524,15 +529,14 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
     private bool CompleteMapMode()
     {
         System.Diagnostics.Debug.Assert(
-            _pendingDiscoveryKey.Equals(default(GridConfigurationKey))
+            _pendingDiscoveryMapId == null
                 || _mode is WorkMode.RemoveMap or WorkMode.RevalidateMap,
             "A queued discovery is owned by the map mode that must complete before it begins.");
         FinishMode();
-        if (!_pendingDiscoveryKey.Equals(default(GridConfigurationKey)))
+        if (_pendingDiscoveryMapId is string mapId)
         {
-            GridConfigurationKey key = _pendingDiscoveryKey;
-            _pendingDiscoveryKey = default;
-            BeginDiscovery(key);
+            _pendingDiscoveryMapId = null;
+            BeginDiscovery(mapId);
         }
         return true;
     }
@@ -543,7 +547,10 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         {
             if (!RevalidateCompletedCursor())
                 return false;
-            bool began = _world.TryBeginBoundaryContacts(_pendingDiscoveryKey, _cursor);
+            uint version = _world.Version;
+            _effectiveRun = _world.MayHaveOverlappingRegistrations;
+            bool began = TryBeginContactCursor();
+            bool scopeCurrent = version == _world.Version;
             bool completedCursorCurrent = true;
             if (!began)
                 completedCursorCurrent = IsCompletedCursorCurrent();
@@ -552,10 +559,33 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
                 began,
                 completedCursorCurrent,
                 _hasRunStamp,
-                !(_cursor.RunStamp != _runStamp));
+                _cursor.RunStamp == _runStamp,
+                scopeCurrent);
         }
 
         return AdvanceBegunDiscovery(meter);
+    }
+
+    private bool TryBeginContactCursor()
+    {
+        bool found = _preparedGraph.TryGetMap(_pendingDiscoveryMapId!, out NavigationMapInstance instance);
+        System.Diagnostics.Debug.Assert(found);
+        GridConfigurationKey key = instance.Map.GridBinding.Key;
+        if (_effectiveRun)
+        {
+            if (_cursor is not GridEffectiveBoundaryContactCursor effective)
+                _cursor = effective = new GridEffectiveBoundaryContactCursor();
+            if (instance.Map.GridName == null)
+                return _world.TryBeginEffectiveBoundaryContacts(key, effective);
+            if (!instance.Map.TryCaptureBaseline(_world, ReadOnlySpan<VoxelIndex>.Empty, out GridNavigationBaseline? baseline))
+                return false;
+            var generation = new GridCoveredAddressGeneration(key, baseline!.GridIndex, baseline.GridSpawnToken, baseline.GridLastChangeSequence);
+            return _world.TryBeginEffectiveBoundaryContacts(generation, baseline.WorldSpawnToken, effective);
+        }
+        if (instance.Map.GridName is string required
+            && (!_world.TryGetNamedGrid(required, out VoxelGrid? named) || !named!.Configuration.ToGridKey().Equals(key)))
+            return false;
+        return _world.TryBeginBoundaryContacts(key, _cursor);
     }
 
     internal bool AdvanceDiscoveryAfterCursorStart(
@@ -563,13 +593,16 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         bool began,
         bool completedCursorCurrent,
         bool hadRunStamp,
-        bool runStampMatches)
+        bool runStampMatches,
+        bool scopeCurrent = true)
     {
+        if (!scopeCurrent)
+            return RestartDiscoveryAfterInvalidation();
         if (!began)
         {
             if (!completedCursorCurrent)
                 return RestartDiscoveryAfterInvalidation();
-            _pendingDiscoveryKey = default;
+            _pendingDiscoveryMapId = null;
             FinishMode();
             return true;
         }
@@ -596,30 +629,57 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         {
             return RestartDiscoveryAfterInvalidation();
         }
-        if (outputCount != 0)
+        if (status == GridBoundaryContactCursorStatus.UnsupportedGeometry)
+        {
+            // A supported prefix cannot certify an entire filtered run. Nothing from its first pass was queued.
+            CompleteDiscovery();
+            return true;
+        }
+        bool firstPass = _effectiveRun && !_validatedEffectiveRun;
+        if (firstPass && status == GridBoundaryContactCursorStatus.Complete)
+        {
+            RetainCompletedCursor();
+            _validatedEffectiveRun = true;
+            return true;
+        }
+        if (!firstPass && outputCount != 0)
             PrepareDiscoveredPair(_contact[0]);
         System.Diagnostics.Debug.Assert(
             status != GridBoundaryContactCursorStatus.Complete || outputCount == 0,
             "A one-output boundary-contact advance returns More as soon as it emits that output.");
         if (status == GridBoundaryContactCursorStatus.Complete)
-        {
-            GridBoundaryContactCursor previousValidator = _validatorCursor;
-            _validatorCursor = _cursor;
-            _cursor = previousValidator;
-            _hasValidatorCursor = true;
-            _cursorBegun = false;
-            _pendingDiscoveryKey = default;
-            FinishMode();
-        }
+            CompleteDiscovery();
         return outputCount != 0 || consumed != 0
             || status == GridBoundaryContactCursorStatus.Complete;
     }
 
+    private void CompleteDiscovery()
+    {
+        RetainCompletedCursor();
+        _pendingDiscoveryMapId = null;
+        FinishMode();
+    }
+
+    private void RetainCompletedCursor()
+    {
+        GridBoundaryContactCursor previousValidator = _validatorCursor;
+        _validatorCursor = _cursor;
+        _cursor = previousValidator;
+        _hasValidatorCursor = true;
+        _cursorBegun = false;
+    }
+
+    internal bool TryResolveContactMap(WorldVoxelIndex address, out string mapId)
+    {
+        mapId = string.Empty;
+        return _world.TryGetGrid(address, out VoxelGrid? grid)
+            && _preparedGraph.TryGetMapId(grid!, out mapId) && !_preparedGraph.IsPlanarMap(mapId);
+    }
+
     private void PrepareDiscoveredPair(GridBoundaryContact contact)
     {
-        if (!_preparedGraph.TryGetMapId(contact.SourceConfigurationKey, out string sourceMapId)
-            || !_preparedGraph.TryGetMapId(contact.TargetConfigurationKey, out string targetMapId)
-            || _preparedGraph.IsPlanarMap(sourceMapId) || _preparedGraph.IsPlanarMap(targetMapId))
+        if (!TryResolveContactMap(contact.Contact.Source, out string sourceMapId)
+            || !TryResolveContactMap(contact.Contact.Target, out string targetMapId))
         {
             return;
         }
@@ -1398,11 +1458,12 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         _mode = WorkMode.RevalidateAddress;
     }
 
-    private void BeginDiscovery(GridConfigurationKey key)
+    private void BeginDiscovery(string mapId)
     {
-        if (_preparedGraph.TryGetMapId(key, out string mapId) && _preparedGraph.IsPlanarMap(mapId))
+        if (_preparedGraph.IsPlanarMap(mapId))
             return;
-        _pendingDiscoveryKey = key;
+        _pendingDiscoveryMapId = mapId;
+        _validatedEffectiveRun = false;
         _cursorBegun = false;
         _mode = WorkMode.Discover;
     }
@@ -1538,7 +1599,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         _sourceLinkReady = false;
         _sourceLinksComplete = false;
         _modeMapId = null;
-        _pendingDiscoveryKey = default;
+        _pendingDiscoveryMapId = null;
         _dependencyRowRemaining = 0;
         _changeIndex = 0;
         _overlayMapIndex = 0;

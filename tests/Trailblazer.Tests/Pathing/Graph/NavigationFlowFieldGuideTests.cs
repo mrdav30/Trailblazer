@@ -167,6 +167,43 @@ public sealed class NavigationFlowFieldGuideTests
             : new NavigationCellAddress(initialMapId, default));
     }
 
+    [Theory]
+    [InlineData(-2, false, 64, NavigationGuideStatus.Success, true)]
+    [InlineData(-2, false, 0, NavigationGuideStatus.BudgetExceeded, false)]
+    [InlineData(2, false, 64, NavigationGuideStatus.Success, false)]
+    [InlineData(2, true, 64, NavigationGuideStatus.Stale, false)]
+    public void RebaseChecksTheCapturedCellBeforeSelectingIt(int priority, bool retire, int limit,
+        NavigationGuideStatus expected, bool selected)
+    {
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.Zero);
+        GridWorld world = fixture.World;
+        fixture.Graph.TryGetCoveredAddressGeneration(fixture.NearOrigin.MapId, out var generation).Should().BeTrue();
+        VoxelGrid bank = world.ActiveGrids[generation.GridIndex];
+        bank.TryGetVoxel(fixture.NearOrigin.Index, out Voxel? voxel).Should().BeTrue();
+        Vector3d point = voxel!.WorldPosition;
+        var cursor = new GridCoveredAddressCursor(1);
+        world.TryBeginCoveredAddresses(cursor, point, point, 1).Should().BeTrue();
+        var addresses = new GridCoveredAddress[1];
+        world.AdvanceCoveredAddresses(cursor, new[] { generation }, addresses, 64, 64, 1,
+            out _, out _, out _, out int written);
+        written.Should().Be(1);
+        addresses[0].VoxelIndex.Should().Be(fixture.NearOrigin.Index);
+        world.TryRegisterGrid(new GridRegistrationDefinition(bank.Configuration, "middle", -1), out _).Should().BeTrue();
+        world.TryRegisterGrid(new GridRegistrationDefinition(bank.Configuration, "mask", priority), out _).Should().BeTrue();
+        if (retire)
+            world.TryRemoveGrid(bank.GridIndex).Should().BeTrue();
+
+        var meter = new GuideSampleWorkMeter(new GuideSampleWorkBudget(limit, 0, 0, 0, 1, 0, 0));
+        bool found = false;
+        Fixed64 distance = Fixed64.Zero;
+        NavigationCellAddress best = default;
+        NavigationSelectedEdgeProgressWork.ConsiderCandidate(world, fixture.Graph, fixture.Far, TraversalMedium.Solid,
+            point, addresses[0], ref meter, ref found, ref distance, ref best).Should().Be(expected);
+        found.Should().Be(selected);
+        best.Should().Be(selected ? fixture.NearOrigin : default);
+        meter.GetPrismCheckAllowance().Should().Be(selected ? 0 : 1);
+    }
+
     [Fact]
     public void RebaseCandidateAdmission_ShouldIgnoreARealNodeInAClosedStructuralComponent()
     {
@@ -3353,6 +3390,13 @@ public sealed class NavigationFlowFieldGuideTests
         Vector3d actualFoot = source.FootAnchor
             + Vector3d.Forward * ((Fixed64)3 / (Fixed64)4);
         sourcePrism.Contains(actualFoot).Should().BeFalse();
+        using NavigationFlowFieldPayloadCache cache = CreateCache(fixture);
+        NavigationFlowFieldPayloadLease payloadLease = Publish(cache, fixture);
+        cache.TryCreateGuide(
+                fixture.Store,
+                new NavigationFlowQueryResult(fixture.FarOrigin, payloadLease),
+                out NavigationFlowFieldLease guide)
+            .Should().Be(NavigationGuideStatus.Success);
         if (addUnmappedGrid)
         {
             GridConfiguration unrelated = new(
@@ -3361,14 +3405,10 @@ public sealed class NavigationFlowFieldGuideTests
                 topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
                 storageKind: GridStorageKind.Dense);
             fixture.World.TryAddGrid(unrelated, out _).Should().BeTrue();
+            guide.Status.Should().Be(NavigationGuideStatus.Stale, "the new registration can change the recovery corridor");
+            guide.Dispose();
+            return;
         }
-        using NavigationFlowFieldPayloadCache cache = CreateCache(fixture);
-        NavigationFlowFieldPayloadLease payloadLease = Publish(cache, fixture);
-        cache.TryCreateGuide(
-                fixture.Store,
-                new NavigationFlowQueryResult(fixture.FarOrigin, payloadLease),
-                out NavigationFlowFieldLease guide)
-            .Should().Be(NavigationGuideStatus.Success);
         NavigationFlowFieldLease sameLease = guide;
 
         guide.TrySampleHeading(actualFoot, GenerousSampleBudget, out Vector3d heading)

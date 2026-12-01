@@ -104,6 +104,8 @@ public sealed class NavigatorOccupancyResolutionTests
             Assert.False(prism.Contains(holeRoot));
             Assert.True(grid.TryAddVoxelOccupant(previous, navigator));
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, previous.WorldIndex, out OccupantTicket original));
+            Assert.True(grid.TryAddVoxelOccupant(target, navigator));
+            Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out var destinationTicket));
 
             Vector3d targetRoot = target.WorldPosition + Vector3d.Up * holeRoot.Y;
             navigator.AddPositionDelta(targetRoot - navigator.Position);
@@ -112,16 +114,63 @@ public sealed class NavigatorOccupancyResolutionTests
             Assert.Equal(targetRoot, navigator.Position);
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, previous.WorldIndex, out OccupantTicket retained));
             Assert.Equal(original, retained);
-            Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out _));
+            Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out var adopted));
+            Assert.Equal(destinationTicket, adopted);
             Assert.Equal(new[] { previous.WorldIndex, target.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
             Assert.Equal((byte)1, previous.OccupantCount);
             Assert.Equal((byte)1, target.OccupantCount);
+
+            navigator.AddPositionDelta(holeRoot - targetRoot);
+            navigator.CommitFrameMotion();
+            Assert.Equal(new[] { previous.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
         }
         finally { navigator.Reset(); }
     }
 
     [Fact]
-    public void CommitFrameMotion_WhenTargetAdditionReplacesPreviousGrid_ShouldRetireLiveReplacementRegistration()
+    public void MovingAfterHostReplacesTheCurrentTicketPreservesItsReplacement()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        VoxelGrid grid = CreateSparseLine(context, out Voxel source, out Voxel target);
+        TestNavigator navigator = CreateNavigator(context, source.WorldPosition
+            + Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY);
+        Assert.True(grid.TryRemoveVoxelOccupant(source, navigator));
+        Assert.True(grid.TryAddVoxelOccupant(source, navigator));
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out OccupantTicket replacement));
+        navigator.CommitFrameMotion();
+        navigator.AddPositionDelta(target.WorldPosition - source.WorldPosition);
+        navigator.CommitFrameMotion();
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out _));
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out var retained));
+        Assert.Equal(replacement, retained);
+        navigator.Reset();
+    }
+
+    [Fact]
+    public void TargetAddCallbackMayReplaceTheSourceTicketAtTheSameWorldAddress()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        VoxelGrid grid = CreateSparseLine(context, out Voxel source, out Voxel target);
+        Vector3d offset = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
+        TestNavigator navigator = CreateNavigator(context, source.WorldPosition + offset);
+        OccupantTicket replacement = default;
+        target.OnOccupantAdded += _ =>
+        {
+            grid.TryRemoveVoxelOccupant(source, navigator);
+            grid.TryAddVoxelOccupant(source, navigator);
+            GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out replacement);
+        };
+        navigator.AddPositionDelta(target.WorldPosition - source.WorldPosition);
+        navigator.CommitFrameMotion();
+        Assert.True(replacement.IsValid);
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out var kept));
+        Assert.Equal(replacement, kept);
+        Assert.Equal(target.WorldIndex, navigator.Occupancy.Index);
+        navigator.Reset();
+    }
+
+    [Fact]
+    public void CommitFrameMotion_WhenTargetAdditionReplacesPreviousGrid_ShouldPreserveIndependentlyAddedReplacementRegistration()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         GridConfiguration previousConfiguration = new GridConfiguration(Vector3d.Zero, Vector3d.Zero);
@@ -167,13 +216,14 @@ public sealed class NavigatorOccupancyResolutionTests
             Assert.NotSame(previous, replacement);
             Assert.NotEqual(previousAddress, replacement.WorldIndex);
             Assert.True(replacementTicket.IsValid);
-            Assert.Equal((byte)0, replacement.OccupantCount);
-            Assert.False(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, replacement.WorldIndex, out _));
+            Assert.Equal((byte)1, replacement.OccupantCount);
+            Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, replacement.WorldIndex, out var retained));
+            Assert.Equal(replacementTicket, retained);
             Assert.Equal(0, targetRemovals);
             Assert.Equal(targetRoot, navigator.Position);
             Assert.Equal((byte)1, target.OccupantCount);
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out _));
-            Assert.Equal(new[] { target.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
+            Assert.Equivalent(new[] { replacement.WorldIndex, target.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator), strict: true);
         }
         finally
         {

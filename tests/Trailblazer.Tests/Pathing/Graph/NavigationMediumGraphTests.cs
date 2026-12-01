@@ -1412,7 +1412,7 @@ public sealed class NavigationMediumGraphTests
     [Fact]
     public void RuntimeMaterializedTransitionReplacement_ShouldApplyAtExactPeakAndRejectOneByteBelow()
     {
-        const long ExactPeak = 1_073_852L;
+        const long ExactPeak = 1_073_900L;
 
         using (var exactWorld = new GridWorld())
         using (NavigationGraphRuntime exact = CreateMaterializedCapacityScenario(

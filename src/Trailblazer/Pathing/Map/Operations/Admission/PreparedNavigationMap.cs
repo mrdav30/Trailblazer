@@ -57,8 +57,8 @@ public sealed class PreparedNavigationMap
     private static long EstimateRetainedBytes(NavigationMap map)
     {
         long bytes = NavigationByteCount.SaturatingAdd(
-            128L,
-            (long)map.MapId.Length * sizeof(char));
+            136L,
+            ((long)map.MapId.Length + (map.GridName?.Length ?? 0)) * sizeof(char));
         bytes = NavigationByteCount.SaturatingAdd(bytes, map.IsSpatial
             ? map.NativePortalTemplateRetainedBytes
             : Unsafe.SizeOf<NavigationPlanarBinding>() + 8L);

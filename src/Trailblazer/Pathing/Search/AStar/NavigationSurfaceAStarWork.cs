@@ -871,7 +871,7 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                 _requiresWorldStamp || _hasCompletedSimplificationProof
                     ? _simplificationWorldChangeSequence
                     : null,
-                _resultStatus);
+                _resultStatus, _simplificationWorldChangeSequence);
             finalStatus = NavigationSearchFinalizationRules.ResolveAStarEpochStatus(
                 _resultStatus,
                 IsWorldCurrent());
@@ -880,8 +880,8 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
     }
 
     private bool IsWorldCurrent() =>
-        (!_requiresWorldStamp && !_hasCompletedSimplificationProof)
-        || _world.ChangeSequence == _simplificationWorldChangeSequence;
+        NavigationSearchFinalizationRules.IsWorldProofCurrent(_world, _simplificationWorldChangeSequence,
+            _requiresWorldStamp || _hasCompletedSimplificationProof);
 
     private bool IsSimplificationEpochCurrent() =>
         NavigationSearchFinalizationRules.IsEpochCurrent(

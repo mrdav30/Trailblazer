@@ -255,6 +255,9 @@ public class NavSteeringTests : IDisposable
         TestWorld.World.TryGetGrid(neighbor.Position, out VoxelGrid? grid).Should().BeTrue();
         grid!.TryAddVoxelOccupant(neighbor).Should().BeTrue();
         grid!.TryAddVoxelOccupant(secondNeighbor).Should().BeTrue();
+        var overlay = new GridRegistrationDefinition(
+            new GridConfiguration(neighbor.Position, neighbor.Position), "steering-overlay", 1);
+        TestWorld.World.TryRegisterGrid(overlay, out ushort overlaySlot).Should().BeTrue();
 
         Vector3d force = ownerSteering.ComputeCombinedSteering(
             owner.Position,
@@ -268,6 +271,7 @@ public class NavSteeringTests : IDisposable
 
         grid!.TryRemoveVoxelOccupant(neighbor).Should().BeTrue();
         grid!.TryRemoveVoxelOccupant(secondNeighbor).Should().BeTrue();
+        TestWorld.World.TryRemoveGrid(overlaySlot).Should().BeTrue();
     }
 
     [Fact]

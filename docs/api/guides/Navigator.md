@@ -343,6 +343,20 @@ frame. `CommittedCellChanged` fires only when the stable cell entry
 refreshes update the property without repeating the entry callback. Setup,
 querying, guide sampling, and `Simulate()` never publish this notification.
 
+The spatial controller samples the winning
+physical registration on every motion commit, including a stationary frame.
+A grounded root exactly at the feet samples the body side of a shared floor.
+The winning registration supplies the map binding. See
+[named map bindings](NavigationMaps.md#binding-named-registrations).
+
+Both spatial and planar movement retain the exact GridForge ticket they acquire
+on entry. If a host removes it and leaves the cell vacant, the next accepted
+commit in that cell reacquires occupancy. The planar controller emits a cell
+entry event only when the committed cell changes.
+If a host removes that ticket and registers the same Navigator again
+at the same voxel, moving away preserves the host's replacement ticket. A
+spatial Navigator reset or record load deregisters the occupant across the world.
+
 An unavailable graph generation preserves the previous value for retry. A
 definitive position with no physical/effective navigation cell clears it once.
 This notification reports committed navigation metadata only; hosts own any

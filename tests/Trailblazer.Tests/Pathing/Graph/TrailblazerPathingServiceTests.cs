@@ -39,7 +39,7 @@ public sealed class TrailblazerPathingServiceTests
             new VoxelIndex(1, 0, 0));
 
         NavigationCommittedCellResolveStatus status = context.Pathing.TryResolveCommittedCell(
-            configuration.ToGridKey(),
+            grid,
             outside,
             out NavigationCellAddress address,
             out NavigationAreaId area,
@@ -69,7 +69,7 @@ public sealed class TrailblazerPathingServiceTests
             default);
 
         NavigationCommittedCellResolveStatus status = context.Pathing.TryResolveCommittedCell(
-            configuration.ToGridKey(),
+            grid,
             absent,
             out NavigationCellAddress address,
             out NavigationAreaId area,

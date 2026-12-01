@@ -33,6 +33,7 @@ internal sealed partial class NavigationRayWork
             if (Medium != TraversalMedium.Solid
                 || _request.EndpointAllowance != NavigationRayEndpointAllowance.None
                 || _request.ChainConstraint.Kind != NavigationRayChainConstraintKind.Unrestricted
+                || _request.World.MayHaveOverlappingRegistrations
                 || graph.MapCount != 1
                 || graph.AutomaticSeams.PairCount != 0
                 || !ReferenceEquals(graph, _request.Store.Current))

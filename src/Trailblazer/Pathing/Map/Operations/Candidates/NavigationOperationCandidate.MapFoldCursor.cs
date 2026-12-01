@@ -207,6 +207,16 @@ internal sealed partial class NavigationOperationCandidate
             return true;
         }
 
+        private bool HasConflictingBinding(NavigationMap map)
+        {
+            PersistentGridConfigurationMap<string> bindings = _working._gridBindings;
+            if (map.GridName != null)
+                return (bindings.TryGetValue(map.BindingKey, out string exact) && exact != _mapId)
+                    || (bindings.TryGetValue(map.GridBinding.Key, out string unnamed) && unnamed != _mapId);
+            bindings.GetGeometryRange(map.GridBinding.Key, out int start, out int end);
+            return end - start > 1 || (start < end && bindings.GetValueAt(start) != _mapId);
+        }
+
         private void PrepareCommit()
         {
             NavigationMap map = _prepared!.Map;
@@ -236,8 +246,7 @@ internal sealed partial class NavigationOperationCandidate
                 _stage = Stage.Complete;
                 return;
             }
-            if (_working._gridBindings.TryGetValue(map.GridBinding.Key, out string bound)
-                && !string.Equals(bound, _mapId, System.StringComparison.Ordinal))
+            if (HasConflictingBinding(map))
             {
                 _rejection = NavigationOperationRejection.ValidationFailed;
                 _stage = Stage.Complete;
@@ -550,28 +559,28 @@ internal sealed partial class NavigationOperationCandidate
                 _working.RecordPersistentCopies(copiedNodes);
                 _working.RemoveMapStateTotals(_current!);
                 _working._gridBindings = _working._gridBindings.Remove(
-                    _current!.Map.GridBinding.Key,
+                    _current!.Map.BindingKey,
                     out _,
                     out copiedNodes);
-                _working.RecordPersistentCopies(copiedNodes, 144L);
+                _working.RecordPersistentCopies(copiedNodes, PersistentGridConfigurationMap<string>.NodeBytes);
                 _working.ReplaceTotals(_current, next: null);
             }
             else
             {
                 _working.SetMapState(_current, _next);
-                if (_current != null && !_current.Map.GridBinding.Key.Equals(_next.Map.GridBinding.Key))
+                if (_current != null && !_current.Map.BindingKey.Equals(_next.Map.BindingKey))
                 {
                     _working._gridBindings = _working._gridBindings.Remove(
-                        _current.Map.GridBinding.Key,
+                        _current.Map.BindingKey,
                         out _,
                         out int removedCopies);
-                    _working.RecordPersistentCopies(removedCopies, 144L);
+                    _working.RecordPersistentCopies(removedCopies, PersistentGridConfigurationMap<string>.NodeBytes);
                 }
                 _working._gridBindings = _working._gridBindings.Set(
-                    _next.Map.GridBinding.Key,
+                    _next.Map.BindingKey,
                     _mapId,
                     out int bindingCopies);
-                _working.RecordPersistentCopies(bindingCopies, 144L);
+                _working.RecordPersistentCopies(bindingCopies, PersistentGridConfigurationMap<string>.NodeBytes);
                 _working.ReplaceTotals(_current, _next);
                 _working._bakeVersionHighWater = _working._bakeVersionHighWater.Set(
                     _mapId,

@@ -353,7 +353,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 _payloadTransitionInstructions!,
                 _dependencyStamp!.Result,
                 _isComplete,
-                _requiresWorldStamp ? _worldChangeSequence : null);
+                _requiresWorldStamp ? _worldChangeSequence : null, _worldChangeSequence);
             NavigationFlowFieldPayload? result = Result;
             NavigationFlowFieldStatus resultStatus = ResolveFinalPublication(
                 IsWorldCurrent(),
@@ -761,7 +761,6 @@ internal sealed class NavigationFlowFieldWork : IDisposable
     }
 
     private bool IsWorldCurrent() =>
-        !_requiresWorldStamp
-        || _world!.ChangeSequence == _worldChangeSequence;
+        NavigationSearchFinalizationRules.IsWorldProofCurrent(_world!, _worldChangeSequence, _requiresWorldStamp);
 
 }

@@ -556,9 +556,10 @@ public sealed class NavigationSurfaceAStarTests
                 (Fixed64)2,
                 Fixed64.One),
             storageKind: GridStorageKind.Sparse);
+        // The ray touches the upper face of a distinct lower layer, so both dependency pages contribute.
         GridConfiguration overlapConfiguration = new(
-            Vector3d.Zero,
-            new Vector3d(Fixed64.One, (Fixed64)2, (Fixed64)3),
+            new Vector3d(0, -2, 0),
+            new Vector3d(1, -2, 3),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 Fixed64.One,

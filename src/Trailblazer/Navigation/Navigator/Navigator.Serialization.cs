@@ -112,6 +112,7 @@ public abstract partial class Navigator
             }
 
             GridOccupantManager.TryDeregister(RequireContext().World, this);
+            Occupancy = default;
             _position = position;
             _lastPosition = lastPosition;
             _rotation = rotation;

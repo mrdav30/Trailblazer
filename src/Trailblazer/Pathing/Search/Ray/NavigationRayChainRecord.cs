@@ -20,4 +20,5 @@ internal struct NavigationRayChainRecord
     internal NavigationExplicitConnectionRecord IncomingExplicitConnection;
     internal NavigationRayChainRecordState State;
     internal bool IsSemanticCostNeutral;
+    internal bool EnteredThroughUnequalPortal;
 }

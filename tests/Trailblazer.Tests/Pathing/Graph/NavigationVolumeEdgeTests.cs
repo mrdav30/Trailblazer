@@ -1403,7 +1403,9 @@ public sealed class NavigationVolumeEdgeTests
                 dependencies,
                 out _,
                 out _)
-            .Should().Be(NavigationVolumeAnchorStatus.Stale);
+            .Should().Be(
+                NavigationVolumeAnchorStatus.Unavailable
+            );
         dependencies.PageCount.Should().Be(1,
             "the mapped part of the body union is recorded before the unpublished alternative is rejected");
         meter.VolumeUnionChecks.Should().Be(1);

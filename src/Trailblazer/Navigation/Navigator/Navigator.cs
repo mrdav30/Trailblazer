@@ -118,6 +118,14 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private NavigationCommittedCellState? _lastCommittedCell;
 
+    internal NavigatorOccupancyTracker Occupancy;
+
+    // A grounded root placed exactly at the feet belongs to the body side of the floor.
+    // A generic closed-point pick can legitimately select the cell immediately below it.
+    internal Vector3d OccupancySample(Vector3d position, NavigationAgentProfile profile) =>
+        profile.Shape.RootToFootOffsetY == Fixed64.Zero && _frameCondition.Medium == TraversalMedium.Solid
+            ? NavigatorOccupancyTracker.AboveFloor(position) : position;
+
     private TrailblazerWorldContext? _context;
 
     private NavigatorHeightmapGroundingSettings _heightmapGrounding = new();
@@ -448,6 +456,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         if (_context != null && !_context.IsDisposed && _context.World.IsActive)
             GridOccupantManager.TryDeregister(_context.World, this);
 
+        Occupancy = default;
         _isSet = false;
         _isInitialized = false;
         _context = null;
@@ -1126,7 +1135,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         TrailblazerWorldContext context = RequireContext();
         if (!NavigatorOccupancyTracker.TryResolveVoxel(
                 context.World,
-                Position,
+                OccupancySample(Position, NavigationProfile),
                 out VoxelGrid? grid,
                 out Voxel? voxel))
         {
@@ -1135,7 +1144,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         }
 
         NavigationCommittedCellResolveStatus status = context.Pathing.TryResolveCommittedCell(
-            grid!.Configuration.ToGridKey(),
+            grid!,
             voxel!.WorldIndex,
             out NavigationCellAddress address,
             out NavigationAreaId area,
@@ -1195,9 +1204,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         NavigatorOccupancyTracker.Update(
             RequireContext().World,
             this,
-            Position,
-            init ? Position : LastPosition,
-            init);
+            Position);
     }
 
     #endregion

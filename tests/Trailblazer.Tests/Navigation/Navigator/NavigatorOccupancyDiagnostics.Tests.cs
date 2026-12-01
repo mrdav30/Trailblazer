@@ -6,6 +6,7 @@ using FluentAssertions;
 using GridForge;
 using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Grids.Storage;
 using GridForge.Spatial;
 using Trailblazer.Heightmaps;
 using Trailblazer.Navigation;
@@ -36,6 +37,81 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         TrailblazerLogger.LogHandler = _originalLogHandler;
         TestWorld.Reset();
         GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public void StationaryNavigatorRetiresItsActualTicketAcrossOverlayHoleAndReveal()
+    {
+        Vector3d start = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
+        TestNavigator navigator = CreateNavigator(start, SharedOccupancyId);
+        (VoxelGrid bank, Voxel old) = TestRequire.GridAndVoxelAt(TestWorld.Context, start);
+        (_, Voxel independent) = TestRequire.GridAndVoxelAt(TestWorld.Context, start + Vector3d.Right);
+        bank.TryAddVoxelOccupant(independent, navigator).Should().BeTrue();
+        var layer = new GridConfiguration(Vector3d.Zero, Vector3d.Zero, storageKind: GridStorageKind.Sparse);
+        TestWorld.World.TryRegisterGrid(new GridRegistrationDefinition(layer, "replacement", 1),
+            out ushort slot).Should().BeTrue();
+        navigator.CommitFrameMotion();
+        GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().Equal(independent.WorldIndex);
+        old.IsOccupied.Should().BeFalse();
+        navigator.LastCommittedCell.Should().BeNull();
+
+        VoxelGrid bridge = TestWorld.World.ActiveGrids[slot];
+        bridge.TryAddVoxel(default(VoxelIndex), out Voxel? cell).Should().BeTrue();
+        navigator.CommitFrameMotion();
+        navigator.Occupancy.Index.Should().Be(cell!.WorldIndex);
+        GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should()
+            .BeEquivalentTo(new[] { independent.WorldIndex, cell.WorldIndex });
+        TestWorld.World.TryRemoveGrid(slot).Should().BeTrue();
+        navigator.CommitFrameMotion();
+        navigator.Occupancy.Index.Should().Be(old.WorldIndex);
+        independent.IsOccupied.Should().BeTrue();
+        navigator.Reset();
+    }
+
+    [Fact]
+    public void LoadingIntoBlockedCellShouldPreserveLaterHostRegistrationAtFormerShellPosition()
+    {
+        Vector3d saved = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
+        TestNavigator navigator = CreateNavigator(saved, SharedOccupancyId);
+        (VoxelGrid grid, Voxel destination) = TestRequire.GridAndVoxelAt(TestWorld.Context, saved);
+        (_, Voxel oldShell) = TestRequire.GridAndVoxelAt(TestWorld.Context, saved + Vector3d.Right);
+        object record = SerializationUtility.SerializeRecord(navigator, useMemoryPack: false);
+        navigator.AddPositionDelta(Vector3d.Right);
+        navigator.CommitFrameMotion();
+        Assert.True(oldShell.IsOccupied);
+        var token = TestWorld.World.AllocateObstacleToken();
+        Assert.True(grid.TryAddObstacle(destination, token));
+
+        SerializationUtility.PopulateRecord(navigator, record, useMemoryPack: false);
+        Assert.Empty(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
+        Assert.True(grid.TryAddVoxelOccupant(oldShell, navigator));
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, oldShell.WorldIndex, out var hostTicket));
+
+        Assert.True(grid.TryRemoveObstacle(destination, token));
+        navigator.CommitFrameMotion();
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, destination.WorldIndex, out _));
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, oldShell.WorldIndex, out var retained));
+        Assert.Equal(hostTicket, retained);
+        navigator.Reset();
+    }
+
+    [Fact]
+    public void ThrowingWarningDuringRejectedGroundProjectionStillRetiresExitedTicket()
+    {
+        Vector3d ground = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
+        TestNavigator navigator = CreateNavigator(ground + Vector3d.Up * (Fixed64)3, SharedOccupancyId);
+        (VoxelGrid grid, Voxel destination) = TestRequire.GridAndVoxelAt(TestWorld.Context, ground);
+        Assert.True(grid.TryAddObstacle(destination, TestWorld.World.AllocateObstacleToken()));
+        HeightmapSurface surface = HeightmapSurface.FromHeights("Ground", new Fixed64[1, 1], Vector3d.Zero,
+            Fixed64.One, new HeightmapCompression(Fixed64.Zero, Fixed64.One));
+        Assert.True(TestWorld.Context.Heightmaps.Register(surface, (Fixed64)(-4), (Fixed64)4));
+        navigator.ConfigureHeightmapGrounding(HeightmapGroundingMode.SurfaceLevelAndPosition);
+        TrailblazerLogger.MinimumLevel = DiagnosticLevel.Warning;
+        TrailblazerLogger.LogHandler = (_, message, _) => throw new InvalidOperationException(message);
+        Assert.Throws<InvalidOperationException>(() => navigator.ApplyHeightmapGrounding());
+        Assert.Equal(ground, navigator.Position);
+        Assert.Empty(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
+        navigator.Reset();
     }
 
     [Fact]
@@ -314,7 +390,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
     }
 
     [Fact]
-    public void SameCellResolution_AfterAddCallbackCorruptsVoxelIndex_ShouldRetainGridDiagnostic()
+    public void SameCellResolution_AfterAddCallbackChangesVoxelIdentity_ShouldRetainCapturedRegistration()
     {
         Vector3d start = new(Fixed64.Zero,
             PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY, Fixed64.Zero);
@@ -340,13 +416,12 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             voxel.OnOccupantAdded += corruptIdentity;
 
             NavigatorOccupancyTracker.Update(TestWorld.World, navigator,
-                start + Vector3d.Right * Fixed64.FromFraction(1, 8), start, init: false);
+                start + Vector3d.Right * Fixed64.FromFraction(1, 8));
 
             additions.Should().Be(1);
             voxel.Index.x.Should().Be(-1);
-            messages.Should().ContainSingle();
-            messages[0].Level.Should().Be(DiagnosticLevel.Info);
-            messages[0].Message.Should().Contain($"(-1, {originalAddress.VoxelIndex.y}, {originalAddress.VoxelIndex.z})");
+            navigator.Occupancy.Index.Should().Be(originalAddress);
+            messages.Should().BeEmpty("the callback's borrowed voxel must not be read again");
             GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().Equal(originalAddress);
         }
         finally
@@ -407,6 +482,40 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         {
             voxel.OnOccupantRemoved -= restoreRegistration;
             navigator.Reset();
+        }
+    }
+
+    [Fact]
+    public void FailedAdmissionHonorsResetFromTheOccupancyDiagnostic()
+    {
+        Vector3d start = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
+        TestNavigator owner = CreateNavigator(start, SharedOccupancyId);
+        TestNavigator other = CreateNavigator(start, SharedOccupancyId);
+        var originalHandler = GridForgeLogger.LogHandler;
+        var originalLevel = GridForgeLogger.MinimumLevel;
+        bool reset = false;
+        try
+        {
+            GridForgeLogger.MinimumLevel = DiagnosticLevel.Info;
+            GridForgeLogger.LogHandler = (_, message, _) =>
+            {
+                if (!reset && message.Contains("id collision", StringComparison.Ordinal))
+                {
+                    reset = true;
+                    other.Reset();
+                }
+            };
+            NavigatorOccupancyTracker.Update(TestWorld.World, other, start);
+            reset.Should().BeTrue();
+            other.IsActive.Should().BeFalse();
+            other.Occupancy.Index.Should().BeNull();
+            GridOccupantManager.GetOccupiedIndices(TestWorld.World, owner).Should().ContainSingle();
+        }
+        finally
+        {
+            GridForgeLogger.LogHandler = originalHandler;
+            GridForgeLogger.MinimumLevel = originalLevel;
+            owner.Reset();
         }
     }
 

@@ -7,6 +7,7 @@
 
 using FixedMathSharp;
 using GridForge.Grids;
+using GridForge.Grids.Topology;
 using NavigationTransitionEdgeStatus = Trailblazer.Pathing.NavigationTraversalEvaluationStatus;
 using NavigationVolumeEdgeStatus = Trailblazer.Pathing.NavigationTraversalEvaluationStatus;
 
@@ -15,6 +16,8 @@ namespace Trailblazer.Pathing;
 /// <summary>Dispatches one medium-state's outgoing edges to the existing evaluators.</summary>
 internal struct NavigationTraversalEdgeEnumerator
 {
+    private readonly GridWorld _world;
+    private readonly NavigationVolumeAnchorEvaluator _surfaceBody;
     private readonly NavigationWorldGraph? _graph;
     private readonly NavigationMediumStateRef _source;
     private NavigationSurfaceEdgeEnumerator _surfaceEdges;
@@ -76,6 +79,8 @@ internal struct NavigationTraversalEdgeEnumerator
         System.Diagnostics.Debug.Assert(
             source.IsValid && foundSourceAddress,
             "Traversal enumerators own a valid source from their immutable graph.");
+        _world = world;
+        _surfaceBody = new NavigationVolumeAnchorEvaluator(world, graph, profile, areaPolicy, workspace);
         _graph = graph;
         _source = source;
         // Retained edge ordinals must not depend on which authored cells are materialized.
@@ -276,6 +281,12 @@ internal struct NavigationTraversalEdgeEnumerator
             if (_surfaceOrdinal < _emittedSurfaceOrdinal)
                 return NavigationTraversalEdgeAdvanceStatus.Pending;
         }
+        if (_surfaceEdge.Kind == NavigationGraphEdgeKind.Explicit)
+        {
+            var visible = CheckEdgeVisibility(_surfaceEdge.Target, meter, ref lookupRemaining);
+            if (visible != NavigationTraversalEdgeAdvanceStatus.Edge)
+                return visible;
+        }
         NavigationSurfaceEdgeRouteStatus begin = _surfaceRouteWork.Begin(
             _surfaceEvaluator,
             _source.Node,
@@ -462,6 +473,9 @@ internal struct NavigationTraversalEdgeEnumerator
         if (status != NavigationTransitionEdgeStatus.Passable)
             return NavigationTraversalEdgeAdvanceStatus.Pending;
 
+        var visible = CheckEdgeVisibility(target.Node, meter, ref lookupRemaining);
+        if (visible != NavigationTraversalEdgeAdvanceStatus.Edge)
+            return visible;
         CurrentTarget = target;
         CurrentKind = NavigationTraversalEdgeKind.Transition;
         CurrentSurfaceEdge = default;
@@ -879,10 +893,15 @@ internal struct NavigationTraversalEdgeEnumerator
         ref int lookupRemaining)
     {
         int lookupBefore = meter.LookupProbes;
-        NavigationSurfaceEdgeRouteStatus status = _surfaceRouteWork.Advance(
-            meter,
-            ref connectionStepRemaining);
+        NavigationSurfaceEdgeRouteStatus status = _surfaceRouteWork.Advance(meter, ref connectionStepRemaining,
+            _world.MayHaveOverlappingRegistrations ? _surfaceBody : null, dependencies);
         NavigationAcquisitionSlice.ConsumeAtomicLookups(ref lookupRemaining, meter, lookupBefore);
+        NavigationTraversalEdgeAdvanceStatus failure = MapSurfaceRoute(status);
+        if (failure != NavigationTraversalEdgeAdvanceStatus.Pending)
+        {
+            _surfaceRouteActive = false;
+            return failure;
+        }
         if (_surfaceRouteWork.TryTakeDependencyNode(out NavigationNodeRef dependencyNode))
         {
             bool foundDependencyAddress = _graph!.TryGetNodeAddress(
@@ -890,6 +909,16 @@ internal struct NavigationTraversalEdgeEnumerator
                 out NavigationCellAddress dependencyAddress);
             System.Diagnostics.Debug.Assert(foundDependencyAddress,
                 "Explicit route dependencies are nodes in their immutable graph.");
+            if (_world.MayHaveOverlappingRegistrations && !dependencyNode.Equals(_surfaceEdge.Target))
+            {
+                var visible = CheckVisible(dependencyNode, meter, ref lookupRemaining);
+                if (visible != NavigationTraversalEdgeAdvanceStatus.Edge)
+                {
+                    _surfaceRouteActive = false;
+                    _surfaceRouteWork.Reset();
+                    return visible;
+                }
+            }
             if ((!dependencyNode.Equals(_surfaceEdge.Target)
                     && _graph.TryGetSurfaceComponent(
                         dependencyAddress,
@@ -917,7 +946,27 @@ internal struct NavigationTraversalEdgeEnumerator
         _surfaceRouteActive = false;
         return status == NavigationSurfaceEdgeRouteStatus.Passable
             ? SetCurrent(_surfaceRouteWork.Cost)
-            : MapSurfaceRoute(status);
+            : NavigationTraversalEdgeAdvanceStatus.Pending;
+    }
+
+    private NavigationTraversalEdgeAdvanceStatus CheckEdgeVisibility(NavigationNodeRef target, NavigationWorkMeter meter,
+        ref int lookupRemaining)
+    {
+        if (!_world.MayHaveOverlappingRegistrations)
+            return NavigationTraversalEdgeAdvanceStatus.Edge;
+        var source = CheckVisible(_source.Node, meter, ref lookupRemaining);
+        return source == NavigationTraversalEdgeAdvanceStatus.Edge ? CheckVisible(target, meter, ref lookupRemaining) : source;
+    }
+
+    private NavigationTraversalEdgeAdvanceStatus CheckVisible(NavigationNodeRef node, NavigationWorkMeter meter,
+        ref int lookupRemaining)
+    {
+        _graph!.TryGetNodeAddress(node, out NavigationCellAddress address);
+        int lookupBefore = meter.LookupProbes;
+        var status = _surfaceBody.EvaluateSurfaceVisibility(address, meter);
+        NavigationAcquisitionSlice.ConsumeAtomicLookups(ref lookupRemaining, meter, lookupBefore);
+        return status == NavigationVolumeAnchorStatus.Success ? NavigationTraversalEdgeAdvanceStatus.Edge
+            : MapSurfaceRoute(NavigationSurfaceEdgeRouteWork.MapSurfaceProofFailure(status));
     }
 
     private static NavigationTraversalEdgeAdvanceStatus MapSurfaceRoute(
@@ -927,6 +976,8 @@ internal struct NavigationTraversalEdgeEnumerator
                 NavigationTraversalEdgeAdvanceStatus.BudgetExceeded,
             NavigationSurfaceEdgeRouteStatus.CostOverflow =>
                 NavigationTraversalEdgeAdvanceStatus.CostOverflow,
+            NavigationSurfaceEdgeRouteStatus.CapacityExceeded => NavigationTraversalEdgeAdvanceStatus.CapacityExceeded,
+            NavigationSurfaceEdgeRouteStatus.Stale => NavigationTraversalEdgeAdvanceStatus.Stale,
             _ => NavigationTraversalEdgeAdvanceStatus.Pending
         };
 

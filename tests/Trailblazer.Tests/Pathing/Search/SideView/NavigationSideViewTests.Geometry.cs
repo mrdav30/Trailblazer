@@ -135,18 +135,19 @@ public sealed partial class NavigationSideViewTests
         using var context = TrailblazerWorldContext.CreateOwned();
         bool slope = component == "normal-x";
         Fixed64 x = slope ? Fixed64.MinValue + Fixed64.One : Fixed64.Zero;
-        Fixed64 z = slope ? Fixed64.Zero : Fixed64.MaxValue - Fixed64.Half;
+        Fixed64 z = slope ? Fixed64.Zero : (Fixed64)int.MaxValue;
         var point = new Vector3d(x, Fixed64.Zero, z);
         var grid = new GridConfiguration(point, point);
         context.World.TryAddGrid(grid, out _).Should().BeTrue();
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)).Should().BeTrue();
         var address = new NavigationCellAddress("limit", default);
         var builder = new NavigationMapBuilder("limit", grid).SetPlanarLayer(NavigationMode2D.SideView, 0, Fixed64.Zero)
-            .AddCell(address.Index, Solid).AddPlanarSupport(address.Index,
+            .AddCell(address.Index, new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
+                Fixed64.Zero, Fixed64.Two, (Fixed64)4)).AddPlanarSupport(address.Index,
                 new(x - Fixed64.Half, slope ? -Fixed64.Half : z),
                 new(slope ? x - Fixed64.Quarter : x + Fixed64.Half, slope ? -Fixed64.Quarter : z));
         Publish(context, builder.Build());
-        var profile = component == "half-axis" ? Profile(Fixed64.One) : Profile(radius: Fixed64.One);
+        var profile = component == "half-axis" ? Profile(Fixed64.Two) : Profile(radius: slope ? Fixed64.One : Fixed64.Two);
         Anchor(context, address, profile, out Vector2d center).Should().Be(NavigationGuideStatus.CostOverflow);
         center.Should().Be(Vector2d.Zero);
     }

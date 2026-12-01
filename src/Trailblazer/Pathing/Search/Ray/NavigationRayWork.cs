@@ -18,6 +18,8 @@ namespace Trailblazer.Pathing;
 internal sealed partial class NavigationRayWork
 {
     private readonly NavigationRayWorkspace _workspace;
+    private readonly NavigationWorkMeter _bodySampleMeter = new(default);
+    private Fixed64 _maskedSpatialLimit;
     private NavigationRayRequest _request;
     private TraversalEvaluator _evaluator;
     private ulong _worldChangeSequence;
@@ -51,6 +53,8 @@ internal sealed partial class NavigationRayWork
     {
         Reset();
         _request = request;
+        _maskedSpatialLimit = request.EndpointAllowance == NavigationRayEndpointAllowance.StartPrefix
+            ? Fixed64.MaxValue : Fixed64.MinValue;
         _evaluator = new TraversalEvaluator(
             request.ExpectedGraph,
             request.Profile,
@@ -226,7 +230,7 @@ internal sealed partial class NavigationRayWork
         return NavigationRayStatus.Pending;
     }
 
-    private NavigationRayStatus MapOne(
+    internal NavigationRayStatus MapOne(
         int ordinal,
         in GridTraceInterval interval,
         NavigationWorkMeter? queryMeter,
@@ -244,7 +248,39 @@ internal sealed partial class NavigationRayWork
                 useGuideMeter,
                 1))
             return NavigationRayStatus.BudgetExceeded;
-        if (!graph.TryGetMapId(interval.ConfigurationKey, out string mapId))
+        if (_request.World.MayHaveOverlappingRegistrations)
+        {
+            int limit = useGuideMeter ? guideMeter.GetCurrentNodeLookupAllowance() : queryMeter!.RemainingLookupProbes;
+            var visibility = _request.World.GetCellVisibility(interval.Cell, limit, out int probes);
+            TryConsumeLookup(queryMeter, ref guideMeter, useGuideMeter, probes);
+            if (visibility == GridCellVisibility.Stale)
+                return NavigationRayStatus.Stale;
+            if (visibility == GridCellVisibility.ProbeLimitReached)
+                return NavigationRayStatus.BudgetExceeded;
+            if (visibility == GridCellVisibility.UnsupportedGeometry)
+                return NavigationRayStatus.Blocked;
+            if (visibility == GridCellVisibility.Masked)
+            {
+                // Recovery may waive exterior distance at one end. A positive-length
+                // interval masking a published spatial grid is still inside that domain.
+                if (_request.EndpointAllowance != NavigationRayEndpointAllowance.None
+                    && interval.TEnter < interval.TExit
+                    && graph.TryGetMapId(interval.ConfigurationKey, interval.Cell.GridIndex,
+                        interval.Cell.GridSpawnToken, out string maskedMap)
+                    && !graph.IsPlanarMap(maskedMap))
+                {
+                    _maskedSpatialLimit = _request.EndpointAllowance == NavigationRayEndpointAllowance.StartPrefix
+                        ? FixedMath.Min(_maskedSpatialLimit, interval.TEnter)
+                        : FixedMath.Max(_maskedSpatialLimit, interval.TExit);
+                }
+                return NavigationRayStatus.Pending;
+            }
+        }
+        // Resolve the physical registration first. An unmapped winner blocks its part of
+        // the ray, while a replacement of an existing binding makes the graph stale.
+        if (!_request.World.TryGetGrid(interval.Cell, out VoxelGrid? grid))
+            return NavigationRayStatus.Stale;
+        if (!graph.TryGetMapId(grid!, out string mapId))
             return NavigationRayStatus.Pending;
         bool hasInstance = graph.TryGetMap(
             mapId,
@@ -252,7 +288,7 @@ internal sealed partial class NavigationRayWork
         System.Diagnostics.Debug.Assert(
             hasInstance,
             "the immutable configuration index and map directory are built and replaced together");
-        if (!instance.Map.IsSpatial)
+        if (!instance.Map.IsSpatial || !instance.IsMaterialized)
             return NavigationRayStatus.Pending;
         if (!IsTraceIntervalCurrent(
                 instance.GridIdentity.Matches(
@@ -331,7 +367,7 @@ internal sealed partial class NavigationRayWork
         return NavigationRayStatus.Pending;
     }
 
-    private NavigationRayStatus EvaluateChain(
+    internal NavigationRayStatus EvaluateChain(
         NavigationWorkMeter? queryMeter,
         ref GuideSampleWorkMeter guideMeter,
         bool useGuideMeter)
@@ -367,6 +403,8 @@ internal sealed partial class NavigationRayWork
             }
             NavigationRayChainConstraintKind constraintKind =
                 _request.ChainConstraint.Kind;
+            if (_maskedSpatialLimit < firstSeedParameter)
+                return FinishBlocked();
             if (constraintKind is NavigationRayChainConstraintKind.SourceAddress
                     or NavigationRayChainConstraintKind.SelectedEdge)
             {
@@ -478,6 +516,8 @@ internal sealed partial class NavigationRayWork
                 farthestExit = _workspace.TraceIntervals[ordinal].TExit;
             }
         }
+        if (_maskedSpatialLimit > farthestExit)
+            return FinishBlocked();
         for (int ordinal = 0; ordinal < count; ordinal++)
         {
             if (records[ordinal].State != NavigationRayChainRecordState.Expanded
@@ -553,9 +593,11 @@ internal sealed partial class NavigationRayWork
             int targetOrdinal;
             Fixed64 targetParameter;
             NavigationExplicitConnectionRecord incomingExplicit = null!;
+            NavigationRayStatus legStatus = NavigationRayStatus.Success;
+            bool unequalPortal = sourceRecord.EnteredThroughUnequalPortal;
             if (edge.Kind == NavigationGraphEdgeKind.Explicit)
             {
-                NavigationRayStatus explicitStatus = EvaluateExplicitEdge(
+                legStatus = EvaluateExplicitEdge(
                     sourceOrdinal,
                     sourceRecord.Node,
                     edge,
@@ -563,20 +605,10 @@ internal sealed partial class NavigationRayWork
                     queryMeter,
                     ref guideMeter,
                     useGuideMeter,
+                    ref unequalPortal,
                     out edgeCost,
                     out targetOrdinal,
                     out targetParameter);
-                if (explicitStatus == NavigationRayStatus.BudgetExceeded
-                    || explicitStatus == NavigationRayStatus.CostOverflow
-                    || explicitStatus == NavigationRayStatus.CapacityExceeded
-                    || explicitStatus == NavigationRayStatus.Stale)
-                {
-                    return explicitStatus;
-                }
-                if (explicitStatus != NavigationRayStatus.Success)
-                {
-                    continue;
-                }
                 incomingExplicit = edge.ExplicitConnection;
             }
             else
@@ -628,6 +660,7 @@ internal sealed partial class NavigationRayWork
                     || new FixedSegment(sourcePoint, portalPoint).Contains(
                         sourceRecord.IncomingExplicitConnection.Definition.ExitAnchor),
                     "a successful explicit exit lies on the traced ray inside the convex source prism and therefore on its following ordinary portal leg");
+                var allowance = GetEndpointAllowance(sourceOrdinal, sourceRecord, isFinalSegment: false);
                 if (!TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter)
                     || !GridCellGeometry.IsNavigationBodySegmentValid(
                         evidence.SourcePrism,
@@ -637,15 +670,20 @@ internal sealed partial class NavigationRayWork
                         _request.Profile.Shape.Height,
                         incomingPortal,
                         evidence.Portal,
-                        GetEndpointAllowance(
-                            sourceOrdinal,
-                            sourceRecord,
-                            isFinalSegment: false)))
+                        allowance))
                 {
                     if (_meterBlocked)
                         return NavigationRayStatus.BudgetExceeded;
                     continue;
                 }
+                legStatus = CertifySurfaceLeg(sourceRecord.Node, edge.Target, allowance == GridNavigationBodySegmentEndpointAllowance.None
+                    ? sourcePoint : portalPoint, targetParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal);
+            }
+            if (legStatus != NavigationRayStatus.Success)
+            {
+                if (legStatus == NavigationRayStatus.Blocked)
+                    continue;
+                return legStatus;
             }
             if (!Fixed64.TryAdd(
                     sourceRecord.TraversalCost,
@@ -669,7 +707,7 @@ internal sealed partial class NavigationRayWork
                 targetParameter,
                 traversalCost,
                 incomingExplicit,
-                sourceRecord.IsSemanticCostNeutral && IsSemanticCostNeutral(edge));
+                sourceRecord.IsSemanticCostNeutral && IsSemanticCostNeutral(edge), unequalPortal);
         }
     }
 
@@ -843,6 +881,7 @@ internal sealed partial class NavigationRayWork
         NavigationWorkMeter? queryMeter,
         ref GuideSampleWorkMeter guideMeter,
         bool useGuideMeter,
+        ref bool unequalPortal,
         out Fixed64 cost,
         out int targetOrdinal,
         out Fixed64 targetParameter)
@@ -956,6 +995,9 @@ internal sealed partial class NavigationRayWork
                 geometryPassable = false;
                 continue;
             }
+            var allowance = portalOrdinal == 0
+                ? GetEndpointAllowance(sourceOrdinal, _workspace.ChainRecords[sourceOrdinal], isFinalSegment: false)
+                : GridNavigationBodySegmentEndpointAllowance.None;
             if (!GridCellGeometry.IsNavigationBodySegmentValid(
                     evidence.SourcePrism,
                     currentPoint,
@@ -964,17 +1006,17 @@ internal sealed partial class NavigationRayWork
                     _request.Profile.Shape.Height,
                     currentIncoming,
                     evidence.Portal,
-                    portalOrdinal == 0
-                        ? GetEndpointAllowance(
-                            sourceOrdinal,
-                            _workspace.ChainRecords[sourceOrdinal],
-                            isFinalSegment: false)
-                        : GridNavigationBodySegmentEndpointAllowance.None))
+                    allowance))
             {
                 geometryPassable = false;
                 continue;
             }
 
+            NavigationRayStatus legStatus = CertifySurfaceLeg(_workspace.ChainRecords[currentOrdinal].Node,
+                evidence.DependencyNode, allowance == GridNavigationBodySegmentEndpointAllowance.None ? currentPoint : outgoingPoint,
+                nextParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal);
+            if (legStatus != NavigationRayStatus.Success)
+                return legStatus;
             currentOrdinal = nextOrdinal;
             currentParameter = nextParameter;
             currentIncoming = evidence.Portal;
@@ -1119,7 +1161,8 @@ internal sealed partial class NavigationRayWork
         Fixed64 arrivalParameter,
         Fixed64 traversalCost,
         NavigationExplicitConnectionRecord incomingExplicitConnection,
-        bool isSemanticCostNeutral)
+        bool isSemanticCostNeutral,
+        bool unequalPortal = false)
     {
         if (!candidatePassable
             || !ShouldAcceptContinuation(target.State, candidateIsEarlier))
@@ -1132,6 +1175,7 @@ internal sealed partial class NavigationRayWork
         target.TraversalCost = traversalCost;
         target.IncomingExplicitConnection = incomingExplicitConnection;
         target.IsSemanticCostNeutral = isSemanticCostNeutral;
+        target.EnteredThroughUnequalPortal = unequalPortal;
         target.State = NavigationRayChainRecordState.Ready;
     }
 
@@ -1305,7 +1349,8 @@ internal sealed partial class NavigationRayWork
                 out terminalStatus);
         }
         _request.ExpectedGraph.TryGetSeamPrism(address, out GridCellPrism prism);
-        return TryGetIncomingPortal(
+        var allowance = GetEndpointAllowance(ordinal, record, isFinalSegment: true);
+        bool valid = TryGetIncomingPortal(
                 ordinal,
                 queryMeter,
                 ref guideMeter,
@@ -1320,7 +1365,20 @@ internal sealed partial class NavigationRayWork
                 _request.Profile.Shape.Height,
                 incomingPortal,
                 default,
-                GetEndpointAllowance(ordinal, record, isFinalSegment: true));
+                allowance);
+        // The directed edge allowance already certifies the clipped in-prism portion and
+        // explicitly permits the exterior footprint. The preceding portal was checked on entry.
+        if (valid && allowance == GridNavigationBodySegmentEndpointAllowance.None)
+        {
+            bool unequalPortal = record.EnteredThroughUnequalPortal;
+            var body = CertifySurfaceLeg(record.Node, record.Node, arrival, Fixed64.One, queryMeter, ref guideMeter, useGuideMeter,
+                default, ref unequalPortal);
+            if (body == NavigationRayStatus.Blocked)
+                return false;
+            terminalStatus = body;
+            return body == NavigationRayStatus.Success;
+        }
+        return valid;
     }
 
     private bool CertifyVolumeSegment(
@@ -1543,6 +1601,50 @@ internal sealed partial class NavigationRayWork
             out NavigationSurfaceComponentKey component,
             out _);
         return _workspace.Dependencies.TryRecordComponent(component);
+    }
+
+    // The provider certifies one local leg at a time. Both ordinary portals and authored
+    // witness chains supply the actual next prism and the arrival parameter on this ray.
+    private NavigationRayStatus CertifySurfaceLeg(NavigationNodeRef source, NavigationNodeRef target,
+        Vector3d start, Fixed64 endParameter, NavigationWorkMeter? queryMeter, ref GuideSampleWorkMeter guideMeter,
+        bool useGuideMeter, in TraversalEdgeEvidence portal, ref bool unequalPortal)
+    {
+        if (!_request.World.MayHaveOverlappingRegistrations)
+            return NavigationRayStatus.Success;
+        if (useGuideMeter)
+            _bodySampleMeter.ResetForGuideSample(guideMeter.GetCurrentNodeLookupAllowance(), 0, 0, 0, 0);
+        NavigationWorkMeter meter = useGuideMeter ? _bodySampleMeter : queryMeter!;
+        var evaluator = new NavigationVolumeAnchorEvaluator(_request.World, _request.ExpectedGraph,
+            _request.Profile, _request.AreaPolicy, _workspace);
+        NavigationVolumeAnchorStatus coverage;
+        bool contained = unequalPortal;
+        if (portal.Portal.IsValid)
+        {
+            contained = evaluator.CanCertifyRectangularPortal(portal, unequalPortal, out bool unequal);
+            unequalPortal = contained && unequal;
+        }
+        if (!contained)
+        {
+            coverage = evaluator.EvaluateSurfaceSegment(source, target, start, Vector3d.Lerp(_request.Start, _request.End, endParameter),
+                meter, _workspace.Dependencies);
+        }
+        else if (portal.Portal.IsValid)
+        {
+            coverage = evaluator.EvaluatePortalVisibility(portal, meter);
+        }
+        else
+        {
+            // The preceding crossing certified the incoming neighbor. CanFinish checked the
+            // actual suffix against its receiving prism and the previously selected opening.
+            _request.ExpectedGraph.TryGetNodeAddress(target, out NavigationCellAddress address);
+            coverage = evaluator.EvaluateSurfaceVisibility(address, meter);
+        }
+        if (useGuideMeter)
+            guideMeter.TryConsumeCurrentNodeLookupProbes(checked(meter.LookupProbes + meter.CoveredVoxelIntervals));
+        if (coverage != NavigationVolumeAnchorStatus.Success)
+            return coverage == NavigationVolumeAnchorStatus.Unavailable ? NavigationRayStatus.Blocked
+                : MapVolumeStatus((NavigationTraversalEvaluationStatus)coverage);
+        return NavigationRayStatus.Success;
     }
 
     private NavigationRayStatus FinishSuccess(int ordinal)

@@ -875,7 +875,7 @@ public sealed class NavigationMapStateOwnershipTests
 
         candidate.WorkOwnedMapStatePayloadBytes.Should().Be(replacement.RetainedBytes);
         preparation.RetainedBytes.Should().Be(
-            192L + compose.AdditionalExclusiveRetainedBytes + 64L + 144L + 664L);
+            192L + compose.AdditionalExclusiveRetainedBytes + 64L + PersistentGridConfigurationMap<string>.NodeBytes + 664L);
         preparation.PersistentPageCount.Should().Be(
             1 + compose.AdditionalExclusivePersistentPages + 4);
     }
@@ -1051,8 +1051,8 @@ public sealed class NavigationMapStateOwnershipTests
             combinedCandidate,
             combinedChanges);
 
-        sequential.RetainedBytes.Should().Be(5_912L);
-        combined.RetainedBytes.Should().Be(5_912L);
+        sequential.RetainedBytes.Should().Be(5_920L);
+        combined.RetainedBytes.Should().Be(5_920L);
         sequential.PersistentPageCount.Should().Be(combined.PersistentPageCount);
     }
 

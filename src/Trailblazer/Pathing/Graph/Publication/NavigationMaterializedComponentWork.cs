@@ -309,7 +309,7 @@ internal sealed class NavigationMaterializedComponentWork
                 return false;
             GridEventInfo eventInfo = _events![_frontEventOrdinal++];
             if (!_candidate.TryGetMapId(
-                    eventInfo.Configuration.ToGridKey(),
+                    eventInfo,
                     out string mapId))
                 continue;
             bool foundMap = _candidate.TryGetMap(mapId, out NavigationMapInstance next);

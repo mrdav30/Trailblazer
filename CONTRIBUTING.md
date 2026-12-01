@@ -12,7 +12,9 @@ private vulnerability reports.
 ## Development setup
 
 Trailblazer uses the .NET 10 SDK for solution tooling and runs its test and
-benchmark projects on .NET 10. From the repository root:
+benchmark projects on .NET 10. On `develop`, follow the
+[coordinated source setup](#coordinated-source-development-and-ide-restore).
+For branches targeting released dependencies, run these commands from the repository root:
 
 ```bash
 dotnet restore Trailblazer.slnx --property:Configuration=Release
@@ -36,10 +38,15 @@ Benchmark commands and evidence rules live in
 
 ### Coordinated source development and IDE restore
 
-For coordinated unreleased LSF changes, use matching `Chronicler`,
-`FixedMathSharp`, `SwiftCollections`, `GridForge`, and `Gravitas` sibling
-checkouts. Published dependencies do not include those fixes. Command-line
-invocations can pass `-p:UseLocalLsfStack=true` to restore/build/test.
+Build Trailblazer `develop` with GridForge `develop` and matching `Chronicler`,
+`FixedMathSharp`, `SwiftCollections`, and `Gravitas` sibling checkouts.
+
+```powershell
+$lsf = '-p:UseLocalLsfStack=true', '-p:DisableTransitiveProjectReferences=true', '-p:BuildInParallel=false', '-m:1'
+dotnet restore Trailblazer.slnx -p:Configuration=Release @lsf
+dotnet build Trailblazer.slnx -c Release --no-restore @lsf
+dotnet test Trailblazer.slnx -c Release --no-build @lsf
+```
 
 This includes explicit source references at library, adapter, test, and
 benchmark boundaries. `Directory.Build.props` owns the shared runtime version
@@ -63,8 +70,9 @@ run the following from an external PowerShell terminal at the Trailblazer root:
 
 ```powershell
 $env:UseLocalLsfStack = 'true'
-dotnet restore Trailblazer.slnx -p:Configuration=Debug
-dotnet build Trailblazer.slnx -c Debug --no-restore
+$env:DisableTransitiveProjectReferences = 'true'
+dotnet restore Trailblazer.slnx -p:Configuration=Debug -p:BuildInParallel=false -m:1
+dotnet build Trailblazer.slnx -c Debug --no-restore -p:BuildInParallel=false -m:1
 code .
 ```
 

@@ -26,37 +26,6 @@
 
 ## Active Issues
 
-### TRB-Issue-163 - Five coordinate-limit tests require grids that current GridForge rejects
-
-**Confirmed 2026-11-30.** On Trailblazer develop `b13c35dec257` with
-GridForge develop `b59d4fb2f3aa`, five cases failed during fixture
-admission before their traversal or anchor assertion. The same cases fail on
-the subsequent local named-registration build. These tests cover two
-coordinate boundaries:
-
-- In [side-view anchor tests](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
-  `normal-y` and `half-axis` put a unit-grid singleton at
-  `Z = Fixed64.MaxValue - Fixed64.Half`. Outward snapping the maximum center
-  would require 2,147,483,648 world units. `TryAddGrid` returns false.
-  `normal-x` remains an admitted control.
-- In the [native portal template](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
-  and [both traversal directions](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs),
-  the X corners are −1,073,741,824 and +1,073,741,824 at spacing 1,073,741,824.
-  The center span exceeds Fixed64. GridForge rejects normalization/admission
-  before the native-portal behavior from TRB-Issue-117 can execute.
-
-**Reproduction.** Run the three test methods with `dotnet test` on the
-local sibling stack in Release or ReleaseLean. Filter on
-`FullyQualifiedName~AnchorRejectsAnUnrepresentableCapsuleCenter|FullyQualifiedName~NativePortalTemplate_ShouldNotSubstituteForSaturatedFullDomainCenterSpacing|FullyQualifiedName~SaturatedNativeCenterSpacing_ShouldRejectOverlappingPrismsWithoutAPortal`.
-Check source-mode restore, build and test using `UseLocalLsfStack=true`,
-`DisableTransitiveProjectReferences=true` and serial builds.
-
-**Closure.** Replace obsolete setup with admitted inputs that still reach the
-intended anchor/edge behavior. Where the exact premise is now excluded by
-GridForge admission, keep the upstream rejection proof and document which
-downstream branch the remaining admitted fixture exercises. Preserve overflow
-and portal correctness assertions before re-running both variants.
-
 ### TRB-Issue-162 - An absent sparse coverage cell makes volume search report Stale
 
 - **Confirmed 2026-11-29** on Trailblazer `85c123a32212` and GridForge
@@ -336,6 +305,46 @@ alone do not justify renewed open-ended investigation.
   failures.
 
 ## Resolved Issues
+
+### TRB-Issue-163 - Five coordinate-limit tests require grids that current GridForge rejects
+
+**Confirmed 2026-11-30.** On Trailblazer develop `b13c35dec257` with
+GridForge develop `b59d4fb2f3aa`, five cases failed during fixture
+admission before their traversal or anchor assertion. The same cases fail on
+the subsequent local named-registration build. These tests cover two
+coordinate boundaries:
+
+- In [side-view anchor tests](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
+  `normal-y` and `half-axis` put a unit-grid singleton at
+  `Z = Fixed64.MaxValue - Fixed64.Half`. Outward snapping the maximum center
+  would require 2,147,483,648 world units. `TryAddGrid` returns false.
+  `normal-x` remains an admitted control.
+- In the [native portal template](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
+  and [both traversal directions](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs),
+  the X corners are −1,073,741,824 and +1,073,741,824 at spacing 1,073,741,824.
+  The center span exceeds Fixed64. GridForge rejects normalization/admission
+  before the native-portal behavior from TRB-Issue-117 can execute.
+
+**Resolution.** The side-view fixtures now admit a unit singleton at
+`Z = int.MaxValue` with sufficient semantic clearance. A larger capsule
+exercises the checked normal offset and half-axis addition independently.
+Both return `CostOverflow` with a zero output center. The third normal-axis
+control still exercises the negative limit.
+
+Current GridForge rejects the saturated rectangular span during normalization.
+Regressions assert that boundary for both dense and sparse input. An admitted
+sparse map separately exercises the evaluator's checked portal fallback. Its ordinary
+native edge passes with the published source. Supplying its target as the
+source gives overlapping prisms and the same template returns `Impassable`.
+This is a traversal-boundary test. Automatic native enumeration on the current
+provider cannot produce the former saturated rectangular pair.
+
+**Verification.** Filter the local-stack Release or ReleaseLean tests on
+`AnchorRejectsAnUnrepresentableCapsuleCenter`, `NativePortalTemplate_Should`
+and `SaturatedNativeCenterSpacing`. The relevant tests live in
+[side-view geometry](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
+[native templates](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
+and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs).
 
 ### TRB-Issue-161 - Native 2D kinematic yaw drifts at rest
 

@@ -6,11 +6,13 @@
 //=======================================================================
 
 using System;
+using System.Collections.Generic;
 using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using GridForge.Utility;
+using SwiftCollections;
 
 namespace Trailblazer.Pathing;
 
@@ -18,14 +20,14 @@ namespace Trailblazer.Pathing;
 internal sealed partial class NavigationPlanarWork
 {
     private readonly GridCoveredAddressCursor _cursor;
-    private readonly GridPlanarLayer[] _layers;
+    private readonly SwiftList<GridPlanarLayer> _layers;
     private readonly NavigationRayWorkspace _workspace;
 
     internal NavigationPlanarWork(NavigationRayWorkspace workspace)
     {
         _workspace = workspace;
         _cursor = new GridCoveredAddressCursor(workspace.MapCapacity);
-        _layers = new GridPlanarLayer[workspace.MapCapacity];
+        _layers = new SwiftList<GridPlanarLayer>(workspace.MapCapacity);
     }
 
     internal static bool TryGetMap(NavigationWorldGraph graph, string mapId, out NavigationMapInstance instance,
@@ -110,7 +112,8 @@ internal sealed partial class NavigationPlanarWork
         NavigationMapInstance source, NavigationPlanarBinding binding, Vector3d point, NavigationWorkMeter meter,
         out int layerCount)
     {
-        NavigationGuideStatus status = CollectLayers(graph, binding, meter, out layerCount);
+        NavigationGuideStatus status = CollectLayers(graph, binding, meter);
+        layerCount = _layers.Count;
         if (status != NavigationGuideStatus.Success)
             return status;
         world.TryBeginCoveredAddresses(_cursor, point, point, layerCount, source.Map.GridBinding.Key);
@@ -144,9 +147,9 @@ internal sealed partial class NavigationPlanarWork
     }
 
     private NavigationGuideStatus CollectLayers(NavigationWorldGraph graph, NavigationPlanarBinding binding,
-        NavigationWorkMeter meter, out int count)
+        NavigationWorkMeter meter)
     {
-        count = 0;
+        _layers.FastClear();
         for (int i = 0; i < graph.MapCount; i++)
         {
             if (!meter.TryConsumeLookupProbes(1))
@@ -159,12 +162,16 @@ internal sealed partial class NavigationPlanarWork
             {
                 continue;
             }
-            if (count == _layers.Length)
+            if (_layers.Count == _workspace.MapCapacity)
                 return NavigationGuideStatus.CapacityExceeded;
-            _layers[count++] = new GridPlanarLayer(generation, candidate.LayerIndex);
+            _layers.Add(new GridPlanarLayer(generation, candidate.LayerIndex));
         }
+        _layers.SortInPlace(LayerOrder);
         return NavigationGuideStatus.Success;
     }
+
+    private static readonly IComparer<GridPlanarLayer> LayerOrder =
+        Comparer<GridPlanarLayer>.Create((left, right) => left.Generation.CompareTo(right.Generation));
 
     internal static WorldVoxelIndex Pin(NavigationMapInstance instance, VoxelIndex index) =>
         new(instance.GridIdentity.WorldSpawnToken, instance.GridIdentity.GridIndex, instance.GridIdentity.GridSpawnToken, index);
@@ -180,7 +187,7 @@ internal sealed partial class NavigationPlanarWork
         int addressLimit = Math.Min(_workspace.CoveredAddressCapacity, meter.RemainingCoveredVoxelIntervals);
         var cells = _workspace.BodyTraceCells;
         GridNavigationBodyTraceReport report = GridTracer.TracePlanarNavigationBodyInto(world,
-            _layers.AsSpan(0, layerCount), binding.EmbeddingY, source, target, start, end, axisLength, radius,
+            _layers.AsReadOnlySpan().Slice(0, layerCount), binding.EmbeddingY, source, target, start, end, axisLength, radius,
             cells, _workspace.BodyTraceScratch,
             gridLimit, addressLimit, _workspace.CoveredAddressCapacity, meter.RemainingGridCandidateWork);
         meter.TryConsumeLookupProbes(report.GridCandidateCount);
@@ -198,7 +205,7 @@ internal sealed partial class NavigationPlanarWork
             for (int i = 0; i < cells.Count; i++)
             {
                 var cell = cells[i];
-                graph.TryGetMapId(cell.ConfigurationKey, out string mapId);
+                graph.TryGetMapId(cell.ConfigurationKey, cell.Cell.GridIndex, cell.Cell.GridSpawnToken, out string mapId);
                 graph.TryGetMap(mapId, out NavigationMapInstance instance);
                 VoxelIndex index = cell.Cell.VoxelIndex;
                 if (instance.TryGetSlot(index, out int slot)

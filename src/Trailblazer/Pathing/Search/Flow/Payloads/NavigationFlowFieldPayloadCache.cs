@@ -341,6 +341,9 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
                     && _world.ChangeSequence == requestWorldChangeSequence
                     && IsWorldCurrent(entry.Payload)
                     && !graph.IsDependencyCurrent(entry.Payload.Dependencies);
+                ulong composition = _world.CompositionChangeSequence;
+                currentQueryMiss |= !entry.Payload.WorldChangeSequence.HasValue && ReferenceEquals(graph, expectedGraph)
+                    && composition > entry.Payload.CompositionReadSequence && composition <= requestWorldChangeSequence;
                 RemoveAt(slot, invalidate: true);
                 return currentQueryMiss ? NavigationFlowFieldStatus.Pending : NavigationFlowFieldStatus.Stale;
             }
@@ -999,8 +1002,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
     }
 
     internal bool IsWorldCurrent(NavigationFlowFieldPayload payload) =>
-        !payload.WorldChangeSequence.HasValue
-        || _world.ChangeSequence == payload.WorldChangeSequence.GetValueOrDefault();
+        NavigationSearchFinalizationRules.IsWorldProofCurrent(_world, payload.CompositionReadSequence, payload.WorldChangeSequence.HasValue);
 
     internal bool IsPayloadCurrent(
         NavigationWorldGraph graph,

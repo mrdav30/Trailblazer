@@ -33,7 +33,7 @@ internal sealed class NavigationFlowFieldPayload
         NavigationTransitionInstruction[] transitionInstructions,
         GraphDependencyStamp dependencies,
         bool isComplete,
-        ulong? worldChangeSequence)
+        ulong? worldChangeSequence, ulong compositionReadSequence = 0)
     {
         ChronicleGuard.ThrowIfNull(nodes, nameof(nodes));
         ChronicleGuard.ThrowIfNull(addressLookupOrdinals, nameof(addressLookupOrdinals));
@@ -51,7 +51,8 @@ internal sealed class NavigationFlowFieldPayload
         TransitionInstructions = transitionInstructions;
         Dependencies = dependencies;
         IsComplete = isComplete;
-        WorldChangeSequence = worldChangeSequence;
+        CompositionReadSequence = worldChangeSequence ?? compositionReadSequence;
+        _requiresWorldStamp = worldChangeSequence.HasValue;
     }
 
     internal NavigationFlowFieldPayloadKey Key { get; }
@@ -60,7 +61,9 @@ internal sealed class NavigationFlowFieldPayload
     internal NavigationTransitionInstruction[] TransitionInstructions { get; }
     internal GraphDependencyStamp Dependencies { get; }
     internal bool IsComplete { get; }
-    internal ulong? WorldChangeSequence { get; }
+    private readonly bool _requiresWorldStamp;
+    internal ulong CompositionReadSequence { get; }
+    internal ulong? WorldChangeSequence => _requiresWorldStamp ? CompositionReadSequence : null;
     internal Fixed64 LastSettledCost => Nodes[Nodes.Length - 1].IntegrationCost;
     internal NavigationCellAddress LastSettledAddress => Nodes[Nodes.Length - 1].Address;
 

@@ -885,8 +885,8 @@ public sealed class NavigationStructuralCompositionCarryoverTests
                 2)
         };
 
-        const long exactPeak = 23_212L;
-        const long oneBelowPeak = 23_211L;
+        const long exactPeak = 23_188L;
+        const long oneBelowPeak = exactPeak - 1;
 
         RunSeamWork(world, candidate, changes, exactPeak, out bool exactExceeded)
             .Should().BeTrue();

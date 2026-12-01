@@ -23,6 +23,99 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         PathTestFactory.CreateContextWithGrid();
 
     [Fact]
+    public void ReplacementRequiresTheLiveGenerationAndCurrentGraph()
+    {
+        var cell = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
+            Fixed64.Zero, Fixed64.One, Fixed64.One);
+        Vector3d foot = PublishSingleCell(cell);
+        var replacement = CreateProfile(height: Fixed64.Half);
+        NavigationWorldGraph graph = _context.Pathing.NavigationGraphStore.Current;
+        var address = new NavigationCellAddress("profile-clearance", new VoxelIndex(4, 4, 4));
+        _context.Pathing.HasComposedPlacement(graph, address, foot, TraversalMedium.Solid,
+            replacement, null, null).Should().BeTrue();
+
+        // Both snapshots describe the same physical cells. Only the current one can authorize a commit.
+        graph.TryGetMap(address.MapId, out NavigationMapInstance? instance).Should().BeTrue();
+        var revised = new NavigationWorldGraph(graph.GraphVersion + 1, new[] { instance! },
+            areaCatalog: graph.AreaCatalog, surfaceComponents: graph.SurfaceComponents);
+        _context.Pathing.NavigationGraphStore.TryPublish(revised).Should().Be(NavigationCandidatePublication.Published);
+        _context.Pathing.HasComposedPlacement(graph, address, foot, TraversalMedium.Solid,
+            replacement, null, null).Should().BeFalse();
+
+        var navigator = CreateNavigator(foot, CreateProfile());
+        VoxelGrid oldGrid = _context.World.ActiveGrids[0];
+        GridConfiguration configuration = oldGrid.Configuration;
+        _context.World.TryRemoveGrid(oldGrid.GridIndex).Should().BeTrue();
+        _context.World.TryAddGrid(configuration, out _).Should().BeTrue();
+        navigator.TryReplaceNavigationProfile(replacement)
+            .Should().Be(NavigationProfileReplacementStatus.NavigationClearanceRejected);
+        navigator.PhysicalReplacementCallCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplacementChecksTheSideOfTheBodyWhileItsRootStaysOnTheBank(bool guided)
+    {
+        _context.World.Reset();
+        var row = new GridConfiguration(-Vector3d.Right, Vector3d.Right);
+        _context.World.TryRegisterGrid(new GridRegistrationDefinition(row, "bank"), out _).Should().BeTrue();
+        var open = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None,
+            default, Fixed64.Zero, Fixed64.One, Fixed64.One);
+        NavigationMap map = new NavigationMapBuilder("floor", row).BindGridName("bank")
+            .AddCell(default, open).AddCell(new VoxelIndex(1, 0, 0), open).AddCell(new VoxelIndex(2, 0, 0), open).Build();
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("profile-replacement", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(_context, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        var hole = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        _context.World.TryRegisterGrid(new GridRegistrationDefinition(hole, "water", 3), out _).Should().BeTrue();
+        _context.World.TryRegisterGrid(new GridRegistrationDefinition(row, "buried", -3), out _).Should().BeTrue();
+        var rootIndex = new VoxelIndex(1, 0, 0);
+        for (int i = 0; i < 256; i++)
+        {
+            _context.Simulate();
+            if (_context.Pathing.TryGetNavigationGraphCellState("floor", rootIndex, out var current)
+                && current.IsPresent && current.IsMaterialized)
+                break;
+        }
+        _context.Pathing.TryGetNavigationGraphCellState("floor", rootIndex, out var state).Should().BeTrue();
+        state.IsPresent.Should().BeTrue();
+        Vector3d foot = new(Fixed64.Quarter, -Fixed64.Half, Fixed64.Zero);
+        var initial = CreateProfile(radius: Fixed64.FromFraction(1, 8), height: Fixed64.Quarter);
+        var navigator = CreateNavigator(foot, initial);
+        if (guided)
+        {
+            var query = new PathQuery(new NavigationEndpoint(foot), new NavigationEndpoint(foot), initial, policy.Key,
+                new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.AStar,
+                new NavigationWorkBudget(256, 16, 16, 64, 16, 0, 0, 0, 256, 256, 0), false);
+            navigator.ApplyGuidedTrekRequest(query);
+        }
+        navigator.TryReplaceNavigationProfile(CreateProfile(radius: Fixed64.Half, height: Fixed64.Half))
+            .Should().Be(NavigationProfileReplacementStatus.NavigationClearanceRejected);
+        navigator.NavigationProfile.Should().Be(initial);
+        navigator.TryReplaceNavigationProfile(CreateProfile(radius: Fixed64.FromFraction(1, 8), height: Fixed64.Half))
+            .Should().Be(NavigationProfileReplacementStatus.Applied);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutomaticGuidedReplacementCannotUseAHiddenMapForAnUnmappedWinner(bool hole)
+    {
+        Vector3d foot = PublishSingleCell(new NavigationCell(TraversalMedia.Solid,
+            TraversalCapability.None, default, Fixed64.Zero, Fixed64.One, Fixed64.One));
+        NavigationAgentProfile standing = CreateProfile();
+        var registration = new GridRegistrationDefinition(new GridConfiguration(
+            Vector3d.Zero, Vector3d.Zero, storageKind: hole ? GridStorageKind.Sparse : GridStorageKind.Dense), "upper", 8);
+        _context.World.TryRegisterGrid(registration, out _).Should().BeTrue();
+        var navigator = CreateNavigator(foot + Vector3d.Up * standing.Shape.RootToFootOffsetY, standing);
+        navigator.ApplyGuidedTrekRequest(CreateQuery(foot, foot, standing, null!));
+        navigator.TryReplaceNavigationProfile(CreateProfile(height: Fixed64.Half))
+            .Should().Be(NavigationProfileReplacementStatus.NavigationClearanceRejected);
+        navigator.PhysicalReplacementCallCount.Should().Be(0);
+    }
+
+    [Fact]
     public void InvocationSpecificCommit_ShouldRejectWithoutPublicationAndPreserveTheNormalHostPath()
     {
         var standing = CreateProfile(height: (Fixed64)2, rootToFootOffset: Fixed64.One);
@@ -837,6 +930,22 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.TryReplaceNavigationProfile(replacement)
             .Should().Be(NavigationProfileReplacementStatus.NavigationClearanceRejected);
 
+        navigator.NavigationProfile.Should().Be(original);
+        navigator.PhysicalReplacementCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void GuidedReplacementRejectsADifferentMapPublishedAfterActivation()
+    {
+        Vector3d foot = GuidedPathTestScene.Anchor(GetDefaultBinding(), new VoxelIndex(4, 4, 4));
+        NavigationAgentProfile original = CreateProfile();
+        var navigator = CreateNavigator(foot, original);
+        navigator.ApplyGuidedTrekRequest(CreateQuery(foot, foot, original, "expected-map"));
+        PublishSingleCell(new NavigationCell(TraversalMedia.Solid, TraversalCapability.None,
+            default, Fixed64.Zero, Fixed64.One, Fixed64.One));
+        navigator.LastCommittedCell.Should().BeNull();
+        navigator.TryReplaceNavigationProfile(CreateProfile(height: Fixed64.Half))
+            .Should().Be(NavigationProfileReplacementStatus.NavigationClearanceRejected);
         navigator.NavigationProfile.Should().Be(original);
         navigator.PhysicalReplacementCallCount.Should().Be(0);
     }

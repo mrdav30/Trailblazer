@@ -538,13 +538,12 @@ internal readonly struct TraversalEvaluator
     }
 
     internal static bool IsCellPassable(in NavigationCell cell, TraversalMedia medium,
-        TraversalCapability capabilities, Fixed64 radius, NavigationAreaPolicy policy, out NavigationAreaRule areaRule)
+        TraversalCapability capabilities, Fixed64 radius, NavigationAreaPolicy? policy, out NavigationAreaRule areaRule)
     {
         areaRule = default;
         return (cell.Media & medium) == medium
             && (capabilities & cell.RequiredCapabilities) == cell.RequiredCapabilities
-            && policy.TryGetRule(cell.Area, out areaRule)
-            && areaRule.IsAllowed
+            && (policy == null || (policy.TryGetRule(cell.Area, out areaRule) && areaRule.IsAllowed))
             && radius <= cell.RadiusClearance;
     }
 

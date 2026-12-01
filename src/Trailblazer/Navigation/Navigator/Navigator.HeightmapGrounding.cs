@@ -84,16 +84,9 @@ public abstract partial class Navigator
 
     private void ProjectRootWithoutVelocity(Vector3d correction)
     {
-        Vector3d oldPosition = _position;
         _position += correction;
         _lastPosition += correction;
-        UpdateVoxelOccupancyAfterRootProjection(oldPosition, _position);
-    }
-
-    private void UpdateVoxelOccupancyAfterRootProjection(Vector3d oldPosition, Vector3d newPosition)
-    {
-        NavigatorOccupancyTracker.UpdateAfterRootProjection(
-            _context!.World, this, oldPosition, newPosition);
+        NavigatorOccupancyTracker.Update(_context!.World, this, _position, retireOnFailure: true);
     }
 
     #endregion

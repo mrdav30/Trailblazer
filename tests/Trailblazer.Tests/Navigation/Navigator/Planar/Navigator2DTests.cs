@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using FixedMathSharp;
 using FluentAssertions;
+using GridForge;
 using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
@@ -124,6 +125,79 @@ public sealed partial class Navigator2DTests
             navigator.CommitFrameMotion();
             store.ClearSafetyPending();
             context.LateSimulate();
+        }
+    }
+
+    [Fact]
+    public void StationaryCommitReacquiresRetiredOccupancyWithoutReportingCellEntry()
+    {
+        using var context = CreateScene(portal: false);
+        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        Assert.True(context.World.TryGetGrid(new Vector3d(0, 1, 0), out var grid));
+        Assert.True(grid!.TryGetVoxel(Cell(0, 0).Index, out var voxel));
+        int entries = 0;
+        navigator.CommittedCellChanged += _ => entries++;
+        Step();
+        var address = voxel!.WorldIndex;
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, address, out var retired));
+        Assert.True(GridOccupantManager.TryRemoveVoxelOccupant(context.World, address, navigator, retired));
+        Step();
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, address, out var renewed));
+        Assert.NotEqual(retired, renewed);
+        Assert.Equal(1, entries);
+        navigator.Dispose();
+        Assert.False(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, address, out _));
+
+        void Step()
+        {
+            context.Simulate();
+            navigator.PrepareFrameMotion(Vector2d.Zero);
+            navigator.Accept(Vector2d.Zero);
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+        }
+    }
+
+    [Fact]
+    public void ReplacingTicketsDuringAndBetweenCommitsPreservesHostRegistrations()
+    {
+        using var context = CreateScene(portal: false);
+        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        Assert.True(context.World.TryGetGrid(new Vector3d(0, 1, 0), out var grid));
+        Assert.NotNull(grid);
+        Assert.True(grid.TryGetVoxel(Cell(0, 0).Index, out var left));
+        Assert.True(grid.TryGetVoxel(Cell(1, 0).Index, out var right));
+        Assert.NotNull(left);
+        Assert.NotNull(right);
+        Step(Vector2d.Zero);
+        Assert.True(grid.TryRemoveVoxelOccupant(left, navigator));
+        Assert.True(grid.TryAddVoxelOccupant(left, navigator));
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, left.WorldIndex, out var leftTicket));
+        Step(Vector2d.Zero);
+
+        OccupantTicket rightTicket = default;
+        right.OnOccupantAdded += ReplaceTarget;
+        Step(Vector2d.Right);
+        navigator.Dispose();
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, left.WorldIndex, out var keptLeft));
+        Assert.Equal(leftTicket, keptLeft);
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, right.WorldIndex, out var keptRight));
+        Assert.Equal(rightTicket, keptRight);
+
+        void Step(Vector2d position)
+        {
+            context.Simulate();
+            navigator.PrepareFrameMotion(Vector2d.Zero);
+            navigator.Accept(position);
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+        }
+
+        void ReplaceTarget(OccupantEventInfo change)
+        {
+            right.OnOccupantAdded -= ReplaceTarget;
+            grid.TryRemoveVoxelOccupant(right, navigator);
+            grid.TryAddVoxelOccupant(right, navigator, out rightTicket);
         }
     }
 

@@ -26,11 +26,13 @@ public sealed class NavigationRayDeterminismMatrixTests
     public NavigationRayDeterminismMatrixTests(ITestOutputHelper output) =>
         _output = output;
 
+    private const string TieOverlapDigest = "E930E3052FBE8E142B236C3D949FDB8AF4CBE21D48531F881F795D24AA5ED9D3";
+
     [Theory]
     [InlineData("rectangular", "E1BF2BD10AADF42E82698A34B5CC90A67DAE9F0CEDE294341F6FB9D8F1A1BE0D")]
     [InlineData("pointy", "9DB457CAAF426CB3E7455C20CD217FDC6B0E45169AACD3F0A6B5B854AB00A938")]
     [InlineData("flat", "F832D7C1407131AEC631F7F32755EA10FC8C55F3F5A6D9094B9F91B08AD2FBEC")]
-    [InlineData("tie-overlap", "7386AE04968E41FCFDDF58094A55C69B115EF9B81F928AC178D658AA1293A04D")]
+    [InlineData("tie-overlap", TieOverlapDigest)]
     [InlineData("endpoint", "B49DA360BC80EF8F6CFABE44D6D31643463876048C1ABDA6FAB476A4912681DF")]
     [InlineData("simplified-a-star", "D6CCF7174648A3492B5BF470D819D40E6989ED737D89D2BB9919D988CD40F7A4")]
     [InlineData("direct-steering", "84606A6ABE11DEA6386228D31A454C081B3F27252CBBAA8A9DF42115FFDAB3E4")]
@@ -62,7 +64,7 @@ public sealed class NavigationRayDeterminismMatrixTests
             AssertDigest("rectangular", "E1BF2BD10AADF42E82698A34B5CC90A67DAE9F0CEDE294341F6FB9D8F1A1BE0D");
             AssertDigest("pointy", "9DB457CAAF426CB3E7455C20CD217FDC6B0E45169AACD3F0A6B5B854AB00A938");
             AssertDigest("flat", "F832D7C1407131AEC631F7F32755EA10FC8C55F3F5A6D9094B9F91B08AD2FBEC");
-            AssertDigest("tie-overlap", "7386AE04968E41FCFDDF58094A55C69B115EF9B81F928AC178D658AA1293A04D");
+            AssertDigest("tie-overlap", TieOverlapDigest);
             AssertDigest("endpoint", "B49DA360BC80EF8F6CFABE44D6D31643463876048C1ABDA6FAB476A4912681DF");
             AssertDigest("simplified-a-star", "D6CCF7174648A3492B5BF470D819D40E6989ED737D89D2BB9919D988CD40F7A4");
             AssertDigest("direct-steering", "84606A6ABE11DEA6386228D31A454C081B3F27252CBBAA8A9DF42115FFDAB3E4");
@@ -182,7 +184,7 @@ public sealed class NavigationRayDeterminismMatrixTests
             fixture.Start,
             fixture.End,
             mapCapacity: 4);
-        Assert.Equal(NavigationRayStatus.Success, run.Result.Status);
+        Assert.Equal(NavigationRayStatus.Blocked, run.Result.Status);
 
         int largestTieGroup = 0;
         int currentTieCount = 0;

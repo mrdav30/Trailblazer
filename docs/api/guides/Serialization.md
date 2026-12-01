@@ -227,14 +227,19 @@ available in the standard package.
 embedded inside Navigator records. Persist them in the host's deterministic
 world snapshot/event log:
 
-- stable map ID and bake version;
-- GridForge configuration/storage state;
+- stable map ID, bake version and the map's optional ordinal grid binding name;
+- GridForge configuration, storage state, registration name and signed priority;
 - map replacement policy;
 - area-policy revisions;
 - overlay operation sequence/effective frame and content.
 
-Replay these before guided controller restoration. Otherwise a durable query may
-correctly reject with `NoMap`, invalid policy, or stale dependencies.
+Replay the world and maps before restoring a guided controller. Otherwise a
+durable query may report `NoMap`, an invalid policy or stale dependencies.
+When equal-priority registrations overlap, GridForge selects the lowest live
+slot. Reproduce the registration and removal order when that tie affects the
+saved route. Assign distinct priorities when the same layer should win under
+different streaming orders. Acquire fresh guidance against the restored grid
+generations. [Binding named registrations](NavigationMaps.md#binding-named-registrations)
 
 ## Pending Actions
 

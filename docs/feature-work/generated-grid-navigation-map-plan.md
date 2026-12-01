@@ -34,6 +34,23 @@ Use the existing [map builder](../../src/Trailblazer/Pathing/Map/NavigationMapBu
 and [authoring guide](../api/guides/MapAuthoring.md) for the first integration.
 Introduce reusable API only if this host exposes a missing operation.
 
+The three generated sectors have distinct geometry. Unique-geometry map
+binding is sufficient for this recipe. If streamed layers share the same
+geometry, construct each map builder with its expected geometry and call
+`BindGridName` with its registration's distinct ordinal name. Give
+overlapping layers distinct priorities when the replay must select the same
+physical cells after a different load order. A spatial endpoint's `MapId`
+restricts endpoint selection. The body still needs clearance through the
+winning cells. A hole in the winner can interrupt the route.
+[Named registration and body-clearance contracts](../api/guides/NavigationMaps.md#binding-named-registrations)
+
+A grounded Navigator using spatial Solid/A* crossed both exit cells on a
+named overlay under both working-frame origins and load orders. With the
+eastern overlay cell removed, a fresh request returned `NoPath` and the
+actor's foot held its starting position for eight frames. Removing the
+overlay let it cross on the base maps again.
+[GridForge streamed seam acceptance case](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/named-grids-and-priority-lookup-plan.md#streamed-seam-acceptance-case)
+
 ## Phase 1 — Bake and publish one generated region
 
 **Entry evidence, 2026-11-29.** On local develop Release and ReleaseLean,
@@ -51,6 +68,14 @@ that can make it usable after an edit. Keep
 genuine stale-generation and disconnected-route controls. The smoke check
 exercised guide acquisition and consumption in one region.
 [TRB-Issue-162 reproduction and closure criteria](issue-tracker.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
+
+The 2026-12-01 priority review repeated the one-region checks on both local
+package variants. The nine-cell bent fixture still returned `Stale` for A*
+and Flow. A straight nine-cell control succeeded for both, as did A* on the
+27-cell walker. Flow on the walker returned `Stale`. Removing the middle
+layer gave `NoPath` in all three layouts. Each result held uphill and downhill
+for Gas/Fly and Liquid/Swim. TRB-Issue-162 remains the first implementation
+step for this generated-volume plan.
 
 1. Start with a version 1 `RectangularWalker` floor. Require `Complete`,
    then materialize the chosen floor addresses at three physical Y indices in
@@ -175,7 +200,15 @@ and [replacement regressions](../../tests/Trailblazer.Tests/Navigation/Navigator
   provider revisions and map/guide replay across both target assemblies on a
   supported runtime. For source restore/build/test use
   `-p:UseLocalLsfStack=true -p:DisableTransitiveProjectReferences=true -p:BuildInParallel=false -m:1`.
-  The handoff was checked against local develop Trailblazer `85c123a32212`
-  and GridForge `5fb33a124e31`. Apply the [repository test and coverage gates](../../CONTRIBUTING.md).
-  Trailblazer's develop CI currently selects GridForge `7f929b7ec0ec`.
-  Update that pin once the required provider commit is available upstream.
+  Apply the [repository test and coverage gates](../../CONTRIBUTING.md).
+
+The 2026-12-01 replay used Trailblazer `97a2d1945a54` with the GridForge
+phase 3 changes applied to `7bbb14210b26`. That base revision was already
+selected by [Trailblazer develop CI](../../.github/workflows/build-and-test.yml).
+Both binaries targeted net10.0. Each pair ran the 48 grounded seam cases
+and the 48 single-region Gas/Liquid guide cases described above.
+
+| Local configuration | GridForge DLL SHA-256 | Trailblazer DLL SHA-256 |
+| --- | --- | --- |
+| Release | `2EB4D6EAA484A82EB2A9B84E57CF63ABED6A435E3DBCEB97E7C9349BC54F3A19` | `4A9C9353E08CCF89FDF4F70A181B30088BA13AECCA68CA0EAFE658731A0B3AE3` |
+| ReleaseLean | `BCE960F29E59C70CAC6D4A9A90BE320EA5CFA9BF4F8645A1BA6204C741BDEFB5` | `221694A792BD6E4448B91D0BE37E9E568CF4ED7874C1832C0CDC2C0101E7E591` |

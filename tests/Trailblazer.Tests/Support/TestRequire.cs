@@ -1,6 +1,5 @@
 using FixedMathSharp;
 using GridForge.Grids;
-using GridForge.Spatial;
 using Xunit;
 
 namespace Trailblazer.Tests;
@@ -59,10 +58,5 @@ internal static class TestRequire
             context.World.TryGetGridAndVoxel(position, out VoxelGrid? grid, out Voxel? voxel),
             grid,
             voxel);
-    }
-
-    public static TPartition Partition<TPartition>(Voxel voxel) where TPartition : class, IVoxelPartition
-    {
-        return Created(voxel.TryGetPartition(out TPartition? partition), partition);
     }
 }

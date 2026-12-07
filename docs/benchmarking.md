@@ -57,6 +57,32 @@ dotnet run --project tests/Trailblazer.Benchmarks/Trailblazer.Benchmarks.csproj 
 
 Do not treat short-run results as canonical measurements.
 
+### Query slot reservation
+
+Run the slot capture on a built benchmark host. Repeat with `ReleaseLean` to
+check the other package profile.
+
+```bash
+dotnet build tests/Trailblazer.Benchmarks -c Release
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll query-capacity-capture 16
+```
+
+Only `MaxConcurrentNavigationQueries` varies across the four settings (one,
+two, four, and eight). The capture times empty context attachment, the first
+public A* and Flow requests on separate published 16×8 maps, and a mixed
+batch through publication on another fresh map. Map publication and path query
+construction run outside the timed windows. Three warmup rounds run before CSV
+output, and the slot order alternates by round. Current-thread bytes are cumulative
+allocations during each operation. Each run with 16 samples must exit zero and
+emit 256 data rows.
+
+The mixed row reserves one A* request and offers eight Flow requests while A*
+holds its reservation. Search advancement runs on one thread. The workload
+grows with the number admitted, so compare these as whole-batch costs. Each
+completed result must have the same expected cost of 15, and requests outside
+the admitted prefix must return `CapacityExceeded`.
+[TRB-Benchmark-010 results](feature-work/benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
+
 ### Native planar frames
 
 `navigation-planar-frame` uses a shared Trailblazer and Gravitas world at 16 Hz

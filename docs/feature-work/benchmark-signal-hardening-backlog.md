@@ -21,17 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
-
-**High priority.** At `ac2564bc9b2c`, default context attachment
-allocates 81,019,896 B before registering a map or actor. A single query slot
-allocates 26,643,840 B and cuts the two-world retained footprint from 155.29
-to 51.58 MiB. Reproduce by warming one lifecycle, then measuring current-thread
-bytes around a fresh `TrailblazerWorldContext.Attach` in Release and
-ReleaseLean. Next, compare attachment, first acquisition, and overlapping
-requests at one, two, four, and eight slots.
-[Workload and next checks](benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
-
 ### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
 
 **Medium priority. Confirmed 2026-12-06.** On Windows, .NET 10.0.11,
@@ -77,6 +66,16 @@ criteria. The dense adoption remains closed.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
+
+Closed after sizing the existing setting. Attachment grows by about 7.41 MiB
+per additional query slot. First A* and Flow allocations were constant across
+one, two, four, and eight slots, and overlapping A*/Flow reservations completed
+up to each ceiling. Use one slot when the host serializes acquisitions. Reopen
+for a representative host that needs overlap and exceeds its startup or
+two-world handoff memory budget.
+[Measurements and reproduction](benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
 
 ### TRB-Benchmark-005 - Guided frames spend most time in long blocked segment tracing
 

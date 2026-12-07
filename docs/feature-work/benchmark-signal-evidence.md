@@ -4,36 +4,6 @@ Workloads, controls, and results for the [benchmark backlog](benchmark-signal-ha
 
 ## Active Signals
 
-### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
-
-- **Discovered 2026-11-28.** The GridForge sector handoff used one serial
-  navigator and two adjacent sparse sectors. Trailblazer `ac2564bc9b2c`
-  constructs A* and Flow workspaces when attaching a context. Changing only
-  `NavigationQueryLimits.MaxConcurrentNavigationQueries` from its default of
-  eight to one reduced empty attachment allocation from **81,019,896 B to
-  26,643,840 B** before any maps or actors were registered.
-- **Reproduction.** In an optimized net10.0 local-stack host, warm one
-  lifecycle. Construct a fresh `GridWorld`, then measure
-  `GC.GetAllocatedBytesForCurrentThread()` around `TrailblazerWorldContext.Attach`
-  alone. Copy the default settings for the one-slot run and preserve every
-  other limit. With tiering disabled, the disposable fixture command
-  `dotnet <host>/Cost.dll owners 0 2` reproduced each byte count four times
-  in both Release and ReleaseLean.
-- **Host impact.** The managed heap retained **77.63 / 155.29 MiB** with the
-  default at the waypoint / with both worlds live, and **25.78 / 51.58 MiB**
-  with one slot. In the one-slot Release run, a full sector slide took
-  **4.23 ms median / 28.57 ms p95** across 33 warmed samples. That timing
-  includes grid setup, map publication, actor binding, predecessor disposal
-  and the first movement commit. Attribution to Trailblazer is established
-  for the attachment allocation only.
-  [Workload, sampling and both package families](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/grid-coordinate-ranges-and-sectors-plan.md#measuring-the-window)
-- **Next isolation.** Measure attachment and first A*/Flow acquisition at
-  one, two, four and eight slots with fixed per-query capacities. Exercise
-  overlapping requests at the configured limit to establish what the extra
-  memory buys. Use one slot for the measured serial host. Revisit the
-  reservation strategy if a host needs concurrency and cannot afford the
-  corresponding live or handoff footprint.
-
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 
 - **Discovered:** 2026-11-25 during the
@@ -101,6 +71,78 @@ Workloads, controls, and results for the [benchmark backlog](benchmark-signal-ha
   collection API to resolve a consumer enumeration choice.
 
 ## Closed Signals
+
+### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
+
+- **Discovered 2026-11-28.** The GridForge sector handoff used one serial
+  navigator and two adjacent sparse sectors. Trailblazer `ac2564bc9b2c`
+  constructs A* and Flow workspaces when attaching a context. Changing only
+  `NavigationQueryLimits.MaxConcurrentNavigationQueries` from its default of
+  eight to one reduced empty attachment allocation from **81,019,896 B to
+  26,643,840 B** before any maps or actors were registered.
+- **Reproduction.** In an optimized net10.0 local-stack host, warm one
+  lifecycle. Construct a fresh `GridWorld`, then measure
+  `GC.GetAllocatedBytesForCurrentThread()` around `TrailblazerWorldContext.Attach`
+  alone. Copy the default settings for the one-slot run and preserve every
+  other limit. With tiering disabled, the disposable fixture command
+  `dotnet <host>/Cost.dll owners 0 2` reproduced each byte count four times
+  in both Release and ReleaseLean.
+- **Host impact.** The managed heap retained **77.63 / 155.29 MiB** with the
+  default at the waypoint / with both worlds live, and **25.78 / 51.58 MiB**
+  with one slot. In the one-slot Release run, a full sector slide took
+  **4.23 ms median / 28.57 ms p95** across 33 warmed samples. That timing
+  includes grid setup, map publication, actor binding, predecessor disposal
+  and the first movement commit. Attribution to Trailblazer is established
+  for the attachment allocation only.
+  [Workload, sampling and both package families](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/grid-coordinate-ranges-and-sectors-plan.md#measuring-the-window)
+#### Slot matrix, 2026-12-06
+
+The [slot capture](../benchmarking.md#query-slot-reservation) ran on
+Trailblazer `87feca08bc8a`, Windows x64, .NET 10.0.11 (SDK 10.0.400),
+on an Intel Core i7-9700K. Local dependencies were Chronicler `59569c4d0b7c`,
+FixedMathSharp `c2d7b88e1e6d`, SwiftCollections `6c5efc63cca4`,
+GridForge `7aa6a3ed47a5`, and Gravitas `696c84b8d2c9`. Each profile ran one
+process with ordinary tiering and one with `DOTNET_TieredCompilation=0`.
+All four processes exited zero with 16 samples for each of the 16
+setting/phase pairs. The capture warmed three full rounds and alternated
+slot order. It forced a full collection before each measured operation to
+reduce collection pressure from fixture setup.
+
+| Query slots | Attachment bytes observed | Attachment median, ms | Mixed batch completed | Mixed batch allocation | Mixed batch median, ms |
+| ---: | ---: | ---: | --- | ---: | ---: |
+| 1 | 26,704,224 | 1.03–1.45 | 1 A* | 6,448 B | 0.17–0.22 |
+| 2 | 34,472,568 | 0.80–1.13 | 1 A*, 1 Flow | 25,192 B | 1.84–2.00 |
+| 4 | 50,009,256–50,014,176 | 2.14–11.31 | 1 A*, 3 Flow | 63,896 B | 5.56–6.04 |
+| 8 | 81,082,816–81,084,408 | 10.55–16.01 | 1 A*, 7 Flow | 141,912 B | 12.71–14.58 |
+
+Timing ranges span the four process medians. The mixed batch reserves both
+lanes before search and advances them on one thread. Each accepted result
+costs 15 and the excess Flow requests return `CapacityExceeded`. The mixed
+timings describe progressively larger batches completed on one thread.
+Attachment bytes describe managed allocations on the calling thread. The
+historical two-world heap figures above measured live retention separately.
+
+First A* allocated **6,560 B** and first Flow allocated **18,832 B** in every
+sample, including both profiles and all slot counts. Across slot and process
+medians, A* took **0.16–0.26 ms** and Flow took **1.66–1.90 ms**. These are
+first acquisitions on fresh, open 16×8 maps in a warmed process.
+
+The published-package smoke runs also built and completed `Release` and
+`ReleaseLean` with 64 rows each. Both reproduced the completed slot counts and
+the first-use and mixed allocation totals.
+
+**Disposition.** Use one slot for a host that serializes acquisitions. In
+this capture it saves about **54.38 MB** (51.86 MiB) per attached context
+relative to eight slots. Each additional slot costs about **7.41 MiB** in
+up-front allocation. Both admission gates prepare their bounded workspace
+arrays during attachment, keeping those allocations out of first acquisition.
+The [pathing guide](../site/guides/Pathing.md#sizing-concurrent-acquisitions)
+explains how to size the ceiling independently of held leases.
+
+Reopen when a representative host requires overlapping acquisitions and
+exceeds its startup or two-world handoff memory budget. Record the required
+overlap, attachment budget, first-use latency allowance, and heap footprint
+with both worlds live before proposing a different reservation strategy.
 
 ### TRB-Benchmark-005 - Guided frames spend most time in long blocked segment tracing
 

@@ -187,6 +187,15 @@ Requested/accepted pose divergence is the adapter's obstruction signal. Generic
 collider callbacks are not treated as obstructions because they cannot
 distinguish a supporting floor from a blocking wall.
 
+### Heightmaps and physical support
+
+`GravitasNavigator3D` commits the pose accepted by Gravitas and samples ground
+contact from Gravitas colliders. Its inherited
+`ConfigureHeightmapGrounding(...)` only stores settings. Put support colliders
+on layers included in the adapter's support mask. Heightmap-driven actors can
+use registered heightmaps in the same Trailblazer context.
+[Navigator heightmap grounding](HeightMaps.md#navigator-grounding).
+
 ### Opt into bounded support sampling
 
 Both adapters use synchronous support sampling by default. To bound the work of

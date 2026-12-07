@@ -3,6 +3,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using Gravitas.Queries;
 using Trailblazer.Gravitas.Tests.Support;
+using Trailblazer.Heightmaps;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Xunit;
@@ -11,6 +12,46 @@ namespace Trailblazer.Gravitas.Tests;
 
 public sealed class GravitasNavigator3DContactTests
 {
+    [Theory]
+    [InlineData(HeightmapGroundingMode.SurfaceLevelOnly)]
+    [InlineData(HeightmapGroundingMode.SurfaceLevelAndPosition)]
+    public void HeightmapSettings_ShouldPreserveAcceptedPoseAndPhysicalSupport(HeightmapGroundingMode mode)
+    {
+        CommitWithHeightmap(mode).Should().Be(CommitWithHeightmap(HeightmapGroundingMode.Disabled));
+
+        static (Vector3d Root, Fixed64 Surface, Vector3d Normal, Fixed64 Friction)
+            CommitWithHeightmap(HeightmapGroundingMode groundingMode)
+        {
+            using var fixture = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+            using GravitasNavigatorActor actor = fixture.CreateActor();
+            var origin = new Vector3d(fixture.StartFoot.X, Fixed64.Zero, fixture.StartFoot.Z);
+            HeightmapSurface heightmap = HeightmapSurface.FromHeights(
+                "conflicting-ground",
+                new Fixed64[,] { { Fixed64.One } },
+                origin,
+                Fixed64.One,
+                new HeightmapCompression(Fixed64.Zero, Fixed64.One));
+            fixture.Trailblazer.Heightmaps.Register(heightmap, (Fixed64)(-2), (Fixed64)2).Should().BeTrue();
+            fixture.Trailblazer.Heightmaps.TrySampleGround(actor.Navigator.FootPosition, out var sample)
+                .Should().BeTrue();
+            sample.GroundY.Should().Be(Fixed64.One);
+            actor.Navigator.ConfigureHeightmapGrounding(groundingMode, heightmap.Name);
+
+            fixture.Step(actor);
+
+            actor.Navigator.HeightmapGrounding.Mode.Should().Be(groundingMode);
+            actor.Navigator.HeightmapGrounding.LayerName.Should().Be(heightmap.Name);
+            actor.Navigator.Position.Should().Be(actor.Body.Position3d).And.Be(fixture.StartRoot);
+            NavMotor motor = actor.Navigator.Motor!;
+            motor.IsOnSolid.Should().BeTrue();
+            motor.CurrentState.SurfaceLevel.Should().Be(-Fixed64.Half);
+            GroundCondition ground = motor.CurrentState.GroundState.GetValueOrDefault();
+            ground.SurfaceNormal.Should().Be(Vector3d.Up);
+            ground.SurfaceFriction.Should().Be(Fixed64.Quarter);
+            return (actor.Navigator.Position, motor.CurrentState.SurfaceLevel, ground.SurfaceNormal, ground.SurfaceFriction);
+        }
+    }
+
     [Fact]
     public void SupportWithoutCarrierIdentity_ShouldGroundWithoutEnablingPlatformCarry()
     {

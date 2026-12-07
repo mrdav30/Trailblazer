@@ -231,9 +231,15 @@ root sits above that contact.
 `Navigator` does not perform hidden heightmap probes. Concrete navigators or
 host adapters opt in by calling the protected `TryApplyHeightmapGrounding(...)`
 helper from their traversal probing code, usually inside `CheckTrekCondition()`
-after updating the traversal state. The host implements
-`UpdateTraversalStateFromHost()` in this example and performs normal Navigator
-setup and initialization.
+after updating the traversal state.
+
+`GravitasNavigator3D` gets its ground contact and accepted pose from Gravitas.
+Calling its inherited `ConfigureHeightmapGrounding(...)` only stores settings.
+Use Gravitas colliders for this adapter's physical support.
+[Heightmaps and physical support](Gravitas.md#heightmaps-and-physical-support).
+
+In the example below, the host implements `UpdateTraversalStateFromHost()` and
+performs normal Navigator setup and initialization.
 
 ```csharp
 using FixedMathSharp;

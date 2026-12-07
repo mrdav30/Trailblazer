@@ -25,6 +25,10 @@ namespace Trailblazer.Navigation;
 /// publish the requested pose, advances Gravitas late simulation once for the
 /// actor batch, and then calls <see cref="CommitFrameMotion"/> to accept the
 /// resolved pose.
+/// <para>
+/// Gravitas supplies ground contact and the accepted pose. The inherited
+/// <c>ConfigureHeightmapGrounding</c> method only stores settings for this adapter.
+/// </para>
 /// </remarks>
 public sealed class GravitasNavigator3D : Navigator
 {

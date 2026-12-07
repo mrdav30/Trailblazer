@@ -21,25 +21,7 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-### TRB-Issue-164 - GravitasNavigator3D exposes inactive heightmap settings
-
-**Low priority.** Source-confirmed API clarity issue in v2.0.0
-(`32cf7f31ce46`), shared by Standard and Lean. `GravitasNavigator3D` exposes
-the inherited `ConfigureHeightmapGrounding` method. Its commit reads the
-Gravitas-accepted pose and support without invoking the opt-in heightmap
-hook, so the inherited setting can lead callers to expect a projected pose.
-
-To verify, configure `SurfaceLevelAndPosition` on a grounded adapter above
-a registered heightmap whose height differs from its collider. Prepare,
-resolve, and commit a frame. Compare the pose and support with the same
-setup and heightmap grounding disabled. The source indicates identical
-physics-owned results. The paired runtime check is pending.
-
-Next action is to document the adapter's support authority next to the
-heightmap opt-in and in the adapter guide. Evaluate a fallback only if a
-host needs it and defines how it interacts with physical support.
-[Grounding hook](../../src/Trailblazer/Navigation/Navigator/Navigator.HeightmapGrounding.cs)
-and [adapter commit](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
+No active issues.
 
 ## Resolved Issues
 
@@ -57,6 +39,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings"></a> [TRB-Issue-164 — GravitasNavigator3D exposes inactive heightmap settings](done/issue-evidence.md#trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings) | Closed 2026-12-07 with API and guide clarification. A conflicting registered heightmap left the adapter's accepted pose and collider support identical in disabled and configured modes in both profiles. |
 | <a id="trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects"></a> [TRB-Issue-163 — Five coordinate-limit tests require grids that current GridForge rejects](done/issue-evidence.md#trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects) | The side-view fixtures now admit a unit singleton at `Z = int.MaxValue` with sufficient semantic clearance. A larger capsule exercises the checked normal offset and half-axis addition independently. |
 | <a id="trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale"></a> [TRB-Issue-162 — An absent sparse coverage cell makes volume search report Stale](done/issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale) | Fixed 2026-12-06. A* and Flow find the open Gas and Liquid routes and still return `NoPath` across a disconnected layer. Filling a sparse corner invalidates held detours and permits the diagonal. |
 | <a id="trb-issue-161---native-2d-kinematic-yaw-drifts-at-rest"></a> [TRB-Issue-161 — Native 2D kinematic yaw drifts at rest](done/issue-evidence.md#trb-issue-161---native-2d-kinematic-yaw-drifts-at-rest) | Fixed in coordinated Gravitas source as GRV-Issue-157. |

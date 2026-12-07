@@ -14,9 +14,9 @@ and impacts for each actor.
   resolves. The adapter commits that pose and translates physical support.
 - The scene can use either representation independently. Where actors need
   matching ground elevations, the host owns the shared data and agreement
-  policy. The inherited heightmap configuration on the 3D adapter is tracked
-  separately as an API clarity issue.
-  [Adapter issue](issue-tracker.md#trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings).
+  policy. The 3D adapter's configured heightmap settings leave physics in
+  charge of ground contact and pose.
+  [Adapter behavior and verification](issue-tracker.md#trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings).
 
 [Heightmap sampling and grounding](../site/guides/HeightMaps.md) ·
 [Gravitas ownership and frame lifecycle](../site/guides/Gravitas.md#who-owns-what).

@@ -245,6 +245,39 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-164 - GravitasNavigator3D exposes inactive heightmap settings
+
+- **Reported on v2.0.0** (`32cf7f31ce46`). The inherited
+  `ConfigureHeightmapGrounding` method is visible on `GravitasNavigator3D` and
+  can lead callers to expect the adapter to sample a heightmap. The opt-in
+  helper belongs to concrete heightmap-driven navigators. The 3D adapter gets
+  contact from Gravitas and commits its accepted body pose.
+  [Grounding hook](../../../src/Trailblazer/Navigation/Navigator/Navigator.HeightmapGrounding.cs)
+  and [adapter commit](../../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
+- **Reproduced 2026-12-07 on `b80ad33`.** The stationary 3D contact fixture
+  registers a one-cell heightmap at the actor's foot X/Z with sample Y = 1
+  and selection band [−2, 2). The collider reports ground Y = −½, an up
+  normal, and friction ¼. The regression verifies the registered sample
+  first, then prepares, resolves, and commits a frame. Each configured mode
+  (`SurfaceLevelOnly`, `SurfaceLevelAndPosition`) retains its settings and
+  matches the disabled control's accepted root, ground height, normal, and
+  friction. Run `dotnet test tests/Trailblazer.Gravitas.Tests -c Release`
+  in package mode and repeat with `ReleaseLean`.
+  [Contact regression](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Contact.Tests.cs).
+- **Verification.** In Windows package mode, all 152 adapter tests and 60
+  focused core heightmap tests passed in `Release`. All 141 adapter tests and
+  57 focused core heightmap tests passed in `ReleaseLean`. Both adapter
+  reports retain full line, branch, and executable-method coverage. DocFX
+  built with warnings treated as errors. The rendered guides link to each
+  other's new guidance, and the generated class page includes the API remarks.
+- **Closed with API and guide clarification.** The adapter retains
+  physics-owned pose and support, and inherited settings remain compatible
+  with existing snapshots. Reopen if configuring a heightmap changes the
+  adapter's accepted pose or support. A host needing a heightmap fallback
+  should define when it applies and how it competes with physical support.
+  [Adapter guide](../../site/guides/Gravitas.md#heightmaps-and-physical-support)
+  and [heightmap guide](../../site/guides/HeightMaps.md#navigator-grounding).
+
 ### TRB-Issue-162 - An absent sparse coverage cell makes volume search report Stale
 
 - **Confirmed 2026-11-29** on Trailblazer `85c123a32212` and GridForge

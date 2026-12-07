@@ -2,23 +2,22 @@
 
 Workloads, controls, and results for the [benchmark backlog](benchmark-signal-hardening-backlog.md).
 
-## Active Signals
+## Closed Signals
 
 ### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
 
 - **Discovered:** 2026-11-25 during the
   [SwiftCollections adoption baseline](done/swiftCollectionsV9AdoptionPlan.md#phase-0-result--retain-scanning-2026-11-25).
-- **Status:** Open; measured pre-existing allocation signal, no runtime fix or
-  index adoption. Trailblazer base `47cdd5692c551f7ae06802309ebc56847e6fdf0e`;
-  provider revisions, host identities and full-frame observations are retained
-  in that plan. Windows x64/.NET 10.0.10, normal tiering/PGO.
+- **Historical baseline:** Trailblazer `47cdd5692c55`, Windows x64,
+  .NET 10.0.10 with normal tiering/PGO. The plan preserves provider revisions,
+  host identities, and full-frame observations.
 - **Evidence:** Run the frozen Release source-mode benchmark host with
   `heightmap-capture 1`, `2`, `3`, then `4 profile`, as documented in the plan.
   At 500 controllers the Missing64 row had 128,000 fallback calls per process.
   One plain process allocated 6,162,432 bytes: 6,144,000 from a 48-byte-per-fallback
   increment plus 18,432 also observed in Disabled/Preferred64 controls. The other
   two plain processes and attribution pass each recorded 18,432 bytes for that
-  row. No allocation saving or universal warmed zero is established.
+  row.
 - **Independent control:** A disposable net10.0 Release console referenced the
   frozen DLLs directly. Create one owned context; register two flat 2x2 surfaces
   with interval 1, compression `(0,1)` and Y selection `[-1,1)`, named `on` at
@@ -30,19 +29,58 @@ Workloads, controls, and results for the [benchmark backlog](benchmark-signal-ha
   rounds. Query origin preferring `on`: 100,000 hits and **zero bytes** in all
   three rounds. Loaded Trailblazer and SwiftCollections DLL hashes matched the
   plan; no runtime source was modified for the probe.
-- **Owner/candidate cause:** `TrailblazerHeightmapService.TrySampleGround`
-  enumerates `State.LayersByName.Values`, typed as `ICollection<T>`.
-  SwiftCollections' interface path boxes a value-type enumerator. This is a
-  concrete source candidate consistent with 48 bytes, not a verified JIT or
-  runtime defect; the codegen-dependent disappearance has not been attributed.
-- **Next isolation:** Compare concrete dictionary-entry enumeration at the
-  existing service owner, preserving hash-slot/winner order, preferred behavior,
-  public sample values and lifetime. Require runtime behavior tests, warm
-  allocation checks under ordinary tiering and containing-frame measurements
-  before retaining a fix. Do not add an index or change the provider's public
-  collection API to resolve a consumer enumeration choice.
+- **Fixed 2026-12-07.** `TrailblazerHeightmapService.TrySampleGround`
+  now iterates the concrete SwiftDictionary entries. The prior `Values` path
+  exposed `ICollection<T>` and boxed its struct enumerator. Both enumerators
+  visit the same live slots in order, and the existing distance, priority, and
+  registration-order rules still decide the winner. The
+  [regression](../../tests/Trailblazer.Tests/Heightmaps/TrailblazerHeightmapService.Tests.cs)
+  reproduced 48 B on a fallback hit and miss at `4c45f4ce2d67` and measures
+  zero with the fix. The tie test also verifies selection after removing and
+  re-registering the first layer.
 
-## Closed Signals
+#### Matched allocation and replay checks
+
+Build the benchmark host using the [heightmap capture protocol](../benchmarking.md#heightmap-baseline-frames)
+and freeze the output. Replace only `Trailblazer.dll` in the candidate host.
+The core SHA-256 prefixes were `421b43e31b29` (baseline) and
+`a9a8150bbc0b` (candidate).
+The runs used Windows x64, .NET 10.0.11, an Intel Core i7-9700K, and default
+tiering/PGO. The sampling dependencies were Chronicler `59569c4d0b7c`,
+FixedMathSharp `c2d7b88e1e6d`, SwiftCollections `6c5efc63cca4`, and
+GridForge `7aa6a3ed47a5`.
+
+- **Direct probe.** Use the regression's two flat 1x1 layers, Y bands, and
+  queries. Measure three rounds per case using the same non-inlined counting
+  loop and 20,000-call/200 ms warmup as the historical control. At 100,000
+  calls per round, a preferred hit allocated zero in both hosts. A fallback
+  hit (prefer `Upper` from `(0,0.5,0)`) and a fallback miss (no preference
+  from `(10,0.5,10)`) each went from 4,800,000 B to zero in every round.
+  Both hosts returned 100,000 hits in the two covered cases and zero hits
+  in the uncovered case.
+- **Full frames.** Run `heightmap-capture` launches 5 and 8 on the baseline
+  and 6 and 7 on the candidate, in ascending order. All four exited zero
+  with 88 complete sample blocks and 5,632 timed frames each. Frame hashes,
+  grounding call counts, and fallback counts matched for every workload,
+  population, and block. Empty/100 dropped from 1,303,168 B in baseline
+  launch 5 to 74,368 B in both candidate launches, exactly 48 B per 25,600
+  fallbacks. Baseline launch 8 also measured 74,368 B.
+- **Containing-frame limits.** Missing64/500 measured 382,464 B in all four
+  launches, the same as Disabled/500 and Preferred64/500. Its per-launch
+  frame medians were 3.341–3.407 ms on the baseline and 3.328–3.419 ms on the
+  candidate. Stacked64/500 had a single extra 3,648 B in candidate launch 6
+  with zero fallbacks. These runs leave residual frame allocations and
+  establish no repeatable frame-time improvement.
+
+The focused sibling-source suites passed 60 Release and 57 ReleaseLean tests.
+Released-package builds and full suites passed on Windows and Ubuntu in both
+profiles. Each OS passed 3,869 core and 150 adapter tests in Release, and 3,755
+core and 139 adapter tests in ReleaseLean. All four raw coverage gates passed
+with full line, branch, and executable-method coverage for both assemblies.
+
+Reopen if either warmed fallback regresses or matched frame captures show
+new allocation proportional to fallback calls. Compare to disabled and
+preferred-hit controls and record the runtime and tiering configuration.
 
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 

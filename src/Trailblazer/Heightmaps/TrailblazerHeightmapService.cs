@@ -118,8 +118,10 @@ public sealed class TrailblazerHeightmapService
         HeightmapLayerRegistration? bestRegistration = null;
         Fixed64 bestGroundY = Fixed64.Zero;
         Fixed64 bestDistance = Fixed64.Zero;
-        foreach (HeightmapLayerRegistration registration in State.LayersByName.Values)
+        // Enumerate the dictionary directly to avoid boxing the Values enumerator.
+        foreach (var entry in State.LayersByName)
         {
+            HeightmapLayerRegistration registration = entry.Value;
             if (!TrySampleRegistration(registration, worldPosition, out Fixed64 groundY, out Fixed64 distance))
                 continue;
 

@@ -260,16 +260,59 @@ public sealed class TrailblazerHeightmapServiceTests
     public void TrySampleGround_ShouldUseRegistrationOrder_WhenCandidatesTieByDistanceAndPriority()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
-        context.Heightmaps.Register(CreateSurface("First", height: 0), Fixed64.Zero, (Fixed64)2)
+        HeightmapSurface first = CreateSurface("First", height: 0);
+        context.Heightmaps.Register(first, Fixed64.Zero, (Fixed64)2)
             .Should().BeTrue();
         context.Heightmaps.Register(CreateSurface("Second", height: 0), Fixed64.Zero, (Fixed64)2)
             .Should().BeTrue();
+        var query = new Vector3d(Fixed64.Zero, Fixed64.Half, Fixed64.Zero);
 
-        context.Heightmaps.TrySampleGround(new Vector3d(Fixed64.Zero, Fixed64.Half, Fixed64.Zero), out HeightmapSample sample)
-            .Should().BeTrue();
-
+        context.Heightmaps.TrySampleGround(query, out HeightmapSample sample).Should().BeTrue();
         sample.LayerName.Should().Be("First");
         sample.GroundY.Should().Be(Fixed64.Zero);
+
+        context.Heightmaps.Unregister("First").Should().BeTrue();
+        context.Heightmaps.Register(first, Fixed64.Zero, (Fixed64)2).Should().BeTrue();
+
+        context.Heightmaps.TrySampleGround(query, out sample).Should().BeTrue();
+        sample.LayerName.Should().Be("Second");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrySampleGround_ShouldNotAllocate_WhenScanningFallbackLayers(bool expectedHit)
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        TrailblazerHeightmapService service = context.Heightmaps;
+        service.Register(CreateSurface("Ground", height: 0), Fixed64.Zero, (Fixed64)2)
+            .Should().BeTrue();
+        service.Register(CreateSurface("Upper", height: 3), (Fixed64)2, (Fixed64)4)
+            .Should().BeTrue();
+        var query = expectedHit
+            ? new Vector3d(Fixed64.Zero, Fixed64.Half, Fixed64.Zero)
+            : new Vector3d((Fixed64)10, Fixed64.Half, (Fixed64)10);
+        string? preferredLayer = expectedHit ? "Upper" : null;
+        bool found = false;
+        HeightmapSample sample = default;
+        Action sampleGround = () => found = service.TrySampleGround(query, preferredLayer, out sample);
+        sampleGround();
+
+        long allocatedBytes = AllocationTestUtility.MeasureAllocatedBytes(sampleGround);
+
+        allocatedBytes.Should().Be(0);
+        found.Should().Be(expectedHit);
+        if (expectedHit)
+        {
+            sample.LayerName.Should().Be("Ground");
+            sample.QueryPosition.Should().Be(query);
+            sample.GroundY.Should().Be(Fixed64.Zero);
+            sample.DistanceFromSelectionY.Should().Be(Fixed64.Half);
+        }
+        else
+        {
+            sample.Should().Be(default(HeightmapSample));
+        }
     }
 
     private static HeightmapSurface CreateSurface(string name, int height)

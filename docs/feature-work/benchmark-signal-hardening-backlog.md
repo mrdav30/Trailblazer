@@ -21,16 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
-
-**Medium priority.** In one of three Release/net10.0 frozen
-`heightmap-capture` processes, Missing64 allocated an additional 48 B per
-fallback at 500 controllers. The separate controlled `TrySampleGround` loop
-reproduced 4,800,000 B over 100,000 misses three times. The preferred hit
-allocated zero. Compare concrete dictionary-entry enumeration and verify sample
-order, values, warm allocations, and containing frames under ordinary tiering.
-[Workload and next checks](benchmark-signal-evidence.md#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen)
-
 ### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution
 
 **Low priority, exploratory.** The Release/net10.0
@@ -45,6 +35,15 @@ criteria. The dense adoption remains closed.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
+
+Fixed the boxed enumerator in heightmap fallback. Warmed fallback hits and
+misses went from 48 B per sample to zero. Matched full-frame captures preserved
+replay, and neither candidate launch showed the spike seen in one empty-registry
+baseline run. Reopen if a warmed fallback allocates again or a matched frame
+capture reproduces a fallback-correlated allocation.
+[Reproduction and verification](benchmark-signal-evidence.md#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen)
 
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 

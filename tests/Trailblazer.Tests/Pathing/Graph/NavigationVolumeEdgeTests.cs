@@ -777,8 +777,10 @@ public sealed class NavigationVolumeEdgeTests
             "a later target-medium publication must stale the failed edge scan");
     }
 
-    [Fact]
-    public void Dispatcher_ShouldFallBackToUnionWhenBodySpansFacePrisms()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dispatcher_ShouldRequireCurrentUnionCoverageWhenBodySpansFacePrisms(bool gridChanged)
     {
         var sourceIndex = new VoxelIndex(1, 0, 1);
         var targetIndex = new VoxelIndex(2, 0, 1);
@@ -801,6 +803,12 @@ public sealed class NavigationVolumeEdgeTests
             HexOrientation.PointyTop,
             cells);
         using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        if (gridChanged)
+        {
+            VoxelGrid grid = context.World.ActiveGrids[0];
+            grid.TryGetVoxel(sourceIndex, out Voxel? voxel).Should().BeTrue();
+            grid.TryAddObstacle(voxel!, context.World.AllocateObstacleToken()).Should().BeTrue();
+        }
         NavigationNodeRef source = Resolve(lease.Graph, sourceIndex);
         NavigationNodeRef target = Resolve(lease.Graph, targetIndex);
         var workspace = new NavigationRayWorkspace(1, 16, 16, 64, 0);
@@ -824,12 +832,13 @@ public sealed class NavigationVolumeEdgeTests
         {
             status = dispatcher.AdvanceOne(meter, workspace.Dependencies, ref remaining, ref connectionRemaining);
         }
-        while (status != NavigationTraversalEdgeAdvanceStatus.Complete
-            && (status != NavigationTraversalEdgeAdvanceStatus.Edge
-                || !dispatcher.CurrentTarget.Node.Equals(target)));
+        while (status == NavigationTraversalEdgeAdvanceStatus.Pending
+            || (status == NavigationTraversalEdgeAdvanceStatus.Edge
+                && !dispatcher.CurrentTarget.Node.Equals(target)));
 
-        status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Edge);
-        dispatcher.CurrentCost.Should().Be((Fixed64)9);
+        status.Should().Be(gridChanged ? NavigationTraversalEdgeAdvanceStatus.Stale : NavigationTraversalEdgeAdvanceStatus.Edge);
+        if (!gridChanged)
+            dispatcher.CurrentCost.Should().Be((Fixed64)9);
         meter.CoveredVoxelIntervals.Should().BeGreaterThan(0,
             "the profile is wider than the one-prism face portal");
     }
@@ -1403,8 +1412,10 @@ public sealed class NavigationVolumeEdgeTests
             .Should().Be(
                 NavigationVolumeAnchorStatus.Unavailable
             );
-        dependencies.PageCount.Should().Be(1,
-            "the mapped part of the body union is recorded before the unpublished alternative is rejected");
+        dependencies.PageCount.Should().Be(2,
+            "both slotted and unslotted mapped coverage are recorded before the unpublished grid is rejected");
+        dependencies.Pages[1].MapId.Should().Be("mapped");
+        dependencies.Pages[1].PageIndex.Should().Be(GraphPageDependencyAddress.UnslottedCoveragePage);
         meter.VolumeUnionChecks.Should().Be(1);
     }
 

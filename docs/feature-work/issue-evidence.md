@@ -2,45 +2,6 @@
 
 Detailed reproductions, fixes, and verification for entries in the [issue tracker](issue-tracker.md).
 
-## Active Issues
-
-### TRB-Issue-162 - An absent sparse coverage cell makes volume search report Stale
-
-- **Confirmed 2026-11-29** on Trailblazer `85c123a32212` and GridForge
-  `537c66d`, Windows net10.0, local-stack Release and ReleaseLean. This
-  blocks the [generated volume map plan](generated-grid-navigation-map-plan.md).
-- **Minimal fixture.** Use a unit-cell sparse grid with centers from (0,0,0)
-  through (4,2,4). At each Y from 0 through 2, create the three XZ positions
-  (2,2), (3,2), (3,3). Publish a spatial map with a Gas default requiring Fly,
-  an admitting area policy, and radius and height clearances of one. Wait for
-  applied receipts and the exact grid generation to materialize. Request A*
-  and Flow with centered feet at (2,−¼,2) and (2,1¾,2), radius ¼, height ½,
-  exact matching medium/capability, transitions disabled, zero Flow goal
-  radius and 65,536 per query work limit. The central vertical route is open.
-  Both searches return `Stale` in both directions on an unchanged world.
-  Liquid/Swim reproduces the same outcome.
-- **Cause.** In
-  [NavigationVolumeAnchorEvaluator.Trace](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.cs),
-  the candidate body trace classifies incomplete coverage as `Unavailable`.
-  Its mapped grid generation and change sequence match. A required missing
-  cell at (2,0,3) has no semantic slot. The subsequent `TryGetNodeRef` failure
-  returns `Stale` before the evaluator handles physical absence. An ordinary
-  untraversable candidate can therefore abort the entire search.
-- **Controls.** Changing the XZ footprint to (2,2), (3,2), (4,2) preserves
-  the nine-cell count and both searches succeed. On the seed-42, nine-cell
-  walker extruded across three layers, A* succeeds and Flow returns `Stale`
-  with either a default or explicit entries only at present addresses.
-  Giving every in-bounds address a baked slot while keeping the identical
-  27 physical cells lets Flow succeed. Cutting the full middle Y layer
-  gives `NoPath` for both algorithms. Dormant entries are a diagnostic
-  control and would make map preparation scale with the full address space.
-- **Closure.** Regress the open route and genuine disconnection through the
-  public guide entry points. A current, absent address must be legal negative
-  coverage evidence. Preserve invalidation when the address later materializes
-  and preserve `Stale` for an unpublished or changed grid generation. Check
-  required and alternative witnesses before selecting how to retain a missing
-  address dependency without allocating a dormant slot for every sparse hole.
-
 ## Closed Investigations
 
 ### TRB-Issue-119 - Guided A\* setup reported an exception in wide geometry
@@ -283,6 +244,65 @@ alone do not justify renewed open-ended investigation.
   failures.
 
 ## Resolved Issues
+
+### TRB-Issue-162 - An absent sparse coverage cell makes volume search report Stale
+
+- **Confirmed 2026-11-29** on Trailblazer `85c123a32212` and GridForge
+  `537c66d`, Windows net10.0, local-stack Release and ReleaseLean. This
+  blocked the [generated volume map plan](generated-grid-navigation-map-plan.md).
+- **Minimal fixture.** Use a unit-cell sparse grid with centers from (0,0,0)
+  through (4,2,4). At each Y from 0 through 2, create the three XZ positions
+  (2,2), (3,2), (3,3). Publish a spatial map with a Gas default requiring Fly,
+  an admitting area policy, and radius and height clearances of one. Wait for
+  applied receipts and the exact grid generation to materialize. Request A*
+  and Flow with centered feet at (2,−¼,2) and (2,1¾,2), radius ¼, height ½,
+  exact matching medium/capability, transitions disabled, zero Flow goal
+  radius and 65,536 per query work limit. The central vertical route is open.
+  Both searches return `Stale` in both directions on an unchanged world.
+  Liquid/Swim reproduces the same outcome.
+- **Cause.** In
+  [NavigationVolumeAnchorEvaluator.Trace](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.cs),
+  the candidate body trace classifies incomplete coverage as `Unavailable`.
+  Its mapped grid generation and change sequence match. A required missing
+  cell at (2,0,3) has no semantic slot. The subsequent `TryGetNodeRef` failure
+  returns `Stale` before the evaluator handles physical absence. An ordinary
+  untraversable candidate can therefore abort the entire search.
+- **Controls.** Changing the XZ footprint to (2,2), (3,2), (4,2) preserves
+  the nine-cell count and both searches succeed. On the seed-42, nine-cell
+  walker extruded across three layers, A* succeeds and Flow returns `Stale`
+  with either a default or explicit entries only at present addresses.
+  Giving every in-bounds address a baked slot while keeping the identical
+  27 physical cells lets Flow succeed. Cutting the full middle Y layer
+  gives `NoPath` for both algorithms. Dormant entries are a diagnostic
+  control and would make map preparation scale with the full address space.
+- **Fixed 2026-12-06.** Check the grid generation and change sequence before
+  interpreting coverage. Absent required and alternative witnesses with slots
+  keep their page dependencies. An unslotted absence uses one bounded
+  dependency per map, keyed by its bake, slot layout, grid spawn token, and
+  grid change sequence. It does not allocate slots for vacant addresses.
+  Physically present witnesses still require published semantics.
+- **Verification.** The [public regression](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSparseVolumeCoverageTests.cs)
+  reproduced `Stale` for A* and Flow in Gas and Liquid on Trailblazer
+  `ce237ba` with GridForge `7aa6a3e`. Both disconnected controls passed.
+  With the fix, Release and ReleaseLean pass the open and disconnected queries
+  in both directions. A three-cell corner first costs two steps. Filling its
+  fourth cell invalidates both held guides and enables a diagonal in a fresh
+  A* route and a Flow request with the opposite goal. An explicit-only
+  map's coverage stamp also changes when an unauthored cell appears while its
+  existing cell page remains current. The
+  [volume edge test](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs)
+  verifies that the dispatcher still reports `Stale` when a swept union uses
+  a newer physical snapshot than the retained graph.
+- **Build and coverage.** With released GridForge 12.0.0 packages, Windows
+  and Linux each passed 3,866 core and 150 adapter tests in Release, and 3,752
+  core and 139 adapter tests in ReleaseLean. All four raw gates passed at
+  100% reported line, branch, and executable-method coverage. The local
+  sibling stack passed 198 focused tests in each profile. DocFX built with
+  warnings treated as errors.
+- **Reopen if** a current sparse hole aborts an otherwise viable search, a
+  disconnected layer becomes traversable, or a guide that used an absence
+  remains valid after the corresponding grid change publishes. Keep the status
+  controls for stale grid evidence and unpublished coverage when investigating.
 
 ### TRB-Issue-163 - Five coordinate-limit tests require grids that current GridForge rejects
 

@@ -234,6 +234,13 @@ internal sealed partial class NavigationMapInstance
 
     internal GraphPageDependency GetPageDependency(int pageIndex, long transitionVersion = 0)
     {
+        // A physical edit can fill an unslotted hole without changing any semantic or physical page.
+        // Bind that negative evidence to the grid generation and sequence without taking
+        // a dependency on unrelated semantic edits.
+        if (pageIndex == GraphPageDependencyAddress.UnslottedCoveragePage)
+            return new GraphPageDependency(MapId, BakeVersion, DynamicSlotGeneration, pageIndex,
+                semanticVersion: GridIdentity.GridSpawnToken, physicalVersion: unchecked((long)GridLastChangeSequence));
+
         _semanticPages.TryGetValue(pageIndex, out NavigationSemanticPage? semantic);
         _physicalPages.TryGetValue(pageIndex, out NavigationPhysicalPage? physical);
         return new GraphPageDependency(

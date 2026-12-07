@@ -7,7 +7,7 @@ physical generation and body-clearance proofs on local develop. This plan
 owns the runnable host, map publication, guidance, controller motion and
 streaming regression.
 
-Start by reproducing TRB-Issue-162 below. Then deliver one engine-neutral
+With TRB-Issue-162 resolved, deliver one engine-neutral
 example and a regression that both call the same tracked recipe. Document
 one command from a clean Trailblazer checkout with the local LSF siblings
 to generate, check, publish and traverse the three regions. All inputs and
@@ -62,20 +62,20 @@ produced `NoPath` for A* and Flow. Flow on the intact 27-cell fixture
 returned `Stale` despite a settled graph. Giving every in-bounds address a
 baked slot was a diagnostic control. The issue tracker's smaller nine-cell
 bent-column fixture returns `Stale` for both A* and Flow on a current graph.
-Turn that reproduction into a regression. If a required prism has no
-physically present alternative, rule out that edge and retain the dependencies
-that can make it usable after an edit. Keep
-genuine stale-generation and disconnected-route controls. The smoke check
-exercised guide acquisition and consumption in one region.
-[TRB-Issue-162 reproduction and closure criteria](issue-tracker.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
+The smoke check exercised guide acquisition and consumption in one region.
 
 The 2026-12-01 priority review repeated the one-region checks on both local
 package variants. The nine-cell bent fixture still returned `Stale` for A*
 and Flow. A straight nine-cell control succeeded for both, as did A* on the
 27-cell walker. Flow on the walker returned `Stale`. Removing the middle
 layer gave `NoPath` in all three layouts. Each result held uphill and downhill
-for Gas/Fly and Liquid/Swim. TRB-Issue-162 remains the first implementation
-step for this generated-volume plan.
+for Gas/Fly and Liquid/Swim.
+
+**2026-12-06.** The public regression for the minimal bent column now passes
+uphill and downhill for A* and Flow in both media. The disconnected-layer and
+hole-fill regressions preserve `NoPath` and dependency invalidation. The
+generated-region host and seed-42 integration remain part of this phase.
+[TRB-Issue-162 evidence](issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
 
 1. Start with a version 1 `RectangularWalker` floor. Require `Complete`,
    then materialize the chosen floor addresses at three physical Y indices in

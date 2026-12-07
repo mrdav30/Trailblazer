@@ -122,6 +122,12 @@ larger body falls back to bounded swept-union coverage. Missing output capacity,
 arithmetic overflow, stale grid identity, blocked required coverage, and a real
 geometric rejection remain distinct failure paths.
 
+A missing cell in a current sparse grid can rule out a candidate segment while
+the search continues along other routes. Swept paths require physical coverage
+even when a map supplies default semantics. If the missing cell has no semantic slot, the
+proof tracks its grid's generation and change sequence. Publishing a physical
+edit to that grid can invalidate guides that depended on the gap.
+
 Swept volume proofs exclude the exact grid generations bound to published planar
 maps before choosing between coincident prisms. Those generations can neither
 supply missing spatial coverage nor displace a spatial prism. A retained guide

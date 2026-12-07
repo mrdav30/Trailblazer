@@ -7,9 +7,12 @@
 
 namespace Trailblazer.Pathing;
 
-/// <summary>Names one exact map-local page whose versions a query consumed.</summary>
+/// <summary>Names a map-local page or the map publication proving unslotted coverage.</summary>
 internal readonly struct GraphPageDependencyAddress
 {
+    // A slot is an int divided by the page size, so it cannot address this entry.
+    internal const int UnslottedCoveragePage = int.MaxValue;
+
     internal GraphPageDependencyAddress(string mapId, int pageIndex)
     {
         MapId = mapId;

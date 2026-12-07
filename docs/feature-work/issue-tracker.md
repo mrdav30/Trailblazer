@@ -21,25 +21,7 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-### TRB-Issue-162 - An absent sparse coverage cell makes volume search report Stale
-
-**High priority. Confirmed 2026-11-29** on Trailblazer `85c123a32212` and
-GridForge `537c66d`, Windows net10.0, local-stack Release and ReleaseLean.
-Blocks the [generated-volume map plan](generated-grid-navigation-map-plan.md).
-
-Reproduce on a unit sparse grid with centers (0,0,0) through (4,2,4). Put cells at
-XZ (2,2), (3,2), (3,3) for Y 0–2. Publish a Gas/Fly default with clearance one
-and an admitting policy. Run A* and Flow between (2,−¼,2) and (2,1¾,2) with
-radius ¼, height ½, transitions off, exact goal and 65,536 work units. Both
-directions return `Stale` on an unchanged open route. Liquid/Swim also fails.
-A straight nine-cell footprint passes and a disconnected middle layer gives
-`NoPath`.
-
-`NavigationVolumeAnchorEvaluator.Trace` encounters an absent cell without a
-semantic slot before it handles incomplete physical coverage. Regress open
-and disconnected routes through the public guide APIs, then preserve
-invalidation when a hole materializes and `Stale` for a changed generation.
-[Exact fixture, controls, and closure criteria](issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
+No active issues.
 
 ## Resolved Issues
 
@@ -58,6 +40,7 @@ cover the 2026-09-01 coverage-hardening pass.
 | Issue and evidence | Recorded outcome |
 | --- | --- |
 | <a id="trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects"></a> [TRB-Issue-163 — Five coordinate-limit tests require grids that current GridForge rejects](issue-evidence.md#trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects) | The side-view fixtures now admit a unit singleton at `Z = int.MaxValue` with sufficient semantic clearance. A larger capsule exercises the checked normal offset and half-axis addition independently. |
+| <a id="trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale"></a> [TRB-Issue-162 — An absent sparse coverage cell makes volume search report Stale](issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale) | Fixed 2026-12-06. A* and Flow find the open Gas and Liquid routes and still return `NoPath` across a disconnected layer. Filling a sparse corner invalidates held detours and permits the diagonal. |
 | <a id="trb-issue-161---native-2d-kinematic-yaw-drifts-at-rest"></a> [TRB-Issue-161 — Native 2D kinematic yaw drifts at rest](issue-evidence.md#trb-issue-161---native-2d-kinematic-yaw-drifts-at-rest) | Fixed in coordinated Gravitas source as GRV-Issue-157. |
 | <a id="trb-issue-160---arrival-radius-belongs-to-the-request"></a> [TRB-Issue-160 — Arrival radius belongs to the request](issue-evidence.md#trb-issue-160---arrival-radius-belongs-to-the-request) | The 2D and 3D profiles contain agent configuration. `PathQuery` and the planar requests take an optional arrival radius. |
 | <a id="trb-issue-159---stale-guide-retry-test-races-the-initial-direct-ray"></a> [TRB-Issue-159 — Stale-guide retry test races the initial direct ray](issue-evidence.md#trb-issue-159---stale-guide-retry-test-races-the-initial-direct-ray) | Observe the lease count while holding the immediate-ray monitor, whose scope includes releasing the ray lease. |

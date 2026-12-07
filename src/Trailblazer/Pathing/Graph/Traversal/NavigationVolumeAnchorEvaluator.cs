@@ -303,11 +303,16 @@ internal readonly struct NavigationVolumeAnchorEvaluator
             }
 
             var traceAddress = new NavigationCellAddress(mapId, traceCell.Cell.VoxelIndex);
-            if (!_graph.TryGetNodeRef(traceAddress, out NavigationNodeRef traceNode))
-                return composed ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Stale;
-            if (!dependencies.TryRecordPage(
-                    mapId,
-                    traceNode.CellSlot / NavigationSemanticPage.SlotCount))
+            int pageIndex;
+            if (_graph.TryGetNodeRef(traceAddress, out NavigationNodeRef traceNode))
+                pageIndex = traceNode.CellSlot / NavigationSemanticPage.SlotCount;
+            else
+            {
+                if (traceCell.IsPhysicallyPresent)
+                    return composed ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Stale;
+                pageIndex = GraphPageDependencyAddress.UnslottedCoveragePage;
+            }
+            if (!dependencies.TryRecordPage(mapId, pageIndex))
             {
                 return NavigationVolumeAnchorStatus.CapacityExceeded;
             }

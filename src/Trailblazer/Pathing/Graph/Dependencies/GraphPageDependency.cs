@@ -10,7 +10,7 @@ using SwiftCollections.Utility;
 
 namespace Trailblazer.Pathing;
 
-/// <summary>Identifies one map-local semantic and physical page generation.</summary>
+/// <summary>Identifies the map-local page or unslotted coverage publication used by a query.</summary>
 internal readonly struct GraphPageDependency : IEquatable<GraphPageDependency>
 {
     internal GraphPageDependency(

@@ -227,15 +227,14 @@ Set `NavigationQueryLimits.MaxConcurrentNavigationQueries` to the number of
 acquisitions your host needs in flight at once. A* and Flow share this ceiling.
 Trailblazer allocates working storage for both algorithms when the context
 attaches, so a higher ceiling costs memory before any maps or agents are
-registered. Each algorithm admits one batch at a time. An immediate request
-can return `CapacityExceeded` while another request for that algorithm is
-active, even when the context has spare slots.
+registered. Each algorithm admits one batch at a time. An immediate request can
+return `CapacityExceeded` while another request for that algorithm is active,
+even when the context has spare slots.
 
 Use one slot when your host finishes each acquisition before starting the next.
 Count a scheduled acquisition as in flight while it holds its working slot
-across frames. Completed guide leases use the separate payload and lease
-limits. A slot can handle a new acquisition while earlier guides stay checked
-out.
+across frames. Completed guide leases use the separate payload and lease limits.
+A slot can handle a new acquisition while earlier guides stay checked out.
 
 ## A* Versus Flow
 

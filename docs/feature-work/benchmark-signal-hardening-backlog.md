@@ -34,7 +34,7 @@ was 1.13 ms per modeled frame. Packing the same members in the same capacity
 reduced the median paired full-frame time by 1.50 ms with identical replay.
 Retained SlotMap storage. Reopen storage work for a representative workload
 with explicit frame, memory, admission, and churn budgets.
-[Reproduction and verification](benchmark-signal-evidence.md#trb-benchmark-009---large-sparse-movement-groups-warrant-scan-attribution)
+[Reproduction and verification](done/benchmark-signal-evidence.md#trb-benchmark-009---large-sparse-movement-groups-warrant-scan-attribution)
 
 ### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
 
@@ -43,7 +43,7 @@ misses went from 48 B per sample to zero. Matched full-frame captures preserved
 replay, and neither candidate launch showed the spike seen in one empty-registry
 baseline run. Reopen if a warmed fallback allocates again or a matched frame
 capture reproduces a fallback-correlated allocation.
-[Reproduction and verification](benchmark-signal-evidence.md#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen)
+[Reproduction and verification](done/benchmark-signal-evidence.md#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen)
 
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 
@@ -51,7 +51,7 @@ Fixed by refreshing the existing record for each owner. All four warmed,
 steady grouped cases went from 5,600 B/frame at 100 controllers and
 28,000 B/frame at 500 to zero, with identical replay hashes. Reopen if a
 warmed membership refresh allocates again.
-[Reproduction and verification](benchmark-signal-evidence.md#trb-benchmark-008---movement-group-updates-allocate-membership-records)
+[Reproduction and verification](done/benchmark-signal-evidence.md#trb-benchmark-008---movement-group-updates-allocate-membership-records)
 
 ### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
 
@@ -60,7 +60,7 @@ workspaces in payload construction. Workers now finish their selected requests
 through publication readiness under the original query budgets. Reopen if a
 fixture again stops before publication. Record the worker phase, search stage,
 and both slice and query allowances.
-[Reproduction, traces, and verification](benchmark-signal-evidence.md#trb-benchmark-011---two-worker-contention-fixtures-stop-before-publication)
+[Reproduction, traces, and verification](done/benchmark-signal-evidence.md#trb-benchmark-011---two-worker-contention-fixtures-stop-before-publication)
 
 ### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
 
@@ -70,29 +70,29 @@ one, two, four, and eight slots, and overlapping A*/Flow reservations completed
 up to each ceiling. Use one slot when the host serializes acquisitions. Reopen
 for a representative host that needs overlap and exceeds its startup or
 two-world handoff memory budget.
-[Measurements and reproduction](benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
+[Measurements and reproduction](done/benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
 
 ### TRB-Benchmark-005 - Guided frames spend most time in long blocked segment tracing
 
 Closed by maintainer decision. Flow/500 reached a 4.39 ms median and 5.01 ms P95. The original 2 ms navigation allowance remains unmet. Reopen on a representative budget miss or a matched regression.
-[Measurements and verification](benchmark-signal-evidence.md#trb-benchmark-005---guided-frames-spend-most-time-in-long-blocked-segment-tracing)
+[Measurements and verification](done/benchmark-signal-evidence.md#trb-benchmark-005---guided-frames-spend-most-time-in-long-blocked-segment-tracing)
 
 ### TRB-Benchmark-004 - Tiny cold Flow protocol has an iteration-position excursion
 
 Corrected the measurement protocol after isolating the second-iteration excursion without changing runtime code. Repeat the matched ordered protocol if the excursion returns.
-[Measurements and verification](benchmark-signal-evidence.md#trb-benchmark-004---tiny-cold-flow-protocol-has-an-iteration-position-excursion)
+[Measurements and verification](done/benchmark-signal-evidence.md#trb-benchmark-004---tiny-cold-flow-protocol-has-an-iteration-position-excursion)
 
 ### TRB-Benchmark-003 - Remaining traversal cost needs focused isolation
 
 Reduced measured traversal work and withdrew prefix skipping. Retained semantic, allocation and cold/warm acquisition checks. Revisit for a matched workload with evidence of remaining traversal cost.
-[Measurements and verification](benchmark-signal-evidence.md#trb-benchmark-003---remaining-traversal-cost-needs-focused-isolation)
+[Measurements and verification](done/benchmark-signal-evidence.md#trb-benchmark-003---remaining-traversal-cost-needs-focused-isolation)
 
 ### TRB-Benchmark-002 - Avoidable controller allocations and A* epoch reads
 
 Removed per-resolution occupancy allocation and avoided unnecessary A* epoch reads. Verified matched acquisition, controller allocation, and topology controls.
-[Measurements and verification](benchmark-signal-evidence.md#trb-benchmark-002---avoidable-controller-allocations-and-a-epoch-reads)
+[Measurements and verification](done/benchmark-signal-evidence.md#trb-benchmark-002---avoidable-controller-allocations-and-a-epoch-reads)
 
 ### TRB-Benchmark-001 - Guide acquisition exceeds the provisional navigation allowance
 
 Reduced acquisition cost and implemented deterministic fixed-frame scheduling. All 81 scheduled operations met the selected observed P99 allowance. Synchronous cold work still exceeded one frame, and conservative FIFO latency remains material.
-[Measurements and verification](benchmark-signal-evidence.md#trb-benchmark-001---guide-acquisition-exceeds-the-provisional-navigation-allowance)
+[Measurements and verification](done/benchmark-signal-evidence.md#trb-benchmark-001---guide-acquisition-exceeds-the-provisional-navigation-allowance)

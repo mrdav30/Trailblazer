@@ -67,21 +67,21 @@ dotnet build tests/Trailblazer.Benchmarks -c Release
 dotnet tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll query-capacity-capture 16
 ```
 
-Only `MaxConcurrentNavigationQueries` varies across the four settings (one,
-two, four, and eight). The capture times empty context attachment, the first
-public A* and Flow requests on separate published 16×8 maps, and a mixed
-batch through publication on another fresh map. Map publication and path query
-construction run outside the timed windows. Three warmup rounds run before CSV
-output, and the slot order alternates by round. Current-thread bytes are cumulative
+Only `MaxConcurrentNavigationQueries` varies across the four settings (one, two,
+four, and eight). The capture times empty context attachment, the first public
+A\* and Flow requests on separate published 16×8 maps, and a mixed batch through
+publication on another fresh map. Map publication and path query construction
+run outside the timed windows. Three warmup rounds run before CSV output, and
+the slot order alternates by round. Current-thread bytes are cumulative
 allocations during each operation. Each run with 16 samples must exit zero and
 emit 256 data rows.
 
 The mixed row reserves one A* request and offers eight Flow requests while A*
-holds its reservation. Search advancement runs on one thread. The workload
-grows with the number admitted, so compare these as whole-batch costs. Each
-completed result must have the same expected cost of 15, and requests outside
-the admitted prefix must return `CapacityExceeded`.
-[TRB-Benchmark-010 results](feature-work/benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
+holds its reservation. Search advancement runs on one thread. The workload grows
+with the number admitted, so compare these as whole-batch costs. Each completed
+result must have the same expected cost of 15, and requests outside the admitted
+prefix must return `CapacityExceeded`.
+[TRB-Benchmark-010 results](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
 
 ### Native planar frames
 
@@ -90,7 +90,7 @@ with continuous CCD. Both shapes have radius 1/4, and the side-view capsule has
 a 1/4-unit axis. The top-down open, top-down blocked, and side-view support rows
 each measure two complete fixed steps per operation. The blocked circle starts
 tangent to the wall and requests inward motion on both steps. The side-view
-ladder row measures an ascent and a descent, including two immediate A*
+ladder row measures an ascent and a descent, including two immediate A\*
 requests, six complete fixed steps, and two action completions. Setup checks
 accepted poses, support, clipping, and ladder exits before timing.
 
@@ -257,7 +257,7 @@ a replacement for the missing launches of an earlier capture.
 ## Current provider benchmarks
 
 `NavigationSurfaceAStarBenchmarks` measures production endpoint admission plus
-an uncached graph A* search at approximately 100, 1K, 10K, and 100K expanded
+an uncached graph A\* search at approximately 100, 1K, 10K, and 100K expanded
 nodes. BenchmarkDotNet reports latency and managed allocation; cleanup emits the
 deterministic work-meter, one-frontier heap, workspace, and result-byte counters
 for each case.
@@ -270,11 +270,10 @@ bytes on the measured thread.
 `NavigationAStarContentionBenchmarks` uses persistent manual worker threads at
 1/2/4/8 concurrency. Same-key workers start a bounded search slice together.
 They then finish one at a time, highest stable ordinal first, and publish
-through the canonical prefix. The fixture reports
-duplicate convergence plus reservation, result-payload, active/retained
-workspace, worker-thread allocation, detached, and retired accounting.
-Persistent threads and events are created in global setup. Worker allocation
-is measured during the search slices.
+through the canonical prefix. The fixture reports duplicate convergence plus
+reservation, result-payload, active/retained workspace, worker-thread
+allocation, detached, and retired accounting. Persistent threads and events are
+created in global setup. Worker allocation is measured during the search slices.
 
 `NavigationFlowFieldBenchmarks` covers cold reverse integration at 100, 1K, 10K,
 and 100K settled nodes, near-to-far prefix promotion, warm 100/500/5,000 agent
@@ -282,9 +281,9 @@ batches, affected/unaffected invalidation, and an exact 1,000,000-node
 articulation split. `NavigationFlowFieldContentionBenchmarks` covers same-key
 and near/far publication with persistent manual workers and reversed completion.
 Its opening node slice lets workers clear reused search records. The edge
-allowance limits integration before the nearest origin settles. In both
-fixtures the finishing slice includes payload preparation and uses the same
-finite query budgets as the opening slice.
+allowance limits integration before the nearest origin settles. In both fixtures
+the finishing slice includes payload preparation and uses the same finite query
+budgets as the opening slice.
 
 `NavigationRayBenchmarks` covers short, medium, and long successful rays; a
 sparse blocked trace; one mixed seam/explicit world; worst-case raw A* guide
@@ -292,7 +291,7 @@ points; bounded A* simplification; same-lease Flow rejoin; and contention on the
 context-owned immediate workspace. Global setup runs each real production
 workload twice before timing and fails on incorrect statuses, setup topology,
 counter/drain invariants, warmed direct-ray/Flow foreground allocation, or
-contention-worker allocation. A* cases intentionally record their result-
+contention-worker allocation. A\* cases intentionally record their result-
 payload allocation instead of requiring zero. Treat reported latency and
 allocation as environment-specific BenchmarkDotNet evidence, not product
 guarantees.
@@ -340,7 +339,7 @@ job for bounded preflight or smoke runs.
 ### Cold public acquisition and containing frames
 
 `NavigationColdGuideBenchmarks` compares cold public Flow acquisition, matched
-internal Flow construction, cold public A*, and warm public Flow acquisition.
+internal Flow construction, cold public A\*, and warm public Flow acquisition.
 All public cases include lease disposal but **not sampling**; the existing
 `navigation-guide-service` cases remain the acquire/sample/dispose controls.
 Planes contain exactly 100, 10,000 or 100,000 settled Flow nodes. A 100-node
@@ -546,7 +545,7 @@ and proves both payload caches empty. Thus even the actual invocation following
 warmup is genuinely cache cold. This also recreates context-owned workspaces; it
 is not the older cold-guide benchmark's retained-workspace protocol. The warm
 case explicitly acquires the original ordered queries, releases them, then
-checks exact A* keys or compatible Flow origin coverage without rebuilding.
+checks exact A\* keys or compatible Flow origin coverage without rebuilding.
 Recovery cases prepare 32 moving guided frames before the trigger. The restore
 case populates new shells in the same context, retaining its compatible cache;
 JSON serialize/reset/construct/prepare/populate/assert work is separately
@@ -747,7 +746,7 @@ the standalone smoke log.
 ### Scheduled cold acquisition across fixed frames
 
 `NavigationScheduledFrameBenchmarks` measures one complete scheduled acquisition
-burst at 10K/100K nodes with A* or Flow and one/four distinct cold queries. A
+burst at 10K/100K nodes with A\* or Flow and one/four distinct cold queries. A
 zero-request row is a 256-frame instrumentation/continuous-host control. The
 BenchmarkDotNet operation includes the entire acquisition plus all intervening
 headless host frames; its elapsed time is not isolated search cost.
@@ -770,8 +769,8 @@ maintenance/scheduling, all Navigator simulations/commits, request polling,
 typed lease transfer and disposal. Host input assignment and per-frame behavior
 validation are outside the nested frame timer, but remain part of the
 whole-operation measurement. Validation checks fresh committed-cell frames and
-continued movement, exact request costs, A* step counts, complete Flow payloads,
-and drained scheduler/payload ownership.
+continued movement, exact request costs, A\* step counts, complete Flow
+payloads, and drained scheduler/payload ownership.
 
 Map preparation, cache eviction, agent reset and 32 initial moving frames are
 untimed. The fixed sample buffers retain approximately 32 MB per benchmark

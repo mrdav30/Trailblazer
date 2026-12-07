@@ -1,7 +1,5 @@
 # Navigation Maps for Generated GridForge Volumes
 
-**Opened:** 2026-11-29
-
 **Status:** Ready for Trailblazer implementation. GridForge completed the
 physical generation and body-clearance proofs on local develop. This plan
 owns the runnable host, map publication, guidance, controller motion and
@@ -75,7 +73,7 @@ for Gas/Fly and Liquid/Swim.
 uphill and downhill for A* and Flow in both media. The disconnected-layer and
 hole-fill regressions preserve `NoPath` and dependency invalidation. The
 generated-region host and seed-42 integration remain part of this phase.
-[TRB-Issue-162 evidence](issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
+[TRB-Issue-162 evidence](done/issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
 
 1. Start with a version 1 `RectangularWalker` floor. Require `Complete`,
    then materialize the chosen floor addresses at three physical Y indices in

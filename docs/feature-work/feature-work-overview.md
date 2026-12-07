@@ -22,16 +22,23 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Navigation Maps for Generated GridForge Volumes](generated-grid-navigation-map-plan.md)
+- [Navigation Maps for Generated GridForge Volumes](2026-11-29-generated-grid-navigation-map-plan.md)
   - Bake generated physical cells into spatial Gas or Liquid maps. The first
     host proves flying and swimming across physical Y layers, then follows a
     body-sized route across sector seams through unload and regeneration.
-- [`Cross-Stack Issue Resolution`](issue-tracker.md)
-  - Resolve cross-stack issues in dependency order: `FixedMathSharp`,
-    `SwiftCollections`, `GridForge`, then `Trailblazer`.
-- [`Benchmark Signal Hardening`](benchmark-signal-hardening-backlog.md)
-  - Reproduce and close confirmed release-relevant signals alongside the owning
-    library change. Do not broaden this into speculative optimization work.
+
+## Deferred / Evidence-Gated
+
+The unmet **2 ms** Flow/500 navigation allowance is a deferred stretch target,
+not an active optimization assignment. The accepted closeout preserves the
+existing benchmark and its limits; reopen only with the evidence described in
+the tracker. Acquisition/recovery latency and total-work tradeoffs remain
+documented, not certified for every host or silently waived.
+
+Engine-host visual playtesting remains deferred until engine-specific adapter
+work. Individual performance changes remain evidence-gated: the archived
+scheduling plan records remaining cold-readiness limits and useful next
+measurements, not permission for speculative algorithm or cache changes.
 
 ## Recently Completed
 
@@ -141,7 +148,7 @@ instead of burying it in notes.
     The archived plan consolidates the measurements and remaining limits;
     those historical limits remain recorded under the accepted campaign closeout.
 
-- [Shared Convex Containment Performance Slice](benchmark-signal-evidence.md#follow-up-ordinary-frame-control-and-shared-containment-work)
+- [Shared Convex Containment Performance Slice](done/benchmark-signal-evidence.md#follow-up-ordinary-frame-control-and-shared-containment-work)
   - FixedMathSharp widens an already-world-space query point once instead of
     repeating its general transform for every polygon edge. Public behavior
     stays unchanged; unused internal offset/forwarding machinery is removed.
@@ -205,16 +212,3 @@ instead of burying it in notes.
   - Superseded by the unified map/graph transition query and cache model.
 - [`Managed-transition lifecycle research`](done/managedTransitionLifecyclePlan.md)
   - Superseded by explicit transition definitions, rules, and overlay publication.
-
-## Deferred / Evidence-Gated
-
-The unmet **2 ms** Flow/500 navigation allowance is a deferred stretch target,
-not an active optimization assignment. The accepted closeout preserves the
-existing benchmark and its limits; reopen only with the evidence described in
-the tracker. Acquisition/recovery latency and total-work tradeoffs remain
-documented, not certified for every host or silently waived.
-
-Engine-host visual playtesting remains deferred until engine-specific adapter
-work. Individual performance changes remain evidence-gated: the archived
-scheduling plan records remaining cold-readiness limits and useful next
-measurements, not permission for speculative algorithm or cache changes.

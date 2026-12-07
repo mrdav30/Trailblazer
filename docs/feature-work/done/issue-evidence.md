@@ -249,7 +249,7 @@ alone do not justify renewed open-ended investigation.
 
 - **Confirmed 2026-11-29** on Trailblazer `85c123a32212` and GridForge
   `537c66d`, Windows net10.0, local-stack Release and ReleaseLean. This
-  blocked the [generated volume map plan](generated-grid-navigation-map-plan.md).
+  blocked the [generated volume map plan](2026-11-29-generated-grid-navigation-map-plan.md).
 - **Minimal fixture.** Use a unit-cell sparse grid with centers from (0,0,0)
   through (4,2,4). At each Y from 0 through 2, create the three XZ positions
   (2,2), (3,2), (3,3). Publish a spatial map with a Gas default requiring Fly,

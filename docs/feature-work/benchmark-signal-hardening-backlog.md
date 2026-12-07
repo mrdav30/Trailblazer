@@ -21,16 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-008 - Movement-group updates allocate membership records
-
-**Medium priority.** In the Release/net10.0 local-stack
-`group-capture 5` and `8` controls, grouped frames allocate 5,600 B at 100
-controllers and 28,000 B at 500. Ungrouped controls allocate zero.
-`MovementGroupCoordinatorState.UpdateMembership` constructs a membership
-record on every update, even if unchanged. Test updating the existing record
-and preserve owner identity, freshness, removal, and planar isolation.
-[Workload and next checks](benchmark-signal-evidence.md#trb-benchmark-008---movement-group-updates-allocate-membership-records)
-
 ### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
 
 **Medium priority.** In one of three Release/net10.0 frozen
@@ -55,6 +45,14 @@ criteria. The dense adoption remains closed.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-008 - Movement-group updates allocate membership records
+
+Fixed by refreshing the existing record for each owner. All four warmed,
+steady grouped cases went from 5,600 B/frame at 100 controllers and
+28,000 B/frame at 500 to zero, with identical replay hashes. Reopen if a
+warmed membership refresh allocates again.
+[Reproduction and verification](benchmark-signal-evidence.md#trb-benchmark-008---movement-group-updates-allocate-membership-records)
 
 ### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
 

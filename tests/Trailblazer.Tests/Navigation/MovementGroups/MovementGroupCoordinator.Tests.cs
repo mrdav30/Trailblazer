@@ -89,6 +89,32 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void UpdateTarget_ShouldRefreshExistingMembershipWithoutAllocation()
+    {
+        var context = TestWorld.Context;
+        var coordinator = context.Navigation.MovementGroups;
+        var session = new MovementGroupSession { GroupId = 7 };
+        var probe = new MovementGroupSession { GroupId = 7 };
+        Vector3d originalDestination = new(5, 0, 0);
+        Vector3d destination = originalDestination;
+        coordinator.Prewarm(session, FirstOwnerId, destination, Vector3d.Zero, Fixed64.One);
+        Action update = () => coordinator.UpdateTarget(session, destination, Vector3d.Zero, Fixed64.One);
+        update();
+
+        context.Simulate();
+        context.Simulate();
+        long frame = context.FrameCount;
+        coordinator.IsNeighbor(probe, FirstOwnerId, originalDestination, frame).Should().BeFalse();
+
+        destination += Vector3d.Right;
+        long allocated = AllocationTestUtility.MeasureAllocatedBytes(update);
+
+        allocated.Should().Be(0);
+        coordinator.IsNeighbor(probe, FirstOwnerId, destination, frame).Should().BeTrue();
+        coordinator.IsNeighbor(probe, FirstOwnerId, originalDestination, frame).Should().BeFalse();
+    }
+
+    [Fact]
     public void UpdateTarget_ShouldReturnFormationForClusteredMembers()
     {
         TestWorld.Context.Simulate();

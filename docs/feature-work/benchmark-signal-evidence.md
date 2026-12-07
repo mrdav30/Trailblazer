@@ -4,34 +4,6 @@ Workloads, controls, and results for the [benchmark backlog](benchmark-signal-ha
 
 ## Active Signals
 
-### TRB-Benchmark-008 - Movement-group updates allocate membership records
-
-- **Discovered:** 2026-11-25 during the
-  [dense-member adoption pilot](done/swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25).
-- **Status:** Open; pre-existing allocation signal, no runtime fix. The pilot
-  retains SlotMap. Source revisions, host, frozen DLLs, inputs and observed frame
-  timings are preserved in the owning adoption plan.
-- **Reproduction:** Build the Release/net10.0 source-mode benchmark with
-  `UseLocalLsfStack=true`, `DisableTransitiveProjectReferences=true`, `-m:1` and
-  `BuildInParallel=false`. Freeze the output, then run
-  `dotnet <host>/Trailblazer.Benchmarks.dll group-capture 5` and `group-capture 8`.
-  Each full process must have 42 records / 672 timed frames and matching replay
-  hashes. The Small8, Large and sparse rows allocate **5,600 bytes per frame at
-  100 controllers** and **28,000 at 500** in all 96 baseline observations per
-  case/population. Ungrouped controls allocate zero.
-- **Owner:** `MovementGroupCoordinatorState.UpdateMembership` constructs a new
-  `MovementGroupMembership` reference object on every owner update, including
-  unchanged membership. The observed regular allocation is **56 bytes per
-  controller update**. The isolated dense prototype retains that same operation
-  and regular allocation; replacing member storage does not resolve it. Churn
-  adds member/request work and is not the steady-state allocation control.
-- **Next action:** Investigate updating the existing context-owned membership
-  record when present, allocating only for a genuinely new owner. Preserve
-  owner/group/destination/freshness changes, removal/reset and planar isolation;
-  verify source behavior and full-frame allocation before retaining a change.
-  Keep this focused owner fix separate from dense storage adoption. No fixture
-  expectation, collection contract or warm-allocation gate is relaxed here.
-
 ### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
 
 - **Discovered:** 2026-11-25 during the
@@ -71,6 +43,69 @@ Workloads, controls, and results for the [benchmark backlog](benchmark-signal-ha
   collection API to resolve a consumer enumeration choice.
 
 ## Closed Signals
+
+### TRB-Benchmark-008 - Movement-group updates allocate membership records
+
+- **Discovered 2026-11-25.** The
+  [dense-member adoption pilot](done/swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25)
+  traced 56 B per owner update to `MovementGroupCoordinatorState.UpdateMembership`.
+  The pilot retained SlotMap. The isolated dense prototype used the same
+  membership update and also allocated 56 B.
+- **Reproduced 2026-12-06.** On Trailblazer `c31fb705faee`, a warmed
+  [coordinator regression](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs)
+  allocated 56 B while refreshing an existing member. The full-frame
+  baseline reproduced 5,600 B at 100 controllers and 28,000 B at 500.
+- **Fix.** The coordinator finds the existing record by owner ID and
+  refreshes its group, destination, and frame. New owner entries allocate a
+  record at insertion. The regression now measures 0 B and verifies that a
+  stale entry becomes visible at the new destination after refresh.
+  Existing owner replacement, removal, reset, formation, and planar tests
+  passed in the focused local-stack suites (112 Release, 108 ReleaseLean).
+
+#### Matched full-frame capture
+
+Build the benchmark project in Release with `UseLocalLsfStack=true`,
+`DisableTransitiveProjectReferences=true`, `-m:1`, and
+`BuildInParallel=false`. Freeze the baseline output and replace only
+`Trailblazer.dll` in the candidate host. Run `group-capture 5` and `8` on the
+baseline and `6` and `7` on the candidate in that order (5, 6, 7, 8). Follow
+the [movement-group capture protocol](../benchmarking.md#movement-group-storage-frames).
+
+The capture ran on Windows x64, .NET 10.0.11, with an Intel Core i7-9700K.
+The local stack used Chronicler `59569c4d0b7c`, FixedMathSharp
+`c2d7b88e1e6d`, SwiftCollections `6c5efc63cca4`, GridForge `7aa6a3ed47a5`,
+and Gravitas `9e1b3e3ab322`. The common benchmark SHA-256 started with
+`F142A86178C2`. The baseline and candidate Trailblazer SHA-256 values started
+with `AB1F079F2695` and `AB07EAF4FCDF`, respectively.
+
+All four launches exited zero with 42 records and 672 full frames each
+(2,688 total). The position, velocity, destination, and committed-cell
+replay hashes matched across both builds for every case. Each table result
+held across all 96 timed frames per case and population in each build.
+
+| Frame workload | 100 controllers, B/frame before → after | 500 controllers, B/frame before → after |
+| --- | ---: | ---: |
+| Ungrouped | 0 → 0 | 0 → 0 |
+| Small8, Large, Sparse8x16, SparseLargex4 | 5,600 → 0 | 28,000 → 0 |
+| Churn8 | 7,992 → 2,392 | 39,592 → 11,592 |
+| ChurnLarge | 5,784 → 184 | 28,184 → 184 |
+
+The timing recheck used `Sparse8x16` and `Ungrouped` captures in alternating
+A/B/B/A and B/A/A/B sequences (launches 9–16). The mean of process medians
+for 100-controller `Sparse8x16` rose 29.37% under ordinary tiering. In a
+second A/B/B/A sequence with tiering disabled (17–20), it rose 3.12% while
+its ungrouped control rose 8.09%. The 500-controller `Sparse8x16` medians
+fell 3.16% and 0.30% in the respective rechecks. Frame timing varied with
+launch and tiering. Closure rests on the allocation and replay results.
+
+Published-package builds and tests passed on Windows and Linux. Each Release
+lane passed 3,867 core and 150 adapter tests. Each ReleaseLean lane passed
+3,753 core and 139 adapter tests. All four raw coverage gates passed at 100%
+of reported lines, branches, and executable methods for both assemblies.
+
+Use the Churn rows to track residual costs from removal, reissue, and
+reacquisition. Reopen this item if a warmed existing-owner refresh or a steady
+grouped frame allocates again in a matched capture.
 
 ### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
 

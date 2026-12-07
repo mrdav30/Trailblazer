@@ -192,12 +192,15 @@ internal sealed class MovementGroupCoordinatorState
         self.OccupantId = session.OwnerId;
         self.HasOccupantId = true;
 
-        _movementGroupMemberships[session.OwnerId] = new MovementGroupMembership
+        if (!_movementGroupMemberships.TryGetValue(session.OwnerId, out var membership))
         {
-            GroupId = session.GroupId,
-            RequestedDestination = requestedDestination,
-            LastSeenFrame = self.LastSeenFrame
-        };
+            membership = new MovementGroupMembership();
+            _movementGroupMemberships.Add(session.OwnerId, membership);
+        }
+
+        membership.GroupId = session.GroupId;
+        membership.RequestedDestination = requestedDestination;
+        membership.LastSeenFrame = self.LastSeenFrame;
     }
 
     private bool TryGetFormationMetrics(

@@ -50,7 +50,8 @@ internal struct NavigationFlowPayloadSortWork
     internal bool Advance(NavigationWorkMeter meter, int lookupStepLimit)
     {
         int remaining = Math.Min(lookupStepLimit, meter.RemainingLookupProbes);
-        while (true)
+        // A nontrivial heap has a positive sort end throughout heap construction.
+        while (_sortEnd > 0 || _siftStage != SiftStage.None)
         {
             if (_siftStage == SiftStage.None)
             {
@@ -64,8 +65,6 @@ internal struct NavigationFlowPayloadSortWork
                     BeginSift(_buildIndex--);
                     continue;
                 }
-                if (_sortEnd <= 0)
-                    return true;
                 Swap(0, _sortEnd);
                 _heapSize = _sortEnd--;
                 BeginSift(0);
@@ -73,12 +72,12 @@ internal struct NavigationFlowPayloadSortWork
             }
             if (_siftStage == SiftStage.ChooseChild)
             {
-                int left = checked((_siftRoot * 2) + 1);
-                if (left >= _heapSize)
+                if (_siftRoot >= _heapSize / 2)
                 {
                     _siftStage = SiftStage.None;
                     continue;
                 }
+                int left = (_siftRoot * 2) + 1;
                 _siftCandidate = left;
                 int right = left + 1;
                 if (right < _heapSize)
@@ -102,6 +101,7 @@ internal struct NavigationFlowPayloadSortWork
             _siftRoot = _siftCandidate;
             _siftStage = SiftStage.ChooseChild;
         }
+        return true;
     }
 
     private void BeginSift(int root)

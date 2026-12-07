@@ -74,19 +74,20 @@ internal sealed class PersistentVoxelIndexMap<T>
             ordinal,
             nameof(ordinal));
         Node node = _root!;
-        while (true)
+        int leftCount = CountOf(node.Left);
+        while (ordinal != leftCount)
         {
-            int leftCount = CountOf(node.Left);
             if (ordinal < leftCount)
                 node = node.Left!;
-            else if (ordinal == leftCount)
-                return node.Value;
             else
             {
                 ordinal -= leftCount + 1;
                 node = node.Right!;
             }
+            leftCount = CountOf(node.Left);
         }
+
+        return node.Value;
     }
 
     internal VoxelIndex GetKeyAt(int ordinal)
@@ -96,19 +97,20 @@ internal sealed class PersistentVoxelIndexMap<T>
             ordinal,
             nameof(ordinal));
         Node node = _root!;
-        while (true)
+        int leftCount = CountOf(node.Left);
+        while (ordinal != leftCount)
         {
-            int leftCount = CountOf(node.Left);
             if (ordinal < leftCount)
                 node = node.Left!;
-            else if (ordinal == leftCount)
-                return node.Key;
             else
             {
                 ordinal -= leftCount + 1;
                 node = node.Right!;
             }
+            leftCount = CountOf(node.Left);
         }
+
+        return node.Key;
     }
 
     private static Node Set(Node? node, VoxelIndex key, T value)

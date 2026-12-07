@@ -180,15 +180,10 @@ internal sealed class NavigationTransitionRefreshWork
 
     private bool AdvancePriorPageDiscovery(MaintenanceWorkMeter meter)
     {
-        while (true)
+        while (_pendingPlacementStage >= 0 || TryAdvanceEffectiveDefinition(_source, meter))
         {
             if (_pendingPlacementStage < 0)
             {
-                if (!TryAdvanceEffectiveDefinition(_source, meter))
-                {
-                    return !_definitionCursorActive
-                        && _definitionSourceOrdinal >= _affectedSources.Count;
-                }
                 if (!TryGetRetainedPrior(
                         _pendingOwnerMapId!,
                         _pendingDefinition,
@@ -214,19 +209,15 @@ internal sealed class NavigationTransitionRefreshWork
             }
             ClearPendingDefinition();
         }
+        return !_definitionCursorActive && _definitionSourceOrdinal >= _affectedSources.Count;
     }
 
     private bool AdvanceNextPageCount(MaintenanceWorkMeter meter)
     {
-        while (true)
+        while (_pendingPlacementStage >= 0 || TryAdvanceEffectiveDefinition(_candidate, meter))
         {
             if (_pendingPlacementStage < 0)
             {
-                if (!TryAdvanceEffectiveDefinition(_candidate, meter))
-                {
-                    return !_definitionCursorActive
-                        && _definitionSourceOrdinal >= _affectedSources.Count;
-                }
                 _pendingTransition = CreatePublished(
                     _candidate,
                     _pendingOwnerMapId!,
@@ -248,6 +239,7 @@ internal sealed class NavigationTransitionRefreshWork
             }
             ClearPendingDefinition();
         }
+        return !_definitionCursorActive && _definitionSourceOrdinal >= _affectedSources.Count;
     }
 
     private bool AdvancePagePreparation(MaintenanceWorkMeter meter)
@@ -269,15 +261,10 @@ internal sealed class NavigationTransitionRefreshWork
 
     private bool AdvanceNextPageFill(MaintenanceWorkMeter meter)
     {
-        while (true)
+        while (_pendingPlacementStage >= 0 || TryAdvanceEffectiveDefinition(_candidate, meter))
         {
             if (_pendingPlacementStage < 0)
             {
-                if (!TryAdvanceEffectiveDefinition(_candidate, meter))
-                {
-                    return !_definitionCursorActive
-                        && _definitionSourceOrdinal >= _affectedSources.Count;
-                }
                 _pendingTransition = CreatePublished(
                     _candidate,
                     _pendingOwnerMapId!,
@@ -300,6 +287,7 @@ internal sealed class NavigationTransitionRefreshWork
             }
             ClearPendingDefinition();
         }
+        return !_definitionCursorActive && _definitionSourceOrdinal >= _affectedSources.Count;
     }
 
     private bool AdvancePageSeal(MaintenanceWorkMeter meter)

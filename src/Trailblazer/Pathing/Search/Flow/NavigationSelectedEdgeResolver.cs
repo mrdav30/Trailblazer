@@ -117,18 +117,10 @@ internal struct NavigationSelectedEdgeResolver
         int initialAllowance = meter.GetCursorLegScanAllowance();
         NavigationSurfaceEdgeEnumerator edges = graph.EnumerateStructuralSurfaceEdges(source);
         int edgeStepRemaining = int.MaxValue;
-        while (true)
+        NavigationSurfaceEdgeAdvanceStatus status;
+        while ((status = edges.AdvanceOne(ref meter, ref edgeStepRemaining))
+            is NavigationSurfaceEdgeAdvanceStatus.Pending or NavigationSurfaceEdgeAdvanceStatus.Edge)
         {
-            NavigationSurfaceEdgeAdvanceStatus status = edges.AdvanceOne(
-                ref meter,
-                ref edgeStepRemaining);
-            NavigationGuideStatus mappedStatus =
-                NavigationSelectedEdgeProgressWork.MapStructuralEdgeStatus(status);
-            if (mappedStatus != NavigationGuideStatus.Success)
-            {
-                edge = default;
-                return mappedStatus;
-            }
             if (status == NavigationSurfaceEdgeAdvanceStatus.Pending)
                 continue;
             if (edges.CurrentOrdinal != outgoingOrdinal)
@@ -147,5 +139,8 @@ internal struct NavigationSelectedEdgeResolver
             }
             return NavigationGuideStatus.Success;
         }
+
+        edge = default;
+        return NavigationSelectedEdgeProgressWork.MapStructuralEdgeStatus(status);
     }
 }

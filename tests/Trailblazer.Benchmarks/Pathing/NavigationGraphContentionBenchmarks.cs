@@ -324,7 +324,7 @@ public class NavigationGraphContentionBenchmarks
     private void ReadSnapshots(int readerIndex)
     {
         var spinner = new SpinWait();
-        while (true)
+        while (Volatile.Read(ref _stopping) == 0)
         {
             _readerSignals[readerIndex].WaitOne();
             if (Volatile.Read(ref _stopping) != 0)

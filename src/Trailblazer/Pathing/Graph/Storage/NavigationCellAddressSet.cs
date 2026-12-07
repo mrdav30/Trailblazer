@@ -68,16 +68,16 @@ internal sealed class NavigationCellAddressSet
             ordinal,
             nameof(ordinal));
         int remaining = ordinal;
-        for (int map = 0; ; map++)
+        int map = 0;
+        PersistentVoxelIndexMap<byte> values = _maps.GetValueAt(map);
+        while (remaining >= values.Count)
         {
-            PersistentVoxelIndexMap<byte> values = _maps.GetValueAt(map);
-            if (remaining < values.Count)
-            {
-                return new NavigationCellAddress(
-                    _maps.GetKeyAt(map),
-                    values.GetKeyAt(remaining));
-            }
             remaining -= values.Count;
+            values = _maps.GetValueAt(++map);
         }
+
+        return new NavigationCellAddress(
+            _maps.GetKeyAt(map),
+            values.GetKeyAt(remaining));
     }
 }

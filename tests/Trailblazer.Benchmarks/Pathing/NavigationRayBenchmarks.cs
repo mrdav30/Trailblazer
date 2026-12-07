@@ -787,7 +787,7 @@ public class NavigationRayBenchmarks
 
         private void RunWorker(int worker)
         {
-            while (true)
+            while (Volatile.Read(ref _stopping) == 0)
             {
                 _starts[worker].WaitOne();
                 if (Volatile.Read(ref _stopping) != 0)

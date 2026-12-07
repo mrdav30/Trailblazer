@@ -573,17 +573,14 @@ internal sealed partial class NavigationRayWork
                 ? graph.EnumerateStructuralSurfaceEdges(sourceRecord.Node)
                 : graph.EnumerateSurfaceEdges(sourceRecord.Node);
         int edgeSteps = int.MaxValue;
-        while (true)
-        {
-            NavigationSurfaceEdgeAdvanceStatus advance = useGuideMeter
+        NavigationSurfaceEdgeAdvanceStatus advance;
+        while ((advance = useGuideMeter
                 ? edges.AdvanceOne(ref guideMeter, ref edgeSteps)
-                : edges.AdvanceOne(queryMeter, ref edgeSteps);
-            if (advance == NavigationSurfaceEdgeAdvanceStatus.Blocked)
-                return NavigationRayStatus.BudgetExceeded;
+                : edges.AdvanceOne(queryMeter, ref edgeSteps))
+            is NavigationSurfaceEdgeAdvanceStatus.Pending or NavigationSurfaceEdgeAdvanceStatus.Edge)
+        {
             if (advance == NavigationSurfaceEdgeAdvanceStatus.Pending)
                 continue;
-            if (advance == NavigationSurfaceEdgeAdvanceStatus.Complete)
-                return NavigationRayStatus.Pending;
 
             NavigationGraphEdge edge = edges.Current;
             int edgeOrdinal = edges.CurrentOrdinal;
@@ -709,6 +706,9 @@ internal sealed partial class NavigationRayWork
                 incomingExplicit,
                 sourceRecord.IsSemanticCostNeutral && IsSemanticCostNeutral(edge), unequalPortal);
         }
+        return advance == NavigationSurfaceEdgeAdvanceStatus.Blocked
+            ? NavigationRayStatus.BudgetExceeded
+            : NavigationRayStatus.Pending;
     }
 
     private NavigationRayStatus ExpandVolume(
@@ -737,21 +737,15 @@ internal sealed partial class NavigationRayWork
             _workspace);
         int edgeSteps = int.MaxValue;
         int connectionSteps = int.MaxValue;
-        while (true)
-        {
-            NavigationTraversalEdgeAdvanceStatus advance = edges.AdvanceOne(
+        NavigationTraversalEdgeAdvanceStatus advance;
+        while ((advance = edges.AdvanceOne(
                 meter,
                 _workspace.Dependencies,
                 ref edgeSteps,
-                ref connectionSteps);
+                ref connectionSteps)) == NavigationTraversalEdgeAdvanceStatus.Edge)
+        {
             System.Diagnostics.Debug.Assert(
-                advance != NavigationTraversalEdgeAdvanceStatus.Blocked,
-                "volume-ray enumeration uses an unbounded local edge-step allowance");
-            if (advance != NavigationTraversalEdgeAdvanceStatus.Edge)
-                return MapTraversalAdvanceStatus(advance);
-            System.Diagnostics.Debug.Assert(
-                advance == NavigationTraversalEdgeAdvanceStatus.Edge
-                && edges.CurrentKind == NavigationTraversalEdgeKind.Volume
+                edges.CurrentKind == NavigationTraversalEdgeKind.Volume
                 && edges.CurrentTarget.Medium == Medium,
                 "a transition-disabled volume enumerator emits only same-medium volume edges");
             if (!AllowsEdge(
@@ -810,6 +804,10 @@ internal sealed partial class NavigationRayWork
                 sourceRecord.IsSemanticCostNeutral
                     && IsSemanticCostNeutral(edges.CurrentTarget.Node));
         }
+        System.Diagnostics.Debug.Assert(
+            advance != NavigationTraversalEdgeAdvanceStatus.Blocked,
+            "volume-ray enumeration uses an unbounded local edge-step allowance");
+        return MapTraversalAdvanceStatus(advance);
     }
 
     private int FindVolumeTarget(

@@ -422,14 +422,8 @@ internal sealed partial class NavigationOperationCandidate
 
         private bool AdvanceValidation(MaintenanceWorkMeter meter)
         {
-            while (true)
+            while (GetValidationState() is { } state)
             {
-                MapState? state = GetValidationState();
-                if (state == null)
-                {
-                    _stage = Stage.Dependencies;
-                    return true;
-                }
                 if (!AdvanceStateValidation(state, meter))
                     return false;
                 if (_rejection != NavigationOperationRejection.None)
@@ -438,6 +432,8 @@ internal sealed partial class NavigationOperationCandidate
                 _validationStage = 0;
                 _validationIndex = 0;
             }
+            _stage = Stage.Dependencies;
+            return true;
         }
 
         private MapState? GetValidationState()
@@ -491,20 +487,18 @@ internal sealed partial class NavigationOperationCandidate
 
         private bool AdvanceDependencies(MaintenanceWorkMeter meter)
         {
-            while (true)
+            if (_removeDependencies)
             {
-                MapState? state = _removeDependencies ? _current : _next;
-                if (state != null && !AdvanceStateDependencies(state, _removeDependencies, meter))
+                if (_current != null && !AdvanceStateDependencies(_current, remove: true, meter))
                     return false;
-                if (_removeDependencies && _next != null)
-                {
-                    _removeDependencies = false;
-                    ResetDependencyCursor();
-                    continue;
-                }
-                _stage = Stage.Commit;
-                return true;
+                _removeDependencies = false;
+                ResetDependencyCursor();
             }
+            if (_next != null && !AdvanceStateDependencies(_next, remove: false, meter))
+                return false;
+
+            _stage = Stage.Commit;
+            return true;
         }
 
         private bool AdvanceStateDependencies(

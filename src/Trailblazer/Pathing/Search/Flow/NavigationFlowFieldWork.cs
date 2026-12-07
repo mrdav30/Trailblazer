@@ -129,10 +129,8 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         ref int edgeRemaining = ref remaining.EdgeRemaining;
         ref int connectionRemaining = ref remaining.ConnectionRemaining;
 
-        while (true)
+        while (IsWorldCurrent())
         {
-            if (!IsWorldCurrent())
-                return Finish(NavigationFlowFieldStatus.Stale);
             if (_stage == Stage.ResetSearch)
             {
                 if (!_workspace.AdvanceResetSearch(ref nodeRemaining)
@@ -362,6 +360,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             Result = result;
             return Finish(resultStatus);
         }
+        return Finish(NavigationFlowFieldStatus.Stale);
     }
 
     public void Dispose()

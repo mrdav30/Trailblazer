@@ -829,11 +829,9 @@ internal static class NavigationAStarExitTestHarness
             resolved.Graph.TryGetNodeState(resolved.Start.Node, out startState).Should().BeTrue();
             resolved.Graph.TryGetNodeState(resolved.End.Node, out endState).Should().BeTrue();
 
-            while (true)
+            int current;
+            while ((current = SelectMinimum(resolved.Graph, nodes, distances, closed, count)) >= 0)
             {
-                int current = SelectMinimum(resolved.Graph, nodes, distances, closed, count);
-                if (current < 0)
-                    break;
                 closed[current] = true;
                 if (nodes[current].Equals(resolved.End.Node))
                 {

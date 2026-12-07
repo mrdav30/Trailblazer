@@ -84,19 +84,20 @@ internal sealed class PersistentStringMap<T>
             ordinal,
             nameof(ordinal));
         Node node = _root!;
-        while (true)
+        int leftCount = CountOf(node.Left);
+        while (ordinal != leftCount)
         {
-            int leftCount = CountOf(node.Left);
             if (ordinal < leftCount)
                 node = node.Left!;
-            else if (ordinal == leftCount)
-                return node;
             else
             {
                 ordinal -= leftCount + 1;
                 node = node.Right!;
             }
+            leftCount = CountOf(node.Left);
         }
+
+        return node;
     }
 
     private static Node Set(Node? node, string key, T value)

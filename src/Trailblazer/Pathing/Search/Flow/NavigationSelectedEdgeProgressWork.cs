@@ -123,24 +123,17 @@ internal static class NavigationSelectedEdgeProgressWork
         }
         NavigationCellAddress currentSource = sourceAddress;
         bool allowRecovery = true;
-        while (true)
+        NavigationFlowNodeLookupStatus lookup;
+        bool reuseNode;
+        for (int initialNodeAllowance = meter.GetCurrentNodeLookupAllowance();
+            (reuseNode = selectedEdgeResolver.TryGetNode(
+                graph, currentSource, ref meter, out NavigationFlowFieldNode node, out NavigationNodeRef sourceRef))
+            || (lookup = TryGetNode(payload, currentSource, medium, ref meter, out node))
+                == NavigationFlowNodeLookupStatus.Success;
+            initialNodeAllowance = meter.GetCurrentNodeLookupAllowance())
         {
             isGoalApproach = false;
             isGoalReached = false;
-            int initialNodeAllowance = meter.GetCurrentNodeLookupAllowance();
-            bool reuseNode = selectedEdgeResolver.TryGetNode(
-                graph,
-                currentSource,
-                ref meter,
-                out NavigationFlowFieldNode node,
-                out NavigationNodeRef sourceRef);
-            if (!reuseNode)
-            {
-                NavigationFlowNodeLookupStatus lookup = TryGetNode(
-                    payload, currentSource, medium, ref meter, out node);
-                if (lookup != NavigationFlowNodeLookupStatus.Success)
-                    return MapNodeLookupStatus(lookup, required: true);
-            }
             currentNode = node;
             if (node.TransitionInstructionOrdinal >= 0)
             {
@@ -428,6 +421,9 @@ internal static class NavigationSelectedEdgeProgressWork
                 return NavigationGuideStatus.BudgetExceeded;
             currentSource = node.SelectedEdge.Target;
         }
+        isGoalApproach = false;
+        isGoalReached = false;
+        return MapNodeLookupStatus(lookup, required: true);
     }
 
     private static NavigationGuideStatus TrySampleVolume(
@@ -457,18 +453,10 @@ internal static class NavigationSelectedEdgeProgressWork
         graph.AreaCatalog.TryGet(
             payload.Key.AreaPolicy,
             out NavigationAreaPolicy areaPolicy);
-        while (true)
+        NavigationFlowNodeLookupStatus lookup;
+        while ((lookup = TryGetNode(payload, currentSource, medium, ref meter, out NavigationFlowFieldNode node))
+            == NavigationFlowNodeLookupStatus.Success)
         {
-            NavigationFlowNodeLookupStatus lookup = TryGetNode(
-                payload,
-                currentSource,
-                medium,
-                ref meter,
-                out NavigationFlowFieldNode node);
-            if (lookup != NavigationFlowNodeLookupStatus.Success)
-            {
-                return MapNodeLookupStatus(lookup, required: true);
-            }
             currentNode = node;
             if (node.TransitionInstructionOrdinal >= 0)
             {
@@ -598,6 +586,7 @@ internal static class NavigationSelectedEdgeProgressWork
             isGoalApproach = node.SelectedTargetIsGoal;
             return TrySetHeadingUnchecked(actualFootPosition, targetAnchor, out heading);
         }
+        return MapNodeLookupStatus(lookup, required: true);
     }
 
     private static bool IsGoalReached(NavigationFlowFieldPayload payload, Vector3d actual, Vector3d anchor) =>
@@ -824,21 +813,18 @@ internal static class NavigationSelectedEdgeProgressWork
         lock (immediateRayWorkspace.SyncRoot)
         {
             NavigationRayWork ray = immediateRayWorkspace.RayWork;
-            for (int targetOrdinal = 0; ; targetOrdinal++)
+            // Try the source anchor first, then both targets along a selected edge.
+            int targetCount = hasSelectedEdge ? 3 : 1;
+            for (int targetOrdinal = 0; targetOrdinal < targetCount; targetOrdinal++)
             {
-                if (targetOrdinal > 0 && !hasSelectedEdge)
-                    return NavigationGuideStatus.LocalRecoveryRequired;
-                if (!TryGetRejoinTarget(
+                TryGetRejoinTarget(
                     sourceAddress,
                     sourceState,
                     targetState,
                     selected,
                     selectedExitTarget,
                     targetOrdinal,
-                    out NavigationFlowRejoinTarget target))
-                {
-                    return NavigationGuideStatus.LocalRecoveryRequired;
-                }
+                    out NavigationFlowRejoinTarget target);
 
                 ray.Begin(new NavigationRayRequest(
                     world,
@@ -882,6 +868,7 @@ internal static class NavigationSelectedEdgeProgressWork
                     out heading);
             }
         }
+        return NavigationGuideStatus.LocalRecoveryRequired;
     }
 
     private static NavigationGuideStatus TryResolvePortal(
@@ -1335,7 +1322,8 @@ internal static class NavigationSelectedEdgeProgressWork
         bool hasCandidate = false;
         Fixed64 bestDistance = Fixed64.Zero;
         NavigationCellAddress best = default;
-        while (true)
+        GridCoveredAddressCursorStatus addressStatus = GridCoveredAddressCursorStatus.More;
+        while (addressStatus == GridCoveredAddressCursorStatus.More)
         {
             if (inputOrdinal < generationCount)
             {
@@ -1407,7 +1395,7 @@ internal static class NavigationSelectedEdgeProgressWork
             int addressBudget = meter.GetCurrentNodeLookupAllowance();
             if (addressBudget == 0)
                 return NavigationGuideStatus.BudgetExceeded;
-            GridCoveredAddressCursorStatus addressStatus = world.AdvanceCoveredAddresses(
+            addressStatus = world.AdvanceCoveredAddresses(
                 cursor,
                 ReadOnlySpan<GridCoveredAddressGeneration>.Empty,
                 output,
@@ -1420,16 +1408,14 @@ internal static class NavigationSelectedEdgeProgressWork
                 out int addressOutputs);
             meter.TryConsumeCurrentNodeLookupProbes(
                 checked(addressLookups + enumeratedAddresses + addressOutputs));
-            if (TryResolveRebaseCursorStatus(
-                    addressStatus,
-                    hasCandidate,
-                    best,
-                    out NavigationGuideStatus addressResult,
-                    out rebased))
-            {
-                return addressResult;
-            }
         }
+        TryResolveRebaseCursorStatus(
+            addressStatus,
+            hasCandidate,
+            best,
+            out NavigationGuideStatus addressResult,
+            out rebased);
+        return addressResult;
     }
 
     internal static bool TryResolveRebaseCursorStatus(

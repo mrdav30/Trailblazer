@@ -868,20 +868,17 @@ public sealed class NavigationVolumeEdgeTests
         int connectionRemaining = int.MaxValue;
         bool emittedTarget = false;
 
-        while (true)
-        {
-            NavigationTraversalEdgeAdvanceStatus status = dispatcher.AdvanceOne(
+        NavigationTraversalEdgeAdvanceStatus status;
+        while ((status = dispatcher.AdvanceOne(
                 meter,
                 workspace.Dependencies,
-                ref remaining, ref connectionRemaining);
-            if (status == NavigationTraversalEdgeAdvanceStatus.Complete)
-                break;
-            status.Should().BeOneOf(
-                NavigationTraversalEdgeAdvanceStatus.Pending,
-                NavigationTraversalEdgeAdvanceStatus.Edge);
+                ref remaining, ref connectionRemaining))
+            is NavigationTraversalEdgeAdvanceStatus.Pending or NavigationTraversalEdgeAdvanceStatus.Edge)
+        {
             emittedTarget |= status == NavigationTraversalEdgeAdvanceStatus.Edge
                 && dispatcher.CurrentTarget.Node.Equals(target);
         }
+        status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Complete);
 
         emittedTarget.Should().BeFalse();
         workspace.BodyTraceCells.Should().Contain(cell =>
@@ -1785,17 +1782,13 @@ public sealed class NavigationVolumeEdgeTests
         int faces = 0;
         int shortcuts = 0;
 
-        while (true)
-        {
-            NavigationTraversalEdgeAdvanceStatus status = dispatcher.AdvanceOne(
+        NavigationTraversalEdgeAdvanceStatus status;
+        while ((status = dispatcher.AdvanceOne(
                 meter,
                 workspace.Dependencies,
-                ref remaining, ref connectionRemaining);
-            if (status == NavigationTraversalEdgeAdvanceStatus.Complete)
-                break;
-            status.Should().BeOneOf(
-                NavigationTraversalEdgeAdvanceStatus.Pending,
-                NavigationTraversalEdgeAdvanceStatus.Edge);
+                ref remaining, ref connectionRemaining))
+            is NavigationTraversalEdgeAdvanceStatus.Pending or NavigationTraversalEdgeAdvanceStatus.Edge)
+        {
             if (status != NavigationTraversalEdgeAdvanceStatus.Edge)
                 continue;
             if (dispatcher.CurrentVolumeIsShortcut)
@@ -1803,6 +1796,7 @@ public sealed class NavigationVolumeEdgeTests
             else
                 faces++;
         }
+        status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Complete);
 
         faces.Should().Be(expectedFaces);
         shortcuts.Should().Be(expectedShortcuts);

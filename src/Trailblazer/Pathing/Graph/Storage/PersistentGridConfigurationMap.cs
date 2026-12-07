@@ -324,19 +324,20 @@ internal sealed class PersistentGridConfigurationMap<T>
         if ((uint)ordinal >= (uint)Count)
             throw new ArgumentOutOfRangeException(nameof(ordinal));
         Node node = _root!;
-        while (true)
+        int leftCount = CountOf(node.Left);
+        while (ordinal != leftCount)
         {
-            int leftCount = CountOf(node.Left);
             if (ordinal < leftCount)
-            {
                 node = node.Left!;
-                continue;
+            else
+            {
+                ordinal -= leftCount + 1;
+                node = node.Right!;
             }
-            if (ordinal == leftCount)
-                return node;
-            ordinal -= leftCount + 1;
-            node = node.Right!;
+            leftCount = CountOf(node.Left);
         }
+
+        return node;
     }
 
     private sealed class Node

@@ -100,16 +100,13 @@ internal struct NavigationSurfaceEdgeEnumerator
     internal bool MoveNext()
     {
         int unbounded = int.MaxValue;
-        while (true)
+        NavigationSurfaceEdgeAdvanceStatus status;
+        while ((status = AdvanceOne((NavigationWorkMeter?)null, ref unbounded))
+            == NavigationSurfaceEdgeAdvanceStatus.Pending)
         {
-            NavigationSurfaceEdgeAdvanceStatus status = AdvanceOne(
-                (NavigationWorkMeter?)null,
-                ref unbounded);
-            if (status == NavigationSurfaceEdgeAdvanceStatus.Edge)
-                return true;
-            if (status == NavigationSurfaceEdgeAdvanceStatus.Complete)
-                return false;
+            // Unmetered enumeration advances a candidate on Pending.
         }
+        return status == NavigationSurfaceEdgeAdvanceStatus.Edge;
     }
 
     internal NavigationSurfaceEdgeAdvanceStatus AdvanceOne(

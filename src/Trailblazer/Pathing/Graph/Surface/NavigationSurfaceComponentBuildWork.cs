@@ -237,8 +237,15 @@ internal sealed class NavigationSurfaceComponentBuildWork
 
     private bool TryBeginNextComponent(ref int unmeteredRootProbes)
     {
-        while (true)
+        for (TraversalMedium medium = _medium; medium <= TraversalMedium.Liquid; medium++)
         {
+            if (medium != _medium)
+            {
+                _medium = medium;
+                _visited.Reset();
+                _rootOrdinal = 0;
+                unmeteredRootProbes = 0;
+            }
             while (_rootOrdinal < _rootCount)
             {
                 if (unmeteredRootProbes++ == MaximumUnmeteredRootProbes)
@@ -264,16 +271,9 @@ internal sealed class NavigationSurfaceComponentBuildWork
                 _componentActive = true;
                 return true;
             }
-            if (_medium == TraversalMedium.Liquid)
-            {
-                IsComplete = true;
-                return false;
-            }
-            _medium++;
-            _visited.Reset();
-            _rootOrdinal = 0;
-            unmeteredRootProbes = 0;
         }
+        IsComplete = true;
+        return false;
     }
 
     private void AddNeighbor(NavigationNodeRef neighbor)
@@ -375,12 +375,10 @@ internal sealed class NavigationSurfaceComponentBuildWork
                 RecordPersistentCopies(copiedPersistentNodes);
                 _removedRecord = true;
             }
-            while (true)
+            while (_hasPendingRemovedMember || _removedMembers.MoveNext())
             {
                 if (!_hasPendingRemovedMember)
                 {
-                    if (!_removedMembers.MoveNext())
-                        break;
                     _pendingRemovedMember = _removedMembers.Current;
                     _hasPendingRemovedMember = true;
                 }
@@ -446,12 +444,10 @@ internal sealed class NavigationSurfaceComponentBuildWork
             RecordPersistentCopies(copiedPersistentNodes);
             _sealingRecordAdded = true;
         }
-        while (true)
+        while (_hasPendingSealingMember || _sealingMembers.MoveNext())
         {
             if (!_hasPendingSealingMember)
             {
-                if (!_sealingMembers.MoveNext())
-                    break;
                 _pendingSealingMember = _sealingMembers.Current;
                 _hasPendingSealingMember = true;
             }

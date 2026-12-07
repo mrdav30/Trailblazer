@@ -1404,20 +1404,20 @@ public sealed class NavigationTransitionEdgeTests
         var kinds = new SwiftList<NavigationTransitionIdentityKind>(3);
         var ordinals = new SwiftList<int>(3);
 
-        while (true)
-        {
-            NavigationTraversalEdgeAdvanceStatus status = dispatcher.AdvanceOne(
+        NavigationTraversalEdgeAdvanceStatus status;
+        while ((status = dispatcher.AdvanceOne(
                 meter,
                 workspace.Dependencies,
-                ref remaining, ref connectionRemaining);
-            if (status == NavigationTraversalEdgeAdvanceStatus.Complete)
-                break;
+                ref remaining, ref connectionRemaining))
+            is NavigationTraversalEdgeAdvanceStatus.Pending or NavigationTraversalEdgeAdvanceStatus.Edge)
+        {
             if (status != NavigationTraversalEdgeAdvanceStatus.Edge)
                 continue;
             ids.Add(dispatcher.CurrentTransitionId);
             kinds.Add(dispatcher.CurrentTransitionIdentityKind);
             ordinals.Add(dispatcher.CurrentOrdinal);
         }
+        status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Complete);
 
         ids.Should().Equal("z-rule", "z-rule", "a-rule");
         kinds.Should().Equal(
@@ -1483,21 +1483,18 @@ public sealed class NavigationTransitionEdgeTests
         int connectionRemaining = int.MaxValue;
         var emittedMedia = new SwiftList<TraversalMedium>(2);
 
-        while (true)
-        {
-            NavigationTraversalEdgeAdvanceStatus status = dispatcher.AdvanceOne(
+        NavigationTraversalEdgeAdvanceStatus status;
+        while ((status = dispatcher.AdvanceOne(
                 meter,
                 workspace.Dependencies,
                 ref remaining,
-                ref connectionRemaining);
-            if (status == NavigationTraversalEdgeAdvanceStatus.Complete)
-                break;
-            status.Should().BeOneOf(
-                NavigationTraversalEdgeAdvanceStatus.Pending,
-                NavigationTraversalEdgeAdvanceStatus.Edge);
+                ref connectionRemaining))
+            is NavigationTraversalEdgeAdvanceStatus.Pending or NavigationTraversalEdgeAdvanceStatus.Edge)
+        {
             if (status == NavigationTraversalEdgeAdvanceStatus.Edge)
                 emittedMedia.Add(dispatcher.CurrentTarget.Medium);
         }
+        status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Complete);
 
         emittedMedia.Should().Equal(TraversalMedium.Gas, TraversalMedium.Liquid);
     }
@@ -3255,17 +3252,18 @@ public sealed class NavigationTransitionEdgeTests
             emittedSurfaceOrdinal: -1);
             int remaining = 64;
             int connectionRemaining = int.MaxValue;
-            while (true)
-            {
-                NavigationTraversalEdgeAdvanceStatus status = dispatcher.AdvanceOne(
+            NavigationTraversalEdgeAdvanceStatus status;
+            while ((status = dispatcher.AdvanceOne(
                     meter,
                     workspace.Dependencies,
-                    ref remaining, ref connectionRemaining);
-                if (status == NavigationTraversalEdgeAdvanceStatus.Complete)
-                    break;
+                    ref remaining, ref connectionRemaining))
+                is NavigationTraversalEdgeAdvanceStatus.Pending or NavigationTraversalEdgeAdvanceStatus.Edge)
+            {
                 if (status == NavigationTraversalEdgeAdvanceStatus.Edge)
                     checksum += dispatcher.CurrentOrdinal + 1;
             }
+            if (status != NavigationTraversalEdgeAdvanceStatus.Complete)
+                throw new InvalidOperationException($"The dispatcher stopped with {status}.");
         };
         enumerate();
 

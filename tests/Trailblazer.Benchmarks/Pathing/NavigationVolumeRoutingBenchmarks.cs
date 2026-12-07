@@ -622,11 +622,9 @@ public class NavigationVolumeRoutingBenchmarks
             settled = 0;
             resultCost = default;
 
-            while (true)
+            int selected;
+            while ((selected = SelectReferenceState(stateCount)) >= 0)
             {
-                int selected = SelectReferenceState(stateCount);
-                if (selected < 0)
-                    throw new InvalidOperationException("The face-only reference found no path.");
                 if (!meter.TryConsumeExpandedNodes(1))
                     throw new InvalidOperationException("The face-only reference exceeded its node budget.");
                 _referenceClosed[selected] = true;
@@ -649,22 +647,16 @@ public class NavigationVolumeRoutingBenchmarks
                     emittedSurfaceOrdinal: -1);
                 int edgeRemaining = int.MaxValue;
                 int connectionRemaining = int.MaxValue;
-                while (true)
-                {
-                    NavigationTraversalEdgeAdvanceStatus status = edges.AdvanceOne(
+                NavigationTraversalEdgeAdvanceStatus status;
+                while ((status = edges.AdvanceOne(
                         meter,
                         _aStarWorkspace.RayWorkspace.Dependencies,
                         ref edgeRemaining,
-                        ref connectionRemaining);
+                        ref connectionRemaining))
+                    is NavigationTraversalEdgeAdvanceStatus.Pending or NavigationTraversalEdgeAdvanceStatus.Edge)
+                {
                     if (status == NavigationTraversalEdgeAdvanceStatus.Pending)
                         continue;
-                    if (status == NavigationTraversalEdgeAdvanceStatus.Complete)
-                        break;
-                    if (status != NavigationTraversalEdgeAdvanceStatus.Edge)
-                    {
-                        throw new InvalidOperationException(
-                            $"The face-only dispatcher stopped with {status}.");
-                    }
                     if (edges.CurrentKind != NavigationTraversalEdgeKind.Volume)
                         throw new InvalidOperationException("The face-only reference left volume routing.");
                     if (edges.CurrentVolumeIsShortcut)
@@ -693,7 +685,11 @@ public class NavigationVolumeRoutingBenchmarks
                         _referenceCosts[targetOrdinal] = candidateCost;
                     }
                 }
+                if (status != NavigationTraversalEdgeAdvanceStatus.Complete)
+                    throw new InvalidOperationException($"The face-only dispatcher stopped with {status}.");
             }
+            if (selected < 0)
+                throw new InvalidOperationException("The face-only reference found no path.");
 
             if (capture)
             {

@@ -217,15 +217,14 @@ internal struct NavigationDependencySortWork
     private static int GetSiftMaximumComparisonCount(int root, int heapSize)
     {
         int comparisons = 0;
-        while (true)
+        while (root < heapSize / 2)
         {
-            int left = checked((root * 2) + 1);
-            if (left >= heapSize)
-                return comparisons;
+            int left = (root * 2) + 1;
             comparisons = checked(comparisons + 1);
             if (left + 1 < heapSize)
                 comparisons = checked(comparisons + 1);
             root = left;
         }
+        return comparisons;
     }
 }

@@ -64,16 +64,13 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
     internal bool MoveNext()
     {
         int unbounded = int.MaxValue;
-        while (true)
+        NavigationSurfaceEdgeAdvanceStatus status;
+        while ((status = AdvanceOne((NavigationWorkMeter?)null, ref unbounded))
+            == NavigationSurfaceEdgeAdvanceStatus.Pending)
         {
-            NavigationSurfaceEdgeAdvanceStatus status = AdvanceOne(
-                (NavigationWorkMeter?)null,
-                ref unbounded);
-            if (status == NavigationSurfaceEdgeAdvanceStatus.Edge)
-                return true;
-            if (status == NavigationSurfaceEdgeAdvanceStatus.Complete)
-                return false;
+            // Unmetered enumeration advances a candidate on Pending.
         }
+        return status == NavigationSurfaceEdgeAdvanceStatus.Edge;
     }
 
     internal NavigationSurfaceEdgeAdvanceStatus AdvanceOne(
@@ -94,34 +91,33 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
         System.Diagnostics.Debug.Assert(_graph != null,
             "incoming enumeration advances only after graph-owned initialization");
 
-        while (true)
+        if (!_hasIncomingCandidate)
         {
-            if (!_hasIncomingCandidate)
-            {
-                NavigationSurfaceEdgeAdvanceStatus incomingStatus =
-                    queryMeter != null
-                        ? _incomingCandidates.AdvanceOne(queryMeter, ref edgeStepRemaining)
-                        : maintenanceMeter != null
-                            ? _incomingCandidates.AdvanceOne(
-                                maintenanceMeter,
-                                ref edgeStepRemaining)
-                            : _incomingCandidates.AdvanceOne(
-                                (NavigationWorkMeter?)null,
-                                ref edgeStepRemaining);
-                if (incomingStatus == NavigationSurfaceEdgeAdvanceStatus.Complete)
-                    Current = default;
-                if (incomingStatus != NavigationSurfaceEdgeAdvanceStatus.Edge)
-                    return incomingStatus;
+            NavigationSurfaceEdgeAdvanceStatus incomingStatus =
+                queryMeter != null
+                    ? _incomingCandidates.AdvanceOne(queryMeter, ref edgeStepRemaining)
+                    : maintenanceMeter != null
+                        ? _incomingCandidates.AdvanceOne(
+                            maintenanceMeter,
+                            ref edgeStepRemaining)
+                        : _incomingCandidates.AdvanceOne(
+                            (NavigationWorkMeter?)null,
+                            ref edgeStepRemaining);
+            if (incomingStatus == NavigationSurfaceEdgeAdvanceStatus.Complete)
+                Current = default;
+            if (incomingStatus != NavigationSurfaceEdgeAdvanceStatus.Edge)
+                return incomingStatus;
 
-                _incomingCandidate = _incomingCandidates.Current;
-                _predecessor = _incomingCandidate.Target;
-                _outgoingEdges = _structural
-                    ? _graph.EnumerateStructuralSurfaceEdges(_predecessor)
-                    : _graph.EnumerateSurfaceEdges(_predecessor);
-                _hasIncomingCandidate = true;
-            }
+            _incomingCandidate = _incomingCandidates.Current;
+            _predecessor = _incomingCandidate.Target;
+            _outgoingEdges = _structural
+                ? _graph.EnumerateStructuralSurfaceEdges(_predecessor)
+                : _graph.EnumerateSurfaceEdges(_predecessor);
+            _hasIncomingCandidate = true;
+        }
 
-            NavigationSurfaceEdgeAdvanceStatus outgoingStatus =
+        NavigationSurfaceEdgeAdvanceStatus outgoingStatus;
+        while ((outgoingStatus =
                 queryMeter != null
                     ? _outgoingEdges.AdvanceOne(queryMeter, ref edgeStepRemaining)
                     : maintenanceMeter != null
@@ -130,14 +126,9 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
                             ref edgeStepRemaining)
                         : _outgoingEdges.AdvanceOne(
                             (NavigationWorkMeter?)null,
-                            ref edgeStepRemaining);
-            if (outgoingStatus != NavigationSurfaceEdgeAdvanceStatus.Edge)
-            {
-                System.Diagnostics.Debug.Assert(
-                    outgoingStatus != NavigationSurfaceEdgeAdvanceStatus.Complete);
-                return outgoingStatus;
-            }
-
+                            ref edgeStepRemaining))
+            == NavigationSurfaceEdgeAdvanceStatus.Edge)
+        {
             NavigationGraphEdge forwardEdge = _outgoingEdges.Current;
             if (!MatchesIncomingCandidate(forwardEdge))
                 continue;
@@ -152,6 +143,9 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
             ClearIncomingCandidate();
             return NavigationSurfaceEdgeAdvanceStatus.Edge;
         }
+        System.Diagnostics.Debug.Assert(
+            outgoingStatus != NavigationSurfaceEdgeAdvanceStatus.Complete);
+        return outgoingStatus;
     }
 
     private bool MatchesIncomingCandidate(in NavigationGraphEdge forwardEdge)

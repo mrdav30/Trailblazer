@@ -206,10 +206,8 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
             _started = true;
         }
 
-        while (true)
+        while (lookupRemaining != 0)
         {
-            if (lookupRemaining == 0)
-                return NavigationTraversalEdgeAdvanceStatus.Blocked;
             if (!_rescanActive)
             {
                 if (!_baseComplete)
@@ -266,6 +264,7 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
             _rescanActive = false;
             return NavigationTraversalEdgeAdvanceStatus.Edge;
         }
+        return NavigationTraversalEdgeAdvanceStatus.Blocked;
     }
 
     private NavigationTraversalEdgeAdvanceStatus PrepareBaseCandidate(

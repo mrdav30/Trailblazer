@@ -442,17 +442,12 @@ internal sealed partial class NavigationOperationCandidate
 
         private bool AdvanceFinalAdditions(MaintenanceWorkMeter meter)
         {
-            while (true)
+            while (_additionOwnerInitialized
+                || (_additionOwner = _finalOwners.GetSuccessor(_additionOwner)) != null)
             {
                 if (!_additionOwnerInitialized)
                 {
-                    _additionOwner = _finalOwners.GetSuccessor(_additionOwner);
-                    if (_additionOwner == null)
-                    {
-                        _finalOwners.Clear();
-                        return true;
-                    }
-                    _currentOwner = _additionOwner.Owner;
+                    _currentOwner = _additionOwner!.Owner;
                     _candidate._explicitConnections.TryGet(
                         _currentOwner,
                         out NavigationExplicitConnectionRecord record);
@@ -485,6 +480,8 @@ internal sealed partial class NavigationOperationCandidate
                 }
                 _additionOwnerInitialized = false;
             }
+            _finalOwners.Clear();
+            return true;
         }
 
         private bool AdvanceIncidenceRows(MaintenanceWorkMeter meter)
@@ -950,15 +947,10 @@ internal sealed partial class NavigationOperationCandidate
                     _candidate._explicitConnections.GetIncidentOwnerEnumerator(address);
                 _incidentOwnerEnumerationStarted = true;
             }
-            while (true)
+            while (_hasPendingIncidentOwner || _incidentOwnerEnumerator.MoveNext())
             {
                 if (!_hasPendingIncidentOwner)
                 {
-                    if (!_incidentOwnerEnumerator.MoveNext())
-                    {
-                        _incidentOwnerEnumerationStarted = false;
-                        return true;
-                    }
                     _pendingIncidentOwner = _incidentOwnerEnumerator.Current;
                     _hasPendingIncidentOwner = true;
                 }
@@ -966,6 +958,8 @@ internal sealed partial class NavigationOperationCandidate
                     return false;
                 _hasPendingIncidentOwner = false;
             }
+            _incidentOwnerEnumerationStarted = false;
+            return true;
         }
 
         private sealed class IncidenceRowDelta
@@ -1029,33 +1023,25 @@ internal sealed partial class NavigationOperationCandidate
                     _count = 1;
                     return;
                 }
-                Node current = _root;
-                while (true)
+                Node? current = _root;
+                Node parent;
+                int comparison;
+                do
                 {
-                    int comparison = index.CompareOwners(owner, current.Owner);
+                    parent = current;
+                    comparison = index.CompareOwners(owner, parent.Owner);
                     System.Diagnostics.Debug.Assert(comparison != 0);
-                    if (comparison < 0)
-                    {
-                        if (current.Left != null)
-                        {
-                            current = current.Left;
-                            continue;
-                        }
-                        current.Left = new Node(owner, current);
-                        _count++;
-                        Rebalance(current);
-                        return;
-                    }
-                    if (current.Right != null)
-                    {
-                        current = current.Right;
-                        continue;
-                    }
-                    current.Right = new Node(owner, current);
-                    _count++;
-                    Rebalance(current);
-                    return;
+                    current = comparison < 0 ? parent.Left : parent.Right;
                 }
+                while (current != null);
+
+                var inserted = new Node(owner, parent);
+                if (comparison < 0)
+                    parent.Left = inserted;
+                else
+                    parent.Right = inserted;
+                _count++;
+                Rebalance(parent);
             }
 
             internal Node? GetSuccessor(Node? current)

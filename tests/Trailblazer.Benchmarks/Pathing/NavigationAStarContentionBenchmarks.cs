@@ -290,7 +290,7 @@ public class NavigationAStarContentionBenchmarks
 
     private void RunWorker(int inputIndex)
     {
-        while (true)
+        while (Volatile.Read(ref _stopping) == 0)
         {
             _starts[inputIndex].WaitOne();
             if (Volatile.Read(ref _stopping) != 0)

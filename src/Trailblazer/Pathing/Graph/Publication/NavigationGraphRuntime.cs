@@ -951,41 +951,30 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
     {
         NavigationAutomaticSeamLifecycleWork work = _lifecycleWork!;
         GetLifecycleWorkAllowance(out long bytes, out int pages);
-        while (true)
+        AdvanceStatus status;
+        while ((status = work.AdvanceOne(_maintenanceMeter, bytes, pages))
+            == AdvanceStatus.Progressed)
         {
-            AdvanceStatus status = work.AdvanceOne(
-                _maintenanceMeter,
-                bytes,
-                pages);
-            AutomaticSeamAdvanceDisposition disposition =
-                ClassifyAutomaticSeamAdvance(status);
-            if (disposition == AutomaticSeamAdvanceDisposition.Complete)
-            {
+            // The cursor advanced a phase or consumed a unit of maintenance work.
+        }
+
+        switch (ClassifyAutomaticSeamAdvance(status))
+        {
+            case AutomaticSeamAdvanceDisposition.Restart:
+                RestartAutomaticSeamLifecycle();
+                break;
+            case AutomaticSeamAdvanceDisposition.Complete:
                 bool revalidated = work.RevalidateForPublication();
                 bool withinCapacity = IsWithinRetainedWorkCapacity(0, 0, work.Result);
                 System.Diagnostics.Debug.Assert(revalidated,
                     "A completed seam cursor is revalidated on the same deterministic maintenance boundary.");
                 System.Diagnostics.Debug.Assert(withinCapacity,
                     "Completed automatic-seam work remains inside its exact retained-work allowance.");
-                disposition = AutomaticSeamAdvanceDisposition.Complete;
-            }
-            switch (disposition)
-            {
-                case AutomaticSeamAdvanceDisposition.Continue:
-                    continue;
-                case AutomaticSeamAdvanceDisposition.Retain:
-                    return;
-                case AutomaticSeamAdvanceDisposition.Restart:
-                    RestartAutomaticSeamLifecycle();
-                    return;
-                case AutomaticSeamAdvanceDisposition.Complete:
-                    NavigationWorldGraph next = work.Result;
-                    NavigationCandidatePublication publication = _store.TryPublish(next);
-                    ApplyPublishedCandidate(
-                        publication,
-                        PublishedCandidateEffect.CompleteAutomaticSeam);
-                    return;
-            }
+                NavigationCandidatePublication publication = _store.TryPublish(work.Result);
+                ApplyPublishedCandidate(
+                    publication,
+                    PublishedCandidateEffect.CompleteAutomaticSeam);
+                break;
         }
     }
 

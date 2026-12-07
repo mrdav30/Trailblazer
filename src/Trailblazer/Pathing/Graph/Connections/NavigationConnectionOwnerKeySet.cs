@@ -62,16 +62,16 @@ internal sealed class NavigationConnectionOwnerKeySet
             ordinal,
             nameof(ordinal));
         int remaining = ordinal;
-        for (int map = 0; ; map++)
+        int map = 0;
+        PersistentStringMap<bool> values = _maps.GetValueAt(map);
+        while (remaining >= values.Count)
         {
-            PersistentStringMap<bool> values = _maps.GetValueAt(map);
-            if (remaining < values.Count)
-            {
-                return new NavigationConnectionOwnerKey(
-                    _maps.GetKeyAt(map),
-                    values.GetKeyAt(remaining));
-            }
             remaining -= values.Count;
+            values = _maps.GetValueAt(++map);
         }
+
+        return new NavigationConnectionOwnerKey(
+            _maps.GetKeyAt(map),
+            values.GetKeyAt(remaining));
     }
 }

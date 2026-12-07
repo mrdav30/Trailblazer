@@ -307,25 +307,17 @@ internal sealed class NavigationStructuralCompositionWork
 
     private bool AdvanceChangedMapCapture(MaintenanceWorkMeter meter)
     {
-        while (true)
+        while (_capturePhase != 0 || HasNextRawMapId())
         {
             if (_capturePhase == 0)
             {
-                if (!HasNextRawMapId())
-                {
-                    _capturePhase = 4;
-                    return true;
-                }
                 if (!meter.TryConsumeComponentNodes(1))
                     return false;
                 if (!TryTakeNextRawScope(
                         out _pendingMapId,
                         out _pendingExactAddress,
                         out _pendingWholeMap))
-                {
-                    _capturePhase = 4;
-                    return true;
-                }
+                    break;
                 _pendingComponentKey = null;
                 _pendingMedium = _pendingWholeMap
                     ? (TraversalMedium)((int)TraversalMedium.Liquid + 1)
@@ -345,108 +337,108 @@ internal sealed class NavigationStructuralCompositionWork
                 }
                 _capturePhase = 2;
             }
-            if (_capturePhase == 2)
+            // Earlier phases either yield or establish this scope before processing it.
+            while (_pendingExactAddress.HasValue
+                && _pendingMedium <= TraversalMedium.Liquid)
             {
-                while (_pendingExactAddress.HasValue
-                    && _pendingMedium <= TraversalMedium.Liquid)
+                TraversalMedium medium = _pendingMedium++;
+                if (!HasMediumStateChanged(_pendingExactAddress.Value, medium)
+                    || !_sourceGraph.TryGetSurfaceComponent(
+                        _pendingExactAddress.Value,
+                        medium,
+                        out NavigationSurfaceComponentKey componentKey,
+                        out _)
+                    || _affectedComponents.Contains(componentKey))
                 {
-                    TraversalMedium medium = _pendingMedium++;
-                    if (!HasMediumStateChanged(_pendingExactAddress.Value, medium)
-                        || !_sourceGraph.TryGetSurfaceComponent(
-                            _pendingExactAddress.Value,
-                            medium,
-                            out NavigationSurfaceComponentKey componentKey,
-                            out _)
-                        || _affectedComponents.Contains(componentKey))
-                    {
-                        continue;
-                    }
-                    if (!meter.TryConsumeDependencyEntries(1))
-                    {
-                        _pendingMedium--;
-                        return false;
-                    }
-                    AddAffectedComponent(componentKey);
+                    continue;
                 }
-                if (_pendingExactAddress.HasValue)
+                if (!meter.TryConsumeDependencyEntries(1))
                 {
-                    if (!_affectedAddresses.Contains(_pendingExactAddress.Value))
-                    {
-                        if (!meter.TryConsumeDependencyEntries(1))
-                            return false;
-                        _affectedAddresses = _affectedAddresses.Add(
-                            _pendingExactAddress.Value);
-                    }
+                    _pendingMedium--;
+                    return false;
                 }
-                else if (_pendingWholeMap)
-                {
-                    if (_sourceGraph.TryGetMap(
-                            _pendingMapId!,
-                            out NavigationMapInstance? sourceInstance))
-                    {
-                        NavigationMapInstance instance = sourceInstance!;
-                        while (_pendingComponentKey.HasValue
-                            || _pendingMedium <= TraversalMedium.Liquid
-                            || _pendingMapComponentOrdinal < instance.AddressCount)
-                        {
-                            if (_pendingComponentKey.HasValue)
-                            {
-                                NavigationSurfaceComponentKey pendingKey =
-                                    _pendingComponentKey.Value;
-                                if (!_affectedComponents.Contains(pendingKey))
-                                {
-                                    if (!meter.TryConsumeDependencyEntries(1))
-                                        return false;
-                                    AddAffectedComponent(pendingKey);
-                                }
-                                _pendingComponentKey = null;
-                                continue;
-                            }
-                            if (_pendingMedium <= TraversalMedium.Liquid)
-                            {
-                                TraversalMedium medium = _pendingMedium++;
-                                var currentAddress = new NavigationCellAddress(
-                                    _pendingMapId!,
-                                    _addressScratch[0]);
-                                if (HasMediumStateChanged(currentAddress, medium)
-                                    && _sourceGraph.TryGetSurfaceComponent(
-                                        currentAddress,
-                                        medium,
-                                        out NavigationSurfaceComponentKey membershipKey,
-                                        out _))
-                                {
-                                    _pendingComponentKey = membershipKey;
-                                }
-                                continue;
-                            }
-                            if (!meter.TryConsumeComponentNodes(1))
-                                return false;
-                            instance.CopyCanonicalAddressChunk(
-                                ref _addressBakedCursor,
-                                ref _addressDynamicCursor,
-                                _addressScratch);
-                            _pendingMapComponentOrdinal++;
-                            _pendingMedium = TraversalMedium.Solid;
-                        }
-                    }
-                    if (!_wholeMapIds.ContainsKey(_pendingMapId!))
-                    {
-                        if (!meter.TryConsumeDependencyEntries(1))
-                            return false;
-                        _wholeMapIds = _wholeMapIds.Set(_pendingMapId!, true);
-                    }
-                }
-                _pendingMapId = null;
-                _pendingComponentKey = null;
-                _pendingMedium = TraversalMedium.Solid;
-                _pendingExactAddress = null;
-                _pendingMapComponentOrdinal = 0;
-                _addressBakedCursor = 0;
-                _addressDynamicCursor = 0;
-                _pendingWholeMap = false;
-                _capturePhase = 0;
+                AddAffectedComponent(componentKey);
             }
+            if (_pendingExactAddress.HasValue)
+            {
+                if (!_affectedAddresses.Contains(_pendingExactAddress.Value))
+                {
+                    if (!meter.TryConsumeDependencyEntries(1))
+                        return false;
+                    _affectedAddresses = _affectedAddresses.Add(
+                        _pendingExactAddress.Value);
+                }
+            }
+            else if (_pendingWholeMap)
+            {
+                if (_sourceGraph.TryGetMap(
+                        _pendingMapId!,
+                        out NavigationMapInstance? sourceInstance))
+                {
+                    NavigationMapInstance instance = sourceInstance!;
+                    while (_pendingComponentKey.HasValue
+                        || _pendingMedium <= TraversalMedium.Liquid
+                        || _pendingMapComponentOrdinal < instance.AddressCount)
+                    {
+                        if (_pendingComponentKey.HasValue)
+                        {
+                            NavigationSurfaceComponentKey pendingKey =
+                                _pendingComponentKey.Value;
+                            if (!_affectedComponents.Contains(pendingKey))
+                            {
+                                if (!meter.TryConsumeDependencyEntries(1))
+                                    return false;
+                                AddAffectedComponent(pendingKey);
+                            }
+                            _pendingComponentKey = null;
+                            continue;
+                        }
+                        if (_pendingMedium <= TraversalMedium.Liquid)
+                        {
+                            TraversalMedium medium = _pendingMedium++;
+                            var currentAddress = new NavigationCellAddress(
+                                _pendingMapId!,
+                                _addressScratch[0]);
+                            if (HasMediumStateChanged(currentAddress, medium)
+                                && _sourceGraph.TryGetSurfaceComponent(
+                                    currentAddress,
+                                    medium,
+                                    out NavigationSurfaceComponentKey membershipKey,
+                                    out _))
+                            {
+                                _pendingComponentKey = membershipKey;
+                            }
+                            continue;
+                        }
+                        if (!meter.TryConsumeComponentNodes(1))
+                            return false;
+                        instance.CopyCanonicalAddressChunk(
+                            ref _addressBakedCursor,
+                            ref _addressDynamicCursor,
+                            _addressScratch);
+                        _pendingMapComponentOrdinal++;
+                        _pendingMedium = TraversalMedium.Solid;
+                    }
+                }
+                if (!_wholeMapIds.ContainsKey(_pendingMapId!))
+                {
+                    if (!meter.TryConsumeDependencyEntries(1))
+                        return false;
+                    _wholeMapIds = _wholeMapIds.Set(_pendingMapId!, true);
+                }
+            }
+            _pendingMapId = null;
+            _pendingComponentKey = null;
+            _pendingMedium = TraversalMedium.Solid;
+            _pendingExactAddress = null;
+            _pendingMapComponentOrdinal = 0;
+            _addressBakedCursor = 0;
+            _addressDynamicCursor = 0;
+            _pendingWholeMap = false;
+            _capturePhase = 0;
         }
+        _capturePhase = 4;
+        return true;
     }
 
     private bool AdvanceSeamChangedMapCapture(MaintenanceWorkMeter meter)
@@ -749,7 +741,7 @@ internal sealed class NavigationStructuralCompositionWork
             wholeMap = false;
             return true;
         }
-        while (true)
+        while (_changeIndex < _batchChangeCount)
         {
             NavigationOperationFrameChange change = _changes[_changeIndex];
             if (change.Kind != NavigationOperationFrameChangeKind.Overlay)
@@ -789,15 +781,12 @@ internal sealed class NavigationStructuralCompositionWork
             {
                 _overlayIndex = 0;
                 _changeIndex++;
-                if (_changeIndex == _batchChangeCount)
-                {
-                    mapId = null!;
-                    exactAddress = null;
-                    wholeMap = false;
-                    return false;
-                }
             }
         }
+        mapId = null!;
+        exactAddress = null;
+        wholeMap = false;
+        return false;
     }
 
     private bool HasSameStructuralMedia(NavigationCellAddress address)

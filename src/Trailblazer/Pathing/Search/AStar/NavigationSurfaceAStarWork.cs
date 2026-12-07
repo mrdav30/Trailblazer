@@ -1192,11 +1192,9 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
 
     private void SortDown(int index)
     {
-        while (true)
+        while (index < _workspace.HeapCount / 2)
         {
-            int left = checked((index * 2) + 1);
-            if (left >= _workspace.HeapCount)
-                return;
+            int left = (index * 2) + 1;
             int right = left + 1;
             int best = right < _workspace.HeapCount && CompareHeap(right, left) < 0
                 ? right

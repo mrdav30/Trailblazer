@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-011`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-012`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -31,6 +31,17 @@ bytes around a fresh `TrailblazerWorldContext.Attach` in Release and
 ReleaseLean. Next, compare attachment, first acquisition, and overlapping
 requests at one, two, four, and eight slots.
 [Workload and next checks](benchmark-signal-evidence.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
+
+### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
+
+**Medium priority. Confirmed 2026-12-06.** On Windows, .NET 10.0.11,
+Release with published dependencies, the A* fixture with two workers rejects
+publication readiness in setup. The Flow `SameKey:2` fixture reports that
+worker 0 did not finish on the first call after setup. Both failures reproduce
+on committed Trailblazer `e76d047` and the loop-audit candidate. The affected
+runs yield no timing data. Capture the per-worker request stage, status and
+remaining budgets after each phase before changing the contention protocol.
+[Reproduction and controls](done/unconditional-loop-audit.md#existing-contention-fixture-failures)
 
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 

@@ -423,24 +423,21 @@ public sealed class NavigationFlowFieldNativeReuseTests
     {
         var edges = graph.EnumerateStructuralSurfaceEdges(source);
         int remainingSteps = int.MaxValue;
-        while (true)
+        NavigationSurfaceEdgeAdvanceStatus status;
+        while ((status = edges.AdvanceOne(ref meter, ref remainingSteps))
+            is NavigationSurfaceEdgeAdvanceStatus.Pending or NavigationSurfaceEdgeAdvanceStatus.Edge)
         {
-            NavigationSurfaceEdgeAdvanceStatus status = edges.AdvanceOne(ref meter, ref remainingSteps);
-            if (status == NavigationSurfaceEdgeAdvanceStatus.Pending)
-                continue;
-            if (status != NavigationSurfaceEdgeAdvanceStatus.Edge)
-            {
-                edge = default;
-                return status == NavigationSurfaceEdgeAdvanceStatus.Blocked
-                    ? NavigationGuideStatus.BudgetExceeded
-                    : NavigationGuideStatus.Stale;
-            }
-            if (edges.CurrentOrdinal == ordinal)
+            if (status == NavigationSurfaceEdgeAdvanceStatus.Edge && edges.CurrentOrdinal == ordinal)
             {
                 edge = edges.Current;
                 return NavigationGuideStatus.Success;
             }
         }
+
+        edge = default;
+        return status == NavigationSurfaceEdgeAdvanceStatus.Blocked
+            ? NavigationGuideStatus.BudgetExceeded
+            : NavigationGuideStatus.Stale;
     }
 
     private static NavigationFlowFieldPayloadCache CreateCache(

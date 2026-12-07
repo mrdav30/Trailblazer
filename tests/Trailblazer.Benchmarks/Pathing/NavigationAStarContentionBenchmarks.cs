@@ -298,11 +298,12 @@ public class NavigationAStarContentionBenchmarks
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             try
             {
-                int phase = Volatile.Read(ref _workerPhase);
+                bool prework = Volatile.Read(ref _workerPhase) == 1;
+                // Finishing includes replay and payload construction as well as the remaining search.
                 _activeWork.AdvanceSearch(
                     inputIndex,
                     lookupStepLimit: int.MaxValue,
-                    nodeStepLimit: phase == 1 ? CorridorLength - 1 : (CorridorLength * 3) + 1,
+                    nodeStepLimit: prework ? CorridorLength - 1 : int.MaxValue,
                     edgeStepLimit: int.MaxValue,
                     connectionStepLimit: 0);
             }

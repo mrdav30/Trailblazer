@@ -15,6 +15,7 @@ namespace Trailblazer.Benchmarks.Pathing;
 public class NavigationFlowFieldContentionBenchmarks
 {
     private const int CorridorLength = 32;
+    private const int NearOriginDistance = 7;
     private BenchmarkPathFixture _fixture;
     private NavigationFlowAdmissionGate _gate;
     private PathQuery _farQuery;
@@ -78,7 +79,7 @@ public class NavigationFlowFieldContentionBenchmarks
         _nearQuery = NavigationGraphBenchmarkScenario.WithStart(
             _farQuery,
             configuration,
-            new GridForge.Spatial.VoxelIndex(CorridorLength - 8, 0, 0));
+            new GridForge.Spatial.VoxelIndex(CorridorLength - 1 - NearOriginDistance, 0, 0));
         _gate = _fixture.Context.Pathing.NavigationFlowAdmissionGate;
         _items = new PathQueryBatchItem[WorkerCount];
         _results = new NavigationFlowQueryResult[WorkerCount];
@@ -167,6 +168,11 @@ public class NavigationFlowFieldContentionBenchmarks
             Volatile.Write(ref _phase, 1);
             SignalAllAndWait();
             ThrowFailures();
+            for (int i = 0; i < WorkerCount; i++)
+            {
+                if (work.IsReadyToPublish(i))
+                    throw new InvalidOperationException($"Flow worker {i} completed during contention prework.");
+            }
             Volatile.Write(ref _phase, 2);
             for (int inputIndex = 0; inputIndex < WorkerCount; inputIndex++)
             {
@@ -265,15 +271,14 @@ public class NavigationFlowFieldContentionBenchmarks
             long before = GC.GetAllocatedBytesForCurrentThread();
             try
             {
-                int phase = Volatile.Read(ref _phase);
-                _activeWork.AdvanceSearch(
-                    inputIndex,
-                    int.MaxValue,
-                    phase == 1
-                        ? (IsNearFar ? 7 : CorridorLength - 1)
-                        : CorridorLength * 4,
-                    int.MaxValue,
-                    0);
+                bool prework = Volatile.Read(ref _phase) == 1;
+                // Reset uses node work. Cap edges below the route length so prework reaches
+                // integration even on reuse and stops before either origin can settle.
+                int edgeLimit = prework ? (IsNearFar ? NearOriginDistance : CorridorLength - 1) - 1 : int.MaxValue;
+                var slice = new NavigationAcquisitionSlice(int.MaxValue, nodeStepLimit: int.MaxValue, edgeStepLimit: edgeLimit);
+                _activeWork.AdvanceSearch(inputIndex, ref slice);
+                if (prework && slice.EdgeRemaining == edgeLimit)
+                    throw new InvalidOperationException("Flow contention prework did not advance integration.");
             }
             catch (Exception exception)
             {

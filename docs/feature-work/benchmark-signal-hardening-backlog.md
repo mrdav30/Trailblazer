@@ -21,17 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
-
-**Medium priority. Confirmed 2026-12-06.** On Windows, .NET 10.0.11,
-Release with published dependencies, the A* fixture with two workers rejects
-publication readiness in setup. The Flow `SameKey:2` fixture reports that
-worker 0 did not finish on the first call after setup. Both failures reproduce
-on committed Trailblazer `e76d047` and the loop-audit candidate. The affected
-runs yield no timing data. Capture the per-worker request stage, status and
-remaining budgets after each phase before changing the contention protocol.
-[Reproduction and controls](done/unconditional-loop-audit.md#existing-contention-fixture-failures)
-
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 
 **Medium priority.** In the Release/net10.0 local-stack
@@ -66,6 +55,15 @@ criteria. The dense adoption remains closed.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
+
+Fixed the benchmark slices that paused A* in guide replay and reused Flow
+workspaces in payload construction. Workers now finish their selected requests
+through publication readiness under the original query budgets. Reopen if a
+fixture again stops before publication. Record the worker phase, search stage,
+and both slice and query allowances.
+[Reproduction, traces, and verification](benchmark-signal-evidence.md#trb-benchmark-011---two-worker-contention-fixtures-stop-before-publication)
 
 ### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
 

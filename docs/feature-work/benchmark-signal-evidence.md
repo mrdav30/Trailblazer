@@ -72,6 +72,69 @@ Workloads, controls, and results for the [benchmark backlog](benchmark-signal-ha
 
 ## Closed Signals
 
+### TRB-Benchmark-011 - Two-worker contention fixtures stop before publication
+
+**Reproduced 2026-12-06.** The loop audit observed both failures at
+`e76d047` and its candidate. At `9083cd6` on Windows x64, .NET 10.0.11
+and published packages, BenchmarkDotNet also failed both two-worker cases.
+A* failed in setup. Flow `SameKey:2` passed setup and failed on the first
+subsequent workload. Both runs exited 1 and recorded zero completed cases.
+
+```powershell
+dotnet build tests/Trailblazer.Benchmarks -c Release -p:UseLocalLsfStack=false
+$bench = 'tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll'
+dotnet $bench navigation-a-star-contention --filter '*WorkerCount: 2*' --job dry --inProcess
+dotnet $bench navigation-flow-field-contention --filter '*SameKey:2*' --job dry --inProcess
+```
+
+**Cause.** A trace of each worker's search stage and remaining allowances
+identified the node slice as the stopping point. Admission succeeded, and the
+lookups and edges remaining in the query budget were positive at each failure.
+
+| Baseline worker phase | End stage | Node slice remaining | Query lookups / edges remaining |
+| --- | --- | ---: | ---: |
+| A* setup, opening slice | Search, 31 of 32 nodes expanded | 0 of 31 | 4,089 / 196 |
+| A* setup, finishing slice | `ExpandGuide`, selected edge ordinal 15 | 0 of 97 | 4,089 / 165 |
+| Flow setup, finishing slice | Ready, all 32 payload records built | 31 of 128 | 3,654 / 10 |
+| Flow first workload, opening slice | `ResetSearch`, 31 of the previous 32 nodes cleared | 0 of 31 | 4,089 / 256 |
+| Flow first workload, finishing slice | `BuildPayload`, 31 of 32 records built | 0 of 128 | 4,087 / 10 |
+
+The A* finishing phase expands the last node, reconstructs and reverses the
+route, replays selected edges, and builds the payload. The traced successful
+finish consumed 206 node work units. On reuse, Flow needed to clear its
+workspace. Its old opening slice
+therefore spent all 31 units on clearing records, leaving one reset unit,
+integration, and finalization for the undersized finishing slice.
+
+**Fix.** The finishing phase gives the selected worker a full slice under the
+existing query and workspace limits. The A* opening phase still expands 31
+nodes. Flow limits edges in the opening phase, so reused workspaces can clear
+their records before workers begin integration together. The 6/30 edge limit
+is below the 7/31 edges needed to reach the nearest origin. In the repaired
+two-worker same-key case each reused Flow worker cleared 32 records, expanded
+five nodes, and spent 30 edge work units before the finishing phase. The
+fixture checks that prework evaluates edges and leaves all results pending.
+Workers finish highest stable ordinal first, and the zero-prefix check still
+requires the lower ordinal to finish before publication can advance.
+
+**Verification.** Clean source directories avoided duplicate benchmark
+projects during BenchmarkDotNet child generation. Published-package Release
+and ReleaseLean each completed all four A* and seven Flow cases with two
+out-of-process launches and four actual iterations per launch. The 22 timed
+child exits and 88 actual samples in each profile were verified from the
+execution log. Both aliases ran with
+`--job dry --launchCount 2 --iterationCount 4 --keepFiles`. The Lean run set
+`DisableMemoryPack=true` for the generated child build. The child manifests
+contained the matching package families for GridForge 12.0.0, FixedMathSharp
+9.1.1, and Gravitas 3.0.0. Both local-stack profiles also passed all 11
+in-process cases. These short runs verify execution and publication. Use the
+repaired protocol to establish a timing baseline because its Flow opening
+slice does a different share of the work.
+
+Reopen if a worker stops before publication or a higher ordinal becomes
+publishable early. Capture the input, phase, search stage, remaining slice
+and query budgets, and child exit.
+
 ### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
 
 - **Discovered 2026-11-28.** The GridForge sector handoff used one serial

@@ -268,18 +268,23 @@ warm. Its 32x32 open plane and 1,024-cell corridor preflight at zero managed
 bytes on the measured thread.
 
 `NavigationAStarContentionBenchmarks` uses persistent manual worker threads at
-1/2/4/8 concurrency. Same-key workers search concurrently, finish in reversed
-stable-ordinal order, then publish through the canonical prefix and report
+1/2/4/8 concurrency. Same-key workers start a bounded search slice together.
+They then finish one at a time, highest stable ordinal first, and publish
+through the canonical prefix. The fixture reports
 duplicate convergence plus reservation, result-payload, active/retained
-workspace, worker-thread allocation, detached, and retired accounting. The
-measured algorithm uses no `Task` scheduling; worker allocation excludes the
-threads and events created in global setup.
+workspace, worker-thread allocation, detached, and retired accounting.
+Persistent threads and events are created in global setup. Worker allocation
+is measured during the search slices.
 
 `NavigationFlowFieldBenchmarks` covers cold reverse integration at 100, 1K, 10K,
 and 100K settled nodes, near-to-far prefix promotion, warm 100/500/5,000 agent
 batches, affected/unaffected invalidation, and an exact 1,000,000-node
 articulation split. `NavigationFlowFieldContentionBenchmarks` covers same-key
 and near/far publication with persistent manual workers and reversed completion.
+Its opening node slice lets workers clear reused search records. The edge
+allowance limits integration before the nearest origin settles. In both
+fixtures the finishing slice includes payload preparation and uses the same
+finite query budgets as the opening slice.
 
 `NavigationRayBenchmarks` covers short, medium, and long successful rays; a
 sparse blocked trace; one mixed seam/explicit world; worst-case raw A* guide

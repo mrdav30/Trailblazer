@@ -1,23 +1,30 @@
-# Navigation Maps for Generated GridForge Volumes
+# End-to-End Navigation on Generated GridForge Volumes
 
-**Status:** Ready for Trailblazer implementation. GridForge completed the
-physical generation and body-clearance proofs on local develop. This plan
-owns the runnable host, map publication, guidance, controller motion and
-streaming regression.
+Deliver one engine-neutral host example and a focused integration regression
+that share the same recipe and use the existing public APIs. GridForge
+established the physical fixture and body-clearance reference, and
+Trailblazer covers the sparse-hole defect in TRB-Issue-162.
 
-With TRB-Issue-162 resolved, deliver one engine-neutral
-example and a regression that both call the same tracked recipe. Document
-one command from a clean Trailblazer checkout with the local LSF siblings
-to generate, check, publish and traverse the three regions. All inputs and
-expected results must be available from source control.
+Document one command from a clean Trailblazer
+checkout with the local LSF siblings to generate the regions, author and
+publish the maps, cross both seams, and verify guide invalidation and
+reacquisition after a sector reload. Keep the fixture inputs and expected
+results in source control. Treat any gap found by the example as a concrete
+reproduction to evaluate before proposing a runtime change.
 
-## What the host supplies
+## Grid, map, and runtime ownership
 
-GridForge produces physical cells. The host identifies air passages, flooded
-shafts, impassable cells and any other authored areas.
-Trailblazer combines those facts with the unit's profile and the published
-policy when it acquires a guide. This places generation outside the navigation
-query and gives the same geometry a useful Gas and Liquid control.
+GridForge's walker returns floor indices for the host to shape and register
+as sparse physical cells. The host owns the volume recipe, map authoring,
+and the classification of air passages, flooded shafts, and impassable
+areas. It supplies explicit semantics to `NavigationMapBuilder` before
+publication. The same physical fixture can therefore run as Gas or Liquid.
+
+Trailblazer validates and publishes the host-authored maps against the
+registered geometry. It builds the traversal graph, checks body clearance
+using GridForge geometry, issues guides, and invalidates those guides when
+their dependencies change. Generation and terrain classification run in the
+example host before publication.
 [GridForge generation record](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/deterministic-procedural-grid-generation-plan.md)
 and [Trailblazer volume traversal](../site/guides/VolumeTraversal.md).
 
@@ -25,12 +32,12 @@ and [Trailblazer volume traversal](../site/guides/VolumeTraversal.md).
 | --- | --- |
 | Complete local cells and normalized grid configuration | Register the sparse cells in the context's `GridWorld`. Give `NavigationMapBuilder` that configuration and a stable host-owned string `MapId` per sector. The ordinary builder creates a spatial map covering physical Y layers. |
 | Sector and recipe identity | Derive the map ID from stable world content and signed sector coordinates. Keep recipe version, settings, edits and bake revision with the content. Runtime grid slots and spawn tokens identify live registrations only. |
-| Material policy | For uniform air, use `SetDefaultCell` with Gas and a Fly requirement. For uniform water, use Liquid and Swim. Supply area, enter cost, radius and height clearances. Use `AddCell` for baked exceptions. With heterogeneous sparse semantics, omit the default and emit just the admitted addresses in canonical order. |
-| Physical clearance | Lay out the full body-sized approach, turn, shaft and exits. A default supplies traversal semantics for unlisted cells. Physical presence, blockage, profile clearance and swept-prism coverage still govern travel. |
+| Navigation semantics | For uniform air, use `SetDefaultCell` with Gas and a Fly requirement. For uniform water, use Liquid and Swim. Supply area, enter cost, radius and height clearances. Use `AddCell` for baked exceptions. With heterogeneous sparse semantics, omit the default and emit just the admitted addresses in canonical order. |
+| Physical clearance | Lay out the full body-sized approach, turn, shaft and exits. A default supplies traversal semantics for physically present, unlisted cells. An absent sparse address supplies no physical coverage. Blockage, profile clearance and the complete swept body still govern travel. |
 
-Use the existing [map builder](../../src/Trailblazer/Pathing/Map/NavigationMapBuilder.cs)
-and [authoring guide](../site/guides/MapAuthoring.md) for the first integration.
-Introduce reusable API only if this host exposes a missing operation.
+Build the example with the existing public map authoring and publication APIs.
+[Map builder](../../src/Trailblazer/Pathing/Map/NavigationMapBuilder.cs) and
+[authoring guide](../site/guides/MapAuthoring.md).
 
 The three generated sectors have distinct geometry. Unique-geometry map
 binding is sufficient for this recipe. If streamed layers share the same
@@ -49,39 +56,21 @@ actor's foot held its starting position for eight frames. Removing the
 overlay let it cross on the base maps again.
 [GridForge streamed seam acceptance case](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/named-grids-and-priority-lookup-plan.md#streamed-seam-acceptance-case)
 
-## Phase 1 — Bake and publish one generated region
+## Phase 1 — Publish and traverse one generated region
 
-**Entry evidence, 2026-11-29.** On local develop Release and ReleaseLean,
-the seed-42 version 1 walker used sector X=0, a 5×5 domain, start (2,0,2),
-target 9 and a 4,096-step ceiling. It finished in 17 moves. The host
-registered the same nine addresses at Y=0,1,2. With a Gas/Fly or Liquid/Swim
-default, A* guided up and down the central column. Removing the middle layer
-produced `NoPath` for A* and Flow. Flow on the intact 27-cell fixture
-returned `Stale` despite a settled graph. Giving every in-bounds address a
-baked slot was a diagnostic control. The issue tracker's smaller nine-cell
-bent-column fixture returns `Stale` for both A* and Flow on a current graph.
-The smoke check exercised guide acquisition and consumption in one region.
-
-The 2026-12-01 priority review repeated the one-region checks on both local
-package variants. The nine-cell bent fixture still returned `Stale` for A*
-and Flow. A straight nine-cell control succeeded for both, as did A* on the
-27-cell walker. Flow on the walker returned `Stale`. Removing the middle
-layer gave `NoPath` in all three layouts. Each result held uphill and downhill
-for Gas/Fly and Liquid/Swim.
-
-**2026-12-06.** The public regression for the minimal bent column now passes
-uphill and downhill for A* and Flow in both media. The disconnected-layer and
-hole-fill regressions preserve `NoPath` and dependency invalidation. The
-generated-region host and seed-42 integration remain part of this phase.
+Use the small seed-42 fixture as a smoke check of the host's public API
+sequence. The existing TRB-Issue-162 regression covers connected and
+disconnected sparse columns, both search algorithms, both media, and
+invalidation when an absent coverage cell is filled.
 [TRB-Issue-162 evidence](done/issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
 
-1. Start with a version 1 `RectangularWalker` floor. Require `Complete`,
-   then materialize the chosen floor addresses at three physical Y indices in
-   a configuration with the corresponding height. Treat extrusion as explicit
-   host authoring. Later region recipes can supply their own physical indices.
-2. Attach one `TrailblazerWorldContext` to that world. Build one immutable
-   map and an exact `NavigationAreaPolicy` revision. Admit the policy and
-   a `NavigationMapCommitOperation` carrying `PreparedNavigationMap`.
+1. Call version 1 `RectangularWalker` with seed 42, sector X=0, a 5×5 domain,
+   start (2,0,2), target 9 and a 4,096-step ceiling. Require `Complete`.
+   The host extrudes the nine floor addresses at Y=0,1,2 and registers
+   the resulting 27 cells in its `GridWorld`.
+2. Attach one `TrailblazerWorldContext` to that world. In the host, build one
+   immutable map and an exact `NavigationAreaPolicy` revision. Admit the
+   policy and a `NavigationMapCommitOperation` carrying `PreparedNavigationMap`.
    Assign unique operation sequences and eligible fixed frames deterministically.
 3. Advance `context.Simulate()` with a bounded frame allowance. Check the
    receipts for application or rejection, then check the map's
@@ -95,12 +84,10 @@ generated-region host and seed-42 integration remain part of this phase.
    guides in each direction, once for Gas and once for Liquid. Record logical
    addresses, medium, statuses and arrival. Endpoints and guide samples must
    demonstrate an actual ascent and descent. Use a bounded frame/sample count.
-   Drive a guided Navigator with `Simulate()` and `CommitFrameMotion()`.
-   Check its accepted foot and medium at arrival.
-   Map authoring works with the base Trailblazer context. A collision-backed
-   host can attach its usual Gravitas partitions to the same physical world.
+   Drive a guided Navigator with `Simulate()` and `CommitFrameMotion()` in the
+   base Trailblazer context. Check its accepted foot and medium at arrival.
 
-## Phase 2 — Cross sectors with a body that fits
+## Phase 2 — Cross the generated sector seams
 
 Use the seed-42 host volume recipe v1 and `RectangularWalker` v1. Each region
 has 16×7×16 unit prisms. Use the recorded seed derivation, 24-cell base floor,
@@ -127,13 +114,20 @@ radius explicitly on this larger body.
 The physical reference crosses east from
 (15,1,10) to (16,1,10), climbs in the middle sector, crosses north from
 (29,5,15) to (29,5,16), and descends. Those four seam coordinates denote
-cell centers. GridForge certified 54 cardinal sweeps each way. Trailblazer
-may find a shorter legal path. Assert arrival, both seams and a real climb
-and descent, then compare each algorithm's own replay across registration
-orders. Give each grid its own spatial map, with radius and height clearances
-at least as large as the standing profile on the admitted route. Run separate
-Gas/Fly and Liquid/Swim cases with automatic face seams and medium transitions
-disabled.
+cell centers. GridForge certified 54 cardinal sweeps each way. Accept any
+legal route that crosses those two sector boundaries, including a shorter one.
+
+Publish one spatial map per grid with radius and height clearances at least
+as large as the standing profile on the admitted route. Use **automatic face
+seams** for both crossings. The published east/west and north/south face
+pairs supply the cross-sector connections. Each crossing needs compatible
+faces and complete physical coverage for the swept body. Run separate
+Gas/Fly and Liquid/Swim cases with `allowTransitions: false`. Assert that the
+route stays in its requested medium, crosses both boundaries, climbs and
+descends, and reaches the expected endpoint. Follow at least one of those
+routes through committed Navigator motion in the example. Compare each
+algorithm's replay with its own result under reversed registration order.
+[Volume traversal and seams](../site/guides/VolumeTraversal.md).
 
 | Change one input | Observable result |
 | --- | --- |
@@ -144,12 +138,40 @@ disabled.
 | Set the entire crossing of a Gas route to Liquid only, remove the required capability, or deny its area | Isolate each input. A physically connected route still fails semantic admission. Gas/Liquid contact alone does not authorize a change of medium. |
 | Exhaust a bounded publication/query allowance | Record pending work, rejected admission, budget/capacity outcomes and geometric rejection separately. A failed acquisition issues no usable guide. |
 
-Reuse the [volume-edge](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs),
-[volume-ray](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeRayTests.cs)
-and [determinism](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeTransitionDeterminismMatrixTests.cs)
-fixtures for their exact body and medium controls. Drive the generated case
-through public publication and guide entry points. If a later fixture streams
-vertical regions separately, add an upper/lower pair with a shared Y face.
+The integration regression covers the intact route and the removed north
+opening. Use the other rows to isolate a failure in the example. The existing
+fixtures supply exact body and medium controls for that diagnosis.
+[Volume edges](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs),
+[volume rays](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeRayTests.cs),
+and [determinism](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeTransitionDeterminismMatrixTests.cs).
+
+## Phase 3 — Unload and regenerate the middle sector
+
+1. Retain a guide across the middle sector and unload that sector. Advance
+   graph maintenance and verify that the next guide use reports `Stale`.
+2. Regenerate the same sorted cells and verify the content hash. Register the
+   sector in the same normalized binding, exercise reuse of a grid slot, and
+   verify that the new registration has a distinct generation identity. Wait
+   for the host-authored map to materialize against that registration.
+3. Acquire fresh guidance and verify arrival across both seams. The example
+   and regression use the same recipe and public lifecycle. A different
+   normalized binding requires a new map for that binding. A same-ID bake
+   replacement requires a compatible binding and an increasing bake version.
+   [World graph lifecycle tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationWorldGraphLifecycleTests.cs).
+
+Verify the example and focused regression with the local develop stack in
+`Release` and `ReleaseLean`. Record the provider revisions and check map and
+guide replay across both target assemblies on a supported runtime. For source
+restore, build, and test, use
+`-p:UseLocalLsfStack=true -p:DisableTransitiveProjectReferences=true -p:BuildInParallel=false -m:1`.
+Apply the [repository test and coverage gates](../../CONTRIBUTING.md).
+
+## Follow-up scenarios
+
+Consider these once a host needs the specific behavior or the example exposes
+a gap. A separately streamed vertical region can use an upper/lower pair with
+a shared Y face. A collision-backed example can attach its usual Gravitas
+partitions to the same physical world.
 
 ### Posture-dependent passage
 
@@ -175,30 +197,28 @@ promising physical fit can check the actual stationary envelope with
 shape sequence. [Navigator profile replacement](../site/guides/Navigator.md#runtime-profile-replacement)
 and [replacement regressions](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorProfileReplacement.Tests.cs).
 
-## Phase 3 — Stream, replay and measure
+### Default versus explicit entries
 
-- Hold a guide through the middle sector and unload that sector. Advance
-  maintenance and observe stale guidance at its next use. Regenerate the
-  same sorted cells, verify their hash, and recreate the sector in the same
-  normalized binding, including a reused grid slot, and verify new generation
-  identity, matching canonical content and successful fresh acquisition.
-  If a frame handoff changes the normalized binding, rebuild the map in the
-  replacement context. A same-ID bake replacement requires a compatible
-  binding and an increasing bake version. [World graph lifecycle tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationWorldGraphLifecycleTests.cs)
-- Bake the same uniform fixture once with a default and once with explicit
-  entries for every admitted address. Compare effective traversal and replay
-  after both are ready. Measure preparation, admission-to-ready frames,
-  cold and warm A*/Flow acquisition, guide consumption and unload/reload.
-  Record dimensions, physical/explicit cell counts, configured budgets,
-  allocated bytes, warmed retained bytes and peak overlap at handoff.
-  Keep query concurrency fixed and record the value to separate context
-  workspace cost from map cost. [Benchmark signal tracker](benchmark-signal-hardening-backlog.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
-- Publish one engine-neutral example and focused regressions for the selected
-  path. Verify the local develop stack in Release and ReleaseLean, checking
-  provider revisions and map/guide replay across both target assemblies on a
-  supported runtime. For source restore/build/test use
-  `-p:UseLocalLsfStack=true -p:DisableTransitiveProjectReferences=true -p:BuildInParallel=false -m:1`.
-  Apply the [repository test and coverage gates](../../CONTRIBUTING.md).
+Bake the same uniform fixture once with a default and once with explicit
+entries for every admitted address. Compare effective traversal and replay
+after both are ready. Measure preparation, admission-to-ready frames, cold
+and warm A*/Flow acquisition, guide consumption, and unload/reload. Record
+physical and explicit cell counts, dimensions, budgets, allocated bytes,
+warmed retained bytes, and peak overlap at handoff. Keep query concurrency
+fixed and record its value to separate context workspace cost from map cost.
+[Query concurrency measurements](benchmark-signal-hardening-backlog.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context).
+
+## Prior evidence
+
+The 2026-11-29 seed-42 walker produced nine floor cells in 17 moves in
+both local profiles. Before the TRB-Issue-162 fix, A* traversed the intact
+27-cell extrusion while Flow returned `Stale` after publication settled.
+Explicit slots for every in-bounds address served as a diagnostic control.
+The 2026-12-01 rerun reproduced the result and found both algorithms returned
+`Stale` on the smaller bent column. Both succeeded on the straight nine-cell
+control. Removing the middle layer produced `NoPath` in all three layouts.
+The results held uphill and downhill for both Gas/Fly and Liquid/Swim.
+The 2026-12-06 regression verified the fixed bent-column behavior.
 
 The 2026-12-01 replay used Trailblazer `97a2d1945a54` with the GridForge
 phase 3 changes applied to `7bbb14210b26`. That base revision was already

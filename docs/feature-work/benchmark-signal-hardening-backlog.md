@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-012`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-013`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,7 +21,26 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-No active signals.
+### TRB-Benchmark-012 - Scheduled crowd bursts need first-motion measurements
+
+**Low priority, attribution pending.** The archived Windows Release
+source-mode 10K A* control reported 162 fixed frames for the first result
+and 648 for the fourth distinct cold request under its conservative slices.
+That capture measured request readiness alongside continuously moving
+input-driven actors. Request-to-motion latency for a current crowd of
+guided Navigators is still unmeasured.
+[Historical results and capture protocol](done/navigationSchedulingPlan.md#repeated-scheduled-results---2026-09-09).
+
+Measure fixed frames from trek submission to first committed guided
+displacement, with the full frame cost alongside it. Use an unobstructed
+guided start once adopted so the measurement separates queue, search,
+and adoption delays from collision and motor behavior. Compare a single
+submission, simultaneous shared and distinct destinations, and staggered
+submission. Record crowd size, A*/Flow family, cold or warm state, scheduling
+and adoption budgets, first-motion percentiles, and terminal outcomes.
+Compare the defaults with a host-sized budget before considering partial
+guidance. Capture visual smoothness separately from fixed-step delay.
+[Current benchmark entry point](../benchmarking.md#scheduled-cold-acquisition-across-fixed-frames).
 
 ## Resolved Signals
 

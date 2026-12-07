@@ -22,10 +22,21 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Navigation Maps for Generated GridForge Volumes](2026-11-29-generated-grid-navigation-map-plan.md)
-  - Bake generated physical cells into spatial Gas or Liquid maps. The first
-    host proves flying and swimming across physical Y layers, then follows a
-    body-sized route across sector seams through unload and regeneration.
+- [End-to-End Navigation on Generated GridForge Volumes](2026-11-29-generated-grid-navigation-map-plan.md)
+  - Use the existing public APIs in a runnable host example. The host authors
+    spatial Gas or Liquid maps for the generated GridForge cells, then follows
+    a body-sized route across automatic sector seams and verifies guide
+    invalidation and reacquisition after a sector reload.
+- [Heightmap Grounding Alongside Mesh Physics](2026-12-07-heightmaps-and-mesh-physics-plan.md)
+  - Show height-driven and physics-driven actors in one host. Test shared
+    ground data where the actors need matching elevations.
+- [Planar and Spatial Locomotion Parity](2026-12-07-planar-locomotion-profiles-plan.md)
+  - Add `LocomotionHandler2D` for profile and lifecycle parity. Share rules
+    where both handlers have matching contracts and preserve native motion.
+- [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
+  - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
+    bounded destination vector before issuing a trek. Start with top-down
+    placement and carry the contract to the spatial and side-view proof owners.
 
 ## Deferred / Evidence-Gated
 
@@ -37,8 +48,9 @@ documented, not certified for every host or silently waived.
 
 Engine-host visual playtesting remains deferred until engine-specific adapter
 work. Individual performance changes remain evidence-gated: the archived
-scheduling plan records remaining cold-readiness limits and useful next
-measurements, not permission for speculative algorithm or cache changes.
+scheduling plan records remaining cold-readiness limits. The benchmark backlog
+now tracks first committed motion during simultaneous guided starts.
+[Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
 

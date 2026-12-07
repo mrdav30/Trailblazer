@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-164`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-165`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -21,7 +21,25 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-No active issues.
+### TRB-Issue-164 - GravitasNavigator3D exposes inactive heightmap settings
+
+**Low priority.** Source-confirmed API clarity issue in v2.0.0
+(`32cf7f31ce46`), shared by Standard and Lean. `GravitasNavigator3D` exposes
+the inherited `ConfigureHeightmapGrounding` method. Its commit reads the
+Gravitas-accepted pose and support without invoking the opt-in heightmap
+hook, so the inherited setting can lead callers to expect a projected pose.
+
+To verify, configure `SurfaceLevelAndPosition` on a grounded adapter above
+a registered heightmap whose height differs from its collider. Prepare,
+resolve, and commit a frame. Compare the pose and support with the same
+setup and heightmap grounding disabled. The source indicates identical
+physics-owned results. The paired runtime check is pending.
+
+Next action is to document the adapter's support authority next to the
+heightmap opt-in and in the adapter guide. Evaluate a fallback only if a
+host needs it and defines how it interacts with physical support.
+[Grounding hook](../../src/Trailblazer/Navigation/Navigator/Navigator.HeightmapGrounding.cs)
+and [adapter commit](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
 
 ## Resolved Issues
 

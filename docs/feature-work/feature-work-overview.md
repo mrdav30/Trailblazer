@@ -49,7 +49,8 @@ documented, not certified for every host or silently waived.
 Engine-host visual playtesting remains deferred until engine-specific adapter
 work. Individual performance changes remain evidence-gated: the archived
 scheduling plan records remaining cold-readiness limits. The benchmark backlog
-now tracks first committed motion during simultaneous guided starts.
+records the observed tradeoff between first committed movement and frame cost
+during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed

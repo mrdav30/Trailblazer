@@ -1,8 +1,116 @@
 # Trailblazer Benchmark Evidence
 
-Workloads, controls, and results for the [benchmark backlog](benchmark-signal-hardening-backlog.md).
+Workloads, controls, and results for the [benchmark backlog](../benchmark-signal-hardening-backlog.md).
 
 ## Closed Signals
+
+### TRB-Benchmark-012 - Scheduled crowd bursts need first-motion measurements
+
+The earlier scheduler study recorded 162 fixed frames for the first result
+and 648 for the fourth cold A* request on 10K nodes. That was service
+readiness alongside moving input-driven actors. This capture measures the
+original trek of each stationary guided Navigator through its first committed
+horizontal displacement.
+[Historical capture protocol and results](navigationSchedulingPlan.md#repeated-scheduled-results---2026-09-09).
+
+#### Reproduction
+
+Use the [crowd first-motion protocol](../../benchmarking.md#scheduled-crowd-first-movement).
+The capture ran on Trailblazer `7de234eb22fe` with the benchmark edits, normal
+NuGet package mode, Windows x64, Intel Core i7-9700K, SDK 10.0.400, and
+.NET 10.0.11. Both launches use the same frozen Release/net10.0 host and
+fresh world state for every episode. Keep the two warmups outside the results.
+The benchmark and Trailblazer DLL SHA-256 prefixes are `2da682416228` and
+`25f53db7b2c8`. The released runtime dependencies include GridForge 12.0.0,
+SwiftCollections 9.1.0, and FixedMathSharp 9.1.1.
+
+The rectangular map is 48×36 unit cells with the cells at X=24, Z=0–30
+omitted from the navigation bake. The start positions are (2 + i mod 20,
+2 + i div 20) in X/Z. The shared destination is (43,15). Distinct
+destinations are (29 + i mod 15, 3 + i div 15). A preflight ray confirms
+direct routes are blocked. Every case uses Solid movement, quarter-unit
+radius, unit-height bodies, a single query workspace per algorithm, and no
+movement groups or collision solver. The staggered case submits ten agents
+per frame on ten consecutive frames to the shared destination.
+
+Queue retention is listed as (requests, descriptor bytes). Work limits are
+lookup, endpoint candidates, nodes, edges, connections, and operations per
+fixed frame, in that order.
+
+| Scheduler settings | Retention | Work limits |
+| --- | --- | --- |
+| Default | 8, 65,536 | 8,192 / 1 / 256 / 256 / 64 / 64 |
+| LargerQueue | 512, 262,144 | 8,192 / 1 / 256 / 256 / 64 / 64 |
+| LargerSlices | 512, 262,144 | 65,536 / 128 / 4,096 / 8,192 / 64 / 256 |
+
+The query total budget stays fixed across settings and is exported alongside
+the scheduler limits. Each frame runs submission, context simulation,
+Navigator simulation and commit for the full population, and late simulation.
+First movement requires a graph guide, a nonzero heading, and a current
+committed cell backed by an occupancy ticket. The recorded latency is
+movement frame minus submission frame plus one. One means movement in the
+submission frame. Percentiles below use nearest rank.
+
+#### First committed movement
+
+Values are **first / P50 / P95 / last** in fixed frames from each agent's own
+submission. Both arms use cold caches. The queue-only comparison follows
+the table.
+
+| Actors and submissions | Algorithm | Default | LargerSlices |
+| --- | --- | --- | --- |
+| 1 | A* | 33 / 33 / 33 / 33 | 5 / 5 / 5 / 5 |
+| 1 | Flow | 180 / 180 / 180 / 180 | 8 / 8 / 8 / 8 |
+| 100, shared burst | A* | 33 / 1,454 / 2,748 / 2,880 | 5 / 134 / 252 / 265 |
+| 100, shared burst | Flow | 180 / 277 / 367 / 377 | 8 / 8 / 10 / 10 |
+| 100, distinct burst | A* | 22 / 1,256 / 2,359 / 2,467 | 3 / 86 / 163 / 170 |
+| 100, distinct burst | Flow | 180 / 8,650 / 16,178 / 16,927 | 8 / 250 / 468 / 488 |
+| 100, shared staggered | A* | 33 / 1,450 / 2,739 / 2,871 | 5 / 130 / 243 / 256 |
+| 100, shared staggered | Flow | 180 / 273 / 358 / 368 | 3 / 4 / 8 / 8 |
+| 500, shared burst | A* | 33 / 7,162 / 13,228 / 13,822 | 5 / 655 / 1,232 / 1,295 |
+| 500, shared burst | Flow | 180 / 677 / 1,127 / 1,177 | 9 / 14 / 19 / 20 |
+
+In the shared 100-agent burst, 92 agents per algorithm observed capacity
+pressure under the default scheduler. Enlarging the queue removed those
+statuses. A* retained the same first-motion distribution, and Flow moved
+one frame later at every reported percentile. With the larger queue, agents
+were admitted on the submission frame and spent their wait after admission.
+The wider slices account for the material reduction relative to the
+queue-only comparison. This experiment changes those allowances together.
+
+Flow built one field in each shared-destination row and 100 fields for
+100 distinct destinations. The shared goal still required a separate A*
+build for each start in this fixture. The 100-agent stagger added only
+nine frames between its first and last submission, so it left most of the
+default tail intact. Once an agent adopted its guide, it moved on that
+same frame in these unobstructed starts.
+
+#### Frame cost and disposition
+
+The ranges are the observed per-launch P95 complete-frame costs. They include
+agents that had already started moving. Each settings row ends with its own
+last measured first movement, so the values describe full host episodes.
+
+| Burst | Algorithm | Default P95 | LargerSlices P95 |
+| --- | --- | ---: | ---: |
+| 100, shared | A* | 3.34–3.55 ms | 16.07–16.51 ms |
+| 100, shared | Flow | 0.66–0.69 ms | 6.19–6.81 ms |
+| 100, distinct | Flow | 0.95–1.02 ms | 8.19–8.65 ms |
+| 500, shared | A* | 6.47–6.93 ms | 19.94–19.97 ms |
+| 500, shared | Flow | 4.91–5.25 ms | 7.46–9.50 ms |
+
+Both launches exited zero with 22 actual records and two warmups each.
+Per-agent admission, adoption and first-motion frames, terminal outcomes,
+and position replay hashes matched across both orders. All 6,808 measured
+agents moved across 93,832 actual frames, with zero failed or censored
+requests. All frames remain in the distributions. The 500-agent default
+A* runs peaked at 305.97 and 400.22 ms. One larger-slice staggered A* run
+peaked at 123.90 ms. Those excursions remain unattributed.
+
+**Resolved 2026-12-07.** The capture establishes the readiness and frame-cost
+tradeoff for this headless workload. Retain scheduler defaults. Reopen with
+a representative host crowd and explicit first-movement and frame budgets
+that the existing scheduler settings or shared destinations cannot meet.
 
 ### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
 

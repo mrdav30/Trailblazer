@@ -35,7 +35,8 @@ internal static class NavigationGraphBenchmarkScenario
         int width,
         int length,
         NavigationWorkBudget budget,
-        long operationSequence = 1)
+        long operationSequence = 1,
+        Func<int, int, bool> includeCell = null)
     {
         if (!configuration.TryNormalize(out NormalizedGridConfiguration binding))
             throw new InvalidOperationException("The graph benchmark configuration is invalid.");
@@ -51,7 +52,8 @@ internal static class NavigationGraphBenchmarkScenario
         for (int x = 0; x < width; x++)
         {
             for (int z = 0; z < length; z++)
-                builder.AddCell(new VoxelIndex(x, 0, z), cell);
+                if (includeCell?.Invoke(x, z) != false)
+                    builder.AddCell(new VoxelIndex(x, 0, z), cell);
         }
 
         var mapOperation = new NavigationMapCommitOperation(

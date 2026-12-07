@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-013`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-014`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,30 +21,34 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-012 - Scheduled crowd bursts need first-motion measurements
+### TRB-Benchmark-013 - Recovery readiness smoke stops at the invalid-end check
 
-**Low priority, attribution pending.** The archived Windows Release
-source-mode 10K A* control reported 162 fixed frames for the first result
-and 648 for the fourth distinct cold request under its conservative slices.
-That capture measured request readiness alongside continuously moving
-input-driven actors. Request-to-motion latency for a current crowd of
-guided Navigators is still unmeasured.
-[Historical results and capture protocol](done/navigationSchedulingPlan.md#repeated-scheduled-results---2026-09-09).
-
-Measure fixed frames from trek submission to first committed guided
-displacement, with the full frame cost alongside it. Use an unobstructed
-guided start once adopted so the measurement separates queue, search,
-and adoption delays from collision and motor behavior. Compare a single
-submission, simultaneous shared and distinct destinations, and staggered
-submission. Record crowd size, A*/Flow family, cold or warm state, scheduling
-and adoption budgets, first-motion percentiles, and terminal outcomes.
-Compare the defaults with a host-sized budget before considering partial
-guidance. Capture visual smoothness separately from fixed-step delay.
-[Current benchmark entry point](../benchmarking.md#scheduled-cold-acquisition-across-fixed-frames).
+**Low priority.** On Windows Release/net10.0 in normal package mode,
+`recovery-readiness-smoke` exits nonzero both on clean `7de234eb22fe`
+and with the crowd-capture changes. Build the benchmark project with
+`-c Release -p:UseLocalLsfStack=false`, then pass `recovery-readiness-smoke`
+to its DLL. The scenario submits (200,0,200) for the already-ready agent
+and stops at “Regression must exercise the real invalid-path/arrival
+callback after first readiness.” An instrumented baseline replay observed
+`InvalidEnd`, `IsAtDestination == false` and `ShouldMove == false`.
+Trace the terminal callbacks and decide which observable result should
+verify that the original successful measurement stays latched.
+[Smoke scenario](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs).
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-012 - Scheduled crowd bursts need first-motion measurements
+
+Measured cold guided starts through first committed movement. In the
+100-agent shared burst, larger slices brought P95 from 2,748 to 252 fixed
+frames for A* and from 367 to 10 for Flow, at higher per-frame cost. Queue
+capacity alone left the movement wait essentially the same. Both launches
+matched replay with all 6,808 measured agents moving. Reopen if a
+representative host cannot meet its first-motion and frame-time budgets
+together with the existing settings.
+[Reproduction and verification](done/benchmark-signal-evidence.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution
 

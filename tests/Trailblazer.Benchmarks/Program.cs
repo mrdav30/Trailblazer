@@ -23,6 +23,10 @@ internal static class Program
         if (string.Equals(command, "query-capacity-capture", StringComparison.OrdinalIgnoreCase) && args.Length == 2)
             return NavigationQueryCapacityCapture.Run(int.Parse(args[1]));
 
+        if (string.Equals(command, "crowd-first-motion", StringComparison.OrdinalIgnoreCase)
+            && args.Length >= 2 && args.Length <= 3)
+            return NavigationCrowdFirstMotionCapture.Run(int.Parse(args[1]), args.Length == 3 ? args[2] : null);
+
         if (string.Equals(command, "group-capture", StringComparison.OrdinalIgnoreCase)
             && args.Length >= 2 && args.Length <= 3)
             return NavigationMovementGroupFrameBenchmarks.RunCapture(int.Parse(args[1]),

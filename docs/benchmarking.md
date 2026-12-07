@@ -743,6 +743,48 @@ validates its exact algorithm/count mapping and keeps control keys disjoint from
 historical records. Analyze formal BDN logs with `AnalyzeGuidedFrames.ps1`, not
 the standalone smoke log.
 
+### Scheduled crowd first movement
+
+`crowd-first-motion` measures a new guided trek through the first committed
+horizontal movement of each Navigator. Run it from a frozen Release benchmark
+executable in normal package mode.
+
+```text
+dotnet build tests/Trailblazer.Benchmarks/Trailblazer.Benchmarks.csproj -c Release -p:UseLocalLsfStack=false
+dotnet <frozen-host>/Trailblazer.Benchmarks.dll crowd-first-motion 1
+dotnet <frozen-host>/Trailblazer.Benchmarks.dll crowd-first-motion 2
+```
+
+The fixture runs at 32 Hz on a 48×36 map. A wall blocks direct routes, with one
+gap connecting both sides. Each episode starts with fresh, cold caches and
+stationary actors. A* and Flow each run one request, 100 shared or distinct
+destinations submitted together, 100 shared destinations submitted ten per
+frame, and 500 shared destinations submitted together. A final argument such as
+`Shared` or `Shared500` selects a subset.
+
+`Default` uses the library's scheduler defaults. `LargerQueue` raises retention
+alone for the shared 100-agent case. `LargerSlices` widens retention and the
+per-frame work allowances. Query workspace, cache and lease capacities
+accommodate the same population in all settings.
+
+Count the submission frame as one. The motion frame requires a graph guide, a
+nonzero heading, committed displacement and a current occupancy ticket. Keep
+failed or censored requests separate from the movement distribution. The episode
+stops when all original requests move or fail, or after 65,536 frames. The timer
+includes submissions, context work, every Navigator's simulation and commit, and
+late simulation. Already moving agents stay in the loop until the episode ends,
+so frame time reflects each row's stopping point. Rendering and collision solver
+work are outside this headless scene.
+
+Require a zero exit, two warmup records and all 22 actual records for each full
+launch. Even launches reverse case order. Compare per-agent submission,
+admission, adoption and first-motion frames and replay hashes across launches.
+`CROWD_FIRST_MOTION_SAMPLES` records these fields, terminal outcomes, queue
+pressure, payload reuse and complete-frame timing, allocation and GC
+observations. `statusAtEnd` is each Navigator's live status at the end of the
+episode. `sawCapacity` records any observed capacity status before first
+movement. These direct captures run without BenchmarkDotNet children.
+
 ### Scheduled cold acquisition across fixed frames
 
 `NavigationScheduledFrameBenchmarks` measures one complete scheduled acquisition

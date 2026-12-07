@@ -21,23 +21,19 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-013 - Recovery readiness smoke stops at the invalid-end check
-
-**Low priority.** On Windows Release/net10.0 in normal package mode,
-`recovery-readiness-smoke` exits nonzero both on clean `7de234eb22fe`
-and with the crowd-capture changes. Build the benchmark project with
-`-c Release -p:UseLocalLsfStack=false`, then pass `recovery-readiness-smoke`
-to its DLL. The scenario submits (200,0,200) for the already-ready agent
-and stops at “Regression must exercise the real invalid-path/arrival
-callback after first readiness.” An instrumented baseline replay observed
-`InvalidEnd`, `IsAtDestination == false` and `ShouldMove == false`.
-Trace the terminal callbacks and decide which observable result should
-verify that the original successful measurement stays latched.
-[Smoke scenario](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs).
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-013 - Recovery readiness smoke stops at the invalid-end check
+
+Updated the smoke to expect `InvalidEnd`, invalid-path then stop callbacks,
+and a clear arrival flag. It verifies that the original success and failure
+stay latched across later treks. Reopen if the smoke fails again and record
+the failed agent, acquisition status, callbacks, and latched outcome.
+[Reproduction and verification](done/benchmark-signal-evidence.md#trb-benchmark-013---recovery-readiness-smoke-stops-at-the-invalid-end-check).
 
 ### TRB-Benchmark-012 - Scheduled crowd bursts need first-motion measurements
 

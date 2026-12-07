@@ -4,6 +4,38 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-013 - Recovery readiness smoke stops at the invalid-end check
+
+- **Reproduced 2026-12-07 on `3551d2fc2405`.** Build the benchmarks with
+  `-c Release -p:UseLocalLsfStack=false` and pass `recovery-readiness-smoke`
+  to the net10.0 DLL. On Windows, the clean baseline exited nonzero at the
+  invalid-path/arrival assertion. At `Advance(3)`, the already-ready agent 0
+  requested (200,0,200), outside the published map. An instrumented replay
+  logged `InvalidEnd`, `OnInvalidPath` then `OnStopMove`, a clear arrival
+  flag and `ShouldMove == false`. The episode still had 99 ready and zero
+  failed original requests, and agent 0's original readiness stayed at
+  frame 1.
+- **Cause.** The request-level arrival-radius change (`683c547`) made
+  `HandleInvalidPath` stop movement instead of calling `Arrive()`. The
+  smoke still required the old arrival flag. The existing A*/Flow
+  terminal-event tests require zero arrival callbacks after invalid
+  endpoints.
+  [Steering failure path](../../../src/Trailblazer/Navigation/Steering/NavSteering.Simulation.cs)
+  and [terminal-event tests](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs).
+- **Correction.** Assert `InvalidEnd` and the exact callback sequence for
+  both the already-ready agent and the still-pending agent. Verify that the
+  latter's replacement trek obtains usable guidance before checking that
+  its original failure remains latched. The readiness smoke finishes with
+  99 ready, one failed, and zero censored per-agent readiness slots. The
+  patch is confined to the standalone smoke and its documentation.
+  [Readiness smoke](../../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+  and [event contract](../../site/guides/NavSteering.md#scheduled-acquisition-and-moving-origins).
+- **Verified.** The readiness smoke passes in Windows package-mode
+  `Release` and `ReleaseLean`. The focused steering and terminal-event
+  suites passed 109 and 105 tests respectively. In Release, the Flow100
+  recovery smoke completed two matching runs of each of its five episodes
+  in Immediate and Scheduled mode. DocFX passed with warnings as errors.
+
 ### TRB-Benchmark-012 - Scheduled crowd bursts need first-motion measurements
 
 The earlier scheduler study recorded 162 fixed frames for the first result

@@ -108,18 +108,18 @@ internal sealed class NavigationRecoveryScenario : IDisposable
             || scenario.ReadyFrames[98] != 3, "A first usable direct heading must qualify for readiness.");
         Require(99, 0, "the direct-first request completed while the final request waits");
 
-        Request(0, new Vector3d(200, 0, 200));
-        Advance(3);
-        ChronicleGuard.ThrowIfTrue(!scenario._agents[0].Steering.IsAtDestination,
-            "Regression must exercise the real invalid-path/arrival callback after first readiness.");
+        RejectDestination(0, 3);
         Require(99, 0, "a later failed trek must not reclassify the original successful request");
 
         scenario._agents[99].Steering.CanMove = true;
-        Request(99, new Vector3d(200, 0, 200));
-        Advance(4);
+        RejectDestination(99, 4);
         Require(99, 1, "the still-pending original request failed, leaving no censored remainder");
         Request(99, scenario._queries[99].End.Position);
         Advance(5);
+        NavSteering recovered = scenario._agents[99].Steering;
+        ChronicleGuard.ThrowIfTrue(recovered.LastAcquisitionStatus != NavigationGuideStatus.Success
+            || !recovered.HasNavigationGuidance || recovered.TargetDirection == Vector3d.Zero,
+            "The replacement trek must actually obtain usable guidance.");
         Require(99, 1, "a failed original request stays failed after a later successful trek");
         ChronicleGuard.ThrowIfTrue(scenario.ReadyFrames[0] != 1 || scenario.ReadyFrames[99] != -1
             || scenario._failed[0] || !scenario._failed[99], "Original outcomes are not disjoint and latched.");
@@ -130,6 +130,23 @@ internal sealed class NavigationRecoveryScenario : IDisposable
         {
             scenario.SimulateFrame();
             scenario.ValidateFrame(frame, recordReadiness: true);
+        }
+
+        void RejectDestination(int index, int frame)
+        {
+            Request(index, new Vector3d(200, 0, 200));
+            NavSteering steering = scenario._agents[index].Steering;
+            var callbacks = new List<string>(2);
+            steering.Events.OnInvalidPath += () => callbacks.Add(nameof(NavSteeringEvents.OnInvalidPath));
+            steering.Events.OnStopMove += () => callbacks.Add(nameof(NavSteeringEvents.OnStopMove));
+            steering.Events.OnArrive += () => callbacks.Add(nameof(NavSteeringEvents.OnArrive));
+
+            Advance(frame);
+
+            ChronicleGuard.ThrowIfTrue(steering.LastAcquisitionStatus != NavigationGuideStatus.InvalidEnd
+                || steering.ShouldMove || steering.IsAtDestination
+                || callbacks is not [nameof(NavSteeringEvents.OnInvalidPath), nameof(NavSteeringEvents.OnStopMove)],
+                $"Agent {index} must stop at InvalidEnd with invalid-path and stop callbacks. Observed {string.Join(", ", callbacks)}.");
         }
 
         void Request(int index, Vector3d destination)

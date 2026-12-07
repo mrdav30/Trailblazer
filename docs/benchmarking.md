@@ -659,14 +659,15 @@ record fails pairing. Formal direct logs require launches 1,2,3, all 180
 records, and each launch to contain all 15 cases at 1+3 records. An intentional
 prefix investigation may use `-ExpectedDirectLaunches 1` or `2`; the summary
 labels it `BoundedDiagnostic`, not a formal capture. `recovery-readiness-smoke`
-exercises real leased-to-direct, direct-first, post-success invalid-path and
-sticky original-failure lifecycles while other original requests are waiting.
-Cross-launch replay is checked for each exact mode/algorithm/count/episode.
-Check the reported launch list has exactly 1,2,3 and BDN JSON independently when
-used. The report exposes per-episode observed median/P95/P99/max, total frame
-time, counts above 2/31.25 ms, allocation, GC overlap, CPU and completion delay;
-correlated nested frames and tiny episode counts do not justify universal tail
-guarantees.
+exercises leased-to-direct and direct-first guidance while original requests are
+waiting. It verifies that `InvalidEnd` raises `OnInvalidPath` then `OnStopMove`
+and leaves the arrival flag clear. The original readiness result stays latched
+after a later invalid or successful trek. Cross-launch replay is checked for
+each exact mode/algorithm/count/episode. Check the reported launch list has
+exactly 1,2,3 and BDN JSON independently when used. The report exposes
+per-episode observed median/P95/P99/max, total frame time, counts above 2/31.25
+ms, allocation, GC overlap, CPU and completion delay; correlated nested frames
+and tiny episode counts do not justify universal tail guarantees.
 
 The separate `recovery-diagnostic <launch>` command runs six fixed Flow/100 cold
 controls in order: mixed A/B/A/B destinations in Immediate and Scheduled,

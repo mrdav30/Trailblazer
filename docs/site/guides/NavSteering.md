@@ -92,11 +92,11 @@ defer restart until a later context frame. Stop, arrival, input, supersession,
 accepted profile replacement, successful load, rebind, reset and teardown
 release transient ownership. Rejected profile changes and failed staged loads
 preserve it. Unsupported/full-query budget failures stop and notify rather than
-retrying the same impossible work forever. These terminal failures retain the
-existing invalid-path event sequence: `OnInvalidPath`, movement stop, then
-`OnArrive`. Retryable waiting does not emit it. An unplanned actual-medium
-mismatch needs explicit new host intent; exact authored action completion
-remains the medium-change authority.
+retrying the same impossible work forever. A terminal invalid path raises
+`OnInvalidPath` and then `OnStopMove`, leaving `IsAtDestination` false.
+Retryable waiting keeps the trek pending. An unplanned actual-medium mismatch
+needs explicit new host intent; exact authored action completion remains the
+medium-change authority.
 
 The scheduler rotates eligible owners, including recurring connectors, so stable
 host order does not starve later owners or new adoptions. Tiny operation

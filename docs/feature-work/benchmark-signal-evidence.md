@@ -3505,7 +3505,7 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   timing guarantee, automatic Navigator queuing or further speculative search
   optimization is implied by closure.
 
-## Experimental Signals
+<a id="experimental-signals"></a>
 
 ### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution
 
@@ -3513,12 +3513,9 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   [dense-member pilot](done/swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25);
   follow-up options recorded 2026-11-26 after consultation with the
   [SwiftCollections feature owner](codex://threads/01a1ecc9-e5c4-7062-be1d-731b88753800).
-- **Status:** Experimental; measured workload signal with untested follow-up
-  hypotheses. Retain `SwiftSlotMap<MovementGroupMember>` and keep the adoption
-  plan closed. No provider defect, new API requirement or accepted memory
-  tradeoff is established. This entry records a conditional investigation,
-  not assigned runtime work.
-- **Evidence/reproduction:** Use the archived plan's frozen Release/net10.0
+- **Resolved 2026-12-07.** Measured the cost of scanning unused slots in the
+  existing movement-group workload. Retain `SwiftSlotMap<MovementGroupMember>`.
+- **Original storage pilot.** Use the archived plan's frozen Release/net10.0
   source-mode hosts and exact inputs: baseline `group-capture 5`, candidate
   `group-capture 6`, candidate `group-capture 7`, baseline `group-capture 8`.
   All 2,688 timed frames had matching per-case replay hashes. At 500 controllers,
@@ -3531,15 +3528,97 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   **48 to 64 allocated bytes**, and increased 500 SparseLargex4 population/
   admission median from **44.654 to 132.354 ms**. The plan retains source/DLL
   identities, complete rows, allocation exceptions and measurement limits.
-- **First isolation / owner:** Attribute the existing Trailblazer reductions
-  and SwiftCollections `SwiftSlotMap` enumeration in a representative sparse
-  workload before changing storage. The provider enumerator currently checks
-  slots through `_peakCount`; the existing frame measurements do not establish
-  its exclusive cost. Include ungrouped, ordinary small/large, sparse and churn
-  controls. Attribute separately from acceptance timing. Investigate provider
-  hole skipping only if scanning is material, preserving stable indices, exact
-  ascending live-slot order, free-slot reuse, mutation checks and common-case
-  cost. No provider runtime change is selected here.
+#### Same-capacity scan attribution
+
+The coordinator walks the member slots to reduce position and radius. It scans
+again to update formation offsets and bound spread when at least two members
+are eligible. SwiftSlotMap checks each slot through its high-water mark. The
+frame fixture uses a 100×100 map, 32 Hz, and 100 or 500 guided controllers.
+Sparse cases leave holes before the live members.
+[Coordinator](../../src/Trailblazer/Navigation/MovementGroups/MovementGroupCoordinatorState.cs)
+and [frame capture protocol](../benchmarking.md#movement-group-storage-frames).
+
+Use a clean copy of `d7732c8c5817` and build the benchmark project with
+`-c Release -p:UseLocalLsfStack=false -m:1`. The Windows x64 capture used
+SDK 10.0.400, runtime 10.0.11, an Intel Core i7-9700K, and default tiering.
+The frozen host used SwiftCollections 9.1.0, GridForge 12.0.0, and
+FixedMathSharp 9.1.1. SHA-256 prefixes for the loaded Trailblazer and
+SwiftCollections DLLs were `a3c42e2384fd` and `be7b5736ba41`.
+Use a fresh scratch tree and empty output directories for each build. Freeze
+the unmodified host and run `group-capture 5`. For the disposable probes,
+replace only `Trailblazer.Benchmarks.dll` in a copy of that host.
+
+- **Containing frames.** In both arms, complete ordinary sparse admission and
+  all four preparation frames. In the packed arm only, snapshot the live
+  references in iteration order, clear each sparse SlotMap, add those same
+  references in order, and remap the owning sessions' `GroupIndex` values.
+  Assert live order, counts, and backing capacity. This preserves the formation
+  history established during admission and leaves ordinary and churn cases
+  untouched as controls. Time the existing complete frames after the repack.
+  Run `group-capture` 5 and 8 sparse and 6 and 7 packed, in 5/6/7/8 order.
+- **Within-process comparison.** Use the same repack logic in a paired capture
+  driver that switches arms between blocks for 500-controller Ungrouped, Large,
+  SparseLargex4, and ChurnLarge.
+  Alternate both arms during warmup, then take eight adjacent 16-frame block
+  pairs per case. Alternate which arm goes first, and reverse the initial
+  arm and case order between launches 11 and 12.
+- **Scan-only probe.** After the unmodified sparse setup, construct a packed
+  SlotMap of the same capacity for each group using the same live references
+  in order. Per modeled frame, run two concrete `foreach` scans per live group
+  member. A non-inlined counting loop sums raw X positions with unchecked
+  arithmetic. Warm both layouts for at least 400 ms, then alternate which
+  layout runs first in each of 12 pairs of 96 modeled frames. Repeat in
+  processes 9 and 10 with opposite initial orders. Check equal checksums and
+  zero measured current-thread allocation in every block.
+
+The scan-only median paired deltas below use the 24 block pairs across the two
+processes. The additional inspection counts model two complete passes per live
+member of each group.
+
+| Controllers | Workload | Extra slot inspections per modeled frame | Added scan time |
+| ---: | --- | ---: | ---: |
+| 100 | Sparse8x16 | 23,520 | 0.017 ms |
+| 100 | SparseLargex4 | 60,000 | 0.046 ms |
+| 500 | Sparse8x16 | 119,520 | 0.110 ms |
+| 500 | SparseLargex4 | 1,500,000 | 1.134 ms |
+
+For 500 SparseLargex4, the actual scan range was 2,000 versus 500 slots, with
+2,048 slots of backing capacity in both arms. The two processes gave paired
+scan deltas of 1.266 and 1.102 ms per modeled frame. The unchanged 500-agent
+layouts had pooled median differences of at most 0.013 ms. The scan-only
+probe uses a fixed member snapshot and a checksum instead of formation math.
+
+In the 5/6/7/8 full-frame runs, per-launch medians for 500 SparseLargex4
+were 17.720 and 15.330 ms sparse and 13.293 and 15.193 ms packed. Comparing
+the same launch order gives differences of 2.528 ms (odd) and 2.037 ms (even).
+Ungrouped shifted by 0.123 and 1.953 ms and ChurnLarge by 3.804 and 0.108 ms
+in those same comparisons. All launches exited zero with 42 complete blocks
+and 672 timed frames each. Frame hashes matched the unmodified baseline.
+
+With both arms in the same process, the median paired difference for 500
+SparseLargex4 was **1.502 ms per full frame** across the 16 block pairs.
+Launch medians were 0.938 and 1.502 ms, and 12 of 16 pairs favored packing.
+Individual pairs ranged from -1.222 to +4.853 ms. Taking only frames 9–16
+of each block gave a 1.612 ms median difference. The pooled control deltas
+were 0.000 ms for Ungrouped, +0.050 ms for Large, and +0.010 ms for ChurnLarge.
+Both launches exited zero with 64 complete blocks and 1,024 timed frames
+each. All hashes matched, no timed frames observed a collection, and both
+SparseLargex4 arms allocated zero during the measured frames.
+
+The matched frame result includes lookup and cache effects from changing live
+slot locations. The repack runs outside the timer and may affect memory warmth.
+These measurements cover fixed membership with prefix holes. Churn cases are
+unchanged-layout controls, so future storage work needs its own sparse churn
+and admission measurements.
+
+The focused `FullyQualifiedName~MovementGroup` suite passed all 22 tests in
+each package profile, `Release` and `ReleaseLean`.
+
+#### Reopening storage work
+
+- **Provider enumeration.** Any hole-skipping experiment must preserve stable
+  indices, ascending live-slot order, free-slot reuse, and mutation checks.
+  Measure ordinary and churn costs alongside the sparse gain.
 - **Conditional consumer experiments:** If an intended large sparse workload
   meets the archived reopening criteria, compare the prior dense pilot with
   an incremental `SwiftSortedList<MovementGroupMember>` ordered view instead
@@ -3566,8 +3645,8 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   admission and churn budgets; repeatable containing-frame gains beyond the
   unchanged-control shift; exact replay/order/issuer behavior; and all archived
   runtime-adoption gates. Test each change separately for attribution, including
-  retained heap, transient peaks and warm allocation. Prefer the existing
-  focused allocation follow-ups [#008](#trb-benchmark-008---movement-group-updates-allocate-membership-records)
-  and [#007](#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen)
-  first. No new timings, implementation or validation runs accompany this intake.
+  retained heap, transient peaks, and warm allocation. This baseline includes
+  the allocation fixes from
+  [#008](#trb-benchmark-008---movement-group-updates-allocate-membership-records)
+  and [#007](#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen).
 

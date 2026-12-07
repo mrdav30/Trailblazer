@@ -21,20 +21,20 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution
-
-**Low priority, exploratory.** The Release/net10.0
-`group-capture` 5/6/7/8 comparison kept exact replay over 2,688 frames.
-At 500 controllers, the large sparse row improved from 20.652 to 15.265 ms,
-while the ungrouped control also moved and the candidate grew backing storage
-by 75%. Attribute existing sparse slot scanning with ungrouped, ordinary and
-churn controls if a representative workload meets the documented reopening
-criteria. The dense adoption remains closed.
-[Workload and next checks](benchmark-signal-evidence.md#trb-benchmark-009---large-sparse-movement-groups-warrant-scan-attribution)
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution
+
+Measured a 500-member group with 1,500 empty prefix slots. The extra scan cost
+was 1.13 ms per modeled frame. Packing the same members in the same capacity
+reduced the median paired full-frame time by 1.50 ms with identical replay.
+Retained SlotMap storage. Reopen storage work for a representative workload
+with explicit frame, memory, admission, and churn budgets.
+[Reproduction and verification](benchmark-signal-evidence.md#trb-benchmark-009---large-sparse-movement-groups-warrant-scan-attribution)
 
 ### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
 

@@ -141,7 +141,7 @@ instead of burying it in notes.
     The archived plan consolidates the measurements and remaining limits;
     those historical limits remain recorded under the accepted campaign closeout.
 
-- [Shared Convex Containment Performance Slice](benchmark-signal-hardening-backlog.md#follow-up-ordinary-frame-control-and-shared-containment-work)
+- [Shared Convex Containment Performance Slice](benchmark-signal-evidence.md#follow-up-ordinary-frame-control-and-shared-containment-work)
   - FixedMathSharp widens an already-world-space query point once instead of
     repeating its general transform for every polygon edge. Public behavior
     stays unchanged; unused internal offset/forwarding machinery is removed.

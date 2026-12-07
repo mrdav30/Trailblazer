@@ -1,0 +1,3395 @@
+# Trailblazer Benchmark Evidence
+
+Workloads, controls, and results for the [benchmark backlog](benchmark-signal-hardening-backlog.md).
+
+## Active Signals
+
+### TRB-Benchmark-010 - Query concurrency sets the up-front cost of a navigation context
+
+- **Discovered 2026-11-28.** The GridForge sector handoff used one serial
+  navigator and two adjacent sparse sectors. Trailblazer `ac2564bc9b2c`
+  constructs A* and Flow workspaces when attaching a context. Changing only
+  `NavigationQueryLimits.MaxConcurrentNavigationQueries` from its default of
+  eight to one reduced empty attachment allocation from **81,019,896 B to
+  26,643,840 B** before any maps or actors were registered.
+- **Reproduction.** In an optimized net10.0 local-stack host, warm one
+  lifecycle. Construct a fresh `GridWorld`, then measure
+  `GC.GetAllocatedBytesForCurrentThread()` around `TrailblazerWorldContext.Attach`
+  alone. Copy the default settings for the one-slot run and preserve every
+  other limit. With tiering disabled, the disposable fixture command
+  `dotnet <host>/Cost.dll owners 0 2` reproduced each byte count four times
+  in both Release and ReleaseLean.
+- **Host impact.** The managed heap retained **77.63 / 155.29 MiB** with the
+  default at the waypoint / with both worlds live, and **25.78 / 51.58 MiB**
+  with one slot. In the one-slot Release run, a full sector slide took
+  **4.23 ms median / 28.57 ms p95** across 33 warmed samples. That timing
+  includes grid setup, map publication, actor binding, predecessor disposal
+  and the first movement commit. Attribution to Trailblazer is established
+  for the attachment allocation only.
+  [Workload, sampling and both package families](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/grid-coordinate-ranges-and-sectors-plan.md#measuring-the-window)
+- **Next isolation.** Measure attachment and first A*/Flow acquisition at
+  one, two, four and eight slots with fixed per-query capacities. Exercise
+  overlapping requests at the configured limit to establish what the extra
+  memory buys. Use one slot for the measured serial host. Revisit the
+  reservation strategy if a host needs concurrency and cannot afford the
+  corresponding live or handoff footprint.
+
+### TRB-Benchmark-008 - Movement-group updates allocate membership records
+
+- **Discovered:** 2026-11-25 during the
+  [dense-member adoption pilot](done/swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25).
+- **Status:** Open; pre-existing allocation signal, no runtime fix. The pilot
+  retains SlotMap. Source revisions, host, frozen DLLs, inputs and observed frame
+  timings are preserved in the owning adoption plan.
+- **Reproduction:** Build the Release/net10.0 source-mode benchmark with
+  `UseLocalLsfStack=true`, `DisableTransitiveProjectReferences=true`, `-m:1` and
+  `BuildInParallel=false`. Freeze the output, then run
+  `dotnet <host>/Trailblazer.Benchmarks.dll group-capture 5` and `group-capture 8`.
+  Each full process must have 42 records / 672 timed frames and matching replay
+  hashes. The Small8, Large and sparse rows allocate **5,600 bytes per frame at
+  100 controllers** and **28,000 at 500** in all 96 baseline observations per
+  case/population. Ungrouped controls allocate zero.
+- **Owner:** `MovementGroupCoordinatorState.UpdateMembership` constructs a new
+  `MovementGroupMembership` reference object on every owner update, including
+  unchanged membership. The observed regular allocation is **56 bytes per
+  controller update**. The isolated dense prototype retains that same operation
+  and regular allocation; replacing member storage does not resolve it. Churn
+  adds member/request work and is not the steady-state allocation control.
+- **Next action:** Investigate updating the existing context-owned membership
+  record when present, allocating only for a genuinely new owner. Preserve
+  owner/group/destination/freshness changes, removal/reset and planar isolation;
+  verify source behavior and full-frame allocation before retaining a change.
+  Keep this focused owner fix separate from dense storage adoption. No fixture
+  expectation, collection contract or warm-allocation gate is relaxed here.
+
+### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
+
+- **Discovered:** 2026-11-25 during the
+  [SwiftCollections adoption baseline](done/swiftCollectionsV9AdoptionPlan.md#phase-0-result--retain-scanning-2026-11-25).
+- **Status:** Open; measured pre-existing allocation signal, no runtime fix or
+  index adoption. Trailblazer base `47cdd5692c551f7ae06802309ebc56847e6fdf0e`;
+  provider revisions, host identities and full-frame observations are retained
+  in that plan. Windows x64/.NET 10.0.10, normal tiering/PGO.
+- **Evidence:** Run the frozen Release source-mode benchmark host with
+  `heightmap-capture 1`, `2`, `3`, then `4 profile`, as documented in the plan.
+  At 500 controllers the Missing64 row had 128,000 fallback calls per process.
+  One plain process allocated 6,162,432 bytes: 6,144,000 from a 48-byte-per-fallback
+  increment plus 18,432 also observed in Disabled/Preferred64 controls. The other
+  two plain processes and attribution pass each recorded 18,432 bytes for that
+  row. No allocation saving or universal warmed zero is established.
+- **Independent control:** A disposable net10.0 Release console referenced the
+  frozen DLLs directly. Create one owned context; register two flat 2x2 surfaces
+  with interval 1, compression `(0,1)` and Y selection `[-1,1)`, named `on` at
+  `Vector3d.Zero` and `off` at `(1000,0,1000)`. A `NoInlining` counting loop calls
+  `context.Heightmaps.TrySampleGround(position, preferred, out _)`. For each of
+  three rounds per case, warm 20,000 calls, wait 200 ms for tiering, then measure
+  100,000 calls with `GC.GetAllocatedBytesForCurrentThread`. Query `(10,0,10)`
+  without a preference: false/zero hits and **4,800,000 bytes** in all three
+  rounds. Query origin preferring `on`: 100,000 hits and **zero bytes** in all
+  three rounds. Loaded Trailblazer and SwiftCollections DLL hashes matched the
+  plan; no runtime source was modified for the probe.
+- **Owner/candidate cause:** `TrailblazerHeightmapService.TrySampleGround`
+  enumerates `State.LayersByName.Values`, typed as `ICollection<T>`.
+  SwiftCollections' interface path boxes a value-type enumerator. This is a
+  concrete source candidate consistent with 48 bytes, not a verified JIT or
+  runtime defect; the codegen-dependent disappearance has not been attributed.
+- **Next isolation:** Compare concrete dictionary-entry enumeration at the
+  existing service owner, preserving hash-slot/winner order, preferred behavior,
+  public sample values and lifetime. Require runtime behavior tests, warm
+  allocation checks under ordinary tiering and containing-frame measurements
+  before retaining a fix. Do not add an index or change the provider's public
+  collection API to resolve a consumer enumeration choice.
+
+## Closed Signals
+
+### TRB-Benchmark-005 - Guided frames spend most time in long blocked segment tracing
+
+- **Discovered:** 2026-09-10 during the representative guided-host performance pass.
+- **Status:** Closed on 2026-09-20 by explicit user acceptance of a reasonable
+  stopping point. This closes the optimization campaign, not a claim that every
+  original performance target passed.
+- **Accepted result:** The final paired comparison reduces Flow/500 measured
+  block cost by **7.28%**, with a **4.39 ms median / 5.01 ms P95 / 5.53 ms maximum**
+  complete headless navigation frame for all 500 agents. All measured frames fit
+  the **31.25 ms** simulation-tick budget at 32 Hz on the tested Windows/.NET 8
+  host. This is not a per-agent time, a whole-game timing, or a portable guarantee.
+  All agents update each tick; periodic LOS checks use balanced 16-frame phases.
+  See the [final comparison](#follow-up-exact-binary-power-division-and-bounded-structural-mapping-reuse)
+  for exact workload, binaries, distributions, replay and coverage evidence.
+- **Deferred target:** The **2 ms navigation allowance remains unmet**. Reaching
+  it from the final median would require about **2.39 ms, or 54%**, more reduction.
+  The user accepts the current result; further pursuit is evidence-gated, not
+  an active task or a reason to repeat withdrawn experiments. No benchmark gate
+  is relaxed and no historical miss is relabelled as a pass.
+- **Retained limits:** Acquisition/recovery latency and total-work tradeoffs,
+  explicit control-target exceptions, and unexplained setup failures remain
+  recorded in this tracker, the [recovery plan](done/navigationRecoveryPlan.md),
+  and their owning issue entries. This steady-state result does not measure
+  cold acquisition, physics, rendering or networking. Coordinated release gates
+  remain pending; closure does not establish release readiness.
+- **Reopen when:** A representative integrated workload misses its agreed budget
+  on target hardware; a repeatable regression appears under matched conditions;
+  or profiling identifies a concrete opportunity whose measured benefit justifies
+  the implementation and ownership cost. Preserve lockstep ordering, exact math,
+  freshness, work accounting and the existing benchmark/control identities.
+
+**Historical record:** The dated checkpoints below preserve their results and
+then-current dispositions. This accepted closeout supersedes earlier directions
+to keep the signal open; it does not rewrite their measurements or exceptions.
+
+#### Original discovery and reproduction
+
+- **Reproduction:** `navigation-guided-frame` follows real A*/Flow guides around
+  a wall on a 100x100 grid. Each operation has 32 untimed preparation frames and
+  64 measured frames at 32 Hz. Agents start together and retain the default
+  16-frame line-of-sight recheck cadence. No physics solver is present.
+- **Initial evidence:** Flow100 sizing retained three actual blocks. Frames
+  0/16/32/48 take 1,140–1,192 ms; ordinary frames are roughly 4 ms. All nested
+  frames allocate zero current-thread bytes, with zero collection-change masks.
+  These are complete host-frame observations, not isolated acquisition timings.
+- **Attribution:** A separate sampled-thread-time trace of the same Flow100
+  fixture, restricted to the measured block, places about 90% inclusively in
+  `GridTracer.TraceIntervalsInto`, 87% in `TryGetPlanarSegmentInterval`, and 60%
+  in wide convex point containment. These are overlapping sampled shares, not
+  additive measurements. The tracer enumerates the segment's bounding-box
+  candidates and runs exact prism intersection on each before Trailblazer can
+  reject the obstructed route.
+- **Implemented slice:** GridForge `GF-Benchmark-004` uses the existing widened
+  `Vector2d.OrientationSign` to reject convex footprints whose vertices all lie
+  strictly on one side of the ray's supporting line. Zero/mixed signs and
+  stationary segments retain the existing interval calculation. Candidate
+  enumeration/counts, limits, output order, closed-set tangencies and exact
+  fallback arithmetic are unchanged. Empty/default prisms still validate.
+- **Evidence:** `artifacts/benchmark004/guided-sizing-2.log` (partial sizing,
+  not a complete matrix), `guided-flow100.nettrace`, `guided-flow100-stacks.json`
+  and the ignored `probe` harness. A*100 setup threw once in wide math before
+  any measured result; a standalone run of the unchanged fixture later passed.
+  Keep this separate correctness investigation out of timing comparisons.
+
+#### Matched guided-frame result
+
+The selected capture ran on 2026-09-10, serially on the same Windows/.NET
+8.0.29 host as `TRB-Benchmark-004`, with normal runtime settings. Each version
+has three cases, three launches per case, one warmup and three actual 64-frame
+blocks per launch. A*/500 is deliberately excluded from this repeated capture:
+its expensive sizing setup was stopped before completion. This is not a
+complete four-case matrix or a cold-acquisition measurement.
+
+```powershell
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net8.0/Trailblazer.Benchmarks.dll navigation-guided-frame --filter '*AgentCount: 100,*' '*FlowField*' --launchCount 3 --warmupCount 1 --iterationCount 3 --keepFiles --artifacts artifacts/benchmark004/guided-candidate
+```
+
+Use `guided-baseline` for the before capture. Build once per version with the
+local-stack command above; do not run builds/tests/profilers during capture.
+The baseline has Trailblazer `4a02250` plus the new benchmark-only fixture,
+GridForge `7179cce` and SwiftCollections `4b5715b`. The candidate adds only the
+GridForge runtime rejection. SHA256 comparison of all 47 frozen top-level
+benchmark output files finds only `GridForge.dll` and `GridForge.pdb` changed.
+
+**Provenance qualification from the follow-up:** those 47 files are frozen
+parent outputs, not separately frozen before/after generated-child runtimes.
+Both logs reuse the same generated-child directory. Its retained candidate
+contains a different FixedMathSharp binary from the parent snapshots, so the
+parent hashes alone do not establish exact historical child-binary attribution.
+The timings remain recorded observations. The controlled comparison below
+holds the actual child and all shared dependencies fixed; new captures also
+archive the executed child immediately after each run.
+
+Each version retains **27 actual blocks / 1,728 actual frames**, plus nine
+warmup and nine diagnostic blocks. Independent analysis verifies every timed
+block against full BenchmarkDotNet JSON, every exported array against the
+summary, and exact 64-frame replay hashes across both versions, all launches
+and all stages. All exported frames have zero measured current-thread bytes
+and zero collection-change masks; the separate BDN diagnostic also reports
+zero bytes per block. All nine child launches per version succeed.
+
+The following are **complete nested host-frame times**, in milliseconds:
+
+| Case | Frame median before / after | Observed P99 before / after | Maximum before / after | Frames >31.25 ms, before / after |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 | 2.382 / 2.638 | 1,217.647 / 137.981 | 1,250.667 / 146.656 | 36/576 / 36/576 |
+| Flow/100 | 3.968 / 3.744 | 1,209.573 / 109.337 | 1,220.792 / 116.166 | 36/576 / 36/576 |
+| Flow/500 | 20.736 / 20.721 | 4,047.782 / 478.972 | 4,117.407 / 501.471 | 36/576 / 36/576 |
+
+Every >31.25 ms observation remains at frame 0/16/32/48. Median periodic-frame
+cost falls from **1,205.348 / 1,187.399 / 3,995.667 ms** to
+**136.355 / 108.475 / 462.501 ms**, respectively. Median whole 64-frame blocks
+fall from **4,960.667 / 4,996.946 / 17,181.732 ms** to
+**703.068 / 648.987 / 3,026.668 ms**: reductions of **85.8% / 87.0% / 82.4%**.
+Whole blocks include validation/instrumentation outside the nested frame timer;
+do not divide them by 64 and call the result a safe frame cost.
+
+There is no universal improvement claim. Ordinary non-recheck A* frames rise
+from a median **2.371 to 2.624 ms (+10.7%)**, with a higher median in all three
+candidate launches. Ordinary Flow/100 falls **3.948 to 3.731 ms (-5.5%)**;
+Flow/500 is essentially unchanged at **20.676 to 20.614 ms** with mixed launch
+directions. Retain the A* change for attribution rather than hiding it behind
+the large recheck win. All measured frames still exceed the selected 2 ms
+navigation allowance, and all periodic frames exceed the full 31.25 ms frame.
+These are correlated frames from nine actual blocks per case, not portable
+P99 guarantees or proof of a stationary distribution.
+
+#### Remaining work and verification
+
+A separate candidate Flow/100 sampled-thread-time profile covers five measured
+64-frame blocks, with preparation outside the selected stack root. Roughly
+**55%** of measured-root sampled time is inclusively in direct-heading work,
+**43%** in `GridTracer.TraceIntervalsInto`, **30%** in planar interval solving,
+and **32%** in Flow guide sampling. The shares overlap and profiling perturbs
+execution; they locate follow-up work, not an additional speedup measurement.
+
+At this checkpoint, the next steps were to isolate remaining periodic ray work
+from ordinary guide sampling and examine the ordinary A* change with a bounded
+matched control. The follow-up below records those results. The current
+rejection reduces false-positive narrow-phase cost, not the segment-AABB
+candidate range's asymptotic size. Preserve candidate budgets, dependency and
+failure order when evaluating further improvements. Do not disable/stagger
+rechecks, shrink budgets, or weaken semantic checks to make this fixture pass.
+Cold-acquisition scheduling does not by itself bound these synchronous rechecks.
+
+Verification against the unreleased local stack:
+
+- GridForge Release/Lean: **844/844 tests** each; exact coverage
+  **8,861/8,861 lines**, **3,787/3,787 branches**, **1,115/1,115 fully covered methods**.
+  The additional Debug solution run passes all **841 applicable tests**.
+- Trailblazer Release: **2,467 core + 65 adapter** tests; Lean:
+  **2,405 core + 65 adapter** tests. Both merged reports retain exact coverage:
+  **30,842/30,842 lines**, **12,089/12,089 branches**, **3,011/3,011 fully covered methods**.
+- All four solution builds cover both library targets with zero warnings/errors.
+  These are local Windows checks, not Linux CI or released-package validation.
+- Nineteen new GridForge cases assert literal geometry/budget/failure behavior.
+  Baseline testing caught and corrected an asymmetric full-domain rounding
+  expectation. The first candidate coverage run exposed an untested finite-
+  segment miss on a crossing supporting line; that meaningful case restores
+  full fallback coverage without deleting reachable code or relaxing a gate.
+- Independent code/proof review found no remaining actionable findings. The
+  guided-log parser's duplicate-record finding was reproduced, fixed and
+  re-reviewed; its positive and malformed-record behavior checks pass.
+
+Raw logs, full JSON, frozen before/after binaries and hashes, generated jobs,
+parser summaries and profiles are under `artifacts/benchmark004`:
+`guided-{baseline,candidate}`, `guided-{baseline,candidate}.log`,
+`guided-{baseline,candidate}-summary.json`, `guided-{baseline,candidate}-bin`,
+`guided-candidate-flow100.nettrace`, `guided-candidate-flow100-stacks.json`,
+and `verification-final`. `TRB-Issue-119` retains the earlier A* setup exception
+separately; the six later successful A* benchmark launches are not a fix.
+
+#### Follow-up: ordinary-frame control and shared containment work
+
+On 2026-09-11 (UTC), a bounded A*/100 control reused one frozen generated runner and
+the same shared dependencies, swapping only GridForge DLL/PDB between the
+pre-rejection and post-rejection versions. Execution order was after / before /
+before / after. This uses the generated runner's no-acknowledgement console
+host, **not** a parent-driven BenchmarkDotNet capture; keep it separate from
+the historical timing table.
+
+| Launch order | GridForge version | Ordinary-frame median | Periodic-frame median |
+| --- | --- | ---: | ---: |
+| 1 | After rejection | 2.697 ms | 143.338 ms |
+| 2 | Before rejection | 2.625 ms | 1,273.634 ms |
+| 3 | Before rejection | 3.177 ms | 1,277.752 ms |
+| 4 | After rejection | 2.711 ms | 147.552 ms |
+
+Each process retains one warmup, three actual and one diagnostic 64-frame
+block. Independent analysis checks all 20 records / 1,280 exported frames,
+including exact Int64 replay, zero current-thread allocations and zero
+collection-change masks. Actual-only counts are 384 frames per version:
+360 ordinary and 24 periodic. The two unchanged-before launches themselves
+vary substantially. This control does not consistently reproduce the earlier
+ordinary A* increase; it does not prove that no causal regression is possible
+or identify a JIT mechanism. The periodic improvement remains large in every
+launch. All four processes complete without the setup exception.
+
+Source review finds that ordinary A* guide following does not normally enter
+the changed segment helper. Occupancy updates do share its FixedMathSharp
+point-containment implementation. Do not confuse that source distinction with
+measured per-frame call counts or a proven cause of timing variability.
+
+The follow-up removes unnecessary query-point transforms from
+FixedMathSharp convex containment. All four callers supply a world point and
+zero local offset. A single internal method widens that point once; polygon
+rotation, edge order, wide predicates and boundary inclusion stay unchanged.
+The unused internal offset argument and forwarding overload are removed, with
+no public API change. Independent code/proof review finds no actionable issues.
+
+Eight FixedMathSharp microbenchmark cases cover inside/outside queries,
+four/six vertices and zero/30-degree rotation. Three fresh launches per case
+show **26.3-37.0% lower standard BDN means**, with zero allocation/GC reports.
+The default adaptive/outlier policy is retained and documented: all-raw actual
+means also improve **26.2-36.9%**, and every corresponding launch-level raw
+median decreases. These are isolated containment results, not frame savings.
+
+#### Fresh guided-frame comparison
+
+The same three-case, three-launch, one-warmup/three-actual protocol above was
+repeated against the current local stack, before and after the FixedMathSharp
+change. Before source heads are Trailblazer `f62f35a`, GridForge `b3e60f3`,
+FixedMathSharp `839bbdc`, and SwiftCollections `4b5715b`. Only the two
+FixedMathSharp containment implementation files change in production source.
+
+Each version retains 27 actual blocks / 1,728 actual frames, plus nine warmup
+and nine diagnostic blocks. Independent audit checks all 45 records / 2,880
+exported frames per version, every array, all timed operations against full
+BDN JSON, and exact Int64 replay across versions and stages. All nested
+allocation and collection observations, and all BDN memory diagnostics, are
+zero. All 18 benchmark children complete successfully.
+
+Actual-only times in milliseconds:
+
+| Case | Ordinary median before / after | Periodic median before / after | Whole 64-frame block median before / after |
+| --- | ---: | ---: | ---: |
+| A*/100 | 2.692 / 2.554 | 137.949 / 121.561 | 713.590 / 643.311 |
+| Flow/100 | 3.690 / 3.402 | 108.988 / 97.084 | 657.504 / 593.096 |
+| Flow/500 | 20.250 / 19.735 | 469.895 / 405.887 | 3,066.814 / 2,747.608 |
+
+Whole-block medians decrease **9.8% / 9.8% / 10.4%**. Observed nested-frame
+P99 changes **143.800 / 110.646 / 484.510 ms** to
+**126.596 / 98.876 / 423.174 ms**, and maximum changes
+**149.280 / 114.700 / 504.717 ms** to **135.342 / 104.784 / 442.627 ms**.
+Every case still has **576/576 actual frames above 2 ms** and **36/576 above
+31.25 ms**. All observations above 31.25 ms occur at periodic positions
+0/16/32/48. Do not average away those peaks.
+
+Ordinary-frame variability remains material. Relative to the same ordinal
+baseline launch, candidate A*/100 launch 2 is 8.2% slower in ordinary median;
+Flow/500 launch 2 is 12.7% slower. The latter's three actual blocks have ordinary
+medians **23.766 / 23.611 / 23.692 ms**, versus roughly 18-19 ms in the other
+candidate launches. It is not a single removable outlier. Periodic medians
+improve in all ordinal comparisons, but these are correlated frames and
+sequential process launches, not matched statistical pairs or stationary
+throughput guarantees.
+
+Both actual-child archives contain the same 63 paths. Six DLL/PDB files differ:
+FixedMathSharp, GridForge and the benchmark assembly. This is a normal rebuilt
+comparison, not a single-DLL swap. The generated guided runner is byte-identical.
+Portable-PDB document checksums verify unchanged Trailblazer, GridForge,
+benchmark and generated source; only the two intended FixedMathSharp documents
+differ. The micro and guided captures use different build graphs, but all 200
+authored FixedMathSharp source checksums match for each corresponding variant.
+
+#### Residual cost and next boundary
+
+A separate candidate Flow/100 sampled-thread-time profile covers five replay-
+checked 64-frame blocks. Restricting stacks to `RunMeasured` excludes setup
+and preparation; it still includes benchmark validation outside the nested
+frame timer. Mutually exclusive stack groups account for approximately **61.4%
+direct-heading work, 25.7% Flow sampling and 12.9% other measured-block work**.
+These are sampled shares, not exact per-frame call counts or a speed comparison.
+
+Within that root, `GridTracer.TraceIntervalsInto` accounts for about **49.0%**
+inclusively and planar interval solving **36.7%**; Flow body-segment/anchor
+validation accounts for about **13.4%**. These nested shares overlap. Long
+blocked-ray tracing remains the first priority, with guide-sampling geometry
+the next distinct cost. Repeatedly transformed polygon vertices and the
+segment-AABB candidate scan remain candidates for measurement, not approved
+shortcuts. Preserve full-domain geometry, candidate accounting, dependency
+and failure order; do not stagger/disable rechecks or tighten budgets to pass.
+
+The focused containment improvement is measured; `TRB-Benchmark-005` remains
+active because guided-frame budget acceptance is still not met.
+
+#### Containment slice verification
+
+All eight solution builds against the unreleased local stack pass with zero
+warnings/errors, covering both library targets. The full test runs and exact
+coverage reports pass in both configurations:
+
+| Repository | Configuration | Passing tests | Covered lines | Covered branches | Fully covered methods |
+| --- | --- | ---: | ---: | ---: | ---: |
+| FixedMathSharp | Release | 2,708 + 8 Chronicler | 47,858/47,858 | 8,828/8,828 | 3,452/3,452 |
+| FixedMathSharp | ReleaseLean | 2,687 + 8 Chronicler | 47,951/47,951 | 8,828/8,828 | 3,448/3,448 |
+| GridForge | Release | 844 | 8,861/8,861 | 3,787/3,787 | 1,115/1,115 |
+| GridForge | ReleaseLean | 844 | 8,861/8,861 | 3,787/3,787 | 1,115/1,115 |
+| Gravitas | Release | 3,950 | 56,093/56,093 | 15,906/15,906 | 5,341/5,341 |
+| Gravitas | ReleaseLean | 3,895 | 56,091/56,091 | 15,906/15,906 | 5,340/5,340 |
+| Trailblazer | Release | 2,467 + 65 adapter | 30,842/30,842 | 12,089/12,089 | 3,011/3,011 |
+| Trailblazer | ReleaseLean | 2,405 + 65 adapter | 30,842/30,842 | 12,089/12,089 | 3,011/3,011 |
+
+FixedMathSharp coverage includes its core and FluentAssertions assemblies;
+the separate Chronicler tests run without contributing to that coverage gate.
+Trailblazer reports merge core and Gravitas adapter coverage. These are local
+Windows checks, not Linux CI or released-package validation.
+
+Eight new literal containment cases pass on baseline and candidate and all
+fail under a deliberate incorrect-scaling mutation. The restored implementation
+passes all 38 focused relation tests. Independent source/proof, raw timing,
+replay, binary-provenance and profile audits find no remaining actionable
+issues. The guided-log parser's positive and malformed-record checks also pass.
+
+Evidence is under `artifacts/benchmark005`: `ordinary-control-*.log`,
+`ordinary-control-summary.json`, `control-{before,after}`, `control-hashes.json`,
+the new `fms-containment-*` / `guided-*` captures, and `verification` build/test
+logs and exact coverage reports. The controls' shared
+generated runtime is intentionally not claimed to be bit-identical to the
+historical parent snapshots.
+
+#### Follow-up: per-edge rejection measured and withdrawn
+
+On 2026-09-11, GridForge `GF-Benchmark-005` tested skipping exact intersection
+against an individual footprint edge when both endpoints are strictly on the
+same side of the ray's supporting line. Consecutive widened orientation signs
+were reused, and mixed/zero signs retained the existing solver. The candidate
+was correct in the reviewed cases but **was not retained**: its narrow gains
+did not establish a useful, consistent improvement in complete guided frames.
+The earlier whole-footprint rejection remains in place; there is no new runtime
+change in this slice.
+
+GridForge now has a `grid-planar-interval` benchmark for crossings, vertex
+touches and one-raw strict misses on rectangles and both hex orientations.
+Three-launch adaptive captures show hex touch means decreasing 3.7%/6.6%, but
+crossing means changing +0.8%/-0.3%/+1.7% (flat hex/pointy hex/rectangle).
+Unchanged flat-hex/rectangle strict-miss controls increase 3.7%/2.0%; they return
+before the proposed guard. All-raw Actual means have the same directions.
+These descriptive differences do not establish a universal regression,
+statistical noise threshold or code-generation cause. GridForge's tracker
+retains the complete micro comparison table and no-change decision; per-launch
+distributions are in `artifacts/benchmark005/planar-edge-audit.json`.
+
+The pointy-hex strict-miss **baseline is incomplete**: launch 2 reports a
+`NullReferenceException` after 13 actual iterations, and launch 3 never runs.
+`GF-Issue-006` retains the failing actual child/source/hash snapshot and two
+successful direct frozen-runner replays. Those console-host replays are not
+replacement parent-driven launches. The original capture has eight complete
+cases, with 25 successful children and one failure; the candidate completes all
+nine cases / 27 children. Exclude the partial baseline case from comparisons
+and do not treat its unknown allocation diagnostic as zero. This is separate
+from `TRB-Issue-119`; neither exception has an established cause or fix.
+
+The guided comparison repeats the three-case protocol above on the same
+Windows/.NET 8.0.29 host. Baseline source heads are Trailblazer `03b4975`,
+GridForge `b3e60f3`, FixedMathSharp `e8a2ab5` and SwiftCollections `4b5715b`.
+Only the GridForge planar-interval implementation changes in production source
+for the experiment. Use `guided-ray-baseline` and `guided-ray-candidate` as
+distinct artifact labels; all builds, micro runs and guided runs are serial.
+
+Actual-only times, milliseconds; **candidate means the withdrawn experiment**:
+
+| Case | Ordinary median before / candidate | Periodic median before / candidate | Whole 64-frame block median before / candidate |
+| --- | ---: | ---: | ---: |
+| A*/100 | 2.444 / 2.445 | 119.628 / 116.655 | 626.401 / 611.927 |
+| Flow/100 | 3.256 / 3.288 | 95.537 / 94.493 | 578.179 / 575.558 |
+| Flow/500 | 18.252 / 19.393 | 398.497 / 401.301 | 2,683.747 / 2,745.125 |
+
+Whole-block medians change **-2.3% / -0.5% / +2.3%**. Observed full-frame
+P99 changes **122.592 / 98.003 / 415.668 ms** to
+**118.611 / 95.329 / 418.483 ms**. Maximum changes
+**125.781 / 100.410 / 426.656 ms** to **119.799 / 101.762 / 429.244 ms**.
+Each case still has **576/576 actual frames above 2 ms** and **36/576 above
+31.25 ms**, all at periodic positions 0/16/32/48. Flow/500 ordinary medians
+are higher in all three ordinal candidate launches (+2.0% to +7.4%). Whole-block
+directions vary across launches for every case. These correlated observations
+are not randomized matched pairs; no causal ordinary-frame regression is claimed.
+
+Each version has 27 actual blocks / 1,728 actual frames, plus nine warmup and
+nine diagnostic blocks. Independent audit verifies all 45 records / 2,880
+exported frames per version, exact Int64 replay across versions/stages,
+zero current-thread frame allocations and collection-change masks, and all
+timed operations against full BDN JSON. All 18 guided children exit cleanly;
+the six A* launches add watch evidence, not a resolution of `TRB-Issue-119`.
+
+Actual guided child archives each contain 63 files. Only GridForge and the
+benchmark DLL/PDB pairs differ; the generated guided runner is byte-identical.
+Portable-PDB document checks show only
+`GridCellGeometry.NavigationBodySegment.cs` changed among authored source
+inputs. All 110 GridForge and 200 FixedMathSharp authored documents match the
+corresponding micro capture for each variant. These are actual-child source and
+binary checks, not historical parent-output attribution or proof of identical
+native compilation.
+
+Eight new literal GridForge cases retain reversed/closing-edge crossings,
+vertex boundaries and exact raw rounding. All pass on unchanged and candidate
+runtime; an intentionally wrong whole-prism-rejection mutation fails all eight.
+A separate 33,324-query frozen-binary probe returns identical booleans/raw
+intervals across both variants, including extreme-coordinate and one-raw cases.
+The runtime candidate is removed; the behavior checks, benchmark fixture and
+investigation evidence remain. Independent source/proof and evidence reviews
+support that disposition.
+
+Full local-stack Release and ReleaseLean validation passes after withdrawing
+the guard:
+
+| Repository | Passing tests, Release / Lean | Covered lines | Covered branches | Fully covered methods |
+| --- | ---: | ---: | ---: | ---: |
+| GridForge | 852 / 852 | 8,861/8,861 | 3,787/3,787 | 1,115/1,115 |
+| Trailblazer, including adapter | 2,467 + 65 / 2,405 + 65 | 30,842/30,842 | 12,089/12,089 | 3,011/3,011 |
+
+Both configurations build both library targets with zero warnings/errors.
+These are local Windows checks, not Linux CI or released-package validation;
+FixedMathSharp and Gravitas did not change and their suites were not rerun in
+this slice. Trailblazer coverage merges its core and Gravitas adapter reports.
+An additional final restored-source GridForge run passes the same Release/Lean
+gates and all **849 Debug tests**, with zero build warnings/errors. The guided-
+log parser's positive and malformed-record behavior checks also pass.
+
+Evidence remains under `artifacts/benchmark005`: `planar-edge-*`,
+`guided-ray-*`, `edge-source-{baseline,candidate}`, `planar-replay-*`,
+`ray-guard-mutation.log`, `ray-focused-*.log`, `ray-verification`,
+`ray-restored-gridforge` and `ray-parser-tests.log`.
+The micro audit explicitly distinguishes a known incomplete baseline from
+successful integrity checks; it does not silently accept failed measurements.
+
+**Next hypothesis at that checkpoint:** Reduce repeated transformed-vertex work in
+FixedMathSharp containment, independently of the rejected edge guard. The prior
+measured-root profile remains relevant to the unchanged committed runtime; no
+new speedup is promised. Preserve full-domain wide arithmetic, closing-edge
+and early-exit behavior, and existing caller validation. Candidate enumeration,
+sparse snapshots, geometry-failure order and synchronous LOS cadence remain
+constraints, not performance knobs. `TRB-Benchmark-005` remains active.
+
+#### Follow-up: reuse wide rotated endpoints inside containment
+
+On 2026-09-13 UTC, keep the one-method FixedMathSharp change that carries each
+rotated endpoint into the next polygon edge and widens point-minus-origin once.
+Wide rotation is linear without scalar rounding, so subtracting the rotated
+endpoints produces exactly the previous edge. Full-domain intermediates fit
+`Signed192` and the determinant fits `Signed320`. Authored edge order, the closing
+edge, earliest rejection and public validation remain unchanged. No cache, new
+API, candidate pruning, budget change or deferred LOS recheck is introduced.
+
+Fresh serial Release captures use the existing 100x100 wall-detour fixture,
+32 Hz clock, synchronized 16-frame rechecks, three launches per case and three
+actual 64-frame blocks per launch. The machine/runtime remain Windows 11,
+i7-9700K, .NET 8.0.29 and BDN 0.15.8. Baseline source heads are Trailblazer
+`5841b26`, GridForge `b19f373`, FixedMathSharp `e8a2ab5`, SwiftCollections
+`4b5715b` and Gravitas `42af506`. The only runtime edit is containment in FMS.
+
+| Case | Ordinary median, before -> after | Recheck median, before -> after | All-frame P99, before -> after | 64-frame block median, before -> after |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 | 2.492 -> 2.489 ms | 118.644 -> 107.127 ms | 119.746 -> 109.664 ms | 628.478 -> 580.658 ms (-7.6%) |
+| Flow/100 | 3.337 -> 3.132 ms | 96.029 -> 86.388 ms | 98.386 -> 88.019 ms | 574.462 -> 526.588 ms (-8.3%) |
+| Flow/500 | 18.277 -> 16.751 ms | 392.543 -> 353.334 ms | 410.771 -> 368.822 ms | 2,697.504 -> 2,432.333 ms (-9.8%) |
+
+All nine corresponding launch-level block and recheck medians decrease.
+Ordinary A* is effectively unchanged in aggregate and mixed by launch; do not
+claim every kind of frame improved. All-frame maxima decrease from
+125.908 / 100.961 / 431.662 ms to 112.192 / 91.839 / 383.899 ms. No sample is
+trimmed. Each capture completes all nine children, 27 actual, nine warmup and
+nine diagnostic blocks. Independent audit verifies all 45 records / 2,880
+frame checksums across versions as exact Int64 values, with zero frame bytes
+and collections. Timing summaries use the 1,728 actual frames per version.
+The whole block includes benchmark instrumentation/validation; it is not a
+per-frame budget. All 36 actual recheck frames per case still exceed 31.25 ms.
+
+The executed-child archives each contain 63 files; only FixedMathSharp and
+benchmark DLL/PDB pairs differ. Generated source/project/build files match.
+Portable-PDB document checks confirm the sole authored-source difference is
+`WideConvex2dRelations.cs`; all benchmark and downstream source inputs match.
+This is a normal rebuilt comparison, not proof of identical native compilation.
+
+**Incomplete microbenchmarks:** Both separately labeled unchanged FMS baselines
+fail in `Outside(4 vertices, 30 degrees)`, launch 2: one native access violation,
+one managed NRE in `GetWorldPoint`. Each executes only 23/24 planned children.
+Neither capture, including its partial statistics, is used for performance
+comparison. No candidate microcomparison or isolated-math speedup is claimed.
+FMS tracks this as `FMS-Issue-018`; one frozen-child diagnostic replay with
+first-chance native-fault capture passes without a dump. It changes hosting and
+debugger timing and does not repair either baseline or establish a fix. The
+separate `TRB-Issue-119` and `GF-Issue-006` were subsequently closed as unreproduced,
+without a proven common cause or fix; their trackers retain the evidence.
+
+**Remaining work:** A fresh five-block Flow/100 profile using the archived
+candidate binaries attributes 58.5% of measured-root sampled time to direct
+heading, 28.7% to guide sampling and 12.7% elsewhere. Within direct heading,
+`GridTracer.TraceIntervalsInto` is 43.2% of the root inclusive and planar interval
+calculation 27.0%; direct-heading containment is 9.8%. Guide-sampling body-anchor
+validation is a separate 10.9%. These nested shares overlap and are approximate stack
+samples, not exact call counts or independently additive savings. All five
+profile blocks retain matching frame checksums and zero frame allocation.
+
+Next, inspect repeated endpoint/edge work in the remaining planar-interval path
+for a measured consolidation, preserving exact raw interval results and failure
+order. Do not revive the rejected per-edge guard or add speculative public
+geometry machinery. Keep Flow sampling as its own measured cost. This slice
+improves the existing behavior; it does not close `TRB-Benchmark-005` or make
+the stress fixture fit a fixed frame.
+
+Evidence is retained under `artifacts/benchmark005`: `guided-vertex-*`,
+`vertex-source-audit.json`, `vertex-profile-*`, `fms-vertex-baseline*`,
+`fms-vertex-fault-probe` and the eight new FMS boundary cases. Deliberately
+omitting the closing edge fails all six new closing-edge cases. Source/proof
+and Ponytail reviews find no actionable issue in the containment change.
+
+Full local-stack solution builds and tests pass in Release and ReleaseLean,
+with zero build warnings/errors and exact reachable coverage:
+
+| Repository | Tests, Release / Lean | Covered lines, Release / Lean | Covered branches | Fully covered methods, Release / Lean |
+| --- | ---: | ---: | ---: | ---: |
+| FixedMathSharp core + Chronicler | 2,716 + 8 / 2,695 + 8 | 47,856 / 47,949 | 8,828 | 3,452 / 3,448 |
+| GridForge | 852 / 852 | 8,861 / 8,861 | 3,787 | 1,115 / 1,115 |
+| Gravitas | 3,950 / 3,895 | 56,093 / 56,091 | 15,906 | 5,341 / 5,340 |
+| Trailblazer core + adapter | 2,467 + 65 / 2,405 + 65 | 30,842 / 30,842 | 12,089 | 3,011 / 3,011 |
+
+Every listed covered count equals its total. FMS coverage includes
+FluentAssertions, not its separate Chronicler package; Trailblazer merges core
+and adapter coverage. Both library targets build. These are local Windows
+checks, not Linux CI or released-package validation.
+
+The first FMS Lean run failed its unchanged product-comparison allocation guard
+at 2,208 bytes. A focused test-only correction uses the repository's existing
+warmed-allocation helper for one shared 64-iteration operation; exact zero bytes
+and checksum assertions remain. An intentional allocation mutation fails at
+5,632 bytes and is removed. `FMS-Issue-019` retains the original burst without
+allocator attribution or a claim that flakiness is cured. The failed first
+matrix remains in `vertex-verification`; all final green logs/reports are in
+`vertex-verification-final`. No new test project, CI, runner framework or runtime
+workaround is added.
+
+#### Follow-up: profile the remaining planar-interval work
+
+On 2026-09-13 UTC, a profiling-only pass refreshes the baseline after the
+endpoint-reuse changes were committed. No runtime, test, benchmark, dependency,
+budget or LOS-cadence change is made. Source heads are Trailblazer `864225a`,
+GridForge `b19f373`, FixedMathSharp `eec40bf`, SwiftCollections `4b5715b` and
+Gravitas `42af506`. The same Windows/i7-9700K/.NET 8.0.29 local-source Release
+protocol runs serially, without competing builds, tests or profiles.
+
+| Case | Ordinary median | Recheck median | All-frame P99 | All-frame maximum | 64-frame block median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A*/100 | 2.420 ms | 105.639 ms | 107.088 ms | 115.947 ms | 571.505 ms |
+| Flow/100 | 3.060 ms | 88.105 ms | 90.970 ms | 94.324 ms | 539.468 ms |
+| Flow/500 | 16.857 ms | 354.757 ms | 366.528 ms | 396.471 ms | 2,441.737 ms |
+
+This is a refreshed baseline, not another optimization or a before/after claim.
+All nine children complete: 27 actual, nine warmup and nine diagnostic blocks.
+The audit retains all 45 records / 2,880 frame checksums, with zero measured
+frame allocation and collections; timings use the 1,728 actual frames. Every
+case still has 36/36 actual recheck frames above 31.25 ms. No outlier is removed.
+Whole-block timings include benchmark instrumentation/validation, not just the
+fixed frames.
+
+Separate profiles reuse all 63 files from that executed child, adding only the
+existing probe entry point and its source copy. Portable-PDB checks match the
+authored benchmark and five local runtime assemblies' source documents to the
+current checkout. Profiles capture 20 A*/100, 20 Flow/100 and ten Flow/500
+blocks, excluding setup/preparation from the `RunMeasured` attribution root.
+All 50 blocks / 3,200 frame checksums match the baseline exactly as Int64 values,
+with zero frame allocation and collections. These longer profiles confirm the
+earlier Flow/100 signal across the other selected workloads:
+
+| Sampled share of the measured root | A*/100 | Flow/100 | Flow/500 |
+| --- | ---: | ---: | ---: |
+| Direct-heading work, inclusive | 66.4% | 58.8% | 50.5% |
+| Its `TraceIntervalsInto`, inclusive | 39.8% | 45.5% | 37.0% |
+| Its planar interval calculation, inclusive | 25.1% | 27.4% | 23.5% |
+| Containment, across all callers | 10.5% | 10.2% | 11.0% |
+| Direct-heading segment intersection, inclusive | 7.3% | 7.1% | 5.9% |
+| Flow guide-sampling body-anchor validation, inclusive | n/a | 12.9% | 12.9% |
+
+Nested rows overlap; they are approximate sampled attribution, not additive
+savings or exact invocation counts. Profiles cover about 13.1 / 12.2 / 28.9
+seconds of measured-root sampled time. This root includes benchmark validation
+and replay hashing outside the inner host-frame timer. Profiles are not timing
+comparisons with the unprofiled baseline. Absence of a distinct A* sampling
+stack is not a claim that A* sampling is free.
+
+**Next experiment:** Specialize exact zero-rotation containment privately inside
+FixedMathSharp's existing implementation. GridForge's endpoint and prism checks
+use the no-rotation overload, which currently still constructs a rotation frame
+and performs general wide vertex rotation. At zero rotation, the determinant
+can use widened raw differences directly: the current determinant is the same
+expression multiplied by the positive scale squared. Preserve vertex-count
+validation, both windings, repeated/collinear and closing edges, and earliest
+mixed-sign rejection. Never narrow `point - origin - offset` or reconstruct
+world vertices through saturating scalar arithmetic. Keep nonzero rotation
+unchanged and use the existing rotated benchmark cases as controls. This is a
+source-supported hypothesis, not implemented or measured as a speedup here.
+
+Streamed interval extrema can separately replace the small parameter array and
+deduplication pass: duplicates do not affect min/max. It is lower priority
+because it leaves the measured wide math intact. Reusing supporting-line signs
+would add bookkeeping, and those signs cannot replace endpoint containment
+predicates. Neither warrants bundling into the first experiment. The rejected
+per-edge guard remains rejected; no new geometry API, cache, framework or CI
+project is proposed.
+
+Containment alone cannot explain enough of the measured cost to make the stress
+fixture fit a fixed frame. Remeasure complete guided frames after the focused
+experiment, then revisit remaining interval/tracer work and the separate Flow
+body-validation cost. `TRB-Benchmark-005` stays active. No historical exception
+is reproduced or resolved by these successful captures.
+
+Evidence: `artifacts/benchmark005/guided-interval-baseline*`,
+`interval-profile-*`, `interval-source-audit.json`, `collect-interval-profiles.ps1` and
+`audit-interval-profiles.ps1`. The Release benchmark build passes with zero
+warnings/errors. Full unit/coverage and Lean matrices are not rerun in this
+profiling-only pass; the preceding committed-source validation remains the
+historical record, not a new validation claim.
+Independent raw-evidence/source review verifies the results and attribution;
+the overview now makes the measured-root denominator explicit. The Ponytail
+review finds no unnecessary scope in the proposed next experiment.
+
+#### Follow-up: remove the measured geometry work
+
+On 2026-09-13 UTC, the coordinated working trees implement the next reductions
+against GridForge `b19f373`, FixedMathSharp `eec40bf` and Trailblazer `3bf1b87`.
+The benchmark source is unchanged. Public APIs, query budgets, candidate
+accounting, dependencies and the default synchronous 16-frame LOS cadence stay
+unchanged.
+
+- **GridForge (`GF-Benchmark-006`):** Preserve admission against the complete
+  address range, but narrow rectangular candidate geometry to conservative
+  per-column Z ranges. Use actual cell centers, closed boundaries and guarded
+  rounding; retain Y candidates and fall back for horizontal/vertical rays,
+  unrepresentable arithmetic and unsupported topology. Rectangular containment
+  uses canonical closed bounds. Eligible rectangular interval queries use exact
+  slab comparisons before rounding only the selected entry/exit parameters.
+- **FixedMathSharp:** Zero-angle convex containment uses widened raw differences
+  instead of general rotation. Raw segment endpoint-distance comparisons reuse
+  the existing exact strict capsule predicate, removing the unused rational
+  projection bridge. For a nondegenerate endpoint-authored 2D capsule, a
+  closed-contained start and strictly contained end return `[0,1]` without a
+  boundary solve. Defer unused dot products until needed; end-boundary,
+  zero-axis and rotated/general fallback paths remain.
+- **Trailblazer:** Flow sampling reuses the existing cache's exact immutable-root
+  dependency proof within one call instead of walking the same stamp three or
+  four times. Changed roots still require full comparison. Every live payload
+  generation/invalidation lookup and world-sequence check stays at its existing
+  boundary. The held guide lock fixes payload identity; no retained proof,
+  new cache or public API is needed.
+- **Compatibility correction during review:** An early column candidate skipped
+  horizontal collinear contacts whose extrapolated parameter rounds onto a
+  finite endpoint. Literal forward/reverse regressions now preserve `[1,1]` /
+  `[0,0]` through the original horizontal path. The intermediate `column`
+  capture predates this correction and is not the final source. No known
+  regression is left open or hidden by a changed expectation.
+
+The serial Windows/i7-9700K/.NET 8.0.29 Release protocol is unchanged. Each
+capture has three fresh launches per selected case, one warmup and three actual
+64-frame blocks per launch, plus diagnostic blocks. The final `flow-proof`
+capture and refreshed `interval-baseline` compare as follows:
+
+| Case | Ordinary median before / after | Recheck median before / after | All-frame P99 before / after | 64-frame block median before / after |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 | 2.420 / 2.070 ms | 105.639 / 28.325 ms | 107.088 / 28.912 ms | 571.505 / 238.710 ms |
+| Flow/100 | 3.060 / 1.303 ms | 88.105 / 19.141 ms | 90.970 / 19.810 ms | 539.468 / 153.375 ms |
+| Flow/500 | 16.857 / 7.442 ms | 354.757 / 90.386 ms | 366.528 / 94.696 ms | 2,441.737 / 801.356 ms |
+
+Recheck reductions are **73.2% / 78.3% / 74.5%**; whole-block reductions are
+**58.2% / 71.6% / 67.2%**. Blocks include validation/hashing outside the host
+frame timer; dividing their durations by 64 does not establish frame latency.
+Actual timing uses 1,728 frames per capture, with no outlier removal. These are
+descriptive serial local measurements, not randomized paired trials or a
+cross-platform guarantee. A*/500 remains outside this selected capture.
+
+Intermediate captures isolate meaningful steps. In particular, `distance` to
+`slab` changes exactly one authored GridForge runtime document: recheck medians
+improve 27.5% / 38.8% / 35.6%, with improvement in all nine launch medians.
+`slab` to `endpoints` combines the final raw-distance and capsule changes in
+FixedMathSharp; do not attribute their gains separately. Ordinary A* is
+effectively unchanged in that last step (+0.216%); ordinary timing does not
+improve uniformly across every intermediate launch.
+
+The subsequent `endpoints` to `flow-proof` step changes only the Flow guide
+lease in authored runtime source. Ordinary Flow/100 and Flow/500 medians move
+from **1.590 / 9.671 ms** to **1.303 / 7.442 ms**; their block medians move from
+**177.332 / 967.227 ms** to **153.375 / 801.356 ms**. The unchanged A* control
+also moves (ordinary **2.255 to 2.070 ms**, block **254.771 to 238.710 ms**).
+Do not attribute that control movement, or every captured Flow difference,
+uniquely to the proof-reuse patch.
+
+The final independent audit verifies baseline, `endpoints` and `flow-proof`:
+27 successful children, 135 properly staged records and **8,640 exact
+signed-Int64 frame checksums**, with zero measured frame allocation/GC. Raw
+summaries and full BDN measurements agree. All 189 retained child files and
+18 PE/PDB identities verify; all 697 final authored source hashes match the
+checkout. Baseline to final changes nine runtime documents (FMS five,
+GridForge three, Trailblazer one). Benchmark and Swift sources are unchanged;
+FMS/GridForge DLLs and PDBs are byte-identical between the last two captures.
+Earlier geometry-stage audits remain in `guided-final-endpoints-review-audit.json`;
+the final extension is `guided-flow-proof-review-audit.json`.
+
+**Remaining acceptance:** Final rechecks above 31.25 ms are **0/36 A*/100,
+0/36 Flow/100 and 36/36 Flow/500**; maxima are **29.805 / 20.400 / 97.517 ms**.
+Ordinary frames all fit 31.25 ms; all 540 Flow/100 ordinary frames also fit
+the smaller 2 ms navigation allowance. That allowance still has misses in
+the other cases and all rechecks. Keep `TRB-Benchmark-005` active; neither a
+budget increase nor
+spreading/skipping LOS checks is used to manufacture acceptance. A separate
+`endpoints` Flow/100 profile, before the Flow proof-reuse patch, puts planar
+interval calculation at about 1.5% of sampled `RunMeasured` time versus 27.4%
+before, and tracing at 8.9% versus
+45.5%. The original geometry bottleneck is substantially reduced, not evidence
+that all guided-frame costs are solved. Shares overlap and include benchmark
+validation; they are not additive pure-frame savings.
+
+Tests cover full-domain differences, one-raw boundaries, degenerate/reversed
+segments, rounded tangencies, exact interval misses, sparse candidates and
+unchanged capacity/failure precedence. Deliberate broken closing-edge,
+narrowed-difference, rounded-slab and capsule-boundary mutations fail the new
+behavior tests, then pass with the correct implementation restored. Independent
+correctness and Ponytail reviews find no remaining actionable issues. No new
+test project, CI framework, public geometry API or cache is added.
+Three additional Flow cases cover publication after initial validation and
+exact cache invalidation during a rejoin. Removing the acquired-graph check or
+the final cache lookup makes sampling incorrectly succeed and the new tests
+fail, as their mutation runs demonstrate. The first characterization run's
+wrong Right heading assertion was corrected from the fixture's authored `(3,0,0)` to
+`(0,0,0)` route; that retained failure is a test-authoring error, not a runtime
+regression. Restored focused Release/Lean selections each pass 200 tests.
+
+**Full local validation:** All four solutions build both library targets with
+zero warnings/errors in Release and ReleaseLean against `UseLocalLsfStack=true`.
+Every configured line, branch and fully covered method is covered exactly,
+without new exclusions or relaxed gates. Counts below are both covered and
+total; `+` identifies the separate integration-test project.
+
+| Repository / configuration | Passed tests | Lines | Branches | Fully covered methods |
+| --- | ---: | ---: | ---: | ---: |
+| FixedMathSharp Release | 2,744 + 8 | 47,868 | 8,846 | 3,453 |
+| FixedMathSharp ReleaseLean | 2,723 + 8 | 47,961 | 8,846 | 3,449 |
+| GridForge Release | 887 | 8,957 | 3,857 | 1,118 |
+| GridForge ReleaseLean | 887 | 8,957 | 3,857 | 1,118 |
+| Gravitas Release | 3,950 | 56,093 | 15,906 | 5,341 |
+| Gravitas ReleaseLean | 3,895 | 56,091 | 15,906 | 5,340 |
+| Trailblazer Release | 2,470 + 65 | 30,847 | 12,091 | 3,011 |
+| Trailblazer ReleaseLean | 2,408 + 65 | 30,847 | 12,091 | 3,011 |
+
+The four-repository matrix passes after the geometry changes. Trailblazer's
+complete matrix passes again after its proof-reuse change; upstream source is
+unchanged between those matrices. These are local Windows source-stack checks,
+not Linux CI, released-package validation or release authorization.
+
+Evidence stays under `artifacts/benchmark005`: `guided-{zero-angle,column,
+rectangle,distance,slab,endpoints,flow-proof}*`, independent audits,
+`endpoints-profile-*`, focused/mutation logs, `reduction-verification` and
+`flow-proof-verification`.
+Use the existing guided-frame command above with a distinct artifact directory
+and `UseLocalLsfStack=true`; timings and full verification run serially.
+Historical benchmark exceptions and incomplete microcaptures remain separate
+evidence, without a claimed common cause or fix.
+
+#### Follow-up: skip membership lookup when no structural scope is closed
+
+On 2026-09-13 UTC, the next Trailblazer-only reduction is measured against
+committed `a0edce3`, with GridForge `847458b` and FixedMathSharp `c8d343c` unchanged.
+`IsSurfaceAddressClosed` now checks the two immutable closure-set counts before
+resolving address/medium membership. When both are empty, neither can contain
+the resolved component. Close-all remains the first check; selective closures
+still use the original exact lookup and both sets. This adds two conditions,
+not a cache, retained state, public API or altered work budget.
+
+Fresh `flow-proof-profile-*` captures motivated the change: in Flow/500,
+`MapIntervals` accounts for 8.54% inclusive / 4.35% exclusive sampled root time,
+and its passability call includes a redundant closure membership lookup in the
+normal open graph. Sampled shares include benchmark validation and overlap;
+they do not predict exact frame savings.
+
+The same serial guided-frame protocol compares a fresh committed-code
+`map-baseline` capture with `open-closure`. The baseline name reflects the
+initial map-lookup investigation; no map-lookup cache is included in the patch.
+
+| Case | Ordinary median before / after | Recheck median before / after | All-frame P99 before / after | 64-frame block median before / after |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 | 2.202 / 2.170 ms | 29.367 / 27.391 ms | 29.857 / 27.782 ms | 249.428 / 241.312 ms |
+| Flow/100 | 1.316 / 1.310 ms | 19.874 / 18.109 ms | 21.204 / 19.196 ms | 161.278 / 152.989 ms |
+| Flow/500 | 7.994 / 7.581 ms | 92.917 / 87.968 ms | 97.833 / 92.413 ms | 851.097 / 802.301 ms |
+
+Recheck medians improve **6.7% / 8.9% / 5.3%**; block medians improve
+**3.3% / 5.1% / 5.7%**. Ordinary A*/100 and Flow/100 medians move only slightly;
+do not claim a uniform ordinary-frame improvement. These remain descriptive
+serial Windows/i7-9700K/.NET 8.0.29 measurements, not randomized trials or
+cross-platform guarantees. No outliers are removed, and A*/500 is not measured.
+
+**Acceptance remains incomplete.** Rechecks exceeding 31.25 ms change from
+**2 / 0 / 36** to **0 / 0 / 36**, out of 36 per case. Candidate maxima are
+**28.643 / 20.572 / 93.705 ms**. All ordinary frames remain within 31.25 ms;
+only Flow/100 also fits the 2 ms navigation allowance throughout its ordinary
+frames. Keep `TRB-Benchmark-005` active. Geometry, dependency/world freshness,
+failure ordering and the synchronous 16-frame LOS cadence are unchanged.
+
+The independent audit verifies all 18 child executions and 90 staged records,
+including exact equality of all 2,880 cross-capture Int64 frame-checksum pairs
+and zero measured frame allocation/GC. Both 63-file child manifests rehash
+correctly. Portable PDBs identify exactly one changed runtime source document,
+`NavigationWorldGraph.cs`, matching the checkout; benchmark source and upstream
+binaries are unchanged. Candidate recheck launch-median ranges are below the
+baseline ranges in every case, while ordinary-frame ranges overlap.
+
+The existing medium-closure behavior test now runs for primary-only and
+additional-only ownership and verifies reopening without mutating a retained
+closed snapshot. A deliberate dropped-additional-root mutation fails the new
+row, then all 273 focused tests pass with the correct implementation restored.
+Independent correctness/Ponytail review finds no actionable issue. No upstream
+source, benchmark case, CI framework or coverage exclusion changes.
+
+The complete Trailblazer solution builds both library targets in Release and
+ReleaseLean against the local source stack with zero warnings/errors. Tests
+pass **2,471 + 65** and **2,409 + 65**, respectively. Both configurations retain
+exact **100% line/branch/fully covered method coverage**: **30,849 / 12,095 /
+3,011** covered and total, including the adapter assembly. No upstream source
+is changed or claimed newly validated by a separate upstream test matrix.
+
+Evidence is retained under `artifacts/benchmark005/guided-{map-baseline,
+open-closure}*`, `flow-proof-profile-*`, `closure-mutation-red.log`,
+`closure-focused-green.log`, `guided-open-closure-review-audit.md` and
+`open-closure-verification`.
+
+#### Follow-up: inspect semantic cost without rebuilding node geometry
+
+On 2026-09-13 UTC, the next pass starts from Trailblazer `378247d`, with
+GridForge `847458b`, FixedMathSharp `c8d343c` and SwiftCollections `4b5715b`
+unchanged. The retained change is a small cleanup, **not a demonstrated
+guided-frame performance improvement**.
+
+`NavigationRayWork.IsSemanticCostNeutral` needs only the destination cell's
+enter cost and area rule. It now calls the existing effective-cell resolver
+instead of reconstructing a complete node state and prism. Every caller has
+already mapped and admitted that exact target against the same immutable graph.
+Overlay, baked and default-cell precedence remain intact; live-world freshness,
+closure admission, dependency recording, cost overflow and work meters are
+unchanged. There is no cache, added state, public API or scheduling change.
+
+The existing surcharge theory now also tests overlay cell/area costs in Solid,
+Gas and Liquid, with exact traversal cost and non-neutrality assertions. A
+deliberate baked-only lookup fails all six new successful overlay cases; the
+effective-cell implementation passes. Overlay overflow is covered too.
+Independent correctness/Ponytail review finds no actionable issue.
+
+The same guided-frame protocol runs original / candidate / original control /
+identical candidate confirmation, with three launches per case and no trimming.
+
+| Case | Initial recheck median, original / candidate | Repeat recheck median, original / candidate |
+| --- | ---: | ---: |
+| A*/100 | 27.371 / 26.546 ms | 26.303 / 26.613 ms |
+| Flow/100 | 18.401 / 17.778 ms | 17.716 / 17.690 ms |
+| Flow/500 | 86.098 / 84.381 ms | 85.281 / 85.896 ms |
+
+The initial apparent **3.0% / 3.4% / 2.0%** recheck gains do not survive the
+control. Repeat ordinary medians move from **2.104 / 1.263 / 7.293 ms** to
+**2.115 / 1.299 / 7.340 ms**; all three repeat block medians also rise slightly.
+These serial observations do not establish a repeatable speedup or regression.
+Do not add the initial percentages to earlier improvements. Flow/100 has
+**1 / 18 / 30 / 1** ordinary frames above 2 ms across the four captures, so even
+that ordinary-frame allowance is not uniformly met. All ordinary frames remain
+below 31.25 ms; every capture still has **0 / 0 / 36** rechecks above that limit.
+`TRB-Benchmark-005` remains open.
+
+The existing isolated ray cases also give mixed, effectively flat results.
+Original / candidate medians are **11.447 / 11.525 ms** for Long,
+**0.887 / 0.867 ms** for Short and **0.3667 / 0.3668 ms** for SparseBlocked.
+These use three launches, three warmups, nine actual iterations and 32
+invocations per iteration, with candidate captured before original control.
+Short and SparseBlocked receive BenchmarkDotNet's short-iteration warning;
+SparseBlocked evaluates no edges and is an unchanged-path control. No isolated
+speedup or extrapolation to guided frames is claimed.
+
+Other investigated shortcuts are not retained: map-local lookup reuse and
+early continuation/finish guards have no convincing full-frame benefit. The
+world-sequence lock is unchanged: its writer protocol mutates state both before
+and after incrementing the sequence, so an atomic getter alone is not equivalent.
+No new runtime correctness issue, upstream change or benchmark/CI framework is
+introduced.
+
+Independent evidence review verifies all four guided captures, 8,640 exact
+cross-capture Int64 checksum pairs, zero observed frame allocation/GC, and all
+63-file child manifests. Original/control runtimes are byte-identical, as are
+candidate/confirmation runtimes. Portable PDBs identify only
+`NavigationRayWork.cs` as changed runtime source; benchmark source and upstream
+runtime files are unchanged. This is local Windows/.NET 8.0.29 evidence, not
+Linux, released-package or full-gameplay acceptance.
+
+The complete Trailblazer solution builds both library targets in Release and
+ReleaseLean against the local source stack with zero warnings/errors. Core and
+adapter tests pass **2,478 + 65** and **2,416 + 65**, respectively. Both retain
+exact **100% line/branch/fully covered method coverage**: **30,847 / 12,095 /
+3,011** covered and total. No coverage exclusion changes; no separate upstream
+test matrix is claimed for this Trailblazer-only change.
+
+Evidence remains under `artifacts/benchmark005`: `guided-ray-{local-baseline,
+map-local,unreached,finish,semantic,semantic-control,semantic-confirm}*`,
+`semantic-ray-{candidate,control}*`, `ray-semantic-*-{red,green}.log`,
+`guided-ray-semantic-review-audit.md` and `ray-semantic-verification`.
+
+#### Follow-up: reuse a bound Flow guide's successful graph proof
+
+On 2026-09-13 UTC, a fresh guided-frame profile against Trailblazer `81e0aab`
+identifies repeated immutable dependency walks in Flow status and sampling.
+Those walks account for about 14% / 16% of the sampled 100 / 500-agent operation
+root. That root includes benchmark validation outside the inner host-frame
+timer; these shares are attribution, not predicted frame-time savings.
+GridForge `847458b`, FixedMathSharp `c8d343c`, SwiftCollections `4b5715b` and
+Gravitas `42af506` remain unchanged.
+
+`NavigationFlowFieldGuideLease` now remembers the graph version of its last
+successful dependency validation. A bound lease fixes store and immutable
+payload identity; a store only publishes strictly increasing versions. One
+`long`, cleared on bind/detach, avoids retaining an old graph or repeating its
+proof. Each boundary still checks the active payload generation, cache
+invalidation and live world stamp. A new graph version revalidates dependencies;
+graph acquisition, final publication/world checks, work meters, transition
+ownership and the synchronous 16-frame LOS cadence are unchanged. This does not
+cache an overall successful guide status or remove world synchronization.
+
+The original / candidate / original control / candidate confirmation protocol
+uses three launches per case, one warmup, three actual and one diagnostic
+64-frame block per launch. The second comparison confirms the first:
+
+| Case | Repeat ordinary median, original / candidate | Repeat LOS-recheck median, original / candidate | Repeat complete-block median, original / candidate |
+| --- | ---: | ---: | ---: |
+| A*/100 (unchanged control) | 2.080 / 2.151 ms | 26.657 / 26.703 ms | 232.967 / 237.221 ms |
+| Flow/100 | 1.267 / 0.839 ms | 17.714 / 16.642 ms | 143.018 / 115.924 ms |
+| Flow/500 | 7.206 / 4.893 ms | 84.547 / 79.139 ms | 764.165 / 603.932 ms |
+
+The initial ordinary medians are 1.230 / 0.851 ms for Flow/100 and
+7.588 / 4.853 ms for Flow/500. Across both comparisons, ordinary Flow medians
+improve **31-36%**, LOS rechecks **6-10%**, and complete blocks **19-24%**.
+Complete blocks include untimed-per-frame validation and must not be presented
+as containing-frame timings. The unchanged A* ordinary median moves -3.3% then
++3.4%; no A* speedup is attributed to this Flow-only change.
+
+No outliers are trimmed. Flow/100 ordinary frames above 2 ms number
+**2 / 0 / 18 / 49** out of 540 per capture. Confirmation ordinary P99 is
+**2.124 ms**, maximum **2.253 ms**; its median improvement does not establish
+2 ms tail acceptance. Every capture still has **0 / 0 / 36** of each case's
+36 LOS rechecks above 31.25 ms. All ordinary frames are below 31.25 ms, but
+500-agent Flow ordinary medians remain above the 2 ms allowance.
+`TRB-Benchmark-005` stays active. This is substantial headway without a major
+refactor, not a solution to the remaining large synchronous-ray spikes.
+
+Behavior tests warm a proof before compatible/incompatible publication,
+same-root world mutation and cache reset/removal/disposal. A pooled guide
+rebound to another store rejects an incompatible root whose numeric version
+matches its old proof. Deliberately bypassing live checks fails the invalidation
+tests; omitting both proof resets specifically fails the pooled-store test.
+Existing publication-race, transition, budget and zero-allocation tests remain.
+Independent correctness/Ponytail and evidence reviews find no actionable issue.
+
+The complete Trailblazer solution builds both library targets with zero
+warnings/errors. Release passes **2,482 core + 65 adapter tests**; ReleaseLean
+passes **2,420 + 65**, no failures or skips. Both retain exact **100% coverage**:
+**30,853/30,853 lines, 12,097/12,097 branches and 3,011/3,011 fully covered
+methods**, with unchanged coverage settings. No new runtime correctness issue,
+upstream edit, public API, benchmark project or CI framework is introduced.
+
+Independent raw-log/BDN/export checks verify all **180 records / 11,520 frames**
+(6,912 actual frames), exact cross-capture Int64 replay and zero observed frame
+allocation/GC. All 252 archived file hashes validate. Original/control runtimes
+are byte-identical, as are candidate/confirmation runtimes. Portable PDBs
+identify only `NavigationFlowFieldGuideLease.cs` as changed source; benchmark
+and upstream source are unchanged. This is local Windows/.NET 8.0.29 evidence,
+not Linux CI, released-package or full-gameplay acceptance.
+
+Ignored evidence is under `artifacts/benchmark005`: `guided-structure-baseline*`,
+`structure-baseline-profile-*`, `guided-flow-version-{proof,control,confirm}*`,
+`flow-version-*-mutation.log`, focused logs and `flow-version-verification`.
+The existing capture/audit/verification scripts retain the protocol; no new
+benchmark tooling is required for this slice.
+
+#### Follow-up: admit traced cells without rebuilding their geometry
+
+On 2026-09-13 UTC, the next profile against Trailblazer `866d9a7` places
+roughly 10-11% of the measured Flow operation root in ray interval mapping.
+Mapping discards the node state it requests, including reconstructed prism
+geometry that the current GridForge trace has already proved representable.
+The revised mapper reads the published effective cell and obstacle count,
+reuses the exact component closure lookup and shares scalar admission with
+`TraversalEvaluator`. Open component membership and exact captured physical
+presence remain asserted invariants, not invented rejection branches.
+Dependencies are still recorded before admission; identity/sequence checks,
+failure precedence, negative proofs, work meters and live-world locks remain.
+The mapper reads intervals by readonly reference, and ordinary edge validation
+uses its existing evidence prism instead of constructing the same prism twice.
+
+FixedMathSharp `c8d343c` supplies one additional measured change:
+`CountLeadingZeroes` uses the exact integer `BitOperations.LeadingZeroCount`
+under `NET8_0_OR_GREATER`. The `netstandard2.1` implementation is unchanged.
+No public API, retained cache, package dependency or LOS cadence changes.
+GridForge `847458b`, SwiftCollections `4b5715b` and Gravitas `42af506` are unchanged.
+
+Serial original/final-candidate/original-control/final-confirmation captures
+retain the same three-launch protocol: `baseline` / `span` is the initial pair
+and `control` / `confirm` is the repeat pair (all with the `trace-state-` prefix).
+The table uses the repeat pair; each
+ordinary median has 540 actual frames, each LOS median 36, and each block median
+nine complete operations. Blocks include validation outside the host-frame timer.
+
+| Case | Repeat ordinary median, original / final | Repeat LOS median, original / final | Repeat complete-block median, original / final |
+| --- | ---: | ---: | ---: |
+| A*/100 | 2.208 / 2.129 ms | 27.499 / 25.091 ms | 242.997 / 229.679 ms |
+| Flow/100 | 0.846 / 0.851 ms | 17.306 / 15.370 ms | 118.100 / 110.210 ms |
+| Flow/500 | 5.223 / 5.051 ms | 81.639 / 73.603 ms | 636.793 / 596.292 ms |
+
+Both comparisons improve LOS medians: **12.3% then 8.8%** for A*/100,
+**13.0% then 11.2%** for Flow/100, and **9.8% then 9.8%** for Flow/500.
+Repeat complete blocks improve **5.5% / 6.7% / 6.4%**. The initial Flow/100
+ordinary improvement does not repeat and is not counted. Its ordinary P95
+worsens in both pairs, from 1.529 / 1.448 ms to 2.017 / 1.833 ms; the final
+confirmation has four ordinary frames above 2 ms, with a 2.308 ms maximum.
+Flow/100 complete-block P95 also worsens in both pairs, from 161.205 / 152.483 ms
+to 164.407 / 166.867 ms. Median improvements are not tail-acceptance claims.
+No observations are trimmed, and the intermediate mapping/refined/native captures
+are not pooled with final comparisons or claimed as independently additive wins.
+
+All seven captures preserve exact Int64 replay and zero observed frame
+allocation/GC across **315 records / 20,160 frames**, including 12,096 actual
+frames. All **441** archived file hashes validate. Portable PDB authored hashes
+match original/control and final/confirmation; only the two Trailblazer runtime
+files and `Fixed64.Statics.cs` change. Benchmark and other upstream source inputs
+are unchanged. Independent source/Ponytail and raw-evidence reviews accompany
+the existing semantic, concurrency, deterministic replay and allocation gates.
+Eleven new stationary-ray cases cover admitted and rejected profile boundaries,
+published obstacles, and same-root closed-component `Stale` results. Deliberately
+bypassing mapping admission makes all five scalar rejection cases fail.
+
+Final local Release/ReleaseLean solution builds have zero warnings or errors.
+Trailblazer passes **2,493 / 2,431** core tests plus **65** adapter tests in each
+configuration, with no failures or skips. Both configured coverage reports
+contain exactly **30,858/30,858 lines, 12,101/12,101 branches and 3,012/3,012 fully
+covered methods**, without new exclusions. FixedMathSharp, GridForge and Gravitas
+also pass their full Release/ReleaseLean suites and exact coverage gates.
+Both `netstandard2.1` and `net8.0` library targets build. Direct checks of the four
+FixedMathSharp assemblies execute 768 bit assertions; both portable helper IL
+bodies match the archived original implementation byte-for-byte. These checks
+run on the local .NET host, not on Mono or a game engine.
+
+`TRB-Benchmark-005` remains active: every 500-agent LOS recheck still exceeds
+31.25 ms, and its ordinary median still exceeds the 2 ms navigation allowance.
+The final profile removes most discarded node/prism reconstruction from mapping,
+but mapping, candidate collection, interval geometry and chain validation still
+run per ray. The next structural investigation should reduce repeated trace
+preparation/data movement while preserving complete-trace failure priority and
+dependency evidence. A stop-at-first-wall shortcut or an unlocked world stamp
+would change those contracts; neither is part of this improvement. Sampled
+world-getter attribution alone is not proof of removable lock overhead.
+
+Ignored evidence: `artifacts/benchmark005/guided-trace-state-*`,
+`trace-state-{baseline,confirm}-profile-*`, `trace-state-comparison.json`,
+`leading-zero-*`, focused/mutation logs and `trace-state-final-verification`.
+These are local Windows/.NET 8.0.29 measurements, not Linux CI or full-gameplay
+acceptance. FixedMathSharp's completed leading-zero performance record retains
+the separate arithmetic measurement and portable-target verification.
+
+#### Follow-up: reduce interval-sort payload copying
+
+On 2026-09-14 UTC, the next focused change starts from Trailblazer `74dbd15`,
+GridForge `847458b`, FixedMathSharp `29bfa28` and SwiftCollections `4b5715b`.
+Only GridForge runtime source changes (`GF-Benchmark-007`). Its existing heap
+sort carries the root interval once, moves each selected child up once and
+writes the saved interval at the final position. Comparisons take readonly
+references. The comparator, child selection and equal-key permutation are
+unchanged; a bounded parent loop replaces the open-ended loop. No cache, public
+API, retained storage, geometry shortcut or runtime-specific API is introduced.
+The same implementation supports `netstandard2.1` and `net8.0`.
+
+A fresh Flow/500 profile motivates the change: sorting accounts for about
+77 ms of 3,340 ms sampled measured-root time, falling to about 40 ms of 3,149 ms
+in the confirmation profile. Roots include benchmark validation; samples overlap
+and are not predicted frame savings. Flow/100 does not show the same inclusive
+sorting reduction, so this is not a universal isolated-sort speedup claim.
+
+Four serial captures use the existing three-case/three-launch protocol, with
+one warmup and three actual blocks per launch. Labels are `prepared-prism-baseline`
+(original), `interval-sort-candidate`, `interval-sort-control` (original again)
+and `interval-sort-confirm` (the same final candidate). The first label reflects
+an investigation only: no prepared-prism implementation was added. Every capture
+has 27 actual, nine warmup and nine diagnostic blocks. Repeat medians follow;
+ordinary/LOS/block sample sizes are 540/36/nine per case, with no trimming.
+
+| Case | Repeat ordinary median, original / final | Repeat LOS median, original / final | Repeat complete-block median, original / final |
+| --- | ---: | ---: | ---: |
+| A*/100 | 2.1365 / 2.1450 ms | 25.1145 / 23.7378 ms | 230.0874 / 225.1843 ms |
+| Flow/100 | 0.8791 / 1.0391 ms | 15.4540 / 14.4889 ms | 113.3585 / 126.6763 ms |
+| Flow/500 | 5.0646 / 5.1390 ms | 73.5019 / 67.4599 ms | 599.4426 / 570.4502 ms |
+
+LOS medians improve in both pairs: **6.9% then 5.5%**, **8.6% then 6.2%** and
+**8.3% then 8.2%**, respectively. A*/100 and Flow/500 complete-block medians also
+improve in both pairs. Ordinary frames do not establish a repeatable improvement.
+**Short-protocol Flow/100 regresses:** ordinary medians rise **51.6% then 18.2%**,
+and complete-block medians rise **25.7% then 11.7%**. Its ordinary/block P95 worsens
+in the first pair but improves in the repeat; do not call this a repeated tail
+regression or hide the containing-block median regression behind faster LOS.
+
+Slower intermediate Flow/100 blocks persist longer in some candidate launches;
+later diagnostic ordinary medians settle near 0.77-0.81 ms in all four captures.
+To distinguish that observation from sustained throughput, two separate Flow/100
+captures use **ten warmup and twenty actual blocks per launch**, still with three
+fresh launches and unchanged authored harness source, frame preparation and
+runtime settings. This longer pair ran candidate then original; it is not a
+fully counterbalanced experiment and is not pooled with the short results.
+
+```powershell
+$env:UseLocalLsfStack = 'true'
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net8.0/Trailblazer.Benchmarks.dll navigation-guided-frame --filter '*AgentCount: 100, Algorithm: "FlowField"*' --launchCount 3 --warmupCount 10 --iterationCount 20 --keepFiles --artifacts artifacts/benchmark005/guided-interval-sort-confirm-long
+```
+
+Rebuild each version first using the baseline command; use a distinct
+`guided-interval-sort-control-long` directory for the original. All 60 actual
+blocks per version are retained, including BDN-identified outliers. Original to
+final ordinary medians are **0.7869 to 0.7927 ms (+0.7%)**, LOS medians
+**15.3143 to 13.6863 ms (-10.6%)**, and complete-block medians
+**107.9576 to 101.7507 ms (-5.8%)**. Ordinary P95/P99/max are slightly worse;
+LOS and block P95/P99/max improve. Every launch-number comparison improves LOS
+and block medians, while ordinary direction varies. No ordinary frame exceeds
+2 ms in either longer capture. This supports sustained LOS/block improvement
+and protocol sensitivity, **not a confirmed JIT/tiering cause or a fix for the
+short-protocol regression**. The longer run's sub-100 ms iteration advisory is
+retained; it is not a failed execution.
+
+Independent raw/source audits verify all **366 records / 23,424 frame checksums**
+across the six captures as exact signed Int64 replay, including warmup and
+diagnostics, with zero observed frame allocations/collection masks and zero BDN
+GC/allocation records. All **378** frozen child-file hashes match. Portable PDB
+authored hashes identify only `GridTracer.TraceIntervals.cs` as changed between
+versions; the harness and other upstream authored source are unchanged. Generated
+short/long runners differ with the protocol, and rebuilt harness binaries need
+not be byte-identical. All 42 child executions succeed. These are serial local
+Windows/i7-9700K/.NET 8.0.29 observations, not Linux or engine-runtime evidence;
+A*/500 remains outside the selected capture.
+
+New public behavior tests trace 31/32/33-cell corridors in both directions and
+assert every interval's exact identity, payload, parameter and tie position.
+They pass on the original sort, fail a deliberately reversed heap comparison,
+and pass with the final implementation (83 focused tracing tests). An additional
+ignored diagnostic compares the complete original/final permutations in 56
+empty/singleton, heap-boundary and equal/duplicate-key cases on the local .NET
+10 host. Independent correctness and Ponytail reviews find no actionable issue.
+
+**Full local verification:** FixedMathSharp, GridForge, Gravitas and Trailblazer
+pass their complete Release/ReleaseLean solution builds and configured test/
+coverage gates against `UseLocalLsfStack=true`, with zero warnings, errors,
+test failures or skips. Both `netstandard2.1` and `net8.0` library targets build.
+Every configured line, branch and method is fully covered, without new exclusions
+or relaxed gates. GridForge passes **890 tests per configuration**, with exact
+**8,957/8,957 lines, 3,857/3,857 branches and 1,118/1,118 fully covered methods**.
+Trailblazer passes **2,493 / 2,431** core tests plus **65** adapter tests in each
+configuration, with exact **30,858/30,858 lines, 12,101/12,101 branches and
+3,012/3,012 fully covered methods**. These are local source-stack checks, not
+Linux CI or released-package validation.
+
+**Remaining acceptance:** all 36 final Flow/500 LOS frames still exceed 31.25 ms
+(median 67.5 ms, maximum 73.2 ms). Its ordinary median remains about 5.1 ms;
+A*/100 ordinary frames also remain above 2 ms. Final short Flow/100 has one
+ordinary frame above 2 ms. Keep `TRB-Benchmark-005` active. Candidate collection,
+mapping, geometry and chain validation remain measurable; no further structural
+change is justified solely by this sorting result. Full-trace failure priority,
+dependencies, live-world synchronization and the default 16-frame LOS cadence
+remain unchanged.
+
+Ignored evidence: `artifacts/benchmark005/guided-prepared-prism-baseline*`,
+`guided-interval-sort-*`, `interval-sort-comparison.json`,
+`{prepared-prism-baseline,interval-sort-confirm}-profile-*`,
+`interval-sort-{characterization,mutation,focused}.log`,
+`interval-sort-permutation-verification.json` and
+`interval-sort-final-verification`.
+
+#### Follow-up: calculate only the axis queried during candidate narrowing
+
+On 2026-09-14 UTC, this slice starts from Trailblazer `e8059b6`, GridForge
+`8a9de6f`, FixedMathSharp `29bfa28` and SwiftCollections `4b5715b`. Only GridForge
+runtime source changes (`GF-Benchmark-008`). Eligible rectangular candidate
+probes calculate X or Z directly instead of building a complete world position.
+The expression is exactly the topology's saturating multiply followed by its
+separate saturating add, using the same origin and metric. It is not a fused,
+incremental or inverse-coordinate shortcut. Extreme-prism validation, binary
+search over potentially repeated centers, full candidate/work charges, sparse
+presence, closed-set contacts and failure precedence are unchanged. No cache,
+public API, retained storage or framework-specific code is introduced; both
+`netstandard2.1` and `net8.0` use this implementation.
+
+The existing three-case, three-launch, one-warmup/three-actual protocol runs
+serially as `chain-baseline` (original), `axis-candidate`, `axis-control`
+(original again) and `axis-confirm` (same final candidate). Every capture retains
+27 actual, nine warmup and nine diagnostic blocks. Actual ordinary/LOS/block
+sample sizes remain 540/36/nine per case, with no trimming.
+
+| Case | Repeat ordinary median, original / final | Repeat LOS median, original / final | Repeat complete-block median, original / final |
+| --- | ---: | ---: | ---: |
+| A*/100 | 2.2139 / 2.1565 ms | 24.1289 / 22.6284 ms | 229.2059 / 224.7099 ms |
+| Flow/100 | 1.2394 / 0.9320 ms | 14.6147 / 13.0754 ms | 134.7648 / 104.1028 ms |
+| Flow/500 | 5.2465 / 5.2449 ms | 68.3507 / 63.7945 ms | 594.3401 / 565.4016 ms |
+
+LOS medians improve **6.2% then 6.2% / 11.1% then 10.5% / 7.0% then 6.7%**,
+respectively. Complete-block medians improve **2.1% then 2.0% / 18.5% then
+22.8% / 3.7% then 4.9%**. These block measurements include the full containing
+operation, not a sum of nested frame timers. Ordinary Flow/500 stays essentially
+flat. The unchanged A* ordinary path varies by launch, including a slow control
+launch; do not attribute its apparent ordinary-tail reduction to this ray patch.
+
+**Short-protocol Flow/100 ordinary tails worsen in both pairs.** Frames above
+2 ms rise **9 to 136**, then **43 to 75**, of 540 per capture. First-pair P95/P99
+rise **1.8912/2.0600 to 2.1777/2.4117 ms**; repeat P95/P99 rise **2.1208/2.3025
+to 2.1351/2.3328 ms**. The first candidate's third launch has ordinary/LOS/block
+medians **1.9745 / 15.5589 / 193.0783 ms**, so the pooled median improvement
+is not a uniform launch-level win. Retain these excursions and all outliers.
+
+A separate Flow/100 pair uses ten warmup and twenty actual blocks per launch,
+with three launches, unchanged authored harness/preparation and default runtime
+settings. It runs candidate (`axis-confirm-long`) then original
+(`axis-control-long`), not fully counterbalanced, and is not pooled with the
+short protocol. Use the longer command in the preceding follow-up with these
+artifact labels, rebuilding each version with `UseLocalLsfStack=true` first.
+Each version retains 60 actual blocks / 3,600 ordinary / 240 LOS frames.
+Original to final medians are **0.7864 to 0.8112 ms (+3.1%)** ordinary,
+**13.7156 to 12.7511 ms (-7.0%)** LOS, and **102.6354 to 98.4398 ms (-4.1%)**
+complete block. Ordinary P95/P99 slightly worsen; neither capture has an
+ordinary frame above 2 ms. LOS P95/P99/maximum improve. Block P95 improves,
+but P99/maximum rise slightly from **106.7434/106.7729 to 106.8567/106.8924 ms**.
+This supports a measured LOS/block benefit with protocol-sensitive tails, not
+a confirmed JIT/tiering cause or an ordinary-frame performance fix.
+
+Independent raw/source audits verify **366 records / 23,424 frame checksums**
+across all six captures, including warmup and diagnostics, with exact signed
+Int64 replay, zero observed frame allocations/collection masks and zero BDN
+GC/allocation diagnostics. All **378** frozen child-file hashes validate and
+all **42** child executions succeed. Portable PDBs identify only the GridForge
+trace-interval source as changed; the other runtime and harness authored source
+is unchanged. Original/control runtime binaries match, as do candidate/confirm
+and corresponding short/long runtime binaries. Rebuilt benchmark binaries can
+differ; generated runners differ between protocols but match within each pair.
+These serial local Windows/i7-9700K/.NET 8.0.29 observations are not Linux or
+engine-runtime evidence. A*/500 is outside the selected capture.
+
+Separate profiles of the frozen original/final children show Flow/500 candidate
+collection falling from about **250 to 48 ms**, against sampled measured roots
+of **3,120 and 2,994 ms**. A*/100 collection is about 61/62 ms; no universal
+isolated-method speedup is claimed. Roots include benchmark validation, sampled
+shares overlap, and these profiles do not replace the containing-frame evidence.
+
+Behavior tests extend the existing spatial-diagonal theory to negative translated
+origins with fractional unequal-axis metrics, dense/sparse storage and both ray
+directions. They assert all 29 exact contacts and parameters, physical presence,
+continuous coverage, and exact/one-below candidate, work and output budgets.
+All eight rows pass on original source; omitting the Z origin deliberately fails
+exactly the four new rows. The final patch passes all 87 focused tracing tests.
+Independent correctness/Ponytail review finds no actionable issue.
+
+**Full local verification:** FixedMathSharp, GridForge, Gravitas and Trailblazer
+pass all eight Release/ReleaseLean solution builds and their configured test/
+coverage gates against `UseLocalLsfStack=true`, with zero warnings, errors,
+test failures or skips. Both `netstandard2.1` and `net8.0` library targets build.
+Every configured line, branch and method is fully covered without new exclusions
+or relaxed gates. GridForge passes **894 tests per configuration**, with exact
+**8,960/8,960 lines, 3,857/3,857 branches and 1,118/1,118 fully covered methods**.
+Trailblazer passes **2,493 / 2,431** core tests plus **65** adapter tests in each
+configuration, with exact **30,858/30,858 lines, 12,101/12,101 branches and
+3,012/3,012 fully covered methods**. These are local source-stack checks, not
+Linux CI or released-package validation.
+
+**Remaining acceptance:** all 36 final Flow/500 LOS frames still exceed 31.25 ms
+(median **63.8 ms**, maximum **69.1 ms**). Its ordinary median is **5.24 ms**;
+A*/100 ordinary median is **2.16 ms**, and short Flow/100 retains **75/540**
+ordinary frames above 2 ms. Keep `TRB-Benchmark-005` active. Mapping and chain/body
+validation remain material; source review did not justify reintroducing the
+withdrawn map-local cache or removing physical/component validation. Dependencies,
+world synchronization and the default 16-frame LOS cadence remain unchanged.
+
+**Lead carried into the following slice:** incoming ordinary-portal
+reconstruction still reached `BuildFootprintIntersection`, using general polygon
+containment for both sets of vertices. The proposed experiment was to reuse
+existing rectangle point containment only for rectangular, four-vertex
+footprints, retaining generic default/invalid validation and all rounded edge
+intersections, uniqueness and hull processing. This was distinct from the
+withdrawn per-edge rejection experiment. Intersection accounted for about 78 ms
+of the final 2,994 ms sampled root (2.6%); benefit was then unmeasured and likely
+modest, not evidence for a broad refactor or another cache. The following
+follow-up records the implementation and measured outcome.
+
+Ignored evidence: `artifacts/benchmark005/guided-chain-baseline*`, `guided-axis-*`,
+`axis-comparison.json`, `{chain-baseline,axis-confirm}-profile-*`,
+`axis-{characterization,mutation,focused}.log` and `axis-final-verification`.
+
+#### Follow-up: reuse rectangular containment during contact construction
+
+On 2026-09-14 UTC, this slice starts from Trailblazer `94d0eec`, GridForge
+`011c422`, FixedMathSharp `29bfa28` and SwiftCollections `4b5715b`. Only GridForge
+runtime source changes (`GF-Benchmark-009`). `BuildFootprintIntersection` reuses
+the existing planar containment predicate when the prism being tested is
+rectangular and has four footprint vertices. Factory-created rectangles have
+exact symmetric bounds, so four inclusive coordinate comparisons replace the
+generic widened polygon-edge tests without changing the closed set. This holds
+at translated scalar extremes as well as near the origin. Hexagonal footprints
+retain generic containment; default prisms retain its empty-footprint exception
+after vertical admission. Offset preparation, rounded edge intersections,
+candidate uniqueness, hull construction and area/contact classification are
+unchanged. No public API, cache, retained storage or target-specific code is added.
+
+The unchanged short protocol runs serially as `contact-baseline` (original),
+`contact-candidate`, `contact-control` (original again) and `contact-confirm`
+(same final candidate). Each capture has three launches per case, one warmup,
+three actual and one diagnostic 64-frame block per launch. Actual ordinary/LOS/
+block sample sizes are 540/36/nine per case; all observations are retained.
+
+| Case | Repeat ordinary median, original / final | Repeat LOS median, original / final | Repeat complete-block median, original / final |
+| --- | ---: | ---: | ---: |
+| A*/100 | 2.1186 / 2.1668 ms | 22.7572 / 21.2390 ms | 224.1101 / 218.1768 ms |
+| Flow/100 | 0.8671 / 0.8563 ms | 13.0754 / 12.5091 ms | 104.4479 / 102.2288 ms |
+| Flow/500 | 5.1756 / 5.2749 ms | 63.3116 / 59.8006 ms | 573.2471 / 561.8745 ms |
+
+LOS medians improve **7.3% then 6.7% / 3.5% then 4.3% / 4.4% then 5.5%**,
+respectively. A*/100 and Flow/500 block medians improve in both pairs; Flow/100
+blocks move **105.8836 to 106.5883 ms (+0.7%)**, then **104.4479 to 102.2288 ms
+(-2.1%)**. These are complete containing-operation measurements, not sums of
+nested frame timers. Ordinary gains do not repeat: A* medians worsen **0.5%
+then 2.3%**, and Flow/500 moves **-1.7% then +1.9%**.
+
+**Short Flow/100 ordinary tails worsen in both pairs.** Frames above 2 ms rise
+**34 to 74**, then **62 to 72**, of 540 per capture; P99 rises **2.2090 to
+2.2434 ms**, then **2.2004 to 2.4142 ms**. The first candidate's third-launch
+LOS median is **14.1842 ms**, versus **12.8083 ms** originally, so pooled gains
+are not uniform across launches. Repeat A* block P95/maximum also worsen from
+**233.5566/233.7140 to 234.0708/241.5988 ms** despite its lower median.
+Flow/100 block P95/maximum worsen in both pairs as well.
+
+A separate Flow/100 pair uses three launches with ten warmup and twenty actual
+blocks per launch, retaining 60 actual blocks / 3,600 ordinary / 240 LOS frames
+per version. It runs original (`contact-control-long`) then final
+(`contact-confirm-long`), not fully counterbalanced, and is not pooled with the
+short protocol. With the matching local-stack binary rebuilt first, its command is:
+
+```powershell
+$env:UseLocalLsfStack = 'true'
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net8.0/Trailblazer.Benchmarks.dll navigation-guided-frame --filter '*AgentCount: 100, Algorithm: "FlowField"*' --launchCount 3 --warmupCount 10 --iterationCount 20 --keepFiles
+```
+
+Original to final medians are **0.7900 to 0.7913 ms (+0.2%)** ordinary,
+**12.7955 to 12.0469 ms (-5.9%)** LOS and **98.9626 to 96.6949 ms (-2.3%)**
+complete block. LOS/block P95, P99 and maximum improve; ordinary P95/P99 slightly
+worsen, with no actual ordinary frame above 2 ms in either capture. Warmup
+excursions remain retained. Keep both protocols:
+this supports a focused LOS benefit, not a confirmed JIT cause, an ordinary-frame
+fix or a universal containing-frame win.
+
+Independent raw/source audits verify **366 records / 23,424 frame checksums**
+across all six captures, including warmup and diagnostics, with exact signed
+Int64 replay and zero observed frame allocations, collection masks and BDN
+GC/allocation diagnostics. All **378** frozen child-file hashes validate and
+all **42** child executions succeed. Portable PDBs identify only GridForge's
+`GridCellGeometry.cs` as changed among 698 authored documents. Original/control
+and candidate/confirmation runtime binaries match, including their corresponding
+short/long versions. Authored harness source is unchanged; generated runners
+match within each protocol. The long original capture ran between short control
+and confirmation, with the long final capture last. Captures, profiles and
+validation jobs run serially, not concurrently.
+
+Separate frozen-child profiles attribute about **78 to 48 ms** to footprint
+intersection in Flow/500, against measured sampled roots of **3,138 and
+3,116 ms**. Samples include benchmark validation, overlap inclusively and do not
+establish isolated-method speedups or replace full-frame measurements.
+Independent checks match all six raw stack totals to their saved splits,
+validate all 126 frozen-profile file hashes and confirm exact replay with zero
+frame allocations/collection masks in 50 profile blocks / 3,200 frames. These
+profile observations are separate from the unprofiled timing comparisons.
+
+Fifteen new behavior cases cover nested rectangles without crossing edges,
+exact ordered polygons/area/contact kind in both argument orders, stacked faces,
+translations near both scalar extremes, opposite-extreme separation, and default
+prism failure precedence. All pass on original source. Deliberately disabling
+containment fails all 12 nested cases; removing the footprint-count guards fails
+the default-prism test. Both mutations are removed. Final source passes all
+102 focused geometry tests in Release and ReleaseLean, and all 906 Debug tests.
+Independent correctness and Ponytail review finds no actionable issue.
+
+**Full local verification:** FixedMathSharp, GridForge, Gravitas and Trailblazer
+pass all eight Release/ReleaseLean solution builds and all 12 configured test
+runs against `UseLocalLsfStack=true`: **20,200 tests**, zero warnings/errors,
+failures or skips. Both `netstandard2.1` and `net8.0` library targets build.
+Every configured line, branch and method is fully covered without new exclusions
+or relaxed gates. GridForge passes **909 tests per configuration**, with exact
+**8,968/8,968 lines, 3,865/3,865 branches and 1,118/1,118 fully covered methods**.
+Trailblazer passes **2,493 / 2,431** core tests plus **65** adapter tests in each
+configuration, with exact **30,858/30,858 lines, 12,101/12,101 branches and
+3,012/3,012 fully covered methods**. These are local source-stack checks, not
+Linux CI or released-package validation.
+
+**Remaining acceptance:** all 36 final Flow/500 LOS frames still exceed 31.25 ms
+(median **59.8 ms**, maximum **66.4 ms**). Its ordinary median is **5.27 ms**;
+A*/100 ordinary median is **2.17 ms**, and short Flow/100 retains **72/540**
+ordinary frames above 2 ms. Keep `TRB-Benchmark-005` active. Physical/semantic
+admission, candidate/work budgets, dependencies, world synchronization and the
+default 16-frame LOS cadence are unchanged. These are serial local
+Windows/i7-9700K/.NET 8.0.29 observations, not Linux or engine-runtime evidence;
+A*/500 remains outside the selected capture. A bounded follow-up source review
+finds no further small simplification justified by these profiles: mapping,
+chain/body admission, dependency checks and synchronized world reads remain
+material, but sampled parent attribution does not show which work is redundant.
+Keep the profiles as the next baseline without adding a cache, bypassing checks
+or changing synchronization.
+
+Ignored evidence: `artifacts/benchmark005/guided-contact-*`,
+`contact-comparison.json`, `contact-independent-review.json`,
+`contact-{baseline,confirm}-profile-*`,
+`contact-{characterization,mutation,default-mutation,focused,focused-lean,debug}.log`
+and `contact-final-verification`.
+
+#### Follow-up: reject small mapping/ordering experiments and repair dependencies
+
+On 2026-09-14 UTC, this slice starts from Trailblazer `e5d0381`, GridForge
+`52e9d94`, FixedMathSharp `29bfa28` and SwiftCollections `4b5715b`. Two bounded
+Trailblazer experiments are **withdrawn**, not shipped as optimizations:
+
+- Passing immutable configuration keys by readonly reference through
+  `PersistentGridConfigurationMap` avoids copies in source, but the three guided
+  cases are flat to slower. LOS medians move **20.03 to 20.30 / 12.94 to 13.01 /
+  57.87 to 58.88 ms** for A*/100, Flow/100 and Flow/500. The original lookup and
+  storage declarations are restored. Existing lookup tests pass originally;
+  a wrong-key mutation fails two tests and is removed.
+- Continuation ordering can interpolate only X, or Z when X is stationary,
+  instead of constructing two complete vectors. Characterization covers both
+  directions, native/explicit anchors, full-domain coordinates and rounded ties;
+  admitting ties fails all ten cases. However, the complete-frame evidence does
+  not justify keeping the change. The implementation, internal test seam and
+  experiment-only tests are removed; their execution evidence remains ignored.
+
+The scalar short captures run original/candidate, then candidate/original.
+Each has three launches per case, one warmup, three actual and one diagnostic
+64-frame block per launch: 540 ordinary frames, 36 LOS frames and nine complete
+blocks per case. The first scalar pair contains the component-identity fix below
+on both sides; the repeat also contains the corrected component-byte formula on
+both sides. Compare within pairs, not across these different correctness baselines.
+
+| Scalar trial, original to candidate | A*/100 LOS median | Flow/100 LOS median | Flow/500 LOS median | Flow/500 complete-block median |
+| --- | ---: | ---: | ---: | ---: |
+| First short pair | +0.90% | -2.21% | -1.35% | +1.02% |
+| Reverse-order repeat | +0.36% | -8.14% | -1.71% | -2.45% |
+| Longer-warmed Flow/500 pair | — | — | -0.99% | -0.18% |
+
+The separate long pair runs original then candidate, with three launches,
+ten warmup and twenty actual blocks per launch. It is not fully counterbalanced
+or pooled with the short protocol. Across 60 actual blocks per version, LOS
+medians move **58.75015 to 58.17080 ms**, ordinary medians **4.75050 to 4.74895 ms**,
+and complete-block medians **518.41865 to 517.49835 ms**. Launch ranges overlap;
+the candidate's first launch is slightly slower in both LOS and block medians.
+LOS maximum worsens **65.5893 to 66.3108 ms**; ordinary maximum worsens too.
+Both versions retain **240/240 LOS frames above 31.25 ms** and **3,600/3,600
+ordinary frames above 2 ms**. The first short Flow/100 candidate also has seven
+ordinary frames above 2 ms versus zero originally. All observations are retained.
+The small pooled LOS shifts do not establish a useful complete-frame gain.
+
+Independent raw/summary/BenchmarkDotNet audits verify all eight captures:
+**456 records / 29,184 frames**, 60 successful child exits, exact signed-Int64
+replay and zero observed frame allocations/collection masks and BDN allocation/GC
+diagnostics. All **504** frozen-file hashes validate. Within each matched pair,
+portable PDBs identify exactly one changed authored Trailblazer source document:
+the configuration map for the copy trial, or `NavigationRayWork.cs` for the
+ordering trials. All 30 benchmark source-document hashes, generated source,
+project/build files and upstream binaries match within each pair. These are
+serial local Windows/i7-9700K/.NET 8.0.29 observations; A*/500 is not measured.
+
+The source review does uncover two confirmed correctness defects, fixed at their
+shared owners rather than bypassed for the measured case:
+
+- **TRB-Issue-121:** dependency accumulation used only the representative address,
+  collapsing distinct Solid/Gas/Liquid component identities. A dedicated bounded
+  full-key stamp set now preserves each medium during recording, full-capacity
+  duplicate checks and union preflight. Eight regressions fail originally and
+  pass after the fix, including public A* and bounded Flow guides that must go
+  stale after a remote Gas-only change while other dependency stamps stay equal.
+- **TRB-Issue-122:** component dependency records occupy 40 bytes, but payload
+  accounting charged 32. Correct the common formula, the default single-payload
+  ceilings for the same workspace envelopes, and exact-fit/one-byte-short tests.
+  Actual struct-size assertions now protect the formula. The original semantic
+  determinism digests remain unchanged. See the [issue tracker](issue-tracker.md)
+  for failure evidence and verification.
+
+The new full-key workspace table has wider elements than the address-only table;
+this is fixed construction storage, not a steady-state allocation. Correctly
+retaining distinct components also consumes their real dependency slots and
+payload bytes. No public API, lookup work-budget bypass, cache or changed LOS
+cadence is introduced. Keep `TRB-Benchmark-005` open: this pass repairs correctness
+but claims no retained performance improvement. Future work should return to
+measured mapping/chain/body-validation costs, not repeat these copy/ordering trials.
+
+Ignored evidence: `artifacts/benchmark005/guided-keycopy-*`, `guided-scalar-*`,
+`keycopy-comparison.json`, `scalar-final-comparison.json`,
+`scalar-reviewer-evidence.json`, `keycopy-{characterization,mutation}.log`,
+`scalar-tie-mutation.log`, `medium-dependency-red.log`,
+`component-byte-accounting-red.log` and `dependency-final-verification`.
+
+**Final local verification:** both Trailblazer solution configurations build for
+`netstandard2.1` and `net8.0` with zero warnings/errors. Release passes 2,501 core
+and 65 Gravitas-adapter tests; ReleaseLean passes 2,439 core and 65 adapter tests
+(5,070 total, no failures/skips). Both retain exact configured coverage of
+**30,883/30,883 lines, 12,109/12,109 branches and 3,017/3,017 fully covered methods**,
+without new exclusions. Independent correctness and Ponytail review finds no
+blocker. Upstream repositories are unchanged; these are local source-stack checks,
+not Linux CI or released-package validation.
+
+A final correctness-only guided capture (`dependency-final`) completes all nine
+child executions and 45 records / 2,880 frames, with exact replay against the
+unchanged starting capture and zero observed frame allocations/collections and
+BDN memory diagnostics. Its 63 frozen-file hashes validate. Authored PDB changes
+are limited to the dependency workspace, dependency byte formula, default query
+ceilings and the new component stamp set; both experimental hot paths match the
+starting source. This is a final replay/allocation check, not a speedup claim.
+The DocFX site also builds with warnings treated as errors and reports none.
+Evidence: `guided-dependency-final-*`, `dependency-final-replay.json` and
+`dependency-docfx.log` under `artifacts/benchmark005`.
+
+#### Follow-up: withdraw page-proof reuse and end the micro-optimization sweep
+
+On 2026-09-14 UTC, this bounded pass starts from Trailblazer `f9c3d37` and
+unchanged GridForge `52e9d94`, FixedMathSharp `29bfa28` and SwiftCollections
+`4b5715b`. Fresh sampled-thread-time profiles use the frozen `dependency-final`
+runtime: ten measured 64-frame blocks each for A*/100 and Flow/100, and five for
+Flow/500. Preparation is outside `RunMeasured`. In Flow/500, direct-heading work
+accounts for **35.7%** of measured-root sampled time; `AreDependenciesCurrent`
+accounts for **8.1%** of that direct-heading time inclusively. Mapping, tracing,
+body validation, guide/cache checks and steering remain other substantial costs.
+These overlapping samples locate work; they are not elapsed-time savings.
+
+One source-equivalent experiment skips only the page-stamp comparison loop when
+the expected and current graph are the same immutable object. Recorded page
+keys belong to that graph, including pages accumulated by explicit and volume
+body checks. Area-policy content, component checks and both live-world sequence
+fences remain unchanged. A whole-dependency identity shortcut is **not** valid:
+already-closed components must still reject a same-root negative proof as stale.
+
+The unchanged short protocol runs original/candidate, then candidate/original,
+with three launches per case and one warmup, three actual and one diagnostic
+block per launch. Each capture retains 540 ordinary frames, 36 LOS frames and
+nine actual complete blocks per case. Whole-block times include validation and
+instrumentation outside the nested frame timer.
+
+| Case | First LOS median, original / candidate (ms) | First block median (ms) | Reverse-order LOS median, original / candidate (ms) | Reverse-order block median (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 | 20.8242 / 19.9955 | 211.2661 / 211.4297 | 19.9871 / 20.2216 | 203.7243 / 222.5180 |
+| Flow/100 | 12.8350 / 12.6995 | 116.7450 / 100.9453 | 14.1685 / 12.2914 | 105.9182 / 132.3312 |
+| Flow/500 | 60.4916 / 55.2785 | 544.5352 / 524.7930 | 57.6370 / 55.0505 | 516.2721 / 514.1295 |
+
+Flow/500 LOS medians improve **8.6% then 4.5%**, but its complete-block gain
+shrinks from **3.6% to 0.4%**. A* blocks worsen in both pairs; Flow/100's initial
+block gain reverses to a **24.9%** increase. Ordinary medians also move against
+the candidate in the repeat: A*/100 **2.0351 to 2.2896 ms**, Flow/100 **0.8559 to
+1.2679 ms**, and Flow/500 **4.7808 to 4.8837 ms**. Repeat Flow/100 ordinary frames
+above 2 ms rise from **0/540 to 61/540**. Repeat Flow/500 ordinary maximum rises
+from **5.6237 to 6.2048 ms**. Every Flow/500 LOS frame remains over 31.25 ms on
+both versions. No observation is trimmed, and these serial short captures do
+not establish the cause of their ordinary-frame variation.
+
+Independent raw-log/summary/BenchmarkDotNet audits verify all four captures:
+**180 records / 11,520 frames**, 36 successful child exits, all 252 frozen-file
+hashes and exact signed-Int64 replay. Frame allocation/collection masks and BDN
+allocation/GC diagnostics remain zero. Baseline/control frozen runtimes are
+byte-identical, as are candidate/confirmation. Portable PDBs identify only
+`NavigationRayWork.cs` as changed authored source; all upstream documents, 30
+benchmark source documents and three generated build inputs match. Benchmark
+assemblies are normally rebuilt too: this is not a single-DLL swap. The serial
+Windows/i7-9700K/.NET 8.0.29 protocol excludes A*/500 and is not a warmed
+steady-state or portable tail-latency claim.
+
+**Disposition:** restore `NavigationRayWork.cs` exactly to the starting source.
+Do not count the isolated/repeated LOS improvement as a shipped optimization,
+or keep extending the protocol to pursue this small conditional. Retain four
+useful page-dependency behavior cases: a Solid ray blocked by a Gas-only cell
+records a page but no component; unchanged/equivalent graphs remain blocked,
+while removed/dormant map publications make that negative proof stale without
+changing the raw-world sequence. They pass on the original implementation.
+An unconditional page-skip mutation fails the two stale cases; a broader
+same-root dependency-skip mutation fails two existing closure cases. Both
+mutations are removed. No new runtime defect is established by those deliberate
+mutations, so they do not create another issue-tracker entry.
+
+Source review also finds one duplicate source-prism lookup in native-edge
+enumerator construction, but no profile evidence strong enough to pursue that
+smaller target. Retaining an incoming portal across winning continuations would
+add 104 bytes per provisioned ray record and require replacement/re-ready
+ownership rules; a one-value cache would be incorrect. Neither is implemented.
+
+**Recommended next scope, not yet implemented:** discuss an opt-in,
+host-assigned deterministic phase for recurring LOS refreshes. Today the public
+setting controls the interval, not a phase, and the cooldown counts completed
+heading steps rather than absolute context frames. Spread only periodic work;
+keep initial admission, mandatory freshness checks and forced retries immediate.
+Define phase entry, pause/resume, held transitions, interval/profile changes,
+reset and save/load before adding behavior. Evenly distributing 500 agents over
+16 slots would assign 31-32 recurring checks per slot, but that is a work-count
+example, **not a frame-time prediction**. This reduces synchronization, not
+total ray work, and simultaneous acquisition/invalidation can still burst.
+The existing acquisition scheduler does not own these synchronous Navigator
+checks. Preserve the original synchronized fixture and introduce separate
+phase-aware acceptance evidence only with that feature's explicit contract.
+`TRB-Benchmark-005` stays open; its original full-frame budget is not met.
+
+**Final verification:** both Trailblazer solution configurations build for
+`netstandard2.1` and `net8.0` with zero warnings/errors. Release passes 2,505 core
+and 65 Gravitas-adapter tests; ReleaseLean passes 2,443 core and 65 adapter tests
+(5,078 total, no failures/skips). Both retain exact configured coverage of
+**30,883/30,883 lines, 12,109/12,109 branches and 3,017/3,017 fully covered
+methods**, without new exclusions. DocFX builds with warnings treated as errors
+and reports none. Independent correctness, Ponytail and evidence reviews support
+withdrawal and the retained behavior tests. These are local source-stack checks,
+not Linux CI or released-package validation. Upstream repositories are unchanged.
+
+Ignored evidence under `artifacts/benchmark005`: `dependency-final-profile-*`,
+`guided-page-proof-{baseline,candidate,confirm,control}*`,
+`page-proof-comparison.json`, `page-proof-{characterization,mutation,focused}.log`,
+`page-proof-pages-{characterization,mutation}.log`,
+`page-proof-final-verification` and `page-proof-docfx.log`.
+
+#### Follow-up: explicit periodic LOS phase plan
+
+On 2026-09-14, the agreed next direction was promoted into the
+[Deterministic LOS Phase Spreading plan](done/navigationLineOfSightPhasePlan.md).
+That plan owns contract review, shared steering implementation, lifecycle/load
+hardening and distinct phase-aware full-frame evidence. At creation, Phase 0
+was next; drafting alone claimed no implementation or new benchmark result.
+The historical synchronized results above remain the control, and this signal
+stays active until its remaining budget misses receive an explicit disposition.
+
+**Completed follow-up:** The archived plan holds the repeated ABBA comparison,
+all launch/block/tail statistics, phase-entry and recovery costs, and independent
+binary/replay audit. Keep explicit phase spreading: both predeclared relative
+gates pass without a frequency reduction or steady-state allocation. Balanced
+Flow/500 has no observed 31.25 ms steady-frame miss, but all 576 frames in each
+repeat still exceed 2 ms; A*/100 also misses throughout, and Flow/100 misses
+161/576 and 159/576. Required initial/recovery checks remain outside phasing.
+This resolves the synchronized-peak part of the signal for the selected balanced
+workloads, not its overall allowance. Next isolate ordinary sampling/body and
+controller costs, or explicitly review recovery-acquisition ownership, before
+choosing another change. Do not repeat the ended open-ended micro-optimization
+sweep, lower check frequency, or enlarge the budgets to call the signal closed.
+
+#### Follow-up: ungrouped steering scans only its useful radius
+
+After the user merged LOS phase spreading into `develop`, the next bounded pass
+started from `b234b8606dbbe9110338b765e16b4730f401da9d`. Nearby-occupant scanning
+accounted for about 18% of the pre-change Flow/500 sampled CPU time. The host's
+ungrouped, radius-1/4 agents scanned the default group radius **2.5** even though
+only occupants within avoidance radius **0.75** could affect their steering.
+
+**Change:** ungrouped steering now scans the nonnegative avoidance radius.
+Grouped sessions retain the maximum of group and avoidance radii, including
+after leaving/rejoining a group. Negative computed avoidance radii keep the old
+path until `TRB-Issue-129` settles live validation. Nearest-neighbor ordering,
+force arithmetic, default/explicit LOS cadence, guide freshness and budgets are
+unchanged. There is no new cache, API, dependency or upstream modification.
+
+Four focused tests protect scan-cell tie order, live group-range restoration,
+negative-radius behavior, and unwanted result-buffer growth. Adding 128
+outside-avoidance occupants after warming reproduced **4,088 bytes** of growth
+before the change and **zero** afterwards, with the same exact avoidance force.
+
+**2026-09-22 correctness follow-up:** `TRB-Issue-129` now rejects negative
+steering factors and direct body-radius arguments at their owning boundaries.
+The signed-radius compatibility branch and its test were removed; valid-range
+scan ordering and allocation tests remain. This is not a new timing claim.
+
+**Matched evidence:** eight captures with nonoverlapping benchmark-child runs
+cover original and balanced cadence, each in baseline/candidate/candidate/baseline
+order. One wrapper's post-run analysis overlapped the next wrapper's build,
+not its benchmark children; timestamps are retained in the evidence progress log.
+Every capture has
+three selected cases, three launches, one warmup and three actual blocks per
+launch: **72 successful child executions, 216 actual 64-frame blocks**, and 360
+complete stage records. Preparation, setup and semantic validation remain
+outside containing-frame timing. The executed-child archives verify stable
+upstream binaries and repeat identities. All **23,040 Int64 frame-checksum
+comparisons** match; actual-frame allocations and collection-overlap counts are
+zero. Balanced runs retain exactly four periodic checks per agent per block.
+
+The predeclared keep gates required at least 5% lower Flow/500 block median in
+both repeats of each mode, with no selected case worsening by more than 10% in
+block median or observed frame P95. All gates pass. These are local Windows
+.NET 8.0.29 headless observations, not confidence intervals or portable limits.
+
+| Flow/500 mode / repeat | Baseline / candidate block median (ms) | Block reduction | Baseline / candidate frame P95 (ms) |
+| --- | ---: | ---: | ---: |
+| Original / 1 | 561.08 / 482.88 | 13.94% | 48.56 / 49.09 |
+| Original / 2 | 548.00 / 490.89 | 10.42% | 49.16 / 48.94 |
+| Balanced / 1 | 590.22 / 500.05 | 15.28% | 10.32 / 9.02 |
+| Balanced / 2 | 564.94 / 499.47 | 11.59% | 9.78 / 8.65 |
+
+A*/100 block medians improve in every comparison (3.98–10.09% original,
+4.24–6.16% balanced). Flow/100 is mixed: original block changes are -20.24% and
++0.36%; balanced changes are +5.81% and -0.30%. Its P95 worsens by as much as
+9.81%, within the predeclared gate. Do not claim a universal small-population
+speedup or hide that variation. Original Flow/500 still has **36/576 frames**
+over 31.25 ms in each candidate repeat. Balanced Flow/500 has none, with maxima
+**10.54 / 10.84 ms**, but all 576 frames in each repeat still miss 2 ms.
+Balanced A*/100 also misses 2 ms throughout; Flow/100 misses 246/576 and 178/576.
+
+**Next boundary:** profiles include only stacks containing both `RunMeasured`
+and `SimulateAgents`, excluding preparation and post-frame semantic validation.
+The fresh candidate Flow/500 profile assigns roughly 45% of this sampled root
+to direct-heading rays, 20% to guide sampling, and 35% to other controller work.
+Scanning falls from about 17.5% to 10.8% of the balanced sampled root; retained
+GridForge scan cells still test their contained occupants. The three categories
+partition this root; individual inclusive method shares overlap and are
+diagnostic attribution, not additive latency savings. An independent guide
+audit found no safe focused deletion of cache or
+freshness checks: steering's status check permits same-call stale reacquisition,
+whereas a stale sample defers retry. Keep those boundaries intact.
+
+Retain this focused improvement. **TRB-Benchmark-005 remains open:** neither
+the 2 ms allowance nor required acquisition/recovery bursts are resolved.
+The next investigation should target the design of expensive ray/sampling work
+or explicitly reviewed acquisition ownership, not another reduction in check
+frequency or removal of validation. Do not revive the withdrawn page-proof
+experiment or infer a new safe spatial-pruning contract from occupant buckets.
+
+**Verification:** both solution configurations build `netstandard2.1` and
+`net8.0` with zero warnings/errors. Release passes **2,576 core + 65 adapter**
+tests; ReleaseLean passes **2,504 core + 65 adapter**, with no failures/skips.
+Both preserve exact **31,021/31,021 lines, 12,185/12,185 branches and
+3,032/3,032 covered and fully covered methods**, with no new exclusions.
+The tested Release DLL matches the frozen benchmark candidate. Independent
+correctness and Ponytail reviews found no actionable source/test issues.
+An independent raw-evidence review verifies the comparisons, replay, archived
+binaries and disclosed timing scope, with no remaining findings.
+DocFX builds with warnings treated as errors and reports none.
+This is local source-stack verification, not Linux CI or released-package
+validation.
+
+Evidence: `artifacts/los-phase/postphase-*` holds raw captures, full stage
+summaries, commands/source state and frozen executed children;
+`artifacts/benchmark005-postphase` holds the red/green logs, profile probes,
+comparison, verification and independent reviews. No benchmark project or CI
+machinery was added.
+
+#### Follow-up: withdraw the rectangular body-interior shortcut
+
+The next bounded pass started from Trailblazer `152c8e06` and GridForge
+`52e9d947`. The existing measured-frame profile attributed about 125/2,804
+sampled milliseconds inclusively to guide-sampling body validation. This was
+a reason to investigate, not a prediction of avoidable latency.
+
+GridForge's 20-line candidate positively certified unclipped rectangular body
+sweeps whose endpoints lie inside the closed radius-inset rectangle, after all
+existing endpoint/height checks. Checked overflow, wall-adjacent, clipped and
+hex cases kept the original portal/wall authority. No budgets, dependencies,
+LOS cadence, geometry tolerance or public contract changed. Independent source
+correctness and Ponytail reviews found no actionable implementation issues.
+
+**Decision: candidate withdrawn (`GF-Benchmark-010`).** Before measuring it,
+the keep gate required at least 2% lower Flow/500 block median in each original
+and balanced repeat, and no selected case worsening over 10% in block median
+or observed frame P95. Eight serial captures use B1/C1/C2/B2 per mode; every
+capture retains A*/100, Flow/100 and Flow/500, three launches, one warmup and
+three actual 64-frame blocks per launch. All observations, including the failed
+comparison, remain in the evidence.
+
+| Flow/500 mode / repeat | Baseline / candidate block median (ms) | Block reduction | Baseline / candidate frame P95 (ms) |
+| --- | ---: | ---: | ---: |
+| Original / 1 | 477.94 / 435.83 | 8.81% | 47.14 / 45.36 |
+| Original / 2 | 459.06 / 439.24 | 4.32% | 45.59 / 45.43 |
+| Balanced / 1 | 514.46 / 440.20 | 14.43% | 8.84 / 7.29 |
+| Balanced / 2 | 457.65 / 448.31 | 2.04% | 7.82 / 7.38 |
+
+The larger case improves, but balanced Flow/100 block costs change
+**+22.84% / +8.49%**: **103.98 / 127.73 ms** and **98.57 / 106.94 ms**.
+The first pair fails the keep gate. Original Flow/100 changes **+0.47% / -7.63%**.
+A*/100 improves **1.53% / 0.44%** original and **6.85% / 1.15%** balanced.
+No observed P95 regression exceeds 10%. Baseline variation and correlated
+frames limit causal attribution; this does not establish a universal
+small-population regression. It does prevent a safe improvement claim from
+this protocol. Do not substitute the best repeat or expand the gate afterward.
+
+All **72 guided child executions**, **216 actual blocks**, and **360 complete
+stage records** are retained. Exact replay passes **23,040 Int64 comparisons**;
+actual-frame allocation and collection-overlap counts remain zero. Frozen
+runtime hashes match within each variant. The benchmark DLL's differing
+identity was investigated: all 603 method bodies, source checksums and build
+options match; only deterministic/debug identity tracks the changed GridForge
+reference. Other principal runtime DLLs are byte-identical. No benchmark logic
+or runtime settings were changed to obtain the comparison.
+
+The isolated candidate run is complete, but its interior timings vary during
+actual iterations. Further isolated comparisons were omitted once the
+containing-frame gate failed; there is no isolated before/after gain claim.
+GridForge retains 13 useful boundary/overflow behavior cases and one six-case
+fixture in its existing benchmark project. Its generated-job dependency issue
+is fixed through documented inherited build settings (`GF-Issue-008`), not a
+new build system. The original GridForge runtime is restored exactly.
+
+**Next boundary:** source audits reject target-only selected-edge lookup:
+ordinals describe a native/explicit/seam merge, and stream lookahead plus
+rejected candidates contribute to the sample budget. A native-only merge bypass
+is possible in principle, but its attributed scope is only about 2.25% of the
+sampled root and it remains unmeasured; no new branch/index is added speculatively.
+Likewise, stopping the generic ray at the first apparent wall is not equivalent:
+complete tracing establishes failure precedence and dependency evidence, and
+later overlapping/seam records can unlock earlier reachable records.
+
+For a larger next step, prefer an explicitly designed **Navigator-only blocked
+visibility query**, backed by an ordered incremental GridForge trace and a
+certified reachable frontier. Specify prefix failure precedence, exact counted
+work and dependency/publication behavior before implementation; keep generic
+endpoint/search/guide rays unchanged. This is a cross-library feature decision,
+not authorization to skip freshness checks or silently reinterpret `Blocked`.
+It remains a recommendation, with no performance guarantee or implementation
+in this pass. **TRB-Benchmark-005 stays open** for the 2 ms allowance and required
+acquisition/recovery bursts; the preceding steering improvement remains intact.
+
+**Final verification:** GridForge and Trailblazer build both `netstandard2.1`
+and `net8.0` in Release and ReleaseLean with zero warnings/errors. GridForge
+passes **922 tests** per configuration. Trailblazer passes **2,576 core + 65
+adapter** tests in Release and **2,504 core + 65 adapter** in ReleaseLean,
+with no failures or skips. Both configurations retain exact coverage:
+GridForge **8,968 lines / 3,865 branches / 1,118 covered and fully covered
+methods**; Trailblazer and its adapter **31,021 / 12,185 / 3,032**. No coverage
+exclusions are added. Final Release runtime DLLs match the initial frozen
+baselines. Both DocFX sites build with warnings treated as errors and report
+none. Independent retained-diff and evidence reviews have no outstanding
+findings. This is local sibling-source verification, not Linux CI,
+released-package validation or a rerun of standalone Gravitas tests.
+
+Evidence: `artifacts/benchmark005-edge-ray` contains the candidate diff,
+comparison, mutation/restored checks, source audits and evidence review;
+`artifacts/los-phase/edge-ray-*` retains the raw guided logs, all stage summaries,
+commands/source state and frozen executed children. No further profiling loop,
+new benchmark project, CI machinery or production instrumentation is retained.
+
+#### Follow-up: retain certified direct-visibility rejection
+
+The [completed direct-visibility plan](done/navigationDirectVisibilityPlan.md)
+consolidates proof, implementation, all measurements and the corrected history
+of the premature calibration-only no-go. GridForge `4a6b1bd` adds complete slab
+observation; Trailblazer `4a1f94d` adds a narrow negative certificate with
+single-meter complete continuation. Generic ray consumers and Navigator
+production steering are unchanged. Local host math-selection prerequisites are
+resolved in `TRB-Issue-135`, `GF-Issue-009` and Gravitas `GRV-Issue-071`.
+
+The unchanged eight-case protocol compares two candidate repeats per cadence
+against all four preserved pre-change captures and two post-candidate baseline
+controls. Each reference uses the lowest matching baseline median/P95; no
+captures or outliers are discarded. Independently audited Flow/500 block costs
+are **459.831 ms → 347.445 / 304.583 ms** in the original cadence
+(**24.44% / 33.76%** lower), and **454.282 ms → 328.391 / 330.299 ms** with
+balanced phases (**27.71% / 27.29%** lower). Blocks contain 64 complete frames.
+Original Flow/500 maxima fall from **61.724–70.717 ms** across baselines to
+**26.852 / 20.907 ms**; phased candidate maxima are **6.055 / 6.769 ms**.
+A*/100, Flow/100 and the separate late/sparse blocked scenes also improve.
+
+**Retention explicitly accepts two target misses:** original Clear100 C1 block
+median **+10.1025%**, and balanced Short100 C1 P95 **+10.8732%**, versus the 10%
+non-regression limit. Their second repeats are **+5.4458% / +3.8421%** respectively.
+Other median/P95 checks remain within 10%; these two are not rounded into passes
+or attributed to an unproven environmental cause. Clear/short/ineligible cases
+are not advertised as speedups. No selected workload newly fails 31.25 ms.
+
+All **138,240 actual frames** across ten captures preserve exact Int64 replay,
+zero recorded allocation/collection overlap and audited executed-binary hashes.
+Exact local Release/Lean coverage passes for Trailblazer, its adapter, GridForge
+and Gravitas; both library TFMs build. Separate initial-query work counts show
+32,490 fewer trace intervals/lookup probes for Flow/500 and 185,531 fewer for
+Sparse500, with unchanged covered-address admission and compatible outcomes.
+These counts are not game-wide eligibility or elapsed-time estimates.
+
+**TRB-Benchmark-005 remains open.** Every phased Flow/500 measured frame still
+exceeds 2 ms. Separate single-run startup/recovery diagnostics preserve behavior
+but remain expensive (roughly 254–514 ms for several admission/recovery events);
+their allocations are not warmed-frame regressions. The next bounded candidates
+are avoiding fences on slabs that cannot certify and examining repeated invariant
+setup in the shared collector. Their actual cost and relation to the two target
+misses are unproven; any implementation needs separate before/after evidence.
+The earlier body-interior shortcut remains withdrawn. This is local source-stack
+evidence, not Windows/Linux released-package validation or release approval.
+
+#### Follow-up: withdraw the non-certifying-slab fence experiment
+
+After the user merged the direct-visibility work, this focused slice starts from
+Trailblazer `557bd12`, GridForge `4a6b1bd` and Gravitas `aa48f7c` on `develop`.
+Only Trailblazer changes. The previous feature's frozen **candidate** is this
+slice's pre-change runtime; its source matches the merged runtime and all 613
+saved inputs were rehashed before reuse. Earlier pre-feature baselines are not
+used to measure this new change.
+
+**Implemented, tested, measured, then withdrawn:** the candidate skipped the
+slab observer's intermediate world/graph freshness check when the certificate
+was disarmed, a cell was admitted, or the slab did not strictly separate the
+endpoints. Possible certificates retained both immediate fences and accumulated
+dependency validation; complete continuation retained the original world stamp
+and final dependency authority. No public API, budget, allocation, retained
+state, geometry arithmetic, cadence or upstream dependency was changed.
+
+The candidate could perform additional bounded mapping work after concurrent
+raw-world mutation before returning `Stale`, without authorizing a certificate
+or success. Unchanged-world and graph-only-publication outcomes and exact debits
+were preserved. The original runtime source is restored exactly: this tradeoff
+is not shipped. Retained characterization tests cover clear-path publication, mutation
+after the last admitted slab, and mutation before a later geometry ceiling.
+The certificate-mutation test now injects at the actual separating wall.
+
+**Matched evidence:** the unchanged eight-case protocol uses three launches,
+ten warmups and nine actual 64-frame blocks per launch, separately for original
+and balanced cadence. Two fresh unchanged controls and two candidate captures
+add **55,296 actual frames**. Comparisons also include the four preserved
+identical-runtime controls from the previous feature, for **110,592 actual
+frames** with exact cross-capture Int64 replay, zero recorded actual-frame
+allocation and no collection overlap. No outlier or completed capture is removed.
+
+| Flow/500 cadence | Preserved unchanged block medians (ms) | Fresh unchanged / candidate block median (ms) | Fresh unchanged / candidate frame P95 (ms) |
+| --- | ---: | ---: | ---: |
+| Original | 347.445 / 304.583 | 339.680 / 329.008 | 20.803 / 20.072 |
+| Balanced | 328.391 / 330.299 | 347.765 / 343.794 | 6.417 / 6.484 |
+
+Original Flow/500 block cost falls **3.14%** against its fresh control, but the
+unaffected Ineligible100 control falls **3.37%**. Balanced Flow/500 falls only
+**1.14%**, with a **1.05% higher P95**. Clear100 changes **-4.04% / +0.67%**
+against fresh original/balanced controls; Short100 changes **+0.41% / +0.63%**,
+and Sparse500 **-4.35% / +0.61%**. These are mixed observations, not an
+attributable full-frame improvement.
+
+All original median/P95 checks meet the 10% non-regression target against the
+best preserved matching baseline. Five balanced P95 checks do not: A*/100
+**+20.41%**, Flow/100 **+18.08%**, Flow/500 **+15.96%**, Late100 **+33.34%**
+and Sparse500 **+13.33%**. The fresh unchanged balanced control also misses
+those five comparisons, plus Short100 (**+10.56%**, versus the candidate's
+**+9.73%**). Keep the misses visible without assigning their cause
+to the candidate or an unproven environmental explanation. All balanced block
+median comparisons remain within 10%.
+
+**Decision:** no attributable benefit is demonstrated, so retain the simpler
+original runtime and the useful tests. This does not establish that skipping
+fences has no effect, nor does it establish a regression. Every measured
+Flow/500 frame still exceeds 2 ms. **TRB-Benchmark-005 remains open.**
+
+The existing sampled trace, filtered to both `RunMeasured` and `SimulateAgents`
+to exclude post-frame validation, assigns about **19%** to direct-heading work,
+**24%** to guide sampling and **58%** to other controller work (rounded shares).
+Sampling is a locator, not a lock-cost measurement or predicted saving. Source
+audits find no safe deletion of the pre-sampling lease check: it permits
+same-call reacquisition, whereas a stale sample defers retry. Moving occupant
+distance checks ahead of type checks would newly read host position getters on
+unrelated types. Neither shortcut is implemented. The collector's small
+invariant-arithmetic hoist remains unmeasured, not a proven next win.
+
+The follow-up is captured in the
+[Navigator Acquisition And Recovery plan](done/navigationRecoveryPlan.md), implemented
+on `codex/navigator-recovery` and approved for squash integration on 2026-09-18.
+The user approved opt-in scheduling and requires compatible-work sharing and
+multiple requests per frame through the existing queue. Waiting movement,
+current-foot adoption, retry, cancellation and guide ownership have explicit
+design requirements. The existing four-phase minimum for each warm request is
+not acceptable population throughput; phase work must share a real remaining
+frame allowance rather than refilling it per request.
+
+The 2026-09-16 baseline lifecycle smoke passes and reproduces 514.013 ms initial
+admission, 310.131 ms rebake, 259.267 ms following-frame retry and 13.122 ms warm
+post-restore admission. These are single-run diagnostics, not comparative
+acceptance. The separate sampled later-frame root attributes about 78.75% to
+Flow search; it does not identify the number of cold/prefix builds. The design
+owns the evidence details, baseline protocol and implementation checklist.
+The reviewed recovery harness and hash-pinned immediate runtime now have two
+complete three-process captures: 270 successful actual episodes, exact replay
+and no failed/cancelled/censored original requests. The plan owns the detailed
+baseline table and build/promotion counts. Final same-build explicit-B captures
+reduce Flow/500 cold peak medians from 243.131 / 256.098 ms to 8.939 / 8.960 ms,
+but raise cumulative host-frame cost from 243.131 / 256.098 ms to
+340.051 / 341.488 ms and last-ready latency from one to 57 frames. Same-map
+rebake removes a duplicate build, lowering its cumulative cost 27.03% / 30.15%.
+Matched Flow-only C limits trade higher peaks for 28-frame cold readiness;
+defaults are unchanged and unsuitable for this crowd burst.
+
+The final Immediate guided controls expose an additional concern: median
+64-frame block costs rise 4.5% / 2.2% for A*/100, 6.5% / 4.9% for Flow/100,
+and 9.0% / 6.6% for Flow/500 against the paired frozen baseline captures.
+Within-launch trends are broadly stable. These are measured regressions without
+a source attribution, not an established new correctness defect or a reason to
+silently waive non-regression. The plan retains both captures and all first-use,
+latency, allocation and work-counter qualifications. Independent source reviews
+approve the implementation; final evidence review independently accepts these
+measurements with concerns, not unconditional performance approval. The allocation
+measurement blocker is now corrected and verified; the Immediate comparisons
+and their reviewed acceptance disposition belong to the recovery plan, not a
+standalone signal.
+Follow-up private-state, cold-path and occupancy corrections left an earlier
+complete six-arm Immediate comparison at AStar/100 +1.4–1.6%, Flow/100 +3.3–3.5%
+and Flow/500 +3.2–5.0% against both untouched develop controls; they do not clear
+the gate. A separate identical-correctness comparison puts Flow medians between
+corrected controls and AStar below both, identifying no two-sided scheduling regression
+under equal occupancy behavior without replacing the total comparison.
+Slower thin-wrapper and lease-layout experiments were reverted. Native hardware watchpoints
+now prove the exact retained 6,008-byte failure came from background-GC counter
+bookkeeping, not a managed allocation in the measured loop. Strict shared-oracle
+corrections pass fresh full Windows/Linux configurations, exact coverage and
+documentation checks in v3 without relaxed assertions. Fresh v4 verification
+also passes with additional public occupancy tests and two Scheduled semantic
+smokes. A subsequent retained Flow-entry experiment was rejected after its fixed
+five-arm comparison: a small Flow/100 gain did not extend to both Flow/500
+controls, and both Flow cases still failed original total cost. Its portable
+characterizations remain. A narrower same-root A* duplicate dependency-walk
+optimization preserves both world checks and publication boundaries. It passes
+focused Release/Lean review and tests, and its five-arm comparison improves
+AStar/100 23.2–23.6% against the parent and 21.3–22.0% against the original
+controls. It is retained, with fresh full validation still required. Flow/100
+remains 4.4–5.1% and Flow/500 3.1–5.7% slower than the originals; the plan's
+total-cost gate stays red. A lazy group-steering reciprocal was rejected after
+both Flow populations lost against both parent controls; stronger behavior tests
+remain. Public sparse-grid and publication cases expose an inherited Flow
+edge-order mismatch. The initial sampler-only correction was incomplete; reviewed
+structural numbering now aligns acquisition, sampling and constrained recovery
+rays. Three public regressions pass with 973 Release / 968 Lean focused cases.
+Reusing two already computed prisms subsequently improves Flow by 1.4–3.7%
+against that corrected parent without added state or relaxed validation. The
+prism-reuse comparison retains 23.4–23.6% AStar improvement, but Flow still
+costs 2.8–3.2% more than the originals. Fresh full Windows/Linux validation
+passes 3,046 Release / 2,968 Lean core tests and 65 adapter tests per configuration,
+with exact 100% line/branch/full-method coverage and documentation checks green.
+Subsequent GridForge world-owned occupancy tracking fixes a reproduced
+strong-reference retention bug. Its completed five-arm comparison has drifting
+controls with the candidate between both corrected parents in every case; no
+speedup, slowdown or equivalence is established. It is retained for ownership
+correctness, not claimed to close this performance gap. The recovery plan holds
+the separate original/parent comparisons and current verification evidence.
+On 2026-09-18 the user authorized committing the Trailblazer implementation for
+review and indicated that modest cost for hardened behavior is acceptable.
+Fresh Release/Lean precommit verification passes; the user completed review and
+approved squash integration on 2026-09-18. The recovery plan is archived. This
+does not establish that all cost is explained or bounded by 2–3%; the complete
+original/parent ranges and adverse observations remain in the recovery plan.
+Other historical
+failures are not individually attributed. The unchanged original baseline's
+intermittent interval-sort exception remains unresolved after a bounded native
+diagnostic non-reproduction. A live-validated occupancy-ticket experiment did
+not justify its added state and was removed; all unfavorable measurements remain.
+Current verification and diagnostic details
+remain in the [archived investigation](done/navigationRecoveryPlan.md#blocking-branch-regressions).
+**TRB-Benchmark-005 stays open**: reduce avoidable
+work, measure complete frames and useful-guidance latency, and do not treat
+deferring the same work as a total-cost improvement or a 2 ms solution.
+
+Evidence is retained under `artifacts/benchmark005-slab-refinement`; fresh
+unchanged controls use `artifacts/direct-visibility-phase0/slab-baseline-*`.
+Verified candidate binaries were copied into an isolated, hash-pinned snapshot,
+then checked against the actual BenchmarkDotNet children. The original-cadence
+capture initially failed its benchmark-host hash gate: short-preflight and full
+job PDB paths/identities differed. All 657 method bodies and the normalized whole
+assembly match; raw binaries, the original failed gate, normalization recipe and
+successful remaining checks are preserved in `host-provenance-reconciliation.md`.
+The balanced capture passes the full-job pin directly. Failed profiling-driver
+and project-discovery attempts are preserved but provide no timing evidence.
+
+**Final verification:** the same 86 focused cases pass on the original and
+candidate implementations. After restoring the runtime, full local Release
+passes **2,662 core + 65 adapter tests**, and ReleaseLean **2,590 + 65**, without
+failures or skips. Both TFMs build with zero warnings/errors. Both configurations
+retain exact **31,135 lines / 12,243 branches / 3,040 covered and fully covered
+methods** across core and adapter, without new exclusions. DocFX builds without
+warnings. All 4,227 restored Release runtime method bodies match the frozen
+pre-change binary; the informational version identifies the newer merged commit.
+Independent correctness/Ponytail and evidence reviews have no outstanding
+findings. GridForge and Gravitas remain unchanged. This is local Windows
+source-stack validation, not Linux CI, released-package validation or release
+approval. No new source defect was established, so no issue-tracker entry is added.
+
+#### 2026-09-18 — Recovery integrated; turn-target reuse experiment withdrawn
+
+The user-reviewed recovery branch was squashed into local `develop` as
+`f5d53a5`; its plan is archived. Nothing was pushed or released. Fresh merged-tree
+tests passed in Release (**3,046 core + 65 adapter**) and ReleaseLean
+(**2,968 + 65**), with code/test inputs identical to the reviewed feature.
+
+The first resumed performance experiment reused the target quaternion already
+computed by `NavTurning.NeedsTurn` when accepting a turn request. A private
+`out` helper removed the second pure conversion without changing public APIs,
+arithmetic, thresholds, pending-state semantics or navigation work. Source review
+found no correctness issue, and candidate Release/Lean tests and exact coverage
+passed. It nevertheless did not establish a convincing whole-frame benefit.
+
+A fresh committed-stack baseline was captured **before** implementation. The
+fixed baseline-before / candidate / same-baseline-after protocol used three fresh
+processes per arm, each with the unchanged balanced A*/100, Flow/100 and Flow/500
+cases, ten warmup / thirty Actual / one diagnostic 64-frame blocks. Candidate
+runtime changes were limited to Trailblazer DLL/PDB; all upstream and benchmark
+bytes were identical. The initial old-binary hash stop was resolved before any
+timing: unchanged source/build inputs had new commit-specific informational
+versions and SourceLink metadata. No older binary was silently substituted.
+
+| Case | Before / candidate / after median 64-frame block (ms) | Candidate vs before / after |
+| --- | ---: | ---: |
+| A*/100 | 108.24030 / 108.81220 / 112.41350 | +0.53% / -3.20% |
+| Flow/100 | 64.39215 / 63.09800 / 63.50245 | -2.01% / -0.64% |
+| Flow/500 | 340.44790 / 334.43430 / 335.20625 | -1.77% / -0.23% |
+
+Lower is faster. The near-after Flow differences are small relative to process
+variation. More importantly, one candidate A* process sustained a **145.79720 ms**
+block median throughout its Actual phase; this was not a single outlier. Candidate
+A* frame P99 was **2.418441 ms**, versus **1.933582 / 2.147232 ms** in the controls;
+frames over 2 ms were **1,928**, versus **33 / 412**. The later unchanged control
+also had a slower process, but that does not explain away the worse candidate
+observation or prove its cause. No process, frame or unfavorable result was
+excluded, and no benchmark was retried. This is not a confirmed source regression.
+
+All **1,107** records retained identical checksum/ray/allocation/GC arrays. The
+checksums cover position, velocity and committed cells, not quaternion components.
+Nested frame allocations/GC masks were zero; broader BDN diagnostics separately
+reported **1,296 B/op for both Flow cases**, unchanged across all arms. All Flow/500
+Actual frames still exceeded 2 ms; none of the measured cases exceeded 31.25 ms.
+
+**Decision:** withdraw the runtime change and its private helper. Production source
+is exactly the accepted squash again. Keep the useful test improvements: the old
+snap test asserted an untouched mock rotation; its replacement checks the returned
+rotation for zero/unit/scaled targets, and another test verifies that a rejected
+request preserves both the pending target and interpolation. All four new cases
+failed under an intentional wrong-target mutation, which was removed before
+candidate verification. Independent correctness/Ponytail and evidence reviews
+support this bounded no-performance-claim disposition. No new issue-tracker entry
+is warranted.
+
+Raw controls, candidate evidence and the rejected implementation diff remain under
+`artifacts/benchmark005-post-recovery/turn-target-reuse`; `COMPARISON.md` retains
+per-process distributions, tails, stage separation and integrity evidence. The
+broader `TRB-Benchmark-005` goal remains open.
+
+Final restored-source validation passes in Windows Release (**3,049 core + 65
+adapter**) and ReleaseLean (**2,971 + 65**), including both library target
+frameworks with no build warnings or errors. Windows exact coverage remains
+**32,108/32,108 lines, 13,164/13,164 branches and 3,158/3,158 methods** for core,
+and **186/186, 28/28 and 11/11** for the adapter, in both configurations; full
+method coverage also remains exact. All four suites pass on Linux using exact
+copies of those Windows outputs, with no skipped tests. This is Linux execution,
+not a separate Linux build or coverage collection. Source/runtime integrity
+checks pass; `restored-verification` retains the results and final manifest.
+
+After withdrawing the experiment, one **20-second PID-attached diagnostic profile** used the unchanged
+frozen Flow/500 baseline, not the rejected candidate. It retained **5,992 scoped
+managed samples**, with no lost/truncated events or stacks. All 41 benchmark
+records matched the unprofiled baseline's replay/ray/allocation/GC arrays. Sample
+scope includes only instrumented host-frame stacks, not acquisition preparation
+or outside-frame validation; it spans benchmark phases rather than being an
+Actual-only timing comparison.
+
+Current locators are `GridWorld.ChangeSequence` (**1,157 exclusive samples**),
+Flow payload lookup (**807 exclusive**), occupancy ticket lookup (**772 exclusive**)
+and Flow guide status (**770 inclusive / 764 exclusive**). Turn requests occupy
+only **92 inclusive samples**. Inclusive counts overlap, and these are sampling
+locations—not additive time, guaranteed savings or a before/after comparison
+with the older trace. Evidence: `restored-profile/restored-stacks.json` and its
+verification record under the same experiment directory.
+
+**Next focus:** investigate synchronization around world-change and guide-payload
+validation. The world-sequence getter currently takes the committed-change lock;
+replacing that with an unchecked read would change its synchronization guarantee.
+Any experiment must preserve in-progress mutation, graph publication, lease
+generation and invalidation boundaries, including reentrant host hooks. Previously
+rejected fence-batching and retained-entry experiments remain rejected; a new
+attempt needs a distinct, justified mechanism and matched complete-frame evidence.
+No such runtime change has been made in this slice.
+
+#### Follow-up: validation-cost audit and scan-distance experiment
+
+On 2026-09-18, the next pass started from Trailblazer `3658197` and GridForge
+`9c712ec`. **No runtime optimization is retained.** The synchronization audit
+found no safe small removal: the world-change getter waits for in-progress
+mutation and publication ordering; Flow checks protect generation, invalidation,
+and reentrant host boundaries. Raw sequence reads, fence batching, and retained
+cache-entry shortcuts remain unjustified.
+
+The previous managed profile is a locator, not a CPU-time breakdown. All 5,992
+scoped samples are marked Managed, but the leading world/cache/status leaves
+map near `Monitor.Enter` calls in interpolated managed IL; native instructions
+were not captured. That does not measure the helper's cost or establish a
+percentage available to optimize. One native WPR
+attempt failed to start with `0xc5585011` (system-performance profiling privilege);
+no recording or policy change resulted.
+
+Two process-local diagnostics used copies of the existing frozen runtime:
+
+- The world-sequence getter measured 14.46–15.05 ns per call over seven
+  million-call observations. A separately counter-instrumented 64-frame block
+  counted **152,000 reads**, or 2,348–2,417 per frame. Multiplying those separate
+  measurements gives about 35 microseconds per frame as an illustrative scale,
+  **not a full-frame measurement, upper bound, or predicted saving**.
+- Entry/exit timers around existing components preserved replay and 2,000
+  periodic rays in each of five 64-frame blocks. In the final detailed block,
+  occupant scanning accounts for about 0.82 ms, Flow sampling 1.28 ms, and
+  direct-heading work 1.03 ms of the instrumented frame. Sampling includes
+  structural edge resolution (0.28 ms) and body geometry (0.34 ms); these nested
+  values must not be added again. Instrumentation changes execution and these
+  observations are diagnostic, not accepted uninstrumented performance.
+
+**Implemented experiment:** GridForge's shared 3D scan-distance predicate
+rejected after the X square when it already exceeded the squared radius.
+Nonnegative saturated sums make that rejection exact, including scalar extremes.
+The candidate preserved the original remaining arithmetic, one live-position
+read, type/filter order and all synchronization. No API, cache or 2D change was
+introduced. Independent correctness and Ponytail review found no source defect.
+
+Use the unchanged `capture-steady.ps1` / `analyze-steady.ps1` helpers under
+`.superpowers/sdd/navigationRecoveryPlan`. Each arm ran three fresh processes,
+the existing balanced A*/100, Flow/100 and Flow/500 cases, ten warmups, thirty
+actuals and one diagnostic block. The candidate cloned the same frozen runtime
+and replaced only GridForge DLL/PDB/XML; no benchmark or other runtime was rebuilt
+inside a capture. All captures ran serially, without task-owned builds, tests or
+profilers overlapping them.
+
+| Case | Before / candidate / after block median (ms) | Before / candidate / after frame P95 (ms) |
+| --- | ---: | ---: |
+| A*/100 | 108.12 / 107.65 / 110.84 | 1.811 / 1.967 / 1.860 |
+| Flow/100 | 64.61 / 63.15 / 64.28 | 1.124 / 1.094 / 1.101 |
+| Flow/500 | 346.51 / 336.04 / 343.21 | 6.105 / 5.985 / 6.028 |
+
+Flow/500 pooled block medians improve **3.02% / 2.09%**, but launch medians
+overlap: 342.95–355.12 ms before, 332.72–348.00 ms candidate, and 332.39–351.55 ms
+after. A*/100 P95 worsens **8.63% / 5.74%**, failing the predeclared maximum 5%
+increase against both controls. Retain all observations, including the slower
+third candidate A* launch. **Withdraw the runtime candidate**: this is insufficient
+evidence to keep it, not proof of a portable regression or an environmental cause.
+
+All **1,107 stage records / 810 actual blocks / 51,840 actual frames** are
+retained. The 738 candidate/after-to-before record comparisons match literal
+checksums, phase assignments, preparation/periodic rays, allocations and GC masks.
+Every measured frame has zero allocated bytes and zero GC-overlap mask. Both
+59-file frozen runtime inventories remain unchanged. The restored GridForge
+Release DLL exactly matches the baseline hash. GridForge retains **17 meaningful
+typed/untyped scan cases** for equality, independent product rounding, saturated
+squares/sums, and live positions with saturated subtraction; its
+`GF-Benchmark-011` records the upstream disposition.
+
+**Restored-state validation:** Windows Release and ReleaseLean solution builds
+cover both `netstandard2.1` and `net8.0` without warnings/errors. GridForge passes
+**1,003 tests** in each configuration; Trailblazer passes **3,049 / 2,971 core**
+tests plus **65 adapter** tests in each. No tests fail or skip. Exact coverage
+remains **9,104 lines / 3,953 branches / 1,132 methods** for GridForge,
+**32,108 / 13,164 / 3,158** for Trailblazer, and **186 / 28 / 11** for its adapter,
+all fully covered in both configurations with no new exclusions. Linux execution,
+CI, standalone Gravitas suites and released-package validation were not rerun.
+
+Evidence lives under `artifacts/benchmark005-validation-costs`: diagnostic
+scripts and copied runtimes, raw captures, fixed protocol, candidate patch,
+per-process distributions and `comparison-audit.json`. This does not close
+`TRB-Benchmark-005`: every Flow/500 actual frame still exceeds 2 ms.
+
+**Next distinct target:** assess reuse of resolved selected-edge geometry while
+the exact graph root, guide binding, source and medium are unchanged. Today each
+Flow sample repeats structural enumeration and immutable node/prism extraction.
+The existing proof-version field cannot certify geometry because `GetStatus`
+updates it independently. Any design must preserve exact budget exhaustion and
+remaining-meter behavior, within-call rebases, transition completion, freshness
+fences, and accounted per-guide retention. This has not been implemented or timed;
+do not infer a win from the diagnostic 0.28 ms resolver cost or revive target-only
+edge lookup. Broader reuse needs a bounded design, not another lock shortcut.
+
+#### Follow-up: per-guide native-edge geometry reuse
+
+On 2026-09-18, implementation continued from `3658197` in the isolated sibling
+worktree `Trailblazer-trb005`, branch `codex/trb005-resolved-flow`. Existing
+checkout and upstream changes were preserved. Local-stack dependency versions,
+the benchmark source, LOS cadence, work budgets, and frame composition are unchanged.
+
+The implementation keeps one native structural edge, its source/target node
+states and cell prisms, and the corresponding Flow payload node inside each
+guide. Edge/geometry reuse requires the exact graph version, source node, and
+canonical outgoing ordinal. The node lookup also requires the exact address;
+each binding pins its original immutable payload even after same-key cache
+promotion. Binding/stale/disposal
+boundaries clear the memo. Graph-store versions increase strictly, so the key
+does not need to retain a graph root. Solid sampling alone uses these cached
+node states; Gas/Liquid retain their existing volume path. Explicit connections
+and automatic seams retain their existing resolution, avoiding references to
+graph-owned portal pages or seam objects.
+
+Every sample still validates current guide/world freshness, checks the actual
+body position, and performs portal, heading, recovery, and transition work.
+The cache records the **actual structural enumeration debit**, including merge
+prefetch and rejected candidates, and that node's exact binary-search debit.
+A warm hit consumes the same debit. If the allowance is too small, the original
+enumeration or binary search consumes its original partial prefix before failure.
+Lookup accounting is captured separately for each within-call source rebase.
+Warm reuse therefore does not change sample status,
+cursor progress, or any remaining work-meter category.
+
+Thirty-five new cases cover warm/cold outputs and complete-meter equality, exact
+budget boundaries and retries, mixed incident candidates, moved feet and source
+rebasing, sparse pointy/flat hex grids, compatible publication, and pooled reuse
+against different geometry. Changed-root and changed-ordinal resolver cases
+assert independently specified targets and debits. Same-key payload promotion
+and a rebased node with a different lookup depth have exact/one-below checks.
+Deliberately removing graph
+identity fails three cases; removing ordinal identity fails two; replacing the
+actual debit with ordinal-plus-one fails all six mixed-candidate cases. Replacing
+the node lookup debit with one fails all five new promotion/rebase cases. The
+correct implementation is restored. Independent correctness and Ponytail
+reviews found no remaining source defect.
+
+The fixed memory tradeoff is **856 additional bytes per preallocated Flow guide**
+on this Windows x64 .NET 8 runtime (construction at map capacity one: 1,176 to
+2,032 bytes, measured over 1,000 retained shells). That is 428,000 bytes for 500
+configured guide slots, including idle slots, not a per-frame allocation or a
+graph-retention increase. The copied node contains value fields and map-ID strings,
+not payload arrays, maps, or graph roots. Payload byte counters do not count these existing
+guide shells and are not presented as total memory. The edge-only prototype
+added 168 bytes; the geometry-only version added 784 bytes. Their separate
+captures remain available for comparison.
+
+Windows local-stack Release and ReleaseLean build both `netstandard2.1` and
+`net8.0`. The retained core passes **3,084 / 3,006 tests**, with **65 adapter tests**
+in each configuration. Exact merged coverage remains **32,353 lines / 13,226
+branches / 3,174 methods**, all fully covered, with no exclusions added. The
+initial return-to-Release command incorrectly reused Lean restore assets;
+restoring the Release graph corrected that command failure without a source
+change. Linux, CI, standalone upstream suites, and released-package validation
+were not rerun for this slice.
+
+Measurement evidence is retained in the isolated worktree under
+`artifacts/trb005-resolved-flow`: baseline, edge-only, node/prism, and final
+frozen runtimes; full logs and manifests; construction-size observations;
+mutation logs; exact coverage; and matched capture analyses.
+
+**Geometry-only confirmation.** The original baseline and native-geometry candidate
+use the same frozen benchmark/dependency files. Recursive inventories each
+contain 57 files; only `Trailblazer.dll`, `.pdb`, and `.xml` differ. The unchanged
+three cases run in six fresh processes, ordered baseline/candidate,
+candidate/baseline, baseline/candidate. Each process uses 10 warmup, 30 actual,
+and one diagnostic block per case, with the established in-process frozen
+assembly runner. No builds, tests, or profilers run during timing.
+
+| Case | Median 64-frame block, baseline / candidate (ms) | Change | Median complete frame, baseline / candidate (ms) | Frame P95 change |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 control | 108.41 / 110.08 | +1.54% | 1.69 / 1.70 | +1.49% |
+| Flow/100 | 63.70 / 57.63 | -9.53% | 0.98 / 0.89 | -8.84% |
+| Flow/500 | 335.51 / 305.36 | -8.99% | 5.14 / 4.66 | -9.12% |
+
+Flow/500 process block medians are **334.14 / 340.62 / 334.20 ms** for the
+baseline and **303.23 / 305.18 / 307.45 ms** for the candidate. This is a
+repeatable roughly 9% local improvement, not a claim of portable precision or
+independent samples for every correlated nested frame. Earlier baseline/edge-only/
+returning-baseline captures and the first node/prism capture remain archived;
+this establishes the geometry-only contribution. The final combined comparison
+below is the primary result, not the larger gain against the earliest, slower
+baseline.
+
+Both arms together contain 738 exported stage records, including 540 actual
+blocks and 34,560 actual complete frames. Literal checksums, periodic ray counts,
+preparation counts, phase assignments, frame allocations, and frame GC masks
+match across arms and all stages. All measured nested frames allocate zero
+current-thread bytes and have zero collection-change masks. This does **not**
+mean the outer BenchmarkDotNet operation allocates zero: its separate diagnostics
+report 960/1,296/1,296 bytes for Flow/500 control processes and 1,296 bytes for
+each candidate process. No causal allocation attribution is established outside
+the measured host-frame boundary.
+
+Flow/500 P99 improves from 6.07 to 5.52 ms and the observed maximum from 7.78 to
+6.76 ms. A*/100's small measured increase remains visible and within the existing
+5% P95 guard; its runtime path is unchanged. Every Flow/500 actual frame still
+exceeds the 2 ms allowance. **This is retained progress, not closure of
+`TRB-Benchmark-005`.**
+
+**Incremental node-lookup reuse.** A diagnostic-only copy of the geometry
+candidate placed about 0.16 ms/frame in the repeated Flow-node binary search
+for Flow/500. This inclusive, instrumented observation selected the next target;
+it is not acceptance timing or an additive CPU-cost breakdown. Reusing that
+binding-local node and source reference adds 72 bytes per guide and still charges
+its exact lookup debit. Before capture, the incremental keep gate required at
+least 2% improvement in Flow/500 block median, improvement in every corresponding
+process pair, and no greater than 5% pooled P95 regression in any control.
+
+The same six-process interleaved protocol passes that gate: geometry-only to
+lookup candidate is **304.32 to 295.92 ms/block (-2.76%)** for Flow/500, with
+process pairs **308.82 / 297.94**, **304.39 / 296.79**, and **301.80 / 293.39 ms**.
+P95 improves **5.31 to 5.14 ms (-3.18%)**. Flow/100 improves **2.78%** per block
+and **3.28%** at P95; A*/100 changes **+0.86% / +0.93%**, respectively. All six
+literal arrays still match, with zero nested allocation/GC. Outer BDN allocation
+is 0 bytes for A* and 1,296 bytes for Flow in every process for this comparison.
+Independent source/Ponytail and raw-evidence reviews accept the bounded addition.
+The `selection-*` captures retain this comparison separately from the original
+baseline so its contribution is not inferred by multiplying percentages.
+
+**Final combined result.** After the node-lookup addition and restored mutation
+checks, a further six-process interleaved capture compares the complete retained
+candidate directly against the original baseline. The newly built standard
+runtime hashes match the frozen timed candidate exactly. This comparison uses
+the same unchanged fixture, stages, cases, budgets, and local dependencies.
+
+| Case | Median 64-frame block, original / retained (ms) | Block change | Median complete frame, original / retained (ms) | Complete-frame P95, original / retained (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 control | 107.88 / 110.61 | +2.53% | 1.68 / 1.72 | 1.82 / 1.85 |
+| Flow/100 | 62.92 / 55.46 | -11.85% | 0.97 / 0.86 | 1.08 / 0.96 |
+| Flow/500 | 333.23 / 294.79 | **-11.53%** | **5.10 / 4.50** | **5.78 / 5.11** |
+
+Flow/500's three process block medians are **329.93 / 334.11 / 337.08 ms**
+for the original and **295.76 / 295.20 / 291.62 ms** for the retained candidate.
+Its observed P95 improves **11.58%**, P99 from **6.15 to 5.43 ms**, and maximum
+from **6.93 to 6.39 ms**. All 738 exported stage records preserve the six exact
+arrays; all nested frame allocations and GC masks remain zero. Outer BDN
+allocation is 1,296 bytes for all Flow/500 launches and most Flow/100 launches;
+Flow/100 control launch one reports 960 bytes versus the candidate's 1,296 bytes.
+This outside-frame difference is retained without causal attribution. A*/100's
+**+2.53% block / +1.91% P95** observation remains explicit, within the 5% P95
+guard, rather than being reported as a zero-cost control. Frames are correlated,
+and these headless measurements exclude preparation, initial acquisition,
+post-frame validation, physics, rendering, and network work.
+
+**Disposition:** retain the small binding-local refactor and its behavior tests.
+No public contract, ray cadence, phase assignment, mutable-world fence, or body
+check changed. Diagnostic review of the remaining direct-ray, neighbour-scan,
+and commit/controller work found no further small safe deletion: scan filters,
+live-position getter order, and publication fencing remain observable behavior.
+No upstream runtime change, new benchmark project, or CI mechanism is needed.
+This slice has an implemented and independently verified gain; the benchmark
+signal remains active because **all 5,760 final Flow/500 actual frames still
+exceed 2 ms**. The retained improvement must not be presented as meeting that
+allowance or as closing acquisition/recovery latency concerns.
+
+The verified source/tests and updated tracker are brought back to the existing
+`develop` checkout without staging or committing. The isolated worktree retains
+all frozen runtimes, raw logs, exact-coverage results, and failed mutation evidence.
+All seven transferred files match the validated worktree; a fresh Release solution
+build and all **316 focused Flow tests** also pass in the existing checkout.
+
+#### Follow-up: lockstep-preserving scan, occupancy, and ray cleanup
+
+On 2026-09-19, investigation continued from Trailblazer `6e4124a`, GridForge
+`9c712ec`, and SwiftCollections `4b5715b` in the isolated sibling worktree
+`Trailblazer-trb005-spatial` (`codex/trb005-spatial`). The user clarified that
+lockstep operation is a stack-wide contract, not an optional navigation mode.
+Every experiment preserves fixed-frame ordering, sequential per-agent simulate/
+commit, live scan getter/filter order, callbacks, publication checks, budgets,
+LOS cadence, and phase assignment. No frame snapshot, parallel simulation,
+extra cache, benchmark project, or CI mechanism was introduced.
+
+**Withdrawn candidates.** These were implemented and measured, not rejected
+from a source-only estimate:
+
+| Candidate | Flow/500 median 64-frame block, control / candidate (ms) | Change | Decision |
+| --- | ---: | ---: | --- |
+| Remove redundant metric normalization and enumerate dictionary values directly | 322.59 / 323.37 | +0.24% | Withdrawn; no repeatable improvement |
+| Skip discarded nearest-voxel distance arithmetic | 316.53 / 321.56 | +1.59% | Withdrawn; no repeatable improvement |
+| Skip the previous-cell prism when occupancy cannot change | 324.43 / 321.60 | -0.87% | Withdrawn; too small and one process pair slower |
+| Reuse rectangular opposite corners for bounds and skip a second terminal-ray reference-clear scan | 322.02 / 322.70 | +0.21% | Withdrawn; no repeatable combined improvement |
+
+The same predeclared keep gate applies to each matched comparison: at least
+2% lower pooled Flow/500 block median, improvement in each corresponding process
+pair, no selected-case pooled frame-P95 increase above 5%, identical replay/
+ray/workload metadata, and zero nested-frame allocations/GC. All four fail
+the improvement gates; all pass the tail and semantic/allocation gates. Their
+three Flow/500 process-pair changes are respectively **+4.21%, +0.14%, -0.81%**;
+**-0.35%, +3.22%, +0.96%**; **+0.60%, -2.50%, -1.46%**; and
+**+2.98%, -2.13%, +0.01%**. A prior
+normalization-only pilot improves 1.81% against its preceding control, below
+the keep threshold; it is not used to override the interleaved result.
+These observations do not establish a portable regression or a cause for host
+variation. All candidate runtime changes above, including the proposed new
+SwiftCollections enumerator factory, are removed.
+
+Scan-cell deduplication removal was also source-reviewed but not implemented:
+caller-owned result lists can override `Add`, and a shortcut would need a more
+complete ownership argument than assuming collection is unobservable. No
+unsupported concurrent-use scenario is recorded as a confirmed product bug.
+
+Useful behavior tests remain for exact nearest-cell/tie/distance selection,
+noncanonical-but-valid metric fields, scan order and live registration changes,
+same-cell tickets, sparse-hole containment, and grid replacement during occupancy
+callbacks. The occupancy tests also protect existing invalid-index diagnostics.
+Initial test constructor/discard compile errors were corrected before baseline
+execution; they were not runtime failures or flaky-test retries.
+
+**Measurement protocol.** Each matched comparison uses six fresh processes in
+control/candidate, candidate/control, control/candidate order. Each process runs
+A*/100, Flow/100, and Flow/500 with 10 warmup, 30 actual, and one diagnostic block
+per case. A block retains the existing 32 untimed preparation frames and 64
+complete measured frames at 32 Hz. Together, the two arms contain 738 exported
+stage records,
+540 actual blocks, and 34,560 actual frames; frames within a block are correlated.
+The comparison checks all six literal arrays: checksums, periodic rays,
+preparation rays, phase assignments, frame allocation bytes, and GC masks.
+Only candidate library binaries, symbols, and corresponding XML documentation
+differ in copies of the same
+57-file frozen runtime. No build, test, or profiler runs during capture. Outer
+BenchmarkDotNet allocation is outside the nested zero-allocation claim.
+
+Raw captures, analyses, source-validation logs, and recursive SHA-256 manifests
+are retained under `artifacts/trb005-spatial` in the isolated worktree. `confirm-*`
+is the withdrawn normalization/enumerator pair (`final-runtime` is its historical
+artifact name, not an accepted final runtime); `distance-*` and `occupancy-*`
+identify the other withdrawn comparisons. Absolute timings from this session
+must not be compared causally with the preceding session's 4.50 ms result.
+
+`ray-bounds-*` is the final combined experiment, not independent per-patch
+attribution. The seven new prism-bound cases cover exact unequal dimensions,
+translated coordinates, raw-unit and representable-limit bounds, both hex
+orientations, and default prisms. Existing real-corridor, exception, terminal
+reset, and reuse tests cover the ray lifetime invariant without synthetic
+interruption state. Independent source/Ponytail reviews accepted both changes'
+correctness; that did not substitute for the failed performance gate.
+
+**Disposition:** stop this bounded local pass. All runtime experiments from
+this follow-up are withdrawn; no performance gain is claimed. The prior accepted
+native-edge/node reuse remains intact. Final control and candidate Flow/500
+median frames are both about 4.90 ms, and all 5,760 actual Flow/500 frames in each
+arm still exceed 2 ms. `TRB-Benchmark-005` remains active. Further work should
+first establish a larger repeatable cost reduction, with an explicit ownership
+and observation-order contract if spatial queries or controller work are shared.
+Lockstep compatibility does not authorize silently changing those semantics.
+
+**Final verification:** restored production source and the retained behavior
+tests pass Windows local-stack Release and ReleaseLean builds for both
+`netstandard2.1` and `net8.0`, with zero warnings/errors. GridForge passes
+**1,038 tests in each configuration**, with exact **9,104 lines / 3,953 branches /
+1,132 fully covered methods**. Trailblazer passes **3,093 / 3,015 core tests**
+plus **65 adapter tests** per configuration. Core coverage is exactly
+**32,167 lines / 13,198 branches / 3,163 fully covered methods**; the adapter adds
+**186 / 28 / 11**, respectively. Every total is fully covered, with no new
+exclusion or weakened gate. Logs and reports are under `verification` in the
+artifact root. Linux, CI, DocFX, and released-package validation were not rerun;
+no public API, serialization, wiki, or API-site source changed.
+
+Independent measurement review reparsed all 24 matched logs and 2,952 stage
+records, reproduced the summaries and gate failures, and verified runtime
+manifests and interleaved process order. The four retained Trailblazer files
+were copied back to `develop` with matching SHA-256 hashes; all nine new
+occupancy cases also pass in that checkout. Nothing was staged or committed.
+
+#### Follow-up: exact binary-power division and bounded structural mapping reuse
+
+On 2026-09-19, work continued from clean Trailblazer `develop` `0bc60b2`,
+GridForge `b288586`, FixedMathSharp `29bfa28`, and SwiftCollections `4b5715b`
+in `Trailblazer-trb005-structural` (`codex/trb005-structural`). The frozen
+baseline has the same runtime source as those commits; intervening changes
+from its Trailblazer `6e4124a` / GridForge `9c712ec` builds were tests and docs.
+Lockstep ordering, sequential agent simulate/commit, live getter/filter/callback
+observations, exact arithmetic, publication fences, and work budgets stay intact.
+
+**Implemented changes.** FixedMathSharp recognizes binary-power divisors in its
+existing unsigned-magnitude division routine. Exact shifts plus the existing
+nearest-even right-shift primitive preserve signs, saturation, fractional bits,
+and the full unsigned internal dividend range. All other divisors use the
+unchanged algorithm. This is portable integer arithmetic, not a .NET 8-only
+intrinsic or a relaxed `Fast*` path.
+
+Trailblazer's context-owned immediate-ray workspace retains at most 1,024
+immutable mapping facts for qualified single-map Solid direct rays. The key is
+the owning graph store, its monotonically increasing published version, and the
+exact voxel index; collisions replace entries rather than weakening identity.
+A hit reuses node/component/physical lookup facts, not passability or a ray
+result. Each attempt still validates live intervals, charges the original work,
+records page then component dependencies, reads the effective cell, and applies
+the current profile and policy. General rays retain the original path.
+Reset and disposal clear the entries, as does the next qualified attempt that
+observes a changed published version; publication does not clear them eagerly.
+No graph or map root is retained. The measured .NET 8 x64 construction cost is
+**65,600 bytes per world context**, including the memo object and its 1,024-entry
+array; snapshots are 64 bytes on this runtime and the array remains below the
+default large-object threshold.
+There is no new public API, serialized state, cadence, or parallel execution.
+
+**Measured selection, not source intuition.** Diagnostic-only copied assemblies
+counted 2,332,368 magnitude divisions per 64-frame Flow/500 block, of which
+1,666,000 had a binary-power divisor. Separate mapping counters showed 27.43%,
+40.33%, and 67.57% hits at 256, 512, and 1,024 entries. These counts select
+experiments; they are not CPU shares or predicted speedups. Timed acceptance
+uses uninstrumented binaries. Removing the cached `NavigationCell` permits the
+larger lookup table without a large-object allocation or a second cell copy.
+
+The one-process pilots also rejected plausible changes: prepared rectangular
+slab arithmetic improved only 0.81%; forced multiplication inlining regressed
+4.35%; a positive-One multiplication shortcut regressed 4.11%; and a zero-product
+shortcut changed only -0.40%. These are diagnostic observations, not established
+portable regressions or full acceptance failures. Those runtime edits are all
+withdrawn. Seven literal GridForge geometry rows and independent multiplication
+boundary/oracle tests remain useful without the rejected implementations.
+
+**Final combined comparison.** After the reachable-code cleanup described below,
+the unchanged three-case fixture runs in six fresh
+processes, control/candidate, candidate/control, control/candidate. Each process
+retains 10 warmup, 30 actual, and one diagnostic block per case; each block has
+32 untimed preparation and 64 measured complete host frames at 32 Hz. No build,
+test, or profiler runs concurrently. Only FixedMathSharp and Trailblazer DLL,
+PDB, and XML files differ in the 57-file frozen runtimes. All observations,
+including slow tails, are retained; nested frames are correlated, not independent
+replicates. The predeclared keep gate remains at least 2% lower pooled Flow/500
+block median, improvement in all three process pairs, and no selected-case P95
+regression above 5%.
+
+| Case | Median 64-frame block, control / candidate (ms) | Block change | Median complete frame, control / candidate (ms) | Complete-frame P95, control / candidate (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| A*/100 | 114.17 / 104.37 | -8.58% | 1.78 / 1.64 | 1.93 / 1.79 |
+| Flow/100 | 55.94 / 49.27 | -11.93% | 0.87 / 0.76 | 0.96 / 0.85 |
+| Flow/500 | 306.18 / 283.88 | **-7.28%** | **4.73 / 4.39** | **5.32 / 5.01** |
+
+The Flow/500 process medians are **308.45 / 306.65 / 304.72 ms** for the control
+and **283.46 / 288.79 / 281.52 ms** for the candidate: every pair improves
+(8.10%, 5.82%, 7.61%). Its frame P99 improves **5.44 to 5.15 ms**, and maximum
+**5.72 to 5.53 ms**. All 369 paired stage records match the six literal replay,
+ray, phase, allocation, and GC arrays plus workload metadata. Every measured
+frame has zero current-thread allocation and no collection-count change.
+All **5,760 actual Flow/500 frames in each arm still exceed 2 ms**; none exceeds
+31.25 ms. Preparation, first acquisition, post-frame validation/export, physics,
+rendering, networking, and recovery episodes are outside this timing claim.
+The unchanged short Flow/100 blocks emit BenchmarkDotNet's minimum-iteration-
+time warning; it is retained, not suppressed. Outer BDN allocation is separate;
+no within-frame allocation claim is inferred from those outer measurements.
+In the final capture, all six Flow/500 launches report 1,296 B/op outside that
+inner frame bracket. Flow/100 control launches report 1,296 / 1,296 / 1,296 B/op
+and candidate launches 1,296 / 960 / 960 B/op; A*/100 reports zero. Outer GC
+counts also remain zero. The independent audit rehashed all 57 files in each
+executed runtime, checked all 738 stage records and 540 outer actual values
+against their exports, and reproduced the result without dropping observations.
+Timing is not uniformly flat: candidate Flow/500 launch two's early-ten to
+late-ten block median rises **287.05 to 290.97 ms**, while its complete process
+still improves. A*/100's maximum rises slightly **2.9246 to 2.9373 ms**, despite
+better median, P95, and P99; no claim that every tail improves is made.
+
+The earlier pre-cleanup `acceptance-*` comparison is retained separately:
+Flow/500 **319.28 to 290.56 ms/block (-8.99%)**, frame median **4.90 to 4.49 ms**,
+P95 **5.56 to 5.14 ms**, with all three process pairs improving and identical
+replay/allocation checks. It measured a different math binary, so it is not the
+final result and is not averaged with the `final-*` confirmation. Different
+absolute timings across captures do not establish a cleanup-specific gain.
+
+**Incremental cache acceptance.** A separate pre-cleanup six-process comparison uses
+division-only FixedMathSharp in both arms and changes only Trailblazer's mapping
+memo. Flow/500 blocks improve **297.12 to 290.22 ms (-2.32%)**; corresponding
+process pairs improve **2.89%, 2.43%, and 1.42%**. P95 improves **5.20 to 5.13 ms**.
+A*/100 and Flow/100 blocks improve **3.52% and 6.61%**, with P95 improvements of
+**3.54% and 6.83%**. This independently passes the same keep gate and justifies
+the bounded storage addition; its percentages are not added to the combined
+result. Every stage again preserves the six exact arrays and metadata, with
+zero nested frame allocation/GC. The `selection-*` artifacts retain this
+comparison separately, including all slow observations.
+
+**Behavioral proof and reachable-code cleanup.** Removing the memo's exact
+voxel key, published-version invalidation, and store-identity rejection one at
+a time makes the corresponding behavior test fail. The failures detect wrong
+admission results or a changed lookup/dependency prefix, not just whether the
+cache was populated. All three mutations were restored and the 22 focused reuse
+cases pass again. The tests also cover profile/policy changes, dense/sparse maps,
+physical-grid replacement, reset/republish, budgets and scratch capacities,
+allocation-free warm use, and exact construction storage. Tight budgets can
+select the generic fallback; those rows prove observable contract parity, not
+that every attempted query hits the memo.
+
+The first full FixedMathSharp coverage run passed all tests but exposed one
+uncovered line and three branch outcomes in the old generic divider's final
+rounding-carry guard. Independent arithmetic review proved that the sole input
+pair is full-width dividend `ulong.MaxValue` with divisor `2^33`, now owned by
+the binary-power path. The redundant guard was removed at this call only;
+the shared rounding helper and its other callers keep overflow handling.
+Six literal signed-result cases cover that divisor and its nearest non-power
+neighbors. The original red coverage report remains evidence; no exclusion,
+invalid-domain test, or weakened gate is used to make it green.
+
+**Final-source validation.** Windows local-stack Release and ReleaseLean builds
+pass for `net8.0` and `netstandard2.1` with zero warnings and errors. Trailblazer
+passes **3,115 / 3,037** core tests (Release / Lean), plus **65** Gravitas-adapter
+tests in each configuration. Separate coverage runs pass the same counts.
+Both configurations retain exact **32,213 lines / 13,220 branches / 3,169 fully
+covered methods** for Trailblazer and **186 / 28 / 11** for its adapter.
+
+FixedMathSharp passes **2,754 / 2,733** core tests and **8** Chronicler tests per
+configuration. Its existing coverage collection, including the FluentAssertions
+assembly, is exact **47,872 / 8,852 / 3,453** in Release and
+**47,965 / 8,852 / 3,449** in Lean (lines / branches / fully covered methods).
+Four independent division-oracle Facts also execute against each actual
+`netstandard2.1` math DLL on the local .NET host, with loaded assembly, target,
+dependency family, and SHA-256 checks. This is not Mono/Unity or universal
+cross-platform certification. Two portable-host setup/audit failures remain
+recorded: an incompatible net8 MemoryPack dependency in the first copied host,
+and an audit that incorrectly expected the unused Lean attribute shim already
+loaded. Correcting those ignored harnesses required no runtime-source change.
+
+Downstream verification also passes in both configurations. GridForge has
+**1,045 tests** per configuration and exact **9,104 / 3,953 / 1,132** coverage.
+Unmodified Gravitas passes **3,950 / 3,895 tests**, with exact
+**56,093 / 15,906 / 5,341** in Release and **56,091 / 15,906 / 5,340** in Lean.
+All counts are lines / branches / fully covered methods; no tests failed or
+were skipped. Both downstream solution builds are warning/error-free.
+Their raw TRX, collector outputs, summaries, and build logs are under
+`verification/<repository>-<configuration>` in the same artifact root.
+Duplicate collector/TRX coverage attachments have identical hashes within
+each run; they are not retries or independent coverage observations.
+
+The final measured Release binaries match the full Trailblazer validation:
+Trailblazer SHA-256 `34E8268AE917D317176E9F669FAAE1B0EC2A0557A2D7C48993F023400BFBB25A`,
+FixedMathSharp `AE79553F4E98D579FFCCA47F1CD4F41E0418D414151B4370C09A022D7E20192B`.
+Independent correctness and simplicity review found no outstanding source
+findings; a separate measurement audit reproduced the final result from raw
+records and manifests. No test retry or new coverage exclusion was needed for
+the final full matrix. Linux, CI, released packages, and DocFX were not rerun.
+
+The nine retained Trailblazer files were transferred back to clean `develop`
+`0bc60b2` with matching SHA-256 hashes. A fresh Release solution build in that
+checkout passes with zero warnings/errors, followed by all **3,115 core + 65
+adapter tests**, with none failed or skipped. The rebuilt upstream math DLL
+still matches the final measured hash. Transfer logs and TRX are under
+`main-transfer`; nothing was staged or committed. FixedMathSharp has three
+changed files, GridForge two test/documentation files, and Gravitas and
+SwiftCollections remain source-clean.
+
+**Disposition at the 2026-09-19 checkpoint.** Retain this reproducible improvement
+and its behavior tests. `TRB-Benchmark-005` remained active at this checkpoint:
+the final Flow/500 median is **4.39 ms**, about
+**2.39 ms above the 2 ms target**. This pass did not establish another substantial
+safe reduction without changing the live-observation, callback, commit, or
+freshness contracts. That is not a proven lower bound or a claim that 2 ms is
+impossible. Acquisition and recovery performance are not measured by this
+steady-state comparison, and are not closed by it.
+
+Raw pilots, full `acceptance-*`, `selection-*`, and `final-*` logs, frozen runtimes,
+SHA-256 manifests, copied
+diagnostic binaries, and analyses remain in `artifacts/trb005-structural` in the
+isolated worktree. Failed setup attempts are retained separately and are not
+substituted into accepted timing evidence. No benchmark project or CI mechanism
+was added.
+
+### TRB-Benchmark-004 - Tiny cold Flow protocol has an iteration-position excursion
+
+- **Discovered:** 2026-09-10 while measuring `TRB-Benchmark-003`.
+- **Status:** Closed locally on 2026-09-10 with a measurement-protocol correction
+  and a documented no-runtime-change decision. This was not established as a
+  runtime regression, correctness issue, release blocker, or reason to reopen
+  `TRB-Issue-114`.
+- **Original evidence:** In the historical `ColdPublicFlow(Plane100)` capture,
+  actual invocation 2 was slower in all three launches of both versions:
+  baseline 13.472–13.864 ms versus 10.351–10.616 ms for the other invocations;
+  candidate 12.385–12.499 ms versus 9.356–9.797 ms. Retain those original
+  six sequences in `artifacts/benchmark003/{baseline,candidate}-cold`.
+- **Scope:** A payload-cache miss against warmed graph/workspaces/pools is not
+  necessarily warmed execution of cold integration. Global setup's repeated
+  cache-hit acquisitions do not establish that distinction.
+
+#### Ordered isolation and disposition
+
+All five captures ran serially against unchanged local-stack Release binaries:
+Trailblazer `4a022509e99d89a36cd5a5980f0a1c3d7beb6214`, GridForge
+`7179ccecb7d32107fec31461177a34d2221fd666`, SwiftCollections
+`4b5715b2232930480c207fa6e00944713f5000d6`. This is a new protocol-isolation
+build, not the historical candidate. The Windows host used .NET 8.0.29,
+BenchmarkDotNet 0.15.8 and the High performance power plan. No inherited
+`DOTNET_`/`COMPlus_` overrides were present; only the explicitly labelled
+diagnostic changed tiering. Child jobs used concurrent workstation GC.
+
+Every launch used Monitoring, one operation per invocation and no unrolling.
+The exact filter `'*ColdPublicFlow*Plane100?)'` selected only 100 nodes, unlike
+the historical `Plane100*` filter that also selects 10K/100K. Commands are in
+the [benchmark guide](../benchmarking.md#cold-caches-versus-runtime-warmup).
+For the diagnostic, add `--envVars DOTNET_TieredCompilation:0` to the 1-warmup,
+100-actual command. Repeat the original short command afterwards.
+
+| Capture in execution order | Launches | Warmups / actuals per launch | Actual observations | Actual min / median / max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Original normal control | 3 | 1 / 3 | 9 | 9.742 / 10.172 / 13.270 |
+| Extend actual count only | 3 | 1 / 100 | 300 | 2.280 / 2.630 / 20.600 |
+| Extend warmup count | 3 | 100 / 100 | 300 | 2.239 / 2.329 / 5.996 |
+| Tiering-disabled diagnostic | 3 | 1 / 100 | 300 | 2.375 / 2.431 / 3.150 |
+| Repeat normal short control | 3 | 1 / 3 | 9 | 9.774 / 10.218 / 13.892 |
+
+All **312 warmup and 918 actual observations** were retained and independently
+cross-checked against full JSON, with no mismatches. `WorkloadResult` duplicates
+were not counted again. The mixed early/late 1/100 median is not a steady-state
+statistic; no P99 claim is made from nine observations.
+
+The extended normal runs repeat excursions at total post-setup timed invocation
+ordinals **3 and 8**, not specifically an actual-stage boundary:
+
+- With one warmup: actual 2 is 12.891–14.110 ms; actual 7 is 20.516–20.600 ms.
+- With 100 warmups: warmup 3 is 12.882–12.988 ms; warmup 8 is 20.129–20.317 ms.
+- With tiering disabled: the corresponding actual 2/7 values are 2.388–2.499 ms.
+- Returning to the normal short control reproduces actual 2 at 12.955–13.892 ms.
+
+Normal 1/100 actual first-20 means of 8.693 / 10.469 / 10.771 ms fall to
+last-20 means of 2.336 / 2.401 / 2.445 ms. Normal 100/100 first-20 means are
+2.350 / 2.352 / 2.618 ms, versus last-20 means of 2.291 / 2.347 / 2.351 ms.
+The latter still includes about 10% launch-3 drift and actual excursions of
+5.857 and 5.996 ms. Keep those observations; longer warmup is not proof of a
+perfectly stationary distribution or a universal latency guarantee.
+
+All 15 launch cleanup records match: matched internal preflight settles 100
+nodes with 2,048 evaluated edges and 2,079 lookups; Flow payload retention is
+8,192 bytes; warm allocation preflight and drained active/reserved/detached
+ownership are zero. Separate allocation diagnostics all report 18,576 bytes/op.
+These are not per-actual public-request work or GC counters: BenchmarkDotNet
+collects extra allocation statistics in a separate invocation after actual
+timing, as shown in its [tagged engine source](https://raw.githubusercontent.com/dotnet/BenchmarkDotNet/v0.15.8/src/BenchmarkDotNet/Engines/Engine.cs).
+
+**Decision:** close the narrow watch as warmup/tiering-sensitive measurement
+behavior. The exact runtime/JIT mechanism was not traced; no production fix or
+change to the runtime configuration is justified. .NET documents
+[tiered compilation](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/compilation)
+as background optimization, but that general mechanism does not identify which
+work caused an individual excursion. The diagnostic is not a recommendation to
+disable tiering. Retain short controls as early-invocation evidence and inspect
+ordered longer-warmed observations before making warmed tiny-request claims.
+Do not reclassify the historical larger-node measurements as steady state,
+apply a correction factor, or invalidate their matched-protocol comparisons.
+
+Raw logs/full JSON, generated jobs/runtime configurations, frozen assemblies
+and SHA256 provenance are under `artifacts/benchmark004`: `original-control`,
+`sequence-1w-100a`, `warmed-100w-100a`, `no-tiering-1w-100a`, `control-repeat`,
+`frozen-bin` and `provenance.json`. Reopen only for a new reproducible regression
+under a matched protocol or if a specific host needs causal/tail investigation.
+
+### TRB-Benchmark-003 - Remaining traversal cost needs focused isolation
+
+- **Discovered:** 2026-09-10
+- **Status:** Closed locally on 2026-09-10; two focused changes are implemented,
+  measured and verified, with a bounded no-change decision for prefix skipping.
+  This does not close the coordinated release gates or claim that every workload
+  is frame-safe. `TRB-Issue-114` remains closed.
+- **Evidence:** The matched capture in `TRB-Benchmark-002` below still measures
+  median cold Flow acquisition of 287.615 ms at 10K cells and 3,068.373 ms at
+  100K. Large cold A* also remains above the full 31.25 ms frame. The supplemental
+  `RectObstructed2DAStar` case takes about 160 ms with only 27 settled medium
+  states, but evaluates 607 candidates, 406 volume-union checks and 6,140 covered
+  voxel intervals. The warm volume Flow acquisition/sample control takes about
+  3.6 ms despite zero allocations. These supplemental timings are diagnostic
+  observations, not established steady-state distributions.
+- **Why it matters:** Scheduling distributes work; it does not remove the
+  total cost or guarantee timely arrival of a useful result. Node count alone
+  also conceals expensive body-clearance and sampling work. The selected
+  input-driven frame results do not establish guided-agent or physics-host
+  throughput.
+- **Source/profile leads:** In the retained baseline Flow trace, native surface
+  candidate preparation occupies about 37% of sampled request time inclusively;
+  native edge evaluation and enumeration overlap that share. Incoming traversal
+  currently rediscovers an already selected forward edge by enumerating its
+  outgoing prefix. Repeated prism construction is another possible contributor,
+  but some prism evidence is consumed by Release navigation rays and cannot
+  simply be put behind `DEBUG`.
+- **Initial isolation scope:** Establish a stable out-of-process timing protocol
+  for `RectObstructed2DAStar` and `WarmFlowCacheHit`, then profile the full public
+  acquisition/sample boundary to separate union geometry, ray work and cache
+  validation. In parallel source analysis, quantify Flow's outgoing-prefix
+  rediscovery. Attempt only the smallest measured reuse change after proving
+  that it preserves exact cost, edge budgets, dependencies, stale detection and
+  failure ordering. Prefix edges currently contribute observable work and
+  failure behavior; skipping them is not a safe mechanical optimization.
+- **Initial reproduction:** Use the cold command and supplemental protocol recorded
+  below. The existing `navigation-volume-routing` benchmark selection contains
+  both volume cases; use its out-of-process configuration from the
+  [benchmark guide](../../tests/Trailblazer.Benchmarks/README.md) for the next
+  timing decision. Ten diagnostic warmups did not establish steady state in
+  every case, so do not use the pooled supplemental deltas as a speedup gate.
+- **Exit gate:** Record either a matched improvement with unchanged semantic,
+  work, allocation and full-coverage gates, or a bounded no-change disposition
+  explaining the remaining workload limits. Do not infer that the library is
+  universally fast enough from the first pass or silently weaken query budgets.
+
+#### Isolated cost and focused changes
+
+The follow-up begins from Trailblazer `develop`
+`c7bb60973ac14c1ab52121decd76f69357f0d3dc` and GridForge `develop`
+`b693e383c1a04e07fd8f4048a6c863b3f7af515d`. Both were clean before the changes.
+Use `UseLocalLsfStack=true`; upstream feature changes remain unreleased.
+
+Baseline sampled-thread traces are restricted to the measured execution root,
+excluding setup and warmup. Obstructed A* spends about 67% inclusively in body
+tracing and 50% in positive body/prism overlap; warm Flow acquire/sample spends
+about 81% in body tracing and 66% in positive overlap. These nested shares
+overlap and must not be summed or treated as predicted speedups.
+
+Two small changes retain the existing algorithms:
+
+1. **GridForge body tracing:** Reject disjoint whole-sweep/prism AABBs before
+   expensive exact positive-overlap math, for both candidates and missing
+   neighbors. Reuse existing checked sweep bounds and exact prism-vertex AABBs.
+   Inclusive zero-tolerance overlap leaves tangency decisions to the existing
+   narrow phase. Work debits and prism validation still precede rejection;
+   closure, canonical order, physical snapshots and failure statuses are intact.
+   The upstream change is tracked as `GF-Benchmark-002` in GridForge's benchmark
+   backlog, not as a Trailblazer-owned geometry implementation.
+2. **Trailblazer native evaluation:** Return and reuse the two prisms already
+   constructed while resolving source/target passability. Retain complete
+   Release ray evidence, exact portals/cost, source-before-target validation
+   and default evidence on failure. No retained cache, capacity, public API,
+   query budget or dependency rule changes.
+
+The outgoing-prefix audit explains why an apparent shortcut was left alone.
+A fully passable degree-`d` node visits `d` incoming candidates plus two
+outgoing prefixes of length `d(d+1)/2`, or `d² + 2d` evaluated candidates.
+The 10K/100K planes retain exactly 236,408 / 2,388,308 evaluations. Skipping
+prefixes would skip work debits, dependency merges and possible earlier
+overflow/capacity failures. That is not a safe mechanical optimization.
+Prism reuse instead removes two redundant constructions per evaluated native
+prefix member: 196,808 / 1,989,608 constructions in these planes. These counts
+are source-derived, not independently instrumented timing measurements.
+
+#### Matched measurements
+
+Captures ran serially without competing builds, tests or profiling on Windows
+11, Intel i7-9700K, .NET 8.0.29, SDK 10.0.302 and BenchmarkDotNet 0.15.8.
+Both versions use the same out-of-process Monitoring protocols and retain all
+observations, including outliers. Times below are milliseconds. These are
+combined two-patch stack results, not separately measured gains per patch.
+
+Volume: three launches, **100 warmups and 100 actual single-operation
+iterations per launch**, or 300 observations per case/version. The longer
+warmup replaces the earlier diagnostic ten-warmup comparison. Per-launch
+first/last-20 means are retained; candidate obstructed A* ranges from
+84.097–85.655 ms across those windows and warm Flow from 1.261–1.344 ms.
+Small residual variation remains, but not the earlier large timing maturation.
+
+| Volume boundary | Baseline min / median / P95 / observed P99 / max | Candidate min / median / P95 / observed P99 / max | Median reduction | Bytes, both |
+| --- | ---: | ---: | ---: | ---: |
+| Internal obstructed A* construction/disposal | 163.354 / 164.125 / 168.066 / 169.481 / 176.321 | 83.346 / 84.491 / 87.275 / 90.754 / 91.927 | 48.52% | 4,544 |
+| Public warm Flow acquisition, one sample, disposal | 3.671 / 3.737 / 3.842 / 3.882 / 4.298 | 1.241 / 1.273 / 1.389 / 1.445 / 1.559 | 65.95% | 0 |
+
+Sub-100 ms iterations trigger BenchmarkDotNet's minimum-iteration-time warning;
+single requests intentionally remain unbatched. Observed P99 is interpolated
+from all 300 raw observations, not a universal latency guarantee.
+
+Cold public acquisition/disposal, **without sampling**: three launches, one
+warmup and three actual single-operation iterations per launch, or nine
+observations per case/version. This is the existing cold protocol, not a
+steady-state tail study. No P95/P99 claims are made from nine observations.
+
+| Cold public case | Baseline min / median / max | Candidate min / median / max | Median reduction | Bytes, both |
+| --- | ---: | ---: | ---: | ---: |
+| Flow, 100 cells | 10.351 / 10.610 / 13.864 | 9.356 / 9.613 / 12.499 | 9.40% | 18,576 |
+| A*, 100 cells | 2.949 / 3.027 / 3.197 | 2.619 / 2.675 / 2.805 | 11.62% | 6,480 |
+| Flow, 10K cells | 286.566 / 293.391 / 297.379 | 261.110 / 264.253 / 265.686 | 9.93% | 779,656 |
+| A*, 10K cells | 82.010 / 83.084 / 84.823 | 73.590 / 74.655 / 79.724 | 10.14% | 35,320 |
+| Flow, 100K cells | 3,171.907 / 3,232.861 / 3,286.268 | 2,910.909 / 2,936.949 / 2,999.373 | 9.15% | 7,698,392 |
+| A*, 100K cells | 903.425 / 908.124 / 925.291 | 774.229 / 786.905 / 824.507 | 13.35% | 164,456 |
+
+Commands, after the local-stack Release benchmark build:
+
+```powershell
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net8.0/Trailblazer.Benchmarks.dll navigation-volume-routing --filter '*RectObstructed2DAStar*' '*WarmFlowCacheHit*' --launchCount 3 --warmupCount 100 --iterationCount 100 --keepFiles --artifacts artifacts/benchmark003/candidate-volume
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net8.0/Trailblazer.Benchmarks.dll navigation-cold-guide --filter '*ColdPublicFlow*Plane100*' '*ColdPublicAStar*Plane100*' --launchCount 3 --warmupCount 1 --iterationCount 3 --keepFiles --artifacts artifacts/benchmark003/candidate-cold
+```
+
+Baseline uses the same commands with `baseline-` artifact destinations before
+source changes. Profiling uses the existing `dotnet-trace` sampled-thread-time
+tool on an ignored harness calling the unchanged volume benchmark. Obstructed
+A* uses 100 warmups / 80 measured calls; warm Flow uses 500 / 4,000. Only the
+`RunMeasured` root is included in attribution, not the fixture's cold setup.
+
+#### Semantic checks, provenance and remaining limits
+
+All six volume and 18 cold cleanup records match exactly between versions,
+including result signals, statuses, work, payload/dependency and drain evidence.
+Allocations match in all eight cases. **Warm volume search counters describe
+cold preflight**, not the timed sample. A separate untimed diagnostic using a
+byte-identical benchmark/probe pair inspects the final immediate-ray meter:
+both versions retain 11 lookups, 7 evaluated edges (3 primary / 4 shortcut),
+5 union checks, 5 trace intervals, 126 covered intervals and 1 portal check;
+all other recorded counters and the sample signal match too. This supplements
+behavior/budget tests; it is one final immediate-ray observation, not complete
+acquisition/sample accounting or a snapshot of every timed iteration. It is
+not a substitute for those tests or a new public API.
+
+Retained local evidence is under `artifacts/benchmark003`: full JSON/logs,
+raw traces and stack summaries, frozen binaries and SHA256/version manifests,
+the warm meter probe, strict `summarize.ps1 -RequireComplete`,
+`verify-evidence.ps1`, and `verify.ps1` with test/coverage artifacts.
+The summary requires the exact eight case identities, every launch and sample,
+and unchanged allocations; missing suites cannot silently pass the final gate.
+
+The baseline volume child was frozen before mutations and also supplies the
+baseline profiling and meter probes. Baseline cold ran from the same unchanged
+source/build sequence before mutations, but its separate child binaries were
+not hashed before that job directory was reused: no separately verified cold
+baseline binary-identity claim is made. Both candidate child sets are frozen;
+their seven runtime/dependency hashes match. The benchmark harness is rebuilt
+from unchanged source but has different hashes across builds/suites. In the
+separate warm diagnostic, the probe, benchmark and unchanged dependencies are
+byte-identical, with only the two changed runtime assemblies swapped.
+
+| Runtime assembly | Baseline volume SHA256 | Candidate SHA256 |
+| --- | --- | --- |
+| Trailblazer | `54B01CB68B51080F742749A84AADD5E748160FDA861D5BB3CD8A550FED3C2CB3` | `120C0168581D082106E7E4A663108ED3DC07996E728F9D9B661A44E611114E42` |
+| GridForge | `BC4BD60001024E4372031864805A5F88ECADC812DED79D27565665B6B443BE6A` | `86372D229795D9E834FB25B52055D58245991BA9C22AF4483AD192ACF78B9CAF` |
+
+This is a focused cost reduction, not a claim that navigation is now universally
+fast enough. Every large cold candidate observation still exceeds the 31.25 ms
+frame, and the small obstructed volume request still takes about 84 ms. One
+warm sample is much cheaper but does not establish throughput for 100 guided
+agents. Existing frame controls are input-driven and do not include guided
+movement or physics. Keep cold preparation/scheduling explicit; measure a real
+containing guided-host frame before claiming a crowd-size or frame-budget win.
+Do not add a prefix cache or weaken deterministic budgets speculatively.
+
+#### Verification and disposition
+
+- GridForge's six new translating-body cases pass against the pre-change
+  implementation; the full 42-test body-trace class passes after the change in
+  both configurations. Existing tangency, one-raw overlap, sparse/hex geometry,
+  budget and zero-allocation tests remain unchanged.
+- Trailblazer's six new native-evidence rows pass before prism reuse. The
+  candidate's 306-test focused suite passes in Release and Lean, including
+  native/incoming traversal, exact Flow budgets, independent search oracles and
+  surface/volume rays. These characterize preserved semantics; the matched
+  benchmark is the before/after evidence for the performance change.
+- Full local-stack solution builds pass with zero warnings/errors and build
+  both library targets. Final Release passes **2,467 core + 65 adapter** tests;
+  Lean passes **2,405 core + 65 adapter**, with no failures or skips. Both reports
+  contain exactly **30,842/30,842 lines, 12,089/12,089 branches and 3,011/3,011
+  fully covered methods**. GridForge passes **825/825** tests in each package
+  configuration with **8,848/8,848 lines, 3,777/3,777 branches and 1,114/1,114
+  fully covered methods**. Existing coverage settings/exclusions are unchanged.
+- The first covered Trailblazer Release run failed one exact-node allocation
+  guard at 1,992 bytes. [TRB-Issue-118](issue-tracker.md#trb-issue-118---rebaserejoin-allocation-guards-use-different-warmup-and-measurement-bodies)
+  records the confirmed duplicate warmup/measurement-body inconsistency, shared
+  helper alignment and deliberate 22,528-byte mutation failure. The original
+  allocation remains unattributed; no allocator fix or cured-flakiness claim is
+  made. The first failed run is retained separately from the fresh passing
+  `artifacts/benchmark003/validated` matrix, with no retry/tolerance gate. A
+  second fresh covered Release core confirmation also passes 2,467/2,467.
+- Final reports consume only fresh run directories. Duplicate TRX coverage
+  attachments are byte-identical pairs, not independent coverage observations.
+  Current Release runtime DLL hashes still match the measured candidate.
+- At this pass's closeout, extra GridForge Debug validation passed 818/822,
+  with four cursor/contact
+  allocation failures. Restoring its complete pre-change production source
+  reproduces the same failures and counts; restoring this patch then passes all
+  42 body-trace tests in Debug. GridForge's `GF-Benchmark-003` records this
+  separate pre-existing signal and its SwiftDictionary generic-key source lead.
+  The Debug gate was not green at that point; this patch's local closeout did
+  not waive it. The subsequent `GF-Benchmark-003` follow-up on 2026-09-10 confirms
+  and fixes value-key boxing in SwiftDictionary's null guards, restoring all
+  822 GridForge Debug tests. Its independently reproduced typed-indexer boxing
+  is fixed too. SwiftCollections, GridForge and Trailblazer retain exact full
+  Release/Lean coverage together against the local stack; Swift also has exact
+  full Debug coverage. GridForge's tracker owns the complete closeout, and
+  `artifacts/gf-benchmark003` retains its separate baseline, isolation and final
+  evidence. This is an upstream allocation fix, not another traversal-speed claim.
+- Independent source/test and evidence review found no blocking issue after
+  documenting combined-patch attribution, warm-meter scope and binary provenance.
+  These are local Windows results, not Linux CI or released-package validation.
+- Close this narrow optimization slice. Keep the observed workload limits.
+  The subsequent `TRB-Benchmark-004` entry closes the measurement watch with
+  ordered protocol evidence; `TRB-Benchmark-005` measures representative
+  guided-host frames. Neither follow-up authorizes speculative prefix skipping.
+
+### TRB-Benchmark-002 - Avoidable controller allocations and A* epoch reads
+
+- **Discovered:** 2026-09-10
+- **Status:** Closed locally on 2026-09-10; two focused runtime changes and
+  behavior/allocation regressions are implemented, verified and independently
+  reviewed. This closes the first optimization slice, not the remaining
+  performance work in `TRB-Benchmark-003` or the coordinated release gates.
+- **Baseline:** Clean Trailblazer `develop` at
+  `12988b4c8af943659ed4e496eb589ec4db6a5435`; candidate is that commit plus the
+  occupancy-resolution and A* epoch-check changes. No benchmark source, public
+  API, scheduler, search budget, serialization schema or upstream source changed.
+  Windows 11, Intel Core i7-9700K, .NET SDK 10.0.302 / runtime 8.0.29, Release,
+  `UseLocalLsfStack=true`. Captures ran serially without competing test/build
+  commands from this task.
+
+#### Narrow causes and changes
+
+1. `NavigatorOccupancyTracker.TryResolveVoxel` normalized an already bound grid
+   configuration on every resolution, constructing a topology object. It now
+   uses GridForge's existing `GridCellGeometry.TryGetPrism` against live grid
+   geometry. On this host that removes 56 bytes per resolution, or 112 bytes
+   per moving Navigator frame with two resolutions. No retained cache or new
+   GridForge API is needed. Containment rejection still clears the outputs;
+   dense/sparse rectangular and pointy/flat hex resolution retain exact identity.
+2. `NavigationSurfaceAStarWork.IsWorldCurrent` eagerly read the lock-taking
+   `GridWorld.ChangeSequence` property even when no live-world epoch was needed.
+   It now short-circuits like Flow. A required world stamp **or** a completed
+   simplification proof still forces the epoch comparison. The sampled A* trace
+   highlighted this getter, but its roughly 79% sampled attribution is not a
+   measured or predicted 79% speedup.
+
+#### Matched cold acquisition
+
+Run the following once for the clean baseline and once after rebuilding the
+candidate, changing the artifact label to keep both captures:
+
+```powershell
+dotnet build tests/Trailblazer.Benchmarks/Trailblazer.Benchmarks.csproj -c Release -f net8.0 -p:UseLocalLsfStack=true
+dotnet tests/Trailblazer.Benchmarks/bin/Release/net8.0/Trailblazer.Benchmarks.dll navigation-cold-guide --filter '*ColdPublicFlow*Plane100*' '*ColdPublicAStar*Plane100*' --launchCount 3 --warmupCount 1 --iterationCount 3 --keepFiles --artifacts artifacts/performance-pass/baseline-cold
+```
+
+Each row has three fresh-process launches with three actual samples per launch
+and one operation per sample. Times below are **minimum / median / maximum** in
+milliseconds, not reliable P99 estimates from nine observations.
+
+| Case | Baseline ms | Candidate ms | Bytes/op, unchanged |
+| ---- | ----------- | ------------ | ------------------- |
+| Flow, 100 cells | 10.343 / 10.493 / 13.636 | 10.384 / 10.575 / 13.670 | 18,576 |
+| A*, 100 cells | 2.951 / 2.988 / 3.064 | 2.937 / 2.955 / 3.085 | 6,480 |
+| Flow, 10K cells | 286.681 / 291.647 / 300.005 | 277.347 / 287.615 / 289.803 | 779,656 |
+| A*, 10K cells | 85.419 / 86.841 / 90.763 | 80.688 / 82.777 / 84.321 | 35,320 |
+| Flow, 100K cells | 3,146.105 / 3,181.650 / 3,217.363 | 3,016.988 / 3,068.373 / 3,096.713 | 7,698,392 |
+| A*, 100K cells | 906.486 / 930.817 / 944.929 | 850.420 / 865.609 / 886.003 | 164,456 |
+
+A* medians improved by an observed 4.68% / 7.01% at 10K / 100K. Unmodified Flow
+also shifted by 1.38% / 3.56%, so attributing the entire A* delta to the edit would
+overstate isolation. No Flow speedup is claimed. All 18 emitted cold counter
+records match across versions, as do allocations in every row. Large synchronous
+cold requests remain unsuitable for the measured fixed-frame budget.
+
+#### Controller allocation and representative controls
+
+A temporary harness invokes the existing benchmark setup, preparation, body,
+validation and cleanup. Per version it captures three fresh processes with ten
+warmup and 100 actual invocations for each of ten cases: 10K input-driven frames
+with no requests, one warm request and four warm requests; 100/1,000-node A*
+corridors; obstructed volume A*, ladder and mixed-action routes; and warm A*/Flow
+volume reuse. This is 3,000 actual observations per version, **not** a replacement
+for the benchmark suite's canonical timing protocol.
+
+| 100-Navigator frame | Samples per version | Baseline bytes/frame | Candidate bytes/frame |
+| ------------------ | ------------------- | -------------------- | --------------------- |
+| No acquisitions | 300 | 11,200 in every sample | 0 in every sample |
+| One warm acquisition | 300 | 11,200 in every sample | 0 in every sample |
+| Four warm acquisitions | 300 | 11,200 in every sample | 0 in every sample |
+
+All 900 measured candidate frames allocate zero bytes; all matching baseline
+frames allocate 11,200 bytes. Every corresponding launch retains the same result
+signal and emitted semantic/work/retention counters. Non-frame allocation values
+are unchanged, and both warm volume controls remain zero-allocation.
+
+The frame includes context simulation, all 100 Navigator simulations and motion
+commits, and the selected acquisitions. Its 32 preparation frames per invocation
+are untimed. It does not include a physics solver, rendering, networking or
+existing-guide following; ladder/mixed cases build routes rather than execute
+host actions. Several supplemental cases show within-run timing maturation
+after ten warmups, so their pooled timing medians/tails are retained only as
+diagnostics, not causal improvements, regressions or steady-state latency gates.
+
+#### Verification and retained evidence
+
+- New moving-frame regression reproduces 28,672 bytes before the fix across
+  256 frames and requires zero afterward, while checking movement, current-frame
+  committed-cell state, occupancy and absence of duplicate entry events. Four
+  topology/storage resolution rows reproduce 14,336 bytes each before and zero
+  after across 256 resolutions, with exact physical cell identity assertions.
+- A new semantic regression keeps immutable surface A* valid after an unrelated
+  raw-world mutation. Existing volume-mutation coverage protects required world
+  stamps; the completed-proof mutation test now explicitly proves that its
+  admission does not require a world stamp and that the proof has completed.
+- The new allocation tests use the repository's 256-invocation warmup and the
+  same helper for warmup/measurement. Earlier focused Lean runs during test
+  development observed 4,088 / 6,680-byte transients; isolated checks passed.
+  Final broad focused runs and the full matrix below pass strict zero-byte
+  assertions without tolerances or retries. These observations do not identify
+  the cause of the historical, closed `TRB-Issue-114`.
+- Final solution builds pass with zero warnings/errors. Release passes 2,461
+  core + 65 adapter tests; ReleaseLean passes 2,399 core + 65 adapter tests, no
+  failures or skips. Both configurations cover exactly **30,838/30,838 lines,
+  12,089/12,089 branches and 3,009/3,009 fully covered methods**, using the
+  existing coverage settings without new exclusions.
+- Independent source/test and evidence review found no remaining actionable
+  findings after clarifying binary provenance and supplemental timing limits.
+  Local Windows validation is not Linux CI or released-package validation.
+- Local, ignored evidence lives under `artifacts/performance-pass/`: full cold
+  BenchmarkDotNet JSON/logs in `baseline-cold` / `candidate-cold`, thread-sampling
+  traces and stack summaries, retained assemblies in `baseline-bin` /
+  `candidate-bin`, assembly/version/SHA256 manifests, the supplemental harness
+  and its 60 logs, `summary.json`, and final test/TRX/Cobertura/HTML reports.
+  `capture-scenarios.ps1`, `summarize.ps1` and `verify.ps1` retain the exact local
+  supplemental capture, summarization and full-coverage commands.
+- Baseline Trailblazer SHA256 is
+  `2FC0B7782371F9C85D232CF474FEB58B973613E94B03AD36F0D1184288E5449F`;
+  candidate is
+  `9811A2020094D046893773DD8CB62F2AB55A4BAFF1B4E3778AF4A299C645C755`.
+  All captured runtime dependency hashes match. The cold benchmark assembly was
+  rebuilt from unchanged source/configuration and has a different hash; the
+  supplemental harness and benchmark assembly are byte-identical across the
+  retained before/after directories. Retained manifests, not the reused
+  BenchmarkDotNet job output folder, identify the baseline binaries.
+
+### TRB-Benchmark-001 - Guide acquisition exceeds the provisional navigation allowance
+
+- **Discovered:** 2026-09-08
+- **Status:** Closed locally on 2026-09-09; focused optimizations and the approved
+  [deterministic scheduling plan](done/navigationSchedulingPlan.md) are implemented,
+  verified and independently reviewed. CI/released-package validation remains
+  part of the coordinated release gates, not a claim of this local closeout.
+- **Evidence:** The Phase 3 out-of-process `SlowAcquisition` protocol measures
+  median public Flow acquisition of 5.51 seconds at 10K nodes and 55.42 seconds
+  at 100K nodes; public A* medians are 2.14 and 21.92 seconds. Four distinct cold
+  requests produce median containing-frame costs of 21.73 and 221.11 seconds.
+  Every large cold sample exceeds the full 31.25 ms frame. The canonical 100K
+  four-warm-request frame also exceeds the 2 ms allowance in all 300 samples
+  (minimum 2.535 ms; sample P99 2.810 ms). Distributions, counters and artifacts are in
+  [the acquisition execution record](done/navigationHardeningPlan.md#phase-3---measurement-protocol-and-baseline).
+- **Budget:** Provisional 32 Hz headless host, 2 ms navigation allowance, 100
+  existing Navigators and bursts of one or four requests. Finite query work
+  limits do not bound elapsed time to one frame.
+- **Reproduction:** Run the cold guide/frame and canonical-control commands in the
+  [benchmark guide](../benchmarking.md#cold-public-acquisition-and-containing-frames)
+  against the recorded local source stack without competing builds or load.
+- **Investigation:** The [request-root profile and source audit](done/navigationSchedulingPlan.md)
+  attributes about 91-92% of sampled cold Flow/A* time to the simple surface-route
+  path, including unused Release diagnostic geometry. Warm 100K acquisition
+  spends about 95-97% in dependency validation; six full passes visit 9,378 page
+  entries per successful acquisition in this workload. These overlapping sampled
+  shares are attribution, not predicted speedups. `TRB-Issue-114` is closed as
+  an inconclusive investigation in the [issue tracker](issue-tracker.md); its
+  unattributed covered-test observation does not confound these separate
+  acquisition traces, and no production allocator fix is claimed.
+- **Focused fix result:** After resolving `TRB-Issue-115`, matched cold public
+  Flow medians are 1.864 seconds at 10K and 18.924 seconds at 100K; A* medians
+  are 0.717 and 7.343 seconds. The same nine-sample protocol shows 65.85-66.50%
+  median reductions against the retained historical baseline, with unchanged
+  allocations and reported reference counters. Every selected sample still
+  exceeds the full frame allowance. Warm/frame performance was not remeasured;
+  the [execution record](done/navigationSchedulingPlan.md#cpu-cost-improvements)
+  retains the distributions, provenance limits and remaining decision.
+- **Further focused result:** Guarded rectangular portal reuse and method-local
+  dependency-proof reuse reduce cold Flow medians to 293.612 ms / 3,225.761 ms
+  and A* medians to 87.841 ms / 904.471 ms at 10K / 100K. All 36 cold samples
+  still exceed 31.25 ms. The directly measured 100K four-warm-request frame now
+  has observed P99 1.870 ms and maximum 1.915 ms across 300 samples, with
+  unchanged allocations and reference counters. See the
+  [full follow-up evidence](done/navigationSchedulingPlan.md#cpu-cost-improvements).
+- **Final result:** The scheduler-enabled build's four-warm-request P99 is
+  1.940 ms across 300 observations, with one 2.129 ms excursion. All 81 scheduled
+  actual operations have observed containing-frame P99 below 2 ms (highest
+  1.933 ms). The cold cases retain 653,175 frames, including 34 above 2 ms and
+  none above 31.25 ms; maximum is 3.924 ms. A* publication reaches 2.669 ms, so
+  completion is not universally below the allowance. Both configurations retain
+  exact 100% line/branch/method coverage.
+- **Disposition:** Warm reuse meets the selected observed-P99 allowance.
+  Synchronous cold acquisition remains rejected for the measured fixed frame;
+  use loading/off-frame preparation or explicit scheduling. Scheduling preserves
+  deterministic ownership and bounds continuation work but has substantial FIFO
+  latency: 100K Flow takes about 6 simulated minutes for one request and 24.25
+  minutes for the fourth at these conservative defaults. The
+  [complete results and limits](done/navigationSchedulingPlan.md#final-disposition)
+  retain every phase, outlier, completion frame and binary identity. No universal
+  timing guarantee, automatic Navigator queuing or further speculative search
+  optimization is implied by closure.
+
+## Experimental Signals
+
+### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution
+
+- **Discovered:** 2026-11-25 in the
+  [dense-member pilot](done/swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25);
+  follow-up options recorded 2026-11-26 after consultation with the
+  [SwiftCollections feature owner](codex://threads/01a1ecc9-e5c4-7062-be1d-731b88753800).
+- **Status:** Experimental; measured workload signal with untested follow-up
+  hypotheses. Retain `SwiftSlotMap<MovementGroupMember>` and keep the adoption
+  plan closed. No provider defect, new API requirement or accepted memory
+  tradeoff is established. This entry records a conditional investigation,
+  not assigned runtime work.
+- **Evidence/reproduction:** Use the archived plan's frozen Release/net10.0
+  source-mode hosts and exact inputs: baseline `group-capture 5`, candidate
+  `group-capture 6`, candidate `group-capture 7`, baseline `group-capture 8`.
+  All 2,688 timed frames had matching per-case replay hashes. At 500 controllers,
+  SparseLargex4 balanced mean frame cost was **20.652 ms SlotMap / 15.265 ms
+  dense** (-26.08%), but the ungrouped control also shifted **7.826 / 7.264 ms**
+  (-7.18%) despite doing no member scanning. At 100 controllers Sparse8x16 was
+  adverse (**1.322 / 1.603 ms**, +21.31%). These are full-frame observations,
+  not exclusive enumeration costs or proof of a general dense-storage benefit.
+  The pilot added **75% backing-array element storage**, grew sessions from
+  **48 to 64 allocated bytes**, and increased 500 SparseLargex4 population/
+  admission median from **44.654 to 132.354 ms**. The plan retains source/DLL
+  identities, complete rows, allocation exceptions and measurement limits.
+- **First isolation / owner:** Attribute the existing Trailblazer reductions
+  and SwiftCollections `SwiftSlotMap` enumeration in a representative sparse
+  workload before changing storage. The provider enumerator currently checks
+  slots through `_peakCount`; the existing frame measurements do not establish
+  its exclusive cost. Include ungrouped, ordinary small/large, sparse and churn
+  controls. Attribute separately from acceptance timing. Investigate provider
+  hole skipping only if scanning is material, preserving stable indices, exact
+  ascending live-slot order, free-slot reuse, mutation checks and common-case
+  cost. No provider runtime change is selected here.
+- **Conditional consumer experiments:** If an intended large sparse workload
+  meets the archived reopening criteria, compare the prior dense pilot with
+  an incremental `SwiftSortedList<MovementGroupMember>` ordered view instead
+  of rebuilding/sorting the whole view after structural changes. Existing v9
+  `Add`, `Remove` and `AsReadOnlySpan` suffice to test the hypothesis. Keep order
+  keys immutable while indexed, remove before index reuse, reserve before
+  publication and retain one membership authority. Charge shifts, storage and
+  failure handling. This does not solve order divergence when ticket generations
+  retire. Separately inspect the duplicated session index (`GroupIndex` and
+  `GroupTicket.Index`); measure actual allocation size and lookup cost before
+  claiming any layout saving.
+- **Separate cold-storage experiment:** Existing construction from the map's
+  current `State` can rebuild compact dense arrays while preserving ticket
+  generations and free-slot order. Test only at a boundary owned by one logical
+  group, with its stable identity token and no escaping old map references,
+  borrows or enumerators. Fully construct before replacement; never rewind an
+  abandoned snapshot. State extraction/reconstruction allocates, copies and
+  scans issued-slot history; account for transient old/new storage and regrowth.
+  Dense-only compaction leaves the ordered view and larger sessions. This is
+  an unmeasured consumer option, not a promised cheap/in-place trim operation.
+  Consider a provider trim API only if a successful consumer experiment shows
+  reconstruction cost is the remaining material obstacle.
+- **Revisit/acceptance:** Require a justified workload and explicit memory,
+  admission and churn budgets; repeatable containing-frame gains beyond the
+  unchanged-control shift; exact replay/order/issuer behavior; and all archived
+  runtime-adoption gates. Test each change separately for attribution, including
+  retained heap, transient peaks and warm allocation. Prefer the existing
+  focused allocation follow-ups [#008](#trb-benchmark-008---movement-group-updates-allocate-membership-records)
+  and [#007](#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen)
+  first. No new timings, implementation or validation runs accompany this intake.
+

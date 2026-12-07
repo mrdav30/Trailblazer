@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/Chronicler
-          ref: a870a2321317fe63de14572cf85004ea76e2091b
+          ref: 59569c4d0b7cf9978e0b8b954a92b87ca98df15b
           path: Chronicler
           persist-credentials: false
 
@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/FixedMathSharp
-          ref: 62aba0f3b053fe99e81dbae759970df16c4a6328
+          ref: c2d7b88e1e6d68e66efb815ee6bc384c9b74167d
           path: FixedMathSharp
           persist-credentials: false
 
@@ -63,7 +63,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/SwiftCollections
-          ref: 4d22e574c8de08b944b6796027c9f253ddde91a7
+          ref: 6c5efc63cca4d8faad72c03213608d3d0a276897
           path: SwiftCollections
           persist-credentials: false
 
@@ -72,7 +72,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/GridForge
-          ref: 2ed23745b9d95525e87ca2df463820f1a5d2e9ac
+          ref: 7aa6a3ed47a5188737cd701c9775c7ab60cf3ca7
           path: GridForge
           persist-credentials: false
 
@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/Gravitas
-          ref: 6fb0d42bf432d74b3e1b40eff1d9188693ba8de9
+          ref: 58771f9b0feba2eb7a3f67087aacd63918e6b1c7
           path: Gravitas
           persist-credentials: false
 

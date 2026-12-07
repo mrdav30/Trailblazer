@@ -14,10 +14,10 @@ respectively, and relies on FixedMathSharp for simulation math.
 Read these in order before making a non-trivial change:
 
 1. [`README.md`](README.md) for package orientation and documentation routes.
-2. [`docs/api/guides/GettingStarted.md`](docs/api/guides/GettingStarted.md) for
-   the public integration path and
-   [`docs/api/guides/Overview.md`](docs/api/guides/Overview.md) for architecture
-   and ownership.
+2. [`docs/site/guides/GettingStarted.md`](docs/site/guides/GettingStarted.md)
+   for the public integration path and
+   [`docs/site/guides/Overview.md`](docs/site/guides/Overview.md) for
+   architecture and ownership.
 3. [`Trailblazer.slnx`](Trailblazer.slnx),
    [`src/Trailblazer/Trailblazer.csproj`](src/Trailblazer/Trailblazer.csproj),
    and the project file for the matching test or benchmark area.
@@ -29,10 +29,10 @@ Read these in order before making a non-trivial change:
    and the evergreen issue or benchmark tracker when a task belongs to an active
    coordination thread.
 
-Read [`docs/api/guides/Serialization.md`](docs/api/guides/Serialization.md)
+Read [`docs/site/guides/Serialization.md`](docs/site/guides/Serialization.md)
 before changing records or load behavior. Read
-[`docs/api/guides/MapPublication.md`](docs/api/guides/MapPublication.md) before
-changing map, overlay, policy, or graph lifecycle behavior.
+[`docs/site/guides/MapPublication.md`](docs/site/guides/MapPublication.md)
+before changing map, overlay, policy, or graph lifecycle behavior.
 
 ## Source Of Truth
 
@@ -41,19 +41,19 @@ aligned across:
 
 - [`README.md`](README.md);
 - [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md);
-- [`docs/api/guides/Overview.md`](docs/api/guides/Overview.md);
+- [`docs/site/guides/Overview.md`](docs/site/guides/Overview.md);
 - the relevant behavioral or integration guide;
-- [`docs/api`](docs/api) for the generated API-site configuration, landing
+- [`docs/site`](docs/site) for the generated API-site configuration, landing
   content, namespace overrides, logo, repository link, and custom theme;
 - [`docs/feature-work`](docs/feature-work) for tracker state and active plans;
 - public XML comments;
 - source, tests, benchmarks, and relevant workflows.
 
-Keep links inside `docs/api/guides` repository-friendly with their `.md`
+Keep links inside `docs/site/guides` repository-friendly with their `.md`
 extensions. DocFX publishes these guides alongside the API reference. Treat
-`docs/api/index.md`, `docs/api/toc.yml`, DocFX configuration, templates, and
+`docs/site/index.md`, `docs/site/toc.yml`, DocFX configuration, templates, and
 overwrite files as authored source. Never edit or commit generated
-`docs/api/obj` output.
+`docs/site/obj` output.
 
 ## Repository Map
 
@@ -70,8 +70,8 @@ overwrite files as authored source. Never edit or commit generated
 | [`tests/Trailblazer.Tests`](tests/Trailblazer.Tests)                   | xUnit v3 behavior, determinism, allocation, serialization, and API coverage           |
 | [`tests/Trailblazer.Gravitas.Tests`](tests/Trailblazer.Gravitas.Tests) | Adapter behavior and snapshot continuation                                            |
 | [`tests/Trailblazer.Benchmarks`](tests/Trailblazer.Benchmarks)         | BenchmarkDotNet performance and semantic preflight scenarios                          |
-| [`docs/api`](docs/api)                                                 | DocFX configuration, branded landing content, namespace overrides, and theme          |
-| [`docs/api/guides`](docs/api/guides)                                   | Behavioral and integration guides published by DocFX                                  |
+| [`docs/site`](docs/site)                                               | DocFX configuration, branded landing content, namespace overrides, and theme          |
+| [`docs/site/guides`](docs/site/guides)                                 | Behavioral and integration guides published by DocFX                                  |
 | [`docs/feature-work`](docs/feature-work)                               | Active plans plus evergreen issue and benchmark-signal trackers                       |
 
 The graph directory groups publication, seams, transitions, and traversal by
@@ -81,9 +81,8 @@ each search algorithm keeps its retained payloads beside its own work types.
 ## Runtime Architecture
 
 The optional `src/Trailblazer.Gravitas` project packages `GravitasNavigator2D`
-and `GravitasNavigator3D`.
-Core must not acquire a Gravitas dependency. Follow
-[Gravitas.md](docs/api/guides/Gravitas.md) for the shared-world all-prepare /
+and `GravitasNavigator3D`. Core must not acquire a Gravitas dependency. Follow
+[Gravitas.md](docs/site/guides/Gravitas.md) for the shared-world all-prepare /
 one-resolve / all-commit barrier.
 
 One `TrailblazerWorldContext` owns one active GridForge `GridWorld` binding and
@@ -123,7 +122,7 @@ result transfer and cancellation before pathing reset/disposal. Completed
 unclaimed results consume retention capacity. Counted slices do not bound atomic
 ray, allocation or publication time; measure full containing frames before
 making timing claims. The canonical contract is in
-[`Pathing.md`](docs/api/guides/Pathing.md#spreading-acquisition-across-fixed-frames).
+[`Pathing.md`](docs/site/guides/Pathing.md#spreading-acquisition-across-fixed-frames).
 
 Navigator defaults to Immediate acquisition; Scheduled is explicit durable
 policy. Waiting yields zero guided heading but must preserve
@@ -176,8 +175,8 @@ For 2D/3D parity, first reuse existing types and logic whose contracts match.
 Share enums, policies, validation, and algorithms at their common owner when
 their semantics are dimension-independent, as with `NavigationSupportStatus`.
 Keep dimension-specific code where geometry, state, or lifecycle requires it.
-Dimensional naming or matching file structure alone does not justify duplication.
-Verify shared changes through both dimensions' production callers.
+Dimensional naming or matching file structure alone does not justify
+duplication. Verify shared changes through both dimensions' production callers.
 
 When changing public behavior:
 
@@ -207,6 +206,17 @@ The load model is populate-existing-instance only:
 - old schema shapes reject instead of flowing through compatibility aliases.
 
 ## Performance And Collections
+
+For short, synchronous current-thread allocation assertions, use
+[`AllocationTestUtility`](tests/Trailblazer.Tests/Support/AllocationTestUtility.cs).
+The core test executable sets `ConcurrentGarbageCollection=false` so .NET
+background-GC allocation-context accounting cannot inflate the byte counter.
+Keep that test-host setting enabled. The non-inlined helper measures exactly one
+invocation; it does not warm up, retry, force collection or reserve a no-GC
+region. Callers own warmup and keep assertions outside the measured action. Real
+allocations still count across blocking collections, and action exceptions
+propagate unchanged. This setup does not change library/consumer or benchmark GC
+settings and is not suitable for asynchronous/global allocation measurements.
 
 Correctness and determinism precede performance. For hot paths:
 
@@ -239,7 +249,7 @@ Build the generated API site after a Release build:
 
 ```bash
 dotnet tool restore
-dotnet tool run docfx docs/api/docfx.json --warningsAsErrors
+dotnet tool run docfx docs/site/docfx.json --warningsAsErrors
 ```
 
 Build CI uses immutable sibling commits on `develop` pushes and PRs targeting
@@ -251,11 +261,13 @@ Require 100% reported line, branch and executable-method coverage for both
 `Trailblazer` and `Trailblazer.Gravitas` in `Release` and `ReleaseLean`. Run
 `.assets/scripts/assert-full-coverage.ps1` against fresh results containing both
 assembly-specific test runs. Every Windows/Linux build/test lane and the Pages
-workflow enforce this raw Cobertura gate. Complexity exceptions justify
-complexity only; they cannot waive a coverage gap. Add behavioral tests for
-reachable paths, or prove and remove unreachable runtime branches. Do not hide
-gaps through exclusions or partial-coverage exceptions.
+workflow enforce this raw Cobertura gate.
+[Complexity exceptions](docs/complexity-exceptions.md) justify complexity only;
+they cannot waive a coverage gap. Add behavioral tests for reachable paths, or
+prove and remove unreachable runtime branches. Do not hide gaps through
+exclusions or partial-coverage exceptions.
 
+See [Releasing](docs/RELEASING.md) for the full package and Pages procedure.
 After a successful push to `main`, the coverage workflow checks out the exact
 tested commit, builds and validates the DocFX site, and deploys one Pages
 artifact with guides and API reference at the root and coverage under
@@ -277,6 +289,13 @@ repo-only local property may not reach sibling NuGet restores. See
 Keep package mode the default; never infer release readiness from source builds.
 
 ## Test Design
+
+For scheduled Navigator changes, verify moving-foot adoption and waiting motion,
+not just ticket completion. A\* connector proofs belong to one lease and consume
+the existing active-byte ceiling and fair scheduler validation turns. Include
+shared-payload isolation, repeated host movement, mode changes, transactional
+loads, and reset/disposal in lifecycle tests. See
+[NavSteering](docs/site/guides/NavSteering.md#scheduled-acquisition-and-moving-origins).
 
 Use separate core and adapter coverage settings: the adapter's include filter is
 `[Trailblazer.Gravitas]*`. The raw gate requires both assemblies across the
@@ -336,3 +355,12 @@ lazy logging handlers, and `ChronicleGuard` guards. It does not depend on
 `Chronicler.Core`. Keep library-specific channels, formatters, and logger
 facades in their owning library. `UseLocalLsfStack=true` selects the sibling
 diagnostics project; standard and Lean builds use the same diagnostics package.
+
+## C# File Layout
+
+Keep each namespace-level type or delegate in its own file. Put public and
+internal nested types in companion files that preserve their declaring type.
+Private nested helpers can stay with their owner. Summarize the primary type in
+each file and use `<content>` to describe a secondary partial file. Use the
+existing MIT header with the filename in authored `src` C# files. Test and
+benchmark C# files omit the header.

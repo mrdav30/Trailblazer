@@ -39,7 +39,7 @@ Chronicler v1.0.0 places transports and payload editing in
 `Chronicler.Serialization`; recording contracts and helpers remain in
 `Chronicler`. Use `MemoryPackRecordSerializer` for binary payloads in the
 standard package. See the
-[Chronicler migration guide](https://github.com/mrdav30/Chronicler/blob/main/docs/MIGRATION.md)
+[Chronicler migration guide](https://github.com/mrdav30/Chronicler/blob/v2.0.0/docs/MIGRATION.md#migrating-to-v100)
 for namespace changes and typed payload-editor replacements.
 
 It round-trips:
@@ -234,12 +234,12 @@ world snapshot/event log:
 - overlay operation sequence/effective frame and content.
 
 Replay the world and maps before restoring a guided controller. Otherwise a
-durable query may report `NoMap`, an invalid policy or stale dependencies.
-When equal-priority registrations overlap, GridForge selects the lowest live
-slot. Reproduce the registration and removal order when that tie affects the
-saved route. Assign distinct priorities when the same layer should win under
-different streaming orders. Acquire fresh guidance against the restored grid
-generations. [Binding named registrations](NavigationMaps.md#binding-named-registrations)
+durable query may report `NoMap`, an invalid policy or stale dependencies. When
+equal-priority registrations overlap, GridForge selects the lowest live slot.
+Reproduce the registration and removal order when that tie affects the saved
+route. Assign distinct priorities when the same layer should win under different
+streaming orders. Acquire fresh guidance against the restored grid generations.
+[Binding named registrations](NavigationMaps.md#binding-named-registrations)
 
 ## Pending Actions
 

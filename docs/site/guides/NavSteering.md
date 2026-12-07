@@ -134,8 +134,8 @@ own a second public pending-action queue. Navigator copies it into its sole
 Direct heading uses Trailblazer's internal graph navigation ray with the query's
 exact start medium, profile, policy, and work budget. It is skipped when
 reaching the target requires a medium change or the request has a positive
-arrival radius. Those requests use a graph guide to preserve the required
-action or select a reachable approach.
+arrival radius. Those requests use a graph guide to preserve the required action
+or select a reachable approach.
 
 A direct check can stop once a complete, current obstruction proof rules out the
 route. It need not inspect the remaining segment after that proof, but a clear

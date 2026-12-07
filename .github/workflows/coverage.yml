@@ -69,69 +69,14 @@ jobs:
       - name: Restore local tools
         run: dotnet tool restore
 
-      - name: Build API documentation
+      - name: Build documentation site
         run: |
-          test -f src/Trailblazer/bin/Release/net10.0/Trailblazer.dll
-          test -f src/Trailblazer/bin/Release/net10.0/Trailblazer.xml
-          test -f src/Trailblazer.Gravitas/bin/Release/net10.0/Trailblazer.Gravitas.dll
-          test -f src/Trailblazer.Gravitas/bin/Release/net10.0/Trailblazer.Gravitas.xml
-          dotnet tool run docfx docs/api/docfx.json --warningsAsErrors
-          test -f docs/api/obj/_site/index.html
-          for guide in index GettingStarted Gravitas Gravity HeightMaps MapAuthoring MapPublication NavMotor NavSteering NavTurning NavigationMaps Navigator Overview PathGuides Pathing Serialization Transitions Troubleshooting VolumeTraversal; do
-            test -f "docs/api/obj/_site/guides/${guide}.html"
+          # DocFX reads each Standard assembly and its adjacent XML comments.
+          for assembly in Trailblazer Trailblazer.Gravitas; do
+            test -s "src/${assembly}/bin/Release/net10.0/${assembly}.dll"
+            test -s "src/${assembly}/bin/Release/net10.0/${assembly}.xml"
           done
-          test -f docs/api/obj/_site/api/Trailblazer.html
-          test -f docs/api/obj/_site/api/Trailblazer.Pathing.html
-          test -f docs/api/obj/_site/api/Trailblazer.Navigation.html
-          test -f docs/api/obj/_site/api/Trailblazer.Navigation.GravitasNavigator3D.html
-          test -f docs/api/obj/_site/api/Trailblazer.Heightmaps.html
-          test -f docs/api/obj/_site/assets/icon_128x128.png
-          test -f docs/api/obj/_site/public/main.css
-          test -f docs/api/obj/_site/public/main.js
-          grep -Fq 'trb-hero' docs/api/obj/_site/index.html
-          grep -Fq -- '--trb-teal-rgb' docs/api/obj/_site/public/main.css
-          grep -Fq 'github.com/mrdav30/Trailblazer' docs/api/obj/_site/public/main.js
-          grep -Fq 'github.com/mrdav30/FixedMathSharp' docs/api/obj/_site/api/Trailblazer.html
-          grep -Fq 'guides/PathGuides.html' docs/api/obj/_site/api/Trailblazer.Pathing.html
-
-          python3 - <<'PY'
-          from html.parser import HTMLParser
-          from pathlib import Path
-          from urllib.parse import unquote, urlsplit
-
-          site = Path("docs/api/obj/_site").resolve()
-          broken = []
-
-          class Links(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.hrefs = []
-
-              def handle_starttag(self, tag, attrs):
-                  if tag == "a":
-                      href = dict(attrs).get("href")
-                      if href:
-                          self.hrefs.append(href)
-
-          for page in site.rglob("*.html"):
-              parser = Links()
-              parser.feed(page.read_text(encoding="utf-8"))
-              for href in parser.hrefs:
-                  parsed = urlsplit(href)
-                  if parsed.scheme or parsed.netloc or not parsed.path:
-                      continue
-
-                  path = unquote(parsed.path)
-                  target = site / path.lstrip("/") if path.startswith("/") else page.parent / path
-                  target = target.resolve()
-                  if target.is_dir():
-                      target /= "index.html"
-                  if not target.exists():
-                      broken.append(f"{page.relative_to(site)} -> {href}")
-
-          if broken:
-              raise SystemExit("Broken local links:\n" + "\n".join(sorted(broken)))
-          PY
+          dotnet tool run docfx docs/site/docfx.json --warningsAsErrors
 
       - name: Install ReportGenerator
         run: dotnet tool install --global dotnet-reportgenerator-globaltool
@@ -152,16 +97,11 @@ jobs:
       - name: Assemble Pages site
         run: |
           mkdir -p artifacts/pages/coverage
-          cp -a docs/api/obj/_site/. artifacts/pages/
+          cp -a docs/site/obj/_site/. artifacts/pages/
           cp -a artifacts/coverage-report/. artifacts/pages/coverage/
-          test -f artifacts/pages/index.html
-          test -f artifacts/pages/guides/index.html
-          test -f artifacts/pages/api/Trailblazer.html
-          test -f artifacts/pages/api/Trailblazer.Pathing.html
-          test -f artifacts/pages/assets/icon_128x128.png
-          test -f artifacts/pages/public/main.css
-          test -f artifacts/pages/coverage/Summary.json
-          test -f artifacts/pages/coverage/badge_branchcoverage.svg
+
+      - name: Validate Pages artifact
+        run: python3 .assets/scripts/check-pages.py artifacts/pages docs/site/guides
 
       - name: Upload coverage artifact
         if: always()

@@ -143,7 +143,7 @@ Review these existing contracts before selecting the 2D files:
   [graph tests](../../../tests/Trailblazer.Tests/Pathing/Graph), and
   [navigation tests](../../../tests/Trailblazer.Tests/Navigation): preserve existing
   costs, stale handling, transition ownership, and 3D regression coverage.
-- [Serialization guide](../../api/guides/Serialization.md) and
+- [Serialization guide](../../site/guides/Serialization.md) and
   [NavigationAgentProfileRecord.cs](../../../src/Trailblazer/Navigation/Serialization/NavigationAgentProfileRecord.cs):
   dimensional identity and staged population cannot be inferred from a shell.
 

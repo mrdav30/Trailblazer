@@ -628,7 +628,7 @@ the 616-byte allocation-guard failure and test-only warmup mitigation, not a
 runtime allocator fix.
 
 Reproduction commands and fixture contracts remain in the
-[benchmark README](../../../tests/Trailblazer.Benchmarks/README.md#cold-public-acquisition-and-containing-frames).
+[benchmark README](../../benchmarking.md#cold-public-acquisition-and-containing-frames).
 Raw logs, all distributions, source hashes and report fingerprints remain in the
 ignored local archive `artifacts/hardening-phase3/phase3-acquisition-evidence.zip`,
 SHA-256 `D1ACA63C0FD9D9E357AC422E418EA4C79B534512BAE9AF4150E684ED200F0B06`.

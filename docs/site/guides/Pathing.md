@@ -1,8 +1,8 @@
 # Pathing
 
-Trailblazer uses one immutable `PathQuery` for both spatial A* and flow-field search.
-The query is complete caller intent: no algorithm branch infers a medium,
-geometry, policy, or unbounded work limit later.
+Trailblazer uses one immutable `PathQuery` for both spatial A* and flow-field
+search. The query is complete caller intent: no algorithm branch infers a
+medium, geometry, policy, or unbounded work limit later.
 
 ## Query Contract
 
@@ -25,39 +25,39 @@ var query = new PathQuery(
 
 The fields are:
 
-| Field                   | Meaning                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `Start`, `End`          | World-space foot endpoints, optional map filters, and resolution policy       |
-| `Agent`                 | Body shape, step/drop limits, allowed media, and capabilities                 |
-| `ArrivalRadius`         | Optional inclusive range for a reachable approach to `End`                   |
-| `AreaPolicy`            | Exact published policy ID and revision                                        |
-| `Traversal.StartMedium` | Exact current Solid, Gas, or Liquid state                                     |
-| `Traversal.TargetMedia` | Nonempty requested target-medium mask                                         |
-| `Algorithm`             | A* or Flow                                                                    |
-| `Budget`                | Finite deterministic work limits                                              |
-| `AllowTransitions`      | Whether semantic actions may be considered                                    |
-| `FlowField`             | Flow-only integration options                                                 |
+| Field                   | Meaning                                                                 |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `Start`, `End`          | World-space foot endpoints, optional map filters, and resolution policy |
+| `Agent`                 | Body shape, step/drop limits, allowed media, and capabilities           |
+| `ArrivalRadius`         | Optional inclusive range for a reachable approach to `End`              |
+| `AreaPolicy`            | Exact published policy ID and revision                                  |
+| `Traversal.StartMedium` | Exact current Solid, Gas, or Liquid state                               |
+| `Traversal.TargetMedia` | Nonempty requested target-medium mask                                   |
+| `Algorithm`             | A* or Flow                                                              |
+| `Budget`                | Finite deterministic work limits                                        |
+| `AllowTransitions`      | Whether semantic actions may be considered                              |
+| `FlowField`             | Flow-only integration options                                           |
 
 `TargetMedia` must be a subset of `Agent.AllowedMedia`. `Unknown` is a runtime
 sentinel and is invalid query intent.
 
 ## Endpoints
 
-Pass `arrivalRadius` to `PathQuery` or to a planar route, guide, or trek
-request to approach an interaction target. Null and zero keep the usual exact
-arrival at the resolved endpoint. A positive radius lets A* and Flow choose a
-reachable, clearance-valid endpoint within that inclusive distance. The
-target center may be blocked. The request's destination map bounds endpoint
-selection when specified. Travel can use other compatible published maps.
-Hosts sampling spatial Flow guidance can check `NavigationFlowSample.IsGoalReached`
-for the accepted foot, including when it differs from the selected terminal anchor.
+Pass `arrivalRadius` to `PathQuery` or to a planar route, guide, or trek request
+to approach an interaction target. Null and zero keep the usual exact arrival at
+the resolved endpoint. A positive radius lets A* and Flow choose a reachable,
+clearance-valid endpoint within that inclusive distance. The target center may
+be blocked. The request's destination map bounds endpoint selection when
+specified. Travel can use other compatible published maps. Hosts sampling
+spatial Flow guidance can check `NavigationFlowSample.IsGoalReached` for the
+accepted foot, including when it differs from the selected terminal anchor.
 Candidate discovery and route proof use the request's finite work budget.
 Negative radii are invalid.
 
 Spatial requests measure range from the requested foot position. Top-down
 requests measure from the destination cell center. Side-view requests use the
-canonical capsule anchor of an authored destination support, or the cell
-center when no support is authored. Planar distances use world X/Z.
+canonical capsule anchor of an authored destination support, or the cell center
+when no support is authored. Planar distances use world X/Z.
 
 `NavigationEndpoint` supports:
 
@@ -66,9 +66,9 @@ center when no support is authored. Planar distances use world X/Z.
   resolution distance;
 - an optional stable map ID filter.
 
-For positive spatial arrival radii, the radius supplies the destination
-search bounds and the destination map filter still applies. The start
-continues to use its own resolution policy.
+For positive spatial arrival radii, the radius supplies the destination search
+bounds and the destination map filter still applies. The start continues to use
+its own resolution policy.
 
 Endpoint resolution evaluates physical presence, effective cell data, exact
 medium, body clearance, capabilities, area policy, and bounded ray evidence.
@@ -80,50 +80,50 @@ eligible; if the target mask excludes it, the valid query returns `NoPath`.
 
 ### Strict top-down placement
 
-Use `context.Pathing.ResolveTopDownEndpoint` to check a circle at an exact
-world X/Z center before placing a top-down actor or choosing a destination.
-Pass the published map ID, radius, area policy, traversal medium and
-capabilities, and a `NavigationWorkBudget`. The map fixes the selected layer
-and world Y embedding. Compatible published layers at the same embedding
-can supply neighboring footprint coverage.
+Use `context.Pathing.ResolveTopDownEndpoint` to check a circle at an exact world
+X/Z center before placing a top-down actor or choosing a destination. Pass the
+published map ID, radius, area policy, traversal medium and capabilities, and a
+`NavigationWorkBudget`. The map fixes the selected layer and world Y embedding.
+Compatible published layers at the same embedding can supply neighboring
+footprint coverage.
 
-The center must belong to a cell in the named map. Every required cell under
-the circle must be physically present and unblocked, admit the medium and
+The center must belong to a cell in the named map. Every required cell under the
+circle must be physically present and unblocked, admit the medium and
 capabilities, and satisfy the area policy and radius clearance. Exact tangency
 is allowed. Success returns the first admissible durable address in canonical
 order for the current publication. `InvalidStart` means placement failed.
-`Stale` means the policy or captured generations need to be refreshed.
-Placement uses the existing lookup, endpoint candidate, and covered-voxel
-limits. Every materialized top-down layer at the same embedding counts
-toward the layer workspace and generation-validation work. The result is
-a snapshot address for the exact requested center.
+`Stale` means the policy or captured generations need to be refreshed. Placement
+uses the existing lookup, endpoint candidate, and covered-voxel limits. Every
+materialized top-down layer at the same embedding counts toward the layer
+workspace and generation-validation work. The result is a snapshot address for
+the exact requested center.
 
 ### Top-down leg clearance
 
-Use `context.Pathing.ValidateTopDownLeg` to check the whole swept circle
-between the centers of two ordinary neighboring cells. Pass the durable cell
-addresses and the same radius, area policy, medium, and capabilities used for
-placement. Both addresses must use their maps' selected layers at the same
-world Y embedding. Rectangular legs follow a cardinal neighbor. Hex legs
-follow an immediate hex neighbor. A leg can cross a map boundary where the
-neighbor footprints match the source lattice exactly.
+Use `context.Pathing.ValidateTopDownLeg` to check the whole swept circle between
+the centers of two ordinary neighboring cells. Pass the durable cell addresses
+and the same radius, area policy, medium, and capabilities used for placement.
+Both addresses must use their maps' selected layers at the same world Y
+embedding. Rectangular legs follow a cardinal neighbor. Hex legs follow an
+immediate hex neighbor. A leg can cross a map boundary where the neighbor
+footprints match the source lattice exactly.
 
-Every required cell under the sweep must pass the current physical and
-semantic checks. Exact tangency is allowed. `Success` certifies the leg
-against the current publication. `NoPath` reports unsupported adjacency or
-blocked coverage. `InvalidStart` and `InvalidEnd` identify invalid addresses.
-An evaluated leg uses one edge allowance plus lookup and covered-voxel work.
+Every required cell under the sweep must pass the current physical and semantic
+checks. Exact tangency is allowed. `Success` certifies the leg against the
+current publication. `NoPath` reports unsupported adjacency or blocked coverage.
+`InvalidStart` and `InvalidEnd` identify invalid addresses. An evaluated leg
+uses one edge allowance plus lookup and covered-voxel work.
 
 ### Immediate top-down routes
 
 Use `context.Pathing.FindTopDownRoute` with two durable addresses on compatible
 published top-down layers at a shared embedding, a circle radius, an area
 policy, a traversal medium and capabilities, an algorithm, and a work budget.
-Supply a span of `NavigationCellAddress` values to receive the route. `Success` writes the
-ordered addresses, including both endpoints, and returns their count and the
-exact fixed-point cost. A failed query leaves the span untouched and returns
-zero count and cost. `CapacityExceeded` can indicate insufficient output space
-or unavailable query resources.
+Supply a span of `NavigationCellAddress` values to receive the route. `Success`
+writes the ordered addresses, including both endpoints, and returns their count
+and the exact fixed-point cost. A failed query leaves the span untouched and
+returns zero count and cost. `CapacityExceeded` can indicate insufficient output
+space or unavailable query resources.
 
 Both A* and Flow test stationary clearance at the endpoint centers and swept
 clearance between neighbors. A map boundary requires matching neighbor
@@ -134,67 +134,68 @@ subsequent publication changes.
 
 ### Retained top-down guides
 
-Use `context.Guides.RequestTopDownGuide` with the same route inputs to lease
-the selected center sequence. `TryGetCurrentStep` gives the current address
-and its fixed-point world X/Z center. The cursor starts at the first center.
-`TryAdvanceStep` moves it by one and stays at the destination once reached.
-The host owns movement and decides when to advance. Each request owns an
-independent cursor, and copies of a lease share that cursor and disposal.
+Use `context.Guides.RequestTopDownGuide` with the same route inputs to lease the
+selected center sequence. `TryGetCurrentStep` gives the current address and its
+fixed-point world X/Z center. The cursor starts at the first center.
+`TryAdvanceStep` moves it by one and stays at the destination once reached. The
+host owns movement and decides when to advance. Each request owns an independent
+cursor, and copies of a lease share that cursor and disposal.
 
-Both algorithms' center sequences share the A* route-guide lease, single-payload,
-and active-payload byte limits. A Flow request retains the route selected for
-its start address. Dispose successful leases to release capacity. A graph
-publication or raw GridWorld change makes the route stale. Read and advance
-operations validate the snapshot before exposing a center or moving the cursor.
+Both algorithms' center sequences share the A* route-guide lease,
+single-payload, and active-payload byte limits. A Flow request retains the route
+selected for its start address. Dispose successful leases to release capacity. A
+graph publication or raw GridWorld change makes the route stale. Read and
+advance operations validate the snapshot before exposing a center or moving the
+cursor.
 
-Pass `allowTransitions: true` when requesting a retained guide to admit
-authored same-medium top-down actions. Both endpoints must fit the circle.
-The action charges its authored cost and the destination entry costs.
-`TryGetPendingTransition` reads the exact lease-issued action with its
-source and destination centers in world X/Z. At that step, ordinary
-`TryAdvanceStep` returns `Pending`. Execute the action through the host and
-call `CompletePendingTransition` with the same token after the host accepts
-the destination pose. Disposed, replaced, and previously completed tokens
-return `Stale`.
+Pass `allowTransitions: true` when requesting a retained guide to admit authored
+same-medium top-down actions. Both endpoints must fit the circle. The action
+charges its authored cost and the destination entry costs.
+`TryGetPendingTransition` reads the exact lease-issued action with its source
+and destination centers in world X/Z. At that step, ordinary `TryAdvanceStep`
+returns `Pending`. Execute the action through the host and call
+`CompletePendingTransition` with the same token after the host accepts the
+destination pose. Disposed, replaced, and previously completed tokens return
+`Stale`.
 
 ### Immediate side-view guides
 
 Call `context.Guides.RequestSideViewGuide` with two authored support addresses,
-a SideView profile that permits Solid, an area policy, a finite work budget,
-and either A* or Flow. The endpoints resolve to the canonical upright capsule
+a SideView profile that permits Solid, an area policy, a finite work budget, and
+either A* or Flow. The endpoints resolve to the canonical upright capsule
 centers above the two [support midpoints](NavigationMaps.md#side-view-support).
 Compatible maps at the same embedding can supply support and headroom. Flow
-evaluates each predecessor's forward leg so step-up and drop limits apply in
-the requested direction.
+evaluates each predecessor's forward leg so step-up and drop limits apply in the
+requested direction.
 
 Each successful `NavigationSideViewGuideLease` starts at the first capsule
 center. Use `TryGetCurrentStep` to read it and `TryAdvanceStep` after accepting
 that waypoint. Follow each waypoint in order. A step-up retains the lift before
-the crossing. A drop retains the crossing before the descent. The bend's
-address identifies the lower support owner and the capsule can be airborne at
-that point. A valley retains a grounded bend owned by the left support in
-either travel direction. Your host owns the actual motion. Advancing at the
-final waypoint leaves the cursor there.
+the crossing. A drop retains the crossing before the descent. The bend's address
+identifies the lower support owner and the capsule can be airborne at that
+point. A valley retains a grounded bend owned by the left support in either
+travel direction. Your host owns the actual motion. Advancing at the final
+waypoint leaves the cursor there.
 
 Opt in to authored actions with `allowTransitions: true` on immediate or
-scheduled acquisition. A side-view action connects two canonical Solid
-anchors with the requested profile's clearance and capabilities. Author a
-jump as `Jump`, a ladder as `Climb`, or a host-defined drop as `Custom` with
-its map-local action ID. At an action source, `TryAdvanceStep` returns
-`Pending`. Read the token through `TryGetPendingTransition` and complete the
-exact token after the host accepts the supported destination. The host
-resolves the trajectory between the two proved anchors.
+scheduled acquisition. A side-view action connects two canonical Solid anchors
+with the requested profile's clearance and capabilities. Author a jump as
+`Jump`, a ladder as `Climb`, or a host-defined drop as `Custom` with its
+map-local action ID. At an action source, `TryAdvanceStep` returns `Pending`.
+Read the token through `TryGetPendingTransition` and complete the exact token
+after the host accepts the supported destination. The host resolves the
+trajectory between the two proved anchors.
 
 The cost sums the proved stage lengths rounded up to the fixed-point unit,
-authored action costs, and the forward destination's cell and area entry
-costs. Headroom adds no entry cost. The route describes one publication and
-raw world snapshot. A change to either makes the lease stale. Dispose each
-successful lease to return its shared route capacity.
+authored action costs, and the forward destination's cell and area entry costs.
+Headroom adds no entry cost. The route describes one publication and raw world
+snapshot. A change to either makes the lease stale. Dispose each successful
+lease to return its shared route capacity.
 
-Use [scheduled acquisition](#scheduled-side-view-routes) to spread search
-and publication across fixed frames.
-Use [Navigator2D](Navigator.md#following-a-side-view-guide) to coordinate
-accepted motion through the stages from a canonical support anchor.
+Use [scheduled acquisition](#scheduled-side-view-routes) to spread search and
+publication across fixed frames. Use
+[Navigator2D](Navigator.md#following-a-side-view-guide) to coordinate accepted
+motion through the stages from a canonical support anchor.
 
 ## Agent Profile
 
@@ -329,12 +330,12 @@ publication, counting and emitting each support takes one node and one lookup
 step per pass. Emission writes the support's optional bend and anchor together.
 
 Contiguous planar A* requests with identical route intent share a build.
-Side-view sharing requires an identical capsule profile.
-Planar Flow cohorts share destination intent across origins. The retained
-result covers its selected origin, so other origins re-admit and build in
-order when the available result cannot serve them. Followers admit their own
-endpoints and each lease owns its cursor. A graph publication or raw world
-change invalidates an active result before transfer.
+Side-view sharing requires an identical capsule profile. Planar Flow cohorts
+share destination intent across origins. The retained result covers its selected
+origin, so other origins re-admit and build in order when the available result
+cannot serve them. Followers admit their own endpoints and each lease owns its
+cursor. A graph publication or raw world change invalidates an active result
+before transfer.
 
 ### Ordering, capacity and latency
 

@@ -62,12 +62,12 @@ description: API reference and behavioral guides for deterministic navigation an
 
 ## Package family
 
-| Package                     | Serialization profile                                            |
-| --------------------------- | ---------------------------------------------------------------- |
-| `Trailblazer`               | Standard LSF dependencies with JSON and MemoryPack support       |
-| `Trailblazer.Lean`          | Lean LSF dependencies and JSON without the MemoryPack transport  |
+| Package                     | Serialization profile                                                    |
+| --------------------------- | ------------------------------------------------------------------------ |
+| `Trailblazer`               | Standard LSF dependencies with JSON and MemoryPack support               |
+| `Trailblazer.Lean`          | Lean LSF dependencies and JSON without the MemoryPack transport          |
 | `Trailblazer.Gravitas`      | Optional Gravitas-backed 2D and 3D Navigators with standard dependencies |
-| `Trailblazer.Gravitas.Lean` | The same optional adapter with Lean dependencies                 |
+| `Trailblazer.Gravitas.Lean` | The same optional adapter with Lean dependencies                         |
 
 Use one package family throughout the complete LSF dependency graph.
 
@@ -75,6 +75,8 @@ The optional adapter commits collision-accepted motion through an explicit host
 loop. [Gravitas integration guide](guides/Gravitas.md),
 <xref:Trailblazer.Navigation.GravitasNavigator2D> and
 <xref:Trailblazer.Navigation.GravitasNavigator3D>.
+
+<a id="part-of-the-lsf-stack"></a>
 
 ## Part of the LSF ecosystem
 
@@ -89,7 +91,7 @@ Framework.
   [GridForge](https://github.com/mrdav30/GridForge)
 - Explicit state transfer, record schemas, and wide simulation timing.
   [Chronicler](https://github.com/mrdav30/Chronicler)
-- Deterministic physics for the optional 3D Navigator adapter.
+- Deterministic physics for the optional 2D and 3D Navigator adapters.
   [Gravitas](https://github.com/mrdav30/Gravitas)
 
 ## Resources

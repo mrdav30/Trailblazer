@@ -21,7 +21,7 @@ Trailblazer combines those facts with the unit's profile and the published
 policy when it acquires a guide. This places generation outside the navigation
 query and gives the same geometry a useful Gas and Liquid control.
 [GridForge generation record](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/deterministic-procedural-grid-generation-plan.md)
-and [Trailblazer volume traversal](../api/guides/VolumeTraversal.md).
+and [Trailblazer volume traversal](../site/guides/VolumeTraversal.md).
 
 | Input | How to use it |
 | --- | --- |
@@ -31,7 +31,7 @@ and [Trailblazer volume traversal](../api/guides/VolumeTraversal.md).
 | Physical clearance | Lay out the full body-sized approach, turn, shaft and exits. A default supplies traversal semantics for unlisted cells. Physical presence, blockage, profile clearance and swept-prism coverage still govern travel. |
 
 Use the existing [map builder](../../src/Trailblazer/Pathing/Map/NavigationMapBuilder.cs)
-and [authoring guide](../api/guides/MapAuthoring.md) for the first integration.
+and [authoring guide](../site/guides/MapAuthoring.md) for the first integration.
 Introduce reusable API only if this host exposes a missing operation.
 
 The three generated sectors have distinct geometry. Unique-geometry map
@@ -42,7 +42,7 @@ overlapping layers distinct priorities when the replay must select the same
 physical cells after a different load order. A spatial endpoint's `MapId`
 restricts endpoint selection. The body still needs clearance through the
 winning cells. A hole in the winner can interrupt the route.
-[Named registration and body-clearance contracts](../api/guides/NavigationMaps.md#binding-named-registrations)
+[Named registration and body-clearance contracts](../site/guides/NavigationMaps.md#binding-named-registrations)
 
 A grounded Navigator using spatial Solid/A* crossed both exit cells on a
 named overlay under both working-frame origins and load orders. With the
@@ -90,7 +90,7 @@ step for this generated-volume plan.
    `IsMaterialized`, configuration and current grid generation through
    `GetNavigationGraphDiagnostics()`. A default-backed map can finish
    materializing on a later frame. Open the query only when the policy and
-   its required maps are ready. [Map publication](../api/guides/MapPublication.md)
+   its required maps are ready. [Map publication](../site/guides/MapPublication.md)
 4. Request an ordinary spatial `PathQuery` with map-specific endpoints on
    different Y layers, an exact starting medium, matching allowed media,
    capability, body profile and area policy. Acquire and consume A* and Flow
@@ -174,7 +174,7 @@ Stand successfully in the exit room and repeat on the return trip. Publish
 local clearance limits if a passage requires a particular posture. A host
 promising physical fit can check the actual stationary envelope with
 `TraceNavigationBodyInto`. Animated resizing needs clearance along its own
-shape sequence. [Navigator profile replacement](../api/guides/Navigator.md#runtime-profile-replacement)
+shape sequence. [Navigator profile replacement](../site/guides/Navigator.md#runtime-profile-replacement)
 and [replacement regressions](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorProfileReplacement.Tests.cs).
 
 ## Phase 3 — Stream, replay and measure

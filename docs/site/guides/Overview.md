@@ -115,17 +115,16 @@ returns `NavigationFlowFieldLease` with `NavigationFlowSample` values. Each
 value reports its exact medium. A transition value also carries a lease-specific
 `NavigationTransitionInstruction`.
 
-Top-down requests use durable cell addresses and a circle radius. Immediate
-and scheduled A* and Flow can return a retained `NavigationTopDownGuideLease`
-with an acquisition-local cursor over the selected centers. Opted-in actions
-carry a lease-specific `NavigationTransitionInstruction2D`.
+Top-down requests use durable cell addresses and a circle radius. Immediate and
+scheduled A* and Flow can return a retained `NavigationTopDownGuideLease` with
+an acquisition-local cursor over the selected centers. Opted-in actions carry a
+lease-specific `NavigationTransitionInstruction2D`.
 
-`Navigator2D` also coordinates host-resolved manual and guided side-view
-capsule motion.
-Its native profile owns geometry and traversal permissions, motor settings own
-speed and gravity, and the host owns physical support witnesses and accepted
-motion. Side-view gravity and support act in the native X/Z plane. Both modes
-share frame validation and accepted-cell occupancy publication. See
+`Navigator2D` also coordinates host-resolved manual and guided side-view capsule
+motion. Its native profile owns geometry and traversal permissions, motor
+settings own speed and gravity, and the host owns physical support witnesses and
+accepted motion. Side-view gravity and support act in the native X/Z plane. Both
+modes share frame validation and accepted-cell occupancy publication. See
 [Navigator.md](Navigator.md#side-view-navigator2d).
 
 The host approaches the source position, performs the action, and calls
@@ -174,10 +173,11 @@ entered after motion. A version-only graph refresh updates metadata without
 repeating a stable entry event.
 
 For Gravitas-backed physical movement, the optional `Trailblazer.Gravitas`
-package supplies `GravitasNavigator2D` and `GravitasNavigator3D`. Both contexts share a host-owned world.
-all Navigators prepare before one physics resolution, then all commit accepted
-motion. Neither core acquires a dependency on the other. See the
-[Gravitas integration guide](Gravitas.md) for the complete host contract.
+package supplies `GravitasNavigator2D` and `GravitasNavigator3D`. Both contexts
+share a host-owned world. all Navigators prepare before one physics resolution,
+then all commit accepted motion. Neither core acquires a dependency on the
+other. See the [Gravitas integration guide](Gravitas.md) for the complete host
+contract.
 
 ## Save durable intent, rebuild transient guidance
 

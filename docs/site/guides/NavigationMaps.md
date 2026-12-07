@@ -24,13 +24,13 @@ publication.
 
 ## Binding named registrations
 
-Call `NavigationMapBuilder.BindGridName("deck")`
-before `Build()` to bind the map to that ordinal GridForge registration name
-and its expected normalized geometry. `MapId` remains the navigation identity.
-A map can be published while its registration is absent. It becomes available
-when a matching live generation materializes. A second map can bind another
-named registration at exactly the same geometry. For a geometry with multiple
-map bindings, supply a distinct registration name on each map.
+Call `NavigationMapBuilder.BindGridName("deck")` before `Build()` to bind the
+map to that ordinal GridForge registration name and its expected normalized
+geometry. `MapId` remains the navigation identity. A map can be published while
+its registration is absent. It becomes available when a matching live generation
+materializes. A second map can bind another named registration at exactly the
+same geometry. For a geometry with multiple map bindings, supply a distinct
+registration name on each map.
 
 Omitting `BindGridName` retains unique-geometry binding. A second registration
 at that geometry makes the binding dormant until the ambiguity clears. Exact
@@ -39,8 +39,8 @@ registration name is reused.
 
 Automatic spatial routing uses the visible physical cells. A higher-priority
 bridge can connect the walkable banks of a lower sparse grid. Missing cells,
-unmapped winners and incompatible traversal profiles can interrupt the route.
-On a registration change affecting overlaps, advance the context through graph
+unmapped winners and incompatible traversal profiles can interrupt the route. On
+a registration change affecting overlaps, advance the context through graph
 maintenance and reacquire the guide after structural publication. Disjoint
 worlds retain dormant seam geometry for sparse addresses. When envelopes can
 overlap, seam discovery validates the complete incident contact run before
@@ -50,50 +50,50 @@ Unsupported overlap geometry supplies no contacts from that filtered run.
 For a native surface edge or an automatic seam, the body follows the published
 foot anchors through the portal. Trailblazer checks the approach, crossing and
 departure against effective physical coverage wherever the body can meet an
-overlap. Authored connections use their entry and exit anchors and each
-witness portal for the same body proof. Both endpoints and every interior
-witness must belong to a visible registration. An action transition likewise
-requires visible endpoints.
+overlap. Authored connections use their entry and exit anchors and each witness
+portal for the same body proof. Both endpoints and every interior witness must
+belong to a visible registration. An action transition likewise requires visible
+endpoints.
 
-A lateral portal can join rectangular cells of unequal height or width. When
-the capsule fits inside both cells through their shared opening, the two
-visible cell generations and their exact wall and ceiling clearances certify
-the crossing. A buried registration preserves that clearance. If a captured
-cell changed, the traversal reports stale and the host can reacquire a guide.
+A lateral portal can join rectangular cells of unequal height or width. When the
+capsule fits inside both cells through their shared opening, the two visible
+cell generations and their exact wall and ceiling clearances certify the
+crossing. A buried registration preserves that clearance. If a captured cell
+changed, the traversal reports stale and the host can reacquire a guide.
 
-A straight solid-navigation ray checks its swept footprint one portal at a
-time, including each witness of an authored connection. The final check covers
-the remaining distance inside the destination cell. Where adjacent rectangular
-cells have different heights, a body that fits the opening can cross using
-each prism's clearance and its stamped visibility. A buried registration
-preserves that opening. Each leg charges its grid
-and cell probes to the query or guide-sample budget. Nearest-endpoint recovery
-can enter or leave through one explicitly permitted outer edge. Its in-world
-portal crossings still require physical clearance. Hosts own collision checks
-for the exterior portion of that recovery movement.
+A straight solid-navigation ray checks its swept footprint one portal at a time,
+including each witness of an authored connection. The final check covers the
+remaining distance inside the destination cell. Where adjacent rectangular cells
+have different heights, a body that fits the opening can cross using each
+prism's clearance and its stamped visibility. A buried registration preserves
+that opening. Each leg charges its grid and cell probes to the query or
+guide-sample budget. Nearest-endpoint recovery can enter or leave through one
+explicitly permitted outer edge. Its in-world portal crossings still require
+physical clearance. Hosts own collision checks for the exterior portion of that
+recovery movement.
 
 A spatial endpoint's map ID restricts where that endpoint may resolve. Its
 connector and the agent's body still need clearance through the winning physical
 cells, even when a strict request starts and ends in the same cell. A top-down
-controller explicitly bound to a map and layer uses that
-registration for clearance and occupancy. For example, a spatial route can
-cross a mapped bridge while a controller pinned to the bank still sees its gap.
+controller explicitly bound to a map and layer uses that registration for
+clearance and occupancy. For example, a spatial route can cross a mapped bridge
+while a controller pinned to the bank still sees its gap.
 
 On a motion commit, a stationary 3D navigator also refreshes its occupancy
 against the visible cell. If an overlay changes ownership, the navigator
 releases the ticket for its previous cell. Other registrations for the same
-occupant remain valid. Profile replacement checks the proposed footprint at
-the current foot position, including any masked flank.
+occupant remain valid. Profile replacement checks the proposed footprint at the
+current foot position, including any masked flank.
 
 ## Top-Down Layer Binding
 
 `NavigationMapBuilder.SetPlanarLayer(NavigationMode2D.TopDown, layerIndex, embeddingY)`
 selects one topology-local layer for a top-down bake. Use `SideView` for a
 host-resolved side-view controller domain. The modes cannot share route coverage
-or cross-mode actions. The embedding must be
-within that layer's closed world-Y range. Explicit cells must belong to the
-selected layer. `NavigationMap.PlanarBinding` preserves the mode, layer, and
-embedding in the bake's identity. It is null for spatial maps.
+or cross-mode actions. The embedding must be within that layer's closed world-Y
+range. Explicit cells must belong to the selected layer.
+`NavigationMap.PlanarBinding` preserves the mode, layer, and embedding in the
+bake's identity. It is null for spatial maps.
 
 Prepare and publish a top-down bake through the ordinary map operation. Its
 default and cell overlays apply only on the selected layer, even when its
@@ -101,26 +101,27 @@ embedding touches an adjacent layer. A live map ID keeps its planar binding
 through replacement. Remove the map before publishing the ID in a different
 domain or with a different layer or embedding.
 
-Hosts can check [circle placement](Pathing.md#strict-top-down-placement)
-and [clearance between neighboring cells](Pathing.md#top-down-leg-clearance)
-on these maps, or find an [immediate route](Pathing.md#immediate-top-down-routes)
+Hosts can check [circle placement](Pathing.md#strict-top-down-placement) and
+[clearance between neighboring cells](Pathing.md#top-down-leg-clearance) on
+these maps, or find an [immediate route](Pathing.md#immediate-top-down-routes)
 between cells on compatible published maps at the same embedding.
 
 ## Side-View Support
 
-Select `NavigationMode2D.SideView` and use `AddPlanarSupport(index, left, right)`
-to author a finite support surface for a cell. Supply the endpoints in world
-X/Z with increasing X. Each selected-layer cell owns at most one segment. Both
-endpoints must lie within its closed footprint. A support edit changes the
-bake's identity and uses the ordinary map replacement operation.
+Select `NavigationMode2D.SideView` and use
+`AddPlanarSupport(index, left, right)` to author a finite support surface for a
+cell. Supply the endpoints in world X/Z with increasing X. Each selected-layer
+cell owns at most one segment. Both endpoints must lie within its closed
+footprint. A support edit changes the bake's identity and uses the ordinary map
+replacement operation.
 
-The effective cell still controls whether a support can anchor Solid travel.
-It must be physically present and unblocked, permit Solid, and admit the
-capsule's radius and total height. The profile must hold its required
-capabilities. A semantic
-overlay can change or suppress that permission without changing the segment.
-Headroom cells provide open space through their effective area and capability
-rules. They can use a different medium and do not need a support segment.
+The effective cell still controls whether a support can anchor Solid travel. It
+must be physically present and unblocked, permit Solid, and admit the capsule's
+radius and total height. The profile must hold its required capabilities. A
+semantic overlay can change or suppress that permission without changing the
+segment. Headroom cells provide open space through their effective area and
+capability rules. They can use a different medium and do not need a support
+segment.
 
 Use `ResolveSideViewAnchor` to obtain the capsule center above the canonical
 support midpoint. The center can belong to a different cell from its support
@@ -130,25 +131,23 @@ support surfaces in the selected coverage cells as well as the cells themselves.
 Exact tangency is allowed. A rounded center or an intermediate pose that
 penetrates a surface fails the proof.
 
-Collinear supports with an exact shared endpoint and a common fixed-point
-normal use a straight leg. At a valley, the finite capsule-center tracks from
-the two anchors toward the seam must intersect at an exact fixed-point
-waypoint. Each stage must keep contact with its own support and clear the full
-capsule sweep. A join whose intersection rounds off either track fails the
-leg check.
+Collinear supports with an exact shared endpoint and a common fixed-point normal
+use a straight leg. At a valley, the finite capsule-center tracks from the two
+anchors toward the seam must intersect at an exact fixed-point waypoint. Each
+stage must keep contact with its own support and clear the full capsule sweep. A
+join whose intersection rounds off either track fails the leg check.
 
 Different-height horizontal supports may join at a shared X boundary in one
-rectangular row. A step up lifts before crossing at
-the higher center height. A drop crosses before descending. Each phase must
-clear the capsule and stay within the pinned support owners' trace closure.
-The profile supplies separate limits for rising and dropping. Ordinary leg
-checks reject gaps, crests, and height discontinuities involving a sloped
-support. Valid endpoint anchors and an allowed height difference are only
-part of the proof.
+rectangular row. A step up lifts before crossing at the higher center height. A
+drop crosses before descending. Each phase must clear the capsule and stay
+within the pinned support owners' trace closure. The profile supplies separate
+limits for rising and dropping. Ordinary leg checks reject gaps, crests, and
+height discontinuities involving a sloped support. Valid endpoint anchors and an
+allowed height difference are only part of the proof.
 
-For a horizontal step, the lower center must be at least one capsule radius
-from the seam in X. This reserves clearance beside the step during the lift
-or descent.
+For a horizontal step, the lower center must be at least one capsule radius from
+the seam in X. This reserves clearance beside the step during the lift or
+descent.
 
 Use [side-view guides](Pathing.md#immediate-side-view-guides) to search these
 ordinary legs with A* or Flow.

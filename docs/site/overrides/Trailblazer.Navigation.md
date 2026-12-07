@@ -7,14 +7,13 @@ Compose host-owned character controllers from `Navigator`, steering, movement
 groups, occupancy, motor and turning services, heightmap grounding, and explicit
 Chronicler records.
 
-`Navigator2D` runs native top-down circle routes through a host-owned
-prepare, resolve, and commit barrier. It supports immediate and scheduled
-guidance, formation goals, and explicit host actions.
-The same controller coordinates manual side-view capsules with native gravity,
-jumping, logical facing, and fresh support at accepted poses. It follows
-side-view routes from canonical support anchors, including directed step
-waypoints. Both modes share frame validation and occupancy publication while
-the host owns physical motion.
+`Navigator2D` runs native top-down circle routes through a host-owned prepare,
+resolve, and commit barrier. It supports immediate and scheduled guidance,
+formation goals, and explicit host actions. The same controller coordinates
+manual side-view capsules with native gravity, jumping, logical facing, and
+fresh support at accepted poses. It follows side-view routes from canonical
+support anchors, including directed step waypoints. Both modes share frame
+validation and occupancy publication while the host owns physical motion.
 
 The optional `Trailblazer.Gravitas` assembly adds `GravitasNavigator2D` and
 `GravitasNavigator3D`. Read the

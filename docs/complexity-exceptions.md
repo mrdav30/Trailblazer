@@ -1,0 +1,27 @@
+# Cyclomatic Complexity Exception Register
+
+Review runtime methods with cyclomatic complexity above **10**. Record an
+exception when keeping the branches together makes a state transition,
+validation order, or deterministic work budget easier to verify, or preserves a
+measured single-pass or allocation-free hot path. For a generated state machine,
+review the authored method that produces it. Record the owning method, the
+reason to retain its structure, and the condition that should prompt review.
+
+The raw Cobertura gate requires **100% reported lines, branches, and executable
+methods** in Trailblazer and Trailblazer.Gravitas in both Release and
+ReleaseLean. A complexity exception applies only to the method's structure.
+Cover reachable behavior with tests and remove proven unreachable branches.
+[Coverage validation](../CONTRIBUTING.md#coverage-validation)
+
+Revisit an exception when its contract, branch structure, coverage, or measured
+cost changes. Check the whole behavior through its production callers before
+changing the structure.
+
+## Recorded exceptions
+
+| Method                                                                                                                                        | Reason to keep the branches together                                                                                           | Review trigger                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| [`NavigationSurfaceAStarWork.Advance(ref NavigationAcquisitionSlice)`](../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs) | Resumes the same search, meters expansion and reconstruction, and commits the result only after the terminal stage.            | Search stages, work units, or terminal status precedence change.             |
+| [`NavigationGuideScheduler.Advance()`](../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)                                   | Drives one FIFO cohort through admission, payload reuse, and completion while sharing the frame allowance.                     | Cohort membership, pin/lease ownership, or frame budget changes.             |
+| [`Navigator.RecordData(IChronicler)`](../src/Trailblazer/Navigation/Navigator/Navigator.Serialization.cs)                                     | Keeps the schema, validation, graph rebind, and staged restore together so an invalid record leaves the live shell intact.     | A schema, accepted restore, or transactional mutation boundary changes.      |
+| [`GravitasContactTranslator.Sample(...)`](../src/Trailblazer.Gravitas/GravitasContactTranslator.cs)                                           | Keeps immediate versus bounded support queries and incomplete or accepted contact classification with the result they publish. | Support query completion semantics or the accepted-contact contract changes. |

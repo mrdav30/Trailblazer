@@ -27,11 +27,11 @@ establishes API shape, not measured adoption benefit or package validation.
 
 ## Existing Ownership And Decisions
 
-The audit follows [the architecture guide](../../api/guides/Overview.md),
-[map publication](../../api/guides/MapPublication.md),
-[pathing](../../api/guides/Pathing.md),
-[serialization](../../api/guides/Serialization.md), and
-[Gravitas integration](../../api/guides/Gravitas.md). The completed
+The audit follows [the architecture guide](../../site/guides/Overview.md),
+[map publication](../../site/guides/MapPublication.md),
+[pathing](../../site/guides/Pathing.md),
+[serialization](../../site/guides/Serialization.md), and
+[Gravitas integration](../../site/guides/Gravitas.md). The completed
 [scheduling](navigationSchedulingPlan.md),
 [recovery](navigationRecoveryPlan.md),
 [heightmap](heightmapImplementationPlan.md),
@@ -425,7 +425,7 @@ no affinity/power-plan change or competing builds/tests/profilers.
 `NavigationHeightmapFrameBenchmarks` extends the existing input-driven benchmark
 host through a derived `BenchmarkNavigator`; runtime files are untouched. The
 11 workload definitions and exact construction are in that class and the
-[benchmark guide](../../../tests/Trailblazer.Benchmarks/README.md#heightmap-baseline-frames).
+[benchmark guide](../../benchmarking.md#heightmap-baseline-frames).
 The map floor is Y=-0.5, radius is 0.25, height is 1, and root-to-foot offset is
 zero. Compressed sample zero decompresses to that floor with step 1. Preferred
 surfaces span [-1,99] on XZ; off-route surfaces start at X=1000+200i. Crossings
@@ -676,7 +676,7 @@ dotnet <candidate-host>/Trailblazer.Benchmarks.dll group-capture 7
 dotnet <baseline-host>/Trailblazer.Benchmarks.dll group-capture 8
 ```
 
-The [benchmark guide](../../../tests/Trailblazer.Benchmarks/README.md#movement-group-storage-frames)
+The [benchmark guide](../../benchmarking.md#movement-group-storage-frames)
 and `NavigationMovementGroupFrameBenchmarks` preserve exact case inputs. The
 production entry is `ApplyGuidedTrekRequest(..., groupId)`, followed by context
 simulation, ordered controller simulation/commit and late simulation. Manual

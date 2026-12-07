@@ -117,10 +117,10 @@ addresses as one simulation event.
 Top-down planar maps accept cell deltas on the selected layer. An off-layer
 entry rejects the entire transaction. Planar actions use source-owned
 `TraversalTransitionDefinition` records and the same upsert, suppress, and
-revert operations as other authored transitions. Both action anchors use
-their maps' selected layers, shared embedding, and the same traversal
-medium. Spatial connections, spatial transitions, generated transition rules,
-and point overrides require spatial maps.
+revert operations as other authored transitions. Both action anchors use their
+maps' selected layers, shared embedding, and the same traversal medium. Spatial
+connections, spatial transitions, generated transition rules, and point
+overrides require spatial maps.
 
 ## Effective Cell Semantics
 

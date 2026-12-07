@@ -323,7 +323,7 @@ dotnet tool run docfx docs/api/docfx.json --warningsAsErrors
 Use the existing CI ReportGenerator/exact-summary checks for each configuration:
 covered lines equal coverable lines, covered branches equal total branches, and
 both covered and fully covered methods equal total methods. Reuse the
-[benchmark README's capture protocol](../../../tests/Trailblazer.Benchmarks/README.md#complete-guided-host-frames)
+[benchmark README's capture protocol](../../benchmarking.md#complete-guided-host-frames)
 for the original control; record the new phased selection and executed commands
 here when available, rather than documenting a command for an API not yet built.
 

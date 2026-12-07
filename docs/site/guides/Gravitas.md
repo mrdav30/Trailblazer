@@ -1,15 +1,14 @@
 # Gravitas integration
 
-`Trailblazer.Gravitas` connects Trailblazer's Navigators to host-owned
-Gravitas kinematic bodies. Trailblazer requests movement, Gravitas resolves
-collisions, and the adapter commits the accepted pose. The core packages remain
-independent.
+`Trailblazer.Gravitas` connects Trailblazer's Navigators to host-owned Gravitas
+kinematic bodies. Trailblazer requests movement, Gravitas resolves collisions,
+and the adapter commits the accepted pose. The core packages remain independent.
 
 Use the standard adapter with standard LSF dependencies, or
 `Trailblazer.Gravitas.Lean` with an entirely Lean stack. Both expose
-`GravitasNavigator2D` and `GravitasNavigator3D` in `Trailblazer.Navigation`
-and target `netstandard2.1` and `net10.0`. The Lean family omits MemoryPack
-and uses the same physics behavior.
+`GravitasNavigator2D` and `GravitasNavigator3D` in `Trailblazer.Navigation` and
+target `netstandard2.1` and `net10.0`. The Lean family omits MemoryPack and uses
+the same physics behavior.
 
 Repository builds and package validation are documented in the
 [adapter README](https://github.com/mrdav30/Trailblazer/blob/main/src/Trailblazer.Gravitas/README.md).
@@ -72,8 +71,8 @@ flowchart TD
 
 Advance each context once and prepare every kinematic target before the single
 physics resolution. For 3D actors, prepare by calling `Simulate()` on each
-adapter. During commit, each adapter reads the accepted pose, samples
-support, and finalizes navigation. Read committed cells and publish presentation
+adapter. During commit, each adapter reads the accepted pose, samples support,
+and finalizes navigation. Read committed cells and publish presentation
 snapshots after `navigation.LateSimulate()`.
 
 Do not resolve physics separately for each agent. Do not multiply the requested
@@ -84,20 +83,19 @@ velocity, and committed navigation cell must describe the same movement.
 For `GravitasNavigator3D`, duplicate prepare, commit without prepare, duplicate
 commit, and commit after the Trailblazer frame advances or its clock resets
 throw before accepted motion changes. The host must finish physics late
-resolution before calling commit. A failed/discarded
-physics frame invalidates that authoritative frame. Reset is not rollback;
-restore a complete host checkpoint or rebuild the affected simulation before
-continuing.
+resolution before calling commit. A failed/discarded physics frame invalidates
+that authoritative frame. Reset is not rollback; restore a complete host
+checkpoint or rebuild the affected simulation before continuing.
 
 ## Native planar bodies
 
 Attach a `GravitasNavigator2D` to an active kinematic `SolidBody2D` in a
-`PhysicsRuntimeMode.TwoD` context. Give the physics transform no parent and
-unit X/Z scale. Publish a planar map matching the profile's mode and bind a
-centered `LSCircleCollider2D` for top-down or a centered upright
-`LSCapsuleCollider2D` for side-view. The capsule's full height is its axis
-length plus twice its radius. Configure continuous collision detection for
-kinematic motion that must clip at blockers.
+`PhysicsRuntimeMode.TwoD` context. Give the physics transform no parent and unit
+X/Z scale. Publish a planar map matching the profile's mode and bind a centered
+`LSCircleCollider2D` for top-down or a centered upright `LSCapsuleCollider2D`
+for side-view. The capsule's full height is its axis length plus twice its
+radius. Configure continuous collision detection for kinematic motion that must
+clip at blockers.
 
 Planar `Vector2d.X` and `Vector2d.Y` map to world X and Z. Positive planar
 rotation turns from Right toward Forward. The adapter preserves the physics
@@ -119,13 +117,14 @@ navigation.LateSimulate();
 
 For multiple actors, prepare and commit each batch in the host's stable order.
 The planar adapter checks for one collision-distribution pass on the prepared
-physics frame. Commit after `physics.LateSimulate()` returns successfully.
-At 16 Hz with a move speed of 128 world units per second, the rightward
-command requests an eight-unit step. In the wall fixture, Gravitas accepts
-three units before contact. The navigator publishes that pose and a velocity
-of 48 units per second. Call `PrepareFrameMotion()` without input to follow a
-published guide. [Wall and corner tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs)
-and [portal and group tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Guidance.Tests.cs)
+physics frame. Commit after `physics.LateSimulate()` returns successfully. At 16
+Hz with a move speed of 128 world units per second, the rightward command
+requests an eight-unit step. In the wall fixture, Gravitas accepts three units
+before contact. The navigator publishes that pose and a velocity of 48 units per
+second. Call `PrepareFrameMotion()` without input to follow a published guide.
+[Wall and corner tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs)
+and
+[portal and group tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Guidance.Tests.cs)
 exercise these host loops.
 
 ### Follow side-view support and actions
@@ -135,14 +134,15 @@ accepted lower cap center and sweeps toward negative planar Y. Gravitas applies
 its physical collision filters and the supplied layer mask, which defaults to
 all layers. The result carries the actual surface point, normal, and material
 friction. Side-view bodies remain upright during movement. Call
-`RefreshSupport()` between frames after construction, restore,
-or successful posture replacement. For example, a capsule of radius 1/2 and
-axis length 1 standing on a floor at planar height 1/2 has center height 3/2.
-With a horizontal input at 16 Hz and speed 16 units per second, the accepted pose advances
-one unit along the floor, and the new support witness lies below the new center.
-An optional carrier lookup supplies a positive host-stable ID and registration
-lifetime. Publish carrier poses before rider preparation so Trailblazer can
-apply the difference from the previously committed support pose exactly once.
+`RefreshSupport()` between frames after construction, restore, or successful
+posture replacement. For example, a capsule of radius 1/2 and axis length 1
+standing on a floor at planar height 1/2 has center height 3/2. With a
+horizontal input at 16 Hz and speed 16 units per second, the accepted pose
+advances one unit along the floor, and the new support witness lies below the
+new center. An optional carrier lookup supplies a positive host-stable ID and
+registration lifetime. Publish carrier poses before rider preparation so
+Trailblazer can apply the difference from the previously committed support pose
+exactly once.
 
 Between frames, `TryReplaceNavigationProfile(...)` checks navigation clearance
 and native collider fit in the same transaction. Side-view replacement preserves
@@ -151,14 +151,16 @@ the nominal foot. For a ladder, read the exact instruction, use
 physics step, then call `CompletePendingTransition` after the accepted pose
 meets its destination. The host owns the climb commands.
 [Support and posture tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
-and [ladder tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
+and
+[ladder tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
 show these sequences.
 
 If physics throws, recover the body and navigation from a coordinated
 checkpoint. Restore the body before populating the navigator. A successful
-population retires pending navigation motion. After a navigation reset, the
-host still owns clearing any staged body transform and restoring the
-published maps and policies. [Reset and restore tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Lifecycle.Tests.cs)
+population retires pending navigation motion. After a navigation reset, the host
+still owns clearing any staged body transform and restoring the published maps
+and policies.
+[Reset and restore tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Lifecycle.Tests.cs)
 cover the fixed-frame boundary.
 
 ## Contacts and moving platforms
@@ -195,25 +197,25 @@ host supplies a `Gravitas.Queries.PhysicsQueryBudget` and a
 commits on the simulation thread. `ClearSupportQueryBudget()` restores
 synchronous sampling and releases the adapter's scratch reference.
 
-Each applicable commit issues one probe after Gravitas resolves motion.
-Explicit planar `RefreshSupport()` uses the same policy. Top-down actors issue
-no support probe. A bounded query can report `WorldNotReady` after topology
-changes. Advance the normal host physics step to reconcile the query view.
-`LastSupportQueryExecutionStatus` and `LastSupportQueryWork`
-describe bounded attempts and are null before an attempt and after a policy
-change, reset, or successful load. The host supplies the policy and scratch on
-a new navigator before resuming a bounded replay.
+Each applicable commit issues one probe after Gravitas resolves motion. Explicit
+planar `RefreshSupport()` uses the same policy. Top-down actors issue no support
+probe. A bounded query can report `WorldNotReady` after topology changes.
+Advance the normal host physics step to reconcile the query view.
+`LastSupportQueryExecutionStatus` and `LastSupportQueryWork` describe bounded
+attempts and are null before an attempt and after a policy change, reset, or
+successful load. The host supplies the policy and scratch on a new navigator
+before resuming a bounded replay.
 
 Both adapters expose the core `NavigationSupportStatus` enum through
 `SupportStatus`. For bounded probes it distinguishes a support witness, a
 completed miss, and an unavailable sample. Synchronous 3D sampling reports
 `NoSupport` when its sweep provides no usable witness. An incomplete bounded
-probe leaves the resolved body pose eligible
-for commit. The adapter releases its support and carrier evidence and continues
-the existing airborne motor rules. A later committed frame can reacquire
-support. The adapter issues no automatic retry or synchronous fallback. The
-allowance limits counted work for the individual probe. The rest of the shared
-physics and navigation step has its own costs.
+probe leaves the resolved body pose eligible for commit. The adapter releases
+its support and carrier evidence and continues the existing airborne motor
+rules. A later committed frame can reacquire support. The adapter issues no
+automatic retry or synchronous fallback. The allowance limits counted work for
+the individual probe. The rest of the shared physics and navigation step has its
+own costs.
 
 Each attempt starts from zero work. Repeating an insufficient allowance in the
 same scene can keep support unavailable on every frame. Physical collision
@@ -239,13 +241,13 @@ must not be reported complete just because the requested target was valid. See
 
 ## Change posture and restore state
 
-For 3D posture changes, call `TryReplaceNavigationProfile(...)` at a safe
-frame boundary. The adapter supports coordinated replacement only for
-unit-world-scale `LSCapsuleCollider` bodies with positive radius and height at
-least twice the radius. It preserves the foot anchor, checks navigation and
-physical fit, and publishes the capsule plus profile before physical separation
-callbacks observe them. A rejected growth leaves both live shapes unchanged. Do
-not resize the collider independently and then try to repair navigation.
+For 3D posture changes, call `TryReplaceNavigationProfile(...)` at a safe frame
+boundary. The adapter supports coordinated replacement only for unit-world-scale
+`LSCapsuleCollider` bodies with positive radius and height at least twice the
+radius. It preserves the foot anchor, checks navigation and physical fit, and
+publishes the capsule plus profile before physical separation callbacks observe
+them. A rejected growth leaves both live shapes unchanged. Do not resize the
+collider independently and then try to repair navigation.
 
 Both adapters also accept a per-call physics budget and scratch for profile
 replacement. Given a configured adapter `navigator` and a matching
@@ -274,10 +276,10 @@ clearance budget.
 The native allowance covers detached geometry preparation and the clearance
 scan, including registered blockers outside grid coverage. Navigation preflight,
 the surrounding transaction, publication, and notifications have their own
-allocation and execution costs. If a notification throws after acceptance,
-the profile and body remain committed, and the clearance outputs still describe
-the completed query. Use the normal checkpoint recovery rules after an
-unexpected simulation failure.
+allocation and execution costs. If a notification throws after acceptance, the
+profile and body remain committed, and the clearance outputs still describe the
+completed query. Use the normal checkpoint recovery rules after an unexpected
+simulation failure.
 
 Restore the host world/settings, maps/policies, platform transforms, and
 physical body/collider first. Publish each restored bodyless platform pose to

@@ -16,27 +16,27 @@ physical world Y. The map's selected layer determines navigation occupancy.
 Call `ApplyGuidedTrekRequest` with the destination cell, area policy, algorithm,
 and finite work budget. The route starts in the accepted center's cell. The
 controller can approach the first canonical center from a clear off-axis
-position. Each nonzero guided target requires a swept-circle proof from the
-last accepted center. The budget applies separately to acquisition and each
-movement proof. An explicit analog move replaces guidance and delegates motion
-clearance to the host. Targets carry the current accepted rotation.
+position. Each nonzero guided target requires a swept-circle proof from the last
+accepted center. The budget applies separately to acquisition and each movement
+proof. An explicit analog move replaces guidance and delegates motion clearance
+to the host. Targets carry the current accepted rotation.
 
 Immediate acquisition is the default. Set `ConfigureAcquisitionMode` to
-`Scheduled` to use the context queue. A pending controller submits a held
-target and still commits the accepted host pose each frame. If the accepted
-center moves while queued, the controller checks the connector to the exact
-first guide center on the queue's fair validation turn. It repeats that check
-while the connector is active, including after a mode change.
+`Scheduled` to use the context queue. A pending controller submits a held target
+and still commits the accepted host pose each frame. If the accepted center
+moves while queued, the controller checks the connector to the exact first guide
+center on the queue's fair validation turn. It repeats that check while the
+connector is active, including after a mode change.
 
 Pass a movement group ID to select a formation cell when a compatible group
 approaches the same destination. Each adjusted goal must pass clearance and
 route acquisition. Groups use the same formation policy as spatial navigation
 and keep separate membership by planar destination map. An invalid formation
 route retries the common goal. `ConfigurePathRechecks` optionally looks one
-ordinary leg ahead on a fixed frame phase from an already accepted center.
-The lookahead keeps the selected edge and checks the actual sweep. A clipped
-result on that sweep can leave the source waypoint behind. The next waypoint
-still requires its own accepted arrival.
+ordinary leg ahead on a fixed frame phase from an already accepted center. The
+lookahead keeps the selected edge and checks the actual sweep. A clipped result
+on that sweep can leave the source waypoint behind. The next waypoint still
+requires its own accepted arrival.
 
 A positive arrival range keeps the requested target as the center of the goal
 region. Use distinct reachable endpoints when a group must reserve separate
@@ -46,21 +46,21 @@ For each fixed frame, call `context.Simulate()`, prepare all controllers,
 resolve host motion once, commit all controllers, then call
 `context.LateSimulate()`. Return a `NavigationMotionResult2D` with the accepted
 pose and `NotApplicable` support for the matching `NavigationMotionRequest2D`.
-Prepare leaves pose, velocity, and occupancy
-intact. Commit derives velocity from the accepted displacement and the
-prepared timestep. It consumes the request before publishing cell changes.
-A short or blocked result holds the current waypoint. An exact request
-requires the final center. A ranged request may finish on the proved final
-segment after the accepted center enters the original goal region.
+Prepare leaves pose, velocity, and occupancy intact. Commit derives velocity
+from the accepted displacement and the prepared timestep. It consumes the
+request before publishing cell changes. A short or blocked result holds the
+current waypoint. An exact request requires the final center. A ranged request
+may finish on the proved final segment after the accepted center enters the
+original goal region.
 
 Opt in to authored same-medium actions with `allowTransitions`. Once the
-controller accepts the action's source center, `PendingTransition` exposes
-the exact lease stamp. Use `PrepareActionFrameMotion` with that stamp for
-each host-controlled action frame. Complete with `CompletePendingTransition`
-after the accepted result reaches the exact destination center. The accepted
-landing selects the action's destination map, including at coincident layers.
-A wrong landing leaves the action held. A stale, cancelled, or completed stamp
-cannot submit another action frame or complete it again.
+controller accepts the action's source center, `PendingTransition` exposes the
+exact lease stamp. Use `PrepareActionFrameMotion` with that stamp for each
+host-controlled action frame. Complete with `CompletePendingTransition` after
+the accepted result reaches the exact destination center. The accepted landing
+selects the action's destination map, including at coincident layers. A wrong
+landing leaves the action held. A stale, cancelled, or completed stamp cannot
+submit another action frame or complete it again.
 
 If a publication invalidates the guide between prepare and commit, the valid
 host pose still commits and the guide is released. A temporarily unavailable
@@ -68,7 +68,8 @@ cell publication preserves the last semantic cell sample and releases any
 occupancy ticket the accepted center has exited. A physical cell can keep its
 occupancy ticket even when it has no authored navigation semantics. Queue
 authoritative changes from host callbacks and cell notifications for the next
-ordered command boundary. Dispose the controller to release guidance and occupancy.
+ordered command boundary. Dispose the controller to release guidance and
+occupancy.
 
 ## Side-view Navigator2D
 
@@ -78,8 +79,8 @@ upright capsule in world X/Z. Radius is positive and axis length is the
 non-negative distance between cap centers. The host keeps the physical collider
 consistent with this geometry and resolves collisions, steps, and support.
 Gravity acts along negative `Vector2d.Forward`. The constructor's explicit
-traversal medium defaults to Solid and must be allowed by the profile.
-Physical support loss does not change this navigation intent.
+traversal medium defaults to Solid and must be allowed by the profile. Physical
+support loss does not change this navigation intent.
 
 Use `NavigationInput2D` to supply horizontal analog movement, a jump input edge,
 optional horizontal facing, and host jump permission. Null movement produces
@@ -87,20 +88,21 @@ zero voluntary movement without an active guide. Side-view logical facing is
 Left or Right while physical rotation stays zero. Prepare keeps the last
 accepted pose, velocity, facing, and support intact until commit. A walkable
 support normal projects ordinary speed onto the surface tangent. The first jump
-requires walkable support. Set `maxJumpCount` above one in `NavigationMotorSettings2D`
-to allow additional jumps during accepted ascent. Each jump requires the Jump
-capability, positive jump speed, and host permission. Airborne motion integrates
-gravity with the fixed step. Accepted ceiling clipping limits subsequent ascent.
-A fresh walkable landing resets fall speed and replenishes the jump allowance.
+requires walkable support. Set `maxJumpCount` above one in
+`NavigationMotorSettings2D` to allow additional jumps during accepted ascent.
+Each jump requires the Jump capability, positive jump speed, and host
+permission. Airborne motion integrates gravity with the fixed step. Accepted
+ceiling clipping limits subsequent ascent. A fresh walkable landing resets fall
+speed and replenishes the jump allowance.
 
 `ReadAcceptedMotion` receives a nullable request and returns the accepted pose
 with a support status. Found carries a physical witness, unit normal,
 non-negative friction, and optional carrier binding. The controller applies its
-slope and upward-departure policy to decide `IsGrounded`. NoSupport is a complete
-miss. Unavailable discards the previous sample while still committing motion.
-Only Found has a support snapshot. Side-view results cannot use NotApplicable
-or nonzero physical rotation. Invalid results reject before pose or occupancy
-publication and consume the prepared request.
+slope and upward-departure policy to decide `IsGrounded`. NoSupport is a
+complete miss. Unavailable discards the previous sample while still committing
+motion. Only Found has a support snapshot. Side-view results cannot use
+NotApplicable or nonzero physical rotation. Invalid results reject before pose
+or occupancy publication and consume the prepared request.
 
 Call `RefreshSupport()` between frames to seed support after constructing the
 host shell. It invokes `ReadAcceptedMotion(null)` and requires the exact current
@@ -108,68 +110,67 @@ accepted pose. It submits no target and publishes no movement or occupancy.
 Construction invokes no host hooks.
 
 A carrier binding identifies a positive host-stable ID, its positive
-registration lifetime, the sampled carrier pose, and the witness in carrier-local
-coordinates. Override `TryReadCarrierPose` to resolve that exact registration.
-Carry is the difference between transforms of the same local anchor. Equal poses
-produce exact zero carry, including on rotated platforms. Failed lookup supplies
-no carry. Every accepted commit replaces the previous support sample, so fresh
-reattachment starts from its newly sampled carrier pose. Observable velocity
-includes accepted carry while the motor keeps carry out of its next integration.
+registration lifetime, the sampled carrier pose, and the witness in
+carrier-local coordinates. Override `TryReadCarrierPose` to resolve that exact
+registration. Carry is the difference between transforms of the same local
+anchor. Equal poses produce exact zero carry, including on rotated platforms.
+Failed lookup supplies no carry. Every accepted commit replaces the previous
+support sample, so fresh reattachment starts from its newly sampled carrier
+pose. Observable velocity includes accepted carry while the motor keeps carry
+out of its next integration.
 
 ### Following a side-view guide
 
 Call `ApplySideViewGuidedTrekRequest` with the source and destination support
-addresses, area policy, search algorithm, and work budget. The accepted
-capsule center must initially equal the canonical source anchor and have walkable host
-support. The support address is independent of the physical cell occupied by
-the center. Use `RefreshSupport()` to seed the host sample between frames.
+addresses, area policy, search algorithm, and work budget. The accepted capsule
+center must initially equal the canonical source anchor and have walkable host
+support. The support address is independent of the physical cell occupied by the
+center. Use `RefreshSupport()` to seed the host sample between frames.
 
-Immediate acquisition is the default. In Scheduled mode, waiting frames
-still run the free motor. If the accepted center moves while waiting, the
-controller can adopt the result while grounded and return to the exact first
-anchor. The moved origin must be on the finite authored support of that
-anchor. Each return target waits for a scheduler validation turn and requires
-a fresh capsule sweep to the anchor, plus a sweep to the actual target if
-rounding takes it off that line. Both sweeps share the movement work budget.
-The scheduled return completes when the host accepts the exact first anchor
-with live walkable support. An explicit analog input or an admitted manual jump cancels
-the guide. Formation and lookahead apply to top-down guidance.
+Immediate acquisition is the default. In Scheduled mode, waiting frames still
+run the free motor. If the accepted center moves while waiting, the controller
+can adopt the result while grounded and return to the exact first anchor. The
+moved origin must be on the finite authored support of that anchor. Each return
+target waits for a scheduler validation turn and requires a fresh capsule sweep
+to the anchor, plus a sweep to the actual target if rounding takes it off that
+line. Both sweeps share the movement work budget. The scheduled return completes
+when the host accepts the exact first anchor with live walkable support. An
+explicit analog input or an admitted manual jump cancels the guide. Formation
+and lookahead apply to top-down guidance.
 
 Guided motion follows the retained capsule sweep one stage at a time, at the
 configured move speed. A step-up lifts before crossing. A drop crosses before
 descending. The host resolves each target and reports the accepted pose and
-support. A clipped result on the prepared segment can continue that stage.
-Each bend requires exact acceptance of its center. A positive request
-radius can complete the proved final leg at an accepted pose inside the
-arrival region with live walkable support. Exact requests require acceptance
-of the final center.
-A grounded valley bend and each support anchor also require fresh walkable
+support. A clipped result on the prepared segment can continue that stage. Each
+bend requires exact acceptance of its center. A positive request radius can
+complete the proved final leg at an accepted pose inside the arrival region with
+live walkable support. Exact requests require acceptance of the final center. A
+grounded valley bend and each support anchor also require fresh walkable
 support. An off-segment result or missing landing support releases guidance
 while committing the accepted pose. A moving carrier likewise releases the
 static route and applies its sampled carry through the free motor.
 
-Exact subsegments inherit the retained sweep. Fixed-point slope substeps
-outside that line are rounded from the canonical stage within the move-speed
-cap. They stay on its open side within two raw units along the minor axis
-and require a new capsule sweep under the movement work budget. Each end of
-that sweep must contact a footprint owned by one of the route's two support
-cells. A rounded step that fails the proof releases guidance and reports the
-proof status.
+Exact subsegments inherit the retained sweep. Fixed-point slope substeps outside
+that line are rounded from the canonical stage within the move-speed cap. They
+stay on its open side within two raw units along the minor axis and require a
+new capsule sweep under the movement work budget. Each end of that sweep must
+contact a footprint owned by one of the route's two support cells. A rounded
+step that fails the proof releases guidance and reports the proof status.
 
-A graph publication or raw world change invalidates the guide before any
-cursor advance. Ordinary reacquisition starts at an accepted canonical
-support anchor. After population or posture replacement, a fresh support
-witness can also identify an anchor for a bounded return connector.
+A graph publication or raw world change invalidates the guide before any cursor
+advance. Ordinary reacquisition starts at an accepted canonical support anchor.
+After population or posture replacement, a fresh support witness can also
+identify an anchor for a bounded return connector.
 
 ### Replacing a planar profile
 
 Call `Navigator2D.TryReplaceNavigationProfile` between frames, after committing
-any prepared target. Side-view replacement preserves the nominal foot using
-the radius plus the half-axis rounded down to a raw unit. Top-down replacement
+any prepared target. Side-view replacement preserves the nominal foot using the
+radius plus the half-axis rounded down to a raw unit. Top-down replacement
 preserves the center. If the center belongs to authored space, including a
 closed cell seam, the candidate envelope must fit the published coverage and
-applicable support limits. A tangent support from another map must belong to
-the traced lattice. The host also checks the complete physical shape before
+applicable support limits. A tangent support from another map must belong to the
+traced lattice. The host also checks the complete physical shape before
 accepting the change.
 
 Override `TryCommitPhysicalProfileReplacement` to commit the host shape and
@@ -301,16 +302,15 @@ The query must:
 Navigator does not infer or prioritize another start medium. Construct the query
 for the physical state the host has actually committed.
 
-`arrivalRadius` on a guided request defines where navigation may end. A
-positive value lets the route end at a clearance-valid approach to a target,
-including a blocked target such as a mine. The controller can finish in range
-once accepted motion reaches the proved terminal approach. Null and zero require
-exact arrival at the resolved destination. Spatial arrival regions require
-graph pathfinding and stop if the host changes traversal medium outside a
-pending action. The host owns any mining range,
-line-of-sight, or spot reservation rules beyond the navigation request.
-`NavSteering.WaypointTolerance` applies to ordinary intermediate 3D steps.
-Authored actions retain exact source and landing checks.
+`arrivalRadius` on a guided request defines where navigation may end. A positive
+value lets the route end at a clearance-valid approach to a target, including a
+blocked target such as a mine. The controller can finish in range once accepted
+motion reaches the proved terminal approach. Null and zero require exact arrival
+at the resolved destination. Spatial arrival regions require graph pathfinding
+and stop if the host changes traversal medium outside a pending action. The host
+owns any mining range, line-of-sight, or spot reservation rules beyond the
+navigation request. `NavSteering.WaypointTolerance` applies to ordinary
+intermediate 3D steps. Authored actions retain exact source and landing checks.
 
 ## Fixed-Step Lifecycle
 
@@ -343,19 +343,19 @@ frame. `CommittedCellChanged` fires only when the stable cell entry
 refreshes update the property without repeating the entry callback. Setup,
 querying, guide sampling, and `Simulate()` never publish this notification.
 
-The spatial controller samples the winning
-physical registration on every motion commit, including a stationary frame.
-A grounded root exactly at the feet samples the body side of a shared floor.
-The winning registration supplies the map binding. See
+The spatial controller samples the winning physical registration on every motion
+commit, including a stationary frame. A grounded root exactly at the feet
+samples the body side of a shared floor. The winning registration supplies the
+map binding. See
 [named map bindings](NavigationMaps.md#binding-named-registrations).
 
 Both spatial and planar movement retain the exact GridForge ticket they acquire
 on entry. If a host removes it and leaves the cell vacant, the next accepted
 commit in that cell reacquires occupancy. The planar controller emits a cell
-entry event only when the committed cell changes.
-If a host removes that ticket and registers the same Navigator again
-at the same voxel, moving away preserves the host's replacement ticket. A
-spatial Navigator reset or record load deregisters the occupant across the world.
+entry event only when the committed cell changes. If a host removes that ticket
+and registers the same Navigator again at the same voxel, moving away preserves
+the host's replacement ticket. A spatial Navigator reset or record load
+deregisters the occupant across the world.
 
 An unavailable graph generation preserves the previous value for retry. A
 definitive position with no physical/effective navigation cell clears it once.

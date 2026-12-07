@@ -1,46 +1,84 @@
 # Trailblazer Migration Guide
 
-## Upcoming release
+## Trailblazer v2.0.0
 
-### FixedMathSharp v9
+### Update the dependency set
 
-Use FixedMathSharp 9.0.0 and the matching Chronicler and FluentAssertions
-companions. Keep the entire dependency graph on either the standard family or
-its Lean counterparts; rebuild consumers and adapters together. Runtime targets
-remain `netstandard2.1` and `net10.0`.
+Choose Standard or Lean for the full LSF dependency graph. Keep the Trailblazer
+core and optional Gravitas adapter on the same release version.
 
-Trailblazer already rejects zero orientations at its public pose boundaries and
-retains its explicit schema-10 migration described below. FixedMathSharp v9's
-zero-quaternion validation does not add an identity fallback: pass
-`FixedQuaternion.Identity` for an unchanged orientation. Follow the
-[FixedMathSharp migration guide](https://github.com/mrdav30/FixedMathSharp/blob/v9.0.0/docs/MIGRATION.md#migrating-from-v8x-to-v9x)
-when updating direct math callers.
+| Dependency              | Standard                                                       | Lean                                                                                    |
+| ----------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Trailblazer             | `Trailblazer` and optional `Trailblazer.Gravitas` 2.0.0        | `Trailblazer.Lean` and optional `Trailblazer.Gravitas.Lean` 2.0.0                       |
+| Chronicler              | `Chronicler.Core` and `Chronicler.Diagnostics` 2.0.0           | `Chronicler.Core.Lean`, `Chronicler.Diagnostics`, and `Chronicler.MemoryPackShim` 2.0.0 |
+| FixedMathSharp          | `FixedMathSharp` and `FixedMathSharp.Chronicler` 9.1.1         | Matching Lean packages at 9.1.1                                                         |
+| SwiftCollections        | `SwiftCollections` and `SwiftCollections.FixedMathSharp` 9.1.0 | Matching Lean packages at 9.1.0                                                         |
+| GridForge               | `GridForge` 12.0.0                                             | `GridForge.Lean` 12.0.0                                                                 |
+| Gravitas (adapter only) | `Gravitas` 3.0.0                                               | `Gravitas.Lean` 3.0.0                                                                   |
 
-### SwiftCollections v9
+The published SwiftCollections.FixedMathSharp, GridForge, and Gravitas packages
+require FixedMathSharp 9.1.1. Update direct references to that patch, including
+the corresponding `FixedMathSharp.FluentAssertions` package in tests. Rebuild
+Trailblazer hosts and adapters together for .NET Standard 2.1 or .NET 10. Hosts
+that bundle DLLs should replace the entire output for their target and profile,
+including the Standard MemoryPack runtime or Lean shim.
 
-Use SwiftCollections 9.0.0 and its matching FixedMathSharp companion, or both
-Lean variants. Rebuild consumers and the Gravitas adapter against the resolved
-package family; local-source builds do not verify released-package references.
+### Replace removed diagnostic guards
 
-The Gravitas adapter's bounded query policy also needs released Gravitas query
-contracts and their GridForge discovery dependency. Update that provider chain
-in GridForge, Gravitas, then Trailblazer order. The
-[released-chain recheck](feature-work/done/physicsQueryBudgetPlan.md#2026-11-24---released-package-dependency-chain-recheck)
-records the pre-existing package prerequisite; it is separate from the
-SwiftCollections v9 owner-format changes below.
+Chronicler 2.0.0 removes `ChronicleGuard.ThrowIfArrayIndexInvalid`. For an
+existing element, use `ThrowIfElementIndexInvalid(index, count)`. For a copy
+start, use `ThrowIfCopyOffsetInvalid(offset, length)`. A zero-length copy may
+start at the end of the buffer. Check that the requested length fits after the
+offset.
 
-Hosts that persist SwiftCollections comparer-owning collections directly must
+```csharp
+ChronicleGuard.ThrowIfElementIndexInvalid(index, items.Length);
+
+ChronicleGuard.ThrowIfCopyOffsetInvalid(offset, destination.Length);
+if (count < 0 || count > destination.Length - offset)
+    throw new ArgumentOutOfRangeException(nameof(count));
+```
+
+Rebuild every assembly that calls the removed guard to avoid
+`MissingMethodException`. The guard change requires no saved-data conversion.
+[Chronicler migration](https://github.com/mrdav30/Chronicler/blob/v2.0.0/docs/MIGRATION.md#migrating-to-v200)
+
+### Upgrade directly persisted provider data
+
+The dependency pin update adds no Trailblazer record fields. Apply the
+Trailblazer v2 record migrations below and rerun save/load and replay checks
+with the new dependency set. Upstream math, spatial queries, and collision fixes
+can change replay outcomes. Seed `DeterministicRandom` before bounded draws if
+your host calls it directly.
+[FixedMathSharp migration](https://github.com/mrdav30/FixedMathSharp/blob/v9.1.1/docs/MIGRATION.md)
+
+If your host writes SwiftCollections comparer-owning collections directly,
 upgrade JSON and Standard MemoryPack readers and writers together. The new owner
-format preserves comparison rules and rejects old state-only owner records.
-Custom comparers require registered codecs and reconstruction factories; raw
-state constructors are not compatibility readers. This dependency update does
-not introduce a Navigator-record schema change.
+format keeps comparer identity and rejects old state-only owner records.
+Register codecs and reconstruction factories for custom comparers. For direct
+BVH users, insertion now updates an existing key and returns `false`, returns
+`true` for a new key, and rejects a null key before mutation.
 
-For direct spatial-index consumers, BVH insertion now updates existing keys and
-returns `false`, returns `true` for new keys, and rejects null keys before
-mutation. See the
-[SwiftCollections v9 migration guide](https://github.com/mrdav30/SwiftCollections/blob/v9.0.0/docs/MIGRATION.md#migrating-from-v8-to-v9)
-for affected collection types and persistence contracts.
+For host-owned GridForge partitions, use the live voxel's
+`TryAddPartition(partition)` to attach and reconstruct the partition during
+restore. Read `WorldIndex` and `IsPartitioned` after attachment and remove via
+`TryRemovePartition<T>()`. For direct Gravitas users, check the managed
+`PhysicsLayer` layout and migration for old nullable or raw binary payloads.
+[SwiftCollections migration](https://github.com/mrdav30/SwiftCollections/blob/v9.1.0/docs/MIGRATION.md)
+·
+[GridForge migration](https://github.com/mrdav30/GridForge/blob/v12.0.0/docs/MIGRATION.md)
+·
+[Gravitas migration](https://github.com/mrdav30/Gravitas/blob/v3.0.0/docs/MIGRATION.md)
+
+### Match named GridForge registrations
+
+For worlds with multiple grids of identical normalized geometry, give each
+GridForge registration a stable name and use
+`new NavigationMapBuilder(mapId, gridConfiguration).BindGridName(gridName)`.
+Restore the named registrations before restoring maps, overlays, or guided
+Navigators. Geometry-only map bindings require unique geometry in the world.
+Keep the host's map IDs and registration names stable across the restored world
+and any replay that refers to them.
 
 ### Zero spatial rotations
 
@@ -74,8 +112,8 @@ before population.
 ### Shared diagnostics extraction
 
 Shared logging and exception guards now come from the independent
-`Chronicler.Diagnostics` package (v1.0.0), in both standard and Lean builds.
-Replace imports of `SwiftCollections.Diagnostics` for shared types with
+`Chronicler.Diagnostics` package in both Standard and Lean builds. Replace
+imports of `SwiftCollections.Diagnostics` for shared types with
 `Chronicler.Diagnostics`. Rename `SwiftThrowHelper` to `ChronicleGuard` and
 `SwiftThrowInterpolatedStringHandler` to `ThrowInterpolatedStringHandler`.
 `SwiftCollections.Diagnostics.SwiftCollectionDiagnostics.Shared` stays in
@@ -84,9 +122,6 @@ SwiftCollections; library-specific logger facades and channel names stay intact.
 Rebuild consumers and adapters together: moved types have new CLR identities,
 including types exposed in logger signatures. There are no forwarding wrappers.
 This extraction does not change recorded fields or record-hash identities.
-Publish Chronicler.Diagnostics before dependent packages, then validate against
-the coordinated released versions; local-stack builds alone do not prove the
-published package graph is compatible.
 
 ## Migrating From Trailblazer v1.x To v2.x
 
@@ -102,7 +137,7 @@ Use this guide when upgrading from any v1.x package.
 - Update package references to `Trailblazer` v2.x, or `Trailblazer.Lean` v2.x
   when the rest of the LSF dependency stack uses Lean packages.
 - Follow the
-  [Chronicler v1.0.0 migration guide](https://github.com/mrdav30/Chronicler/blob/main/docs/MIGRATION.md)
+  [Chronicler v1.0.0 migration guide](https://github.com/mrdav30/Chronicler/blob/v2.0.0/docs/MIGRATION.md#migrating-to-v100)
   for `Chronicler.Serialization` imports and typed payload-editor calls.
 - Replace ambient pathing ownership with one `TrailblazerWorldContext` per
   active GridForge `GridWorld`.
@@ -160,10 +195,11 @@ Replace `GetFrameFromTime` with `GetFrameCountForDuration`. The result is a long
 count of complete steps at the current represented timestep, not a historical
 frame index. Negative durations reject. Rate changes preserve elapsed history.
 
-Navigator schema 9 and jump schema 1 require wide timing records. Re-record old
-fixtures; schema-8 Navigator records and unversioned/narrow jump records reject
-before live Navigator mutation. A context reset starts a new lifetime; discard
-old prepared controller motion instead of matching only the numeric frame.
+The current spatial Navigator and jump schema 1 require wide timing records.
+Re-record pre-v2 saves and replay fixtures on the current schemas. Unversioned
+or narrow jump records reject before live Navigator mutation. A context reset
+starts a new lifetime. Discard previously prepared motion even when the numeric
+frame matches.
 
 Gravitas and Trailblazer still own independent clocks. Hosts configure matching
 steps and advance each once; the adapter never advances a shared clock twice.
@@ -306,24 +342,22 @@ navigator.Steering!.ConfigurePathRechecks(16, phase: stableHostOrdinal % 16);
 ```
 
 Use a stable, nonnegative host ordinal. See the evergreen
-[periodic line-of-sight timing guide](api/guides/NavSteering.md#periodic-line-of-sight-rechecks)
+[periodic line-of-sight timing guide](site/guides/NavSteering.md#periodic-line-of-sight-rechecks)
 for disabled countdown behavior, phase boundaries, lifecycle resets, and burst
 caveats.
 
-The outer Navigator record is schema version 8. It retains the explicit
-surface-normal, controlled-descent and periodic direct-LOS interval/phase
-fields, plus the durable `NavSteering.AcquisitionMode`. It now preserves active
-and buffered turning: target rotation/completion, pending target, interpolation
-factor, and collision auto-turn signal. Earlier outer schemas, including version
-7, reject transactionally rather than supplying defaults. Re-record existing
-Navigator snapshots and replay fixtures for this schema.
+The spatial Navigator writes [schema 11](#zero-spatial-rotations), which retains
+the explicit support normal, controlled descent, periodic direct line-of-sight
+interval and phase, and durable acquisition mode. It also preserves active and
+buffered turning, including target rotation and completion, pending target,
+interpolation factor, and the collision auto-turn signal.
 
 Population no longer resets turning to idle. Restore the authoritative rotation
 and resume with the same deterministic timestep. Context bindings, body-radius
 thresholds, and host `CanTurnOnCollision` callbacks still belong to the
 initialized shell, not the record; guide leases, pending navigation actions, and
 acquisition requests remain transient. See
-[serialization](api/guides/Serialization.md).
+[serialization](site/guides/Serialization.md).
 
 Immediate acquisition remains the default. Opt in per Navigator using
 `navigator.Steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`.
@@ -334,16 +368,16 @@ every heading under the same scheduler allowance. Changing mode does not bypass
 an adopted connector. Active A* byte limits include connector proofs;
 `TotalCost` remains the original route cost. Requests, proofs, validation turns
 and queue position are not saved. See
-[steering acquisition](api/guides/NavSteering.md#scheduled-acquisition-and-moving-origins).
+[steering acquisition](site/guides/NavSteering.md#scheduled-acquisition-and-moving-origins).
 
 ## Current v2 Guides
 
-- [Getting started](api/guides/GettingStarted.md)
-- [Navigation maps](api/guides/NavigationMaps.md)
-- [Map authoring](api/guides/MapAuthoring.md)
-- [Map publication](api/guides/MapPublication.md)
-- [Pathing](api/guides/Pathing.md)
-- [Path guides](api/guides/PathGuides.md)
-- [NavSteering](api/guides/NavSteering.md)
-- [Serialization](api/guides/Serialization.md)
-- [Troubleshooting](api/guides/Troubleshooting.md)
+- [Getting started](site/guides/GettingStarted.md)
+- [Navigation maps](site/guides/NavigationMaps.md)
+- [Map authoring](site/guides/MapAuthoring.md)
+- [Map publication](site/guides/MapPublication.md)
+- [Pathing](site/guides/Pathing.md)
+- [Path guides](site/guides/PathGuides.md)
+- [NavSteering](site/guides/NavSteering.md)
+- [Serialization](site/guides/Serialization.md)
+- [Troubleshooting](site/guides/Troubleshooting.md)

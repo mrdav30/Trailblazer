@@ -1,16 +1,65 @@
 # End-to-End Navigation on Generated GridForge Volumes
 
-Deliver one engine-neutral host example and a focused integration regression
-that share the same recipe and use the existing public APIs. GridForge
-established the physical fixture and body-clearance reference, and
-Trailblazer covers the sparse-hole defect in TRB-Issue-162.
+Exercise an engine-neutral host workflow through the existing public APIs in
+`Trailblazer.Tests`. GridForge established the physical fixture and body-clearance
+reference, and Trailblazer covers the sparse-hole defect in TRB-Issue-162.
 
-Document one command from a clean Trailblazer
-checkout with the local LSF siblings to generate the regions, author and
-publish the maps, cross both seams, and verify guide invalidation and
-reacquisition after a sector reload. Keep the fixture inputs and expected
-results in source control. Treat any gap found by the example as a concrete
-reproduction to evaluate before proposing a runtime change.
+Generate the regions, author and publish the maps, cross both seams, and verify
+guide invalidation and reacquisition after a sector reload. Keep the fixture
+inputs and expected results in source control. Record a concrete reproduction
+for any gap before proposing a runtime change.
+
+```sh
+dotnet test tests/Trailblazer.Tests/Trailblazer.Tests.csproj -c Release --filter FullyQualifiedName~GeneratedGridNavigationTests
+```
+
+Use `-c ReleaseLean` for the Lean profile. For pinned sibling source mode, add
+the [source build properties](#phase-3--unload-and-regenerate-the-middle-sector).
+
+## Implementation status
+
+The [integration tests](../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
+run the full host workflow using one fixture recipe. The 27-cell smoke
+traverses both Y directions with A* and Flow in Gas and Liquid. The three-sector
+fixture reproduces the GridForge hashes and uses a host-authored default with
+the matching Fly or Swim requirement. Standing A* traverses both seams in
+47 legs in each direction, with matching logical routes under reversed
+registration. The headless Gas Navigator commits across both boundaries and
+comes within 1/16 unit of the target foot. Removing the north opening yields
+`NoPath` for both algorithms.
+
+Both held leases report `Stale` after middle-sector unload. Re-registering
+the identical cells reuses its slot with a new generation. Fresh A* arrives
+and Flow acquires a field again. The reload test allows one retry when a fresh
+Flow request retires a stale cached field after the map has rematerialized.
+
+Standing Flow consumption remains open. The exact starting foot at (8,¼,8)
+returns `LocalRecoveryRequired` after a successful field acquisition. An opt-in
+test reproduces it in a single level lane and verifies a shorter-body control
+with the same radius and logical cells.
+Keep this plan active until standing Flow can sample and arrive across the
+seams with the same deterministic replay and after sector reload.
+[TRB-Issue-165](issue-tracker.md#trb-issue-165--flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism)
+
+### Verification
+
+The initial 2026-12-07 replay validation used Trailblazer `5a599d4`, the generated
+fixture, and the
+[build CI sibling pins](../../.github/workflows/build-and-test.yml), including
+GridForge `7aa6a3ed47a5` and FixedMathSharp `c2d7b88e1e6d`. The Ubuntu source-mode
+walkthrough produced identical output with Trailblazer's `net10.0` and
+`netstandard2.1` assemblies in Release and ReleaseLean on a .NET 10 host.
+The standing Gas Navigator came within 1/16 unit of (24,¼,24) after 2,925 fixed
+frames. The reduced-lane Flow reproduction returned the same result in both
+package profiles and for both source-built target assemblies in each profile.
+
+After consolidation into `Trailblazer.Tests`, the Windows released-dependency
+suites and Ubuntu pinned-source suites each passed 3,872 core and 152 adapter
+tests in Release, and 3,758 core and 141 adapter tests in ReleaseLean. All lanes
+passed the raw line, branch, and executable-method coverage gate. The opt-in
+test reproduced `LocalRecoveryRequired` on sample zero after the shorter-body
+control arrived. The initial walkthrough replays matched between Windows and
+Ubuntu, and DocFX built with warnings treated as errors.
 
 ## Grid, map, and runtime ownership
 
@@ -23,8 +72,8 @@ publication. The same physical fixture can therefore run as Gas or Liquid.
 Trailblazer validates and publishes the host-authored maps against the
 registered geometry. It builds the traversal graph, checks body clearance
 using GridForge geometry, issues guides, and invalidates those guides when
-their dependencies change. Generation and terrain classification run in the
-example host before publication.
+their dependencies change. The test's host owns generation and classification
+before publication.
 [GridForge generation record](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/deterministic-procedural-grid-generation-plan.md)
 and [Trailblazer volume traversal](../site/guides/VolumeTraversal.md).
 
@@ -35,7 +84,7 @@ and [Trailblazer volume traversal](../site/guides/VolumeTraversal.md).
 | Navigation semantics | For uniform air, use `SetDefaultCell` with Gas and a Fly requirement. For uniform water, use Liquid and Swim. Supply area, enter cost, radius and height clearances. Use `AddCell` for baked exceptions. With heterogeneous sparse semantics, omit the default and emit just the admitted addresses in canonical order. |
 | Physical clearance | Lay out the full body-sized approach, turn, shaft and exits. A default supplies traversal semantics for physically present, unlisted cells. An absent sparse address supplies no physical coverage. Blockage, profile clearance and the complete swept body still govern travel. |
 
-Build the example with the existing public map authoring and publication APIs.
+Use the existing public map authoring and publication APIs.
 [Map builder](../../src/Trailblazer/Pathing/Map/NavigationMapBuilder.cs) and
 [authoring guide](../site/guides/MapAuthoring.md).
 
@@ -94,7 +143,7 @@ has 16×7×16 unit prisms. Use the recorded seed derivation, 24-cell base floor,
 three-layer extrusion, face order and passage stamps. Check each region's
 sorted local XYZ byte triples against the provider's SHA-256 before registering
 it. If generation exhausts a work or fill limit, keep that region unpublished.
-[Recipe and three expected hashes](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/deterministic-procedural-grid-generation-plan.md#reproduce-the-physical-fixture)
+[Recipe and three expected hashes](https://github.com/mrdav30/GridForge/blob/v12.0.0/docs/feature-work/done/deterministic-procedural-grid-generation-plan.md#reproduce-the-physical-fixture)
 
 | Signed sector (X,Z) | World center of local (0,0,0) | Required faces | Standing cells / work |
 | --- | --- | --- | ---: |
@@ -125,7 +174,7 @@ faces and complete physical coverage for the swept body. Run separate
 Gas/Fly and Liquid/Swim cases with `allowTransitions: false`. Assert that the
 route stays in its requested medium, crosses both boundaries, climbs and
 descends, and reaches the expected endpoint. Follow at least one of those
-routes through committed Navigator motion in the example. Compare each
+routes through committed Navigator motion in the fixture. Compare each
 algorithm's replay with its own result under reversed registration order.
 [Volume traversal and seams](../site/guides/VolumeTraversal.md).
 
@@ -139,7 +188,7 @@ algorithm's replay with its own result under reversed registration order.
 | Exhaust a bounded publication/query allowance | Record pending work, rejected admission, budget/capacity outcomes and geometric rejection separately. A failed acquisition issues no usable guide. |
 
 The integration regression covers the intact route and the removed north
-opening. Use the other rows to isolate a failure in the example. The existing
+opening. Use the other rows to isolate a failure in the fixture. The existing
 fixtures supply exact body and medium controls for that diagnosis.
 [Volume edges](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs),
 [volume rays](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeRayTests.cs),
@@ -153,13 +202,13 @@ and [determinism](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeTr
    sector in the same normalized binding, exercise reuse of a grid slot, and
    verify that the new registration has a distinct generation identity. Wait
    for the host-authored map to materialize against that registration.
-3. Acquire fresh guidance and verify arrival across both seams. The example
-   and regression use the same recipe and public lifecycle. A different
+3. Acquire fresh guidance and verify arrival across both seams. Use the same
+   recipe and public lifecycle. A different
    normalized binding requires a new map for that binding. A same-ID bake
    replacement requires a compatible binding and an increasing bake version.
    [World graph lifecycle tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationWorldGraphLifecycleTests.cs).
 
-Verify the example and focused regression with the local develop stack in
+Verify the integration tests with the local develop stack in
 `Release` and `ReleaseLean`. Record the provider revisions and check map and
 guide replay across both target assemblies on a supported runtime. For source
 restore, build, and test, use
@@ -168,7 +217,7 @@ Apply the [repository test and coverage gates](../../CONTRIBUTING.md).
 
 ## Follow-up scenarios
 
-Consider these once a host needs the specific behavior or the example exposes
+Consider these once a host needs the specific behavior or the fixture exposes
 a gap. A separately streamed vertical region can use an upper/lower pair with
 a shared Y face. A collision-backed example can attach its usual Gravitas
 partitions to the same physical world.

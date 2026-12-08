@@ -23,10 +23,9 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [End-to-End Navigation on Generated GridForge Volumes](2026-11-29-generated-grid-navigation-map-plan.md)
-  - Use the existing public APIs in a runnable host example. The host authors
-    spatial Gas or Liquid maps for the generated GridForge cells, then follows
-    a body-sized route across automatic sector seams and verifies guide
-    invalidation and reacquisition after a sector reload.
+  - `Trailblazer.Tests` exercises the public host workflow for generated
+    GridForge cells, including Gas and Liquid routes across automatic seams and
+    guide invalidation and reacquisition after a sector reload.
 - [Heightmap Grounding Alongside Mesh Physics](2026-12-07-heightmaps-and-mesh-physics-plan.md)
   - Show height-driven and physics-driven actors in one host. Test shared
     ground data where the actors need matching elevations.

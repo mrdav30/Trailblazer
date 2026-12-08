@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-165`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-166`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -21,7 +21,31 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-No active issues.
+### TRB-Issue-165 — Flow cannot sample a volume anchor with a foot outside its prism
+
+High · Confirmed on `develop` at `5a599d4` in Release and ReleaseLean package mode.
+Flow acquires a field for a physically supported standing cylinder, then
+returns `LocalRecoveryRequired` at the exact resolved start foot. The same
+radius and logical anchors work with a shorter cylinder.
+
+Run the opt-in `StandingFlowSamplesAtItsResolvedStartFoot` regression from the
+repository root. Its fully populated 4×3×3
+sparse lane uses radius ¾ and heights ½ and 1½. Both queries use map-constrained
+nearest endpoints and a ½-unit arrival radius. The standing foot at (1,¼,1)
+lies in layer 0. The field's selected edge starts from logical layer 1.
+The selected-edge ray traces the feet and cannot seed the layer-1 address.
+
+```sh
+dotnet run --project tests/Trailblazer.Tests/Trailblazer.Tests.csproj -c Release -- -explicit only -method '*StandingFlowSamplesAtItsResolvedStartFoot'
+```
+
+Next, make volume sampling distinguish the logical prism address from the
+physical foot used for cylinder clearance. Preserve selected-edge and
+generation validation, budget accounting, and cursor progression. Verify both
+selected-edge and terminal sampling and complete the standing Flow route in the
+generated-sector integration test. Check radius-based A* arrival and moved-origin
+connectors for the same assumption before changing their shared ray logic.
+[Regression source](../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
 
 ## Resolved Issues
 

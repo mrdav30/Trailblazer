@@ -299,6 +299,33 @@ grounding and uses it as the preferred layer on later calls. These settings are
 serialized with the navigator, but heightmap surface data and context
 registrations are not.
 
+## Alongside Mesh Physics
+
+Height-grounded infantry and collision-resolved vehicles can share a host-owned
+`GridWorld` and fixed step. The infantry's Navigator projects onto the heightmap
+and uses host-configured friction. The example sends a downward displacement
+through `GravitasNavigator3D` on a kinematic sphere with continuous collision
+detection enabled. Gravitas clips the motion at the mesh. The adapter commits
+the accepted pose and reports support height, normal, and the collider's dynamic
+friction. [Gravitas fixed-frame order](Gravitas.md#one-fixed-frame)
+
+The integration test builds both surfaces from the same four heights on a
+four-unit square. All heights start at zero. Raising the far corner at `(4,4)`
+to `Y = 4` makes the surfaces disagree between vertices. The mesh uses the
+diagonal from `(4,0)` to `(0,4)`.
+
+| X/Z point | Flat patch, both surfaces | Raised corner, heightmap Y | Raised corner, mesh Y |
+| --------- | ------------------------- | -------------------------- | --------------------- |
+| (1,1)     | 0                         | ¼                          | 0                     |
+| (3,3)     | 0                         | 2¼                         | 2                     |
+
+The table compares bilinear samples with vertical point queries. A body support
+probe can touch a different point on a slope. Heightmap samples provide
+elevation, and the Navigator grounding helper supplies an up normal. If a host
+needs both representations to agree, define acceptable height and normal error
+and check the actual contact shapes at the locations that matter.
+[Heightmap and mesh physics integration test on GitHub](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/HeightmapMeshPhysicsTests.cs)
+
 ## Host Responsibilities
 
 Hosts own:

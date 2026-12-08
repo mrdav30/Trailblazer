@@ -196,6 +196,10 @@ on layers included in the adapter's support mask. Heightmap-driven actors can
 use registered heightmaps in the same Trailblazer context.
 [Navigator heightmap grounding](HeightMaps.md#navigator-grounding).
 
+The [shared-ground example](HeightMaps.md#alongside-mesh-physics) shows both
+actors in one fixed frame and compares bilinear samples with a mesh built from
+the same heights.
+
 ### Opt into bounded support sampling
 
 Both adapters use synchronous support sampling by default. To bound the work of

@@ -22,9 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Heightmap Grounding Alongside Mesh Physics](2026-12-07-heightmaps-and-mesh-physics-plan.md)
-  - Show height-driven and physics-driven actors in one host. Test shared
-    ground data where the actors need matching elevations.
 - [Planar and Spatial Locomotion Parity](2026-12-07-planar-locomotion-profiles-plan.md)
   - Add `LocomotionHandler2D` for profile and lifecycle parity. Share rules
     where both handlers have matching contracts and preserve native motion.
@@ -49,6 +46,10 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Heightmap Grounding Alongside Mesh Physics](done/2026-12-07-heightmaps-and-mesh-physics-plan.md)
+  - The adapter test suite demonstrates both grounding paths in one fixed
+    frame and compares bilinear samples with a mesh built from the same heights.
 
 - [End-to-End Navigation on Generated GridForge Volumes](done/2026-11-29-generated-grid-navigation-map-plan.md)
   - `Trailblazer.Tests` exercises host-authored Gas and Liquid maps across

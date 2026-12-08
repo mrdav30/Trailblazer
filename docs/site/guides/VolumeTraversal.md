@@ -145,6 +145,14 @@ misaligned geometry fails closed when GridForge cannot issue an exact directed
 proof. Semantic actions do not substitute for missing physical movement unless
 the host explicitly authors that action.
 
+## Generated Grid Example
+
+The column test shows the smallest setup. The host generates and registers
+sparse GridForge cells, authors a Gas or Liquid map, and follows A* and Flow
+guides. The three-sector test adds automatic seams and reacquires both guides
+after a sector reload.
+[Generated-grid integration tests on GitHub](https://github.com/mrdav30/Trailblazer/blob/0cf01334183bdf28328be35a61ccd09ed3c57a9c/tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs#L31)
+
 ## Dynamic Fluids
 
 For an addressed flood or drain, publish complete cell overlay operations:

@@ -63,6 +63,10 @@ Materialize in deterministic address order and assign explicit operation
 sequences/effective frames. Avoid wall-clock state, nondeterministic collection
 iteration, or callbacks whose results can change without publication.
 
+For a worked example of generating sparse GridForge cells and publishing
+host-authored maps, see the
+[generated grid example](VolumeTraversal.md#generated-grid-example).
+
 ## Choosing A Default
 
 - Use no default for sparse fail-closed authoring.

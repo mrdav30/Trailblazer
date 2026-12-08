@@ -245,6 +245,36 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-165 - Flow cannot sample a volume anchor with a foot outside its prism
+
+**Fixed 2026-12-07.** On `92733a0`, the opt-in
+`StandingFlowSamplesAtItsResolvedStartFoot` test acquired a field and failed
+sample zero with `LocalRecoveryRequired`. In the filled 4×3×3 sparse lane, a
+radius-¾, height-1½ cylinder used foot (1,¼,1) and logical anchor (1,1,1).
+The selected-edge ray traced layer 0 while its exact source address was on
+layer 1. The same radius and logical anchors worked at height ½. Both queries
+used bounded nearest endpoints and a ½-unit goal radius.
+
+Exact-address Gas and Liquid rays now trace logical cells at body-center
+height. Portal parameters, whole-cylinder clearance, and arrival distance still
+use the physical feet. Flow's in-range goal check uses the same logical prism,
+and A* uses the corrected proof for radius arrival and moved-origin connectors.
+Unrestricted probes keep their existing coordinates. In the generated-sector
+fixture, applying the centerline there admitted a new direct steering shortcut
+that later lost its proof and could not reacquire the start within the supplied
+endpoint window.
+
+```sh
+dotnet test tests/Trailblazer.Tests/Trailblazer.Tests.csproj -c Release --filter 'FullyQualifiedName~GeneratedGridNavigationTests|FullyQualifiedName~NavigationVolumeRayTests'
+```
+
+The routine regression covers the first sample, nearby and exact arrival, and
+center-height overflow. The ray tests remove a roof cell outside the centerline
+to verify full-body rejection. Reopen if a field with current dependencies and
+adequate sampling budget rejects a supported anchor again. Capture the feet,
+logical addresses, body profile, and the first failing status.
+[Generated fixture and release-profile verification](2026-11-29-generated-grid-navigation-map-plan.md).
+
 ### TRB-Issue-164 - GravitasNavigator3D exposes inactive heightmap settings
 
 - **Reported on v2.0.0** (`32cf7f31ce46`). The inherited

@@ -103,6 +103,11 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
             CheckSectorRoute(aStarRoute, from, regions[1], to);
             output.WriteLine($"Sectors {medium} {from.MapId}->{to.MapId}: A* {aStarRoute.Count - 1} legs, arrived.");
             replay.Add(aStarRoute);
+            var flow = SectorQuery(from, to, medium, PathAlgorithm.FlowField);
+            var flowRoute = FollowFlow(context, flow, regions);
+            CheckSectorRoute(flowRoute, from, regions[1], to);
+            output.WriteLine($"Sectors {medium} {from.MapId}->{to.MapId}: Flow {flowRoute.Count - 1} legs, arrived.");
+            replay.Add(flowRoute);
         }
 
         if (medium == TraversalMedium.Gas && !reverseRegistration)
@@ -135,12 +140,12 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
             $"A blocked opening must disconnect both searches. A*: {aStarStatus}, Flow: {flowStatus}.");
     }
 
-    // TRB-Issue-165. Opt in to reproduce the current failure against the expected contract.
-    [Fact(Explicit = true)]
+    [Fact]
     public void StandingFlowSamplesAtItsResolvedStartFoot()
     {
         using var world = new GridWorld();
-        using var context = TrailblazerWorldContext.Attach(world);
+        using var context = TrailblazerWorldContext.Attach(world,
+            settings: PlanarSchedulingTestSettings.Create(guideSampleBudget: SampleBudget));
         var cells = new List<VoxelIndex>(36);
         for (int x = 0; x < 4; x++)
             for (int y = 0; y < 3; y++)
@@ -172,6 +177,32 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
         Assert.False(sample.HasTransition);
         Assert.False(sample.IsGoalReached);
         Assert.NotEqual(foot, sample.Target);
+        var extremeFoot = new Vector3d(foot.X, Fixed64.MaxValue, foot.Z);
+        Assert.Equal(NavigationGuideStatus.CostOverflow, field.TrySample(extremeFoot, SampleBudget, out _));
+
+        // This foot is in layer zero. Its body center is already inside the layer-one goal prism.
+        var nearGoal = standing.End.Position - Vector3d.Right * Fixed64.Quarter;
+        Assert.Equal(NavigationGuideStatus.Success, field.TrySample(nearGoal, SampleBudget, out var arrival));
+        Assert.True(arrival.IsGoalReached);
+        Assert.Equal(Vector3d.Zero, arrival.Heading);
+
+        Assert.Equal(NavigationGuideStatus.Success, field.TrySample(standing.End.Position, SampleBudget, out var terminal));
+        Assert.True(terminal.IsGoalReached);
+
+        var aStar = Query(region, start, region, end, StandingShape, TraversalMedium.Gas,
+            PathAlgorithm.AStar, Fixed64.Half, useNearest: true);
+        var goal = new NavigationGuideStep(new NavigationCellAddress(region.MapId, end), aStar.End.Position,
+            TraversalMedium.Gas, default, hasTransition: false);
+        Assert.True(context.Guides.IsAStarGoalFootValid(aStar, goal, nearGoal));
+        Assert.False(context.Guides.IsAStarGoalFootValid(aStar, goal, foot));
+
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestGuide(aStar, out var acquiredGuide));
+        using var aStarGuide = acquiredGuide!.Value;
+        var movedFoot = aStar.Start.Position + Vector3d.Right * Fixed64.Quarter;
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.TryProveAStarConnector(aStar, movedFoot, aStarGuide));
+        Assert.Equal(NavigationGuideStatus.Success, aStarGuide.TryGetCurrentStep(movedFoot, out var anchor));
+        Assert.Equal(new NavigationCellAddress(region.MapId, start), anchor.Address);
+        Assert.Equal(aStar.Start.Position, anchor.Position);
     }
 
     private void ReloadMiddle(TrailblazerWorldContext context, GeneratedRegion[] regions, ushort slot,
@@ -213,7 +244,8 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
         using var freshField = replacementFlow.GetValueOrDefault();
         Assert.True(replacementFlowStatus == NavigationGuideStatus.Success && replacementFlow.HasValue,
             $"Fresh Flow acquisition returned {replacementFlowStatus}.");
-        output.WriteLine("Middle sector: held leases became Stale, regenerated cells matched, fresh A* arrived and Flow acquired.");
+        CheckSectorRoute(FollowFlow(freshField, flow, regions), regions[0], replacement, regions[2]);
+        output.WriteLine("Middle sector: held leases became Stale, regenerated cells matched, fresh guides arrived.");
     }
 
     private static PathQuery SectorQuery(GeneratedRegion from, GeneratedRegion to, TraversalMedium medium,
@@ -331,6 +363,12 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
         var status = context.Guides.RequestFlowField(query, out var result);
         using var field = result.GetValueOrDefault();
         Assert.True(status == NavigationGuideStatus.Success && result.HasValue, $"Flow acquisition returned {status}.");
+        return FollowFlow(field, query, regions);
+    }
+
+    private static List<NavigationCellAddress> FollowFlow(NavigationFlowFieldLease field, PathQuery query,
+        GeneratedRegion[] regions)
+    {
         Vector3d foot = query.Start.Position;
         var route = new List<NavigationCellAddress>();
         // Same-medium positive-cost guidance has no valid reason to visit more anchors than there are cells.
@@ -338,7 +376,7 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
         for (int i = 0; i < maxSamples; i++)
         {
             route.Add(FindAnchor(regions, foot, query.Agent.Shape));
-            status = field.TrySample(foot, SampleBudget, out var sample);
+            var status = field.TrySample(foot, SampleBudget, out var sample);
             Assert.True(status == NavigationGuideStatus.Success && !sample.HasTransition &&
                 sample.Medium == query.Traversal.StartMedium, $"Flow sample {i} at {foot} returned {status} or changed medium.");
             if (sample.IsGoalReached)

@@ -16,36 +16,35 @@ dotnet test tests/Trailblazer.Tests/Trailblazer.Tests.csproj -c Release --filter
 Use `-c ReleaseLean` for the Lean profile. For pinned sibling source mode, add
 the [source build properties](#phase-3--unload-and-regenerate-the-middle-sector).
 
-## Implementation status
+## Outcome
 
-The [integration tests](../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
+The [integration tests](../../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
 run the full host workflow using one fixture recipe. The 27-cell smoke
 traverses both Y directions with A* and Flow in Gas and Liquid. The three-sector
 fixture reproduces the GridForge hashes and uses a host-authored default with
-the matching Fly or Swim requirement. Standing A* traverses both seams in
-47 legs in each direction, with matching logical routes under reversed
-registration. The headless Gas Navigator commits across both boundaries and
+the matching Fly or Swim requirement. Standing A* and Flow each used 47 legs
+across both seams in each direction, with matching logical routes under
+reversed registration. The headless Gas Navigator crosses both boundaries and
 comes within 1/16 unit of the target foot. Removing the north opening yields
 `NoPath` for both algorithms.
 
 Both held leases report `Stale` after middle-sector unload. Re-registering
-the identical cells reuses its slot with a new generation. Fresh A* arrives
-and Flow acquires a field again. The reload test allows one retry when a fresh
-Flow request retires a stale cached field after the map has rematerialized.
+the identical cells reuses its slot with a new generation. Fresh A* and Flow
+guides reach the original destination. The reload test allows one retry when a
+fresh Flow request retires a stale cached field after the map has rematerialized.
 
-Standing Flow consumption remains open. The exact starting foot at (8,¼,8)
-returns `LocalRecoveryRequired` after a successful field acquisition. An opt-in
-test reproduces it in a single level lane and verifies a shorter-body control
-with the same radius and logical cells.
-Keep this plan active until standing Flow can sample and arrive across the
-seams with the same deterministic replay and after sector reload.
-[TRB-Issue-165](issue-tracker.md#trb-issue-165--flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism)
+The initial standing Flow sample returned `LocalRecoveryRequired` at (8,¼,8)
+after successful field acquisition. Exact-address proofs now locate the logical
+prism on the body centerline and use the feet for swept clearance. The level
+lane regression runs in the regular suite and checks the first sample,
+radius-based arrival, exact terminal sampling, and the shorter-body control.
+[TRB-Issue-165](../issue-tracker.md#trb-issue-165--flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism)
 
 ### Verification
 
 The initial 2026-12-07 replay validation used Trailblazer `5a599d4`, the generated
 fixture, and the
-[build CI sibling pins](../../.github/workflows/build-and-test.yml), including
+[build CI sibling pins](../../../.github/workflows/build-and-test.yml), including
 GridForge `7aa6a3ed47a5` and FixedMathSharp `c2d7b88e1e6d`. The Ubuntu source-mode
 walkthrough produced identical output with Trailblazer's `net10.0` and
 `netstandard2.1` assemblies in Release and ReleaseLean on a .NET 10 host.
@@ -53,13 +52,23 @@ The standing Gas Navigator came within 1/16 unit of (24,¼,24) after 2,925 fixed
 frames. The reduced-lane Flow reproduction returned the same result in both
 package profiles and for both source-built target assemblies in each profile.
 
-After consolidation into `Trailblazer.Tests`, the Windows released-dependency
+Before the standing Flow fix, the consolidated Windows released-dependency
 suites and Ubuntu pinned-source suites each passed 3,872 core and 152 adapter
 tests in Release, and 3,758 core and 141 adapter tests in ReleaseLean. All lanes
 passed the raw line, branch, and executable-method coverage gate. The opt-in
 test reproduced `LocalRecoveryRequired` on sample zero after the shorter-body
 control arrived. The initial walkthrough replays matched between Windows and
 Ubuntu, and DocFX built with warnings treated as errors.
+
+After the standing Flow fix, all 59 focused checks passed in each package
+profile. On the .NET 10 Windows host, the four generated-grid tests produced
+matching replay observations with both Trailblazer target assemblies in
+Release and ReleaseLean. The Gas Navigator reached the same accepted foot
+in 2,925 fixed frames.
+
+Windows package builds and Ubuntu CI-pinned source builds each passed 3,877
+core and 152 adapter tests in Release, and 3,763 core and 141 adapter tests in
+ReleaseLean. All four runs passed the raw coverage gate for both assemblies.
 
 ## Grid, map, and runtime ownership
 
@@ -75,7 +84,7 @@ using GridForge geometry, issues guides, and invalidates those guides when
 their dependencies change. The test's host owns generation and classification
 before publication.
 [GridForge generation record](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/deterministic-procedural-grid-generation-plan.md)
-and [Trailblazer volume traversal](../site/guides/VolumeTraversal.md).
+and [Trailblazer volume traversal](../../site/guides/VolumeTraversal.md).
 
 | Input | How to use it |
 | --- | --- |
@@ -85,8 +94,8 @@ and [Trailblazer volume traversal](../site/guides/VolumeTraversal.md).
 | Physical clearance | Lay out the full body-sized approach, turn, shaft and exits. A default supplies traversal semantics for physically present, unlisted cells. An absent sparse address supplies no physical coverage. Blockage, profile clearance and the complete swept body still govern travel. |
 
 Use the existing public map authoring and publication APIs.
-[Map builder](../../src/Trailblazer/Pathing/Map/NavigationMapBuilder.cs) and
-[authoring guide](../site/guides/MapAuthoring.md).
+[Map builder](../../../src/Trailblazer/Pathing/Map/NavigationMapBuilder.cs) and
+[authoring guide](../../site/guides/MapAuthoring.md).
 
 The three generated sectors have distinct geometry. Unique-geometry map
 binding is sufficient for this recipe. If streamed layers share the same
@@ -96,7 +105,7 @@ overlapping layers distinct priorities when the replay must select the same
 physical cells after a different load order. A spatial endpoint's `MapId`
 restricts endpoint selection. The body still needs clearance through the
 winning cells. A hole in the winner can interrupt the route.
-[Named registration and body-clearance contracts](../site/guides/NavigationMaps.md#binding-named-registrations)
+[Named registration and body-clearance contracts](../../site/guides/NavigationMaps.md#binding-named-registrations)
 
 A grounded Navigator using spatial Solid/A* crossed both exit cells on a
 named overlay under both working-frame origins and load orders. With the
@@ -111,7 +120,7 @@ Use the small seed-42 fixture as a smoke check of the host's public API
 sequence. The existing TRB-Issue-162 regression covers connected and
 disconnected sparse columns, both search algorithms, both media, and
 invalidation when an absent coverage cell is filled.
-[TRB-Issue-162 evidence](done/issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
+[TRB-Issue-162 evidence](issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale)
 
 1. Call version 1 `RectangularWalker` with seed 42, sector X=0, a 5×5 domain,
    start (2,0,2), target 9 and a 4,096-step ceiling. Require `Complete`.
@@ -126,7 +135,7 @@ invalidation when an absent coverage cell is filled.
    `IsMaterialized`, configuration and current grid generation through
    `GetNavigationGraphDiagnostics()`. A default-backed map can finish
    materializing on a later frame. Open the query only when the policy and
-   its required maps are ready. [Map publication](../site/guides/MapPublication.md)
+   its required maps are ready. [Map publication](../../site/guides/MapPublication.md)
 4. Request an ordinary spatial `PathQuery` with map-specific endpoints on
    different Y layers, an exact starting medium, matching allowed media,
    capability, body profile and area policy. Acquire and consume A* and Flow
@@ -176,7 +185,7 @@ route stays in its requested medium, crosses both boundaries, climbs and
 descends, and reaches the expected endpoint. Follow at least one of those
 routes through committed Navigator motion in the fixture. Compare each
 algorithm's replay with its own result under reversed registration order.
-[Volume traversal and seams](../site/guides/VolumeTraversal.md).
+[Volume traversal and seams](../../site/guides/VolumeTraversal.md).
 
 | Change one input | Observable result |
 | --- | --- |
@@ -190,9 +199,9 @@ algorithm's replay with its own result under reversed registration order.
 The integration regression covers the intact route and the removed north
 opening. Use the other rows to isolate a failure in the fixture. The existing
 fixtures supply exact body and medium controls for that diagnosis.
-[Volume edges](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs),
-[volume rays](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeRayTests.cs),
-and [determinism](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeTransitionDeterminismMatrixTests.cs).
+[Volume edges](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs),
+[volume rays](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeRayTests.cs),
+and [determinism](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeTransitionDeterminismMatrixTests.cs).
 
 ## Phase 3 — Unload and regenerate the middle sector
 
@@ -206,14 +215,14 @@ and [determinism](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeTr
    recipe and public lifecycle. A different
    normalized binding requires a new map for that binding. A same-ID bake
    replacement requires a compatible binding and an increasing bake version.
-   [World graph lifecycle tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationWorldGraphLifecycleTests.cs).
+   [World graph lifecycle tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationWorldGraphLifecycleTests.cs).
 
 Verify the integration tests with the local develop stack in
 `Release` and `ReleaseLean`. Record the provider revisions and check map and
 guide replay across both target assemblies on a supported runtime. For source
 restore, build, and test, use
 `-p:UseLocalLsfStack=true -p:DisableTransitiveProjectReferences=true -p:BuildInParallel=false -m:1`.
-Apply the [repository test and coverage gates](../../CONTRIBUTING.md).
+Apply the [repository test and coverage gates](../../../CONTRIBUTING.md).
 
 ## Follow-up scenarios
 
@@ -243,8 +252,8 @@ Stand successfully in the exit room and repeat on the return trip. Publish
 local clearance limits if a passage requires a particular posture. A host
 promising physical fit can check the actual stationary envelope with
 `TraceNavigationBodyInto`. Animated resizing needs clearance along its own
-shape sequence. [Navigator profile replacement](../site/guides/Navigator.md#runtime-profile-replacement)
-and [replacement regressions](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorProfileReplacement.Tests.cs).
+shape sequence. [Navigator profile replacement](../../site/guides/Navigator.md#runtime-profile-replacement)
+and [replacement regressions](../../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorProfileReplacement.Tests.cs).
 
 ### Default versus explicit entries
 
@@ -255,7 +264,7 @@ and warm A*/Flow acquisition, guide consumption, and unload/reload. Record
 physical and explicit cell counts, dimensions, budgets, allocated bytes,
 warmed retained bytes, and peak overlap at handoff. Keep query concurrency
 fixed and record its value to separate context workspace cost from map cost.
-[Query concurrency measurements](benchmark-signal-hardening-backlog.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context).
+[Query concurrency measurements](../benchmark-signal-hardening-backlog.md#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context).
 
 ## Prior evidence
 
@@ -271,7 +280,7 @@ The 2026-12-06 regression verified the fixed bent-column behavior.
 
 The 2026-12-01 replay used Trailblazer `97a2d1945a54` with the GridForge
 phase 3 changes applied to `7bbb14210b26`. That base revision was already
-selected by [Trailblazer develop CI](../../.github/workflows/build-and-test.yml).
+selected by [Trailblazer develop CI](../../../.github/workflows/build-and-test.yml).
 Both binaries targeted net10.0. Each pair ran the 48 grounded seam cases
 and the 48 single-region Gas/Liquid guide cases described above.
 

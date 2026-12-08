@@ -508,6 +508,11 @@ internal static class NavigationSelectedEdgeProgressWork
             targetState.TryGetCenteredVolumeFootAnchor(
                 payload.Key.Agent.Shape.Height,
                 out Vector3d targetAnchor);
+            if (!NavigationVolumeAnchorEvaluator.TryGetBodyCenter(actualFootPosition, payload.Key.Agent.Shape.Height,
+                out Vector3d actualCenter))
+            {
+                return NavigationGuideStatus.CostOverflow;
+            }
             target = targetAnchor;
             if (actualFootPosition == targetAnchor)
             {
@@ -532,13 +537,13 @@ internal static class NavigationSelectedEdgeProgressWork
                 continue;
             }
 
-            // A foot already inside the next cell cannot seed a ray on the preceding edge's source.
+            // A body centered in the next cell cannot seed a ray on the preceding edge's source.
             if (node.SelectedTargetIsGoal && payload.Key.HasGoalRegion
                 && IsGoalReached(payload, actualFootPosition, targetAnchor))
             {
                 if (!meter.TryConsumePrismChecks(1))
                     return NavigationGuideStatus.BudgetExceeded;
-                if (targetPrism.Contains(actualFootPosition))
+                if (targetPrism.Contains(actualCenter))
                 {
                     NavigationGuideStatus arrival = RunRay(
                         world,

@@ -61,4 +61,17 @@ internal readonly struct NavigationRayRequest
     internal NavigationRayEndpointAllowance EndpointAllowance { get; }
 
     internal NavigationRayChainConstraint ChainConstraint { get; }
+
+    internal bool TryGetTraceEndpoints(out Vector3d start, out Vector3d end)
+    {
+        start = Start;
+        end = End;
+        if (ChainConstraint.Kind == NavigationRayChainConstraintKind.Unrestricted || Medium == TraversalMedium.Solid)
+            return true;
+
+        // Exact volume addresses belong to the centerline. Portal and swept-body
+        // validation still use Start and End as feet at the same segment parameters.
+        return NavigationVolumeAnchorEvaluator.TryGetBodyCenter(Start, Profile.Shape.Height, out start)
+            && NavigationVolumeAnchorEvaluator.TryGetBodyCenter(End, Profile.Shape.Height, out end);
+    }
 }

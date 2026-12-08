@@ -100,6 +100,13 @@ internal readonly struct NavigationVolumeAnchorEvaluator
             out _);
     }
 
+    internal static bool TryGetBodyCenter(Vector3d foot, Fixed64 bodyHeight, out Vector3d center)
+    {
+        bool representable = Fixed64.TryAdd(foot.Y, bodyHeight * Fixed64.Half, out Fixed64 centerY);
+        center = new Vector3d(foot.X, centerY, foot.Z);
+        return representable;
+    }
+
     internal static bool MayOverlapSurfaceBody(GridWorld world, NavigationAgentProfile profile, Vector3d start, Vector3d end)
     {
         if (!world.MayHaveOverlappingRegistrations)

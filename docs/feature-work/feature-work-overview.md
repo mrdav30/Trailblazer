@@ -22,10 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [End-to-End Navigation on Generated GridForge Volumes](2026-11-29-generated-grid-navigation-map-plan.md)
-  - `Trailblazer.Tests` exercises the public host workflow for generated
-    GridForge cells, including Gas and Liquid routes across automatic seams and
-    guide invalidation and reacquisition after a sector reload.
 - [Heightmap Grounding Alongside Mesh Physics](2026-12-07-heightmaps-and-mesh-physics-plan.md)
   - Show height-driven and physics-driven actors in one host. Test shared
     ground data where the actors need matching elevations.
@@ -53,6 +49,10 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [End-to-End Navigation on Generated GridForge Volumes](done/2026-11-29-generated-grid-navigation-map-plan.md)
+  - `Trailblazer.Tests` exercises host-authored Gas and Liquid maps across
+    both automatic seams. A* and Flow reach the destination after sector reload.
 
 - [SwiftCollections v9 Adoption Evaluation](done/swiftCollectionsV9AdoptionPlan.md)
   - Closed with retain decisions for heightmap scanning and movement-group

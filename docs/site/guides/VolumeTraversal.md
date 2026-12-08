@@ -23,6 +23,11 @@ Solid traversal is used for Gas and Liquid.
 Gas/Liquid movement uses a profile-resolved body anchor centered vertically in
 the cell prism. It does not reuse Solid foot-anchor step/drop semantics.
 
+Guide targets and sampling positions are world-space feet. A tall body's foot
+can lie below its logical prism. When a guide proves an exact cell or edge, it
+locates that prism along the body centerline and checks the whole cylinder along
+the foot segment. Arrival distance is still measured from the foot.
+
 GridForge owns:
 
 - rectangular and pointy/flat hex direction sets;

@@ -124,6 +124,9 @@ internal sealed partial class NavigationRayWork
         ref GuideSampleWorkMeter guideMeter,
         bool useGuideMeter)
     {
+        if (!_request.TryGetTraceEndpoints(out Vector3d traceStart, out Vector3d traceEnd))
+            return NavigationRayStatus.CostOverflow;
+
         int gridLimit = useGuideMeter
             ? _workspace.MapCapacity
             : Math.Min(_workspace.MapCapacity, queryMeter!.RemainingLookupProbes);
@@ -143,8 +146,8 @@ internal sealed partial class NavigationRayWork
         ulong before = _request.World.ChangeSequence;
         GridTraceIntervalReport report = GridTracer.TraceIntervalsInto(
             _request.World,
-            _request.Start,
-            _request.End,
+            traceStart,
+            traceEnd,
             _workspace.TraceIntervals,
             _workspace.TraceScratch,
             gridLimit,

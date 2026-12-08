@@ -510,6 +510,61 @@ public sealed class NavigationVolumeRayTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TallRayUsesCenterCellCostAndRequiresCoverageAboveTheCenterline(bool hasHeadroom)
+    {
+        VoxelIndex source = new(0, 1, 0);
+        VoxelIndex target = new(1, 1, 0);
+        VoxelIndex[] cells = [default, new(1, 0, 0), source, target, new(0, 2, 0), new(1, 2, 0)];
+        NavigationCell gas = Cell(TraversalMedia.Gas);
+        var costly = new NavigationCell(TraversalMedia.Gas, TraversalCapability.None, default,
+            Fixed64.One, (Fixed64)4, (Fixed64)4);
+        // The roof cell is outside the logical ray but intersects the cylinder at the destination.
+        using var context = CreateContext(GridTopologyKind.RectangularPrism, HexOrientation.PointyTop,
+            TraversalMedia.Gas, cells, physicalIndices: hasHeadroom ? cells : cells[..^1],
+            cells: [gas, gas, gas, costly, gas, gas]);
+        using var lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var shape = new KinematicBodyShape(Fixed64.Quarter, (Fixed64)3, Fixed64.Zero);
+        var profile = new NavigationAgentProfile(shape, Fixed64.Zero, Fixed64.Zero,
+            TraversalMedia.Gas, TraversalCapability.None);
+        var request = CreateRequest(context, lease.Graph, MapAddress(source), MapAddress(target), TraversalMedium.Gas, profile,
+            constraint: NavigationRayChainConstraint.SeedAt(MapAddress(source)));
+
+        var result = RunRay(request);
+
+        if (hasHeadroom)
+        {
+            Assert.Equal(NavigationRayStatus.Success, result.Status);
+            Assert.Equal(MapAddress(source), result.StartAddress);
+            Assert.Equal(MapAddress(target), result.EndAddress);
+            Assert.Equal((Fixed64)3, result.TraversalCost);
+            Assert.False(result.IsSemanticCostNeutral);
+        }
+        else
+        {
+            Assert.Equal(NavigationRayStatus.Blocked, result.Status);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void VolumeRayReportsUnrepresentableCenter(bool overflowAtStart)
+    {
+        using var context = CreateContext(GridTopologyKind.RectangularPrism, HexOrientation.PointyTop,
+            TraversalMedia.Gas, [default]);
+        using var lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var extremeFoot = new Vector3d(Fixed64.Zero, Fixed64.MaxValue, Fixed64.Zero);
+        var request = new NavigationRayRequest(context.World, context.Pathing.NavigationGraphStore, lease.Graph,
+            Profile(TraversalMedia.Gas), Policy, TraversalMedium.Gas,
+            overflowAtStart ? extremeFoot : Vector3d.Zero, overflowAtStart ? Vector3d.Zero : extremeFoot,
+            NavigationRayEndpointAllowance.None, NavigationRayChainConstraint.SourceOnly(MapAddress(default)));
+
+        Assert.Equal(NavigationRayStatus.CostOverflow, RunRay(request).Status);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -1040,7 +1095,8 @@ public sealed class NavigationVolumeRayTests
         NavigationCellAddress targetAddress,
         TraversalMedium medium,
         NavigationAgentProfile? requestedProfile = null,
-        NavigationAreaPolicy? areaPolicy = null)
+        NavigationAreaPolicy? areaPolicy = null,
+        NavigationRayChainConstraint constraint = default)
     {
         Assert.True(graph.TryGetNodeRef(sourceAddress, out NavigationNodeRef source));
         Assert.True(graph.TryGetNodeRef(targetAddress, out NavigationNodeRef target));
@@ -1063,7 +1119,7 @@ public sealed class NavigationVolumeRayTests
             medium,
             start,
             end,
-            NavigationRayEndpointAllowance.None);
+            NavigationRayEndpointAllowance.None, constraint);
     }
 
     private static NavigationCellAddress MapAddress(VoxelIndex index) =>

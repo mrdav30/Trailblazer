@@ -191,6 +191,10 @@ public sealed class TrailblazerGuideServiceTests
             step.Position, step.Medium, default, false);
         context.Guides.IsAStarGoalFootValid(query, missing, step.Position).Should().BeFalse();
         context.Guides.IsAStarGoalFootValid(query, step, step.Position + Vector3d.Right * (Fixed64)5).Should().BeFalse();
+        var solidQuery = ResolveDirectRoute(context, query);
+        var solid = new NavigationGuideStep(address, solidQuery.End.Position, TraversalMedium.Solid, default, false);
+        context.Guides.IsAStarGoalFootValid(solidQuery, solid, solid.Position).Should().BeTrue();
+        context.Guides.IsAStarGoalFootValid(solidQuery, solid, solid.Position + Vector3d.Right * (Fixed64)5).Should().BeFalse();
         var wrongPolicy = new PathQuery(query.Start, query.End, query.Agent,
             new NavigationAreaPolicyKey("missing", 1), query.Traversal, query.Algorithm,
             query.Budget, query.AllowTransitions, arrivalRadius: Fixed64.One);

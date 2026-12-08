@@ -21,31 +21,7 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-### TRB-Issue-165 — Flow cannot sample a volume anchor with a foot outside its prism
-
-High · Confirmed on `develop` at `5a599d4` in Release and ReleaseLean package mode.
-Flow acquires a field for a physically supported standing cylinder, then
-returns `LocalRecoveryRequired` at the exact resolved start foot. The same
-radius and logical anchors work with a shorter cylinder.
-
-Run the opt-in `StandingFlowSamplesAtItsResolvedStartFoot` regression from the
-repository root. Its fully populated 4×3×3
-sparse lane uses radius ¾ and heights ½ and 1½. Both queries use map-constrained
-nearest endpoints and a ½-unit arrival radius. The standing foot at (1,¼,1)
-lies in layer 0. The field's selected edge starts from logical layer 1.
-The selected-edge ray traces the feet and cannot seed the layer-1 address.
-
-```sh
-dotnet run --project tests/Trailblazer.Tests/Trailblazer.Tests.csproj -c Release -- -explicit only -method '*StandingFlowSamplesAtItsResolvedStartFoot'
-```
-
-Next, make volume sampling distinguish the logical prism address from the
-physical foot used for cylinder clearance. Preserve selected-edge and
-generation validation, budget accounting, and cursor progression. Verify both
-selected-edge and terminal sampling and complete the standing Flow route in the
-generated-sector integration test. Check radius-based A* arrival and moved-origin
-connectors for the same assumption before changing their shared ray logic.
-[Regression source](../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
+No active issues.
 
 ## Resolved Issues
 
@@ -63,6 +39,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-165--flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism"></a> [TRB-Issue-165 — Flow cannot sample a volume anchor with a foot outside its prism](done/issue-evidence.md#trb-issue-165---flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism) | Fixed 2026-12-07. Exact-address volume rays locate logical cells on the body centerline and prove clearance with the original feet. Standing Flow samples, arrives, and reacquires across the generated seams. |
 | <a id="trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings"></a> [TRB-Issue-164 — GravitasNavigator3D exposes inactive heightmap settings](done/issue-evidence.md#trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings) | Closed 2026-12-07 with API and guide clarification. A conflicting registered heightmap left the adapter's accepted pose and collider support identical in disabled and configured modes in both profiles. |
 | <a id="trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects"></a> [TRB-Issue-163 — Five coordinate-limit tests require grids that current GridForge rejects](done/issue-evidence.md#trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects) | The side-view fixtures now admit a unit singleton at `Z = int.MaxValue` with sufficient semantic clearance. A larger capsule exercises the checked normal offset and half-axis addition independently. |
 | <a id="trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale"></a> [TRB-Issue-162 — An absent sparse coverage cell makes volume search report Stale](done/issue-evidence.md#trb-issue-162---an-absent-sparse-coverage-cell-makes-volume-search-report-stale) | Fixed 2026-12-06. A* and Flow find the open Gas and Liquid routes and still return `NoPath` across a disconnected layer. Filling a sparse corner invalidates held detours and permits the diagonal. |

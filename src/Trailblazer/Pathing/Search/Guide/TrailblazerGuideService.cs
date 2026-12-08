@@ -51,10 +51,10 @@ public sealed partial class TrailblazerGuideService
         var pathing = _context.Pathing;
         NavigationWorldGraphStore store = pathing.NavigationGraphStore;
         using var lease = store.TryAcquire();
-        if (lease == null || !lease.Graph.TryGetSeamPrism(step.Address, out var prism) || !prism.Contains(foot))
+        if (lease == null || !lease.Graph.TryGetSeamPrism(step.Address, out var prism))
             return false;
         if (step.Medium == TraversalMedium.Solid)
-            return GridCellGeometry.IsNavigationBodyAnchorValid(prism, foot, query.Agent.Shape.Radius,
+            return prism.Contains(foot) && GridCellGeometry.IsNavigationBodyAnchorValid(prism, foot, query.Agent.Shape.Radius,
                 query.Agent.Shape.Height, default);
         if (!lease.Graph.AreaCatalog.TryGet(query.AreaPolicy, out NavigationAreaPolicy policy))
             return false;

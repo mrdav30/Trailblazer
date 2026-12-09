@@ -129,6 +129,11 @@ exercise these host loops.
 
 ### Follow side-view support and actions
 
+To configure native locomotion at setup, pass a `LocomotionProfile2D` as
+the first argument to `GravitasNavigator2D`, followed by the context, body,
+map ID, actor ID, and body profile. Both constructors use the same frame
+order and support setup. See [planar locomotion configuration](Navigator.md#configure-planar-locomotion).
+
 Side-view needs a positive `supportProbeDistance`. The probe starts at the
 accepted lower cap center and sweeps toward negative planar Y. Gravitas applies
 its physical collision filters and the supplied layer mask, which defaults to

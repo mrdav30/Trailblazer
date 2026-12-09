@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -123,10 +127,11 @@ public sealed partial class Navigator2DSupportTests
     [Fact]
     public void SideViewHostStepsReplayExactlyAndRemainAllocationFreeWhenWarm()
     {
-        List<(Vector2d Center, Vector2d Velocity, Vector2d Facing, bool Grounded)> Run(bool allowExtraJump)
+        List<(Vector2d Center, Vector2d Velocity, Vector2d Facing, bool Grounded)> Run(bool allowExtraJump, bool useProfile)
         {
             using var context = Scene();
-            using var host = new Host(context, settings: allowExtraJump ? ExtraJumpSettings : Settings);
+            var settings = allowExtraJump ? ExtraJumpSettings : Settings;
+            using var host = useProfile ? new Host(new LocomotionProfile2D(settings), context) : new Host(context, settings: settings);
             host.Sample(Ground);
             host.RefreshSupport();
             var result = new List<(Vector2d, Vector2d, Vector2d, bool)>();
@@ -145,8 +150,13 @@ public sealed partial class Navigator2DSupportTests
             }
             return result;
         }
-        Run(false).Should().Equal(Run(false));
-        Run(true).Should().Equal(Run(true));
+        var singleJump = Run(false, false);
+        var extraJump = Run(true, false);
+        // Captured from the settings-based motor before the handler extraction.
+        AcceptedTrace(singleJump).Should().Be("A7EA6E4743CF5647F5113A1DBDBB850DF8BD25EF3466C04A718185ECE67CEA96");
+        AcceptedTrace(extraJump).Should().Be("2E9FC0E48C41C95ADBAC656F873D3A3257DEF9154C6B1E6A63F71BB1E1952E82");
+        singleJump.Should().Equal(Run(false, true));
+        extraJump.Should().Equal(Run(true, true));
 
         using var context = Scene();
         using var host = new Host(context);
@@ -157,6 +167,13 @@ public sealed partial class Navigator2DSupportTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 128; i++) Step(context, host, input);
         (GC.GetAllocatedBytesForCurrentThread() - before).Should().Be(0);
+
+        static string AcceptedTrace(IEnumerable<(Vector2d Center, Vector2d Velocity, Vector2d Facing, bool Grounded)> poses)
+        {
+            string trace = string.Join("\n", poses.Select(p => FormattableString.Invariant(
+                $"{p.Center.X.m_rawValue}|{p.Center.Y.m_rawValue}|{p.Velocity.X.m_rawValue}|{p.Velocity.Y.m_rawValue}|{p.Facing.X.m_rawValue}|{p.Facing.Y.m_rawValue}|{p.Grounded}")));
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(trace)));
+        }
     }
 
     [Theory]

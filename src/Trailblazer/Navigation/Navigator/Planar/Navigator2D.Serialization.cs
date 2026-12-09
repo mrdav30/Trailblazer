@@ -19,7 +19,6 @@ public abstract partial class Navigator2D : IRecordable
     private const string RecordKind = "Trailblazer.Navigator2D";
     private const int RecordSchemaVersion = 2;
 
-    private (int Id, NavigationPose2D Pose, Vector2d Anchor)? _restoredCarrier;
     private bool _resumeSideView;
 
     /// <summary>Records accepted planar motion and durable guidance, or populates a matching existing shell.</summary>
@@ -69,7 +68,7 @@ public abstract partial class Navigator2D : IRecordable
         var (mode, radius, axis, step, drop, normal, media, capabilities) = (profile.Mode, profile.Radius,
             profile.AxisLength, profile.MaxStepUp, profile.MaxDropDown, profile.MinimumSupportNormalDot,
             profile.AllowedMedia, profile.Capabilities);
-        var settings = _motorSettings;
+        var settings = Locomotion.Profile.Settings;
         var (speed, turn, gravity, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
             settings.JumpSpeed, settings.MaxJumpCount);
         RecordValues.Look(chronicler, ref kind, "Kind", null);
@@ -109,17 +108,15 @@ public abstract partial class Navigator2D : IRecordable
 
     private RecordedFrame CaptureRecordedFrame()
     {
-        var carrier = _restoredCarrier;
-        if (IsGrounded && Support!.Value.Carrier is NavigationCarrier2D sampled)
-            carrier = (sampled.StableId, sampled.Pose, sampled.LocalAnchor);
+        var carrier = Locomotion.CaptureCarrier();
         return new RecordedFrame
         {
             Center = Pose.Center,
             Rotation = Pose.RotationRadians,
             Velocity = Velocity,
-            Facing = _facing,
-            VerticalVelocity = _verticalVelocity,
-            JumpCount = _jumpCount,
+            Facing = Locomotion.Facing,
+            VerticalVelocity = Locomotion.VerticalVelocity,
+            JumpCount = Locomotion.JumpCount,
             OccupantGroup = OccupantGroupId,
             AcceptedMap = _acceptedMapId,
             AcquisitionMode = AcquisitionMode,
@@ -154,8 +151,8 @@ public abstract partial class Navigator2D : IRecordable
         ChronicleGuard.ThrowIfTrue(frame.Rotation < -Fixed64.Pi | frame.Rotation >= Fixed64.Pi
             | (sideView & frame.Rotation != Fixed64.Zero)
             | (frame.Facing != Vector2d.Right & frame.Facing != -Vector2d.Right)
-            | frame.JumpCount < 0 | frame.JumpCount > _motorSettings.MaxJumpCount
-            | (frame.VerticalVelocity > Fixed64.Zero & (frame.JumpCount == 0 | frame.VerticalVelocity > _motorSettings.JumpSpeed))
+            | frame.JumpCount < 0 | frame.JumpCount > Locomotion.Profile.Settings.MaxJumpCount
+            | (frame.VerticalVelocity > Fixed64.Zero & (frame.JumpCount == 0 | frame.VerticalVelocity > Locomotion.Profile.Settings.JumpSpeed))
             | (!sideView & (frame.VerticalVelocity != Fixed64.Zero | frame.JumpCount != 0 | frame.Facing != Vector2d.Right)),
             message: "Serialized Navigator2D pose, facing, or motor continuation is invalid.");
         ChronicleGuard.ThrowIfTrue(frame.CarrierId < 0 | frame.CarrierRotation < -Fixed64.Pi
@@ -208,16 +205,13 @@ public abstract partial class Navigator2D : IRecordable
         ResetNavigation(releaseOccupancy: false);
         Pose = new NavigationPose2D(frame.Center, frame.Rotation);
         Velocity = frame.Velocity;
-        _facing = frame.Facing;
-        _verticalVelocity = frame.VerticalVelocity;
-        _jumpCount = frame.JumpCount;
+        Locomotion.RestoreMotion(frame.Facing, frame.VerticalVelocity, frame.JumpCount, frame.CarrierId == 0 ? null
+            : (frame.CarrierId, new NavigationPose2D(frame.CarrierCenter, frame.CarrierRotation), frame.CarrierAnchor));
         OccupantGroupId = frame.OccupantGroup;
         AcquisitionMode = frame.AcquisitionMode;
         _visibilityInterval = frame.VisibilityInterval;
         _visibilityPhase = frame.VisibilityPhase;
         _acceptedMapId = resolvedMap ?? frame.AcceptedMap;
-        _restoredCarrier = frame.CarrierId == 0 ? null : (frame.CarrierId,
-            new NavigationPose2D(frame.CarrierCenter, frame.CarrierRotation), frame.CarrierAnchor);
         if (frame.Trek is Navigator2DTrekRecord restored)
         {
             _hasIntent = true;
@@ -246,21 +240,6 @@ public abstract partial class Navigator2D : IRecordable
         address.MapId != null && graph.TryGetMap(address.MapId, out var map)
         && NavigationPlanarWork.TryGetControllerLayer(map, _binding, out var layer)
         && (address.Index.y == layer.LayerIndex & map.Map.ContainsGridIndex(address.Index));
-
-    private void ClearRestoredCarrier() => _restoredCarrier = null;
-
-    private NavigationMotionResult2D RebindRestoredCarrier(in NavigationMotionResult2D result, bool grounded)
-    {
-        if (!grounded || _restoredCarrier is not { } prior)
-            return result;
-        var sample = result.Support!.Value;
-        if (sample.Carrier is not NavigationCarrier2D fresh || (fresh.StableId != prior.Id
-                | fresh.Pose.Center != prior.Pose.Center | fresh.Pose.RotationRadians != prior.Pose.RotationRadians))
-            return result;
-        var rebound = new NavigationCarrier2D(fresh.StableId, fresh.Lifetime, fresh.Pose, prior.Anchor);
-        return new NavigationMotionResult2D(result.Accepted, result.SupportStatus,
-            new NavigationSupport2D(sample.Point, sample.Normal, sample.Friction, rebound));
-    }
 
     private struct RecordedFrame
     {

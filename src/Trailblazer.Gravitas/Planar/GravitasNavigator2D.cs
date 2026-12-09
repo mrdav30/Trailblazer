@@ -14,6 +14,7 @@ using Gravitas;
 using Gravitas.Colliders;
 using Gravitas.Queries;
 using Gravitas.Support;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -54,8 +55,17 @@ public sealed class GravitasNavigator2D : Navigator2D
         Guid globalId, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings,
         TraversalMedium medium = TraversalMedium.Solid, PhysicsLayerMask? supportLayers = null,
         Fixed64 supportProbeDistance = default, Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null)
-        : base(context, initialMapId, globalId, ValidateBinding(context, body, profile, supportProbeDistance),
-            profile, settings, medium)
+        : this(new LocomotionProfile2D(settings), context, body, initialMapId, globalId, profile, medium,
+            supportLayers, supportProbeDistance, carrierIdentity) { }
+
+    /// <summary>Attaches a planar locomotion profile to an active kinematic body with a centered circle or upright capsule.</summary>
+    /// <remarks>The body shape must match the navigation profile. Side-view bodies need a positive support probe distance.</remarks>
+    public GravitasNavigator2D(LocomotionProfile2D locomotionProfile, TrailblazerWorldContext context, SolidBody2D body,
+        string initialMapId, Guid globalId, NavigationAgentProfile2D profile, TraversalMedium medium = TraversalMedium.Solid,
+        PhysicsLayerMask? supportLayers = null, Fixed64 supportProbeDistance = default,
+        Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null)
+        : base(locomotionProfile, context, initialMapId, globalId,
+            ValidateBinding(context, body, profile, supportProbeDistance), profile, medium)
     {
         Body = body;
         _navigation = context;

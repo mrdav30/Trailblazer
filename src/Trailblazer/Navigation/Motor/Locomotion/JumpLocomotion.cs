@@ -174,13 +174,19 @@ public class JumpLocomotion : ILocomotion
     /// The current number of jumps performed since the last grounding.
     /// </summary>
     [Transient]
-    public int JumpCount { get; private set; }
+    public int JumpCount
+    {
+        get => _allowance.Count;
+        private set => _allowance.Count = value;
+    }
+
+    private JumpAllowance _allowance;
 
     /// <summary>
     /// Returns true when the count and cooldown permit a new jump.
     /// This does not control the held-input extension of an already admitted jump.
     /// </summary>
-    public bool CanJump => JumpCount < MaxJumpCount && !IsCoolingDown;
+    public bool CanJump => _allowance.HasRemaining(MaxJumpCount) && !IsCoolingDown;
 
     private TrailblazerWorldContext RequireContext() =>
         _context ?? throw new InvalidOperationException("JumpLocomotion requires an explicit TrailblazerWorldContext.");
@@ -199,13 +205,13 @@ public class JumpLocomotion : ILocomotion
     public void RegisterJump()
     {
         ChronicleTimestamp startTime = ElapsedTime;
-        JumpCount++;
+        _allowance.RegisterLaunch();
         IsJumping = true;
         IsHoldingJump = true;
         JumpStartTime = startTime;
 
         // Start cooldown only if this was the last allowed jump
-        if (JumpCount >= MaxJumpCount)
+        if (!_allowance.HasRemaining(MaxJumpCount))
             StartCooldown();
     }
 
@@ -238,7 +244,7 @@ public class JumpLocomotion : ILocomotion
     /// </summary>
     public void ResetJumpCounter()
     {
-        JumpCount = 0;
+        _allowance.Reset();
         IsJumping = false;
         IsHoldingJump = false;
     }

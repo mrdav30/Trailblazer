@@ -74,13 +74,37 @@ occupancy.
 ## Side-view Navigator2D
 
 For host-resolved side-view movement, bind a `SideView` map with a
-`NavigationAgentProfile2D` and `NavigationMotorSettings2D`. The body is an
-upright capsule in world X/Z. Radius is positive and axis length is the
-non-negative distance between cap centers. The host keeps the physical collider
+`NavigationAgentProfile2D` and a planar locomotion profile or motor settings.
+The body is an upright capsule in world X/Z. Radius is positive and axis length
+is the non-negative distance between cap centers. The host keeps the physical collider
 consistent with this geometry and resolves collisions, steps, and support.
 Gravity acts along negative `Vector2d.Forward`. The constructor's explicit
 traversal medium defaults to Solid and must be allowed by the profile. Physical
 support loss does not change this navigation intent.
+
+### Configure planar locomotion
+
+[`LocomotionHandler2D`](xref:Trailblazer.Navigation.Motor.LocomotionHandler2D)
+owns each actor's native motion state. For top-down or
+side-view setup, continue passing `NavigationMotorSettings2D` to the existing
+constructor, or pass a [`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D)
+as the first argument. A profile
+is immutable and can be reused when constructing multiple actors. This
+constructor initializer excerpt assumes your existing host supplies the
+context, map, identity, pose, body profile, and motor settings.
+
+```csharp
+: base(new LocomotionProfile2D(settings).WithoutJump(),
+    context, mapId, actorId, initialPose, bodyProfile)
+```
+
+Omit `.WithoutJump()` to use the configured jump speed. Disabling native
+jump input keeps movement, gravity, support, and carrier motion active.
+The body profile still controls navigation capabilities, including admission
+for authored traversal actions. The handler exposes the installed tuning
+through `navigator.Locomotion.Profile`.
+
+### Prepare and commit side-view motion
 
 Use `NavigationInput2D` to supply horizontal analog movement, a jump input edge,
 optional horizontal facing, and host jump permission. Null movement produces

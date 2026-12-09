@@ -195,7 +195,11 @@ Context-owned world data is separate.
 version 2. The nested trek uses schema version 2 and records the optional
 arrival radius with the requested destination. Population rejects version 1
 shell and trek records before changing the live shell. Create a shell with the
-matching identity, dimensional binding, current profile and motor settings.
+matching identity, dimensional binding, body profile, and effective motor
+settings. The settings constructor and a `LocomotionProfile2D` with identical
+effective settings can restore the same record. A profile configured with
+`WithoutJump()` has an effective jump speed of zero. Supply that tuning when
+recreating the shell.
 Publish the world and restore the host body's accepted pose before populating
 the controller. For a saved posture, initialize the body and shell with that
 posture's envelope.

@@ -4,6 +4,7 @@ using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -235,11 +236,18 @@ public sealed partial class Navigator2DSupportTests
 
     private sealed class Host : Navigator2D
     {
+        private static readonly Guid DefaultId = Guid.Parse("bb9033a6-52a5-4cc2-91e7-ddabbb8e1363");
+
         internal Host(TrailblazerWorldContext context, NavigationAgentProfile2D? profile = null,
             NavigationMotorSettings2D? settings = null, NavigationPose2D? pose = null,
             TraversalMedium medium = TraversalMedium.Solid)
-            : base(context, "side", Guid.Parse("bb9033a6-52a5-4cc2-91e7-ddabbb8e1363"),
+            : base(context, "side", DefaultId,
                 pose ?? new NavigationPose2D(Vector2d.Zero, Fixed64.Zero), profile ?? Profile, settings ?? Settings, medium) { }
+
+        internal Host(LocomotionProfile2D locomotion, TrailblazerWorldContext context, NavigationAgentProfile2D? profile = null,
+            Guid? id = null, NavigationPose2D pose = default)
+            : base(locomotion, context, "side", id ?? DefaultId, pose, profile ?? Profile) { }
+
         internal NavigationMotionRequest2D Request { get; private set; }
         internal NavigationMotionResult2D Result { get; set; }
         internal NavigationPose2D? CarrierPose { get; set; }

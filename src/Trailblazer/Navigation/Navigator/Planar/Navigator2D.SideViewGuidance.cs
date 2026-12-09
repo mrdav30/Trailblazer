@@ -107,8 +107,8 @@ public abstract partial class Navigator2D
     private bool TryPrepareSideViewStage(NavigationGuideLease guide, out Vector2d center)
     {
         center = Pose.Center;
-        _preparedCarry = ReadCarrierDisplacement();
-        if (_preparedCarry != Vector2d.Zero)
+        Locomotion.PreparedCarry = ReadCarrierDisplacement();
+        if (Locomotion.PreparedCarry != Vector2d.Zero)
             return RejectSideViewStage(NavigationGuideStatus.InvalidStart);
         var status = guide.GetSideViewStage(out var source, out var target);
         if (status != NavigationGuideStatus.Success)

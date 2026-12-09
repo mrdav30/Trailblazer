@@ -5,6 +5,7 @@ using FluentAssertions;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -27,7 +28,7 @@ public sealed partial class Navigator2DSupportTests
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero,
             TraversalMedia.Solid, TraversalCapability.None);
         var motor = new NavigationMotorSettings2D(Fixed64.One, Fixed64.Two, Fixed64.Zero, Fixed64.Zero);
-        using var source = new Host(sourceContext, profile, motor);
+        using var source = new Host(new LocomotionProfile2D(motor), sourceContext, profile);
         using var target = new Host(targetContext, profile, motor);
         using var incompatible = new Host(incompatibleContext);
         source.OccupantGroupId = 9;

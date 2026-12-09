@@ -10,6 +10,7 @@ using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -56,12 +57,18 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     protected Navigator2D(TrailblazerWorldContext context, string initialMapId, Guid globalId,
         NavigationPose2D initialPose, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings,
         TraversalMedium medium = TraversalMedium.Solid)
+        : this(new LocomotionProfile2D(settings), context, initialMapId, globalId, initialPose, profile, medium) { }
+
+    /// <summary>Binds a setup-time locomotion profile and body geometry to a published planar layer.</summary>
+    protected Navigator2D(LocomotionProfile2D locomotionProfile, TrailblazerWorldContext context, string initialMapId,
+        Guid globalId, NavigationPose2D initialPose, NavigationAgentProfile2D profile,
+        TraversalMedium medium = TraversalMedium.Solid)
     {
         ChronicleGuard.ThrowIfNull(context, nameof(context));
         ChronicleGuard.ThrowIfArgument(string.IsNullOrWhiteSpace(initialMapId), nameof(initialMapId));
         ChronicleGuard.ThrowIfArgument(globalId == Guid.Empty, nameof(globalId));
         profile.Validate(nameof(profile));
-        settings.Validate(profile.Mode);
+        locomotionProfile.Settings.Validate(profile.Mode);
         ChronicleGuard.ThrowIfArgument(NavigationCell.ToMedia(medium) == TraversalMedia.None, nameof(medium));
         ChronicleGuard.ThrowIfArgument((profile.AllowedMedia & NavigationCell.ToMedia(medium)) == 0, nameof(medium));
         ChronicleGuard.ThrowIfArgument(!context.Pathing.TryGetPlanarBinding(initialMapId, out _binding)
@@ -71,12 +78,10 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _context = context;
         _mapId = initialMapId;
         NavigationProfile = profile;
-        _motorSettings = settings;
+        Locomotion = new LocomotionHandler2D(profile.Mode, locomotionProfile);
         _medium = medium;
         GlobalId = globalId;
         Pose = initialPose;
-        SupportStatus = profile.Mode == NavigationMode2D.TopDown
-            ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
         _resetHook = context.RegisterOnReset($"Navigator2D:{globalId:N}", 0, ResetNavigation);
         context.World.OnReset += ResetWorld;
     }
@@ -97,8 +102,11 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     /// <summary>Gets velocity derived from accepted displacement and the prepared timestep.</summary>
     public Vector2d Velocity { get; private set; }
 
+    /// <summary>Gets this actor's native planar locomotion handler.</summary>
+    public LocomotionHandler2D Locomotion { get; }
+
     /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
-    public Vector2d Facing => NavigationProfile.Mode == NavigationMode2D.SideView ? _facing
+    public Vector2d Facing => NavigationProfile.Mode == NavigationMode2D.SideView ? Locomotion.Facing
         : Vector2d.Rotate(Vector2d.Right, Pose.RotationRadians);
 
     /// <summary>Gets whether accepted motion reached the final center of the current trek.</summary>
@@ -143,13 +151,13 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             bool carrierSampled = false;
             if (input.Move is Vector2d move)
             {
-                Fixed64 distance = Multiply(_motorSettings.MoveSpeed, _context.DeltaTime);
-                center = Add(center, LimitRoundedStep(move * distance, distance));
+                Fixed64 distance = Locomotion.MoveDistance(_context.DeltaTime);
+                center = LocomotionHandler2D.Add(center, LimitRoundedStep(move * distance, distance));
                 ResetGuidance();
             }
             else
             {
-                if (_binding.Mode == NavigationMode2D.SideView && CanStartJump(input))
+                if (_binding.Mode == NavigationMode2D.SideView && Locomotion.CanStartJump(input, NavigationProfile.Capabilities))
                     ResetGuidance();
                 else
                 {
@@ -196,8 +204,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 || !Fixed64.TryMultiplyAdd(displacement.Y, _preparedInvDelta, Fixed64.Zero, out Fixed64 z))
                 throw new OverflowException("The accepted displacement or velocity is outside the representable plane.");
 
-            Fixed64 motorVertical = ResolveMotorVertical(displacement.Y);
-            bool grounded = IsSupported(result) && motorVertical <= Fixed64.Zero;
+            Fixed64 motorVertical = Locomotion.ResolveVertical(displacement.Y, _preparedInvDelta, _actionFrame);
             bool acceptedTarget = accepted.Center == request.Target.Center;
             string? actionMap = GetAcceptedActionMap(accepted.Center);
             bool? acceptedGuidedSegment = _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue
@@ -211,12 +218,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             Vector2d previousCenter = Pose.Center;
             Pose = accepted;
             Velocity = new Vector2d(x, z);
-            if (NavigationProfile.Mode == NavigationMode2D.SideView)
-            {
-                _facing = _preparedFacing;
-                CommitMotorVertical(motorVertical, grounded);
-            }
-            PublishSupport(result, grounded);
+            Locomotion.Commit(result, motorVertical, NavigationProfile.MinimumSupportNormalDot);
             CommitActionMotion(actionMap != null);
             CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
                 acceptedGuidedSegment);
@@ -252,10 +254,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _preparedDestinationMap = null;
         _preparedRegionalMap = null;
         _preparedVisibleAnchor = null;
-        _preparedFacing = _facing;
-        _preparedCarry = Vector2d.Zero;
-        _preparedVertical = _verticalVelocity;
-        _preparedJump = false;
+        Locomotion.BeginFrame();
         _clockLifetime = lifetime;
         _preparedFrame = frame;
         _worldSpawn = _context.World.SpawnToken;
@@ -355,7 +354,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             || !delta.TryGetMagnitudeCeiling(out Fixed64 length))
             return false;
         target = waypoint;
-        Fixed64 distance = Multiply(_motorSettings.MoveSpeed, _context.DeltaTime);
+        Fixed64 distance = Locomotion.MoveDistance(_context.DeltaTime);
         if (length > distance)
         {
             // The positive divisor exceeds the step distance and bounds both component magnitudes.
@@ -484,8 +483,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         ResetGuidance();
         _acceptedMapId = null;
         LastCommittedCell = null;
-        _verticalVelocity = Fixed64.Zero;
-        _jumpCount = 0;
+        Locomotion.ResetMotion();
         InvalidateSupport();
         if (releaseOccupancy)
             _occupancy.Release(_context.World, this);

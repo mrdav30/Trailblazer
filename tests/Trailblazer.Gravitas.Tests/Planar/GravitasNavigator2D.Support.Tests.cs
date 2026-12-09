@@ -12,6 +12,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 using static Trailblazer.Gravitas.Tests.Support.GravitasPlanarPhysicsFixture;
@@ -25,6 +26,47 @@ public sealed partial class GravitasNavigator2DSupportTests
     private static readonly NavigationAgentProfile2D Standing = CreateProfile(Fixed64.One);
     private static readonly NavigationAgentProfile2D Compact = CreateProfile(Fixed64.Zero);
     private static readonly PhysicsQueryBudget SupportBudget = new(4096, 4096, 4096);
+
+    [Fact]
+    public void SideView_ShouldCommitAnOptionalJumpWithOnePhysicsResolveForBothActors()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        var bodyProfile = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
+            Fixed64.Zero, Fixed64.Zero, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Jump);
+        var speed = new NavigationMotorSettings2D((Fixed64)16, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+        var jumping = new LocomotionProfile2D(speed);
+        var left = new Vector2d(-(Fixed64)2, Fixed64.One + Fixed64.Half);
+        var right = new Vector2d(Fixed64.Two, left.Y);
+        using var jumper = new GravitasNavigator2D(jumping, navigation, CreateCapsule(physics, left, bodyProfile), MapId,
+            new Guid("924bf165-7017-4b87-9cf0-d8e27871bc4a"), bodyProfile, supportProbeDistance: Fixed64.Quarter);
+        using var walker = new GravitasNavigator2D(jumping.WithoutJump(), navigation, CreateCapsule(physics, right, bodyProfile),
+            MapId, new Guid("9fe9c190-59a4-474f-ac0a-9c90d0c6dee8"), bodyProfile, supportProbeDistance: Fixed64.Quarter);
+        jumper.RefreshSupport();
+        walker.RefreshSupport();
+        jumper.IsGrounded.Should().BeTrue();
+        walker.IsGrounded.Should().BeTrue();
+
+        navigation.Simulate();
+        physics.Simulate();
+        var command = new NavigationInput2D(Vector2d.Right, true);
+        jumper.PrepareFrameMotion(command);
+        walker.PrepareFrameMotion(command);
+        physics.LateSimulate();
+        jumper.CommitFrameMotion();
+        walker.CommitFrameMotion();
+        navigation.LateSimulate();
+
+        AssertAcceptedPose(jumper, left + new Vector2d(Fixed64.One, Fixed64.FromFraction(3, 16)));
+        AssertAcceptedPose(walker, right + Vector2d.Right);
+        jumper.Velocity.Should().Be(new Vector2d((Fixed64)16, (Fixed64)3));
+        walker.Velocity.Should().Be(Vector2d.Right * (Fixed64)16);
+        jumper.IsGrounded.Should().BeFalse();
+        walker.IsGrounded.Should().BeTrue();
+    }
 
     [Fact]
     public void SideView_ShouldReportUnavailableForAnUnrepresentableSupportProbe()

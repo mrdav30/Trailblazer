@@ -144,6 +144,9 @@ into finalization.
 
 ## Setup and locomotion profiles
 
+For `Navigator2D` and `GravitasNavigator2D`, see
+[planar locomotion configuration](Navigator.md#configure-planar-locomotion).
+
 A direct motor binds to one usable `TrailblazerWorldContext` and starts from one
 host-supplied traversal condition:
 

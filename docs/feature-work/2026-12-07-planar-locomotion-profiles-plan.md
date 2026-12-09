@@ -33,7 +33,7 @@ same setup path.
 The first slice gives the planar handler ownership of facing, vertical motion,
 jump usage, and support continuation. Planar and spatial jump accounting use
 the same launch allowance. Planar launch eligibility, accepted-motion
-clipping, gravity, and carrier geometry stay native to 2D. The setup-only
+clipping, gravity, and carrier geometry stay native to 2D. The planar
 profile can opt out of native jump input while retaining the same body
 capabilities. Effective settings and continuation still use Navigator2D
 record schema 2.
@@ -80,22 +80,85 @@ launches. The three ordinary motion pairs stayed at 0 B per pair and the
 ladder pair stayed at 12,560 B. The supported side-view pair's median was
 511 µs before and 509 µs after, within the observed launch variation.
 
-## Remaining shared behavior and parity
+## Locomotion module matrix
 
-Audit both owners for rules that already mean the same thing. Start with the
-existing `ILocomotion` lifecycle, module enablement and replacement, transient
-reset and synchronization, and profile validation. Share those rules through
-the smallest helper or interface that both production paths can use. A
-shared base class is an option if the implementations prove they own the
-same state and lifecycle. Keep vector math, support geometry, and carrier
-transforms in the respective dimensions.
+Spatial profiles require Move, Fall, and Platform. The default also installs
+Jump, Slide, Water, Fly, and Climb as optional modules. The planar columns
+describe existing behavior or the native behavior a future feature would need.
+“N/A” means the spatial behavior has no counterpart in that planar mode.
+[Spatial profile and module contracts](../site/guides/NavMotor.md#setup-and-locomotion-profiles).
 
-Compare all spatial modules with top-down and side-view needs. Document which
-behaviors have direct counterparts, which need native planar implementations,
-and which have no meaningful application in a mode. For each counterpart,
-test the shared behavior through both dimensions' normal controller and
-adapter entry points.
+Both planar modes use an X/Z map layer at a fixed world Y embedding. The host
+owns the body's physical world Y. Top-down uses both planar axes for movement
+and turns in the plane. Side-view treats planar Y as gameplay height, with
+horizontal input and an upright body.
 
-Decide whether the profile types can share a public contract after comparing
-the supported module lifecycles. The existing spatial profile holds concrete
-spatial modules.
+| Module | Spatial behavior | Top-down 2D | Side-view 2D | Reuse |
+| --- | --- | --- | --- | --- |
+| Move | Directional acceleration, friction, slope projection, and speed limits. | **Native today.** Bounded analog translation and yaw in the plane. | **Native today.** Horizontal input, logical facing, and speed projected along walkable support. | Share units and accepted-motion rules. Keep direction, support math, and each mode's movement response native. |
+| Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A.** The plane has no elevation axis. | **Native today.** Gravity and accepted vertical continuation through landing and ceiling clips. Terminal speed and controlled descent would be new behavior. | Controlled descent is a candidate for sharing the scalar deceleration and terminal-speed clamp once both callers agree on units and step order. Keep eligibility and landing policy native. |
+| Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | **Native today.** The carrier's stable ID, lifetime, and local anchor determine carry. The body stays upright. Departure-velocity transfer would be a separate feature. | Share the rule that one accepted support sample drives carry exactly once. Keep anchor transforms, attachment data, and departure policy native. |
+| Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can still move an actor across a gap. | **Native today.** A supported launch starts ascent. The configured allowance can permit additional launches during accepted ascent. A launch spends allowance after the host accepts positive ascent. | Already shares `JumpAllowance`. Keep eligibility, impulse or speed, clipping, and launch accounting timing native. |
+| Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | **Native if needed.** Requires downhill tangent motion and explicit contact, braking, and landing rules. Current steep support can fail the grounding test. | Reuse scalar tuning or clamps only when contact and response contracts match. |
+| Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | **N/A** for height-based swimming and buoyancy. A liquid route can use ordinary planar movement. | **Native if needed.** Requires host-supplied water contact and surface state, with planar swim and breach rules. | Water timers or scalar drag are candidates if spatial and side-view behavior agree on activation and exit. |
+| Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | **N/A** for ascent or descent. A gas route can use ordinary planar movement. | **Native if needed.** Requires explicit flight eligibility, in-plane controls, and gravity policy. | Share scalar response rules only after the flight contract is established. Controlled descent belongs to Fall. |
+| Climb | Host-probed attachment, climbing, detach, and mantle validation. | **N/A** for vertical attachment and mantling. | **Host action today.** Authored ladders already use the guide action handoff. Continuous climb or mantle would need planar affordances and a native attached-motion lifecycle. | Reuse attachment or cancellation rules once physical state matches. Keep the geometry and authored-action handoff with their existing owners. |
+
+`Navigator2D` binds a navigation medium at construction and samples physical
+support separately. Treat liquid and gas route eligibility as routing policy.
+Native swimming or flight would need explicit host-supplied physical state.
+Likewise, an authored jump or ladder uses the guide's exact action token and the
+host's accepted landing before guidance advances. [Planar routing and actions](../site/guides/Pathing.md#retained-top-down-guides) ·
+[Side-view guide lifecycle](../site/guides/Navigator.md#following-a-side-view-guide).
+
+Both dimensions already share the closed-motion-frame replacement guard and
+jump allowance. Spatial profiles hold mutable module instances. Replacement
+clears outgoing module transients and retains unchanged slots. The immutable
+planar profile retunes future motion and preserves accepted continuation, spent
+launches, and support. Keep sharing at that level. Revisit a common public
+contract when concrete planar module slots need matching enable, reset, or
+recording behavior. The spatial `LocomotionKind.Core` includes Fall and
+Platform, so it cannot describe top-down's active behaviors.
+[Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
+[Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
+
+## Proposed NavMotor2D boundary
+
+Start with an internal `NavMotor2D` that takes over the existing planar
+motor step for both modes. It synthesizes native targets from explicit intent,
+support, carrier displacement, and timestep, stages frame-local motor state,
+and reconciles accepted motion. It uses one `LocomotionHandler2D` for profile
+and committed motor continuation. This gives `Navigator2D` a motor boundary
+comparable to spatial `Navigator` and `NavMotor`. Public standalone use can
+follow when a host needs the same motor without a navigation map or guide.
+
+`Navigator2D` retains the fixed-frame transaction, host callbacks, guide
+selection and proofs, authored-action tokens, accepted pose and velocity
+publication, occupancy, and the schema 2 record shell. Pass bounded guided
+intent to the motor and preserve the existing treatment of certified side-view
+stages and authored action targets. Sample side-view carrier motion once before
+the guide check and reuse that displacement in the fallback if the stage
+rejects. Stage checked reconciliation before publishing any accepted state.
+The host resolves the Gravitas bodies once per batch. `GravitasNavigator2D`
+binds each body, verifies the resolve and samples support and carrier identity.
+[Planar prepare and commit](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs) ·
+[Gravitas frame order](../site/guides/Gravitas.md#one-fixed-frame).
+
+### First implementation checks
+
+- Compare exact requested and accepted motion against the committed baseline
+  through `Navigator2D` and `GravitasNavigator2D`. Exercise top-down yaw and
+  clipping, side-view jump allowance and landing, carrier rebind and carry,
+  and guided slope and authored-action motion.
+- Verify rejected and stale commits preserve the transaction contract, and
+  replay schema 2 continuation through JSON and MemoryPack, including a
+  mid-ascent tuning swap. Keep the existing two-actor Gravitas resolve check.
+- Keep the warm allocation check and compare the existing
+  `NavigationPlanarFrameBenchmarks` before and after. Run the applicable
+  `Release` and `ReleaseLean` suites and raw coverage gates.
+
+After that extraction, controlled descent is the strongest candidate for a
+first shared algorithm if side-view needs it. Verify changes to shared rules
+through their planar and spatial production callers. For Slide, Water, Fly, or
+active Climb, define the gameplay use case and the authoritative host inputs
+before adding a planar module.

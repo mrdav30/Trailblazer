@@ -26,7 +26,7 @@ public abstract partial class Navigator2D
         int outward = swap && (delta.X > Fixed64.Zero) == (delta.Y > Fixed64.Zero) ? -1 : 1;
         int openSide = direction * outward;
 
-        Fixed64 distance = Locomotion.MoveDistance(_context.DeltaTime);
+        Fixed64 distance = _motor.MoveDistance(_context.DeltaTime);
         // Allow for major-coordinate rounding and up to two raw units of minor offset at the origin.
         Fixed64 travel = FixedMath.Max(Fixed64.Zero, distance - Fixed64.FromRaw(4));
         bool lengthFits = span.TryGetMagnitudeCeiling(out Fixed64 length);

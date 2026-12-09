@@ -91,15 +91,16 @@ public abstract partial class Navigator2D
     private NavigationPose2D PrepareMotorTarget(Vector2d center, in NavigationInput2D input, bool carrierSampled)
     {
         if (NavigationProfile.Mode == NavigationMode2D.TopDown)
-            return Locomotion.PrepareTopDownTarget(center, Pose, input, _context.DeltaTime);
+            return _motor.PrepareTopDownTarget(center, Pose, input, _context.DeltaTime);
 
-        center = Locomotion.PrepareSideViewCenter(center, Pose.Center, input, _context.DeltaTime,
+        center = _motor.PrepareSideViewCenter(center, Pose.Center, input, _context.DeltaTime,
             NavigationProfile.Capabilities, _sideViewStagePrepared);
         if (!_sideViewStagePrepared)
         {
+            // Free motion checks its native target before host I/O. A rejected guide already sampled carry.
             if (!carrierSampled)
-                Locomotion.PreparedCarry = ReadCarrierDisplacement();
-            center = Locomotion.ApplyPreparedCarry(center);
+                _motor.PreparedCarry = ReadCarrierDisplacement();
+            center = _motor.ApplyPreparedCarry(center);
         }
         return new NavigationPose2D(center, Fixed64.Zero);
     }
@@ -107,13 +108,9 @@ public abstract partial class Navigator2D
     private Vector2d ReadCarrierDisplacement()
     {
         if (!IsGrounded || Support!.Value.Carrier is not NavigationCarrier2D carrier
-            || !TryReadCarrierPose(carrier.StableId, carrier.Lifetime, out NavigationPose2D current)
-            || (current.Center == carrier.Pose.Center && current.RotationRadians == carrier.Pose.RotationRadians))
+            || !TryReadCarrierPose(carrier.StableId, carrier.Lifetime, out NavigationPose2D current))
             return Vector2d.Zero;
-        if (!Vector2d.TryGetRelativeOffset(current.Center, carrier.LocalAnchor, current.RotationRadians,
-            carrier.Pose.Center, carrier.LocalAnchor, carrier.Pose.RotationRadians, out var carry))
-            throw new OverflowException("The carrier displacement is outside the representable plane.");
-        return carry;
+        return NavMotor2D.GetCarrierDisplacement(carrier, current);
     }
 
     private void ValidateMotionResult(in NavigationMotionResult2D result)

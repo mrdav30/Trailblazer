@@ -125,6 +125,25 @@ public sealed partial class Navigator2DSupportTests
     }
 
     [Fact]
+    public void OverflowingAcceptedDisplacementPreservesPreviouslyCommittedState()
+    {
+        using var context = Scene();
+        var pose = new NavigationPose2D(new Vector2d(Fixed64.MinValue, Fixed64.Zero), Fixed64.Zero);
+        using var host = new Host(context, pose: pose);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        context.Simulate();
+        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Accept(new Vector2d(Fixed64.MaxValue, Fixed64.Zero), null);
+
+        Assert.Throws<OverflowException>(host.CommitFrameMotion);
+        host.Pose.Should().Be(pose);
+        host.Velocity.Should().Be(Vector2d.Zero);
+        host.Support.Should().Be(Ground);
+        Assert.Throws<InvalidOperationException>(host.CommitFrameMotion);
+    }
+
+    [Fact]
     public void SideViewHostStepsReplayExactlyAndRemainAllocationFreeWhenWarm()
     {
         List<(Vector2d Center, Vector2d Velocity, Vector2d Facing, bool Grounded)> Run(bool allowExtraJump, bool useProfile)
@@ -236,6 +255,28 @@ public sealed partial class Navigator2DSupportTests
         host.Dispose();
         using var below = new Host(context, pose: new NavigationPose2D(new Vector2d(Fixed64.Zero, Fixed64.MinValue), Fixed64.Zero));
         below.Invoking(h => h.PrepareFrameMotion(Vector2d.Zero)).Should().Throw<OverflowException>();
+    }
+
+    [Fact]
+    public void OverflowingNativeJumpTargetRejectsBeforeSamplingTheCarrier()
+    {
+        using var context = Scene();
+        var pose = new NavigationPose2D(new Vector2d(Fixed64.Zero, Fixed64.MaxValue), Fixed64.Zero);
+        using var host = new Host(context, pose: pose);
+        var support = new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
+            new NavigationCarrier2D(7, 11, default, default));
+        host.Sample(support);
+        host.RefreshSupport();
+        host.IsGrounded.Should().BeTrue();
+        int carrierReads = 0;
+        host.OnCarrier = () => carrierReads++;
+
+        context.Simulate();
+        Assert.Throws<OverflowException>(() => host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Zero, true)));
+        carrierReads.Should().Be(0);
+        host.Request.Should().Be(default(NavigationMotionRequest2D));
+        host.Pose.Should().Be(pose);
+        host.Support.Should().Be(support);
     }
 
     [Fact]

@@ -85,7 +85,9 @@ support loss does not change this navigation intent.
 ### Configure planar locomotion
 
 [`LocomotionHandler2D`](xref:Trailblazer.Navigation.Motor.LocomotionHandler2D)
-owns each actor's native motion state. For top-down or
+owns each actor's locomotion profile and committed motor state.
+`Navigator2D` stages each frame's target and reconciles accepted motion through
+its internal motor. For top-down or
 side-view setup, continue passing `NavigationMotorSettings2D` to the existing
 constructor, or pass a [`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D)
 as the first argument. A profile

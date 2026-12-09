@@ -122,15 +122,15 @@ Platform, so it cannot describe top-down's active behaviors.
 [Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
 [Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
 
-## Proposed NavMotor2D boundary
+## NavMotor2D extraction
 
-Start with an internal `NavMotor2D` that takes over the existing planar
-motor step for both modes. It synthesizes native targets from explicit intent,
-support, carrier displacement, and timestep, stages frame-local motor state,
-and reconciles accepted motion. It uses one `LocomotionHandler2D` for profile
-and committed motor continuation. This gives `Navigator2D` a motor boundary
-comparable to spatial `Navigator` and `NavMotor`. Public standalone use can
-follow when a host needs the same motor without a navigation map or guide.
+The internal `NavMotor2D` runs the planar motor step for both modes. It
+synthesizes native targets from explicit intent, support, carrier displacement,
+and timestep, stages frame-local motor state, and reconciles accepted motion.
+It uses one `LocomotionHandler2D` for profile and committed motor continuation.
+The navigator stores the motor inline, using its existing per-actor handler.
+Public standalone use can follow when a host needs the same motor without a
+navigation map or guide. [Planar motor](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs).
 
 `Navigator2D` retains the fixed-frame transaction, host callbacks, guide
 selection and proofs, authored-action tokens, accepted pose and velocity
@@ -156,6 +156,21 @@ binds each body, verifies the resolve and samples support and carrier identity.
 - Keep the warm allocation check and compare the existing
   `NavigationPlanarFrameBenchmarks` before and after. Run the applicable
   `Release` and `ReleaseLean` suites and raw coverage gates.
+
+The extraction matches the existing exact side-view traces and Gravitas
+accepted-motion cases. The native target overflow test passes on the baseline
+and the extraction, with zero carrier callbacks before rejection. The
+accepted-displacement overflow test verifies that failed reconciliation
+consumes the prepared result and preserves committed pose, velocity, and
+support. Tested JSON and MemoryPack continuation still uses schema 2.
+Both build profiles pass the full test suites and raw coverage gates in Windows
+package mode and Ubuntu pinned-source mode.
+
+The Ubuntu `NavigationPlanarFrameBenchmarks` comparison against `6a3b03a`
+completed 300 measured operations per scenario per revision across three
+launches. The three ordinary pairs stayed at 0 B per pair and the ladder pair
+stayed at 12,560 B. The supported side-view pair's median was 517 µs before and
+467 µs after. This was one before-and-after timing run.
 
 After that extraction, controlled descent is the strongest candidate for a
 first shared algorithm if side-view needs it. Verify changes to shared rules

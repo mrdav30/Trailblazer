@@ -8,6 +8,7 @@
 using System;
 using Chronicler;
 using FixedMathSharp;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
@@ -18,6 +19,7 @@ public abstract partial class Navigator2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.Navigator2D";
     private const int RecordSchemaVersion = 2;
+    private const int ControlledDescentSchemaVersion = 3;
 
     private bool _resumeSideView;
 
@@ -58,7 +60,10 @@ public abstract partial class Navigator2D : IRecordable
     private void RecordShell(IChronicler chronicler, bool loading)
     {
         string? kind = loading ? null : RecordKind;
-        int schema = loading ? 0 : RecordSchemaVersion;
+        var locomotionProfile = Locomotion.Profile;
+        // Preserve the original wire shape for ordinary profiles. Older readers reject opt-in tuning.
+        int expectedSchema = locomotionProfile.ControlledDescentEnabled ? ControlledDescentSchemaVersion : RecordSchemaVersion;
+        int schema = loading ? 0 : expectedSchema;
         Guid id = GlobalId;
         string? map = _mapId;
         int layer = _binding.LayerIndex;
@@ -68,7 +73,7 @@ public abstract partial class Navigator2D : IRecordable
         var (mode, radius, axis, step, drop, normal, media, capabilities) = (profile.Mode, profile.Radius,
             profile.AxisLength, profile.MaxStepUp, profile.MaxDropDown, profile.MinimumSupportNormalDot,
             profile.AllowedMedia, profile.Capabilities);
-        var settings = Locomotion.Profile.Settings;
+        var settings = locomotionProfile.Settings;
         var (speed, turn, gravity, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
             settings.JumpSpeed, settings.MaxJumpCount);
         RecordValues.Look(chronicler, ref kind, "Kind", null);
@@ -92,10 +97,13 @@ public abstract partial class Navigator2D : IRecordable
         RecordValues.Look(chronicler, ref jump, "JumpSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref jumps, "MaxJumpCount", 0);
 
+        if (schema == ControlledDescentSchemaVersion)
+            RecordControlledDescentTuning(chronicler, locomotionProfile, loading);
+
         if (!loading)
             return;
-        ChronicleGuard.ThrowIfTrue(kind != RecordKind | schema != RecordSchemaVersion,
-            message: "Serialized Navigator2D kind or schema is missing or unsupported.");
+        ChronicleGuard.ThrowIfTrue(kind != RecordKind | schema != expectedSchema,
+            message: "Serialized Navigator2D kind or schema is unsupported or incompatible with the configured profile.");
         ChronicleGuard.ThrowIfTrue(id != GlobalId | map != _mapId | layer != _binding.LayerIndex
             | embedding != _binding.EmbeddingY | medium != _medium
             | !(mode, radius, axis, step, drop, normal, media, capabilities).Equals((profile.Mode, profile.Radius,
@@ -104,6 +112,20 @@ public abstract partial class Navigator2D : IRecordable
             | !(speed, turn, gravity, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
                 settings.JumpSpeed, settings.MaxJumpCount)),
             message: "Serialized Navigator2D must exactly match the configured identity, domain, and tuning.");
+    }
+
+    private static void RecordControlledDescentTuning(IChronicler chronicler, LocomotionProfile2D profile, bool loading)
+    {
+        Fixed64 terminalSpeed = profile.ControlledDescentTerminalSpeed;
+        Fixed64 deceleration = profile.ControlledDescentDeceleration;
+        RecordValues.Look(chronicler, ref terminalSpeed, "ControlledDescentTerminalSpeed", Fixed64.Zero);
+        RecordValues.Look(chronicler, ref deceleration, "ControlledDescentDeceleration", Fixed64.Zero);
+        if (loading)
+        {
+            ChronicleGuard.ThrowIfTrue(terminalSpeed != profile.ControlledDescentTerminalSpeed
+                | deceleration != profile.ControlledDescentDeceleration,
+                message: "Serialized Navigator2D controlled descent must match the configured tuning.");
+        }
     }
 
     private RecordedFrame CaptureRecordedFrame()

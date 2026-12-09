@@ -720,19 +720,8 @@ public partial class NavMotor
     private void ApplyControlledDescentForces(Fixed64 gravityStep)
     {
         FallLocomotion fall = Handler.Fall;
-        Fixed64 terminalVelocity = -fall.ControlledDescentTerminalSpeed;
-        Fixed64 currentVelocity = Handler.Move.FrameVelocity.Y;
-
-        if (currentVelocity < terminalVelocity)
-        {
-            Fixed64 maximumSpeedChange = fall.ControlledDescentDeceleration * DeltaTime;
-            _forceOutput.Y = FixedMath.Min(terminalVelocity, currentVelocity + maximumSpeedChange);
-            return;
-        }
-
-        _forceOutput.Y = FixedMath.Min(
-            Fixed64.Zero,
-            FixedMath.Max(terminalVelocity, currentVelocity - gravityStep));
+        _forceOutput.Y = ControlledDescent.Step(Handler.Move.FrameVelocity.Y, fall.ControlledDescentTerminalSpeed,
+            fall.ControlledDescentDeceleration, DeltaTime, gravityStep);
     }
 
     private void ApplyJumpForce(TrekRequest request)

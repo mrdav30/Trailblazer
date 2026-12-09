@@ -191,9 +191,13 @@ Context-owned world data is separate.
 
 ## Planar Navigator Records
 
-`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema
-version 2. The nested trek uses schema version 2 and records the optional
-arrival radius with the requested destination. Population rejects version 1
+`Navigator2D` uses the record kind `Trailblazer.Navigator2D`. Ordinary profiles
+use schema 2. Profiles with controlled descent use schema 3 and record the
+terminal speed and deceleration. Recreate the shell with matching descent
+tuning and replay the per-frame input after restore. Builds that support
+schema 2 only reject schema 3 records. The nested trek uses schema version 2
+and records the optional arrival radius with the requested destination.
+Population rejects version 1
 shell and trek records before changing the live shell. Create a shell with the
 matching identity, dimensional binding, body profile, and effective motor
 settings. The settings constructor and a `LocomotionProfile2D` with identical
@@ -203,9 +207,9 @@ recreating the shell.
 After runtime replacement, recreate the shell with the profile installed at
 capture. Accepted ascent and spent launches can exceed the current profile's
 jump speed or launch limit, since those settings govern future launches.
-Existing schema 2 snapshots still load. An older build can reject a
-post-replacement snapshot containing ascent or spent launches beyond its
-current tuning checks.
+Existing schema 2 snapshots still load into profiles with ordinary fall
+behavior. An older build can reject a post-replacement snapshot containing
+ascent or spent launches beyond its current tuning checks.
 Publish the world and restore the host body's accepted pose before populating
 the controller. For a saved posture, initialize the body and shell with that
 posture's envelope.

@@ -96,7 +96,7 @@ horizontal input and an upright body.
 | Module | Spatial behavior | Top-down 2D | Side-view 2D | Reuse |
 | --- | --- | --- | --- | --- |
 | Move | Directional acceleration, friction, slope projection, and speed limits. | **Native today.** Bounded analog translation and yaw in the plane. | **Native today.** Horizontal input, logical facing, and speed projected along walkable support. | Share units and accepted-motion rules. Keep direction, support math, and each mode's movement response native. |
-| Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A.** The plane has no elevation axis. | **Native today.** Gravity and accepted vertical continuation through landing and ceiling clips. Terminal speed and controlled descent would be new behavior. | Controlled descent is a candidate for sharing the scalar deceleration and terminal-speed clamp once both callers agree on units and step order. Keep eligibility and landing policy native. |
+| Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A.** The plane has no elevation axis. | **Native today.** Gravity and accepted vertical continuation through landing and ceiling clips, with opt-in controlled descent during an existing fall. | Share the scalar deceleration and terminal-speed clamp for controlled descent. Keep eligibility, ordinary gravity, and landing native. |
 | Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | **Native today.** The carrier's stable ID, lifetime, and local anchor determine carry. The body stays upright. Departure-velocity transfer would be a separate feature. | Share the rule that one accepted support sample drives carry exactly once. Keep anchor transforms, attachment data, and departure policy native. |
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can still move an actor across a gap. | **Native today.** A supported launch starts ascent. The configured allowance can permit additional launches during accepted ascent. A launch spends allowance after the host accepts positive ascent. | Already shares `JumpAllowance`. Keep eligibility, impulse or speed, clipping, and launch accounting timing native. |
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | **Native if needed.** Requires downhill tangent motion and explicit contact, braking, and landing rules. Current steep support can fail the grounding test. | Reuse scalar tuning or clamps only when contact and response contracts match. |
@@ -172,8 +172,35 @@ launches. The three ordinary pairs stayed at 0 B per pair and the ladder pair
 stayed at 12,560 B. The supported side-view pair's median was 517 µs before and
 467 µs after. This was one before-and-after timing run.
 
-After that extraction, controlled descent is the strongest candidate for a
-first shared algorithm if side-view needs it. Verify changes to shared rules
-through their planar and spatial production callers. For Slide, Water, Fly, or
-active Climb, define the gameplay use case and the authoritative host inputs
-before adding a planar module.
+## Side-view controlled descent
+
+Use the parachute case to share the scalar fixed-step response with the spatial
+motor. The host opts in through `LocomotionProfile2D.WithControlledDescent`
+and holds the request through ordered `NavigationInput2D` values. Side-view
+uses committed downward motor velocity and support to admit the request.
+Horizontal control, ordinary gravity, and accepted landing stay native to
+each dimension. Certified planar guide stages and authored actions keep their
+existing motion. Verify both motor callers through the host and Gravitas
+entry points, including fixed-point rounding and release and redeployment.
+
+Ordinary planar profiles retain schema 2. Opt-in profiles use schema 3 so
+previous readers reject records that require descent tuning. Save and restore
+the committed vertical continuation and matching tuning, and replay the host
+request as input. [Side-view input and tuning](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
+[Planar records](../site/guides/Serialization.md#planar-navigator-records).
+
+The host-resolved tests cover release, redeployment, a fixed-point half-unit
+rounding tie, runtime profile disable, and continuation with matching tuning
+through JSON and MemoryPack. A Gravitas batch compares exact accepted
+controlled and free-fall motion before both actors land. The existing spatial
+controlled-descent trace still passes. Windows package mode and Ubuntu
+pinned-source mode passed both profiles and the raw coverage gates.
+
+The ordinary planar frame benchmarks against `d50935a` completed 600
+measured pairs per scenario per revision across both run orders. The three
+ordinary pairs stayed at 0 B and the ladder pair stayed at 12,560 B.
+Supported side-view timing moved in opposite directions between run orders,
+so these runs establish allocation parity and leave timing inconclusive.
+
+For Slide, Water, Fly, or active Climb, define the gameplay use case and the
+authoritative host inputs before adding a planar module.

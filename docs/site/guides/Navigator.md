@@ -138,6 +138,31 @@ permission. Airborne motion integrates gravity with the fixed step. Accepted
 ceiling clipping limits subsequent ascent. A fresh walkable landing resets fall
 speed and replenishes the jump allowance.
 
+For parachute-style braking, configure a side-view locomotion profile with
+`WithControlledDescent(terminalSpeed, deceleration)`. Both values are positive
+magnitudes in world units per second and world units per second squared,
+respectively. Request it on each frame that needs braking.
+
+```csharp
+// Settings and the navigator already exist. Run this between fixed frames.
+navigator.SetLocomotionProfile(new LocomotionProfile2D(settings)
+    .WithControlledDescent(Fixed64.One, (Fixed64)4));
+
+// Pass this input to PrepareFrameMotion during each requested frame.
+var input = new NavigationInput2D(Vector2d.Right, jumpRequested: false)
+    .WithControlledDescent();
+```
+
+The request takes effect once the actor has downward motor velocity from an
+accepted frame and still lacks walkable grounding. Faster falls slow toward
+the terminal speed by at most the configured deceleration per second. At that
+speed, the controller holds the downward limit. Slower falls accelerate under
+gravity up to that limit. Horizontal input retains its
+usual speed. Release the request or install a profile with
+`WithoutControlledDescent()` to resume ordinary gravity. The host still resolves
+landing. Certified side-view guide stages and authored action targets retain
+their own motion rules.
+
 `ReadAcceptedMotion` receives a nullable request and returns the accepted pose
 with a support status. Found carries a physical witness, unit normal,
 non-negative friction, and optional carrier binding. The controller applies its

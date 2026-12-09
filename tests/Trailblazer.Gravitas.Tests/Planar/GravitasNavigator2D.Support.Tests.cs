@@ -28,6 +28,56 @@ public sealed partial class GravitasNavigator2DSupportTests
     private static readonly PhysicsQueryBudget SupportBudget = new(4096, 4096, 4096);
 
     [Fact]
+    public void SideView_ControlledDescentAndFreeFallCommitThroughOneResolve()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        var settings = new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var profile = new LocomotionProfile2D(settings).WithControlledDescent(Fixed64.One, (Fixed64)4);
+        var startHeight = Fixed64.FromFraction(5, 2);
+        var probeDistance = Fixed64.FromFraction(1, 64);
+        var left = new Vector2d(-Fixed64.Two, startHeight);
+        var right = new Vector2d(Fixed64.Two, startHeight);
+        using var controlled = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, left, Standing),
+            MapId, new Guid("4c042fe6-123f-46ad-a123-23c54ffa9770"), Standing, supportProbeDistance: probeDistance);
+        using var free = new GravitasNavigator2D(navigation, CreateCapsule(physics, right, Standing),
+            MapId, new Guid("108feade-5baf-4fb7-bab7-92f6ac3ccd2b"), Standing, settings, supportProbeDistance: probeDistance);
+        var deploy = default(NavigationInput2D).WithControlledDescent();
+        AdvanceBoth(default);
+        AdvanceBoth(default);
+        AdvanceBoth(deploy);
+        controlled.Velocity.Y.Should().Be(-Fixed64.FromFraction(7, 4));
+        free.Velocity.Y.Should().Be(-(Fixed64)3);
+        AssertAcceptedPose(controlled, new Vector2d(left.X, startHeight - Fixed64.FromFraction(19, 64)));
+        AssertAcceptedPose(free, new Vector2d(right.X, startHeight - Fixed64.FromFraction(6, 16)));
+
+        for (int i = 0; i < 24 && !controlled.IsGrounded; i++)
+            AdvanceBoth(deploy);
+        controlled.IsGrounded.Should().BeTrue();
+        free.IsGrounded.Should().BeTrue();
+        var landing = Fixed64.One + Fixed64.Half;
+        AssertAcceptedPose(controlled, new Vector2d(left.X, landing));
+        AssertAcceptedPose(free, new Vector2d(right.X, landing));
+        AdvanceBoth(deploy);
+        controlled.Velocity.Should().Be(Vector2d.Zero);
+
+        void AdvanceBoth(NavigationInput2D input)
+        {
+            navigation.Simulate();
+            physics.Simulate();
+            controlled.PrepareFrameMotion(input);
+            free.PrepareFrameMotion(input);
+            physics.LateSimulate();
+            controlled.CommitFrameMotion();
+            free.CommitFrameMotion();
+            navigation.LateSimulate();
+        }
+    }
+
+    [Fact]
     public void SideView_ShouldCommitAnOptionalJumpWithOnePhysicsResolveForBothActors()
     {
         using var world = new GridWorld();

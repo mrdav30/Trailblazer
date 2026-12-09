@@ -29,7 +29,7 @@ public sealed class LocomotionHandler2D
 
     internal void ApplyProfile(LocomotionProfile2D profile)
     {
-        profile.Settings.Validate(Mode);
+        profile.Validate(Mode);
         // The profile controls future motion. Accepted velocity and spent launches belong to this actor.
         Profile = profile;
     }

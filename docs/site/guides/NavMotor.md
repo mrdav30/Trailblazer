@@ -207,6 +207,9 @@ locomotion states within Gas; they are not alternate traversal media.
 
 ### Fall-preserving controlled descent
 
+Side-view actors use the same vertical speed rule with their own accepted
+support and fall continuation. See [side-view input and tuning](Navigator.md#prepare-and-commit-side-view-motion).
+
 `FallLocomotion` can optionally provide controlled descent without entering
 flight. The host configures `CanControlDescent`, a positive
 `ControlledDescentTerminalSpeed`, a positive `ControlledDescentDeceleration`,

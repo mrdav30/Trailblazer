@@ -68,7 +68,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         ChronicleGuard.ThrowIfArgument(string.IsNullOrWhiteSpace(initialMapId), nameof(initialMapId));
         ChronicleGuard.ThrowIfArgument(globalId == Guid.Empty, nameof(globalId));
         profile.Validate(nameof(profile));
-        locomotionProfile.Settings.Validate(profile.Mode);
+        locomotionProfile.Validate(profile.Mode);
         ChronicleGuard.ThrowIfArgument(NavigationCell.ToMedia(medium) == TraversalMedia.None, nameof(medium));
         ChronicleGuard.ThrowIfArgument((profile.AllowedMedia & NavigationCell.ToMedia(medium)) == 0, nameof(medium));
         ChronicleGuard.ThrowIfArgument(!context.Pathing.TryGetPlanarBinding(initialMapId, out _binding)

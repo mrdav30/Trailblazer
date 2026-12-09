@@ -9,16 +9,21 @@ using FixedMathSharp;
 
 namespace Trailblazer.Navigation;
 
-/// <summary>Describes one frame of analog movement, jump permission, and optional facing intent.</summary>
+/// <summary>Describes one frame of analog movement, jump, facing, and controlled-descent intent.</summary>
 public readonly struct NavigationInput2D
 {
     /// <summary>Creates input. Null movement selects guidance; explicit movement replaces it.</summary>
     public NavigationInput2D(Vector2d? move, bool jumpRequested, Vector2d? facing = null, bool blockJump = false)
+        : this(move, jumpRequested, facing, blockJump, false) { }
+
+    private NavigationInput2D(Vector2d? move, bool jumpRequested, Vector2d? facing, bool blockJump,
+        bool controlledDescentRequested)
     {
         Move = move;
         JumpRequested = jumpRequested;
         Facing = facing;
         BlockJump = blockJump;
+        ControlledDescentRequested = controlledDescentRequested;
     }
 
     /// <summary>Gets movement of magnitude at most one, or null for guidance.</summary>
@@ -32,4 +37,10 @@ public readonly struct NavigationInput2D
 
     /// <summary>Gets whether the host denies a jump this frame.</summary>
     public bool BlockJump { get; }
+
+    /// <summary>Gets whether the host requests controlled descent this frame.</summary>
+    public bool ControlledDescentRequested { get; }
+
+    /// <summary>Returns this frame's input with a request for controlled descent while falling in side-view.</summary>
+    public NavigationInput2D WithControlledDescent() => new(Move, JumpRequested, Facing, BlockJump, true);
 }

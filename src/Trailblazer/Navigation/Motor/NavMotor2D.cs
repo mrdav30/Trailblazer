@@ -76,8 +76,7 @@ internal struct NavMotor2D
         _preparedVertical = _preparedJump ? settings.JumpSpeed : Locomotion.VerticalVelocity;
         if (!Locomotion.IsGrounded || _preparedJump)
         {
-            if (!Fixed64.TryMultiplyAdd(-settings.Gravity, deltaTime, _preparedVertical, out _preparedVertical))
-                throw new OverflowException("The vertical motor speed is outside the representable plane.");
+            _preparedVertical = StepVertical(input.ControlledDescentRequested, settings.Gravity, deltaTime);
             return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
         }
 
@@ -85,6 +84,23 @@ internal struct NavMotor2D
         // Preserve speed along the walkable tangent rather than adding energy on slopes.
         Fixed64 travel = center.X - previousCenter.X;
         return Add(previousCenter, new Vector2d(Multiply(travel, support.Normal.Y), Multiply(travel, -support.Normal.X)));
+    }
+
+    private readonly Fixed64 StepVertical(bool controlledDescentRequested, Fixed64 gravity, Fixed64 deltaTime)
+    {
+        if (controlledDescentRequested && _preparedVertical < Fixed64.Zero)
+        {
+            var profile = Locomotion.Profile;
+            if (profile.ControlledDescentEnabled)
+            {
+                return ControlledDescent.Step(_preparedVertical, profile.ControlledDescentTerminalSpeed,
+                    profile.ControlledDescentDeceleration, deltaTime, gravity * deltaTime);
+            }
+        }
+
+        if (!Fixed64.TryMultiplyAdd(-gravity, deltaTime, _preparedVertical, out Fixed64 velocity))
+            throw new OverflowException("The vertical motor speed is outside the representable plane.");
+        return velocity;
     }
 
     internal readonly Vector2d ApplyPreparedCarry(Vector2d center) =>

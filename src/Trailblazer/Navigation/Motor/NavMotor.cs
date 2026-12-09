@@ -234,9 +234,7 @@ public partial class NavMotor : IRecordable
     {
         ChronicleGuard.ThrowIfNull(profile, nameof(profile));
 
-        ChronicleGuard.ThrowIfTrue(
-            TraversalInProgress,
-            message: "Cannot change locomotion composition while a traversal frame is in progress.");
+        LocomotionProfileLifecycle.RequireClosedFrame(TraversalInProgress);
 
         Handler.ApplyProfile(profile);
 

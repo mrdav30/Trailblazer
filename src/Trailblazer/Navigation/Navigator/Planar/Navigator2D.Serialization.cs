@@ -148,11 +148,11 @@ public abstract partial class Navigator2D : IRecordable
     private void ValidateRecordedFrame(in RecordedFrame frame)
     {
         bool sideView = _binding.Mode == NavigationMode2D.SideView;
+        // A profile swap can lower future launch speed or allowance during accepted ascent.
         ChronicleGuard.ThrowIfTrue(frame.Rotation < -Fixed64.Pi | frame.Rotation >= Fixed64.Pi
             | (sideView & frame.Rotation != Fixed64.Zero)
             | (frame.Facing != Vector2d.Right & frame.Facing != -Vector2d.Right)
-            | frame.JumpCount < 0 | frame.JumpCount > Locomotion.Profile.Settings.MaxJumpCount
-            | (frame.VerticalVelocity > Fixed64.Zero & (frame.JumpCount == 0 | frame.VerticalVelocity > Locomotion.Profile.Settings.JumpSpeed))
+            | frame.JumpCount < 0 | (frame.VerticalVelocity > Fixed64.Zero & frame.JumpCount == 0)
             | (!sideView & (frame.VerticalVelocity != Fixed64.Zero | frame.JumpCount != 0 | frame.Facing != Vector2d.Right)),
             message: "Serialized Navigator2D pose, facing, or motor continuation is invalid.");
         ChronicleGuard.ThrowIfTrue(frame.CarrierId < 0 | frame.CarrierRotation < -Fixed64.Pi

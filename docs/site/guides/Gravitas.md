@@ -134,6 +134,11 @@ the first argument to `GravitasNavigator2D`, followed by the context, body,
 map ID, actor ID, and body profile. Both constructors use the same frame
 order and support setup. See [planar locomotion configuration](Navigator.md#configure-planar-locomotion).
 
+To replace locomotion at runtime, call `navigator.SetLocomotionProfile(...)`
+after the all-prepare, one-resolve, all-commit sequence and the navigation
+context's late step. The next batch uses the new tuning. The registered body,
+its collider, and current support carry forward.
+
 Side-view needs a positive `supportProbeDistance`. The probe starts at the
 accepted lower cap center and sweeps toward negative planar Y. Gravitas applies
 its physical collision filters and the supplied layer mask, which defaults to

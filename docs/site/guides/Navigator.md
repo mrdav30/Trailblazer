@@ -104,6 +104,23 @@ The body profile still controls navigation capabilities, including admission
 for authored traversal actions. The handler exposes the installed tuning
 through `navigator.Locomotion.Profile`.
 
+### Replace planar locomotion between fixed frames
+
+Call `navigator.SetLocomotionProfile(replacement)` after the context's
+`LateSimulate()` returns and before its next `Simulate()`. The replacement
+takes effect synchronously, and the next frame prepares with the new settings.
+Calls during an open frame or while motion is prepared throw
+`InvalidOperationException`. A profile with tuning incompatible with the
+current planar mode throws `ArgumentException`.
+
+The accepted pose, velocity, facing, support, carrier, and current route or
+authored action carry forward. In side-view, new gravity applies on the next
+step. Lowering jump speed or disabling jump input leaves accepted ascent in
+progress, and changing the launch limit counts the launches already spent in
+that airtime. Fresh walkable grounding replenishes the allowance.
+For body geometry and clearance changes, use
+[planar body profile replacement](#replacing-a-planar-profile).
+
 ### Prepare and commit side-view motion
 
 Use `NavigationInput2D` to supply horizontal analog movement, a jump input edge,

@@ -50,15 +50,8 @@ public sealed partial class GravitasNavigator2DSupportTests
         jumper.IsGrounded.Should().BeTrue();
         walker.IsGrounded.Should().BeTrue();
 
-        navigation.Simulate();
-        physics.Simulate();
         var command = new NavigationInput2D(Vector2d.Right, true);
-        jumper.PrepareFrameMotion(command);
-        walker.PrepareFrameMotion(command);
-        physics.LateSimulate();
-        jumper.CommitFrameMotion();
-        walker.CommitFrameMotion();
-        navigation.LateSimulate();
+        AdvanceBoth();
 
         AssertAcceptedPose(jumper, left + new Vector2d(Fixed64.One, Fixed64.FromFraction(3, 16)));
         AssertAcceptedPose(walker, right + Vector2d.Right);
@@ -66,6 +59,31 @@ public sealed partial class GravitasNavigator2DSupportTests
         walker.Velocity.Should().Be(Vector2d.Right * (Fixed64)16);
         jumper.IsGrounded.Should().BeFalse();
         walker.IsGrounded.Should().BeTrue();
+
+        var walking = jumping.WithoutJump();
+        var support = walker.Support;
+        jumper.SetLocomotionProfile(walking);
+        walker.SetLocomotionProfile(jumping);
+        walker.IsGrounded.Should().BeTrue();
+        walker.Support.Should().Be(support);
+        AdvanceBoth();
+
+        AssertAcceptedPose(jumper, left + new Vector2d(Fixed64.Two, Fixed64.FromFraction(5, 16)));
+        AssertAcceptedPose(walker, right + new Vector2d(Fixed64.Two, Fixed64.FromFraction(3, 16)));
+        jumper.Velocity.Y.Should().Be(Fixed64.Two);
+        walker.Velocity.Y.Should().Be((Fixed64)3);
+
+        void AdvanceBoth()
+        {
+            navigation.Simulate();
+            physics.Simulate();
+            jumper.PrepareFrameMotion(command);
+            walker.PrepareFrameMotion(command);
+            physics.LateSimulate();
+            jumper.CommitFrameMotion();
+            walker.CommitFrameMotion();
+            navigation.LateSimulate();
+        }
     }
 
     [Fact]

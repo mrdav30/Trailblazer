@@ -29,8 +29,15 @@ public sealed class LocomotionHandler2D
         SupportStatus = InitialSupportStatus;
     }
 
-    /// <summary>Gets the setup-time profile bound to this handler.</summary>
-    public LocomotionProfile2D Profile { get; }
+    /// <summary>Gets the active profile bound to this handler.</summary>
+    public LocomotionProfile2D Profile { get; private set; }
+
+    internal void ApplyProfile(LocomotionProfile2D profile)
+    {
+        profile.Settings.Validate(_mode);
+        // The profile controls future motion. Accepted velocity and spent launches belong to this actor.
+        Profile = profile;
+    }
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
     internal Fixed64 VerticalVelocity { get; private set; }

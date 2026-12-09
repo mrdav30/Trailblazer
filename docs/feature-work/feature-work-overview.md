@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Planar and Spatial Locomotion Parity](2026-12-07-planar-locomotion-profiles-plan.md)
-  - Setup-time planar profiles share jump accounting with spatial locomotion.
-    Next, define the module matrix and fixed-frame profile replacement.
+  - Planar profiles support setup and fixed-frame replacement. Next, define
+    the planar and spatial module matrix and compare their lifecycles.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

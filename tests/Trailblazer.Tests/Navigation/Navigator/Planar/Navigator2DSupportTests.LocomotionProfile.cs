@@ -3,12 +3,180 @@ using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
 using Xunit;
 
 namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DSupportTests
 {
+    [Fact]
+    public void TopDownReplacementWaitsForTheWholeFixedFrame()
+    {
+        using var context = Scene(NavigationMode2D.TopDown);
+        var body = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
+            Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
+        var initial = new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
+        var faster = new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.Two, Fixed64.Two, Fixed64.Zero, Fixed64.Zero));
+        using var host = new Host(context, body, initial);
+        var command = new NavigationInput2D(Vector2d.Right, false, Vector2d.Forward);
+        using var late = context.RegisterOnLateSimulate("late-profile-replacement", 0,
+            () => Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(faster)));
+
+        context.Simulate();
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(faster));
+        host.PrepareFrameMotion(command);
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(faster));
+        CommitTarget();
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(faster));
+        context.LateSimulate();
+
+        var accepted = host.Pose;
+        accepted.Should().Be(new NavigationPose2D(Vector2d.Right * Fixed64.FromFraction(1, 16), Fixed64.Zero));
+        var cell = host.LastCommittedCell;
+        Assert.Throws<ArgumentException>(() => host.SetLocomotionProfile(new LocomotionProfile2D(Settings)));
+        host.Locomotion.Profile.Settings.Should().Be(initial);
+        host.SetLocomotionProfile(faster);
+        host.Pose.Should().Be(accepted);
+        host.LastCommittedCell.Should().Be(cell);
+        context.Simulate();
+        host.PrepareFrameMotion(command);
+        CommitTarget();
+        context.LateSimulate();
+        host.Pose.Should().Be(new NavigationPose2D(Vector2d.Right * Fixed64.FromFraction(3, 16),
+            Fixed64.FromFraction(1, 8)));
+
+        void CommitTarget()
+        {
+            host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NotApplicable);
+            host.CommitFrameMotion();
+        }
+    }
+
+    [Fact]
+    public void ProfileReplacementRequiresClosedContextAndNoPreparedTarget()
+    {
+        using var context = Scene();
+        using var host = new Host(context);
+        var walking = host.Locomotion.Profile.WithoutJump();
+        context.Simulate();
+        host.PrepareFrameMotion(Vector2d.Zero);
+        using (context.RegisterOnLateSimulate("interrupted-late", 0, () => throw new InvalidOperationException()))
+            Assert.Throws<InvalidOperationException>(context.LateSimulate);
+        host.Accept(host.Request.Target.Center, null);
+        host.CommitFrameMotion();
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(walking));
+
+        // Even if the host calls the late step too early, a submitted target still owns its settings.
+        context.Simulate();
+        host.PrepareFrameMotion(Vector2d.Zero);
+        context.LateSimulate();
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(walking));
+        host.Accept(host.Request.Target.Center, null);
+        host.CommitFrameMotion();
+        host.SetLocomotionProfile(walking);
+        host.Locomotion.Profile.JumpEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TuningReplacementKeepsTheCommittedCarrierForTheNextFrame()
+    {
+        using var context = Scene();
+        using var host = new Host(context);
+        var carrier = new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
+            new NavigationCarrier2D(7, 11, default, default));
+        host.Sample(carrier);
+        host.RefreshSupport();
+        host.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, Fixed64.Zero);
+        var next = new LocomotionProfile2D(new NavigationMotorSettings2D(
+            Fixed64.Two, Fixed64.Zero, Settings.Gravity, Fixed64.Zero));
+
+        host.SetLocomotionProfile(next);
+        host.IsGrounded.Should().BeTrue();
+        host.Support.Should().Be(carrier);
+        Step(context, host, new NavigationInput2D(Vector2d.Right, true));
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(3, 8));
+    }
+
+    [Fact]
+    public void APreviousLateStepCannotCloseAFrameAdvancedByItsHook()
+    {
+        using var context = Scene();
+        using var host = new Host(context);
+        var walking = host.Locomotion.Profile.WithoutJump();
+        context.Simulate();
+        using (context.RegisterOnLateSimulate("advance-in-late", 0, context.Simulate))
+            context.LateSimulate();
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(walking));
+        context.Reset();
+        host.SetLocomotionProfile(walking);
+        host.Locomotion.Profile.JumpEnabled.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void SwappingJumpProfilesDuringAscentPreservesSpentLaunchesAcrossRestore(bool memoryPack)
+    {
+        using var context = Scene();
+        using var restoredContext = Scene();
+        using var host = new Host(context, settings: ExtraJumpSettings);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        var jump = new NavigationInput2D(null, true);
+        Step(context, host, jump);
+        Step(context, host, jump);
+        host.Velocity.Y.Should().Be((Fixed64)3);
+        host.Sample(null);
+        host.RefreshSupport();
+
+        var reduced = new LocomotionProfile2D(new NavigationMotorSettings2D(
+            Settings.MoveSpeed, Fixed64.Zero, (Fixed64)8, Fixed64.Two, maxJumpCount: 1));
+        var disabled = reduced.WithoutJump();
+        var accepted = host.Pose;
+        host.SetLocomotionProfile(disabled);
+        host.Pose.Should().Be(accepted);
+        host.Velocity.Y.Should().Be((Fixed64)3);
+        object record = SerializationUtility.SerializeRecord(host, memoryPack);
+        using var restored = new Host(disabled, restoredContext, pose: accepted);
+        SerializationUtility.PopulateRecord(restored, record, memoryPack);
+        Step(context, host, jump);
+        Step(restoredContext, restored, jump);
+        restored.Pose.Should().Be(host.Pose);
+        restored.Velocity.Y.Should().Be(Fixed64.FromFraction(5, 2));
+
+        host.SetLocomotionProfile(reduced);
+        restored.SetLocomotionProfile(reduced);
+        Step(context, host, jump);
+        Step(restoredContext, restored, jump);
+        restored.Pose.Should().Be(host.Pose);
+        restored.Velocity.Y.Should().Be(Fixed64.Two);
+
+        for (int i = 0; i < 16 && !restored.IsGrounded; i++)
+        {
+            AdvanceToFloor(context, host);
+            AdvanceToFloor(restoredContext, restored);
+            restored.Pose.Should().Be(host.Pose);
+            restored.Velocity.Should().Be(host.Velocity);
+        }
+        restored.IsGrounded.Should().BeTrue();
+        Step(restoredContext, restored, jump);
+        restored.Velocity.Y.Should().Be(Fixed64.FromFraction(3, 2));
+
+        static void AdvanceToFloor(TrailblazerWorldContext context, Host actor)
+        {
+            context.Simulate();
+            actor.PrepareFrameMotion(Vector2d.Zero);
+            var target = actor.Request.Target.Center;
+            bool landed = target.Y <= Fixed64.Zero;
+            actor.Accept(landed ? Vector2d.Zero : target, landed ? Ground : null);
+            actor.CommitFrameMotion();
+            context.LateSimulate();
+        }
+    }
+
     [Fact]
     public void SideViewLocomotionProfilesKeepJumpOptionalAndStatePerActor()
     {

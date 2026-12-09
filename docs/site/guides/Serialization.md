@@ -200,6 +200,12 @@ settings. The settings constructor and a `LocomotionProfile2D` with identical
 effective settings can restore the same record. A profile configured with
 `WithoutJump()` has an effective jump speed of zero. Supply that tuning when
 recreating the shell.
+After runtime replacement, recreate the shell with the profile installed at
+capture. Accepted ascent and spent launches can exceed the current profile's
+jump speed or launch limit, since those settings govern future launches.
+Existing schema 2 snapshots still load. An older build can reject a
+post-replacement snapshot containing ascent or spent launches beyond its
+current tuning checks.
 Publish the world and restore the host body's accepted pose before populating
 the controller. For a saved posture, initialize the body and shell with that
 posture's envelope.

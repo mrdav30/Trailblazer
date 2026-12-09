@@ -54,7 +54,33 @@ top-down motion and side-view support each measured 0 B per pair. The ladder
 pair measured 12,560 B on both revisions. Timing varied substantially by
 launch, so these runs establish allocation parity and leave timing inconclusive.
 
-## Shared behavior and parity
+## Runtime replacement
+
+`Navigator2D.SetLocomotionProfile` shares the spatial rule that an open motion
+frame rejects a profile swap. Planar callers also wait for the navigation
+context's late step to finish, so every actor in the batch prepares and commits
+under its original tuning. Apply valid tuning synchronously at that boundary.
+Keep accepted pose, motion, support, carrier anchors, guidance, and held
+authored actions. Side-view launches already spent belong to the actor until its
+next grounding, and changing jump speed or limits governs future launches.
+Schema 2 records match the installed tuning while validating accepted
+continuation independently of current jump settings.
+
+The host-resolved tests reject swaps after clock advance, with a pending target,
+after commit before the late step, and during late hooks. A top-down actor uses
+the new speed and turn rate on its next frame. Side-view tests preserve attached
+carry, a held authored jump, and spent launches across JSON and MemoryPack
+restore. Two Gravitas actors swap profiles between shared resolves and commit
+their new motion on the next batch. Both build profiles pass the full suites and
+raw coverage gate in Windows package mode and Ubuntu pinned-source mode.
+
+The Ubuntu `NavigationPlanarFrameBenchmarks` comparison against `2469b35`
+completed 300 measured operations per scenario per revision across three
+launches. The three ordinary motion pairs stayed at 0 B per pair and the
+ladder pair stayed at 12,560 B. The supported side-view pair's median was
+511 µs before and 509 µs after, within the observed launch variation.
+
+## Remaining shared behavior and parity
 
 Audit both owners for rules that already mean the same thing. Start with the
 existing `ILocomotion` lifecycle, module enablement and replacement, transient
@@ -70,9 +96,6 @@ and which have no meaningful application in a mode. For each counterpart,
 test the shared behavior through both dimensions' normal controller and
 adapter entry points.
 
-Bring profile replacement up to parity at the fixed-frame boundary. Specify
-what replacement preserves or clears for active modules, then verify
-replacement, rejected mid-frame changes, and accepted-motion continuation
-after restore. Decide whether the profile types can share a public contract
-after proving the first slice. The existing spatial profile holds concrete
+Decide whether the profile types can share a public contract after comparing
+the supported module lifecycles. The existing spatial profile holds concrete
 spatial modules.

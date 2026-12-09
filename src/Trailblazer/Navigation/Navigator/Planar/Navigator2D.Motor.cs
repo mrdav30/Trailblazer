@@ -7,6 +7,7 @@
 
 using System;
 using FixedMathSharp;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -22,6 +23,20 @@ public abstract partial class Navigator2D
     public NavigationSupport2D? Support => Locomotion.Support;
     /// <summary>Gets whether the fresh support meets slope policy and the motor is not departing upward.</summary>
     public bool IsGrounded => Locomotion.IsGrounded;
+
+    /// <summary>Replaces the tuning used by this actor's native locomotion on subsequent frames.</summary>
+    /// <remarks>
+    /// Call after the context's late step and before its next fixed step, or before the first frame.
+    /// Accepted motion, spent jump allowance, support, guidance, and pending authored actions are preserved.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">A fixed frame, pending motion, or controller operation is in progress.</exception>
+    /// <exception cref="ArgumentException">The settings are incompatible with the actor's planar mode.</exception>
+    public void SetLocomotionProfile(LocomotionProfile2D profile)
+    {
+        EnsureAvailable();
+        LocomotionProfileLifecycle.RequireClosedFrame(_context.IsFixedFrameOpen || _pending.HasValue);
+        Locomotion.ApplyProfile(profile);
+    }
 
     /// <summary>Samples support at the current pose without preparing motion or publishing occupancy.</summary>
     public void RefreshSupport()

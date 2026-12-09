@@ -37,6 +37,8 @@ public sealed class TrailblazerWorldContext : IDisposable
 
     private bool _disposed;
 
+    private long _lastCompletedFrame;
+
     private TrailblazerWorldContext(
         GridWorld world,
         bool ownsWorld,
@@ -80,6 +82,8 @@ public sealed class TrailblazerWorldContext : IDisposable
     /// Gets whether this context has been disposed.
     /// </summary>
     public bool IsDisposed => _disposed;
+
+    internal bool IsFixedFrameOpen => _lastCompletedFrame != _clock.FrameCount;
 
     /// <summary>
     /// Gets this context's fixed simulation frame rate.
@@ -247,8 +251,13 @@ public sealed class TrailblazerWorldContext : IDisposable
     public void LateSimulate()
     {
         ThrowIfDisposed();
+        var lifetime = _clock.Lifetime;
+        long frame = _clock.FrameCount;
         _clock.LateSimulate();
         _hooks.InvokeLateSimulate();
+        // A hook can reset or advance the context. Only complete the frame this call entered.
+        if (ReferenceEquals(lifetime, _clock.Lifetime) & frame == _clock.FrameCount)
+            _lastCompletedFrame = frame;
     }
 
     /// <summary>
@@ -268,6 +277,7 @@ public sealed class TrailblazerWorldContext : IDisposable
     {
         ThrowIfDisposed();
         _clock.Reset();
+        _lastCompletedFrame = 0;
         Navigation.Reset();
         Heightmaps.Reset();
         Pathing.Reset();

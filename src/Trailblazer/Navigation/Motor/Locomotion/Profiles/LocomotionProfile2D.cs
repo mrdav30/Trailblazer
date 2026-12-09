@@ -9,7 +9,7 @@ using FixedMathSharp;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <summary>Configures native planar locomotion when constructing a Navigator2D.</summary>
+/// <summary>Configures native planar locomotion at setup or between fixed frames.</summary>
 /// <remarks>Profiles are immutable and can be reused across actors with independent runtime state.</remarks>
 public readonly struct LocomotionProfile2D
 {

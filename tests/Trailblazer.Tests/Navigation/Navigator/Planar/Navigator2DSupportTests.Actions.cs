@@ -161,6 +161,8 @@ public sealed partial class Navigator2DSupportTests
 
         if (jump)
         {
+            host.SetLocomotionProfile(host.Locomotion.Profile.WithoutJump());
+            host.PendingTransition!.Value.Matches(action).Should().BeTrue();
             AcceptAction(new Vector2d(Fixed64.One, Fixed64.Zero));
             for (int i = 1; i <= 5; i++)
                 AcceptAction(new Vector2d(Fixed64.One + i * Fixed64.Quarter, Fixed64.Zero));

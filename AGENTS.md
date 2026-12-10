@@ -78,6 +78,26 @@ The graph directory groups publication, seams, transitions, and traversal by
 ownership. Map operation admission and candidates have separate folders, and
 each search algorithm keeps its retained payloads beside its own work types.
 
+## Composition And Dimensional Parity
+
+Treat top-down, side-view, and spatial as first-class integration modes across
+Trailblazer. Design for the same three integration choices in each mode.
+
+- **Pathfinding.** Query paths and acquire guides through `context.Pathing` and
+  `context.Guides` without creating a controller.
+- **Standalone motor.** Run locomotion with host-supplied intent, physical
+  evidence, and accepted motion without a navigation map or guide.
+- **Integrated controller.** Use `Navigator` or `Navigator2D` to compose the
+  same pathfinding and motor implementations with guidance and occupancy.
+
+Give each component an explicit entry point, state owner, and lifecycle. Use the
+spatial implementation as a reference when adding parity. Reuse matching enums,
+policies, validation, and algorithms at their closest common owner, as with
+`NavigationSupportStatus`. Keep geometry, input axes, state, and lifecycle rules
+specific to a mode when their contracts differ. Verify shared changes through
+each affected mode's production callers, including direct and composed entry
+points where applicable.
+
 ## Runtime Architecture
 
 The optional `src/Trailblazer.Gravitas` project packages `GravitasNavigator2D`
@@ -88,7 +108,7 @@ one-resolve / all-commit barrier.
 One `TrailblazerWorldContext` owns one active GridForge `GridWorld` binding and
 all Trailblazer state for that world.
 
-The normal host lifecycle is:
+The integrated Navigator lifecycle is as follows.
 
 1. create an owned context or attach one to a host-owned `GridWorld`;
 2. create GridForge grids;
@@ -100,8 +120,8 @@ The normal host lifecycle is:
    ordered simulation hooks;
 6. acquire A\* or Flow leases through `context.Guides`, synchronously or by
    polling an owned scheduled request after each fixed frame;
-7. drive `Navigator.Simulate()` and `Navigator.CommitFrameMotion()` for
-   controller-owned movement;
+7. call `Simulate()` and `CommitFrameMotion()` on `Navigator` or `Navigator2D`
+   for controller-owned movement;
 8. dispose leases, Navigators, and then the context.
 
 `PathQuery` describes spatial A\*/Flow requests. Search state is an exact
@@ -170,13 +190,6 @@ terrain classification, physics, animation, and semantic action execution.
 Public APIs should be explicit, difficult to misuse, and documented with concise
 XML summaries. Breaking changes are acceptable only when they intentionally
 improve the long-term contract.
-
-For 2D/3D parity, first reuse existing types and logic whose contracts match.
-Share enums, policies, validation, and algorithms at their common owner when
-their semantics are dimension-independent, as with `NavigationSupportStatus`.
-Keep dimension-specific code where geometry, state, or lifecycle requires it.
-Dimensional naming or matching file structure alone does not justify
-duplication. Verify shared changes through both dimensions' production callers.
 
 When changing public behavior:
 

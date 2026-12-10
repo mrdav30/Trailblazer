@@ -23,8 +23,10 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Planar and Spatial Locomotion Parity](2026-12-07-planar-locomotion-profiles-plan.md)
-  - The internal `NavMotor2D` runs both planar modes. Side-view controlled
-    descent shares the spatial speed rule. The matrix maps remaining behaviors.
+  - Profile setup, replacement, the internal motor, and side-view descent speed
+    are implemented. The next phase makes `NavMotor2D` public and composes it
+    through `Navigator2D`. The remaining phases cover configurable movement,
+    jump, fall, platform departure, slide, flight, swimming, and active climb.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

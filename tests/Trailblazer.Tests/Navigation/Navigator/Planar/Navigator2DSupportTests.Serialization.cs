@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Grids;
@@ -14,6 +15,32 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DSupportTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NavigatorSnapshotStoresCommittedMotionInVersionedMotorChild(bool controlledDescent)
+    {
+        using var context = Scene();
+        var profile = new LocomotionProfile2D(Settings);
+        if (controlledDescent)
+            profile = profile.WithControlledDescent(Fixed64.One, (Fixed64)4);
+        using var host = new Host(profile, context);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        Step(context, host, new NavigationInput2D(-Vector2d.Right, true));
+
+        using var document = JsonDocument.Parse((string)SerializationUtility.SerializeRecord(host, useMemoryPack: false));
+        var root = document.RootElement;
+        root.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
+        var motor = root.GetProperty("Motor");
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(1);
+        foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
+        {
+            motor.TryGetProperty(field, out _).Should().BeTrue();
+            root.TryGetProperty(field, out _).Should().BeFalse();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
@@ -162,18 +189,27 @@ public sealed partial class Navigator2DSupportTests
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
         Step(context, host, default);
         object payload = SerializationUtility.SerializeRecord(host, memoryPack);
-        object priorSchema = SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "SchemaVersion");
+        object differentPose = SerializationUtility.SetPayloadValue(payload, memoryPack,
+            host.Pose.Center + Vector2d.Right * Fixed64.Quarter, "Motor", "Center");
+        object priorSchema = SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "SchemaVersion");
         priorSchema = SerializationUtility.SetPayloadValue(priorSchema, memoryPack, Fixed64.Zero, "ArrivalRadius");
         object[] invalidRecords =
         [
             priorSchema,
             SerializationUtility.SetPayloadValue(payload, memoryPack, 0, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 2, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 3, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, "Trailblazer.Navigator", "Kind"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 0, "Layer"),
-            SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.One, "Rotation"),
-            SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "CarrierId"),
+            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Motor"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 0, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack,
+                host.Locomotion.Profile.Settings.MoveSpeed + Fixed64.One, "Motor", "MoveSpeed"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, Fixed64.One, "Motor", "Rotation"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, -1, "Motor", "CarrierId"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, (NavigationAcquisitionMode)127, "AcquisitionMode"),
-            SerializationUtility.SetPayloadValue(payload, memoryPack, "missing", "AcceptedMap"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, "missing", "AcceptedMap"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 0, "Trek", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "Trek", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -Fixed64.One, "Trek", "ArrivalRadius"),
@@ -185,12 +221,19 @@ public sealed partial class Navigator2DSupportTests
         context.Simulate();
         host.PrepareFrameMotion();
         var before = host.Pose;
+        var beforeVelocity = host.Velocity;
+        var beforeFacing = host.Facing;
+        var locomotion = host.Locomotion;
+        var beforeProfile = locomotion.Profile;
         var priorCell = host.LastCommittedCell;
         var priorCost = host.GuideCost;
         foreach (object invalid in invalidRecords)
         {
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(host, invalid, memoryPack));
             host.Pose.Should().Be(before);
+            host.Velocity.Should().Be(beforeVelocity);
+            host.Facing.Should().Be(beforeFacing);
+            host.Locomotion.Profile.Should().Be(beforeProfile);
             host.LastCommittedCell.Should().Be(priorCell);
             host.GuideCost.Should().Be(priorCost);
             context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(1);
@@ -212,6 +255,7 @@ public sealed partial class Navigator2DSupportTests
         context.Simulate();
         host.PrepareFrameMotion();
         SerializationUtility.PopulateRecord(host, payload, memoryPack);
+        host.Locomotion.Should().BeSameAs(locomotion);
         host.Pose.Should().Be(before);
         host.Support.Should().BeNull();
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);

@@ -32,11 +32,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     private NavigationWorkBudget _budget;
     private NavigatorOccupancyTracker _occupancy;
     private string? _acceptedMapId;
-    private NavigationMotionRequest2D? _pending;
-    private object? _clockLifetime;
-    private long _worldSpawn;
-    private long _preparedFrame;
-    private NavMotor2D _motor;
+    private readonly NavMotor2D _motor;
     private bool _mayAdvance;
     private string? _preparedDestinationMap;
     private string? _preparedRegionalMap;
@@ -78,12 +74,14 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _context = context;
         _mapId = initialMapId;
         NavigationProfile = profile;
-        _motor = new NavMotor2D(profile.Mode, locomotionProfile);
+        var initialSupport = profile.Mode == NavigationMode2D.TopDown
+            ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
+        _motor = new NavMotor2D(context, profile.Mode, new NavigationMotionResult2D(initialPose, initialSupport),
+            locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot);
         _medium = medium;
         GlobalId = globalId;
-        Pose = initialPose;
         _resetHook = context.RegisterOnReset($"Navigator2D:{globalId:N}", 0, ResetNavigation);
-        context.World.OnReset += ResetWorld;
+        context.World.OnReset += ResetNavigation;
     }
 
     /// <inheritdoc/>
@@ -97,17 +95,16 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     private string CurrentMapId => _acceptedMapId ?? _mapId;
 
     /// <summary>Gets the most recently accepted pose.</summary>
-    public NavigationPose2D Pose { get; private set; }
+    public NavigationPose2D Pose => _motor.Pose;
 
     /// <summary>Gets velocity derived from accepted displacement and the prepared timestep.</summary>
-    public Vector2d Velocity { get; private set; }
+    public Vector2d Velocity => _motor.Velocity;
 
     /// <summary>Gets this actor's native planar locomotion handler.</summary>
     public LocomotionHandler2D Locomotion => _motor.Locomotion;
 
     /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
-    public Vector2d Facing => NavigationProfile.Mode == NavigationMode2D.SideView ? Locomotion.Facing
-        : Vector2d.Rotate(Vector2d.Right, Pose.RotationRadians);
+    public Vector2d Facing => _motor.Facing;
 
     /// <summary>Gets whether accepted motion reached the final center of the current trek.</summary>
     public bool HasArrived { get; private set; }
@@ -143,7 +140,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void PrepareFrameMotion(in NavigationInput2D input)
     {
         EnsureIdle();
-        ValidateInput(input);
+        _motor.ValidateInput(input);
         BeginPrepareFrame();
         try
         {
@@ -187,18 +184,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void CommitFrameMotion()
     {
         EnsureAvailable();
-        if (_pending is not NavigationMotionRequest2D request)
-            throw new InvalidOperationException("No motion is prepared for commit.");
-        _pending = null;
+        var request = _motor.ConsumeRequest();
         _busy = true;
         try
         {
-            ValidatePreparedFrame();
+            _motor.ValidatePreparedFrame();
             NavigationMotionResult2D result = ReadAcceptedMotion(request);
-            ValidatePreparedFrame();
-            ValidateMotionResult(result);
+            _motor.ValidatePreparedFrame();
             NavigationPose2D accepted = result.Accepted;
-            Vector2d velocity = _motor.Reconcile(Pose.Center, accepted.Center, _actionFrame, out Fixed64 motorVertical);
+            Vector2d velocity = _motor.Reconcile(result, _actionFrame, out Fixed64 motorVertical);
             bool acceptedTarget = accepted.Center == request.Target.Center;
             string? actionMap = GetAcceptedActionMap(accepted.Center);
             bool? acceptedGuidedSegment = _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue
@@ -210,9 +204,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 _guide.HasValue ? _policy : null, request.Frame, out var grid, out var voxel, out var cell,
                 out var acceptedMapId, CurrentMapId, preferredMap);
             Vector2d previousCenter = Pose.Center;
-            Pose = accepted;
-            Velocity = velocity;
-            _motor.Commit(result, motorVertical, NavigationProfile.MinimumSupportNormalDot);
+            _motor.PublishMotion(result, velocity, motorVertical);
             CommitActionMotion(actionMap != null);
             CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
                 acceptedGuidedSegment);
@@ -238,30 +230,21 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     private void BeginPrepareFrame()
     {
-        object lifetime = _context.ClockLifetime;
-        long frame = _context.FrameCount;
-        ChronicleGuard.ThrowIfTrue(frame == 0 || (ReferenceEquals(_clockLifetime, lifetime) && frame == _preparedFrame),
-            message: "Prepare once after advancing the context frame.");
+        _motor.BeginFrame();
         _busy = true;
         _mayAdvance = false;
         _sideViewStagePrepared = false;
         _preparedDestinationMap = null;
         _preparedRegionalMap = null;
         _preparedVisibleAnchor = null;
-        _clockLifetime = lifetime;
-        _preparedFrame = frame;
-        _worldSpawn = _context.World.SpawnToken;
-        _motor.BeginFrame(_context.InvDeltaTime);
     }
 
     private void SubmitPreparedTarget(NavigationPose2D target, bool isAction)
     {
-        var request = new NavigationMotionRequest2D(_preparedFrame, target);
-        ValidatePreparedFrame();
+        var request = _motor.CreateRequest(target);
         _actionFrame = isAction;
         SubmitMotionTarget(request);
-        ValidatePreparedFrame();
-        _pending = request;
+        _motor.MarkSubmitted(request);
     }
 
     /// <inheritdoc/>
@@ -271,7 +254,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             return;
         ChronicleGuard.ThrowIfTrue(_busy, message: "Cannot dispose during a frame operation.");
         _disposed = true;
-        _context.World.OnReset -= ResetWorld;
+        _context.World.OnReset -= ResetNavigation;
         _resetHook.Dispose();
         ResetNavigation();
     }
@@ -452,31 +435,17 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             _occupancy.Release(_context.World, this);
     }
 
-    private void ResetWorld()
-    {
-        _worldSpawn = 0;
-        ResetNavigation();
-    }
-
     private void ResetNavigation() => ResetNavigation(releaseOccupancy: true);
 
     private void ResetNavigation(bool releaseOccupancy)
     {
-        _pending = null;
         ResetGuidance();
         _acceptedMapId = null;
         LastCommittedCell = null;
-        Locomotion.ResetMotion();
-        InvalidateSupport();
+        _motor.ResetState();
+        ClearHostSupport();
         if (releaseOccupancy)
             _occupancy.Release(_context.World, this);
-    }
-
-    private void ValidatePreparedFrame()
-    {
-        ChronicleGuard.ThrowIfTrue(_context.IsDisposed || _worldSpawn != _context.World.SpawnToken
-            || !ReferenceEquals(_clockLifetime, _context.ClockLifetime) || _preparedFrame != _context.FrameCount,
-            message: "The prepared motion belongs to a different frame or lifetime.");
     }
 
     private void EnsureAvailable()
@@ -490,6 +459,6 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     protected void EnsureIdle()
     {
         EnsureAvailable();
-        ChronicleGuard.ThrowIfTrue(_pending.HasValue, message: "Commit the prepared motion before starting another operation.");
+        ChronicleGuard.ThrowIfTrue(_motor.HasPreparedMotion, message: "Commit the prepared motion before starting another operation.");
     }
 }

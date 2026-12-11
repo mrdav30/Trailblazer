@@ -189,42 +189,53 @@ The recorded Navigator branch includes:
 
 Context-owned world data is separate.
 
+## Standalone planar motor records
+
+Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
+`Trailblazer.NavMotor2D` schema 1 record preserves the accepted pose and velocity,
+logical facing, and motor continuation. Prepare the restore shell with matching
+mode, capabilities, support threshold, and installed profile.
+Populate the existing motor and restore the host body at the recorded accepted
+pose. Call `RefreshSupport` with a fresh physical sample before the first step
+to reestablish side-view grounding and carrier contact. The host owns context
+and collision bindings, and prepared requests are transient. This record works
+without publishing a navigation map.
+
+The [planar motor serialization tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSerialization.Tests.cs)
+show how to populate a motor in both planar modes and refresh side-view support.
+
 ## Planar Navigator Records
 
-`Navigator2D` uses the record kind `Trailblazer.Navigator2D`. Ordinary profiles
-use schema 2. Profiles with controlled descent use schema 3 and record the
-terminal speed and deceleration. Recreate the shell with matching descent
-tuning and replay the per-frame input after restore. Builds that support
-schema 2 only reject schema 3 records. The nested trek uses schema version 2
-and records the optional arrival radius with the requested destination.
-Population rejects version 1
-shell and trek records before changing the live shell. Create a shell with the
-matching identity, dimensional binding, body profile, and effective motor
-settings. The settings constructor and a `LocomotionProfile2D` with identical
-effective settings can restore the same record. A profile configured with
-`WithoutJump()` has an effective jump speed of zero. Supply that tuning when
-recreating the shell.
-After runtime replacement, recreate the shell with the profile installed at
-capture. Accepted ascent and spent launches can exceed the current profile's
-jump speed or launch limit, since those settings govern future launches.
-Existing schema 2 snapshots still load into profiles with ordinary fall
-behavior. An older build can reject a post-replacement snapshot containing
-ascent or spent launches beyond its current tuning checks.
+`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 4 for
+every profile. Its required `Motor` record uses the same schema 1
+[planar motor payload](#standalone-planar-motor-records) as standalone
+`NavMotor2D`. The nested trek uses schema 2 and records the optional arrival
+radius with the requested destination. The current reader rejects older shell
+schemas and version 1 trek records before changing the live controller.
+
+Create a shell with the matching identity, dimensional binding, body profile,
+and effective motor settings. The settings constructor and a
+`LocomotionProfile2D` with identical effective settings can restore the same
+record. A profile configured with `WithoutJump()` has an effective jump speed
+of zero. After runtime replacement, use the profile installed at capture.
+Accepted ascent and spent launches can exceed that profile's jump speed or
+launch limit, since those settings govern future launches. Replay controlled
+descent request intent as input after loading with matching tuning.
+
 Publish the world and restore the host body's accepted pose before populating
 the controller. For a saved posture, initialize the body and shell with that
 posture's envelope.
 
-The record preserves accepted planar pose and velocity, facing, motor
-continuation, group and acquisition settings, and durable destination intent. A
-ranged trek reacquires a reachable approach to its original requested
-destination after load. The selected route endpoint is transient. Turning
-follows the host's ordered per-frame facing inputs from the restored accepted
-angle. After a successful population, refresh side-view support before the first
-frame's commands. A fresh carrier sample at the recorded prior pose with the
-recorded stable ID rebinds the saved local anchor to its new runtime
-registration. For side-view guidance saved between anchors, the refreshed
-support witness can identify the current authored support. The fresh route
-proves the return to its first anchor before advancing the cursor.
+The outer record preserves group and acquisition settings and durable
+destination intent. A ranged trek reacquires a reachable approach to its
+original requested destination after load. The selected route endpoint is
+transient. Turning follows the host's ordered per-frame facing inputs from the
+restored accepted angle. After a successful population, refresh side-view
+support before the first frame's commands. A fresh carrier sample at the
+recorded prior pose with the recorded stable ID rebinds the saved local anchor
+to its new runtime registration. For side-view guidance saved between anchors,
+the refreshed support witness can identify the current authored support. The
+fresh route proves the return to its first anchor before advancing the cursor.
 
 Successful population silently rebuilds occupancy and the committed-cell sample.
 It retires prepared targets, route leases, scheduled requests, and action

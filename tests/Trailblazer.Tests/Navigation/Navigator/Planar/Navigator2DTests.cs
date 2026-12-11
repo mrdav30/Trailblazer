@@ -7,6 +7,7 @@ using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -19,6 +20,32 @@ public sealed partial class Navigator2DTests
     private static readonly NavigationWorkBudget Budget = new(8192, 128, 128, 512, 512, 128, 128, 128, 1024, 4096, 0);
     private static readonly NavigationCell Open = new(TraversalMedia.Solid, TraversalCapability.None, default,
         Fixed64.Zero, Fixed64.One, Fixed64.Two);
+
+    [Fact]
+    public void TopDownNavigatorAndStandaloneMotorAgreeOnPreparedAndClippedMotion()
+    {
+        using var context = CreateScene(portal: false);
+        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown,
+            new NavigationMotionResult2D(navigator.Pose, NavigationSupportStatus.NotApplicable), navigator.Locomotion.Profile);
+
+        foreach (var move in new[] { Vector2d.Right, Vector2d.Zero, -Vector2d.Right })
+        {
+            context.Simulate();
+            var input = new NavigationInput2D(move, false);
+            var request = motor.PrepareFrameMotion(input);
+            navigator.PrepareFrameMotion(input);
+            navigator.Request.Target.Should().Be(request.Target);
+            var accepted = new NavigationPose2D((motor.Pose.Center + request.Target.Center) * Fixed64.Half,
+                request.Target.RotationRadians);
+            navigator.Accept(accepted.Center, accepted.RotationRadians);
+            navigator.CommitFrameMotion();
+            motor.CommitFrameMotion(new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable));
+            navigator.Pose.Should().Be(motor.Pose);
+            navigator.Velocity.Should().Be(motor.Velocity);
+            context.LateSimulate();
+        }
+    }
 
     [Theory]
     [InlineData(PathAlgorithm.AStar, false)]

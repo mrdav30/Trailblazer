@@ -38,8 +38,9 @@ where those differences matter for locomotion.
 | [Runtime replacement](#runtime-replacement) | Done (`8e21e48`) | Both reject swaps during a motion transaction. Planar swaps also wait for the context's late step and preserve accepted continuation. |
 | [Internal motor](#navmotor2d-extraction) | Done (`d50935a`) | `NavMotor2D` handles both planar modes. `Navigator2D` runs the host transaction and guidance. |
 | [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. The planar profile still gives full horizontal control. |
-| [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Next | Ship direct motor use and make it the same motor `Navigator2D` composes. |
-| [Steering](#2-side-view-controlled-descent-steering), [Move, Jump, and Fall](#3-move-jump-and-fall), [carrier departure](#4-side-view-carrier-departure), and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
+| [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Implemented | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
+| [Steering](#2-side-view-controlled-descent-steering) | Next | Add configurable horizontal steering during side-view controlled descent. |
+| [Move, Jump, and Fall](#3-move-jump-and-fall), [carrier departure](#4-side-view-carrier-departure), and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
 | [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
 
@@ -51,8 +52,8 @@ jump usage, and support continuation. Planar and spatial jump accounting use
 the same launch allowance. Planar launch eligibility, accepted-motion
 clipping, gravity, and carrier geometry stay native to 2D. The planar
 profile can opt out of native jump input while retaining the same body
-capabilities. Effective settings and continuation still use Navigator2D
-record schema 2.
+capabilities. This phase stored effective settings and continuation in the
+original Navigator2D schema 2 record.
 
 The existing settings and new profile constructors match the pre-extraction
 32-frame single-jump and extra-jump traces exactly. Host-resolved tests cover
@@ -79,8 +80,8 @@ under its original tuning. Apply valid tuning synchronously at that boundary.
 Keep accepted pose, motion, support, carrier anchors, guidance, and held
 authored actions. Side-view launches already spent belong to the actor until its
 next grounding, and changing jump speed or limits governs future launches.
-Schema 2 records match the installed tuning while validating accepted
-continuation independently of current jump settings.
+The schema 2 records used at the time matched the installed tuning and
+validated accepted continuation independently of current jump settings.
 
 The host-resolved tests reject swaps after clock advance, with a pending target,
 after commit before the late step, and during late hooks. A top-down actor uses
@@ -140,16 +141,14 @@ express which slots each mode supports.
 
 ## NavMotor2D extraction
 
-The internal `NavMotor2D` runs the planar motor step for both modes. It
-synthesizes native targets from explicit intent, support, carrier displacement,
-and timestep, stages frame-local motor state, and reconciles accepted motion.
-It uses one `LocomotionHandler2D` for profile and committed motor continuation.
-The navigator stores the motor inline, using its existing per-actor handler.
-This extraction is the starting point for the public motor phase.
+The extraction established one internal `NavMotor2D` step for both planar modes.
+It combined native target synthesis and accepted-motion reconciliation over the
+same per-actor `LocomotionHandler2D`. `Navigator2D` initially stored the motor
+inline. This was the starting point for the public motor phase.
 [Planar motor](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs).
 
-`Navigator2D` retains the fixed-frame transaction, host callbacks, guide
-selection and proofs, authored-action tokens, accepted pose and velocity
+At extraction, `Navigator2D` retained the fixed-frame transaction, host callbacks,
+guide selection and proofs, authored-action tokens, accepted pose and velocity
 publication, occupancy, and the schema 2 record shell. Pass bounded guided
 intent to the motor and preserve the existing treatment of certified side-view
 stages and authored action targets. Sample side-view carrier motion once before
@@ -178,7 +177,8 @@ accepted-motion cases. The native target overflow test passes on the baseline
 and the extraction, with zero carrier callbacks before rejection. The
 accepted-displacement overflow test verifies that failed reconciliation
 consumes the prepared result and preserves committed pose, velocity, and
-support. Tested JSON and MemoryPack continuation still uses schema 2.
+support. The extraction's JSON and MemoryPack continuation checks used
+schema 2.
 Both build profiles pass the full test suites and raw coverage gates in Windows
 package mode and Ubuntu pinned-source mode.
 
@@ -199,10 +199,10 @@ each dimension. Certified planar guide stages and authored actions keep their
 existing motion. Verify both motor callers through the host and Gravitas
 entry points, including fixed-point rounding and release and redeployment.
 
-Ordinary planar profiles retain schema 2. Opt-in profiles use schema 3 so
-previous readers reject records that require descent tuning. Save and restore
-the committed vertical continuation and matching tuning, and replay the host
-request as input. [Side-view input and tuning](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
+When controlled descent landed, ordinary planar profiles wrote schema 2 and
+opt-in profiles wrote schema 3. The record captured committed vertical
+continuation and the tuning needed to match the installed profile. Hosts
+replay the request as input. [Side-view input and tuning](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
 [Planar records](../site/guides/Serialization.md#planar-navigator-records).
 
 The host-resolved tests cover release, redeployment, a fixed-point half-unit
@@ -218,7 +218,7 @@ ordinary pairs stayed at 0 B and the ladder pair stayed at 12,560 B.
 Supported side-view timing moved in opposite directions between run orders,
 so these runs establish allocation parity and leave timing inconclusive.
 
-## Remaining implementation phases
+## Implementation phases
 
 ### 1. Public NavMotor2D and profile composition
 
@@ -246,15 +246,48 @@ prepared state while sharing the handler.
    tuning for each new module. Expose module selection,
    tuning, and active state through the planar profile and handler APIs as the
    modules land. Keep live state per actor and make replacement and reset rules
-   explicit. Give standalone motor snapshots their own versioned contract and
-   record the motor continuation once in each integrated Navigator snapshot.
-   Preserve existing schema 2 and 3 records and restore host bindings from fresh
-   evidence after load.
+   explicit. Use the same versioned motor record standalone and under `Motor`
+   in each Navigator snapshot. `Navigator2D` reads and writes schema 4.
+   Restore host bindings from fresh evidence after loading.
 4. Prove a standalone top-down and side-view step with no admitted maps,
    including accepted clipping, abort, stale frames, profile replacement, and
    snapshot continuation. Replay the equivalent frames through `Navigator2D`
    and Gravitas. Use the existing test projects for both integration examples
    and link them from the guides when the public API lands.
+
+`NavMotor2D` now owns the prepared request, accepted pose and velocity, and
+locomotion continuation. `Navigator2D` uses the same preparation and checked
+reconciliation and keeps host callbacks, guide and action progress, and
+occupancy. A context-owned reset counter detects raw GridForge resets that keep
+the world token and clock frame. Invalid carry input can be corrected before
+preparing the same frame. Rejected commits consume their pending request.
+
+The standalone record uses schema 1. Navigator schema 4 stores that motor
+payload under `Motor` using `RecordDeep.Look` and keeps Navigator-owned identity,
+binding, and session fields in the outer record. Population validates the
+complete controller state before applying it. Standalone recording rejects
+reentrant motor operations and a changed frame or world before applying the
+snapshot. The current reader rejects schemas 2 and 3. Hosts continue to
+refresh physical support after loading.
+[Direct motor guide](../site/guides/NavMotor.md#drive-a-planar-motor-directly) ·
+[Planar save migration](../MIGRATION.md#recreate-or-migrate-planar-navigator-saves).
+
+The standalone tests cover map-free motion, clipping with the captured step,
+carrier admission, and JSON and MemoryPack continuation. The warmed standalone
+step is allocation-free. The top-down Navigator and side-view Gravitas traces
+match direct motor targets and accepted motion. JSON and MemoryPack tests verify
+that a missing or invalid motor, an old schema, and an invalid Navigator binding
+leave live state intact. Windows package mode and Ubuntu pinned-source mode
+each passed 4,069 `Release` tests, 3,938 `ReleaseLean` tests, and the full raw
+coverage gates. DocFX and the assembled Pages checks passed.
+
+The Ubuntu pinned-source `NavigationPlanarFrameBenchmarks` comparison against
+`b6444bf` completed 600 measured pairs per scenario per revision across both run
+orders. Open and blocked top-down motion and side-view support stayed at 0 B
+per pair. The ladder pair stayed at 12,560 B. Side-view support medians were
+553 to 487 µs and 486 to 463 µs, comparing baseline to candidate in each order.
+Ladder medians were 2.39 to 3.19 ms and 3.77 to 3.72 ms. The ladder result varies
+by run order, so timing remains inconclusive.
 
 ### 2. Side-view controlled-descent steering
 
@@ -275,11 +308,11 @@ planar profiles.
    still uses the normal guidance path. Preserve normal gravity on release and
    the exact targets of certified stages and authored actions.
 2. Swap the tuning through `SetLocomotionProfile` at the existing frame boundary.
-   Keep schema 2 for ordinary profiles and schema 3 for descent with a multiplier
-   of one, whether implicit or explicit. Give reduced steering an explicit schema
-   so older readers reject a record they cannot replay. Validate tuning against
-   the installed profile before changing live state. Hosts continue to replay
-   held intent as input.
+   Keep Navigator schema 4 as the outer record. Record reduced steering in a
+   versioned motor payload shared by standalone and integrated callers. Motor
+   schema 1 represents full control. Validate tuning against the installed
+   profile before changing live state. Hosts continue to replay held intent as
+   input.
 3. Prove exact full, fractional, and zero steering through `Navigator2D` and
    a shared Gravitas resolve. Exercise takeoff, first eligible descent frame,
    release, redeployment, landing, clipped motion, and protected guide and

@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using Chronicler;
+using FixedMathSharp;
+using FluentAssertions;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
+using Xunit;
+
+namespace Trailblazer.Tests.Navigation.Motor;
+
+public sealed class NavMotor2DSerializationTests
+{
+    private static readonly LocomotionProfile2D SideViewProfile = new LocomotionProfile2D(
+        new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, (Fixed64)4, (Fixed64)3))
+        .WithControlledDescent(Fixed64.One, Fixed64.Two);
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void SideViewSnapshotReplaysJumpAndControlledDescent(bool memoryPack)
+    {
+        using var sourceContext = CreateContext();
+        using var targetContext = CreateContext();
+        var source = new NavMotor2D(sourceContext, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
+        var target = new NavMotor2D(targetContext, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
+        var input = new NavigationInput2D(-Vector2d.Right, true).WithControlledDescent();
+
+        Step(sourceContext, source, input, NavigationSupportStatus.Unavailable);
+        source.Locomotion.JumpCount.Should().Be(1);
+        source.Locomotion.Facing.Should().Be(-Vector2d.Right);
+        source.Locomotion.VerticalVelocity.Should().Be(Fixed64.Two);
+
+        object payload = SerializationUtility.SerializeRecord(source, memoryPack);
+        SerializationUtility.PopulateRecord(target, payload, memoryPack);
+        target.Pose.Should().Be(source.Pose);
+        target.Velocity.Should().Be(source.Velocity);
+        target.Locomotion.JumpCount.Should().Be(1);
+        target.Locomotion.Facing.Should().Be(-Vector2d.Right);
+        target.Locomotion.SupportStatus.Should().Be(NavigationSupportStatus.Unavailable);
+        target.Locomotion.Support.Should().BeNull();
+
+        for (int i = 0; i < 5; i++)
+        {
+            Step(sourceContext, source, input, NavigationSupportStatus.Unavailable);
+            Step(targetContext, target, input, NavigationSupportStatus.Unavailable);
+            target.Pose.Should().Be(source.Pose);
+            target.Velocity.Should().Be(source.Velocity);
+            target.Locomotion.VerticalVelocity.Should().Be(source.Locomotion.VerticalVelocity);
+        }
+
+        target.Locomotion.JumpCount.Should().Be(1);
+        target.Locomotion.VerticalVelocity.Should().Be(-Fixed64.One);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void TopDownSnapshotRestoresPoseWithoutReopeningTheFixedFrame(bool memoryPack)
+    {
+        using var context = CreateContext();
+        var profile = new LocomotionProfile2D(
+            new NavigationMotorSettings2D(Fixed64.One, Fixed64.Two, Fixed64.Zero, Fixed64.Zero));
+        var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
+        var source = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile);
+        var target = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile);
+        var input = new NavigationInput2D(Vector2d.Forward, false);
+
+        context.Simulate();
+        var sourceStep = source.PrepareFrameMotion(input);
+        source.CommitFrameMotion(new NavigationMotionResult2D(sourceStep.Target, NavigationSupportStatus.NotApplicable));
+        source.Pose.RotationRadians.Should().Be(Fixed64.Half);
+        object payload = SerializationUtility.SerializeRecord(source, memoryPack);
+
+        var targetStep = target.PrepareFrameMotion(default);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(target, memoryPack));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, payload, memoryPack));
+        target.CommitFrameMotion(new NavigationMotionResult2D(targetStep.Target, NavigationSupportStatus.NotApplicable));
+        SerializationUtility.PopulateRecord(target, payload, memoryPack);
+        target.Pose.Should().Be(source.Pose);
+        target.Velocity.Should().Be(source.Velocity);
+        target.Locomotion.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
+        Assert.Throws<InvalidOperationException>(() => target.PrepareFrameMotion(input));
+        context.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void CarrierAnchorRebindsOnlyAfterFreshHostSupportAndMalformedLoadsPreserveState(bool memoryPack)
+    {
+        using var context = CreateContext();
+        var carrierPose = new NavigationPose2D(Vector2d.Right, Fixed64.One);
+        var savedCarrier = new NavigationCarrier2D(3, 4, carrierPose, Vector2d.Forward);
+        var source = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(default, savedCarrier), SideViewProfile);
+        var targetPose = new NavigationPose2D(Vector2d.Right * Fixed64.Two, Fixed64.Zero);
+        var target = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(targetPose), SideViewProfile);
+        object payload = SerializationUtility.SerializeRecord(source, memoryPack);
+
+        foreach (object malformed in new[]
+        {
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Two, "ControlledDescentTerminalSpeed"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "JumpCount"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "CarrierId")
+        })
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, memoryPack));
+            target.Pose.Should().Be(targetPose);
+            target.Locomotion.IsGrounded.Should().BeTrue();
+        }
+
+        SerializationUtility.PopulateRecord(target, payload, memoryPack);
+        target.Locomotion.IsGrounded.Should().BeFalse();
+        target.Locomotion.Support.Should().BeNull();
+        var freshCarrier = new NavigationCarrier2D(3, 5, carrierPose, Vector2d.Zero);
+        target.RefreshSupport(OnGround(target.Pose, freshCarrier));
+        target.Locomotion.IsGrounded.Should().BeTrue();
+        var rebound = target.Locomotion.Support!.Value.Carrier!.Value;
+        rebound.Lifetime.Should().Be(freshCarrier.Lifetime);
+        rebound.LocalAnchor.Should().Be(savedCarrier.LocalAnchor);
+    }
+
+    [Theory]
+    [InlineData(SerializationMode.Saving)]
+    [InlineData(SerializationMode.Loading)]
+    public void RecordCallbackCannotMutateTheMotorAndGuardUnwinds(SerializationMode mode)
+    {
+        using var context = CreateContext();
+        var source = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
+        var accepted = new NavigationPose2D(Vector2d.Right, Fixed64.Zero);
+        var target = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(accepted), SideViewProfile);
+        IRecordable record = target;
+        var leaves = new Dictionary<string, object?>();
+        ((IRecordable)source).RecordData(new LeafRecord(SerializationMode.Saving, leaves));
+        var failedTransport = new InvalidOperationException("Recording callback failed.");
+        var failing = new LeafRecord(mode, leaves, () =>
+        {
+            Assert.Throws<InvalidOperationException>(() => target.SetLocomotionProfile(SideViewProfile.WithoutJump()));
+            Assert.Throws<InvalidOperationException>(target.AbortFrameMotion);
+            Assert.Throws<InvalidOperationException>(() => target.RefreshSupport(new NavigationMotionResult2D(
+                accepted, NavigationSupportStatus.Unavailable)));
+            Assert.Throws<InvalidOperationException>(() => record.RecordData(new LeafRecord(mode, leaves)));
+            throw failedTransport;
+        });
+
+        Assert.Same(failedTransport, Assert.Throws<InvalidOperationException>(() => record.RecordData(failing)));
+        target.Pose.Should().Be(accepted);
+        target.Locomotion.IsGrounded.Should().BeTrue();
+        target.Locomotion.Profile.JumpEnabled.Should().BeTrue();
+        target.SetLocomotionProfile(SideViewProfile);
+
+        context.Simulate();
+        var reentrant = new LeafRecord(mode, leaves,
+            () => Assert.Throws<InvalidOperationException>(() => target.PrepareFrameMotion(default)));
+        record.RecordData(reentrant);
+        target.HasPreparedMotion.Should().BeFalse();
+        target.Pose.Should().Be(mode == SerializationMode.Loading ? source.Pose : accepted);
+        var request = target.PrepareFrameMotion(default);
+        target.CommitFrameMotion(OnGround(request.Target));
+        context.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(SerializationMode.Saving)]
+    [InlineData(SerializationMode.Loading)]
+    public void ContextResetDuringRecordingRejectsTheRecordWithoutApplyingContinuation(SerializationMode mode)
+    {
+        using var context = CreateContext();
+        var source = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
+        var previouslyAccepted = new NavigationPose2D(Vector2d.Right, Fixed64.Zero);
+        var target = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(previouslyAccepted), SideViewProfile);
+        IRecordable record = target;
+        var leaves = new Dictionary<string, object?>();
+        ((IRecordable)source).RecordData(new LeafRecord(SerializationMode.Saving, leaves));
+
+        var resetting = new LeafRecord(mode, leaves, context.Reset);
+        Assert.Throws<InvalidOperationException>(() => record.RecordData(resetting));
+        target.Pose.Should().Be(previouslyAccepted);
+        target.Locomotion.IsGrounded.Should().BeTrue();
+        target.HasPreparedMotion.Should().BeFalse();
+
+        ((IRecordable)source).RecordData(new LeafRecord(SerializationMode.Saving, leaves));
+        record.RecordData(new LeafRecord(SerializationMode.Loading, leaves));
+        target.Pose.Should().Be(source.Pose);
+        target.Locomotion.IsGrounded.Should().BeFalse();
+    }
+
+    private static TrailblazerWorldContext CreateContext()
+    {
+        var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(4);
+        return context;
+    }
+
+    private static NavigationMotionResult2D OnGround(NavigationPose2D pose, NavigationCarrier2D? carrier = null) =>
+        new(pose, NavigationSupportStatus.Found,
+            new NavigationSupport2D(pose.Center, Vector2d.Forward, Fixed64.Zero, carrier));
+
+    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, NavigationInput2D input,
+        NavigationSupportStatus supportStatus)
+    {
+        context.Simulate();
+        var request = motor.PrepareFrameMotion(input);
+        motor.CommitFrameMotion(new NavigationMotionResult2D(request.Target, supportStatus));
+        context.LateSimulate();
+    }
+
+    private sealed class LeafRecord(SerializationMode mode, Dictionary<string, object?> leaves, Action? callback = null)
+        : IChronicler
+    {
+        public ChronicleContext Context => throw new NotSupportedException();
+        public SerializationMode Mode => mode;
+
+        public void LookValue<T>(ref T value, string name, T? defaultValue = default)
+        {
+            if (name == "CarrierAnchor")
+                callback?.Invoke();
+            if (Mode == SerializationMode.Saving)
+                leaves[name] = value;
+            else
+                value = leaves.TryGetValue(name, out var saved) && saved is T result ? result : defaultValue!;
+        }
+
+        public void LookDeep<T>(ref T value, string name) where T : class, IRecordable =>
+            throw new NotSupportedException();
+
+        public void LookDeepStruct<T>(ref T value, string name) where T : struct, IRecordable =>
+            throw new NotSupportedException();
+
+        public void LookNullableDeep<T>(ref T? value, string name) where T : struct, IRecordable =>
+            throw new NotSupportedException();
+
+        public void LookLink<T>(ref T value, string name, string? slot = null,
+            RecordLinkResolveMode resolveMode = RecordLinkResolveMode.Immediate, Action<T>? assignLoadedValue = null) =>
+            throw new NotSupportedException();
+    }
+}

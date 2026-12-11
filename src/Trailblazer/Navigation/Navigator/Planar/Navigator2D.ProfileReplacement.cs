@@ -33,7 +33,7 @@ public abstract partial class Navigator2D
     protected NavigationProfileReplacementStatus TryReplaceNavigationProfile(NavigationAgentProfile2D replacement,
         NavigationProfileReplacementCommit<NavigationAgentProfile2D, Vector2d>? commit)
     {
-        if (_disposed | _context.IsDisposed | !_context.World.IsActive | _busy | _pending.HasValue)
+        if (_disposed | _context.IsDisposed | !_context.World.IsActive | _busy | _motor.HasPreparedMotion)
             return NavigationProfileReplacementStatus.UnsafeLifecycle;
         if (_heldTransition.HasValue && ValidateHeldAction() != NavigationGuideStatus.Stale)
             return NavigationProfileReplacementStatus.ActionInProgress;
@@ -119,7 +119,8 @@ public abstract partial class Navigator2D
             ChronicleGuard.ThrowIfTrue(!open | published, message: "The host publisher belongs to one synchronous commit.");
             published = true;
             NavigationProfile = replacement;
-            Pose = new NavigationPose2D(center, Pose.RotationRadians);
+            _motor.ReplaceBodyPolicy(new NavigationPose2D(center, Pose.RotationRadians), replacement.Capabilities,
+                replacement.MinimumSupportNormalDot);
             ReleaseGuide();
             ReleaseRequest();
             if (_hasIntent && !HasArrived)

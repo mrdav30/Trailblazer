@@ -15,6 +15,10 @@ fresh support at accepted poses. It follows side-view routes from canonical
 support anchors, including directed step waypoints. Both modes share frame
 validation and occupancy publication while the host owns physical motion.
 
+Use [navigation motors](../guides/NavMotor.md) directly when the host supplies
+movement input and resolves each fixed frame. `NavMotor2D` supports top-down and
+side-view movement, and `NavMotor` handles spatial movement.
+
 The optional `Trailblazer.Gravitas` assembly adds `GravitasNavigator2D` and
 `GravitasNavigator3D`. Read the
 [Gravitas integration guide](../guides/Gravitas.md) for shared-world ownership,

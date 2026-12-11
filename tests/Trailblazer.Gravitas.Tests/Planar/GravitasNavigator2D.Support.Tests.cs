@@ -45,6 +45,9 @@ public sealed partial class GravitasNavigator2DSupportTests
             MapId, new Guid("4c042fe6-123f-46ad-a123-23c54ffa9770"), Standing, supportProbeDistance: probeDistance);
         using var free = new GravitasNavigator2D(navigation, CreateCapsule(physics, right, Standing),
             MapId, new Guid("108feade-5baf-4fb7-bab7-92f6ac3ccd2b"), Standing, settings, supportProbeDistance: probeDistance);
+        var standalone = new NavMotor2D(navigation, NavigationMode2D.SideView,
+            new NavigationMotionResult2D(controlled.Pose, controlled.SupportStatus, controlled.Support),
+            profile, Standing.Capabilities, Standing.MinimumSupportNormalDot);
         var deploy = default(NavigationInput2D).WithControlledDescent();
         AdvanceBoth(default);
         AdvanceBoth(default);
@@ -68,11 +71,17 @@ public sealed partial class GravitasNavigator2DSupportTests
         {
             navigation.Simulate();
             physics.Simulate();
+            var request = standalone.PrepareFrameMotion(input);
             controlled.PrepareFrameMotion(input);
             free.PrepareFrameMotion(input);
+            controlled.Body.Agent.Transform.WorldPositionXZ.Should().Be(request.Target.Center);
             physics.LateSimulate();
             controlled.CommitFrameMotion();
             free.CommitFrameMotion();
+            standalone.CommitFrameMotion(new NavigationMotionResult2D(controlled.Pose, controlled.SupportStatus, controlled.Support));
+            standalone.Pose.Should().Be(controlled.Pose);
+            standalone.Velocity.Should().Be(controlled.Velocity);
+            standalone.Locomotion.IsGrounded.Should().Be(controlled.IsGrounded);
             navigation.LateSimulate();
         }
     }

@@ -1,13 +1,84 @@
-# NavMotor
+# Navigation motors
 
-`NavMotor` turns one fixed frame's movement request into deterministic
-locomotion and platform displacements, plus a rotation delta. It supplies
-gameplay-oriented locomotion for ground movement, jumping, falling, sliding,
-water, controlled flight, climbing, and moving platforms.
+<a id="navmotor"></a>
 
-Most applications should drive it through `Navigator`. Use `NavMotor` directly
-only when the host needs the locomotion stack without Navigator's steering,
-turning, occupancy, and guide orchestration.
+Use a motor directly when your host supplies movement input and resolves body
+motion. [`NavMotor2D`](xref:Trailblazer.Navigation.Motor.NavMotor2D) handles
+top-down and side-view movement. `NavMotor` handles spatial movement, including
+jumping, falling, sliding, water, flight, climbing, and moving platforms.
+
+Use [Navigator or Navigator2D](Navigator.md) to add guide following, authored
+actions, and cell occupancy. The motors also work without a navigation map.
+
+## Drive a planar motor directly
+
+Create one motor per body. Begin with the body's accepted pose and physical
+support. A top-down motor takes two-axis analog input in world X/Z and uses
+`NotApplicable` for support. A side-view motor uses horizontal input and
+logical facing. Its second component represents elevation along world Z.
+
+This top-down example assumes an existing `TrailblazerWorldContext` and a host
+body at the plane's origin. `ResolveBodyTarget` stands for the host's motion
+solver, which returns the actual pose after applying collision constraints.
+
+```csharp
+using FixedMathSharp;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
+
+var pose = new NavigationPose2D(Vector2d.Zero, Fixed64.Zero);
+var initial = new NavigationMotionResult2D(
+    pose, NavigationSupportStatus.NotApplicable);
+var motor = new NavMotor2D(
+    context, NavigationMode2D.TopDown, initial);
+
+// Each fixed frame:
+context.Simulate();
+var input = new NavigationInput2D(Vector2d.Right,
+    jumpRequested: false);
+var request = motor.PrepareFrameMotion(input);
+var accepted = ResolveBodyTarget(request.Target);
+motor.CommitFrameMotion(new NavigationMotionResult2D(
+    accepted, NavigationSupportStatus.NotApplicable));
+context.LateSimulate();
+```
+
+`request.Target` contains an absolute center in world units and a rotation in
+radians. `motor.Pose` and `motor.Velocity` describe committed motion. Velocity is
+the accepted displacement divided by the prepared step, in world units per
+second. A null `Move` means zero voluntary movement. Facing, jump, and descent
+inputs still apply where supported. For a shared physics world,
+prepare all motors, resolve once, then commit every accepted result within the
+same context frame. Call `AbortFrameMotion()` if the host discards the prepared
+frame. The motor's preparation turn stays consumed. A prepared request belongs
+to one context frame and can be consumed once.
+
+Discard pending motion after a context or world reset. Refresh side-view support
+at the accepted pose before preparing the first step after reset.
+
+For side-view, supply a fresh `Found` witness at the accepted pose, `NoSupport`
+for a completed miss, or `Unavailable` when the host could not sample support.
+The motor compares the upward component of the sample's normal with its
+walkability threshold, which defaults to `1/2` in side-view. It uses walkable
+support for slope movement and jump admission. To replace the sample at the
+current accepted pose outside a prepared motion, call `RefreshSupport`. For a
+grounded motor riding a registered carrier, pass the host's fixed-frame anchor
+displacement to `PrepareFrameMotion`. The target already includes that carry. See
+[side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for jump,
+gravity, and controlled descent behavior. Side-view target rotation is zero.
+
+Pass a `LocomotionProfile2D` when constructing the motor or call
+`SetLocomotionProfile` after `LateSimulate()` and before the next `Simulate()`.
+Read the installed profile through `motor.Locomotion.Profile`.
+
+The [direct planar motor tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2D.Tests.cs)
+show clipped top-down motion and side-view carrier motion with no navigation map.
+
+## Drive a spatial motor directly
+
+Start with the host's current `TrekCondition`, then resolve and finalize each
+frame using the [two-phase frame contract](#the-two-phase-frame-contract).
 
 ## What the motor owns
 
@@ -346,10 +417,13 @@ animation, damage, or gameplay response follows.
 
 ## Serialization
 
-Motor and built-in locomotion state participate in Navigator's explicit
-Chronicler record. Context bindings and host physics objects are not serialized.
-Populate an already initialized Navigator shell after restoring its world and
-navigation dependencies.
+Standalone `NavMotor2D` has its own
+[Chronicler record](Serialization.md#standalone-planar-motor-records). Restore
+it into an initialized motor, then refresh support at the loaded body pose.
+
+Motors used through Navigator participate in the controller's Chronicler record.
+Populate the initialized Navigator after restoring its world and navigation
+dependencies.
 
 See [Serialization](Serialization.md) for the complete load order.
 

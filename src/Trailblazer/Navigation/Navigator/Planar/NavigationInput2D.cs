@@ -12,7 +12,7 @@ namespace Trailblazer.Navigation;
 /// <summary>Describes one frame of analog movement, jump, facing, and controlled-descent intent.</summary>
 public readonly struct NavigationInput2D
 {
-    /// <summary>Creates input. Null movement selects guidance; explicit movement replaces it.</summary>
+    /// <summary>Creates input. Null movement selects Navigator guidance or remains neutral for a direct motor.</summary>
     public NavigationInput2D(Vector2d? move, bool jumpRequested, Vector2d? facing = null, bool blockJump = false)
         : this(move, jumpRequested, facing, blockJump, false) { }
 
@@ -26,7 +26,7 @@ public readonly struct NavigationInput2D
         ControlledDescentRequested = controlledDescentRequested;
     }
 
-    /// <summary>Gets movement of magnitude at most one, or null for guidance.</summary>
+    /// <summary>Gets movement of magnitude at most one, or null for no explicit movement command.</summary>
     public Vector2d? Move { get; }
 
     /// <summary>Gets the host's jump input edge.</summary>

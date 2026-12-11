@@ -34,29 +34,21 @@ public abstract partial class Navigator2D
     public void SetLocomotionProfile(LocomotionProfile2D profile)
     {
         EnsureAvailable();
-        LocomotionProfileLifecycle.RequireClosedFrame(_context.IsFixedFrameOpen || _pending.HasValue);
-        Locomotion.ApplyProfile(profile);
+        _motor.SetLocomotionProfile(profile);
     }
 
     /// <summary>Samples support at the current pose without preparing motion or publishing occupancy.</summary>
     public void RefreshSupport()
     {
         EnsureIdle();
-        object lifetime = _context.ClockLifetime;
-        long frame = _context.FrameCount;
-        long spawn = _context.World.SpawnToken;
+        var epoch = _motor.CaptureFrame();
         _busy = true;
         try
         {
             NavigationMotionResult2D result = ReadAcceptedMotion(null);
-            ChronicleGuard.ThrowIfTrue(_context.IsDisposed || !ReferenceEquals(lifetime, _context.ClockLifetime)
-                || frame != _context.FrameCount || spawn != _context.World.SpawnToken,
+            ChronicleGuard.ThrowIfTrue(!_motor.IsCurrentFrame(epoch),
                 message: "The support sample belongs to a different frame or lifetime.");
-            ValidateMotionResult(result);
-            ChronicleGuard.ThrowIfArgument(result.Accepted.Center != Pose.Center
-                || result.Accepted.RotationRadians != Pose.RotationRadians, nameof(result),
-                "Support refresh must sample the controller's accepted pose.");
-            Locomotion.RefreshSupport(result, NavigationProfile.MinimumSupportNormalDot);
+            _motor.RefreshSupport(result);
         }
         finally { _busy = false; }
     }
@@ -78,31 +70,16 @@ public abstract partial class Navigator2D
         ClearHostSupport();
     }
 
-    private void ValidateInput(in NavigationInput2D input)
-    {
-        ChronicleGuard.ThrowIfArgument(input.Move is Vector2d move
-            && Vector2d.CompareDistanceSquared(Vector2d.Zero, move, Vector2d.Zero, Vector2d.Right) > 0, nameof(input));
-        ChronicleGuard.ThrowIfArgument(input.Facing == Vector2d.Zero, nameof(input));
-        if (NavigationProfile.Mode == NavigationMode2D.SideView)
-            ChronicleGuard.ThrowIfArgument(input.Move is Vector2d direction && direction.Y != Fixed64.Zero
-                || input.Facing is Vector2d facing && facing.Y != Fixed64.Zero, nameof(input));
-    }
-
     private NavigationPose2D PrepareMotorTarget(Vector2d center, in NavigationInput2D input, bool carrierSampled)
     {
-        if (NavigationProfile.Mode == NavigationMode2D.TopDown)
-            return _motor.PrepareTopDownTarget(center, Pose, input, _context.DeltaTime);
+        var target = _motor.PrepareTarget(center, input, _sideViewStagePrepared);
+        if (NavigationProfile.Mode == NavigationMode2D.TopDown || _sideViewStagePrepared)
+            return target;
 
-        center = _motor.PrepareSideViewCenter(center, Pose.Center, input, _context.DeltaTime,
-            NavigationProfile.Capabilities, _sideViewStagePrepared);
-        if (!_sideViewStagePrepared)
-        {
-            // Free motion checks its native target before host I/O. A rejected guide already sampled carry.
-            if (!carrierSampled)
-                _motor.PreparedCarry = ReadCarrierDisplacement();
-            center = _motor.ApplyPreparedCarry(center);
-        }
-        return new NavigationPose2D(center, Fixed64.Zero);
+        // Free motion checks its native target before host I/O. A rejected guide already sampled carry.
+        if (!carrierSampled)
+            _motor.PreparedCarry = ReadCarrierDisplacement();
+        return new NavigationPose2D(_motor.ApplyPreparedCarry(target.Center), target.RotationRadians);
     }
 
     private Vector2d ReadCarrierDisplacement()
@@ -111,14 +88,5 @@ public abstract partial class Navigator2D
             || !TryReadCarrierPose(carrier.StableId, carrier.Lifetime, out NavigationPose2D current))
             return Vector2d.Zero;
         return NavMotor2D.GetCarrierDisplacement(carrier, current);
-    }
-
-    private void ValidateMotionResult(in NavigationMotionResult2D result)
-    {
-        result.Validate();
-        ChronicleGuard.ThrowIfArgument(NavigationProfile.Mode == NavigationMode2D.TopDown
-            ? result.SupportStatus != NavigationSupportStatus.NotApplicable
-            : result.SupportStatus == NavigationSupportStatus.NotApplicable || result.Accepted.RotationRadians != Fixed64.Zero,
-            nameof(result));
     }
 }

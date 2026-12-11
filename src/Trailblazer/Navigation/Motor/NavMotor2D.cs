@@ -11,22 +11,18 @@ using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <summary>Stages a planar motor step and reconciles the host's accepted motion.</summary>
-/// <remarks>The owning Navigator stores this motor inline and controls the frame transaction.</remarks>
-internal struct NavMotor2D
+/// <summary>Prepares native planar locomotion and commits host-accepted motion.</summary>
+/// <remarks>Use one motor per actor. The host owns collision resolution and supplies fresh physical evidence.</remarks>
+public sealed partial class NavMotor2D
 {
     private Fixed64 _preparedInvDelta;
     private Fixed64 _preparedVertical;
     private Vector2d _preparedFacing;
     private bool _preparedJump;
 
-    internal NavMotor2D(NavigationMode2D mode, LocomotionProfile2D profile) =>
-        Locomotion = new LocomotionHandler2D(mode, profile);
+    internal Vector2d PreparedCarry { get; set; }
 
-    internal readonly LocomotionHandler2D Locomotion { get; }
-    internal Vector2d PreparedCarry { readonly get; set; }
-
-    internal void BeginFrame(Fixed64 invDeltaTime)
+    private void BeginMotorStep(Fixed64 invDeltaTime)
     {
         _preparedInvDelta = invDeltaTime;
         _preparedFacing = Locomotion.Facing;
@@ -35,15 +31,15 @@ internal struct NavMotor2D
         _preparedJump = false;
     }
 
-    internal readonly Fixed64 MoveDistance(Fixed64 deltaTime) => Multiply(Locomotion.Profile.Settings.MoveSpeed, deltaTime);
+    internal Fixed64 MoveDistance(Fixed64 deltaTime) => Multiply(Locomotion.Profile.Settings.MoveSpeed, deltaTime);
 
-    internal readonly Vector2d PrepareManualCenter(Vector2d center, Vector2d direction, Fixed64 deltaTime)
+    internal Vector2d PrepareManualCenter(Vector2d center, Vector2d direction, Fixed64 deltaTime)
     {
         Fixed64 distance = MoveDistance(deltaTime);
         return Add(center, LimitRoundedStep(direction * distance, distance));
     }
 
-    internal readonly NavigationPose2D PrepareTopDownTarget(Vector2d center, NavigationPose2D pose,
+    private NavigationPose2D PrepareTopDownTarget(Vector2d center, NavigationPose2D pose,
         in NavigationInput2D input, Fixed64 deltaTime)
     {
         Vector2d intent = input.Facing ?? input.Move ?? (center - pose.Center);
@@ -59,7 +55,7 @@ internal struct NavMotor2D
         return new NavigationPose2D(center, rotation);
     }
 
-    internal Vector2d PrepareSideViewCenter(Vector2d center, Vector2d previousCenter, in NavigationInput2D input,
+    private Vector2d PrepareSideViewCenter(Vector2d center, Vector2d previousCenter, in NavigationInput2D input,
         Fixed64 deltaTime, TraversalCapability capabilities, bool guidedStagePrepared)
     {
         Vector2d intent = input.Facing ?? input.Move ?? (center - previousCenter);
@@ -86,7 +82,7 @@ internal struct NavMotor2D
         return Add(previousCenter, new Vector2d(Multiply(travel, support.Normal.Y), Multiply(travel, -support.Normal.X)));
     }
 
-    private readonly Fixed64 StepVertical(bool controlledDescentRequested, Fixed64 gravity, Fixed64 deltaTime)
+    private Fixed64 StepVertical(bool controlledDescentRequested, Fixed64 gravity, Fixed64 deltaTime)
     {
         if (controlledDescentRequested && _preparedVertical < Fixed64.Zero)
         {
@@ -103,10 +99,10 @@ internal struct NavMotor2D
         return velocity;
     }
 
-    internal readonly Vector2d ApplyPreparedCarry(Vector2d center) =>
+    internal Vector2d ApplyPreparedCarry(Vector2d center) =>
         PreparedCarry != Vector2d.Zero ? Add(center, PreparedCarry) : center;
 
-    private readonly Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, bool actionFrame)
+    private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, bool actionFrame)
     {
         if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame)
             return Fixed64.Zero;
@@ -129,7 +125,7 @@ internal struct NavMotor2D
         return carry;
     }
 
-    internal readonly Vector2d Reconcile(Vector2d previousCenter, Vector2d acceptedCenter, bool actionFrame,
+    private Vector2d Reconcile(Vector2d previousCenter, Vector2d acceptedCenter, bool actionFrame,
         out Fixed64 motorVertical)
     {
         if (!Vector2d.TrySubtract(acceptedCenter, previousCenter, out Vector2d displacement)
@@ -140,9 +136,6 @@ internal struct NavMotor2D
         motorVertical = ResolveVertical(displacement.Y, actionFrame);
         return new Vector2d(x, z);
     }
-
-    internal readonly void Commit(in NavigationMotionResult2D result, Fixed64 motorVertical, Fixed64 minimumSupportNormalDot) =>
-        Locomotion.Commit(result, motorVertical, minimumSupportNormalDot, _preparedFacing, _preparedJump);
 
     internal static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)
     {

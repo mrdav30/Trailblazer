@@ -60,6 +60,9 @@ description: API reference and behavioral guides for deterministic navigation an
   </div>
 </div>
 
+For host-driven locomotion, use [navigation motors](guides/NavMotor.md) directly
+in top-down, side-view, or spatial simulations.
+
 ## Package family
 
 | Package                     | Serialization profile                                                    |

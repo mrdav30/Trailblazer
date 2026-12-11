@@ -18,8 +18,7 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.Navigator2D";
-    private const int RecordSchemaVersion = 2;
-    private const int ControlledDescentSchemaVersion = 3;
+    private const int RecordSchemaVersion = 4;
 
     private bool _resumeSideView;
 
@@ -35,13 +34,21 @@ public abstract partial class Navigator2D : IRecordable
         _busy = true;
         try
         {
+            var epoch = loading ? _motor.CaptureFrame() : default;
             RecordShell(chronicler, loading);
             var frame = loading ? default : CaptureRecordedFrame();
+            NavMotor2D motor;
             try
             {
                 frame.Look(chronicler);
+                motor = loading ? _motor.CreateRecordLoadTarget() : _motor;
+                RecordDeep.Look(chronicler, ref motor, "Motor");
                 if (loading)
+                {
+                    ChronicleGuard.ThrowIfTrue(!motor.HasLoadedRecord,
+                        message: "Serialized Navigator2D requires a Motor record.");
                     ValidateRecordedFrame(frame);
+                }
             }
             catch (ArgumentException exception) when (loading)
             {
@@ -49,7 +56,11 @@ public abstract partial class Navigator2D : IRecordable
             }
 
             if (loading)
-                PopulateRecordedFrame(frame);
+            {
+                ChronicleGuard.ThrowIfTrue(!_motor.IsCurrentFrame(epoch),
+                    message: "The Navigator2D world changed during population.");
+                PopulateRecordedFrame(frame, motor);
+            }
         }
         finally
         {
@@ -60,10 +71,12 @@ public abstract partial class Navigator2D : IRecordable
     private void RecordShell(IChronicler chronicler, bool loading)
     {
         string? kind = loading ? null : RecordKind;
-        var locomotionProfile = Locomotion.Profile;
-        // Preserve the original wire shape for ordinary profiles. Older readers reject opt-in tuning.
-        int expectedSchema = locomotionProfile.ControlledDescentEnabled ? ControlledDescentSchemaVersion : RecordSchemaVersion;
-        int schema = loading ? 0 : expectedSchema;
+        int schema = loading ? 0 : RecordSchemaVersion;
+        RecordValues.Look(chronicler, ref kind, "Kind", null);
+        RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
+        ChronicleGuard.ThrowIfTrue(loading && (kind != RecordKind | schema != RecordSchemaVersion),
+            message: "Serialized Navigator2D kind or schema is unsupported.");
+
         Guid id = GlobalId;
         string? map = _mapId;
         int layer = _binding.LayerIndex;
@@ -73,11 +86,6 @@ public abstract partial class Navigator2D : IRecordable
         var (mode, radius, axis, step, drop, normal, media, capabilities) = (profile.Mode, profile.Radius,
             profile.AxisLength, profile.MaxStepUp, profile.MaxDropDown, profile.MinimumSupportNormalDot,
             profile.AllowedMedia, profile.Capabilities);
-        var settings = locomotionProfile.Settings;
-        var (speed, turn, gravity, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
-            settings.JumpSpeed, settings.MaxJumpCount);
-        RecordValues.Look(chronicler, ref kind, "Kind", null);
-        RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
         RecordValues.Look(chronicler, ref id, "GlobalId", Guid.Empty);
         RecordValues.Look(chronicler, ref map, "InitialMap", null);
         RecordValues.Look(chronicler, ref layer, "Layer", -1);
@@ -91,63 +99,25 @@ public abstract partial class Navigator2D : IRecordable
         RecordValues.Look(chronicler, ref normal, "MinimumSupportNormalDot", Fixed64.Zero);
         RecordValues.Look(chronicler, ref media, "AllowedMedia", TraversalMedia.None);
         RecordValues.Look(chronicler, ref capabilities, "Capabilities", TraversalCapability.None);
-        RecordValues.Look(chronicler, ref speed, "MoveSpeed", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref turn, "TurnRateRadians", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref gravity, "Gravity", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref jump, "JumpSpeed", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref jumps, "MaxJumpCount", 0);
-
-        if (schema == ControlledDescentSchemaVersion)
-            RecordControlledDescentTuning(chronicler, locomotionProfile, loading);
 
         if (!loading)
             return;
-        ChronicleGuard.ThrowIfTrue(kind != RecordKind | schema != expectedSchema,
-            message: "Serialized Navigator2D kind or schema is unsupported or incompatible with the configured profile.");
         ChronicleGuard.ThrowIfTrue(id != GlobalId | map != _mapId | layer != _binding.LayerIndex
             | embedding != _binding.EmbeddingY | medium != _medium
             | !(mode, radius, axis, step, drop, normal, media, capabilities).Equals((profile.Mode, profile.Radius,
                 profile.AxisLength, profile.MaxStepUp, profile.MaxDropDown, profile.MinimumSupportNormalDot,
-                profile.AllowedMedia, profile.Capabilities))
-            | !(speed, turn, gravity, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
-                settings.JumpSpeed, settings.MaxJumpCount)),
-            message: "Serialized Navigator2D must exactly match the configured identity, domain, and tuning.");
+                profile.AllowedMedia, profile.Capabilities)),
+            message: "Serialized Navigator2D must exactly match the configured identity and domain.");
     }
 
-    private static void RecordControlledDescentTuning(IChronicler chronicler, LocomotionProfile2D profile, bool loading)
-    {
-        Fixed64 terminalSpeed = profile.ControlledDescentTerminalSpeed;
-        Fixed64 deceleration = profile.ControlledDescentDeceleration;
-        RecordValues.Look(chronicler, ref terminalSpeed, "ControlledDescentTerminalSpeed", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref deceleration, "ControlledDescentDeceleration", Fixed64.Zero);
-        if (loading)
+    private RecordedFrame CaptureRecordedFrame() =>
+        new()
         {
-            ChronicleGuard.ThrowIfTrue(terminalSpeed != profile.ControlledDescentTerminalSpeed
-                | deceleration != profile.ControlledDescentDeceleration,
-                message: "Serialized Navigator2D controlled descent must match the configured tuning.");
-        }
-    }
-
-    private RecordedFrame CaptureRecordedFrame()
-    {
-        var carrier = Locomotion.CaptureCarrier();
-        return new RecordedFrame
-        {
-            Center = Pose.Center,
-            Rotation = Pose.RotationRadians,
-            Velocity = Velocity,
-            Facing = Locomotion.Facing,
-            VerticalVelocity = Locomotion.VerticalVelocity,
-            JumpCount = Locomotion.JumpCount,
             OccupantGroup = OccupantGroupId,
             AcceptedMap = _acceptedMapId,
             AcquisitionMode = AcquisitionMode,
             VisibilityInterval = _visibilityInterval,
             VisibilityPhase = _visibilityPhase,
-            CarrierId = carrier?.Id ?? 0,
-            CarrierCenter = carrier?.Pose.Center ?? default,
-            CarrierRotation = carrier?.Pose.RotationRadians ?? default,
-            CarrierAnchor = carrier?.Anchor ?? default,
             Trek = CanRecordTrek() ? new Navigator2DTrekRecord
             {
                 Source = _binding.Mode == NavigationMode2D.SideView ? _sideViewSource : default,
@@ -161,7 +131,6 @@ public abstract partial class Navigator2D : IRecordable
                 Arrived = HasArrived
             } : null
         };
-    }
 
     private bool CanRecordTrek() =>
         (_hasIntent & (_algorithm == PathAlgorithm.AStar | _algorithm == PathAlgorithm.FlowField))
@@ -170,17 +139,6 @@ public abstract partial class Navigator2D : IRecordable
     private void ValidateRecordedFrame(in RecordedFrame frame)
     {
         bool sideView = _binding.Mode == NavigationMode2D.SideView;
-        // A profile swap can lower future launch speed or allowance during accepted ascent.
-        ChronicleGuard.ThrowIfTrue(frame.Rotation < -Fixed64.Pi | frame.Rotation >= Fixed64.Pi
-            | (sideView & frame.Rotation != Fixed64.Zero)
-            | (frame.Facing != Vector2d.Right & frame.Facing != -Vector2d.Right)
-            | frame.JumpCount < 0 | (frame.VerticalVelocity > Fixed64.Zero & frame.JumpCount == 0)
-            | (!sideView & (frame.VerticalVelocity != Fixed64.Zero | frame.JumpCount != 0 | frame.Facing != Vector2d.Right)),
-            message: "Serialized Navigator2D pose, facing, or motor continuation is invalid.");
-        ChronicleGuard.ThrowIfTrue(frame.CarrierId < 0 | frame.CarrierRotation < -Fixed64.Pi
-            | frame.CarrierRotation >= Fixed64.Pi | (!sideView & frame.CarrierId != 0)
-            | (frame.CarrierId == 0 & (frame.CarrierCenter != Vector2d.Zero | frame.CarrierAnchor != Vector2d.Zero
-                | frame.CarrierRotation != Fixed64.Zero)), message: "Serialized Navigator2D carrier continuation is invalid.");
         ChronicleGuard.ThrowIfTrue(frame.AcquisitionMode != NavigationAcquisitionMode.Immediate
             & frame.AcquisitionMode != NavigationAcquisitionMode.Scheduled, message: "Serialized Navigator2D acquisition mode is invalid.");
         NavigationFramePhase.ValidateConfiguration(frame.VisibilityInterval, frame.VisibilityPhase);
@@ -193,7 +151,7 @@ public abstract partial class Navigator2D : IRecordable
         }
     }
 
-    private void PopulateRecordedFrame(in RecordedFrame frame)
+    private void PopulateRecordedFrame(in RecordedFrame frame, NavMotor2D motor)
     {
         var pathing = _context.Pathing;
         var world = _context.World;
@@ -216,7 +174,7 @@ public abstract partial class Navigator2D : IRecordable
             }
         }
 
-        var status = pathing.ResolvePlanarCommittedCell(_mapId, _binding, frame.Center, _medium,
+        var status = pathing.ResolvePlanarCommittedCell(_mapId, _binding, motor.Pose.Center, _medium,
             frame.Trek?.Policy, _context.FrameCount, out var grid, out var voxel, out var cell, out var resolvedMap,
             frame.AcceptedMap ?? _mapId, frame.AcceptedMap ?? _mapId);
         ChronicleGuard.ThrowIfTrue(status == NavigationCommittedCellResolveStatus.Unavailable | !CanPublishCell(voxel)
@@ -225,10 +183,7 @@ public abstract partial class Navigator2D : IRecordable
             message: "The Navigator2D world changed during population.");
 
         ResetNavigation(releaseOccupancy: false);
-        Pose = new NavigationPose2D(frame.Center, frame.Rotation);
-        Velocity = frame.Velocity;
-        Locomotion.RestoreMotion(frame.Facing, frame.VerticalVelocity, frame.JumpCount, frame.CarrierId == 0 ? null
-            : (frame.CarrierId, new NavigationPose2D(frame.CarrierCenter, frame.CarrierRotation), frame.CarrierAnchor));
+        _motor.RestoreRecordedState(motor);
         OccupantGroupId = frame.OccupantGroup;
         AcquisitionMode = frame.AcquisitionMode;
         _visibilityInterval = frame.VisibilityInterval;
@@ -265,9 +220,7 @@ public abstract partial class Navigator2D : IRecordable
 
     private struct RecordedFrame
     {
-        internal Vector2d Center, Velocity, Facing, CarrierCenter, CarrierAnchor;
-        internal Fixed64 Rotation, VerticalVelocity, CarrierRotation;
-        internal int JumpCount, CarrierId, VisibilityInterval;
+        internal int VisibilityInterval;
         internal int? VisibilityPhase;
         internal byte OccupantGroup;
         internal string? AcceptedMap;
@@ -276,21 +229,11 @@ public abstract partial class Navigator2D : IRecordable
 
         internal void Look(IChronicler chronicler)
         {
-            RecordValues.Look(chronicler, ref Center, "Center", Vector2d.Zero);
-            RecordValues.Look(chronicler, ref Rotation, "Rotation", Fixed64.Zero);
-            RecordValues.Look(chronicler, ref Velocity, "Velocity", Vector2d.Zero);
-            RecordValues.Look(chronicler, ref Facing, "Facing", Vector2d.Right);
-            RecordValues.Look(chronicler, ref VerticalVelocity, "VerticalVelocity", Fixed64.Zero);
-            RecordValues.Look(chronicler, ref JumpCount, "JumpCount", 0);
             RecordValues.Look(chronicler, ref OccupantGroup, "OccupantGroup", (byte)0);
             RecordValues.Look(chronicler, ref AcceptedMap, "AcceptedMap", null);
             RecordValues.Look(chronicler, ref AcquisitionMode, "AcquisitionMode", NavigationAcquisitionMode.Immediate);
             RecordValues.Look(chronicler, ref VisibilityInterval, "VisibilityInterval", 0);
             RecordValues.Look(chronicler, ref VisibilityPhase, "VisibilityPhase", null);
-            RecordValues.Look(chronicler, ref CarrierId, "CarrierId", 0);
-            RecordValues.Look(chronicler, ref CarrierCenter, "CarrierCenter", Vector2d.Zero);
-            RecordValues.Look(chronicler, ref CarrierRotation, "CarrierRotation", Fixed64.Zero);
-            RecordValues.Look(chronicler, ref CarrierAnchor, "CarrierAnchor", Vector2d.Zero);
             RecordNullableDeep.Look(chronicler, ref Trek, "Trek");
         }
     }

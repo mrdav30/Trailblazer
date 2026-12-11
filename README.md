@@ -16,8 +16,9 @@ Trailblazer provides deterministic navigation and character control for .NET
 lockstep games and simulations. Publish immutable navigation maps over a
 GridForge world, request an A\* route for one agent or a flow field for many,
 and feed the result into an optional Navigator. Grounded, flying, and swimming
-agents share the same pathing model. The host runs the fixed-step loop and owns
-collision resolution, animation, and actions such as ladders and teleports.
+agents share the same pathing model. For controller-only use, drive a planar or
+spatial motor directly. The host runs the fixed-step loop and owns collision
+resolution, animation, and actions such as ladders and teleports.
 
 ## Install
 

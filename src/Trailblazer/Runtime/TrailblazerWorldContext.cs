@@ -51,6 +51,7 @@ public sealed class TrailblazerWorldContext : IDisposable
         Guides = new TrailblazerGuideService(this);
         Navigation = new TrailblazerNavigationService(this);
         Heightmaps = new TrailblazerHeightmapService(this);
+        World.OnReset += RecordWorldReset;
     }
 
     /// <summary>
@@ -84,6 +85,11 @@ public sealed class TrailblazerWorldContext : IDisposable
     public bool IsDisposed => _disposed;
 
     internal bool IsFixedFrameOpen => _lastCompletedFrame != _clock.FrameCount;
+
+    // A raw GridWorld reset keeps the world token and need not advance the Trailblazer clock.
+    internal ulong WorldResetCount { get; private set; }
+
+    private void RecordWorldReset() => WorldResetCount = unchecked(WorldResetCount + 1);
 
     /// <summary>
     /// Gets this context's fixed simulation frame rate.
@@ -348,6 +354,7 @@ public sealed class TrailblazerWorldContext : IDisposable
             Guides.DisposeScheduled();
             Pathing.Dispose();
             Heightmaps.Dispose();
+            World.OnReset -= RecordWorldReset;
             _disposed = true;
             ReleaseWorldOwnership(this);
 

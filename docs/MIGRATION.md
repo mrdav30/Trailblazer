@@ -1,5 +1,28 @@
 # Trailblazer Migration Guide
 
+## Unreleased
+
+### Recreate or migrate planar Navigator saves
+
+`Navigator2D` writes and reads schema 4 for every profile. The schema 4
+payload stores pose, velocity, facing, and locomotion continuation in the
+required `Motor` record. Older readers reject schema 4. The current reader
+rejects schema 2 and 3 saves before changing the live controller.
+
+Keep a compatible older Trailblazer build available to open old saves. To
+restart from an old save on the current version, export the host state with
+that build, then recreate the body and `Navigator2D` with the original map
+binding, identity, pose, and effective profile. If exact in-progress motor
+continuation is required, implement and verify a host-owned conversion to the
+new record format. Write a new save with the current build before sharing it.
+Keep separate copies for hosts that still use the older format.
+
+Applications can keep using Chronicler with `Navigator2D`. Save inspectors
+and host-owned converters that read former top-level motion fields must read
+them under `Motor` in schema 4. The wire change applies to JSON and Standard
+MemoryPack. The standalone `NavMotor2D` record still uses schema 1.
+[Planar Navigator records](site/guides/Serialization.md#planar-navigator-records)
+
 ## Trailblazer v2.0.0
 
 ### Update the dependency set

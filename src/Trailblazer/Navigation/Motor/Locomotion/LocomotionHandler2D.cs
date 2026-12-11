@@ -10,8 +10,7 @@ using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <summary>Owns the native planar profile and committed locomotion state for one Navigator2D.</summary>
-/// <remarks>The Navigator drives frame preparation and commit through its host resolver.</remarks>
+/// <summary>Owns the native planar profile and committed locomotion state for one motor.</summary>
 public sealed class LocomotionHandler2D
 {
     private JumpAllowance _jumps;
@@ -37,9 +36,12 @@ public sealed class LocomotionHandler2D
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
     internal Fixed64 VerticalVelocity { get; private set; }
     internal int JumpCount => _jumps.Count;
-    internal NavigationSupportStatus SupportStatus { get; private set; }
-    internal NavigationSupport2D? Support { get; private set; }
-    internal bool IsGrounded { get; private set; }
+    /// <summary>Gets the status of the last committed physical support sample.</summary>
+    public NavigationSupportStatus SupportStatus { get; private set; }
+    /// <summary>Gets the last committed support witness when available.</summary>
+    public NavigationSupport2D? Support { get; private set; }
+    /// <summary>Gets whether the last support sample grounded the motor.</summary>
+    public bool IsGrounded { get; private set; }
     internal NavigationMode2D Mode { get; }
 
     private NavigationSupportStatus InitialSupportStatus => Mode == NavigationMode2D.TopDown

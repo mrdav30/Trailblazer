@@ -87,13 +87,13 @@ support loss does not change this navigation intent.
 [`LocomotionHandler2D`](xref:Trailblazer.Navigation.Motor.LocomotionHandler2D)
 owns each actor's locomotion profile and committed motor state.
 `Navigator2D` stages each frame's target and reconciles accepted motion through
-its internal motor. For top-down or
-side-view setup, continue passing `NavigationMotorSettings2D` to the existing
-constructor, or pass a [`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D)
-as the first argument. A profile
-is immutable and can be reused when constructing multiple actors. This
-constructor initializer excerpt assumes your existing host supplies the
-context, map, identity, pose, body profile, and motor settings.
+the same [planar motor](NavMotor.md#drive-a-planar-motor-directly) that hosts can
+drive directly. For top-down or side-view setup, pass `NavigationMotorSettings2D`
+to the constructor, or pass a
+[`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D) as
+the first argument. A profile is immutable and can be reused across actors.
+This constructor initializer excerpt assumes your host supplies the context,
+map, identity, pose, body profile, and motor settings.
 
 ```csharp
 : base(new LocomotionProfile2D(settings).WithoutJump(),

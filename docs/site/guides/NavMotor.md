@@ -14,8 +14,8 @@ actions, and cell occupancy. The motors also work without a navigation map.
 
 Create one motor per body. Begin with the body's accepted pose and physical
 support. A top-down motor takes two-axis analog input in world X/Z and uses
-`NotApplicable` for support. A side-view motor uses horizontal input and
-logical facing. Its second component represents elevation along world Z.
+`NotApplicable` for support. A side-view motor uses horizontal input and logical
+facing. Its second component represents elevation along world Z.
 
 This top-down example assumes an existing `TrailblazerWorldContext` and a host
 body at the plane's origin. `ResolveBodyTarget` stands for the host's motion
@@ -45,10 +45,11 @@ context.LateSimulate();
 ```
 
 `request.Target` contains an absolute center in world units and a rotation in
-radians. `motor.Pose` and `motor.Velocity` describe committed motion. Velocity is
-the accepted displacement divided by the prepared step, in world units per
-second. A null `Move` means zero voluntary movement. Facing, jump, and descent
-inputs still apply where supported. For a shared physics world,
+radians. `motor.Pose` and `motor.Velocity` describe committed motion. Velocity
+is the accepted displacement divided by the prepared step, in world units per
+second. A null `Move` requests a stop. The motor stops immediately by default or
+brakes with [gradual movement](Navigator.md#tune-planar-movement). Facing, jump,
+and descent inputs still apply where supported. For a shared physics world,
 prepare all motors, resolve once, then commit every accepted result within the
 same context frame. Call `AbortFrameMotion()` if the host discards the prepared
 frame. The motor's preparation turn stays consumed. A prepared request belongs
@@ -64,16 +65,19 @@ walkability threshold, which defaults to `1/2` in side-view. It uses walkable
 support for slope movement and jump admission. To replace the sample at the
 current accepted pose outside a prepared motion, call `RefreshSupport`. For a
 grounded motor riding a registered carrier, pass the host's fixed-frame anchor
-displacement to `PrepareFrameMotion`. The target already includes that carry. See
-[side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for jump,
-gravity, and controlled descent behavior. Side-view target rotation is zero.
+displacement to `PrepareFrameMotion`. The target already includes that carry.
+See [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for
+jump, gravity, and controlled descent behavior. Side-view target rotation is
+zero.
 
 Pass a `LocomotionProfile2D` when constructing the motor or call
 `SetLocomotionProfile` after `LateSimulate()` and before the next `Simulate()`.
 Read the installed profile through `motor.Locomotion.Profile`.
 
-The [direct planar motor tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2D.Tests.cs)
-show clipped top-down motion and side-view carrier motion with no navigation map.
+The
+[direct planar motor tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2D.Tests.cs)
+show clipped top-down motion and side-view carrier motion with no navigation
+map.
 
 ## Drive a spatial motor directly
 
@@ -279,7 +283,8 @@ locomotion states within Gas; they are not alternate traversal media.
 ### Fall-preserving controlled descent
 
 Side-view actors use the same vertical speed rule with their own accepted
-support and fall continuation. See [side-view input and tuning](Navigator.md#prepare-and-commit-side-view-motion).
+support and fall continuation. See
+[side-view input and tuning](Navigator.md#prepare-and-commit-side-view-motion).
 
 `FallLocomotion` can optionally provide controlled descent without entering
 flight. The host configures `CanControlDescent`, a positive

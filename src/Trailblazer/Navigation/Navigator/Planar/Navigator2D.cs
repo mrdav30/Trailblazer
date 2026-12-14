@@ -199,7 +199,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 _guide.HasValue ? _policy : null, request.Frame, out var grid, out var voxel, out var cell,
                 out var acceptedMapId, CurrentMapId, preferredMap);
             Vector2d previousCenter = Pose.Center;
-            _motor.PublishMotion(result, velocity, motorVertical);
+            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical);
             CommitActionMotion(actionMap != null);
             CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
                 acceptedGuidedSegment);
@@ -285,7 +285,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 return waypoint;
             }
         }
-        if (!TryGetStepTarget(waypoint, out Vector2d target))
+        if (!TryGetStepTarget(waypoint, out Vector2d target, out _))
         {
             GuidanceStatus = NavigationGuideStatus.CostOverflow;
             return Pose.Center;
@@ -318,30 +318,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         return target;
     }
 
-    private bool TryGetStepTarget(Vector2d waypoint, out Vector2d target)
+    private bool TryGetStepTarget(Vector2d waypoint, out Vector2d target, out Fixed64 distance)
     {
         target = Pose.Center;
+        distance = default;
         if (!Vector2d.TrySubtract(waypoint, Pose.Center, out Vector2d delta)
             || !delta.TryGetMagnitudeCeiling(out Fixed64 length))
             return false;
-        target = waypoint;
-        Fixed64 distance = _motor.MoveDistance(_context.DeltaTime);
-        if (length > distance)
-        {
-            // The positive divisor exceeds the step distance and bounds both component magnitudes.
-            Fixed64.TryMultiplyDivide(delta.X, distance, length, out Fixed64 x);
-            Fixed64.TryMultiplyDivide(delta.Y, distance, length, out Fixed64 z);
-            Vector2d step = NavMotor2D.LimitRoundedStep(new Vector2d(x, z), distance);
-            if (step == Vector2d.Zero && distance > Fixed64.Zero)
-            {
-                // A positive cap always admits one raw unit along the dominant component.
-                Vector2d signs = Vector2d.Sign(delta);
-                step = delta.X.Abs() >= delta.Y.Abs()
-                    ? new Vector2d(signs.X * Fixed64.MinIncrement, Fixed64.Zero)
-                    : new Vector2d(Fixed64.Zero, signs.Y * Fixed64.MinIncrement);
-            }
-            target = Pose.Center + step;
-        }
+        distance = _motor.PrepareGuideDistance(delta, length, _context.DeltaTime);
+        target = Pose.Center + NavMotor2D.LimitStep(delta, length, distance);
         return true;
     }
 

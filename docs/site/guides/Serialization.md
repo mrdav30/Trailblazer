@@ -192,12 +192,17 @@ Context-owned world data is separate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 2 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 3 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
-checks the controlled-descent speed, deceleration, and horizontal control
-multiplier before applying any state. Schema 1 lacks the multiplier and is
-rejected.
+checks the controlled-descent settings, Move acceleration and braking rates, and
+optional air speed cap before applying any state. It rejects motor schemas 1
+and 2.
+
+Gradual movement resumes from the recorded `MoveVelocity`. Reconstructing it
+from body velocity would include gravity and carrier motion and lose increments
+smaller than one position step. A profile swap can leave the recorded speed
+above a new limit until the next prepare.
 
 Populate the existing motor and restore the host body at the recorded accepted
 pose. Call `RefreshSupport` with a fresh physical sample before the first step
@@ -212,7 +217,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 4 for
-every profile. Its required `Motor` record uses the same schema 2
+every profile. Its required `Motor` record uses the same schema 3
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The nested trek uses schema 2 and records the optional arrival
 radius with the requested destination. The current reader rejects older shell

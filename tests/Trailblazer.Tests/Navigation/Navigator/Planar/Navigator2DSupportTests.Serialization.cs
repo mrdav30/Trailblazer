@@ -33,12 +33,59 @@ public sealed partial class Navigator2DSupportTests
         var root = document.RootElement;
         root.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(2);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(3);
         foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();
             root.TryGetProperty(field, out _).Should().BeFalse();
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void SideViewMoveSnapshotResumesVoluntarySpeedWithoutReplayingCarrierTravel(bool memoryPack)
+    {
+        using var sourceContext = Scene();
+        using var targetContext = Scene();
+        using var source = new Host(ProfileFor(Fixed64.Zero), sourceContext);
+        var carrier = new NavigationCarrier2D(7, 11, default, default);
+        source.Sample(new NavigationSupport2D(default, Vector2d.Forward, default, carrier));
+        source.RefreshSupport();
+        source.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, default);
+        var left = new NavigationInput2D(-Vector2d.Right, false);
+        sourceContext.Simulate();
+        source.PrepareFrameMotion(left);
+        source.Accept(source.Request.Target.Center, Ground);
+        source.CommitFrameMotion();
+        sourceContext.LateSimulate();
+        source.Velocity.Should().Be(Vector2d.Right * (Fixed64)3);
+        source.Locomotion.MoveVelocity.Should().Be(-Vector2d.Right);
+        object payload = SerializationUtility.SerializeRecord(source, memoryPack);
+
+        // The absent air cap and an explicit zero are different even while the saved actor is grounded.
+        using var target = new Host(ProfileFor(null), targetContext);
+        target.Sample(Ground);
+        target.RefreshSupport();
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, payload, memoryPack));
+        target.Pose.Center.Should().Be(Vector2d.Zero);
+        target.Locomotion.MoveVelocity.Should().Be(Vector2d.Zero);
+        target.IsGrounded.Should().BeTrue();
+        target.SetLocomotionProfile(ProfileFor(Fixed64.Zero));
+        SerializationUtility.PopulateRecord(target, payload, memoryPack);
+        target.Velocity.Should().Be(source.Velocity);
+        target.Locomotion.MoveVelocity.Should().Be(-Vector2d.Right);
+        target.Sample(Ground);
+        target.RefreshSupport();
+        Step(sourceContext, source, left);
+        Step(targetContext, target, left);
+        target.Pose.Should().Be(source.Pose);
+        target.Velocity.Should().Be(-Vector2d.Right * Fixed64.Two);
+
+        static LocomotionProfile2D ProfileFor(Fixed64? airSpeed) => new LocomotionProfile2D(Settings)
+            .WithMove(new MoveLocomotion2D((Fixed64)16, (Fixed64)8, maxAirSpeed: airSpeed));
     }
 
     [Theory]
@@ -204,6 +251,8 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Motor"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 0, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 2, "Motor", "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "MaxAirSpeed"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "ControlledDescentControlMultiplier"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack,

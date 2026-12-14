@@ -11,7 +11,8 @@ layers at the same embedding. Derive a host shell and implement
 `SubmitMotionTarget` and `ReadAcceptedMotion`. Construct it with the matching
 host collider center, radius, speed, traversal medium, and a nonempty
 world-unique actor ID. The center is native world X/Z and the host owns its
-physical world Y. The map's selected layer determines navigation occupancy.
+physical world Y. The map's selected layer determines navigation occupancy. The
+same [Move profile](#tune-planar-movement) works in both planar modes.
 
 Call `ApplyGuidedTrekRequest` with the destination cell, area policy, algorithm,
 and finite work budget. The route starts in the accepted center's cell. The
@@ -106,6 +107,49 @@ profile still controls navigation capabilities, including admission for authored
 traversal actions. The handler exposes the installed tuning through
 `navigator.Locomotion.Profile`.
 
+### Tune planar movement
+
+Existing settings give immediate response. Call `WithMove()` to use the spatial
+Move defaults of 32 units/s² on the ground and 20 units/s² in the air. To choose
+different rates, install a
+[`MoveLocomotion2D`](xref:Trailblazer.Navigation.Motor.MoveLocomotion2D) on a
+direct motor or a Navigator. This example assumes an existing planar Navigator
+between frames.
+
+```csharp
+var move = new MoveLocomotion2D(
+    maxGroundAcceleration: (Fixed64)32,
+    maxAirAcceleration: (Fixed64)12,
+    maxGroundBraking: (Fixed64)16,
+    maxAirSpeed: (Fixed64)3);
+var profile = navigator.Locomotion.Profile;
+navigator.SetLocomotionProfile(
+    profile.WithMove(move));
+```
+
+At 16 Hz, holding right from rest adds up to 2 units/s each ground step until
+you reach the requested fraction of `Settings.MoveSpeed`. Releasing the input
+removes up to 1 unit/s per step. Braking also applies to slower or opposing
+commands and can reverse direction in one step. Omitted braking rates match the
+corresponding acceleration. The velocity-change budget for a positive rate is at
+least one fixed-point increment per step.
+
+- **Top-down** uses ground rates for the whole vector. Turning still follows
+  facing or movement intent.
+- **Side-view** uses ground rates along a walkable tangent and air rates while
+  unsupported. The optional air cap limits horizontal speed before controlled
+  descent scales it. The host resolves surface friction and collision.
+- **Guidance** accelerates along the proved leg with ground rates, including
+  unsupported step bends. Waypoints bound travel. Waiting and arrival stop
+  voluntary movement. Gravity and carry still apply. Authored actions keep their
+  host targets.
+
+`Velocity` reports accepted motion. `Locomotion.MoveVelocity` carries the
+gradual response into the next frame. A wall removes blocked speed, and carrier
+motion and gravity contribute no extra speed. Replacing gradual tuning keeps
+that state and applies new limits on the next step. Use `WithMove(null)` to
+clear it and restore immediate response.
+
 ### Replace planar locomotion between fixed frames
 
 Call `navigator.SetLocomotionProfile(replacement)` after the context's
@@ -126,17 +170,16 @@ geometry and clearance changes, use
 ### Prepare and commit side-view motion
 
 Use `NavigationInput2D` to supply horizontal analog movement, a jump input edge,
-optional horizontal facing, and host jump permission. Null movement produces
-zero voluntary movement without an active guide. Side-view logical facing is
-Left or Right while physical rotation stays zero. Prepare keeps the last
-accepted pose, velocity, facing, and support intact until commit. A walkable
-support normal projects ordinary speed onto the surface tangent. The first jump
-requires walkable support. Set `maxJumpCount` above one in
-`NavigationMotorSettings2D` to allow additional jumps during accepted ascent.
-Each jump requires the Jump capability, positive jump speed, and host
-permission. Airborne motion integrates gravity with the fixed step. Accepted
-ceiling clipping limits subsequent ascent. A fresh walkable landing resets fall
-speed and replenishes the jump allowance.
+optional horizontal facing, and host jump permission. Null movement follows the
+guide if present. Otherwise it requests a stop. Side-view logical facing is Left
+or Right while physical rotation stays zero. Prepare keeps the last accepted
+pose, velocity, facing, and support intact until commit. A walkable support
+normal projects ordinary speed onto the surface tangent. The first jump requires
+walkable support. Set `maxJumpCount` above one in `NavigationMotorSettings2D` to
+allow additional jumps during accepted ascent. Each jump requires the Jump
+capability, positive jump speed, and host permission. Airborne motion integrates
+gravity with the fixed step. Accepted ceiling clipping limits subsequent ascent.
+A fresh walkable landing resets fall speed and replenishes the jump allowance.
 
 For parachute-style braking, configure a side-view locomotion profile with
 `WithControlledDescent(terminalSpeed, deceleration)`. Both values are positive
@@ -169,10 +212,10 @@ the controller holds the downward limit. Slower falls accelerate under gravity
 up to that limit.
 
 During controlled descent, both `NavMotor2D` and `Navigator2D` scale manual
-speed before computing frame travel. With a move speed of 8 units per second,
-the example requests 3 units per second to the right, or 3/16 of a unit per
-frame at 16 Hz. The host resolves collisions and landing. Committed velocity
-reflects the displacement it accepts.
+speed before computing frame travel. With immediate movement at 8 units/s, the
+example requests 3 units per second to the right, or 3/16 of a unit per frame at
+16 Hz. The host resolves collisions and landing. Committed velocity reflects the
+displacement it accepts.
 
 An explicit `Move` cancels guidance even at zero control. Facing follows the
 original nonzero input unless you override it. Omit `Move` to follow a guide.

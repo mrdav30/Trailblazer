@@ -122,7 +122,7 @@ public abstract partial class Navigator2D
         bool exactOrigin = IsOnSegment(start, end, Pose.Center);
         if ((requiresSupport && !IsGrounded) || (!exactOrigin && !_sideViewContinuesStage))
             return RejectSideViewStage(NavigationGuideStatus.InvalidStart);
-        if (!TryGetStepTarget(end, out var bounded))
+        if (!TryGetStepTarget(end, out var bounded, out var distance))
             return RejectSideViewStage(NavigationGuideStatus.CostOverflow);
         if (bounded == Pose.Center && bounded != end)
         {
@@ -133,7 +133,7 @@ public abstract partial class Navigator2D
         bool rounded = !onRemainingSegment;
         Vector2d stepTarget = bounded;
         if (rounded && bounded != end)
-            bounded = RoundSideViewTarget(start, end);
+            bounded = RoundSideViewTarget(start, end, distance);
         if (_requiresConnector || rounded)
         {
             if (_requiresConnector)

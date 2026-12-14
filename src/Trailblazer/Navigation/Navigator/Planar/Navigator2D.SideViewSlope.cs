@@ -13,7 +13,7 @@ namespace Trailblazer.Navigation;
 /// <content>Materializes bounded targets in the open strip beside a certified slope.</content>
 public abstract partial class Navigator2D
 {
-    private Vector2d RoundSideViewTarget(Vector2d start, Vector2d end)
+    private Vector2d RoundSideViewTarget(Vector2d start, Vector2d end, Fixed64 distance)
     {
         // Use the canonical stage, so subsequent rounded origins cannot change its slope.
         Vector2d delta = end - start;
@@ -26,7 +26,6 @@ public abstract partial class Navigator2D
         int outward = swap && (delta.X > Fixed64.Zero) == (delta.Y > Fixed64.Zero) ? -1 : 1;
         int openSide = direction * outward;
 
-        Fixed64 distance = _motor.MoveDistance(_context.DeltaTime);
         // Allow for major-coordinate rounding and up to two raw units of minor offset at the origin.
         Fixed64 travel = FixedMath.Max(Fixed64.Zero, distance - Fixed64.FromRaw(4));
         bool lengthFits = span.TryGetMagnitudeCeiling(out Fixed64 length);

@@ -21,6 +21,48 @@ public sealed class NavMotor2DSerializationTests
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
+    public void TopDownMoveSnapshotResumesAccelerationAndRejectsMalformedContinuation(bool memoryPack)
+    {
+        using var sourceContext = CreateContext();
+        using var targetContext = CreateContext();
+        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)4, default, default, default))
+            .WithMove(new MoveLocomotion2D((Fixed64)4, (Fixed64)3, Fixed64.Two, Fixed64.One));
+        var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
+        var source = new NavMotor2D(sourceContext, NavigationMode2D.TopDown, initial, profile);
+        var target = new NavMotor2D(targetContext, NavigationMode2D.TopDown, initial, profile);
+        var forward = new NavigationInput2D(Vector2d.Forward, false);
+        Step(sourceContext, source, forward, initial.SupportStatus);
+        Step(targetContext, target, new NavigationInput2D(-Vector2d.Right, false), initial.SupportStatus);
+        object payload = SerializationUtility.SerializeRecord(source, memoryPack);
+        var before = target.Pose;
+        foreach (string field in new[] { "MaxGroundAcceleration", "MaxAirAcceleration", "MaxGroundBraking", "MaxAirBraking" })
+            Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, (Fixed64)7, field));
+        Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, "MaxGroundAcceleration"));
+        Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, "MoveVelocity"));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack,
+            new Vector2d(Fixed64.MaxValue, Fixed64.MaxValue), "MoveVelocity"));
+
+        SerializationUtility.PopulateRecord(target, payload, memoryPack);
+        target.Locomotion.MoveVelocity.Should().Be(Vector2d.Forward);
+        Step(sourceContext, source, forward, initial.SupportStatus);
+        Step(targetContext, target, forward, initial.SupportStatus);
+        target.Pose.Should().Be(source.Pose);
+        target.Velocity.Should().Be(Vector2d.Forward * Fixed64.Two);
+
+        void Reject(object malformed)
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, memoryPack));
+            target.Pose.Should().Be(before);
+            target.Velocity.Should().Be(-Vector2d.Right);
+            target.Locomotion.MoveVelocity.Should().Be(-Vector2d.Right);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
     public void SideViewSnapshotReplaysJumpAndControlledDescent(bool memoryPack)
     {
         using var sourceContext = CreateContext();
@@ -122,6 +164,8 @@ public sealed class NavMotor2DSerializationTests
         foreach (object malformed in new[]
         {
             SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, Vector2d.Right, "MoveVelocity"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Two, "ControlledDescentTerminalSpeed"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "JumpCount"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "CarrierId")

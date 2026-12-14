@@ -3,6 +3,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
 using Xunit;
 
 namespace Trailblazer.Tests.Navigation.Motor;
@@ -20,6 +21,29 @@ public sealed class NavMotorApproachTests : IDisposable
     {
         TestWorld.Reset();
         GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public void PlanarAndSpatialMoveShareTheGroundVelocityBudget()
+    {
+        var spatial = CreateGroundAgent();
+        var move = spatial.Motor.Handler.Move;
+        move.MaxGroundAcceleration = MoveLocomotion.DefaultMaxGroundAcceleration;
+        var context = TestWorld.Context;
+        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(
+            move.MaxSidewaysSpeed, default, default, default)).WithMove();
+        var planar = new NavMotor2D(context, NavigationMode2D.TopDown,
+            new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable), profile);
+        foreach (int sign in new[] { 1, 1, -1, -1, -1, 0 })
+        {
+            context.Simulate();
+            spatial.Motor.SetVelocity(Vector3d.Right * planar.Velocity.X);
+            var expected = Traverse(spatial, CreateRequest(spatial, Vector3d.Right * sign));
+            var request = planar.PrepareFrameMotion(new NavigationInput2D(Vector2d.Right * (Fixed64)sign, false));
+            (request.Target.Center - planar.Pose.Center).Should().Be(Vector2d.Right * expected.Move.X);
+            planar.CommitFrameMotion(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NotApplicable));
+            context.LateSimulate();
+        }
     }
 
     [Fact]

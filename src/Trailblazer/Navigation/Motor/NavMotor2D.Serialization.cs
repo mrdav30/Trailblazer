@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 2;
+    private const int RecordSchemaVersion = 3;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -26,8 +26,8 @@ public sealed partial class NavMotor2D : IRecordable
         Locomotion.Profile, _capabilities, _minimumSupportNormalDot);
 
     internal void RestoreRecordedState(NavMotor2D loaded) =>
-        RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.Facing, loaded.Locomotion.VerticalVelocity,
-            loaded.Locomotion.JumpCount, loaded.Locomotion.CaptureCarrier());
+        RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.MoveVelocity, loaded.Locomotion.Facing,
+            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.CaptureCarrier());
 
     void IRecordable.RecordData(IChronicler chronicler)
     {
@@ -50,6 +50,7 @@ public sealed partial class NavMotor2D : IRecordable
         if (!loading)
             ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         RecordShell(chronicler, loading);
+        Vector2d moveVelocity = RecordMove(chronicler);
 
         Vector2d center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
@@ -92,9 +93,31 @@ public sealed partial class NavMotor2D : IRecordable
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
         Locomotion.InvalidateSupport();
-        RestoreMotion(new NavigationPose2D(center, rotation), velocity, facing, verticalVelocity, jumpCount,
+        RestoreMotion(new NavigationPose2D(center, rotation), velocity, moveVelocity, facing, verticalVelocity, jumpCount,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));
         HasLoadedRecord = true;
+    }
+
+    private Vector2d RecordMove(IChronicler chronicler)
+    {
+        var move = Locomotion.Profile.Move;
+        var expected = move == null
+            ? (Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, -Fixed64.One)
+            : (move.MaxGroundAcceleration, move.MaxAirAcceleration, move.MaxGroundBraking,
+                move.MaxAirBraking, move.MaxAirSpeed ?? -Fixed64.One);
+        var (ground, air, groundBrake, airBrake, airSpeed) = expected;
+        Vector2d velocity = Locomotion.MoveVelocity;
+        // Zero rates denote instant response. An absent air cap and a zero air cap are distinct.
+        RecordValues.Look(chronicler, ref ground, "MaxGroundAcceleration", -Fixed64.One);
+        RecordValues.Look(chronicler, ref air, "MaxAirAcceleration", -Fixed64.One);
+        RecordValues.Look(chronicler, ref groundBrake, "MaxGroundBraking", -Fixed64.One);
+        RecordValues.Look(chronicler, ref airBrake, "MaxAirBraking", -Fixed64.One);
+        RecordValues.Look(chronicler, ref airSpeed, "MaxAirSpeed", -Fixed64.Two);
+        RecordValues.Look(chronicler, ref velocity, "MoveVelocity", new Vector2d(Fixed64.MaxValue, Fixed64.MaxValue));
+        ChronicleGuard.ThrowIfTrue(!expected.Equals((ground, air, groundBrake, airBrake, airSpeed))
+            | (move == null & velocity != Vector2d.Zero) | !velocity.TryGetMagnitudeCeiling(out _),
+            message: "Serialized planar Move tuning or continuation is invalid.");
+        return velocity;
     }
 
     private void RecordShell(IChronicler chronicler, bool loading)

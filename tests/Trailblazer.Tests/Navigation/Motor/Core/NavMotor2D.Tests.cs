@@ -11,6 +11,122 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotor2DTests
 {
     [Fact]
+    public void OpposingInputUsesBrakingUntilVelocityChangesDirection()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)8, default, default, default))
+            .WithMove(new MoveLocomotion2D((Fixed64)32, Fixed64.One, maxGroundBraking: (Fixed64)16));
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
+        Step(Vector2d.Right, 2);
+        Step(-Vector2d.Right, 1);
+        Step(-Vector2d.Right, 0);
+        Step(-Vector2d.Right, -2);
+
+        void Step(Vector2d direction, int expected)
+        {
+            context.Simulate();
+            var request = motor.PrepareFrameMotion(new NavigationInput2D(direction, false));
+            motor.CommitFrameMotion(TopDown(request.Target.Center));
+            context.LateSimulate();
+            motor.Velocity.X.Should().Be((Fixed64)expected);
+        }
+    }
+
+    [Fact]
+    public void MoveRequiresPositiveRatesAndANonnegativeAirCap()
+    {
+        var one = Fixed64.One;
+        Assert.Throws<ArgumentException>(() => new MoveLocomotion2D(default, one));
+        Assert.Throws<ArgumentException>(() => new MoveLocomotion2D(one, default));
+        Assert.Throws<ArgumentException>(() => new MoveLocomotion2D(one, one, Fixed64.Zero));
+        Assert.Throws<ArgumentException>(() => new MoveLocomotion2D(one, one, one, -one));
+        Assert.Throws<ArgumentException>(() => new MoveLocomotion2D(one, one, maxAirSpeed: -one));
+    }
+
+    [Fact]
+    public void TopDownMoveBoundsTheWholeVectorAndIgnoresExternalDisplacement()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(4);
+        var settings = new NavigationMotorSettings2D((Fixed64)10, Fixed64.One, default, default);
+        var profile = new LocomotionProfile2D(settings).WithMove(new MoveLocomotion2D((Fixed64)20, Fixed64.One));
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
+        var diagonal = new NavigationInput2D(new Vector2d(Fixed64.FromFraction(3, 8), Fixed64.Half), false);
+        context.Simulate();
+        var request = motor.PrepareFrameMotion(diagonal);
+        request.Target.RotationRadians.Should().Be(Fixed64.Quarter);
+        request.Target.Center.Should().Be(new Vector2d(Fixed64.FromFraction(3, 4), Fixed64.One));
+        motor.CommitFrameMotion(TopDown(new Vector2d(-Fixed64.One, Fixed64.Two)));
+        context.LateSimulate();
+        motor.Velocity.Should().Be(new Vector2d(-4, 8));
+        motor.Locomotion.MoveVelocity.Should().Be(new Vector2d(0, 4));
+
+        context.Simulate();
+        motor.PrepareFrameMotion(diagonal);
+        motor.AbortFrameMotion();
+        context.LateSimulate();
+        motor.Locomotion.MoveVelocity.Should().Be(new Vector2d(0, 4));
+        context.Reset();
+        context.Simulate();
+        var stop = motor.PrepareFrameMotion(default);
+        stop.Target.Center.Should().Be(motor.Pose.Center);
+        motor.CommitFrameMotion(TopDown(stop.Target.Center + Vector2d.Right));
+        context.LateSimulate();
+        motor.Locomotion.MoveVelocity.Should().Be(Vector2d.Zero);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnrepresentableMoveChangeRejectsBeforePublishing(bool reverse)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(1);
+        var settings = new NavigationMotorSettings2D(Fixed64.MaxValue, default, default, default);
+        var profile = new LocomotionProfile2D(settings).WithMove(new MoveLocomotion2D(Fixed64.MaxValue, Fixed64.One));
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
+        context.Simulate();
+        var step = motor.PrepareFrameMotion(new NavigationInput2D(Vector2d.Right, false));
+        motor.CommitFrameMotion(TopDown(step.Target.Center));
+        context.LateSimulate();
+        context.Simulate();
+        var turn = new NavigationInput2D(reverse ? -Vector2d.Right : Vector2d.Forward, false);
+        Assert.Throws<OverflowException>(() => motor.PrepareFrameMotion(turn));
+        motor.HasPreparedMotion.Should().BeFalse();
+        motor.Locomotion.MoveVelocity.X.Should().Be(Fixed64.MaxValue);
+        motor.Pose.Center.Should().Be(step.Target.Center);
+        context.LateSimulate();
+    }
+
+    [Fact]
+    public void DefaultMoveCanReverseInOneStepWhenTheVelocityChangeFits()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.One, default, default, default))
+            .WithMove();
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
+        Step(Vector2d.Right);
+        motor.Velocity.Should().Be(Vector2d.Right);
+        Step(-Vector2d.Right);
+        motor.Velocity.Should().Be(-Vector2d.Right);
+        motor.Pose.Center.Should().Be(Vector2d.Zero);
+        motor.SetLocomotionProfile(profile.WithMove(new MoveLocomotion2D(
+            (Fixed64)16, Fixed64.One, Fixed64.MinIncrement)));
+        Step(null);
+        motor.Locomotion.MoveVelocity.X.Should().Be(-Fixed64.One + Fixed64.MinIncrement);
+
+        void Step(Vector2d? move)
+        {
+            context.Simulate();
+            var request = motor.PrepareFrameMotion(new NavigationInput2D(move, false));
+            motor.CommitFrameMotion(TopDown(request.Target.Center));
+            context.LateSimulate();
+        }
+    }
+
+    [Fact]
     public void TopDownCommitsClippedMotionUsingThePreparedTimestep()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
@@ -175,9 +291,11 @@ public sealed class NavMotor2DTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WarmStandaloneStepAllocatesNothing(bool descending)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void WarmStandaloneStepAllocatesNothing(bool descending, bool gradual)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         var status = descending ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable;
@@ -187,6 +305,8 @@ public sealed class NavMotor2DTests
                     .WithControlledDescent(Fixed64.One, Fixed64.One, Fixed64.Half))
             : new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default));
         var walk = new NavigationInput2D(Vector2d.Right, false);
+        if (gradual)
+            motor.SetLocomotionProfile(motor.Locomotion.Profile.WithMove(new MoveLocomotion2D((Fixed64)128, (Fixed64)128)));
         var input = descending ? walk.WithControlledDescent() : walk;
         Action step = () =>
         {

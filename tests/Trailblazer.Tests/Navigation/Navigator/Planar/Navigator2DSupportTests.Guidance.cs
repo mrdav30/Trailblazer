@@ -340,9 +340,10 @@ public sealed partial class Navigator2DSupportTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ControlledDescentAtABendOnlyCancelsGuidanceForAnExplicitMove(bool manual)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ControlledDescentAtABendOnlyCancelsGuidanceForAnExplicitMove(bool manual, bool gradual)
     {
         using var context = GuidedStepScene();
         using var host = new Host(context);
@@ -370,6 +371,7 @@ public sealed partial class Navigator2DSupportTests
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
 
         host.SetLocomotionProfile(new LocomotionProfile2D(Settings)
+            .WithMove(gradual ? new MoveLocomotion2D((Fixed64)64, Fixed64.One, maxAirSpeed: Fixed64.Zero) : null)
             .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
         Step(context, host, new NavigationInput2D(manual ? -Vector2d.Right : null, false).WithControlledDescent());
         var expected = manual ? fallingTarget : Bend + Vector2d.Right * Fixed64.Quarter;
@@ -473,6 +475,41 @@ public sealed partial class Navigator2DSupportTests
         host.GuidanceStatus.Should().Be(stale ? NavigationGuideStatus.Stale : NavigationGuideStatus.InvalidStart);
         host.Pose.Center.Should().Be(Vector2d.Zero);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void SideViewGuideWaitsAtTheAnchorThenAcceleratesAlongTheCertifiedLeg()
+    {
+        using var context = GuidedStepScene(flat: true);
+        var profile = new LocomotionProfile2D(Settings).WithMove(
+            new MoveLocomotion2D((Fixed64)16, (Fixed64)8, (Fixed64)8, (Fixed64)4));
+        var start = new NavigationPose2D(-Vector2d.Right * Fixed64.FromFraction(1, 16), Fixed64.Zero);
+        using var host = new Host(profile, context, pose: start);
+        host.Sample(new NavigationSupport2D(-Vector2d.Forward * Fixed64.Half, Vector2d.Forward, Fixed64.Zero));
+        host.RefreshSupport();
+        Step(context, host, new NavigationInput2D(Vector2d.Right, false));
+        host.Pose.Center.Should().Be(Vector2d.Zero);
+        host.Velocity.Should().Be(Vector2d.Right);
+
+        // With no route yet, manual braking would coast past the required source anchor.
+        host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        ApplySideView(host).Should().Be(NavigationGuideStatus.Pending);
+        for (int i = 0; i < 128 && host.GuidanceStatus == NavigationGuideStatus.Pending; i++)
+        {
+            Step(context, host, default);
+            host.Pose.Center.Should().Be(Vector2d.Zero);
+            host.Velocity.Should().Be(Vector2d.Zero);
+        }
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+        foreach (int sixteenths in new[] { 1, 3, 6, 10, 14, 16 })
+        {
+            Step(context, host, default);
+            host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(sixteenths, 16));
+            host.HasArrived.Should().Be(sixteenths == 16);
+        }
+        Step(context, host, default);
+        host.Pose.Center.Should().Be(Vector2d.Right);
+        host.Velocity.Should().Be(Vector2d.Zero);
     }
 
     [Fact]

@@ -39,8 +39,8 @@ where those differences matter for locomotion.
 | [Internal motor](#navmotor2d-extraction) | Done (`d50935a`) | `NavMotor2D` handles both planar modes. `Navigator2D` runs the host transaction and guidance. |
 | [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. |
 | [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
-| [Steering](#2-side-view-controlled-descent-steering) | Implemented | Side-view controlled descent can limit manual horizontal speed. |
-| [Move, Jump, and Fall](#3-move-jump-and-fall) | Next | Add movement response, jump tuning, ordinary fall limits, and air control. |
+| [Steering](#2-side-view-controlled-descent-steering) | Done (`5aaf335`) | Side-view controlled descent can limit manual horizontal speed. |
+| [Move, Jump, and Fall](#3-move-jump-and-fall) | Move implemented | Both modes have gradual movement and braking. Next up are held jumps, cooldown, directed launch, and ordinary fall limits. |
 | [Carrier departure](#4-side-view-carrier-departure) and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
 | [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
@@ -113,7 +113,7 @@ horizontal input and an upright body.
 
 | Module | Spatial behavior | Top-down 2D | Side-view 2D | Reuse |
 | --- | --- | --- | --- | --- |
-| Move | Directional acceleration, friction, slope projection, and speed limits. | Analog translation and yaw exist. Add configurable acceleration and braking. | Horizontal input and walkable tangent motion exist. Add ground and air response tuning. | Share scalar response and accepted-motion rules. Keep native direction and support math. |
+| Move | Directional acceleration, friction, slope projection, and speed limits. | Analog translation with configurable acceleration and braking. Yaw follows intent. | Walkable tangent and airborne motion use separate rates and an optional air cap. | Reuse spatial rate defaults. Both planar modes share vector limits and accepted-motion reconciliation. |
 | Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, landing, controlled-descent speed, and descent steering exist. Add ordinary fall limits and air control. | Share the scalar controlled-descent response. Keep support and landing native. |
 | Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Anchor carry exists and the body stays upright. Add departure-velocity transfer. | Share the rule that an accepted support sample drives carry once. Keep native anchor transforms. |
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Launch and allowance exist. Add hold, cooldown, and directed launch, then integrate breach and climb-off. | Reuse `JumpAllowance` and matching timing rules. Keep launch geometry and accepted clipping native. |
@@ -307,8 +307,8 @@ before rounding frame travel and keeps the original facing intent. The shared
 its native directional speed limits. Planar guidance and authored actions keep
 their certified or host-supplied targets.
 
-Swap tuning between fixed frames. Standalone and nested motor records use a
-single schema 2 for all profiles and reject schema 1. Navigator schema 4 stays
+Swap tuning between fixed frames. Steering introduced motor schema 2 for
+all profiles. Move supersedes it with schema 3. Navigator schema 4 stays
 unchanged. The host restores matching tuning and replays held intent.
 [Side-view input](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
 [Motor records](../site/guides/Serialization.md#standalone-planar-motor-records).
@@ -340,11 +340,57 @@ remains inconclusive. Local captures are under `artifacts/descent-steering`.
 
 ### 3. Move, Jump, and Fall
 
-Add configurable planar acceleration, braking, and speed limits to Move, with
-surface and airborne control where the mode provides that state. Keep top-down
-turning and side-view tangent travel native. Use existing settings as the
-compatibility profile and cover ramp-up, reversal, stopping, and accepted
-clipping at a wall or on a slope.
+#### Move
+
+[`WithMove()`](../site/guides/Navigator.md#tune-planar-movement) opts into
+the spatial Move acceleration defaults. Existing settings retain immediate
+response. `MoveLocomotion2D` adds separate ground and air rates for acceleration
+and braking, plus an optional air speed cap. Top-down uses the whole vector.
+Side-view preserves tangent speed and applies the air cap before descent control.
+
+Both motors bound the change toward desired velocity per fixed step. A direct
+comparison covers ground acceleration, reversal, and release. Spatial Move
+keeps its directional limits, friction response, and `Vector3d`
+clamp. Planar support supplies a walkable normal and host-owned contact
+properties. `NavMotor2D.ApproachVelocity` serves both planar modes and guided
+legs. The motor's `LimitStep` replaces the Navigator's separate waypoint clamp
+and bounds velocity changes with the same planar rounding rules.
+
+The handler keeps voluntary velocity separate from accepted body velocity.
+Commit scales clipped components and excludes carry, gravity, and authored
+actions. Replacing gradual tuning preserves that state. Disabling it clears
+the state. Standalone and nested motors require [schema 3](../site/guides/Serialization.md#standalone-planar-motor-records)
+with matching tuning. Tests cover carrier replay and transactional rejection
+through JSON and MemoryPack.
+
+At 16 Hz with acceleration of 16 raw units, deriving speed from rounded travel
+held the guide at one raw unit per step. Feeding the rounded projection back
+into the next step also stalled diagonal acceleration. Both regressions now
+exercise the retained vector. The guide projects it only for the proved step,
+stays still while waiting, and bounds travel at the waypoint. Certified bends
+use ground rates even when the air cap is zero. Gravitas checks wall clipping,
+restarts, separate ground and air responses, braking, and landing.
+
+Windows package mode and Ubuntu pinned-source mode each passed 4,098
+`Release` tests and 3,965 `ReleaseLean` tests. Both assemblies passed the
+full raw coverage gate in every run. DocFX and assembled Pages checks passed.
+
+On Ubuntu, a direct top-down motor at 16 Hz alternated eight frames of full
+right input and eight neutral frames with speed 8 and full host acceptance.
+With tiered compilation off, six runs per case measured 32,768 frames after
+4,096 warmup frames. All ended at (9216, 0) at rest and allocated 0 B.
+Median time per frame was 814 ns on `5aaf335`, 813 ns with immediate response,
+and 1,153 ns with `WithMove()`. The extra 340 ns applies to this opt-in
+workload.
+
+`NavigationPlanarFrameBenchmarks` ran in both orders against the same
+baseline with pinned sources, 48 successful launches and 600 measured pairs
+per scenario per revision. The three ordinary pairs stayed at 0 B and the
+ladder pair at 12,560 B. Ladder medians went from 3.66 to 3.35 ms in one
+order and 3.80 to 4.03 ms in the other. Timing remains inconclusive.
+Local captures are under `artifacts/planar-move`.
+
+#### Jump and Fall
 
 For side-view Jump, implement held-jump height, cooldown, and directed launch
 on the shared allowance. A blocked launch keeps its allowance and accepted

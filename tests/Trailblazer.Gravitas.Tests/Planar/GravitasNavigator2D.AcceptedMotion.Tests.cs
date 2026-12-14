@@ -9,6 +9,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 using static Trailblazer.Gravitas.Tests.Support.GravitasPlanarPhysicsFixture;
@@ -58,6 +59,46 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         navigator.Velocity.Should().Be(Vector2d.Right * (Fixed64)48);
         navigator.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
         navigator.LastCommittedCell!.Value.Address.Should().Be(new NavigationCellAddress(MapId, new VoxelIndex(15, 0, 16)));
+    }
+
+    [Fact]
+    public void TopDownMove_RampsFromClippedVelocityAndRestartsAfterAWallStop()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishPlanarMap(world, navigation, physics);
+        var wall = AddBox(physics, Vector2d.Zero, new Vector2d(1, 4), HostY);
+        var body = CreateCircle(physics, -Vector2d.Right * Fixed64.FromFraction(3, 2));
+        using var navigator = CreateNavigator(navigation, body,
+            new Guid("bc88e928-c4e5-41ae-b1c1-183dd90b24a6"), (Fixed64)12);
+        navigator.SetLocomotionProfile(navigator.Locomotion.Profile.WithMove(
+            new MoveLocomotion2D((Fixed64)64, (Fixed64)16, (Fixed64)32, (Fixed64)8)));
+
+        // At 16 Hz each step gains 4 units/s. The wall accepts half the second step, then none.
+        Step(Vector2d.Right, requested: 4, accepted: 4);
+        Step(Vector2d.Right, requested: 8, accepted: 4);
+        Step(Vector2d.Right, requested: 8, accepted: 0);
+        navigator.Pose.Center.Should().Be(-Vector2d.Right);
+        wall.Deactivate();
+        Step(Vector2d.Right, requested: 4, accepted: 4);
+        Step(Vector2d.Zero, requested: 2, accepted: 2);
+        Step(null, requested: 0, accepted: 0);
+
+        void Step(Vector2d? input, int requested, int accepted)
+        {
+            var previous = navigator.Pose.Center;
+            navigation.Simulate();
+            physics.Simulate();
+            navigator.PrepareFrameMotion(input);
+            body.Agent.Transform.WorldPositionXZ.Should().Be(previous + Vector2d.Right * Fixed64.FromFraction(requested, 16));
+            physics.LateSimulate();
+            navigator.CommitFrameMotion();
+            navigation.LateSimulate();
+            navigator.Velocity.Should().Be(Vector2d.Right * (Fixed64)accepted);
+            navigator.Pose.Center.Should().Be(previous + Vector2d.Right * Fixed64.FromFraction(accepted, 16));
+            body.Position.Should().Be(navigator.Pose.Center);
+        }
     }
 
     [Fact]

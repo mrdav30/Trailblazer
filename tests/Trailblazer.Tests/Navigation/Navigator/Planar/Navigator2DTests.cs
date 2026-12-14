@@ -47,6 +47,71 @@ public sealed partial class Navigator2DTests
         }
     }
 
+    [Fact]
+    public void TinyPositiveAccelerationDoesNotStrandTheGuideAtItsFirstAnchor()
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(
+            new MoveLocomotion2D(Fixed64.FromRaw(16), Fixed64.One)));
+        host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
+            .Should().Be(NavigationGuideStatus.Success);
+        Step(context, host);
+        Step(context, host);
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.MinIncrement);
+        // At 16 Hz the speed rises by one raw unit each step, even while travel rounds to one.
+        for (int i = 1; i < 32; i++)
+            Step(context, host);
+        host.Velocity.X.Should().Be(Fixed64.FromRaw(32));
+    }
+
+    [Fact]
+    public void TinyAccelerationContinuesOnADiagonalApproach()
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, new Vector2d(Fixed64.Quarter, Fixed64.Quarter), Fixed64.Quarter);
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(
+            new MoveLocomotion2D(Fixed64.FromRaw(16), Fixed64.One)));
+        host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
+            .Should().Be(NavigationGuideStatus.Success);
+        for (int i = 0; i < 64; i++)
+            Step(context, host);
+        host.Velocity.X.Should().BeLessThan(-Fixed64.MinIncrement);
+        host.Velocity.Y.Should().BeLessThan(-Fixed64.MinIncrement);
+    }
+
+    [Fact]
+    public void TopDownGuideAcceleratesFromAcceptedTravelAndStopsAtTheGoal()
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(
+            new MoveLocomotion2D((Fixed64)16, (Fixed64)8, (Fixed64)8, (Fixed64)4)));
+        host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
+            .Should().Be(NavigationGuideStatus.Success);
+        Step(context, host); // Consume the source anchor.
+        Step(context, host);
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(1, 16));
+
+        // Clip the second step back to one unit per second. The next step must accelerate from one.
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.Request.Target.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(3, 16));
+        host.Accept(Vector2d.Right * Fixed64.FromFraction(2, 16));
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Velocity.Should().Be(Vector2d.Right);
+        foreach (int sixteenths in new[] { 4, 7, 11, 15, 16 })
+        {
+            Step(context, host);
+            host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(sixteenths, 16));
+            host.HasArrived.Should().Be(sixteenths == 16);
+        }
+        Step(context, host);
+        host.Pose.Center.Should().Be(Vector2d.Right);
+        host.Velocity.Should().Be(Vector2d.Zero);
+    }
+
     [Theory]
     [InlineData(PathAlgorithm.AStar, false)]
     [InlineData(PathAlgorithm.FlowField, false)]

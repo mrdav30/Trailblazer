@@ -22,9 +22,14 @@ host-owned converters that read former top-level motion fields must read them
 under `Motor` in schema 4. The wire change applies to JSON and Standard
 MemoryPack.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 2.
-Recreate development snapshots that used motor schema 1. Restore with the same
-`ControlledDescentControlMultiplier` as at capture. Existing calls to
+Both standalone and nested `NavMotor2D` records now require motor schema 3.
+Recreate development snapshots that used motor schema 1 or 2, including those
+inside a schema 4 Navigator. Restore the same Move rates, optional air speed
+cap, and `ControlledDescentControlMultiplier` as at capture.
+
+Existing motor settings keep immediate movement. Opt into
+[gradual movement](site/guides/Navigator.md#tune-planar-movement) with
+`LocomotionProfile2D.WithMove()`. Existing calls to
 `WithControlledDescent(terminalSpeed, deceleration)` keep full steering. Pass a
 third argument from zero to one to limit manual speed while descending.
 [Planar Navigator records](site/guides/Serialization.md#planar-navigator-records)

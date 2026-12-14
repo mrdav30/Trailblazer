@@ -29,9 +29,10 @@ public sealed partial class NavMotor2D
         PreparedCarry = Vector2d.Zero;
         _preparedVertical = Locomotion.VerticalVelocity;
         _preparedJump = false;
+        _preparedMove = default;
     }
 
-    internal Fixed64 MoveDistance(Fixed64 deltaTime, bool controlled = false)
+    private Fixed64 MoveDistance(Fixed64 deltaTime, bool controlled = false)
     {
         var profile = Locomotion.Profile;
         Fixed64 speed = profile.Settings.MoveSpeed;
@@ -136,7 +137,7 @@ public sealed partial class NavMotor2D
         return new Vector2d(x, z);
     }
 
-    internal static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)
+    private static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)
     {
         if (Vector2d.CompareDistanceSquared(Vector2d.Zero, step, Vector2d.Zero, new Vector2d(distance, Fixed64.Zero)) > 0)
         {

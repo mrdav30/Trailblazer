@@ -11,6 +11,53 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DSupportTests
 {
     [Fact]
+    public void GradualMoveResumesFromAcceptedTangentSpeedAfterSlopeClipping()
+    {
+        using var context = Scene();
+        using var host = new Host(new LocomotionProfile2D(Settings).WithMove(), context);
+        var slope = new NavigationSupport2D(default,
+            new Vector2d(Fixed64.FromFraction(-3, 5), Fixed64.FromFraction(4, 5)), Fixed64.One);
+        host.Sample(slope);
+        host.RefreshSupport();
+        context.Simulate();
+        host.PrepareFrameMotion(Vector2d.Right);
+        var target = host.Request.Target.Center;
+        target.X.Should().Be(Fixed64.FromFraction(1, 10));
+        host.Accept(new Vector2d(target.X * Fixed64.Half, Fixed64.Quarter), slope);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Locomotion.MoveVelocity.Should().Be(Vector2d.Right);
+        host.Velocity.Y.Should().Be((Fixed64)4);
+
+        Step(context, host, new NavigationInput2D(Vector2d.Right, false));
+        host.Locomotion.MoveVelocity.Should().Be(Vector2d.Right * (Fixed64)3);
+        host.Velocity.Y.Should().BeGreaterThan(Fixed64.Zero);
+    }
+
+    [Fact]
+    public void GradualAirSpeedIsCappedBeforeDescentControlAndClearedOnDisable()
+    {
+        using var context = Scene();
+        var profile = new LocomotionProfile2D(Settings)
+            .WithMove(new MoveLocomotion2D((Fixed64)32, (Fixed64)64, maxAirSpeed: Fixed64.Two))
+            .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Half).WithoutJump();
+        using var host = new Host(profile, context);
+        var deploy = new NavigationInput2D(Vector2d.Right, false).WithControlledDescent();
+        Step(context, host, deploy);
+        host.Velocity.Should().Be(new Vector2d(2, -1));
+        Step(context, host, deploy);
+        host.Velocity.Should().Be(new Vector2d(1, -1));
+        host.SetLocomotionProfile(profile.WithoutControlledDescent());
+        host.Locomotion.MoveVelocity.Should().Be(Vector2d.Right);
+        Step(context, host, deploy);
+        host.Velocity.X.Should().Be(Fixed64.Two);
+        host.SetLocomotionProfile(profile.WithMove(null));
+        host.Locomotion.MoveVelocity.Should().Be(Vector2d.Zero);
+        Step(context, host, new NavigationInput2D(Vector2d.Right, false));
+        host.Velocity.X.Should().Be(Settings.MoveSpeed);
+    }
+
+    [Fact]
     public void TopDownReplacementWaitsForTheWholeFixedFrame()
     {
         using var context = Scene(NavigationMode2D.TopDown);

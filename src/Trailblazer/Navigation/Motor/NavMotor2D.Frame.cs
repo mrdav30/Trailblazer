@@ -96,10 +96,10 @@ public sealed partial class NavMotor2D
     public void CommitFrameMotion(in NavigationMotionResult2D result)
     {
         EnsureAvailable();
-        ConsumeRequest();
+        var request = ConsumeRequest();
         ValidatePreparedFrame();
         var velocity = Reconcile(result, actionFrame: false, out var motorVertical);
-        PublishMotion(result, velocity, motorVertical);
+        PublishMotion(request.Target.Center, result, velocity, motorVertical);
     }
 
     /// <summary>Discards pending motion while preserving the last accepted state and the one-prepare-per-frame limit.</summary>
@@ -178,13 +178,16 @@ public sealed partial class NavMotor2D
         return request;
     }
 
-    internal NavigationPose2D PrepareTarget(Vector2d center, in NavigationInput2D input, bool guidedStagePrepared = false)
+    internal NavigationPose2D PrepareTarget(Vector2d center, in NavigationInput2D input,
+        bool guidedStagePrepared = false, bool hasGuidance = false)
     {
         // Grounding clears vertical velocity. Only a committed fall can affect either axis this frame.
         bool controlled = input.ControlledDescentRequested && Locomotion.VerticalVelocity < Fixed64.Zero
             && Locomotion.Profile.ControlledDescentEnabled;
         Fixed64 deltaTime = _context.DeltaTime;
-        if (input.Move is Vector2d move)
+        if (Locomotion.Profile.Move is MoveLocomotion2D tuning)
+            center = PrepareMove(center, input, controlled, hasGuidance, tuning, deltaTime);
+        else if (input.Move is Vector2d move)
         {
             Fixed64 distance = MoveDistance(deltaTime, controlled);
             center = Add(Pose.Center, LimitRoundedStep(move * distance, distance));
@@ -201,8 +204,10 @@ public sealed partial class NavMotor2D
         return Reconcile(Pose.Center, result.Accepted.Center, actionFrame, out motorVertical);
     }
 
-    internal void PublishMotion(in NavigationMotionResult2D result, Vector2d velocity, Fixed64 motorVertical)
+    internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity, Fixed64 motorVertical)
     {
+        if (Locomotion.Profile.Move != null)
+            Locomotion.MoveVelocity = AcceptedMove(target, result.Accepted.Center);
         Pose = result.Accepted;
         Velocity = velocity;
         Locomotion.Commit(result, motorVertical, _minimumSupportNormalDot, _preparedFacing, _preparedJump);
@@ -215,12 +220,13 @@ public sealed partial class NavMotor2D
         _minimumSupportNormalDot = minimumSupportNormalDot;
     }
 
-    private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, Vector2d facing, Fixed64 verticalVelocity,
-        int jumpCount, (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
+    private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, Vector2d moveVelocity, Vector2d facing,
+        Fixed64 verticalVelocity, int jumpCount, (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
     {
         _stateLifetime = CaptureLifetime();
         Pose = pose;
         Velocity = velocity;
+        Locomotion.MoveVelocity = moveVelocity;
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 

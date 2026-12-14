@@ -98,6 +98,56 @@ public sealed partial class GravitasNavigator2DSupportTests
     }
 
     [Fact]
+    public void SideViewMove_SharedProfileUsesEachActorsGroundOrAirRatesUntilLanding()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        var settings = new NavigationMotorSettings2D((Fixed64)5, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var profile = new LocomotionProfile2D(settings).WithMove(
+            new MoveLocomotion2D((Fixed64)32, (Fixed64)16, (Fixed64)48, (Fixed64)32));
+        var left = new Vector2d(-Fixed64.Two, Fixed64.FromFraction(3, 2));
+        var right = new Vector2d(Fixed64.Two, Fixed64.FromFraction(5, 2));
+        var probe = Fixed64.FromFraction(1, 64);
+        using var walker = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, left, Standing),
+            MapId, new Guid("29745882-747a-4991-a75d-c911d79677bd"), Standing, supportProbeDistance: probe);
+        using var faller = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, right, Standing),
+            MapId, new Guid("4149ebac-1a52-455c-9ae8-d308525a5be8"), Standing, supportProbeDistance: probe);
+        walker.RefreshSupport();
+        faller.RefreshSupport();
+        walker.IsGrounded.Should().BeTrue();
+        faller.IsGrounded.Should().BeFalse();
+
+        Step(Vector2d.Right, 2, 1);
+        Step(Vector2d.Right, 4, 2);
+        Step(Vector2d.Right, 5, 3);
+        Step(null, 2, 1);
+        Step(Vector2d.Zero, 0, 0);
+        AssertAcceptedPose(walker, left + Vector2d.Right * Fixed64.FromFraction(13, 16));
+        AssertAcceptedPose(faller, right + new Vector2d(Fixed64.FromFraction(7, 16), -Fixed64.FromFraction(15, 16)));
+        faller.IsGrounded.Should().BeFalse();
+        Step(null, 0, 0);
+        faller.IsGrounded.Should().BeTrue();
+        Step(Vector2d.Right, 2, 2);
+
+        void Step(Vector2d? input, int walkerSpeed, int fallerSpeed)
+        {
+            navigation.Simulate();
+            physics.Simulate();
+            walker.PrepareFrameMotion(input);
+            faller.PrepareFrameMotion(input);
+            physics.LateSimulate();
+            walker.CommitFrameMotion();
+            faller.CommitFrameMotion();
+            navigation.LateSimulate();
+            walker.Velocity.Should().Be(Vector2d.Right * (Fixed64)walkerSpeed);
+            faller.Velocity.X.Should().Be((Fixed64)fallerSpeed);
+        }
+    }
+
+    [Fact]
     public void SideView_ShouldCommitAnOptionalJumpWithOnePhysicsResolveForBothActors()
     {
         using var world = new GridWorld();

@@ -16,12 +16,13 @@ public readonly struct LocomotionProfile2D
 {
     /// <summary>Creates a profile with native jumping available when the configured jump speed is positive.</summary>
     public LocomotionProfile2D(NavigationMotorSettings2D settings)
-        : this(settings, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero) { }
+        : this(settings, null, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero) { }
 
-    private LocomotionProfile2D(NavigationMotorSettings2D settings, Fixed64 terminalSpeed, Fixed64 deceleration,
-        Fixed64 controlMultiplier)
+    private LocomotionProfile2D(NavigationMotorSettings2D settings, MoveLocomotion2D? move, Fixed64 terminalSpeed,
+        Fixed64 deceleration, Fixed64 controlMultiplier)
     {
         Settings = settings;
+        Move = move;
         ControlledDescentTerminalSpeed = terminalSpeed;
         ControlledDescentDeceleration = deceleration;
         ControlledDescentControlMultiplier = controlMultiplier;
@@ -29,6 +30,16 @@ public readonly struct LocomotionProfile2D
 
     /// <summary>Gets the effective tuning, with zero jump speed when native jumping is disabled.</summary>
     public NavigationMotorSettings2D Settings { get; }
+
+    /// <summary>Gets gradual movement tuning, or null for immediate response.</summary>
+    public MoveLocomotion2D? Move { get; }
+
+    /// <summary>Enables gradual movement using the spatial acceleration defaults.</summary>
+    public LocomotionProfile2D WithMove() => WithMove(MoveLocomotion2D.Default);
+
+    /// <summary>Replaces movement tuning. Pass null to restore immediate response.</summary>
+    public LocomotionProfile2D WithMove(MoveLocomotion2D? move) => new(Settings, move,
+        ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier);
 
     /// <summary>Gets whether the profile enables native jump input. Launches also require the body's jump capability.</summary>
     public bool JumpEnabled => Settings.JumpSpeed > Fixed64.Zero;
@@ -59,17 +70,17 @@ public readonly struct LocomotionProfile2D
         ChronicleGuard.ThrowIfArgument(deceleration <= Fixed64.Zero, nameof(deceleration));
         ChronicleGuard.ThrowIfArgument(controlMultiplier < Fixed64.Zero || controlMultiplier > Fixed64.One,
             nameof(controlMultiplier));
-        return new LocomotionProfile2D(Settings, terminalSpeed, deceleration, controlMultiplier);
+        return new LocomotionProfile2D(Settings, Move, terminalSpeed, deceleration, controlMultiplier);
     }
 
     /// <summary>Returns a profile with ordinary fall behavior and the same movement and jump tuning.</summary>
-    public LocomotionProfile2D WithoutControlledDescent() => new(Settings);
+    public LocomotionProfile2D WithoutControlledDescent() => new(Settings, Move, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
 
     /// <summary>Returns a profile that disables native jump input and keeps all other tuning.</summary>
     public LocomotionProfile2D WithoutJump() => JumpEnabled
         ? new LocomotionProfile2D(new NavigationMotorSettings2D(
             Settings.MoveSpeed, Settings.TurnRateRadians, Settings.Gravity, Fixed64.Zero, Settings.MaxJumpCount),
-            ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier)
+            Move, ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier)
         : this;
 
     internal void Validate(NavigationMode2D mode)

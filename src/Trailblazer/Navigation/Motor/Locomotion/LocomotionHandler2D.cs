@@ -26,9 +26,15 @@ public sealed class LocomotionHandler2D
     /// <summary>Gets the active profile bound to this handler.</summary>
     public LocomotionProfile2D Profile { get; private set; }
 
+    /// <summary>Gets the velocity carried into the next gradual Move step, excluding physical carry and gravity.</summary>
+    /// <remarks>Manual side-view speed is signed along the walkable tangent, stored in X. Guides use planar axes.</remarks>
+    public Vector2d MoveVelocity { get; internal set; }
+
     internal void ApplyProfile(LocomotionProfile2D profile)
     {
         profile.Validate(Mode);
+        if (profile.Move == null)
+            MoveVelocity = default;
         // The profile controls future motion. Accepted velocity and spent launches belong to this actor.
         Profile = profile;
     }
@@ -84,6 +90,7 @@ public sealed class LocomotionHandler2D
 
     internal void ResetMotion()
     {
+        MoveVelocity = default;
         VerticalVelocity = Fixed64.Zero;
         _jumps.Reset();
     }

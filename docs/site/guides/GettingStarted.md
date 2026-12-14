@@ -6,12 +6,10 @@ publication, query, and lease lifecycle as a production integration.
 
 ## Choose a package
 
-| Package            | Use it when...                                                     |
-| ------------------ | ------------------------------------------------------------------ |
-| `Trailblazer`      | You want JSON and MemoryPack serialization support.                |
-| `Trailblazer.Lean` | You want the same navigation API without the MemoryPack transport. |
-
-Do not mix standard and Lean LSF packages in one dependency graph.
+Use `Trailblazer` for JSON and MemoryPack snapshots or `Trailblazer.Lean` for
+JSON only. Choose the same profile for all LSF dependencies. The
+[package table](../index.md#package-family) includes the optional Gravitas
+adapters.
 
 Trailblazer targets `netstandard2.1` and `net10.0`. The examples on this page
 use a .NET 10 console application.

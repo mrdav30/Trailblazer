@@ -65,19 +65,33 @@ in top-down, side-view, or spatial simulations.
 
 ## Package family
 
-| Package                     | Serialization profile                                                    |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `Trailblazer`               | Standard LSF dependencies with JSON and MemoryPack support               |
-| `Trailblazer.Lean`          | Lean LSF dependencies and JSON without the MemoryPack transport          |
-| `Trailblazer.Gravitas`      | Optional Gravitas-backed 2D and 3D Navigators with standard dependencies |
-| `Trailblazer.Gravitas.Lean` | The same optional adapter with Lean dependencies                         |
+All packages target .NET Standard 2.1 and .NET 10. Choose one profile for all
+your LSF dependencies. Standard supports JSON and MemoryPack snapshots. Lean
+uses JSON only.
 
-Use one package family throughout the complete LSF dependency graph.
+<div class="trb-package-table">
 
-The optional adapter commits collision-accepted motion through an explicit host
-loop. [Gravitas integration guide](guides/Gravitas.md),
-<xref:Trailblazer.Navigation.GravitasNavigator2D> and
-<xref:Trailblazer.Navigation.GravitasNavigator3D>.
+| Package                                                                               | Includes                           |
+| ------------------------------------------------------------------------------------- | ---------------------------------- |
+| [Trailblazer](https://www.nuget.org/packages/Trailblazer)                             | Standard core                      |
+| [Trailblazer.Lean](https://www.nuget.org/packages/Trailblazer.Lean)                   | Lean core                          |
+| [Trailblazer.Gravitas](https://www.nuget.org/packages/Trailblazer.Gravitas)           | Standard core and Gravitas adapter |
+| [Trailblazer.Gravitas.Lean](https://www.nuget.org/packages/Trailblazer.Gravitas.Lean) | Lean core and Gravitas adapter     |
+
+</div>
+
+For collision resolution, follow the
+[Gravitas integration guide](guides/Gravitas.md) to connect
+<xref:Trailblazer.Navigation.GravitasNavigator2D> or
+<xref:Trailblazer.Navigation.GravitasNavigator3D> to your simulation.
+
+## Join the community
+
+Ask questions, share what you’re building, and talk with other LSF developers.
+
+<div class="trb-actions mb-4">
+  <a href="https://discord.gg/mhwK2QFNBA"><i class="bi bi-discord me-2" aria-hidden="true"></i>Join us on Discord</a>
+</div>
 
 <a id="part-of-the-lsf-stack"></a>
 

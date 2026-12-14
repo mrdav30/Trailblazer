@@ -7,21 +7,14 @@ and ground support in a deterministic fixed-step simulation.
 
 ## Install
 
-Choose the package that matches your Trailblazer and Gravitas family. Both
-target .NET Standard 2.1 and .NET 10 and bring in the matching core Trailblazer
-package.
-
-**Standard** with JSON and MemoryPack support.
-
 ```bash
 dotnet add package Trailblazer.Gravitas
 ```
 
-**Lean** with JSON support.
-
-```bash
-dotnet add package Trailblazer.Gravitas.Lean
-```
+The adapter targets .NET Standard 2.1 and .NET 10 and installs the matching
+Trailblazer and Gravitas packages. Choose the Standard or Lean adapter for your
+project in the
+[package table](https://mrdav30.github.io/Trailblazer/#package-family).
 
 ## Get started
 

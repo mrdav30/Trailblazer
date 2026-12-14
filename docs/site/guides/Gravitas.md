@@ -4,14 +4,10 @@
 kinematic bodies. Trailblazer requests movement, Gravitas resolves collisions,
 and the adapter commits the accepted pose. The core packages remain independent.
 
-Use the standard adapter with standard LSF dependencies, or
-`Trailblazer.Gravitas.Lean` with an entirely Lean stack. Both expose
-`GravitasNavigator2D` and `GravitasNavigator3D` in `Trailblazer.Navigation` and
-target `netstandard2.1` and `net10.0`. The Lean family omits MemoryPack and uses
-the same physics behavior.
-
-Repository builds and package validation are documented in the
-[adapter README](https://github.com/mrdav30/Trailblazer/blob/main/src/Trailblazer.Gravitas/README.md).
+Choose the [adapter package](../index.md#package-family) that matches your LSF
+profile. Both `Trailblazer.Gravitas` and `Trailblazer.Gravitas.Lean` expose
+`GravitasNavigator2D` and `GravitasNavigator3D` in `Trailblazer.Navigation`. The
+Lean profile omits MemoryPack and uses the same physics behavior.
 
 ## Who owns what?
 
@@ -129,10 +125,11 @@ exercise these host loops.
 
 ### Follow side-view support and actions
 
-To configure native locomotion at setup, pass a `LocomotionProfile2D` as
-the first argument to `GravitasNavigator2D`, followed by the context, body,
-map ID, actor ID, and body profile. Both constructors use the same frame
-order and support setup. See [planar locomotion configuration](Navigator.md#configure-planar-locomotion).
+To configure native locomotion at setup, pass a `LocomotionProfile2D` as the
+first argument to `GravitasNavigator2D`, followed by the context, body, map ID,
+actor ID, and body profile. Both constructors use the same frame order and
+support setup. See
+[planar locomotion configuration](Navigator.md#configure-planar-locomotion).
 
 To replace locomotion at runtime, call `navigator.SetLocomotionProfile(...)`
 after the all-prepare, one-resolve, all-commit sequence and the navigation

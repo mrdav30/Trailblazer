@@ -43,7 +43,7 @@
 	<ItemGroup Condition="'$(UseLocalLsfStack)' != 'true'">
 		<PackageReference Include="Gravitas" Version="$(GravitasPackageVersion)" Condition="'$(DisableMemoryPack)' != 'true'" />
 		<PackageReference Include="Gravitas.Lean" Version="$(GravitasPackageVersion)" Condition="'$(DisableMemoryPack)' == 'true'" />
-		<PackageReference Include="Chronicler.Diagnostics" Version="2.0.0" />
+		<PackageReference Include="Chronicler.Diagnostics" Version="2.0.1" />
 	</ItemGroup>
 	<ItemGroup Condition="'$(UseLocalLsfStack)' == 'true'">
 		<ProjectReference PrivateAssets="all" Include="..\..\..\Chronicler\src\Chronicler\Chronicler.csproj" AdditionalProperties="Configuration=$(Configuration);$(LocalLsfChroniclerProperties)" />

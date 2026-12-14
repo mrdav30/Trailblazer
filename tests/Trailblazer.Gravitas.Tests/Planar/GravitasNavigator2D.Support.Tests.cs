@@ -27,16 +27,20 @@ public sealed partial class GravitasNavigator2DSupportTests
     private static readonly NavigationAgentProfile2D Compact = CreateProfile(Fixed64.Zero);
     private static readonly PhysicsQueryBudget SupportBudget = new(4096, 4096, 4096);
 
-    [Fact]
-    public void SideView_ControlledDescentAndFreeFallCommitThroughOneResolve()
+    [Theory]
+    [InlineData(8)]
+    [InlineData(3)]
+    [InlineData(0)]
+    public void SideView_ControlledDescentAndFreeFallCommitThroughOneResolve(int controlEighths)
     {
         using var world = new GridWorld();
         using var navigation = TrailblazerWorldContext.Attach(world);
         using var physics = GravitasWorldContext.Attach(world);
         PublishFloorMap(world, navigation, physics);
         AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
-        var settings = new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
-        var profile = new LocomotionProfile2D(settings).WithControlledDescent(Fixed64.One, (Fixed64)4);
+        var settings = new NavigationMotorSettings2D((Fixed64)8, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var profile = new LocomotionProfile2D(settings)
+            .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.FromFraction(controlEighths, 8));
         var startHeight = Fixed64.FromFraction(5, 2);
         var probeDistance = Fixed64.FromFraction(1, 64);
         var left = new Vector2d(-Fixed64.Two, startHeight);
@@ -48,24 +52,31 @@ public sealed partial class GravitasNavigator2DSupportTests
         var standalone = new NavMotor2D(navigation, NavigationMode2D.SideView,
             new NavigationMotionResult2D(controlled.Pose, controlled.SupportStatus, controlled.Support),
             profile, Standing.Capabilities, Standing.MinimumSupportNormalDot);
-        var deploy = default(NavigationInput2D).WithControlledDescent();
+        var steer = new NavigationInput2D(-Vector2d.Right, false).WithControlledDescent();
         AdvanceBoth(default);
         AdvanceBoth(default);
-        AdvanceBoth(deploy);
-        controlled.Velocity.Y.Should().Be(-Fixed64.FromFraction(7, 4));
-        free.Velocity.Y.Should().Be(-(Fixed64)3);
-        AssertAcceptedPose(controlled, new Vector2d(left.X, startHeight - Fixed64.FromFraction(19, 64)));
-        AssertAcceptedPose(free, new Vector2d(right.X, startHeight - Fixed64.FromFraction(6, 16)));
+        AdvanceBoth(steer);
+        var controlledX = left.X - Fixed64.FromFraction(controlEighths, 16);
+        var freeX = right.X - Fixed64.Half;
+        controlled.Velocity.Should().Be(new Vector2d(-(Fixed64)controlEighths, -Fixed64.FromFraction(7, 4)));
+        controlled.Facing.Should().Be(-Vector2d.Right);
+        free.Velocity.Should().Be(new Vector2d(-(Fixed64)8, -(Fixed64)3));
+        AssertAcceptedPose(controlled, new Vector2d(controlledX, startHeight - Fixed64.FromFraction(19, 64)));
+        AssertAcceptedPose(free, new Vector2d(freeX, startHeight - Fixed64.FromFraction(6, 16)));
 
+        var deploy = default(NavigationInput2D).WithControlledDescent();
         for (int i = 0; i < 24 && !controlled.IsGrounded; i++)
             AdvanceBoth(deploy);
         controlled.IsGrounded.Should().BeTrue();
         free.IsGrounded.Should().BeTrue();
         var landing = Fixed64.One + Fixed64.Half;
-        AssertAcceptedPose(controlled, new Vector2d(left.X, landing));
-        AssertAcceptedPose(free, new Vector2d(right.X, landing));
+        AssertAcceptedPose(controlled, new Vector2d(controlledX, landing));
+        AssertAcceptedPose(free, new Vector2d(freeX, landing));
         AdvanceBoth(deploy);
         controlled.Velocity.Should().Be(Vector2d.Zero);
+        AdvanceBoth(steer);
+        AssertAcceptedPose(controlled, new Vector2d(controlledX - Fixed64.Half, landing));
+        controlled.Velocity.Should().Be(-Vector2d.Right * (Fixed64)8);
 
         void AdvanceBoth(NavigationInput2D input)
         {

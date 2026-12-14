@@ -3,6 +3,7 @@ using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -336,6 +337,50 @@ public sealed partial class Navigator2DSupportTests
         context.LateSimulate();
         host.GuidanceStatus.Should().BeNull();
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ControlledDescentAtABendOnlyCancelsGuidanceForAnExplicitMove(bool manual)
+    {
+        using var context = GuidedStepScene();
+        using var host = new Host(context);
+        host.Sample(SupportAt(Vector2d.Zero));
+        host.RefreshSupport();
+        ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
+        Step(context, host, default);
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.Request.Target.Center.Should().Be(Bend);
+        host.Accept(Bend, null);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+
+        // Pause the crossing and clip gravity at the bend. The guide survives with a falling motor.
+        host.SetLocomotionProfile(new LocomotionProfile2D(new NavigationMotorSettings2D(
+            Fixed64.Zero, Fixed64.Zero, Settings.Gravity, Settings.JumpSpeed)));
+        context.Simulate();
+        host.PrepareFrameMotion();
+        var fallingTarget = Bend - Vector2d.Forward * Fixed64.FromFraction(1, 16);
+        host.Request.Target.Center.Should().Be(fallingTarget);
+        host.Accept(Bend, null);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
+
+        host.SetLocomotionProfile(new LocomotionProfile2D(Settings)
+            .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
+        Step(context, host, new NavigationInput2D(manual ? -Vector2d.Right : null, false).WithControlledDescent());
+        var expected = manual ? fallingTarget : Bend + Vector2d.Right * Fixed64.Quarter;
+        host.Request.Target.Center.Should().Be(expected);
+        host.Pose.Center.Should().Be(expected);
+        host.Facing.Should().Be(manual ? -Vector2d.Right : Vector2d.Right);
+        if (manual)
+            host.GuidanceStatus.Should().BeNull();
+        else
+            host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+        context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(manual ? 0 : 1);
     }
 
     [Fact]

@@ -76,22 +76,22 @@ occupancy.
 For host-resolved side-view movement, bind a `SideView` map with a
 `NavigationAgentProfile2D` and a planar locomotion profile or motor settings.
 The body is an upright capsule in world X/Z. Radius is positive and axis length
-is the non-negative distance between cap centers. The host keeps the physical collider
-consistent with this geometry and resolves collisions, steps, and support.
-Gravity acts along negative `Vector2d.Forward`. The constructor's explicit
-traversal medium defaults to Solid and must be allowed by the profile. Physical
-support loss does not change this navigation intent.
+is the non-negative distance between cap centers. The host keeps the physical
+collider consistent with this geometry and resolves collisions, steps, and
+support. Gravity acts along negative `Vector2d.Forward`. The constructor's
+explicit traversal medium defaults to Solid and must be allowed by the profile.
+Physical support loss does not change this navigation intent.
 
 ### Configure planar locomotion
 
 [`LocomotionHandler2D`](xref:Trailblazer.Navigation.Motor.LocomotionHandler2D)
-owns each actor's locomotion profile and committed motor state.
-`Navigator2D` stages each frame's target and reconciles accepted motion through
-the same [planar motor](NavMotor.md#drive-a-planar-motor-directly) that hosts can
-drive directly. For top-down or side-view setup, pass `NavigationMotorSettings2D`
-to the constructor, or pass a
-[`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D) as
-the first argument. A profile is immutable and can be reused across actors.
+owns each actor's locomotion profile and committed motor state. `Navigator2D`
+stages each frame's target and reconciles accepted motion through the same
+[planar motor](NavMotor.md#drive-a-planar-motor-directly) that hosts can drive
+directly. For top-down or side-view setup, pass `NavigationMotorSettings2D` to
+the constructor, or pass a
+[`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D)
+as the first argument. A profile is immutable and can be reused across actors.
 This constructor initializer excerpt assumes your host supplies the context,
 map, identity, pose, body profile, and motor settings.
 
@@ -100,27 +100,27 @@ map, identity, pose, body profile, and motor settings.
     context, mapId, actorId, initialPose, bodyProfile)
 ```
 
-Omit `.WithoutJump()` to use the configured jump speed. Disabling native
-jump input keeps movement, gravity, support, and carrier motion active.
-The body profile still controls navigation capabilities, including admission
-for authored traversal actions. The handler exposes the installed tuning
-through `navigator.Locomotion.Profile`.
+Omit `.WithoutJump()` to use the configured jump speed. Disabling native jump
+input keeps movement, gravity, support, and carrier motion active. The body
+profile still controls navigation capabilities, including admission for authored
+traversal actions. The handler exposes the installed tuning through
+`navigator.Locomotion.Profile`.
 
 ### Replace planar locomotion between fixed frames
 
 Call `navigator.SetLocomotionProfile(replacement)` after the context's
-`LateSimulate()` returns and before its next `Simulate()`. The replacement
-takes effect synchronously, and the next frame prepares with the new settings.
-Calls during an open frame or while motion is prepared throw
-`InvalidOperationException`. A profile with tuning incompatible with the
-current planar mode throws `ArgumentException`.
+`LateSimulate()` returns and before its next `Simulate()`. The replacement takes
+effect synchronously, and the next frame prepares with the new settings. Calls
+during an open frame or while motion is prepared throw
+`InvalidOperationException`. A profile with tuning incompatible with the current
+planar mode throws `ArgumentException`.
 
 The accepted pose, velocity, facing, support, carrier, and current route or
 authored action carry forward. In side-view, new gravity applies on the next
 step. Lowering jump speed or disabling jump input leaves accepted ascent in
 progress, and changing the launch limit counts the launches already spent in
-that airtime. Fresh walkable grounding replenishes the allowance.
-For body geometry and clearance changes, use
+that airtime. Fresh walkable grounding replenishes the allowance. For body
+geometry and clearance changes, use
 [planar body profile replacement](#replacing-a-planar-profile).
 
 ### Prepare and commit side-view motion
@@ -141,27 +141,44 @@ speed and replenishes the jump allowance.
 For parachute-style braking, configure a side-view locomotion profile with
 `WithControlledDescent(terminalSpeed, deceleration)`. Both values are positive
 magnitudes in world units per second and world units per second squared,
-respectively. Request it on each frame that needs braking.
+respectively. The two-argument overload keeps full horizontal control. Pass a
+third value from zero to one to limit steering. Request descent on each frame
+that needs braking.
 
 ```csharp
-// Settings and the navigator already exist. Run this between fixed frames.
-navigator.SetLocomotionProfile(new LocomotionProfile2D(settings)
-    .WithControlledDescent(Fixed64.One, (Fixed64)4));
+// Between fixed frames
+var profile = navigator.Locomotion.Profile;
+var chute = profile.WithControlledDescent(
+    terminalSpeed: Fixed64.One,
+    deceleration: (Fixed64)4,
+    controlMultiplier:
+        Fixed64.FromFraction(3, 8));
+navigator.SetLocomotionProfile(chute);
 
-// Pass this input to PrepareFrameMotion during each requested frame.
-var input = new NavigationInput2D(Vector2d.Right, jumpRequested: false)
+// Each frame while deployed
+var input = new NavigationInput2D(
+    Vector2d.Right, jumpRequested: false)
     .WithControlledDescent();
+navigator.PrepareFrameMotion(input);
 ```
 
 The request takes effect once the actor has downward motor velocity from an
-accepted frame and still lacks walkable grounding. Faster falls slow toward
-the terminal speed by at most the configured deceleration per second. At that
-speed, the controller holds the downward limit. Slower falls accelerate under
-gravity up to that limit. Horizontal input retains its
-usual speed. Release the request or install a profile with
-`WithoutControlledDescent()` to resume ordinary gravity. The host still resolves
-landing. Certified side-view guide stages and authored action targets retain
-their own motion rules.
+accepted frame and still lacks walkable grounding. Faster falls slow toward the
+terminal speed by at most the configured deceleration per second. At that speed,
+the controller holds the downward limit. Slower falls accelerate under gravity
+up to that limit.
+
+During controlled descent, both `NavMotor2D` and `Navigator2D` scale manual
+speed before computing frame travel. With a move speed of 8 units per second,
+the example requests 3 units per second to the right, or 3/16 of a unit per
+frame at 16 Hz. The host resolves collisions and landing. Committed velocity
+reflects the displacement it accepts.
+
+An explicit `Move` cancels guidance even at zero control. Facing follows the
+original nonzero input unless you override it. Omit `Move` to follow a guide.
+Certified stages and authored actions keep their exact targets. Release the
+request or install a profile with `WithoutControlledDescent()` to resume
+ordinary gravity and steering.
 
 `ReadAcceptedMotion` receives a nullable request and returns the accepted pose
 with a support status. Found carries a physical witness, unit normal,

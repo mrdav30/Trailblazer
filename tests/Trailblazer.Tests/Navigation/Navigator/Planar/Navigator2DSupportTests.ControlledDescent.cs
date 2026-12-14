@@ -11,6 +11,51 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DSupportTests
 {
     [Fact]
+    public void SteeringFollowsCommittedFallAndChangesOnlyBetweenFrames()
+    {
+        using var context = Scene();
+        var profile = new LocomotionProfile2D(Settings).WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Half);
+        var locked = profile.WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero);
+        using var host = new Host(profile, context);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        var walk = new NavigationInput2D(Vector2d.Right * Fixed64.Half, false);
+        var deploy = walk.WithControlledDescent();
+        context.Simulate();
+        host.PrepareFrameMotion(new NavigationInput2D(walk.Move, true).WithControlledDescent());
+        host.Accept(host.Request.Target.Center, null);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Velocity.Should().Be(new Vector2d(Fixed64.Two, (Fixed64)3));
+        foreach (int vertical in new[] { 2, 1, 0, -1 })
+        {
+            Step(context, host, deploy);
+            host.Velocity.Should().Be(new Vector2d(Fixed64.Two, (Fixed64)vertical));
+        }
+
+        context.Simulate();
+        host.PrepareFrameMotion(deploy);
+        var target = host.Request.Target.Center;
+        (target - host.Pose.Center).Should().Be(new Vector2d(Fixed64.FromFraction(1, 16), -Fixed64.FromFraction(1, 16)));
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(locked));
+        host.Accept(target - Vector2d.Right * Fixed64.FromFraction(1, 32), null);
+        host.CommitFrameMotion();
+        host.Velocity.Should().Be(new Vector2d(Fixed64.Half, -Fixed64.One));
+        Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(locked));
+        context.LateSimulate();
+
+        host.SetLocomotionProfile(locked);
+        Step(context, host, walk);
+        host.Velocity.Should().Be(new Vector2d(Fixed64.Two, -Fixed64.Two));
+        Step(context, host, new NavigationInput2D(walk.Move, false, -Vector2d.Right).WithControlledDescent());
+        host.Velocity.Should().Be(new Vector2d(Fixed64.Zero, -Fixed64.FromFraction(7, 4)));
+        host.Facing.Should().Be(-Vector2d.Right);
+        host.SetLocomotionProfile(locked.WithoutControlledDescent());
+        Step(context, host, deploy);
+        host.Velocity.Should().Be(new Vector2d(Fixed64.Two, -Fixed64.FromFraction(11, 4)));
+    }
+
+    [Fact]
     public void ControlledDescentSlowsExistingFallAndCanReleaseAndRedeploy()
     {
         using var context = Scene();
@@ -78,6 +123,8 @@ public sealed partial class Navigator2DSupportTests
         var ordinary = new LocomotionProfile2D(default);
         Assert.Throws<ArgumentException>(() => ordinary.WithControlledDescent(Fixed64.Zero, Fixed64.One));
         Assert.Throws<ArgumentException>(() => ordinary.WithControlledDescent(Fixed64.One, Fixed64.Zero));
+        Assert.Throws<ArgumentException>(() => ordinary.WithControlledDescent(Fixed64.One, Fixed64.One, -Fixed64.MinIncrement));
+        Assert.Throws<ArgumentException>(() => ordinary.WithControlledDescent(Fixed64.One, Fixed64.One, Fixed64.One + Fixed64.MinIncrement));
         var controlled = ordinary.WithControlledDescent(Fixed64.One, Fixed64.One);
         Assert.Throws<ArgumentException>(() => new Host(controlled, context, body));
         using var host = new Host(ordinary, context, body);
@@ -94,21 +141,26 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         using var restoredContext = Scene();
-        var profile = new LocomotionProfile2D(Settings).WithControlledDescent(Fixed64.One, (Fixed64)4).WithoutJump();
+        var profile = new LocomotionProfile2D(Settings)
+            .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Quarter).WithoutJump();
         profile.ControlledDescentEnabled.Should().BeTrue();
         profile.JumpEnabled.Should().BeFalse();
         using var host = new Host(profile, context);
-        var deploy = default(NavigationInput2D).WithControlledDescent();
+        var deploy = new NavigationInput2D(-Vector2d.Right, false).WithControlledDescent();
         Step(context, host, default);
         Step(context, host, default);
         Step(context, host, deploy);
-        host.Velocity.Y.Should().Be(-Fixed64.FromFraction(7, 4));
+        host.Velocity.Should().Be(new Vector2d(-Fixed64.One, -Fixed64.FromFraction(7, 4)));
         object record = SerializationUtility.SerializeRecord(host, memoryPack);
 
-        using var restored = new Host(profile.WithoutControlledDescent(), restoredContext, pose: host.Pose);
+        using var restored = new Host(profile.WithoutControlledDescent(), restoredContext);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, record, memoryPack));
-        restored.SetLocomotionProfile(profile.WithControlledDescent(Fixed64.Two, (Fixed64)4));
+        restored.SetLocomotionProfile(profile.WithControlledDescent(Fixed64.Two, (Fixed64)4, Fixed64.Quarter));
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, record, memoryPack));
+        restored.SetLocomotionProfile(profile.WithControlledDescent(Fixed64.One, (Fixed64)4));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, record, memoryPack));
+        restored.Pose.Center.Should().Be(Vector2d.Zero);
+        restored.Facing.Should().Be(Vector2d.Right);
         restored.Velocity.Should().Be(Vector2d.Zero);
         restored.SetLocomotionProfile(profile);
         SerializationUtility.PopulateRecord(restored, record, memoryPack);
@@ -116,6 +168,6 @@ public sealed partial class Navigator2DSupportTests
         Step(context, host, deploy);
         Step(restoredContext, restored, deploy);
         restored.Pose.Should().Be(host.Pose);
-        restored.Velocity.Y.Should().Be(-Fixed64.FromFraction(3, 2));
+        restored.Velocity.Should().Be(new Vector2d(-Fixed64.One, -Fixed64.FromFraction(3, 2)));
     }
 }

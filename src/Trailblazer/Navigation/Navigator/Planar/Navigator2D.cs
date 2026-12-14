@@ -146,12 +146,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         {
             Vector2d center = Pose.Center;
             bool carrierSampled = false;
-            if (input.Move is Vector2d move)
-            {
-                center = _motor.PrepareManualCenter(center, move, _context.DeltaTime);
-                ResetGuidance();
-            }
-            else
+            if (!input.Move.HasValue)
             {
                 if (_binding.Mode == NavigationMode2D.SideView && Locomotion.CanStartJump(input, NavigationProfile.Capabilities))
                     ResetGuidance();

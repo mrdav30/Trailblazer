@@ -31,12 +31,13 @@ public sealed partial class NavMotor2D
         _preparedJump = false;
     }
 
-    internal Fixed64 MoveDistance(Fixed64 deltaTime) => Multiply(Locomotion.Profile.Settings.MoveSpeed, deltaTime);
-
-    internal Vector2d PrepareManualCenter(Vector2d center, Vector2d direction, Fixed64 deltaTime)
+    internal Fixed64 MoveDistance(Fixed64 deltaTime, bool controlled = false)
     {
-        Fixed64 distance = MoveDistance(deltaTime);
-        return Add(center, LimitRoundedStep(direction * distance, distance));
+        var profile = Locomotion.Profile;
+        Fixed64 speed = profile.Settings.MoveSpeed;
+        if (controlled)
+            speed *= profile.ControlledDescentControlMultiplier;
+        return Multiply(speed, deltaTime);
     }
 
     private NavigationPose2D PrepareTopDownTarget(Vector2d center, NavigationPose2D pose,
@@ -55,9 +56,10 @@ public sealed partial class NavMotor2D
         return new NavigationPose2D(center, rotation);
     }
 
-    private Vector2d PrepareSideViewCenter(Vector2d center, Vector2d previousCenter, in NavigationInput2D input,
-        Fixed64 deltaTime, TraversalCapability capabilities, bool guidedStagePrepared)
+    private Vector2d PrepareSideViewCenter(Vector2d center, in NavigationInput2D input,
+        Fixed64 deltaTime, bool guidedStagePrepared, bool controlled)
     {
+        Vector2d previousCenter = Pose.Center;
         Vector2d intent = input.Facing ?? input.Move ?? (center - previousCenter);
         if (intent.X != Fixed64.Zero)
             _preparedFacing = intent.X < Fixed64.Zero ? -Vector2d.Right : Vector2d.Right;
@@ -68,11 +70,11 @@ public sealed partial class NavMotor2D
         }
 
         var settings = Locomotion.Profile.Settings;
-        _preparedJump = Locomotion.CanStartJump(input, capabilities);
+        _preparedJump = Locomotion.CanStartJump(input, _capabilities);
         _preparedVertical = _preparedJump ? settings.JumpSpeed : Locomotion.VerticalVelocity;
         if (!Locomotion.IsGrounded || _preparedJump)
         {
-            _preparedVertical = StepVertical(input.ControlledDescentRequested, settings.Gravity, deltaTime);
+            _preparedVertical = StepVertical(controlled, settings.Gravity, deltaTime);
             return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
         }
 
@@ -82,16 +84,13 @@ public sealed partial class NavMotor2D
         return Add(previousCenter, new Vector2d(Multiply(travel, support.Normal.Y), Multiply(travel, -support.Normal.X)));
     }
 
-    private Fixed64 StepVertical(bool controlledDescentRequested, Fixed64 gravity, Fixed64 deltaTime)
+    private Fixed64 StepVertical(bool controlled, Fixed64 gravity, Fixed64 deltaTime)
     {
-        if (controlledDescentRequested && _preparedVertical < Fixed64.Zero)
+        if (controlled)
         {
             var profile = Locomotion.Profile;
-            if (profile.ControlledDescentEnabled)
-            {
-                return ControlledDescent.Step(_preparedVertical, profile.ControlledDescentTerminalSpeed,
-                    profile.ControlledDescentDeceleration, deltaTime, gravity * deltaTime);
-            }
+            return ControlledDescent.Step(_preparedVertical, profile.ControlledDescentTerminalSpeed,
+                profile.ControlledDescentDeceleration, deltaTime, gravity * deltaTime);
         }
 
         if (!Fixed64.TryMultiplyAdd(-gravity, deltaTime, _preparedVertical, out Fixed64 velocity))

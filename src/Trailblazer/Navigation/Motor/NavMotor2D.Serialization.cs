@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 1;
+    private const int RecordSchemaVersion = 2;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -108,6 +108,7 @@ public sealed partial class NavMotor2D : IRecordable
             settings.JumpSpeed, settings.MaxJumpCount);
         Fixed64 terminalSpeed = profile.ControlledDescentTerminalSpeed;
         Fixed64 deceleration = profile.ControlledDescentDeceleration;
+        Fixed64 control = profile.ControlledDescentControlMultiplier;
         RecordValues.Look(chronicler, ref kind, "Kind", null);
         RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
         RecordValues.Look(chronicler, ref mode, "Mode", default);
@@ -120,6 +121,8 @@ public sealed partial class NavMotor2D : IRecordable
         RecordValues.Look(chronicler, ref jumps, "MaxJumpCount", 0);
         RecordValues.Look(chronicler, ref terminalSpeed, "ControlledDescentTerminalSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref deceleration, "ControlledDescentDeceleration", Fixed64.Zero);
+        // Zero is valid steering, so a missing field must decode outside the allowed range.
+        RecordValues.Look(chronicler, ref control, "ControlledDescentControlMultiplier", -Fixed64.One);
 
         if (loading)
         {
@@ -128,7 +131,8 @@ public sealed partial class NavMotor2D : IRecordable
             ChronicleGuard.ThrowIfTrue(!(mode, capabilities, normal).Equals((Mode, _capabilities, _minimumSupportNormalDot))
                 | !(speed, turn, gravity, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians,
                     settings.Gravity, settings.JumpSpeed, settings.MaxJumpCount))
-                | terminalSpeed != profile.ControlledDescentTerminalSpeed | deceleration != profile.ControlledDescentDeceleration,
+                | terminalSpeed != profile.ControlledDescentTerminalSpeed | deceleration != profile.ControlledDescentDeceleration
+                | control != profile.ControlledDescentControlMultiplier,
                 message: "Serialized NavMotor2D must exactly match the configured mode, capabilities, and tuning.");
         }
     }

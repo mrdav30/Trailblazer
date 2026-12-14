@@ -16,13 +16,15 @@ public readonly struct LocomotionProfile2D
 {
     /// <summary>Creates a profile with native jumping available when the configured jump speed is positive.</summary>
     public LocomotionProfile2D(NavigationMotorSettings2D settings)
-        : this(settings, Fixed64.Zero, Fixed64.Zero) { }
+        : this(settings, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero) { }
 
-    private LocomotionProfile2D(NavigationMotorSettings2D settings, Fixed64 terminalSpeed, Fixed64 deceleration)
+    private LocomotionProfile2D(NavigationMotorSettings2D settings, Fixed64 terminalSpeed, Fixed64 deceleration,
+        Fixed64 controlMultiplier)
     {
         Settings = settings;
         ControlledDescentTerminalSpeed = terminalSpeed;
         ControlledDescentDeceleration = deceleration;
+        ControlledDescentControlMultiplier = controlMultiplier;
     }
 
     /// <summary>Gets the effective tuning, with zero jump speed when native jumping is disabled.</summary>
@@ -40,12 +42,24 @@ public readonly struct LocomotionProfile2D
     /// <summary>Gets the maximum reduction in downward speed per second, or zero when disabled.</summary>
     public Fixed64 ControlledDescentDeceleration { get; }
 
-    /// <summary>Returns a profile that permits side-view descent control with positive speed and deceleration.</summary>
+    /// <summary>Gets the manual speed fraction during controlled descent, or zero when the feature is disabled.</summary>
+    public Fixed64 ControlledDescentControlMultiplier { get; }
+
+    /// <summary>Enables side-view descent control with full horizontal steering.</summary>
     public LocomotionProfile2D WithControlledDescent(Fixed64 terminalSpeed, Fixed64 deceleration)
+        => WithControlledDescent(terminalSpeed, deceleration, Fixed64.One);
+
+    /// <summary>Enables side-view descent control with adjustable horizontal steering.</summary>
+    /// <param name="terminalSpeed">Positive downward speed limit in world units per second.</param>
+    /// <param name="deceleration">Positive braking rate in world units per second squared.</param>
+    /// <param name="controlMultiplier">Fraction of manual move speed from zero to one, inclusive. Facing is unaffected.</param>
+    public LocomotionProfile2D WithControlledDescent(Fixed64 terminalSpeed, Fixed64 deceleration, Fixed64 controlMultiplier)
     {
         ChronicleGuard.ThrowIfArgument(terminalSpeed <= Fixed64.Zero, nameof(terminalSpeed));
         ChronicleGuard.ThrowIfArgument(deceleration <= Fixed64.Zero, nameof(deceleration));
-        return new LocomotionProfile2D(Settings, terminalSpeed, deceleration);
+        ChronicleGuard.ThrowIfArgument(controlMultiplier < Fixed64.Zero || controlMultiplier > Fixed64.One,
+            nameof(controlMultiplier));
+        return new LocomotionProfile2D(Settings, terminalSpeed, deceleration, controlMultiplier);
     }
 
     /// <summary>Returns a profile with ordinary fall behavior and the same movement and jump tuning.</summary>
@@ -55,7 +69,7 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithoutJump() => JumpEnabled
         ? new LocomotionProfile2D(new NavigationMotorSettings2D(
             Settings.MoveSpeed, Settings.TurnRateRadians, Settings.Gravity, Fixed64.Zero, Settings.MaxJumpCount),
-            ControlledDescentTerminalSpeed, ControlledDescentDeceleration)
+            ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier)
         : this;
 
     internal void Validate(NavigationMode2D mode)

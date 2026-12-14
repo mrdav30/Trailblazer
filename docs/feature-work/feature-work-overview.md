@@ -24,8 +24,9 @@ instead of burying it in notes.
 
 - [Planar and Spatial Locomotion Parity](2026-12-07-planar-locomotion-profiles-plan.md)
   - Public `NavMotor2D` and `Navigator2D` share the planar motor lifecycle.
-    Side-view controlled-descent steering is next, followed by the remaining
-    movement, jump, fall, platform, slide, flight, swimming, and climb work.
+    Side-view controlled descent supports adjustable steering. Move, Jump,
+    and Fall tuning comes next, followed by platforms, sliding, flight,
+    swimming, and climbing.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

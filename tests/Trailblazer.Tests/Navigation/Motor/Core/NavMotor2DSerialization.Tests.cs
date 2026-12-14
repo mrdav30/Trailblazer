@@ -14,7 +14,7 @@ public sealed class NavMotor2DSerializationTests
 {
     private static readonly LocomotionProfile2D SideViewProfile = new LocomotionProfile2D(
         new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, (Fixed64)4, (Fixed64)3))
-        .WithControlledDescent(Fixed64.One, Fixed64.Two);
+        .WithControlledDescent(Fixed64.One, Fixed64.Two, Fixed64.Quarter);
 
     [Theory]
     [InlineData(false)]
@@ -54,6 +54,21 @@ public sealed class NavMotor2DSerializationTests
 
         target.Locomotion.JumpCount.Should().Be(1);
         target.Locomotion.VerticalVelocity.Should().Be(-Fixed64.One);
+        target.Velocity.X.Should().Be(-Fixed64.Quarter);
+
+        object falling = SerializationUtility.SerializeRecord(source, memoryPack);
+        target.SetLocomotionProfile(SideViewProfile.WithControlledDescent(Fixed64.One, Fixed64.Two));
+        Step(targetContext, target, input, NavigationSupportStatus.NoSupport);
+        var before = target.Pose;
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, falling, memoryPack));
+        target.Pose.Should().Be(before);
+        target.Velocity.X.Should().Be(-Fixed64.One);
+        target.SetLocomotionProfile(SideViewProfile);
+        SerializationUtility.PopulateRecord(target, falling, memoryPack);
+        Step(sourceContext, source, input, NavigationSupportStatus.NoSupport);
+        Step(targetContext, target, input, NavigationSupportStatus.NoSupport);
+        target.Pose.Should().Be(source.Pose);
+        target.Velocity.Should().Be(new Vector2d(-Fixed64.Quarter, -Fixed64.One));
     }
 
     [Theory]
@@ -106,7 +121,7 @@ public sealed class NavMotor2DSerializationTests
 
         foreach (object malformed in new[]
         {
-            SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Two, "ControlledDescentTerminalSpeed"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "JumpCount"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "CarrierId")

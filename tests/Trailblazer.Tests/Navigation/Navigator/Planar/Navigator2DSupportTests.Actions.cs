@@ -178,7 +178,14 @@ public sealed partial class Navigator2DSupportTests
         }
         else
         {
-            for (int i = 1; i <= 4; i++)
+            // Let the motor descend between authored targets. The held action resumes at its exact host target.
+            host.SetLocomotionProfile(host.Locomotion.Profile.WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
+            AcceptAction(action.SourcePosition + Vector2d.Right * Fixed64.Quarter);
+            Step(context, host, default);
+            Step(context, host, default(NavigationInput2D).WithControlledDescent());
+            host.Velocity.Should().Be(-Vector2d.Forward);
+            host.PendingTransition!.Value.Matches(action).Should().BeTrue();
+            for (int i = 2; i <= 4; i++)
                 AcceptAction(action.SourcePosition + Vector2d.Right * (i * Fixed64.Quarter));
             for (int i = 1; i <= 5; i++)
                 AcceptAction(new Vector2d(action.DestinationPosition.X, action.SourcePosition.Y - i * Fixed64.Quarter));

@@ -73,6 +73,8 @@ public abstract partial class Navigator2D
     private NavigationPose2D PrepareMotorTarget(Vector2d center, in NavigationInput2D input, bool carrierSampled)
     {
         var target = _motor.PrepareTarget(center, input, _sideViewStagePrepared);
+        if (input.Move.HasValue)
+            ResetGuidance();
         if (NavigationProfile.Mode == NavigationMode2D.TopDown || _sideViewStagePrepared)
             return target;
 

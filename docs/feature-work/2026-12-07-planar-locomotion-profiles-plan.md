@@ -37,10 +37,11 @@ where those differences matter for locomotion.
 | [Profile setup](#profile-setup) | Done (`2469b35`) | `LocomotionProfile2D` configures independent actor state through `LocomotionHandler2D`. |
 | [Runtime replacement](#runtime-replacement) | Done (`8e21e48`) | Both reject swaps during a motion transaction. Planar swaps also wait for the context's late step and preserve accepted continuation. |
 | [Internal motor](#navmotor2d-extraction) | Done (`d50935a`) | `NavMotor2D` handles both planar modes. `Navigator2D` runs the host transaction and guidance. |
-| [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. The planar profile still gives full horizontal control. |
-| [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Implemented | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
-| [Steering](#2-side-view-controlled-descent-steering) | Next | Add configurable horizontal steering during side-view controlled descent. |
-| [Move, Jump, and Fall](#3-move-jump-and-fall), [carrier departure](#4-side-view-carrier-departure), and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
+| [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. |
+| [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
+| [Steering](#2-side-view-controlled-descent-steering) | Implemented | Side-view controlled descent can limit manual horizontal speed. |
+| [Move, Jump, and Fall](#3-move-jump-and-fall) | Next | Add movement response, jump tuning, ordinary fall limits, and air control. |
+| [Carrier departure](#4-side-view-carrier-departure) and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
 | [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
 
@@ -113,7 +114,7 @@ horizontal input and an upright body.
 | Module | Spatial behavior | Top-down 2D | Side-view 2D | Reuse |
 | --- | --- | --- | --- | --- |
 | Move | Directional acceleration, friction, slope projection, and speed limits. | Analog translation and yaw exist. Add configurable acceleration and braking. | Horizontal input and walkable tangent motion exist. Add ground and air response tuning. | Share scalar response and accepted-motion rules. Keep native direction and support math. |
-| Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, landing, and controlled-descent speed exist. Add ordinary fall limits and air control, including descent steering. | Share the scalar controlled-descent response. Keep support and landing native. |
+| Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, landing, controlled-descent speed, and descent steering exist. Add ordinary fall limits and air control. | Share the scalar controlled-descent response. Keep support and landing native. |
 | Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Anchor carry exists and the body stays upright. Add departure-velocity transfer. | Share the rule that an accepted support sample drives carry once. Keep native anchor transforms. |
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Launch and allowance exist. Add hold, cooldown, and directed launch, then integrate breach and climb-off. | Reuse `JumpAllowance` and matching timing rules. Keep launch geometry and accepted clipping native. |
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Add downhill tangent response, braking, and recovery to walkable ground. | Share scalar response where the contact rules match. |
@@ -262,7 +263,7 @@ occupancy. A context-owned reset counter detects raw GridForge resets that keep
 the world token and clock frame. Invalid carry input can be corrected before
 preparing the same frame. Rejected commits consume their pending request.
 
-The standalone record uses schema 1. Navigator schema 4 stores that motor
+The initial standalone record used schema 1. Navigator schema 4 stores the motor
 payload under `Motor` using `RecordDeep.Look` and keeps Navigator-owned identity,
 binding, and session fields in the outer record. Population validates the
 complete controller state before applying it. Standalone recording rejects
@@ -291,34 +292,51 @@ by run order, so timing remains inconclusive.
 
 ### 2. Side-view controlled-descent steering
 
-Close the remaining gap in the existing parachute case. Spatial
-`FallLocomotion.ControlledDescentControlMultiplier` limits horizontal control
-while descent is active. Add equivalent opt-in tuning for explicit side-view
-horizontal input using the existing `NavigationInput2D` request. Validate a
-fixed-point multiplier from zero to one and preserve full control for existing
-planar profiles.
+Like spatial `FallLocomotion`, `LocomotionProfile2D` now exposes
+`ControlledDescentControlMultiplier`. The three-argument
+`WithControlledDescent` validates the fraction from zero to one. The original
+overload retains full steering.
 [Spatial descent contract](../site/guides/NavMotor.md#fall-preserving-controlled-descent)
 · [Original gameplay requirement](done/issue-evidence.md#trb-issue-104---falling-has-no-fall-preserving-controlled-descent-contract).
 
-1. Make the planar motor use one eligibility decision for the vertical response
-   and horizontal scaling. Evaluate it against committed downward motion, current
-   support, the installed profile, and held intent. Apply the multiplier before
-   constructing the manual target and derive facing from the original input.
-   An explicit move still cancels guidance at zero displacement. An absent move
-   still uses the normal guidance path. Preserve normal gravity on release and
-   the exact targets of certified stages and authored actions.
-2. Swap the tuning through `SetLocomotionProfile` at the existing frame boundary.
-   Keep Navigator schema 4 as the outer record. Record reduced steering in a
-   versioned motor payload shared by standalone and integrated callers. Motor
-   schema 1 represents full control. Validate tuning against the installed
-   profile before changing live state. Hosts continue to replay held intent as
-   input.
-3. Prove exact full, fractional, and zero steering through `Navigator2D` and
-   a shared Gravitas resolve. Exercise takeoff, first eligible descent frame,
-   release, redeployment, landing, clipped motion, and protected guide and
-   action targets. Replay a customized mid-descent snapshot and reject mismatched
-   tuning transactionally in JSON and MemoryPack. Run the spatial descent trace
-   as a control.
+`NavMotor2D.PrepareTarget` now builds manual targets for both entry points.
+The same held request, installed profile, and negative committed motor speed
+govern both axes. Grounding clears that speed. The motor scales manual speed
+before rounding frame travel and keeps the original facing intent. The shared
+`ControlledDescent.Step` still governs vertical speed. Spatial steering uses
+its native directional speed limits. Planar guidance and authored actions keep
+their certified or host-supplied targets.
+
+Swap tuning between fixed frames. Standalone and nested motor records use a
+single schema 2 for all profiles and reject schema 1. Navigator schema 4 stays
+unchanged. The host restores matching tuning and replays held intent.
+[Side-view input](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
+[Motor records](../site/guides/Serialization.md#standalone-planar-motor-records).
+
+At 16 Hz, the shared Gravitas resolve accepted horizontal speeds of 8, 3,
+and 0 for full, 3/8, and zero control. The free-fall actor retained speed 8.
+Tests cover takeoff, descent admission, clipping, release, redeployment,
+landing, and profile swaps. A manual command cancels the guide even at zero
+travel. Cancellation now follows construction of the complete native target,
+so a vertical overflow leaves the guide intact.
+
+Mid-descent replay and transactional tuning rejection passed with JSON and
+MemoryPack. Windows package mode and Ubuntu pinned-source mode each passed
+4,076 `Release` tests and 3,945 `ReleaseLean` tests, including spatial descent
+controls and both raw coverage gates. DocFX and assembled Pages checks passed.
+
+On Ubuntu with pinned sources, a direct motor at 16 Hz held right and descent
+with speed 8, gravity 16, terminal speed 1, and deceleration 4. The host accepted
+each target without support. Six runs per case measured 32,768 full frames
+after 4,096 warmup frames with tiered compilation off. Median times were
+863 ns on `a1cc901`, 854 ns with full control, and 849 ns at 3/8 control.
+All runs matched the expected pose and velocity and allocated 0 B.
+
+`NavigationPlanarFrameBenchmarks` ran in both orders against the same baseline
+with 600 measured pairs per scenario per revision. The three ordinary pairs
+stayed at 0 B and the ladder pair stayed at 12,560 B. The ladder medians changed
+from 3.02 to 3.65 ms in one order and 7.50 to 2.53 ms in the other. Timing
+remains inconclusive. Local captures are under `artifacts/descent-steering`.
 
 ### 3. Move, Jump, and Fall
 

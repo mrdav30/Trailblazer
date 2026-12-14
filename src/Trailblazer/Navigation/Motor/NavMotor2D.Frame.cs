@@ -81,8 +81,7 @@ public sealed partial class NavMotor2D
         ChronicleGuard.ThrowIfArgument(carrierDisplacement != Vector2d.Zero
             && (!Locomotion.IsGrounded || Locomotion.Support!.Value.Carrier == null), nameof(carrierDisplacement));
         BeginFrame(epoch);
-        var center = input.Move is Vector2d move ? PrepareManualCenter(Pose.Center, move, _context.DeltaTime) : Pose.Center;
-        var target = PrepareTarget(center, input);
+        var target = PrepareTarget(Pose.Center, input);
         PreparedCarry = carrierDisplacement;
         var request = CreateRequest(new NavigationPose2D(ApplyPreparedCarry(target.Center), target.RotationRadians));
         _pending = request;
@@ -179,11 +178,22 @@ public sealed partial class NavMotor2D
         return request;
     }
 
-    internal NavigationPose2D PrepareTarget(Vector2d center, in NavigationInput2D input, bool guidedStagePrepared = false) =>
-        Mode == NavigationMode2D.TopDown
-            ? PrepareTopDownTarget(center, Pose, input, _context.DeltaTime)
-            : new NavigationPose2D(PrepareSideViewCenter(center, Pose.Center, input, _context.DeltaTime,
-                _capabilities, guidedStagePrepared), Fixed64.Zero);
+    internal NavigationPose2D PrepareTarget(Vector2d center, in NavigationInput2D input, bool guidedStagePrepared = false)
+    {
+        // Grounding clears vertical velocity. Only a committed fall can affect either axis this frame.
+        bool controlled = input.ControlledDescentRequested && Locomotion.VerticalVelocity < Fixed64.Zero
+            && Locomotion.Profile.ControlledDescentEnabled;
+        Fixed64 deltaTime = _context.DeltaTime;
+        if (input.Move is Vector2d move)
+        {
+            Fixed64 distance = MoveDistance(deltaTime, controlled);
+            center = Add(Pose.Center, LimitRoundedStep(move * distance, distance));
+        }
+
+        return Mode == NavigationMode2D.TopDown
+            ? PrepareTopDownTarget(center, Pose, input, deltaTime)
+            : new NavigationPose2D(PrepareSideViewCenter(center, input, deltaTime, guidedStagePrepared, controlled), Fixed64.Zero);
+    }
 
     internal Vector2d Reconcile(in NavigationMotionResult2D result, bool actionFrame, out Fixed64 motorVertical)
     {

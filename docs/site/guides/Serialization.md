@@ -192,22 +192,27 @@ Context-owned world data is separate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 1 record preserves the accepted pose and velocity,
-logical facing, and motor continuation. Prepare the restore shell with matching
-mode, capabilities, support threshold, and installed profile.
+`Trailblazer.NavMotor2D` schema 2 record preserves the accepted pose and
+velocity, logical facing, and motor continuation. Prepare the restore shell with
+matching mode, capabilities, support threshold, and installed profile. The motor
+checks the controlled-descent speed, deceleration, and horizontal control
+multiplier before applying any state. Schema 1 lacks the multiplier and is
+rejected.
+
 Populate the existing motor and restore the host body at the recorded accepted
 pose. Call `RefreshSupport` with a fresh physical sample before the first step
 to reestablish side-view grounding and carrier contact. The host owns context
 and collision bindings, and prepared requests are transient. This record works
 without publishing a navigation map.
 
-The [planar motor serialization tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSerialization.Tests.cs)
+The
+[planar motor serialization tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSerialization.Tests.cs)
 show how to populate a motor in both planar modes and refresh side-view support.
 
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 4 for
-every profile. Its required `Motor` record uses the same schema 1
+every profile. Its required `Motor` record uses the same schema 2
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The nested trek uses schema 2 and records the optional arrival
 radius with the requested destination. The current reader rejects older shell
@@ -216,11 +221,11 @@ schemas and version 1 trek records before changing the live controller.
 Create a shell with the matching identity, dimensional binding, body profile,
 and effective motor settings. The settings constructor and a
 `LocomotionProfile2D` with identical effective settings can restore the same
-record. A profile configured with `WithoutJump()` has an effective jump speed
-of zero. After runtime replacement, use the profile installed at capture.
-Accepted ascent and spent launches can exceed that profile's jump speed or
-launch limit, since those settings govern future launches. Replay controlled
-descent request intent as input after loading with matching tuning.
+record. A profile configured with `WithoutJump()` has an effective jump speed of
+zero. After runtime replacement, use the profile installed at capture. Accepted
+ascent and spent launches can exceed that profile's jump speed or launch limit,
+since those settings govern future launches. Replay controlled descent request
+intent as input after loading with matching tuning.
 
 Publish the world and restore the host body's accepted pose before populating
 the controller. For a saved posture, initialize the body and shell with that

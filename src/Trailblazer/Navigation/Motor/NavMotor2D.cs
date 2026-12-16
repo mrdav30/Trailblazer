@@ -30,6 +30,10 @@ public sealed partial class NavMotor2D
         _preparedVertical = Locomotion.VerticalVelocity;
         _preparedJump = false;
         _preparedMove = default;
+        // Cooldown advances before admission, even on certified steps and authored actions.
+        _jump = default;
+        if (Locomotion.Jump.Cooldown is Fixed64 elapsed)
+            _jump.Cooldown = JumpTiming.AdvanceCooldown(elapsed, _context.DeltaTime, Locomotion.Profile.Jump!.CooldownTime);
     }
 
     private Fixed64 MoveDistance(Fixed64 deltaTime, bool controlled = false)
@@ -41,10 +45,13 @@ public sealed partial class NavMotor2D
         return Multiply(speed, deltaTime);
     }
 
+    private static Vector2d FacingIntent(in NavigationInput2D input, Vector2d target, Vector2d origin) =>
+        input.Facing ?? input.Move ?? (target - origin);
+
     private NavigationPose2D PrepareTopDownTarget(Vector2d center, NavigationPose2D pose,
         in NavigationInput2D input, Fixed64 deltaTime)
     {
-        Vector2d intent = input.Facing ?? input.Move ?? (center - pose.Center);
+        Vector2d intent = FacingIntent(input, center, pose.Center);
         Fixed64 rotation = pose.RotationRadians;
         Fixed64 turnRate = Locomotion.Profile.Settings.TurnRateRadians;
         if (intent != Vector2d.Zero && turnRate > Fixed64.Zero)
@@ -61,7 +68,7 @@ public sealed partial class NavMotor2D
         Fixed64 deltaTime, bool guidedStagePrepared, bool controlled)
     {
         Vector2d previousCenter = Pose.Center;
-        Vector2d intent = input.Facing ?? input.Move ?? (center - previousCenter);
+        Vector2d intent = FacingIntent(input, center, previousCenter);
         if (intent.X != Fixed64.Zero)
             _preparedFacing = intent.X < Fixed64.Zero ? -Vector2d.Right : Vector2d.Right;
         if (guidedStagePrepared)
@@ -70,19 +77,26 @@ public sealed partial class NavMotor2D
             return center;
         }
 
-        var settings = Locomotion.Profile.Settings;
-        _preparedJump = Locomotion.CanStartJump(input, _capabilities);
-        _preparedVertical = _preparedJump ? settings.JumpSpeed : Locomotion.VerticalVelocity;
+        _preparedJump = CanStartJump(input);
         if (!Locomotion.IsGrounded || _preparedJump)
-        {
-            _preparedVertical = StepVertical(controlled, settings.Gravity, deltaTime);
-            return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
-        }
+            return PrepareAirborneCenter(center, input, controlled, deltaTime);
 
         NavigationSupport2D support = Locomotion.Support!.Value;
         // Preserve speed along the walkable tangent rather than adding energy on slopes.
         Fixed64 travel = center.X - previousCenter.X;
         return Add(previousCenter, new Vector2d(Multiply(travel, support.Normal.Y), Multiply(travel, -support.Normal.X)));
+    }
+
+    private Vector2d PrepareAirborneCenter(Vector2d center, in NavigationInput2D input, bool controlled, Fixed64 deltaTime)
+    {
+        var profile = Locomotion.Profile;
+        if (profile.Jump is JumpLocomotion2D tuning)
+            return PrepareImpulse(center, input, tuning, controlled, deltaTime);
+
+        if (_preparedJump)
+            _preparedVertical = profile.Settings.JumpSpeed;
+        _preparedVertical = StepVertical(controlled, profile.Settings.Gravity, deltaTime);
+        return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
     }
 
     private Fixed64 StepVertical(bool controlled, Fixed64 gravity, Fixed64 deltaTime)

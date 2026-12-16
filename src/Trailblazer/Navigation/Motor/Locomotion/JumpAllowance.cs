@@ -14,7 +14,12 @@ internal struct JumpAllowance
 
     internal readonly bool HasRemaining(int maximum) => Count < maximum;
 
-    internal void RegisterLaunch() => Count++;
+    /// <summary>Spends a launch and reports whether it exhausted this airtime's allowance.</summary>
+    internal bool RegisterLaunch(int maximum)
+    {
+        Count++;
+        return !HasRemaining(maximum);
+    }
 
     internal void Reset() => Count = 0;
 }

@@ -208,6 +208,8 @@ public sealed partial class NavMotor2D
     {
         if (Locomotion.Profile.Move != null)
             Locomotion.MoveVelocity = AcceptedMove(target, result.Accepted.Center);
+        if (Locomotion.Profile.Jump != null)
+            CommitImpulse(target, result.Accepted.Center, motorVertical);
         Pose = result.Accepted;
         Velocity = velocity;
         Locomotion.Commit(result, motorVertical, _minimumSupportNormalDot, _preparedFacing, _preparedJump);
@@ -221,12 +223,14 @@ public sealed partial class NavMotor2D
     }
 
     private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, Vector2d moveVelocity, Vector2d facing,
-        Fixed64 verticalVelocity, int jumpCount, (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
+        Fixed64 verticalVelocity, int jumpCount, JumpState2D jump,
+        (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
     {
         _stateLifetime = CaptureLifetime();
         Pose = pose;
         Velocity = velocity;
         Locomotion.MoveVelocity = moveVelocity;
+        Locomotion.Jump = jump;
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 

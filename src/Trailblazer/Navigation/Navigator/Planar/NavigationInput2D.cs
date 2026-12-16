@@ -14,15 +14,16 @@ public readonly struct NavigationInput2D
 {
     /// <summary>Creates input. Null movement selects Navigator guidance or remains neutral for a direct motor.</summary>
     public NavigationInput2D(Vector2d? move, bool jumpRequested, Vector2d? facing = null, bool blockJump = false)
-        : this(move, jumpRequested, facing, blockJump, false) { }
+        : this(move, jumpRequested, facing, blockJump, false, false) { }
 
     private NavigationInput2D(Vector2d? move, bool jumpRequested, Vector2d? facing, bool blockJump,
-        bool controlledDescentRequested)
+        bool controlledDescentRequested, bool jumpHeld)
     {
         Move = move;
         JumpRequested = jumpRequested;
         Facing = facing;
         BlockJump = blockJump;
+        JumpHeld = jumpHeld;
         ControlledDescentRequested = controlledDescentRequested;
     }
 
@@ -31,6 +32,12 @@ public readonly struct NavigationInput2D
 
     /// <summary>Gets the host's jump input edge.</summary>
     public bool JumpRequested { get; }
+
+    /// <summary>Gets whether the host continues holding a previously accepted jump.</summary>
+    public bool JumpHeld { get; }
+
+    /// <summary>Continues a tuned jump without requesting another launch. Release ends the hold until the next launch.</summary>
+    public NavigationInput2D WithJumpHeld() => new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, true);
 
     /// <summary>Gets the optional nonzero facing override.</summary>
     public Vector2d? Facing { get; }
@@ -42,5 +49,5 @@ public readonly struct NavigationInput2D
     public bool ControlledDescentRequested { get; }
 
     /// <summary>Returns this frame's input with a request for controlled descent while falling in side-view.</summary>
-    public NavigationInput2D WithControlledDescent() => new(Move, JumpRequested, Facing, BlockJump, true);
+    public NavigationInput2D WithControlledDescent() => new(Move, JumpRequested, Facing, BlockJump, true, JumpHeld);
 }

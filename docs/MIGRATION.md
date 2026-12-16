@@ -22,10 +22,16 @@ host-owned converters that read former top-level motion fields must read them
 under `Motor` in schema 4. The wire change applies to JSON and Standard
 MemoryPack.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 3.
-Recreate development snapshots that used motor schema 1 or 2, including those
-inside a schema 4 Navigator. Restore the same Move rates, optional air speed
-cap, and `ControlledDescentControlMultiplier` as at capture.
+Both standalone and nested `NavMotor2D` records now require motor schema 4.
+Recreate development snapshots that used motor schemas 1 through 3, including
+those inside a schema 4 Navigator. Restore the same Move rates, optional air
+speed cap, Jump tuning, and `ControlledDescentControlMultiplier` as at capture.
+
+Settings-only jumps retain their original arc. Opt into
+[tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with
+`LocomotionProfile2D.WithJump()`. These apply the impulse after gravity. Send
+`JumpRequested` on each new press and use `WithJumpHeld()` for subsequent held
+frames. Restore the captured simulation clock before resuming a hold.
 
 Existing motor settings keep immediate movement. Opt into
 [gradual movement](site/guides/Navigator.md#tune-planar-movement) with

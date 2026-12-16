@@ -167,6 +167,62 @@ that airtime. Fresh walkable grounding replenishes the allowance. For body
 geometry and clearance changes, use
 [planar body profile replacement](#replacing-a-planar-profile).
 
+### Tune side-view jumps
+
+Use `WithJump()` on a profile with positive jump speed to get the spatial
+defaults for extra height, cooldown, and surface influence. For a vertical jump
+like the one below, use zero surface influence. Both `NavMotor2D` and
+`Navigator2D` accept this profile and input.
+
+```csharp
+// Between frames on a side-view Navigator
+var settings = new NavigationMotorSettings2D(
+    moveSpeed: (Fixed64)2,
+    turnRateRadians: Fixed64.Zero,
+    gravity: (Fixed64)8,
+    jumpSpeed: (Fixed64)4);
+var jump = new JumpLocomotion2D(
+    extraJumpHeight: Fixed64.One,
+    cooldownTime: Fixed64.Half,
+    perpendicularJumpAmount: Fixed64.Zero);
+var profile = new LocomotionProfile2D(
+    settings).WithJump(jump);
+navigator.SetLocomotionProfile(profile);
+
+// Pick one input per fixed frame
+var press = new NavigationInput2D(
+    null, jumpRequested: true);
+var hold = default(NavigationInput2D)
+    .WithJumpHeld();
+var release = default(NavigationInput2D);
+```
+
+Send `press` once, then `hold` on each subsequent frame while the button stays
+down. A tap goes straight from `press` to `release`. At 32 Hz with full host
+acceptance, a tap peaks at 17/16 units. The hold window lasts 1/4 second (extra
+height divided by launch speed), including the eighth step after launch. Holding
+through that step raises the peak to 33/16 units.
+
+- **Launch.** A tuned impulse adds to upward speed remaining after gravity.
+  Existing settings-only jumps set vertical speed before gravity. Only accepted
+  ascent beyond what the actor already had spends a tuned launch.
+- **Direction.** A surface influence of one launches along the walkable normal.
+  Intermediate values interpolate the angle from upright. Holding offsets
+  gravity along that axis. Extra launches reuse it. Horizontal impulse persists
+  separately from Move until clipping or landing.
+- **Input.** Only a new press requests another launch. Releasing ends the
+  current hold. Blocking new launches, spending the last launch, and entering
+  cooldown all leave a continued hold available. A ceiling can end ascent.
+- **Cooldown.** The final launch starts the timer. Entering a fall after a jump
+  starts it if idle. Landing refills the allowance while an active timer
+  continues. On the step that reaches the duration, a new launch is eligible.
+
+Read `Locomotion.IsHoldingJump` and `Locomotion.IsCoolingDown` after commit.
+Replacing tuned profiles keeps the original hold window and applies the new
+cooldown limit on the next step. `WithJump(null)` restores settings-only jumps.
+`WithoutJump()` disables launches. Both clear hold, horizontal impulse, and
+cooldown while preserving accepted vertical motion and spent launches.
+
 ### Prepare and commit side-view motion
 
 Use `NavigationInput2D` to supply horizontal analog movement, a jump input edge,

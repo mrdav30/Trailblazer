@@ -1,0 +1,90 @@
+//=======================================================================
+// NavMotor2D.Jump.cs
+//=======================================================================
+// MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
+// See LICENSE file in the project root for full license information.
+//=======================================================================
+
+using FixedMathSharp;
+
+namespace Trailblazer.Navigation.Motor;
+
+/// <content>Stages tuned side-view impulses without spending a launch before host acceptance.</content>
+public sealed partial class NavMotor2D
+{
+    private JumpState2D _jump;
+    private (Vector2d Direction, Fixed64 Horizontal, Fixed64 BaseTravel) _launch;
+
+    internal bool CanStartJump(in NavigationInput2D input) =>
+        !_jump.Cooldown.HasValue && Locomotion.CanStartJump(input, _capabilities);
+
+    private Vector2d PrepareImpulse(Vector2d center, in NavigationInput2D input, JumpLocomotion2D tuning,
+        bool controlled, Fixed64 deltaTime)
+    {
+        var settings = Locomotion.Profile.Settings;
+        var prior = Locomotion.Jump;
+        _jump.Direction = prior.Direction;
+        var velocity = new Vector2d(prior.Horizontal,
+            Locomotion.IsGrounded ? Fixed64.Zero : StepVertical(controlled, settings.Gravity, deltaTime));
+        if (input.JumpHeld && Locomotion.IsHoldingJump
+            && JumpTiming.CanExtend(_context.ElapsedTime, prior.Start, prior.HoldDuration))
+        {
+            _jump.HoldDuration = prior.HoldDuration;
+            _jump.Start = prior.Start;
+            velocity = Add(velocity, prior.Direction * Multiply(settings.Gravity, deltaTime));
+        }
+
+        _jump.Horizontal = velocity.X;
+        if (_preparedJump)
+            velocity = PrepareLaunch(velocity, tuning.PerpendicularJumpAmount, settings.JumpSpeed, deltaTime);
+
+        _preparedVertical = velocity.Y;
+        return Add(center, new Vector2d(Multiply(velocity.X, deltaTime), Multiply(velocity.Y, deltaTime)));
+    }
+
+    private Vector2d PrepareLaunch(Vector2d velocity, Fixed64 amount, Fixed64 speed, Fixed64 deltaTime)
+    {
+        // As in the spatial motor, add the impulse after gravity, retaining any remaining ascent.
+        var direction = LaunchDirection(amount);
+        var baseline = new Vector2d(velocity.X, FixedMath.Max(Fixed64.Zero, velocity.Y));
+        var launched = Add(baseline, direction * speed);
+        Fixed64 baseTravel = Multiply(baseline.Y, deltaTime);
+        _preparedJump = Multiply(launched.Y, deltaTime) > baseTravel;
+        _launch = (direction, launched.X, baseTravel);
+        return _preparedJump ? launched : velocity;
+    }
+
+    private Vector2d LaunchDirection(Fixed64 amount)
+    {
+        // An extra launch keeps the first launch axis even if support has since disappeared.
+        if (!Locomotion.IsGrounded)
+            return Locomotion.Jump.Direction == default ? Vector2d.Forward : Locomotion.Jump.Direction;
+        var normal = Locomotion.Support!.Value.Normal;
+        if (amount == Fixed64.One)
+            return normal;
+        // Embed the side-view plane in spatial XY for the same angular interpolation about Up.
+        var direction = Vector3d.Slerp(Vector3d.Up, new Vector3d(normal.X, normal.Y, Fixed64.Zero), amount);
+        return new Vector2d(direction.X, direction.Y);
+    }
+
+    private void CommitImpulse(Vector2d target, Vector2d accepted, Fixed64 vertical)
+    {
+        // Upward motion left over from a previous jump doesn't spend another launch.
+        Vector2d resolved = accepted - Pose.Center - PreparedCarry;
+        _preparedJump = _preparedJump && resolved.Y > _launch.BaseTravel;
+        if (_preparedJump)
+        {
+            var profile = Locomotion.Profile;
+            _jump.Direction = _launch.Direction;
+            _jump.Horizontal = _launch.Horizontal;
+            _jump.HoldDuration = profile.Jump!.ExtraJumpHeight / profile.Settings.JumpSpeed;
+            _jump.Start = _context.ElapsedTime;
+        }
+        _jump.Horizontal = AcceptedComponent(_jump.Horizontal, target.X - PreparedCarry.X - Pose.Center.X, resolved.X);
+        if (vertical <= Fixed64.Zero)
+            _jump.HoldDuration = default;
+        if (_jump.HoldDuration == Fixed64.Zero)
+            _jump.Start = default;
+        Locomotion.Jump = _jump;
+    }
+}

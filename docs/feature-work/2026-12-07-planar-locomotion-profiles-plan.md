@@ -40,7 +40,7 @@ where those differences matter for locomotion.
 | [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. |
 | [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
 | [Steering](#2-side-view-controlled-descent-steering) | Done (`5aaf335`) | Side-view controlled descent can limit manual horizontal speed. |
-| [Move, Jump, and Fall](#3-move-jump-and-fall) | Move implemented | Both modes have gradual movement and braking. Next up are held jumps, cooldown, directed launch, and ordinary fall limits. |
+| [Move, Jump, and Fall](#3-move-jump-and-fall) | Move and Jump implemented | Both modes have gradual movement and braking. Side-view adds held jumps, cooldown, and directed launch. Ordinary fall limits are next. |
 | [Carrier departure](#4-side-view-carrier-departure) and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
 | [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
@@ -116,7 +116,7 @@ horizontal input and an upright body.
 | Move | Directional acceleration, friction, slope projection, and speed limits. | Analog translation with configurable acceleration and braking. Yaw follows intent. | Walkable tangent and airborne motion use separate rates and an optional air cap. | Reuse spatial rate defaults. Both planar modes share vector limits and accepted-motion reconciliation. |
 | Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, landing, controlled-descent speed, and descent steering exist. Add ordinary fall limits and air control. | Share the scalar controlled-descent response. Keep support and landing native. |
 | Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Anchor carry exists and the body stays upright. Add departure-velocity transfer. | Share the rule that an accepted support sample drives carry once. Keep native anchor transforms. |
-| Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Launch and allowance exist. Add hold, cooldown, and directed launch, then integrate breach and climb-off. | Reuse `JumpAllowance` and matching timing rules. Keep launch geometry and accepted clipping native. |
+| Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Hold, cooldown, and surface-directed launch are implemented. Breach and climb-off follow their respective modules. | Both motors use `JumpAllowance`, `JumpTiming`, and the same angular interpolation. Keep accepted clipping native. |
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Add downhill tangent response, braking, and recovery to walkable ground. | Share scalar response where the contact rules match. |
 | Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | Add in-plane swim control and drag from host liquid evidence. | Add two-axis swimming, surface and depth handling, buoyancy, drag, and breach. | Share matching timers and scalar drag. Keep immersion and surface geometry native. |
 | Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | Add a host-admitted in-plane flight response. Vertical flight is **N/A**. | Add horizontal and vertical flight, hover, and return to fall or landing. | Share matching control limits and transitions. Controlled descent belongs to Fall. |
@@ -308,7 +308,7 @@ its native directional speed limits. Planar guidance and authored actions keep
 their certified or host-supplied targets.
 
 Swap tuning between fixed frames. Steering introduced motor schema 2 for
-all profiles. Move supersedes it with schema 3. Navigator schema 4 stays
+all profiles. Move introduced motor schema 3 and Jump introduced schema 4. Navigator schema 4 stays
 unchanged. The host restores matching tuning and replays held intent.
 [Side-view input](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
 [Motor records](../site/guides/Serialization.md#standalone-planar-motor-records).
@@ -359,8 +359,8 @@ and bounds velocity changes with the same planar rounding rules.
 The handler keeps voluntary velocity separate from accepted body velocity.
 Commit scales clipped components and excludes carry, gravity, and authored
 actions. Replacing gradual tuning preserves that state. Disabling it clears
-the state. Standalone and nested motors require [schema 3](../site/guides/Serialization.md#standalone-planar-motor-records)
-with matching tuning. Tests cover carrier replay and transactional rejection
+the state. Move introduced [motor schema 3](../site/guides/Serialization.md#standalone-planar-motor-records)
+with matching tuning, superseded by Jump. Tests cover carrier replay and transactional rejection
 through JSON and MemoryPack.
 
 At 16 Hz with acceleration of 16 raw units, deriving speed from rounded travel
@@ -390,14 +390,60 @@ ladder pair at 12,560 B. Ladder medians went from 3.66 to 3.35 ms in one
 order and 3.80 to 4.03 ms in the other. Timing remains inconclusive.
 Local captures are under `artifacts/planar-move`.
 
-#### Jump and Fall
+#### Jump
 
-For side-view Jump, implement held-jump height, cooldown, and directed launch
-on the shared allowance. A blocked launch keeps its allowance and accepted
-vertical motion governs ceiling and landing transitions. Complete ordinary Fall
-tuning with a terminal speed and air control. Prove exact outcomes for a tap
-and hold, a second launch, a clipped launch, and release into a bounded fall.
-Use the fixed-frame clock and include mid-jump and mid-fall replay.
+[Side-view jump tuning](../site/guides/Navigator.md#tune-side-view-jumps)
+opts into the spatial impulse order. Gravity applies before launch. An extra
+jump adds to remaining ascent. Settings-only jumps retain their previous arc.
+A press requests a launch. Held frames extend an accepted jump without
+spending another launch. The original hold window survives tuning changes.
+
+`JumpAllowance.RegisterLaunch` reports exhaustion to both motors.
+`JumpTiming` owns the inclusive wide-clock hold check and cooldown expiry.
+Both dimensions use `Vector3d.Slerp` for angular interpolation. Side-view
+embeds its normal in XY and can launch exactly along that normal. Extra
+launches keep the original axis. The planar motor stages the timer before
+guide admission and publishes it only on commit. Landing replenishes the
+allowance and keeps a running cooldown.
+
+A host accepting only the ascent remaining after gravity rejects the extra
+impulse. It costs no launch. A sub-step impulse that rounds away leaves
+gravity intact. Tests cover both, horizontal clipping, profile replacement,
+clock changes, and malformed records. Standalone and nested motors require
+[schema 4](../site/guides/Serialization.md#standalone-planar-motor-records).
+JSON and MemoryPack replay the launch axis, remaining horizontal motion,
+hold window and cooldown. The outer Navigator stays at schema 4.
+
+At 32 Hz with gravity 8, launch speed 4 and extra height 1, both motors peak
+at 17/16 units after a tap and 33/16 after eight held steps. At 16 Hz a
+shared Gravitas batch checks tap, hold, ceiling contact, fall and landing.
+Repeated direct launch and hold cycles allocate 0 B after warmup.
+
+Windows package mode and Ubuntu pinned-source mode each passed 4,120
+`Release` tests and 3,984 `ReleaseLean` tests. Both assemblies passed the
+full raw coverage gate in every run. DocFX and assembled Pages checks passed.
+
+On Ubuntu, a standalone motor at 16 Hz launched every 32 frames with gravity
+16, speed 4, full acceptance above the floor and a clamp on landing. The
+tuned case added four held steps, extra height 1, cooldown 1/2 second and
+zero surface influence. With tiered compilation off, six runs per case
+measured 32,768 frames after 4,096 warmup frames. All ended grounded at rest
+and allocated 0 B. Median time per frame was 840 ns on `2d4405f`, 821 ns
+with settings only and 933 ns with tuning. The 112 ns difference includes
+the longer airborne interval.
+
+`NavigationPlanarFrameBenchmarks` ran in both orders against the same
+baseline with 48 successful launches and 600 measured pairs per scenario
+per revision. The three ordinary pairs stayed at 0 B and the ladder pair at
+12,560 B. Side-view support medians went from 500 to 545 µs per pair in
+one order and 523 to 522 µs in the other. Timing remains inconclusive.
+Local captures are under `artifacts/planar-jump`.
+
+#### Fall
+
+Complete ordinary Fall tuning with a terminal speed and the existing Move
+air control. Verify release into a bounded fall, controlled descent, landing,
+and mid-fall replay with the fixed-frame clock.
 
 ### 4. Side-view carrier departure
 

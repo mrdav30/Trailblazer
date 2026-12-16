@@ -66,9 +66,9 @@ support for slope movement and jump admission. To replace the sample at the
 current accepted pose outside a prepared motion, call `RefreshSupport`. For a
 grounded motor riding a registered carrier, pass the host's fixed-frame anchor
 displacement to `PrepareFrameMotion`. The target already includes that carry.
-See [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for
-jump, gravity, and controlled descent behavior. Side-view target rotation is
-zero.
+See [tuned jumps](Navigator.md#tune-side-view-jumps) for press and hold inputs
+and [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for
+gravity and controlled descent. Side-view target rotation is zero.
 
 Pass a `LocomotionProfile2D` when constructing the motor or call
 `SetLocomotionProfile` after `LateSimulate()` and before the next `Simulate()`.

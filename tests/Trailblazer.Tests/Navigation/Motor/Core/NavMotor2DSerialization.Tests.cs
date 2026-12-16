@@ -165,6 +165,7 @@ public sealed class NavMotor2DSerializationTests
         {
             SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 3, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, Vector2d.Right, "MoveVelocity"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Two, "ControlledDescentTerminalSpeed"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "JumpCount"),

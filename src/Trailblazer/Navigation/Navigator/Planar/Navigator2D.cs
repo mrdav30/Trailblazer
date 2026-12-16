@@ -148,7 +148,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             bool carrierSampled = false;
             if (!input.Move.HasValue)
             {
-                if (_binding.Mode == NavigationMode2D.SideView && Locomotion.CanStartJump(input, NavigationProfile.Capabilities))
+                if (_binding.Mode == NavigationMode2D.SideView && _motor.CanStartJump(input))
                     ResetGuidance();
                 else
                 {

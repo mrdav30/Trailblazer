@@ -17,6 +17,48 @@ public sealed partial class Navigator2DSupportTests
 {
     [Theory]
     [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void HeldJumpResumesInTheMotorChildAndRequiresMatchingTuning(bool memoryPack)
+    {
+        using var context = Scene();
+        using var restoredContext = Scene();
+        var profile = JumpProfile(Settings).WithMove().WithControlledDescent(Fixed64.One, Fixed64.Two);
+        using var source = new Host(profile, context);
+        using var restored = new Host(profile.WithJump(), restoredContext);
+        source.Sample(Ground);
+        source.RefreshSupport();
+        Step(context, source, new NavigationInput2D(null, true));
+        source.Sample(null);
+        source.RefreshSupport();
+        var hold = default(NavigationInput2D).WithJumpHeld().WithControlledDescent();
+        Step(context, source, hold);
+        Step(restoredContext, restored, default);
+        Step(restoredContext, restored, default);
+        var snapshot = SerializationUtility.SerializeRecord(source, memoryPack);
+        var before = restored.Pose;
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, snapshot, memoryPack));
+        restored.Pose.Should().Be(before);
+        restored.SetLocomotionProfile(profile);
+        var damaged = SerializationUtility.RemovePayloadEntry(snapshot, memoryPack, "Motor", "JumpStartTime");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, damaged, memoryPack));
+        restored.Pose.Should().Be(before);
+        SerializationUtility.PopulateRecord(restored, snapshot, memoryPack);
+        restored.Locomotion.IsHoldingJump.Should().BeTrue();
+        restored.Locomotion.IsCoolingDown.Should().BeTrue();
+        for (int i = 2; i <= 9; i++)
+        {
+            Step(context, source, hold);
+            Step(restoredContext, restored, hold);
+            restored.Pose.Should().Be(source.Pose);
+            restored.Velocity.Y.Should().Be(i <= 4 ? (Fixed64)4 : (Fixed64)(8 - i));
+            restored.Locomotion.IsCoolingDown.Should().Be(i < 8 || i == 9);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
     [InlineData(true)]
     public void NavigatorSnapshotStoresCommittedMotionInVersionedMotorChild(bool controlledDescent)
     {
@@ -33,7 +75,7 @@ public sealed partial class Navigator2DSupportTests
         var root = document.RootElement;
         root.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(3);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
         foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();
@@ -252,6 +294,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 0, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 2, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 3, "Motor", "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "MaxAirSpeed"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "ControlledDescentControlMultiplier"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),

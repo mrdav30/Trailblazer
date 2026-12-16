@@ -205,13 +205,13 @@ public class JumpLocomotion : ILocomotion
     public void RegisterJump()
     {
         ChronicleTimestamp startTime = ElapsedTime;
-        _allowance.RegisterLaunch();
+        bool exhausted = _allowance.RegisterLaunch(MaxJumpCount);
         IsJumping = true;
         IsHoldingJump = true;
         JumpStartTime = startTime;
 
         // Start cooldown only if this was the last allowed jump
-        if (!_allowance.HasRemaining(MaxJumpCount))
+        if (exhausted)
             StartCooldown();
     }
 
@@ -231,12 +231,9 @@ public class JumpLocomotion : ILocomotion
     {
         if (!IsCoolingDown)
             return;
-        CooldownTimer += DeltaTime;
-        if (CooldownTimer >= CooldownTime)
-        {
-            CooldownTimer = Fixed64.Zero;
-            IsCoolingDown = false;
-        }
+        Fixed64? elapsed = JumpTiming.AdvanceCooldown(CooldownTimer, DeltaTime, CooldownTime);
+        CooldownTimer = elapsed.GetValueOrDefault();
+        IsCoolingDown = elapsed.HasValue;
     }
 
     /// <summary>

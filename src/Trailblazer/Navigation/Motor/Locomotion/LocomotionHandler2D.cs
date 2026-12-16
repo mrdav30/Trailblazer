@@ -13,8 +13,15 @@ namespace Trailblazer.Navigation.Motor;
 /// <summary>Owns the native planar profile and committed locomotion state for one motor.</summary>
 public sealed class LocomotionHandler2D
 {
-    private JumpAllowance _jumps;
     private (int Id, NavigationPose2D Pose, Vector2d Anchor)? _restoredCarrier;
+    private JumpAllowance _jumps;
+    internal JumpState2D Jump;
+
+    /// <summary>Gets whether continued held input can extend the current jump.</summary>
+    public bool IsHoldingJump => Jump.HoldDuration > Fixed64.Zero;
+
+    /// <summary>Gets whether a cooldown is active at the last committed step.</summary>
+    public bool IsCoolingDown => Jump.Cooldown.HasValue;
 
     internal LocomotionHandler2D(NavigationMode2D mode, LocomotionProfile2D profile)
     {
@@ -35,6 +42,8 @@ public sealed class LocomotionHandler2D
         profile.Validate(Mode);
         if (profile.Move == null)
             MoveVelocity = default;
+        if (profile.Jump == null)
+            Jump = default;
         // The profile controls future motion. Accepted velocity and spent launches belong to this actor.
         Profile = profile;
     }
@@ -53,9 +62,11 @@ public sealed class LocomotionHandler2D
     private NavigationSupportStatus InitialSupportStatus => Mode == NavigationMode2D.TopDown
         ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
 
+    private bool CanJumpAgain => VerticalVelocity > Fixed64.Zero && _jumps.HasRemaining(Profile.Settings.MaxJumpCount);
+
     internal bool CanStartJump(in NavigationInput2D input, TraversalCapability capabilities) =>
         input.JumpRequested && !input.BlockJump
-        && (IsGrounded || (_jumps.HasRemaining(Profile.Settings.MaxJumpCount) && VerticalVelocity > Fixed64.Zero))
+        && (IsGrounded || CanJumpAgain)
         && (capabilities & TraversalCapability.Jump) != 0 && Profile.JumpEnabled;
 
     internal void Commit(in NavigationMotionResult2D result, Fixed64 motorVertical, Fixed64 minimumSupportNormalDot,
@@ -65,12 +76,24 @@ public sealed class LocomotionHandler2D
         if (Mode == NavigationMode2D.SideView)
         {
             Facing = facing;
+            CommitJump(motorVertical, preparedJump, grounded);
             VerticalVelocity = grounded ? Fixed64.Zero : motorVertical;
-            if (preparedJump && motorVertical > Fixed64.Zero)
-                _jumps.RegisterLaunch();
         }
         PublishSupport(result, grounded);
     }
+
+    private void CommitJump(Fixed64 vertical, bool preparedJump, bool grounded)
+    {
+        // The final launch starts cooldown. Entering a fall after any launch starts it if idle.
+        bool startCooldown = preparedJump && vertical > Fixed64.Zero
+            ? _jumps.RegisterLaunch(Profile.Settings.MaxJumpCount)
+            : StartsJumpFall(vertical, grounded);
+        if (startCooldown && Profile.Jump is JumpLocomotion2D tuning && tuning.CooldownTime > Fixed64.Zero)
+            Jump.Cooldown = Fixed64.Zero;
+    }
+
+    private bool StartsJumpFall(Fixed64 vertical, bool grounded) =>
+        !grounded && vertical < Fixed64.Zero && VerticalVelocity >= Fixed64.Zero && _jumps.Count > 0 && !IsCoolingDown;
 
     internal void RefreshSupport(in NavigationMotionResult2D result, Fixed64 minimumSupportNormalDot)
     {
@@ -91,6 +114,7 @@ public sealed class LocomotionHandler2D
     internal void ResetMotion()
     {
         MoveVelocity = default;
+        Jump = default;
         VerticalVelocity = Fixed64.Zero;
         _jumps.Reset();
     }
@@ -118,7 +142,10 @@ public sealed class LocomotionHandler2D
     {
         _restoredCarrier = null;
         if (grounded)
+        {
             _jumps.Reset();
+            Jump = new JumpState2D { Cooldown = Jump.Cooldown };
+        }
         SupportStatus = result.SupportStatus;
         Support = result.Support;
         IsGrounded = grounded;

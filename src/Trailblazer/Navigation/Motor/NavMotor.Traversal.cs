@@ -7,9 +7,7 @@
 
 using System;
 using System.Runtime.CompilerServices;
-using Chronicler.Timing;
 using FixedMathSharp;
-using FixedMathSharp.Chronicler;
 
 namespace Trailblazer.Navigation.Motor;
 
@@ -705,15 +703,9 @@ public partial class NavMotor
         if (IsJumping && jumpModule!.IsHoldingJump)
         {
             Fixed64 jumpSpeed = GetVerticalJumpSpeed();
-            if (jumpSpeed > Fixed64.Zero && jumpModule.ExtraJumpHeight > Fixed64.Zero)
-            {
-                // Height / speed is a duration. Subtract wide timestamps before comparing;
-                // an expired interval never needs to fit the narrower Fixed64 range.
-                ChronicleDuration elapsed = ElapsedTime - jumpModule.JumpStartTime;
-                ChronicleDuration holdLimit = FixedChronicleTime.FromFixed64(jumpModule.ExtraJumpHeight / jumpSpeed);
-                if (elapsed >= ChronicleDuration.Zero && elapsed <= holdLimit)
-                    _forceOutput += jumpModule.FrameJumpDirection * gravityStep;
-            }
+            if (jumpSpeed > Fixed64.Zero && jumpModule.ExtraJumpHeight > Fixed64.Zero
+                && JumpTiming.CanExtend(ElapsedTime, jumpModule.JumpStartTime, jumpModule.ExtraJumpHeight / jumpSpeed))
+                _forceOutput += jumpModule.FrameJumpDirection * gravityStep;
         }
     }
 

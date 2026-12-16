@@ -16,13 +16,14 @@ public readonly struct LocomotionProfile2D
 {
     /// <summary>Creates a profile with native jumping available when the configured jump speed is positive.</summary>
     public LocomotionProfile2D(NavigationMotorSettings2D settings)
-        : this(settings, null, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero) { }
+        : this(settings, null, null, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero) { }
 
-    private LocomotionProfile2D(NavigationMotorSettings2D settings, MoveLocomotion2D? move, Fixed64 terminalSpeed,
-        Fixed64 deceleration, Fixed64 controlMultiplier)
+    private LocomotionProfile2D(NavigationMotorSettings2D settings, MoveLocomotion2D? move, JumpLocomotion2D? jump,
+        Fixed64 terminalSpeed, Fixed64 deceleration, Fixed64 controlMultiplier)
     {
         Settings = settings;
         Move = move;
+        Jump = jump;
         ControlledDescentTerminalSpeed = terminalSpeed;
         ControlledDescentDeceleration = deceleration;
         ControlledDescentControlMultiplier = controlMultiplier;
@@ -38,8 +39,22 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithMove() => WithMove(MoveLocomotion2D.Default);
 
     /// <summary>Replaces movement tuning. Pass null to restore immediate response.</summary>
-    public LocomotionProfile2D WithMove(MoveLocomotion2D? move) => new(Settings, move,
+    public LocomotionProfile2D WithMove(MoveLocomotion2D? move) => new(Settings, move, Jump,
         ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier);
+
+    /// <summary>Gets the optional impulse tuning. A null value uses the settings-only jump.</summary>
+    public JumpLocomotion2D? Jump { get; }
+
+    /// <summary>Enables directed impulses and held jumps with spatial default tuning.</summary>
+    public LocomotionProfile2D WithJump() => WithJump(JumpLocomotion2D.Default);
+
+    /// <summary>Uses tuned impulses with a positive jump speed. Pass null to restore settings-only jumps.</summary>
+    public LocomotionProfile2D WithJump(JumpLocomotion2D? jump)
+    {
+        ChronicleGuard.ThrowIfArgument(jump != null && !JumpEnabled, nameof(jump), "Jump tuning requires a positive jump speed.");
+        return new LocomotionProfile2D(Settings, Move, jump, ControlledDescentTerminalSpeed,
+            ControlledDescentDeceleration, ControlledDescentControlMultiplier);
+    }
 
     /// <summary>Gets whether the profile enables native jump input. Launches also require the body's jump capability.</summary>
     public bool JumpEnabled => Settings.JumpSpeed > Fixed64.Zero;
@@ -70,17 +85,17 @@ public readonly struct LocomotionProfile2D
         ChronicleGuard.ThrowIfArgument(deceleration <= Fixed64.Zero, nameof(deceleration));
         ChronicleGuard.ThrowIfArgument(controlMultiplier < Fixed64.Zero || controlMultiplier > Fixed64.One,
             nameof(controlMultiplier));
-        return new LocomotionProfile2D(Settings, Move, terminalSpeed, deceleration, controlMultiplier);
+        return new LocomotionProfile2D(Settings, Move, Jump, terminalSpeed, deceleration, controlMultiplier);
     }
 
     /// <summary>Returns a profile with ordinary fall behavior and the same movement and jump tuning.</summary>
-    public LocomotionProfile2D WithoutControlledDescent() => new(Settings, Move, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
+    public LocomotionProfile2D WithoutControlledDescent() => new(Settings, Move, Jump, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
 
     /// <summary>Returns a profile that disables native jump input and keeps all other tuning.</summary>
     public LocomotionProfile2D WithoutJump() => JumpEnabled
         ? new LocomotionProfile2D(new NavigationMotorSettings2D(
             Settings.MoveSpeed, Settings.TurnRateRadians, Settings.Gravity, Fixed64.Zero, Settings.MaxJumpCount),
-            Move, ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier)
+            Move, null, ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier)
         : this;
 
     internal void Validate(NavigationMode2D mode)

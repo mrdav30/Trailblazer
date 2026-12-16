@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 3;
+    private const int RecordSchemaVersion = 4;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -27,7 +27,7 @@ public sealed partial class NavMotor2D : IRecordable
 
     internal void RestoreRecordedState(NavMotor2D loaded) =>
         RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.MoveVelocity, loaded.Locomotion.Facing,
-            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.CaptureCarrier());
+            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.Jump, loaded.Locomotion.CaptureCarrier());
 
     void IRecordable.RecordData(IChronicler chronicler)
     {
@@ -68,7 +68,8 @@ public sealed partial class NavMotor2D : IRecordable
         RecordValues.Look(chronicler, ref velocity, "Velocity", Vector2d.Zero);
         RecordValues.Look(chronicler, ref facing, "Facing", Vector2d.Right);
         RecordValues.Look(chronicler, ref verticalVelocity, "VerticalVelocity", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref jumpCount, "JumpCount", 0);
+        RecordValues.Look(chronicler, ref jumpCount, "JumpCount", -1);
+        var jumpState = RecordJump(chronicler, jumpCount, verticalVelocity);
         RecordValues.Look(chronicler, ref carrierId, "CarrierId", 0);
         RecordValues.Look(chronicler, ref carrierCenter, "CarrierCenter", Vector2d.Zero);
         RecordValues.Look(chronicler, ref carrierRotation, "CarrierRotation", Fixed64.Zero);
@@ -93,9 +94,47 @@ public sealed partial class NavMotor2D : IRecordable
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
         Locomotion.InvalidateSupport();
-        RestoreMotion(new NavigationPose2D(center, rotation), velocity, moveVelocity, facing, verticalVelocity, jumpCount,
+        RestoreMotion(new NavigationPose2D(center, rotation), velocity, moveVelocity, facing, verticalVelocity, jumpCount, jumpState,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));
         HasLoadedRecord = true;
+    }
+
+    private JumpState2D RecordJump(IChronicler chronicler, int count, Fixed64 vertical)
+    {
+        var tuning = Locomotion.Profile.Jump;
+        // All-zero tuning is a valid impulse profile. Negative values identify settings-only jumps.
+        var expected = tuning == null
+            ? (-Fixed64.One, -Fixed64.One, -Fixed64.One)
+            : (tuning.ExtraJumpHeight, tuning.CooldownTime, tuning.PerpendicularJumpAmount);
+        var (height, duration, influence) = expected;
+        RecordValues.Look(chronicler, ref height, "ExtraJumpHeight", -Fixed64.Two);
+        RecordValues.Look(chronicler, ref duration, "CooldownTime", -Fixed64.Two);
+        RecordValues.Look(chronicler, ref influence, "PerpendicularJumpAmount", -Fixed64.Two);
+        ChronicleGuard.ThrowIfTrue(!expected.Equals((height, duration, influence)),
+            message: "Serialized planar Jump tuning must match the installed profile.");
+        if (tuning == null)
+            return default;
+
+        var state = Locomotion.Jump;
+        Fixed64 cooldown = state.Cooldown ?? -Fixed64.One;
+        RecordValues.Look(chronicler, ref cooldown, "JumpCooldownTimer", -Fixed64.Two);
+        RecordValues.Look(chronicler, ref state.HoldDuration, "JumpHoldDuration", -Fixed64.One);
+        RecordChronicleTime.Look(chronicler, ref state.Start, "JumpStartTime");
+        RecordValues.Look(chronicler, ref state.Direction, "FrameJumpDirection", -Vector2d.Forward);
+        // A missing speed must fail even when zero is legal. Only the launch axis can supply its sign.
+        Fixed64 invalidSpeed = state.Direction.X < Fixed64.Zero ? Fixed64.One : -Fixed64.One;
+        RecordValues.Look(chronicler, ref state.Horizontal, "JumpHorizontalSpeed", invalidSpeed);
+        state.Cooldown = cooldown == -Fixed64.One ? null : cooldown;
+        // Timing belongs to the launch. A newly installed profile may have different limits.
+        bool directed = state.Direction != Vector2d.Zero;
+        bool held = state.HoldDuration > Fixed64.Zero;
+        ChronicleGuard.ThrowIfTrue((state.Cooldown.GetValueOrDefault() < Fixed64.Zero)
+            | state.HoldDuration < Fixed64.Zero | state.Start > _context.ElapsedTime
+            | (held != (state.Start != default)) | (held & (!directed | vertical <= Fixed64.Zero))
+            | (directed & (count <= 0 | state.Direction.Y <= Fixed64.Zero | !state.Direction.IsNormalized()))
+            | (state.Horizontal != Fixed64.Zero & state.Horizontal.Sign() != state.Direction.X.Sign()),
+            message: "Serialized planar jump continuation is invalid.");
+        return state;
     }
 
     private Vector2d RecordMove(IChronicler chronicler)

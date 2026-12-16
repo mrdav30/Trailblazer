@@ -148,6 +148,76 @@ public sealed partial class GravitasNavigator2DSupportTests
     }
 
     [Fact]
+    public void SideViewJump_TapHoldAndCeilingContactUseEachActorsAcceptedAscent()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        // The right capsule has half a unit of clearance above its top cap.
+        AddBox(physics, new Vector2d(Fixed64.Two, Fixed64.FromFraction(7, 2)), new Vector2d(1, 1));
+        var body = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
+            Fixed64.Zero, Fixed64.Zero, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Jump);
+        var settings = new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+        var profile = new LocomotionProfile2D(settings)
+            .WithJump(new JumpLocomotion2D(Fixed64.One, Fixed64.Half, Fixed64.Zero));
+        var floor = Fixed64.FromFraction(3, 2);
+        using var tap = Create(-Fixed64.Two, new Guid("baf33266-7539-47d7-a454-f2e8d5d428d6"));
+        using var hold = Create(Fixed64.Zero, new Guid("57af5ca2-8c7e-463b-a27c-84b88643cdc7"));
+        using var clipped = Create(Fixed64.Two, new Guid("fba2aeb7-0007-438a-97a8-d0bdbf7d6c1e"));
+
+        var launch = new NavigationInput2D(null, true);
+        var sustain = default(NavigationInput2D).WithJumpHeld();
+        Step(launch, launch);
+        Step(default, sustain);
+        Step(default, sustain);
+        AssertAcceptedPose(clipped, new Vector2d(2, 2));
+        clipped.Velocity.Should().Be(Vector2d.Zero);
+        Step(default, sustain);
+        clipped.Velocity.Should().Be(-Vector2d.Forward);
+        Step(default, sustain);
+
+        // At 16 Hz a tap gains (4 + 3 + 2 + 1) / 16. Holding cancels four gravity steps.
+        AssertAcceptedPose(tap, new Vector2d(-Fixed64.Two, floor + Fixed64.FromFraction(10, 16)));
+        AssertAcceptedPose(hold, new Vector2d(Fixed64.Zero, floor + Fixed64.FromFraction(20, 16)));
+        tap.Velocity.Should().Be(Vector2d.Zero);
+        hold.Velocity.Y.Should().Be((Fixed64)4);
+        Step(default, sustain);
+        hold.Velocity.Y.Should().Be((Fixed64)3);
+        for (int i = 0; i < 12 && !hold.IsGrounded; i++)
+            Step(default, sustain);
+        tap.IsGrounded.Should().BeTrue();
+        hold.IsGrounded.Should().BeTrue();
+        clipped.IsGrounded.Should().BeTrue();
+        Step(default, sustain);
+        AssertAcceptedPose(hold, new Vector2d(Fixed64.Zero, floor));
+
+        GravitasNavigator2D Create(Fixed64 x, Guid id)
+        {
+            var capsule = CreateCapsule(physics, new Vector2d(x, floor), body);
+            var actor = new GravitasNavigator2D(profile, navigation, capsule, MapId, id, body,
+                supportProbeDistance: Fixed64.FromFraction(1, 64));
+            actor.RefreshSupport();
+            return actor;
+        }
+
+        void Step(NavigationInput2D tapped, NavigationInput2D held)
+        {
+            navigation.Simulate();
+            physics.Simulate();
+            tap.PrepareFrameMotion(tapped);
+            hold.PrepareFrameMotion(held);
+            clipped.PrepareFrameMotion(held);
+            physics.LateSimulate();
+            tap.CommitFrameMotion();
+            hold.CommitFrameMotion();
+            clipped.CommitFrameMotion();
+            navigation.LateSimulate();
+        }
+    }
+
+    [Fact]
     public void SideView_ShouldCommitAnOptionalJumpWithOnePhysicsResolveForBothActors()
     {
         using var world = new GridWorld();

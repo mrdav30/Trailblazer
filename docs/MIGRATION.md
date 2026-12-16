@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Give each motor its own locomotion modules
+
+Rebuild hosts and adapters together. Use
+[`template.CreateForActor()`](site/guides/NavMotor.md#share-tuning-across-actors)
+for each actor in both dimensions. Installing even one module already owned by
+another handler throws `InvalidOperationException`. A copy of a
+`LocomotionProfile2D` still refers to the same live modules.
+
+Planar Move is always present. Check `Move.IsGradual` for rate limits and
+`Jump?.UsesImpulse == true` for tuned launches. A positive jump speed installs
+Jump even for settings-only motion. Use `WithoutJump()` to remove it or
+`Jump.IsEnabled = false` to suspend it.
+
+Spatial `Move.IsEnabled = false` now suppresses ordinary ground and air input.
+Enable Move if you relied on steering while disabled. Recapture spatial saves
+made with Move disabled for exact velocity replay. Older records lack
+`DisabledMoveVelocity` and resume from zero.
+
 ### Recreate or migrate planar Navigator saves
 
 `Navigator2D` writes and reads schema 4 for every profile. The schema 4 payload
@@ -22,10 +40,12 @@ host-owned converters that read former top-level motion fields must read them
 under `Motor` in schema 4. The wire change applies to JSON and Standard
 MemoryPack.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 4.
-Recreate development snapshots that used motor schemas 1 through 3, including
-those inside a schema 4 Navigator. Restore the same Move rates, optional air
-speed cap, Jump tuning, and `ControlledDescentControlMultiplier` as at capture.
+Both standalone and nested `NavMotor2D` records now require motor schema 5.
+Recreate development snapshots that used motor schemas 1 through 4, including
+those inside a schema 4 Navigator. Move and installed Jump now have child
+records with their own enablement and continuation. Restore the same Move rates,
+optional air speed cap, Jump tuning, and `ControlledDescentControlMultiplier` as
+at capture.
 
 Settings-only jumps retain their original arc. Opt into
 [tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with

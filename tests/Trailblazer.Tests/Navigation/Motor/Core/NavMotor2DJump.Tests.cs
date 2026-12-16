@@ -15,6 +15,138 @@ public sealed class NavMotor2DJumpTests
     private static readonly NavigationInput2D Hold = default(NavigationInput2D).WithJumpHeld();
     private static readonly NavigationMotorSettings2D Settings = new(Fixed64.Two, default, (Fixed64)8, (Fixed64)4);
 
+    [Fact]
+    public void PlanarModulesHonorDisableThroughTheSameContractAsSpatialModules()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var profile = new LocomotionProfile2D(Settings).WithMove().WithJump();
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
+        var move = Assert.IsAssignableFrom<ILocomotion>(profile.Move);
+        var jump = Assert.IsAssignableFrom<ILocomotion>(profile.Jump);
+        move.IsEnabled = jump.IsEnabled = false;
+        Step(context, motor, new NavigationInput2D(Vector2d.Right, true));
+        motor.Pose.Center.Should().Be(Vector2d.Zero);
+        move.IsEnabled = jump.IsEnabled = true;
+        Step(context, motor, new NavigationInput2D(Vector2d.Right, true));
+        motor.Pose.Center.X.Should().BeGreaterThan(Fixed64.Zero);
+        motor.Pose.Center.Y.Should().BeGreaterThan(Fixed64.Zero);
+    }
+
+    [Fact]
+    public void SharedConfigurationCreatesIndependentLiveModulesAndProtectsFrameOwnership()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var profile = new LocomotionProfile2D(Settings).WithJump().WithMove();
+        var first = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
+        Step(context, first, new NavigationInput2D(Vector2d.Right, true));
+        var modules = first.Locomotion;
+        Assert.Same(profile.Move, modules.Require<MoveLocomotion2D>());
+        Assert.True(modules.TryGet(out JumpLocomotion2D? jump));
+        Assert.Same(profile.Jump, jump);
+        Assert.False(modules.Has<JumpLocomotion>());
+        Assert.True(modules.Has(LocomotionKind.Move | LocomotionKind.Jump));
+        Assert.Equal(new ILocomotion[] { profile.Move, jump }, modules.GetLocomotions());
+        Assert.Equal(context.ElapsedTime, jump.JumpStartTime);
+        Assert.Equal(Vector2d.Forward, jump.FrameJumpDirection);
+        Assert.True(jump.IsCoolingDown);
+        Assert.True(jump.IsHoldingJump);
+        Assert.Equal(Vector2d.Right * Fixed64.Two, profile.Move.FrameVelocity);
+
+        Assert.Throws<InvalidOperationException>(() => new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile));
+        var other = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile.CreateForActor());
+        Assert.Throws<InvalidOperationException>(() => other.SetLocomotionProfile(profile.WithMove()));
+        Assert.False(other.Locomotion.IsHoldingJump);
+        Assert.False(other.Locomotion.IsCoolingDown);
+        Assert.Equal(Vector2d.Zero, other.Locomotion.Move.FrameVelocity);
+        ILocomotion secondMove = other.Locomotion.Move;
+        ILocomotion secondJump = other.Locomotion.Jump!;
+        secondMove.SyncTransientState(profile.Move);
+        Assert.Equal(profile.Move.FrameVelocity, other.Locomotion.Move.FrameVelocity);
+        Assert.Throws<InvalidOperationException>(() => secondJump.SyncTransientState(jump));
+        Step(context, other, Launch);
+        secondJump.SyncTransientState(jump);
+        Assert.Equal(jump.JumpStartTime, other.Locomotion.Jump!.JumpStartTime);
+        modules.ClearAllTransientState();
+        Assert.False(jump.IsHoldingJump);
+        Assert.Equal(Vector2d.Zero, modules.MoveVelocity);
+        Assert.True(other.Locomotion.IsHoldingJump);
+        Assert.Equal(1, modules.JumpCount);
+
+        context.Simulate();
+        other.PrepareFrameMotion(Hold);
+        context.LateSimulate();
+        Assert.Throws<InvalidOperationException>(() => secondJump.IsEnabled = false);
+        Assert.Throws<InvalidOperationException>(() => secondMove.ClearTransientState());
+        other.AbortFrameMotion();
+        other.Locomotion.ClearTransientState<JumpLocomotion2D>();
+        Assert.False(other.Locomotion.IsHoldingJump);
+        Assert.Equal(1, other.Locomotion.JumpCount);
+    }
+
+    [Fact]
+    public void DisabledModulesDoNotRefillLaunchesOrRestoreTransientMotion()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var profile = new LocomotionProfile2D(Settings).WithMove().WithJump();
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
+        Step(context, motor, Launch);
+        Step(context, motor, Hold);
+        Assert.Equal(Fixed64.FromFraction(1, 16), profile.Jump!.CooldownTimer);
+        var disabled = profile.CreateForActor();
+        disabled.Move.IsEnabled = disabled.Jump!.IsEnabled = false;
+        Assert.False(disabled.JumpEnabled);
+        motor.SetLocomotionProfile(disabled);
+        Assert.False(profile.Jump.IsHoldingJump);
+        Assert.False(motor.Locomotion.IsHoldingJump);
+        Assert.False(motor.Locomotion.IsCoolingDown);
+        var snapshot = SerializationUtility.SerializeRecord(motor, false);
+        disabled.Move.IsEnabled = disabled.Jump.IsEnabled = true;
+        SerializationUtility.PopulateRecord(motor, snapshot, false);
+        Assert.False(disabled.Move.IsEnabled);
+        Assert.False(disabled.Jump.IsEnabled);
+        Step(context, motor, Launch);
+        Assert.Equal(Fixed64.FromFraction(7, 2), motor.Velocity.Y);
+        for (int i = 0; i < 8; i++)
+            Step(context, motor, default);
+        Assert.False(motor.Locomotion.IsCoolingDown);
+        motor.SetLocomotionProfile(disabled.WithoutJump());
+        Assert.False(motor.Locomotion.IsCoolingDown);
+        Assert.Single(motor.Locomotion.GetLocomotions());
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void ModuleRecordsPopulateDetachedInstancesAndRejectPartialMotorRestore(bool memoryPack)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var profile = new LocomotionProfile2D(Settings).WithMove().WithJump();
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
+        Step(context, motor, new NavigationInput2D(Vector2d.Right, true));
+        var detached = profile.CreateForActor();
+        var move = SerializationUtility.SerializeRecord(profile.Move, memoryPack);
+        var jump = SerializationUtility.SerializeRecord(profile.Jump!, memoryPack);
+        SerializationUtility.PopulateRecord(detached.Move, move, memoryPack);
+        SerializationUtility.PopulateRecord(detached.Jump!, jump, memoryPack);
+        Assert.Equal(profile.Move.FrameVelocity, detached.Move.FrameVelocity);
+        Assert.True(detached.Jump!.IsHoldingJump);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(profile.Move, move, memoryPack));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(profile.Jump!, jump, memoryPack));
+        ILocomotion resetMove = detached.Move;
+        ILocomotion resetJump = detached.Jump;
+        resetMove.ClearTransientState();
+        resetJump.ClearTransientState();
+        Assert.Equal(Vector2d.Zero, detached.Move.FrameVelocity);
+        Assert.False(detached.Jump.IsHoldingJump);
+        var missing = SerializationUtility.RemovePayloadEntry(move, memoryPack, "IsEnabled");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(detached.Move, missing, memoryPack));
+        Assert.Equal(Vector2d.Zero, detached.Move.FrameVelocity);
+    }
+
     [Theory]
     [InlineData(false, 17)]
     [InlineData(true, 33)]
@@ -87,11 +219,28 @@ public sealed class NavMotor2DJumpTests
         Assert.Throws<ArgumentException>(() => new JumpLocomotion2D(default, default, Fixed64.Two));
         Assert.Throws<ArgumentException>(() => new LocomotionProfile2D(Settings).WithoutJump().WithJump());
         var profile = new LocomotionProfile2D(Settings).WithJump().WithMove().WithoutControlledDescent();
-        profile.Jump.Should().BeSameAs(JumpLocomotion2D.Default);
+        profile.Jump.Should().NotBeSameAs(JumpLocomotion2D.Default);
+        profile.Jump!.ExtraJumpHeight.Should().Be(JumpLocomotion.DefaultExtraJumpHeight);
         profile.WithJump(null).JumpEnabled.Should().BeTrue();
         profile.WithoutJump().Jump.Should().BeNull();
         Hold.WithControlledDescent().JumpHeld.Should().BeTrue();
         default(NavigationInput2D).WithControlledDescent().WithJumpHeld().ControlledDescentRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public void RemovingJumpBeforeTheApexPreservesAscentWithoutStartingCooldown()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var profile = new LocomotionProfile2D(Settings).WithJump();
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
+        Step(context, motor, Launch);
+        motor.SetLocomotionProfile(profile.WithoutJump());
+        for (int i = 0; i < 9; i++)
+            Step(context, motor, Launch);
+        Assert.Equal(-Fixed64.Half, motor.Velocity.Y);
+        Assert.Equal(1, motor.Locomotion.JumpCount);
+        Assert.False(motor.Locomotion.IsCoolingDown);
     }
 
     [Fact]
@@ -160,7 +309,7 @@ public sealed class NavMotor2DJumpTests
         Step(context, motor, default);
         motor.Locomotion.IsCoolingDown.Should().BeTrue();
         var falling = new NavMotor2D(context, NavigationMode2D.SideView,
-            new NavigationMotionResult2D(motor.Pose, NavigationSupportStatus.NoSupport), profile);
+            new NavigationMotionResult2D(motor.Pose, NavigationSupportStatus.NoSupport), profile.CreateForActor());
         Step(context, falling, default);
         falling.Locomotion.IsCoolingDown.Should().BeFalse();
     }
@@ -182,19 +331,19 @@ public sealed class NavMotor2DJumpTests
             new NavigationSupport2D(default, normal, default));
         var profile = new LocomotionProfile2D(Settings).WithJump();
         var source = new NavMotor2D(context, NavigationMode2D.SideView, start, profile);
-        var target = new NavMotor2D(context, NavigationMode2D.SideView, start, profile);
+        var target = new NavMotor2D(context, NavigationMode2D.SideView, start, profile.CreateForActor());
         Step(context, source, Launch);
         var direction = Vector3d.Slerp(Vector3d.Up, new Vector3d(normal.X, normal.Y, default), Fixed64.Half);
         source.Pose.Center.Should().Be(new Vector2d(direction.X, direction.Y) * Fixed64.Quarter);
         var payload = SerializationUtility.SerializeRecord(source, memoryPack);
         foreach (string field in new[] { "ExtraJumpHeight", "PerpendicularJumpAmount", "CooldownTime",
             "JumpCooldownTimer", "JumpStartTime", "JumpHorizontalSpeed", "JumpHoldDuration", "FrameJumpDirection" })
-            Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, field));
-        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, -Vector2d.Forward, "FrameJumpDirection"));
-        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, Vector2d.Forward, "FrameJumpDirection"));
-        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, (Fixed64)(-sign), "JumpHorizontalSpeed"));
-        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Zero, "JumpHoldDuration"));
-        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, 3155760001L, "JumpStartTime", "WholeSeconds"));
+            Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Jump", field));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, -Vector2d.Forward, "Jump", "FrameJumpDirection"));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, Vector2d.Forward, "Jump", "FrameJumpDirection"));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, (Fixed64)(-sign), "Jump", "JumpHorizontalSpeed"));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Zero, "Jump", "JumpHoldDuration"));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, 3155760001L, "Jump", "JumpStartTime", "WholeSeconds"));
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
 
         context.SetFrameRate(4);
@@ -248,7 +397,7 @@ public sealed class NavMotor2DJumpTests
         motor.Locomotion.IsCoolingDown.Should().BeFalse();
         motor.Locomotion.IsHoldingJump.Should().BeFalse();
         var payload = SerializationUtility.SerializeRecord(motor, false);
-        var invalid = SerializationUtility.SetPayloadValue(payload, false, (Fixed64)100, "JumpHorizontalSpeed");
+        var invalid = SerializationUtility.SetPayloadValue(payload, false, (Fixed64)100, "Jump", "JumpHorizontalSpeed");
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, invalid, false));
         SerializationUtility.PopulateRecord(motor, payload, false);
         motor.RefreshSupport(Floor(default));

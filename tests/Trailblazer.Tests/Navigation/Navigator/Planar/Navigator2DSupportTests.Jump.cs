@@ -14,6 +14,29 @@ public sealed partial class Navigator2DSupportTests
             extraJumpHeight: Fixed64.One, cooldownTime: Fixed64.Half, perpendicularJumpAmount: Fixed64.Zero));
 
     [Fact]
+    public void DisabledJumpKeepsTheGuideAndReenabledJumpReleasesIt()
+    {
+        using var context = GuidedStepScene(flat: true);
+        var profile = JumpProfile(Settings);
+        using var host = new Host(profile, context);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
+        Step(context, host, default);
+
+        var launch = new NavigationInput2D(null, true);
+        profile.Jump!.IsEnabled = false;
+        Step(context, host, launch);
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+
+        host.Locomotion.Jump!.IsEnabled = true;
+        Step(context, host, launch);
+        host.Pose.Center.Should().Be(new Vector2d(Fixed64.Quarter, Fixed64.Quarter));
+        host.GuidanceStatus.Should().BeNull();
+    }
+
+    [Fact]
     public void OnlyAnAdmittedJumpReleasesGuidanceAtTheCooldownBoundary()
     {
         using var context = GuidedStepScene(flat: true);

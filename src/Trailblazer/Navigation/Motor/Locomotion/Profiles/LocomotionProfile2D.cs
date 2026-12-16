@@ -11,7 +11,7 @@ using Trailblazer.Pathing;
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>Configures native planar locomotion at setup or between fixed frames.</summary>
-/// <remarks>Profiles are immutable and can be reused across actors with independent runtime state.</remarks>
+/// <remarks>Modules belong to one actor. Use CreateForActor to reuse tuning for a different motor.</remarks>
 public readonly struct LocomotionProfile2D
 {
     /// <summary>Creates a profile with native jumping available when the configured jump speed is positive.</summary>
@@ -22,18 +22,29 @@ public readonly struct LocomotionProfile2D
         Fixed64 terminalSpeed, Fixed64 deceleration, Fixed64 controlMultiplier)
     {
         Settings = settings;
-        Move = move;
-        Jump = jump;
+        Move = move ?? new MoveLocomotion2D();
+        Jump = jump ?? (settings.JumpSpeed > Fixed64.Zero ? new JumpLocomotion2D() : null);
         ControlledDescentTerminalSpeed = terminalSpeed;
         ControlledDescentDeceleration = deceleration;
         ControlledDescentControlMultiplier = controlMultiplier;
     }
 
-    /// <summary>Gets the effective tuning, with zero jump speed when native jumping is disabled.</summary>
+    /// <summary>Gets the motor settings. Zero jump speed means no Jump module is installed.</summary>
     public NavigationMotorSettings2D Settings { get; }
 
-    /// <summary>Gets gradual movement tuning, or null for immediate response.</summary>
-    public MoveLocomotion2D? Move { get; }
+    /// <summary>Creates fresh modules with the same tuning and enablement and no actor state.</summary>
+    public LocomotionProfile2D CreateForActor()
+    {
+        ChronicleGuard.ThrowIfNull(Move, nameof(Move));
+        return new LocomotionProfile2D(Settings, Move.CreateForActor(), Jump?.CreateForActor(),
+            ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier);
+    }
+
+    /// <summary>Gets the installed movement and optional jump kinds.</summary>
+    public LocomotionKind InstalledKinds => Jump == null ? LocomotionKind.Move : LocomotionKind.Move | LocomotionKind.Jump;
+
+    /// <summary>Gets the required immediate or gradual movement module.</summary>
+    public MoveLocomotion2D Move { get; }
 
     /// <summary>Enables gradual movement using the spatial acceleration defaults.</summary>
     public LocomotionProfile2D WithMove() => WithMove(MoveLocomotion2D.Default);
@@ -42,7 +53,7 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithMove(MoveLocomotion2D? move) => new(Settings, move, Jump,
         ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier);
 
-    /// <summary>Gets the optional impulse tuning. A null value uses the settings-only jump.</summary>
+    /// <summary>Gets the jump module, or null when jump speed is zero.</summary>
     public JumpLocomotion2D? Jump { get; }
 
     /// <summary>Enables directed impulses and held jumps with spatial default tuning.</summary>
@@ -51,13 +62,13 @@ public readonly struct LocomotionProfile2D
     /// <summary>Uses tuned impulses with a positive jump speed. Pass null to restore settings-only jumps.</summary>
     public LocomotionProfile2D WithJump(JumpLocomotion2D? jump)
     {
-        ChronicleGuard.ThrowIfArgument(jump != null && !JumpEnabled, nameof(jump), "Jump tuning requires a positive jump speed.");
+        ChronicleGuard.ThrowIfArgument(jump != null && Jump == null, nameof(jump), "Jump tuning requires a positive jump speed.");
         return new LocomotionProfile2D(Settings, Move, jump, ControlledDescentTerminalSpeed,
             ControlledDescentDeceleration, ControlledDescentControlMultiplier);
     }
 
     /// <summary>Gets whether the profile enables native jump input. Launches also require the body's jump capability.</summary>
-    public bool JumpEnabled => Settings.JumpSpeed > Fixed64.Zero;
+    public bool JumpEnabled => Jump?.IsEnabled == true;
 
     /// <summary>Gets whether this profile can honor side-view controlled descent requests.</summary>
     public bool ControlledDescentEnabled => ControlledDescentTerminalSpeed > Fixed64.Zero;
@@ -92,7 +103,7 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithoutControlledDescent() => new(Settings, Move, Jump, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
 
     /// <summary>Returns a profile that disables native jump input and keeps all other tuning.</summary>
-    public LocomotionProfile2D WithoutJump() => JumpEnabled
+    public LocomotionProfile2D WithoutJump() => Jump != null
         ? new LocomotionProfile2D(new NavigationMotorSettings2D(
             Settings.MoveSpeed, Settings.TurnRateRadians, Settings.Gravity, Fixed64.Zero, Settings.MaxJumpCount),
             Move, null, ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier)
@@ -100,6 +111,7 @@ public readonly struct LocomotionProfile2D
 
     internal void Validate(NavigationMode2D mode)
     {
+        ChronicleGuard.ThrowIfNull(Move, nameof(Move));
         Settings.Validate(mode);
         ChronicleGuard.ThrowIfArgument((mode == NavigationMode2D.TopDown) & ControlledDescentEnabled,
             nameof(mode), "Controlled descent requires side-view locomotion.");

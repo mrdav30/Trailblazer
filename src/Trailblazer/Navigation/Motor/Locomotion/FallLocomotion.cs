@@ -14,7 +14,7 @@ namespace Trailblazer.Navigation.Motor;
 /// <summary>
 /// Handles the scout’s behavior when falling, including tracking fall distance and applying movement constraints.
 /// </summary>
-public class FallLocomotion : ILocomotion
+public class FallLocomotion : LocomotionModule
 {
     #region Constants
 
@@ -47,12 +47,6 @@ public class FallLocomotion : ILocomotion
     #endregion
 
     #region Configuration State
-
-    /// <summary>
-    /// Determines whether falling mechanics are enabled.
-    /// If disabled, the scout will not experience fall behavior.
-    /// </summary>
-    private bool _isEnabled = true;
 
     /// <summary>
     /// The maximum allowable fall height before the scout reaches a critical threshold (e.g., death or heavy impact).
@@ -90,18 +84,6 @@ public class FallLocomotion : ILocomotion
 
     #region Transient State
 
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!value)
-                this.ClearTransientState();
-        }
-    }
-
     /// <summary>
     /// Indicates whether the scout is currently falling.
     /// </summary>
@@ -134,7 +116,7 @@ public class FallLocomotion : ILocomotion
     #endregion
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref MaxFallHeight, "MaxFallHeight", DefaultMaxFallHeight);

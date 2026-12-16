@@ -42,7 +42,7 @@ public abstract partial class Navigator2D
     {
         EnsureIdle();
         var epoch = _motor.CaptureFrame();
-        _busy = true;
+        _motor.NavigatorBusy = true;
         try
         {
             NavigationMotionResult2D result = ReadAcceptedMotion(null);
@@ -50,7 +50,7 @@ public abstract partial class Navigator2D
                 message: "The support sample belongs to a different frame or lifetime.");
             _motor.RefreshSupport(result);
         }
-        finally { _busy = false; }
+        finally { _motor.NavigatorBusy = false; }
     }
 
     /// <summary>Reads the live pose of the exact carrier registration. A failed lookup suppresses carry.</summary>
@@ -73,7 +73,7 @@ public abstract partial class Navigator2D
     private NavigationPose2D PrepareMotorTarget(Vector2d center, in NavigationInput2D input, bool carrierSampled)
     {
         var target = _motor.PrepareTarget(center, input, _sideViewStagePrepared, _hasIntent);
-        if (input.Move.HasValue)
+        if (input.Move.HasValue && Locomotion.Move.IsEnabled)
             ResetGuidance();
         if (NavigationProfile.Mode == NavigationMode2D.TopDown || _sideViewStagePrepared)
             return target;

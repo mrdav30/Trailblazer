@@ -12,7 +12,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 
 public sealed class NavMotor2DSerializationTests
 {
-    private static readonly LocomotionProfile2D SideViewProfile = new LocomotionProfile2D(
+    private static LocomotionProfile2D SideViewProfile => new LocomotionProfile2D(
         new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, (Fixed64)4, (Fixed64)3))
         .WithControlledDescent(Fixed64.One, Fixed64.Two, Fixed64.Quarter);
 
@@ -29,18 +29,18 @@ public sealed class NavMotor2DSerializationTests
             .WithMove(new MoveLocomotion2D((Fixed64)4, (Fixed64)3, Fixed64.Two, Fixed64.One));
         var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
         var source = new NavMotor2D(sourceContext, NavigationMode2D.TopDown, initial, profile);
-        var target = new NavMotor2D(targetContext, NavigationMode2D.TopDown, initial, profile);
+        var target = new NavMotor2D(targetContext, NavigationMode2D.TopDown, initial, profile.CreateForActor());
         var forward = new NavigationInput2D(Vector2d.Forward, false);
         Step(sourceContext, source, forward, initial.SupportStatus);
         Step(targetContext, target, new NavigationInput2D(-Vector2d.Right, false), initial.SupportStatus);
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
         var before = target.Pose;
         foreach (string field in new[] { "MaxGroundAcceleration", "MaxAirAcceleration", "MaxGroundBraking", "MaxAirBraking" })
-            Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, (Fixed64)7, field));
-        Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, "MaxGroundAcceleration"));
-        Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, "MoveVelocity"));
+            Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, (Fixed64)7, "Move", field));
+        Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move", "MaxGroundAcceleration"));
+        Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move", "MoveVelocity"));
         Reject(SerializationUtility.SetPayloadValue(payload, memoryPack,
-            new Vector2d(Fixed64.MaxValue, Fixed64.MaxValue), "MoveVelocity"));
+            new Vector2d(Fixed64.MaxValue, Fixed64.MaxValue), "Move", "MoveVelocity"));
 
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
         target.Locomotion.MoveVelocity.Should().Be(Vector2d.Forward);
@@ -125,7 +125,7 @@ public sealed class NavMotor2DSerializationTests
             new NavigationMotorSettings2D(Fixed64.One, Fixed64.Two, Fixed64.Zero, Fixed64.Zero));
         var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
         var source = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile);
-        var target = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile);
+        var target = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile.CreateForActor());
         var input = new NavigationInput2D(Vector2d.Forward, false);
 
         context.Simulate();
@@ -166,7 +166,10 @@ public sealed class NavMotor2DSerializationTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 3, "SchemaVersion"),
-            SerializationUtility.SetPayloadValue(payload, memoryPack, Vector2d.Right, "MoveVelocity"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 4, "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move"),
+            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Jump"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, Vector2d.Right, "Move", "MoveVelocity"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Two, "ControlledDescentTerminalSpeed"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "JumpCount"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "CarrierId")
@@ -188,6 +191,24 @@ public sealed class NavMotor2DSerializationTests
         rebound.LocalAnchor.Should().Be(savedCarrier.LocalAnchor);
     }
 
+    [Fact]
+    public void JumpCannotBeInstalledFromInsideItsOwnLoadCallback()
+    {
+        using var context = CreateContext();
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
+        var before = motor.Locomotion.Jump;
+        var profile = SideViewProfile.WithJump();
+        var jump = profile.Jump!;
+        var leaves = new Dictionary<string, object?>();
+        jump.RecordData(new LeafRecord(SerializationMode.Saving, leaves));
+        var load = new LeafRecord(SerializationMode.Loading, leaves,
+            () => motor.SetLocomotionProfile(profile), callbackAt: "JumpHorizontalSpeed");
+        Assert.Throws<InvalidOperationException>(() => jump.RecordData(load));
+        Assert.Same(before, motor.Locomotion.Jump);
+        motor.SetLocomotionProfile(profile);
+        Assert.Same(jump, motor.Locomotion.Jump);
+    }
+
     [Theory]
     [InlineData(SerializationMode.Saving)]
     [InlineData(SerializationMode.Loading)]
@@ -205,6 +226,7 @@ public sealed class NavMotor2DSerializationTests
         {
             Assert.Throws<InvalidOperationException>(() => target.SetLocomotionProfile(SideViewProfile.WithoutJump()));
             Assert.Throws<InvalidOperationException>(target.AbortFrameMotion);
+            Assert.Throws<InvalidOperationException>(() => target.Locomotion.Move.IsEnabled = false);
             Assert.Throws<InvalidOperationException>(() => target.RefreshSupport(new NavigationMotionResult2D(
                 accepted, NavigationSupportStatus.Unavailable)));
             Assert.Throws<InvalidOperationException>(() => record.RecordData(new LeafRecord(mode, leaves)));
@@ -273,7 +295,8 @@ public sealed class NavMotor2DSerializationTests
         context.LateSimulate();
     }
 
-    private sealed class LeafRecord(SerializationMode mode, Dictionary<string, object?> leaves, Action? callback = null)
+    private sealed class LeafRecord(SerializationMode mode, Dictionary<string, object?> leaves, Action? callback = null, string path = "",
+        string callbackAt = "CarrierAnchor")
         : IChronicler
     {
         public ChronicleContext Context => throw new NotSupportedException();
@@ -281,19 +304,19 @@ public sealed class NavMotor2DSerializationTests
 
         public void LookValue<T>(ref T value, string name, T? defaultValue = default)
         {
-            if (name == "CarrierAnchor")
+            if (name == callbackAt)
                 callback?.Invoke();
             if (Mode == SerializationMode.Saving)
-                leaves[name] = value;
+                leaves[path + name] = value;
             else
-                value = leaves.TryGetValue(name, out var saved) && saved is T result ? result : defaultValue!;
+                value = leaves.TryGetValue(path + name, out var saved) && saved is T result ? result : defaultValue!;
         }
 
         public void LookDeep<T>(ref T value, string name) where T : class, IRecordable =>
-            throw new NotSupportedException();
+            value.RecordData(new LeafRecord(mode, leaves, callback, path + name + "."));
 
         public void LookDeepStruct<T>(ref T value, string name) where T : struct, IRecordable =>
-            throw new NotSupportedException();
+            value.RecordData(new LeafRecord(mode, leaves, callback, path + name + "."));
 
         public void LookNullableDeep<T>(ref T? value, string name) where T : struct, IRecordable =>
             throw new NotSupportedException();

@@ -27,7 +27,7 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Manages locomotion states and behaviors.
     /// </summary>
-    private LocomotionHandler _handler = new();
+    private LocomotionHandler _handler;
 
     private bool _isInitialized;
 
@@ -172,23 +172,22 @@ public partial class NavMotor : IRecordable
     /// </summary>
     internal static NavMotor CreateUninitialized(TrailblazerWorldContext context, LocomotionHandler? handler = null)
     {
-        var motor = new NavMotor();
-        if (handler != null)
-            motor._handler = handler;
+        var motor = new NavMotor(handler);
         motor.BindContext(context);
         return motor;
     }
 
-    // Parameterless constructor for serialization purposes. Not intended for direct use.
-    private NavMotor() { }
+    private NavMotor(LocomotionHandler? handler) => _handler = handler ?? new LocomotionHandler();
 
     /// <summary>
     /// Initializes a new context-bound <see cref="NavMotor"/> instance.
     /// </summary>
     public NavMotor(TrailblazerWorldContext context, TrekCondition condition, LocomotionProfile? profile = null)
     {
+        TrailblazerWorldContext.ThrowIfUnusable(context);
+        _handler = new LocomotionHandler(profile ?? LocomotionProfile.CreateDefault());
         BindContext(context);
-        OnInitialize(condition, profile);
+        InitializeState(condition);
     }
 
     /// <summary>
@@ -218,8 +217,13 @@ public partial class NavMotor : IRecordable
     /// <param name="profile">Optional locomotion composition profile. When omitted, the default profile is used.</param>
     public void OnInitialize(TrekCondition condition, LocomotionProfile? profile = null)
     {
-        _handler = profile != null ? new LocomotionHandler(profile) : new LocomotionHandler();
-        _handler.BindContext(RequireContext());
+        _handler.Reinitialize(profile ?? LocomotionProfile.CreateDefault());
+        AbortTraversalFrame();
+        InitializeState(condition);
+    }
+
+    private void InitializeState(TrekCondition condition)
+    {
         CurrentState = new TransitState(condition);
         if (CurrentState.GroundState.HasValue)
             PlatformModule.HandlePlatformChange(CurrentState.GroundState); // set the initial platform

@@ -149,6 +149,37 @@ public class LocomotionCompositionTests : IDisposable
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
+    public void DisabledMoveResumesAcceptedGravityAfterMotorRoundTrip(bool useMemoryPack)
+    {
+        var context = TestWorld.Context;
+        context.SetFrameRate(16);
+        var source = MockMotorAgentTestFactory.CreateFallingAgent(startVelocity: Vector3d.Zero);
+        source.Motor.Handler.Move.IsEnabled = false;
+        source.Motor.Handler.Forces.GravityForce = (Fixed64)8;
+        context.Simulate();
+        source.Simulate();
+        context.LateSimulate();
+        Assert.Equal(Vector3d.Down * Fixed64.Half, source.Motor.Handler.Move.FrameVelocity);
+
+        var snapshot = SerializationUtility.SerializeRecord(source.Motor, useMemoryPack);
+        var restored = MockMotorAgentTestFactory.CreateFallingAgent(source.Position, Vector3d.Zero);
+        SerializationUtility.PopulateRecord(restored.Motor, snapshot, useMemoryPack);
+        Assert.False(restored.Motor.Handler.Move.IsEnabled);
+
+        context.Simulate();
+        source.Simulate();
+        restored.Simulate();
+        context.LateSimulate();
+        Assert.Equal(Vector3d.Down, source.Velocity);
+        Assert.Equal(source.Velocity, restored.Velocity);
+        Assert.Equal(source.Position, restored.Position);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
     public void RoundTrip_MinimalProfile_ShouldPreserveInstalledKinds(bool useMemoryPack)
     {
         var source = MockMotorAgentTestFactory.CreateMockAgent(
@@ -195,8 +226,75 @@ public class LocomotionCompositionTests : IDisposable
         Assert.NotNull(target.Motor.Handler.Climb);
     }
 
+    [Fact]
+    public void RetainedProfileSurvivesNavigatorValidationAndReuse()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var navigator = new MinimalProfileNavigator(context);
+        var condition = new TrekCondition { Medium = TraversalMedium.Solid, GroundState = new GroundCondition() };
+        navigator.Activate(context, condition, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
+        var snapshot = SerializationUtility.SerializeRecord(navigator, false);
+        SerializationUtility.PopulateRecord(navigator, snapshot, false);
+        Assert.Equal(LocomotionKind.Core, navigator.Motor!.Handler.InstalledKinds);
+        navigator.Reset();
+        navigator.Activate(context, condition, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
+        var retained = navigator.Motor.Handler.Fall;
+        retained.IsFalling = true;
+        navigator.Reset();
+        navigator.Activate(context, condition, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
+        var motor = navigator.Motor!;
+        Assert.Same(retained, motor.Handler.Fall);
+        Assert.False(retained.IsFalling);
+        var move = motor.Handler.Move;
+        motor.Handler.IsInControl = false;
+        motor.OnInitialize(condition, motor.Handler.ToProfile());
+        Assert.Same(move, motor.Handler.Move);
+        Assert.True(motor.Handler.IsInControl);
+        navigator.Reset();
+    }
+
+    [Fact]
+    public void ReinitializeWithoutProfileRestoresDefaultsAndReleasesPreviousModules()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var profile = LocomotionProfile.CreateCoreOnly();
+        var condition = new TrekCondition { Medium = TraversalMedium.Gas };
+        var motor = new NavMotor(context, condition, profile);
+        profile.Fall.IsFalling = true;
+
+        motor.OnInitialize(condition);
+
+        Assert.Equal(LocomotionKind.All, motor.Handler.InstalledKinds);
+        Assert.NotSame(profile.Move, motor.Handler.Move);
+        Assert.False(profile.Fall.IsFalling);
+        var other = new NavMotor(context, condition, profile);
+        Assert.Same(profile.Move, other.Handler.Move);
+    }
+
+    [Fact]
+    public void DetachingReleasesTheClockAndDisposedHandlersCannotClaimReplacements()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(context, new TrekCondition());
+        var jump = motor.Handler.Jump!;
+        motor.Handler.Remove<JumpLocomotion>();
+        var unbound = new LocomotionHandler();
+        unbound.Replace(jump);
+        Assert.Throws<InvalidOperationException>(() => jump.RegisterJump());
+
+        var pending = LocomotionProfile.CreateDefault();
+        var original = motor.Handler.Move;
+        context.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => motor.Handler.ApplyProfile(pending));
+        Assert.Same(original, motor.Handler.Move);
+        unbound.ApplyProfile(pending);
+        Assert.Same(pending.Move, unbound.Move);
+    }
+
     private sealed class MinimalProfileNavigator : Navigator
     {
+        private readonly LocomotionProfile _profile = LocomotionProfile.CreateCoreOnly();
+
         public MinimalProfileNavigator(TrailblazerWorldContext context)
             : base(context)
         {
@@ -208,7 +306,7 @@ public class LocomotionCompositionTests : IDisposable
 
         protected override LocomotionProfile CreateLocomotionProfile()
         {
-            return LocomotionProfile.CreateCoreOnly();
+            return _profile;
         }
     }
 }

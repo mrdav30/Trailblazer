@@ -1,0 +1,107 @@
+//=======================================================================
+// LocomotionHandlerBase.cs
+//=======================================================================
+// MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
+// See LICENSE file in the project root for full license information.
+//=======================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+
+namespace Trailblazer.Navigation.Motor;
+
+/// <summary>Provides the same module discovery and transient reset operations in both dimensions.</summary>
+public abstract class LocomotionHandlerBase
+{
+    private protected LocomotionHandlerBase() { }
+
+    /// <summary>
+    /// Gets the currently installed locomotion kinds.
+    /// </summary>
+    public LocomotionKind InstalledKinds { get; private protected set; }
+
+    // Both handlers validate all incoming slots before retiring any live state.
+    private protected void ReplaceModule(LocomotionModule? current, LocomotionModule? next)
+    {
+        if (ReferenceEquals(current, next))
+            return;
+        current?.Detach();
+        if (next != null)
+            next.Owner = this;
+    }
+
+    private protected abstract ILocomotion? GetLocomotion(Type type);
+
+    /// <summary>Returns installed modules in the handler's stable traversal order, including disabled modules.</summary>
+    public abstract IEnumerable<ILocomotion> GetLocomotions();
+
+    /// <summary>
+    /// Gets whether a built-in locomotion kind is installed.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Has(LocomotionKind kind)
+    {
+        return (InstalledKinds & kind) == kind;
+    }
+
+    /// <summary>
+    /// Gets whether a built-in locomotion type is installed.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Has<T>() where T : class, ILocomotion
+    {
+        return TryGet<T>(out _);
+    }
+
+    /// <summary>
+    /// Attempts to retrieve an installed locomotion by type.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGet<T>([NotNullWhen(true)] out T? locomotion) where T : class, ILocomotion
+    {
+        locomotion = GetLocomotion(typeof(T)) as T;
+        return locomotion != null;
+    }
+
+    /// <summary>
+    /// Retrieves an installed locomotion by type or throws if it is not installed.
+    /// </summary>
+    public T Require<T>() where T : class, ILocomotion
+    {
+        if (TryGet<T>(out T? locomotion))
+            return locomotion;
+
+        throw new InvalidOperationException($"{typeof(T).Name} is not installed on this locomotion handler.");
+    }
+
+    /// <summary>
+    /// Clears the transient state for the locomotion component of the specified type, if it is enabled.
+    /// </summary>
+    /// <remarks>This method has no effect if the specified locomotion component is not present or is not enabled.</remarks>
+    /// <typeparam name="T">The type of locomotion component for which to clear transient state. Must implement the ILocomotion interface.</typeparam>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void ClearTransientState<T>() where T : ILocomotion
+    {
+        var locomotion = GetLocomotion(typeof(T));
+        if (locomotion != null && locomotion.IsEnabled)
+            locomotion.ClearTransientState();
+    }
+
+    /// <summary>
+    /// Clears the transient state of all locomotion modules.
+    /// </summary>
+    /// <remarks>
+    /// This method resets movement states without altering locomotion configurations,
+    /// ensuring a clean reset of position, velocity, and state-based properties.
+    /// </remarks>
+    public void ClearAllTransientState()
+    {
+        foreach (var locomotion in GetLocomotions())
+        {
+            if (locomotion.IsEnabled)
+                locomotion.ClearTransientState();
+        }
+    }
+}

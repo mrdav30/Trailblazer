@@ -22,7 +22,7 @@ public sealed partial class NavMotor2D
         bool controlled, Fixed64 deltaTime)
     {
         var settings = Locomotion.Profile.Settings;
-        var prior = Locomotion.Jump;
+        var prior = tuning.State;
         _jump.Direction = prior.Direction;
         var velocity = new Vector2d(prior.Horizontal,
             Locomotion.IsGrounded ? Fixed64.Zero : StepVertical(controlled, settings.Gravity, deltaTime));
@@ -58,7 +58,7 @@ public sealed partial class NavMotor2D
     {
         // An extra launch keeps the first launch axis even if support has since disappeared.
         if (!Locomotion.IsGrounded)
-            return Locomotion.Jump.Direction == default ? Vector2d.Forward : Locomotion.Jump.Direction;
+            return _jump.Direction == default ? Vector2d.Forward : _jump.Direction;
         var normal = Locomotion.Support!.Value.Normal;
         if (amount == Fixed64.One)
             return normal;
@@ -85,6 +85,6 @@ public sealed partial class NavMotor2D
             _jump.HoldDuration = default;
         if (_jump.HoldDuration == Fixed64.Zero)
             _jump.Start = default;
-        Locomotion.Jump = _jump;
+        Locomotion.Jump!.State = _jump;
     }
 }

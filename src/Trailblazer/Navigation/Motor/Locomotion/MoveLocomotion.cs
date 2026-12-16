@@ -18,7 +18,7 @@ namespace Trailblazer.Navigation.Motor;
 /// This locomotion module governs how the scout accelerates, decelerates, and interacts with terrain slopes.
 /// It tracks position changes and velocity updates for consistent movement behavior.
 /// </remarks>
-public class MoveLocomotion : ILocomotion
+public class MoveLocomotion : LocomotionModule
 {
     #region Constants
 
@@ -72,11 +72,16 @@ public class MoveLocomotion : ILocomotion
     /// Default slope speed modifier curve, determining speed adjustments based on incline.
     /// </summary>
     /// <remarks>
-    /// - Full downward slope (-90°) retains full speed.
+    /// - Full downward slope (-90°) multiplies speed by 1.5.
     /// - Flat ground (0°) retains full speed.
     /// - Full upward slope (90°) reduces speed to zero.
     /// </remarks>
-    public static readonly FixedCurve DefaultSlopeSpeedModifier = new(FixedCurveMode.Linear,
+    public static readonly FixedCurve DefaultSlopeSpeedModifier = CreateDefaultSlopeCurve();
+
+    // Keep the record default independent of the public curve's mutable key array.
+    private static readonly FixedCurve RecordSlopeDefault = CreateDefaultSlopeCurve();
+
+    private static FixedCurve CreateDefaultSlopeCurve() => new(FixedCurveMode.Linear,
             new FixedCurveKey((Fixed64)(-90), Fixed64.FromFraction(3, 2)),  // Full downward slope boosts speed 1.5x
             new FixedCurveKey((Fixed64)(-45), Fixed64.FromFraction(6, 5)),  // Moderate downward slope boosts speed 1.2x
             new FixedCurveKey(Fixed64.Zero, Fixed64.One),                  // Flat ground, normal speed
@@ -98,10 +103,18 @@ public class MoveLocomotion : ILocomotion
 
     #region Configuration State
 
-    /// <summary>
-    /// Determines whether movement mechanics are enabled.
-    /// </summary>
-    private bool _isEnabled = true;
+    /// <summary>Creates a movement module with its own slope curve.</summary>
+    public MoveLocomotion() => SlopeSpeedMultiplier = CreateDefaultSlopeCurve();
+
+    internal MoveLocomotion(FixedCurve slope)
+    {
+        if (slope.Keyframes is not { } keys)
+            return;
+
+        // FixedCurve sorts its input in place. Copy the keys afterwards to preserve equal-time ordering.
+        SlopeSpeedMultiplier = new FixedCurve(slope.Mode, new FixedCurveKey[keys.Length]);
+        keys.CopyTo(SlopeSpeedMultiplier.Keyframes, 0);
+    }
 
     /// <summary>
     /// The maximum speed when walking.
@@ -152,7 +165,7 @@ public class MoveLocomotion : ILocomotion
     /// <summary>
     /// A curve controlling how speed is affected by terrain slope.
     /// </summary>
-    public FixedCurve SlopeSpeedMultiplier = DefaultSlopeSpeedModifier;
+    public FixedCurve SlopeSpeedMultiplier;
 
     /// <summary>
     /// The slope angle threshold at which a surface becomes too steep for normal movement control.
@@ -168,23 +181,12 @@ public class MoveLocomotion : ILocomotion
 
     #region Transient State
 
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!_isEnabled)
-                this.ClearTransientState();
-        }
-    }
-
     /// <summary>
     /// The motor's working locomotion velocity in world units per second.
     /// </summary>
     /// <remarks>
     /// Finalization derives this from accepted displacement, then applies platform-transfer and ceiling adjustments.
+    /// Disabling Move clears its velocity. Later frames can still accumulate gravity or other modules' motion.
     /// It is not an alias for the owning Navigator's committed velocity.
     /// </remarks>
     [Transient]
@@ -195,7 +197,7 @@ public class MoveLocomotion : ILocomotion
     #region Serialization
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref MaxSlowSpeed, "MaxSlowSpeed", DefaultMaxSlowSpeed);
@@ -207,19 +209,21 @@ public class MoveLocomotion : ILocomotion
         RecordValues.Look(chronicler, ref MaxAirAcceleration, "MaxAirAcceleration", DefaultMaxAirAcceleration);
         RecordValues.Look(chronicler, ref MoveSpeedMultiplier, "MoveSpeedMultiplier", Fixed64.One);
         RecordValues.Look(chronicler, ref ModifySpeedOnSlope, "ModifySpeedOnSlope", true);
-        RecordValues.Look(chronicler, ref SlopeSpeedMultiplier, "SlopeSpeedMultiplier", DefaultSlopeSpeedModifier);
+        RecordValues.Look(chronicler, ref SlopeSpeedMultiplier, "SlopeSpeedMultiplier",
+            chronicler.Mode == SerializationMode.Loading ? CreateDefaultSlopeCurve() : RecordSlopeDefault);
         RecordValues.Look(chronicler, ref SlopeLimit, "SlopeLimit", DefaultSlopeLimit);
         RecordValues.Look(chronicler, ref WaterDragFactor, "WaterDragFactor", DefaultWaterDragFactor);
 
+        // Only restore velocity accumulated under the saved enablement. Turning Move off in an
+        // enabled record must still clear its old input while a disabled actor's fall can resume.
         Vector3d frameVelocity = FrameVelocity;
-        RecordValues.Look(chronicler, ref frameVelocity, "FrameVelocity", Vector3d.Zero);
+        RecordValues.Look(chronicler, ref frameVelocity, _isEnabled ? "FrameVelocity" : "DisabledMoveVelocity", Vector3d.Zero);
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
-            FrameVelocity = frameVelocity;
-
             if (!_isEnabled)
                 this.ClearTransientState();
+            FrameVelocity = frameVelocity;
         }
     }
 

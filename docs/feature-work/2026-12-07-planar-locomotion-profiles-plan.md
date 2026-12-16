@@ -129,14 +129,12 @@ Likewise, an authored jump or ladder uses the guide's exact action token and the
 host's accepted landing before guidance advances. [Planar routing and actions](../site/guides/Pathing.md#retained-top-down-guides) ·
 [Side-view guide lifecycle](../site/guides/Navigator.md#following-a-side-view-guide).
 
-Both dimensions already share the closed-motion-frame replacement guard and
-jump allowance. Spatial profiles hold mutable module instances. Replacement
-clears outgoing module transients and retains unchanged slots. The immutable
-planar profile retunes future motion and preserves accepted continuation, spent
-launches, and support. As planar modules land, share install, replacement, reset,
-and record rules wherever both dimensions use the same contract. The spatial
-`LocomotionKind.Core` includes Fall and Platform. Planar composition needs to
-express which slots each mode supports.
+Both dimensions share the closed-motion-frame replacement guard, jump allowance,
+and [module ownership](#module-ownership). Replacement clears outgoing module
+transients and retains unchanged slots. The planar motor preserves accepted
+motion, spent launches, and support. Spatial `LocomotionKind.Core` includes Fall
+and Platform. Planar `InstalledKinds` reports Move and, at positive jump speed,
+Jump. Check enablement separately.
 [Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
 [Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
 
@@ -409,7 +407,7 @@ allowance and keeps a running cooldown.
 A host accepting only the ascent remaining after gravity rejects the extra
 impulse. It costs no launch. A sub-step impulse that rounds away leaves
 gravity intact. Tests cover both, horizontal clipping, profile replacement,
-clock changes, and malformed records. Standalone and nested motors require
+clock changes, and malformed records. Jump introduced motor
 [schema 4](../site/guides/Serialization.md#standalone-planar-motor-records).
 JSON and MemoryPack replay the launch axis, remaining horizontal motion,
 hold window and cooldown. The outer Navigator stays at schema 4.
@@ -438,6 +436,48 @@ per revision. The three ordinary pairs stayed at 0 B and the ladder pair at
 12,560 B. Side-view support medians went from 500 to 545 µs per pair in
 one order and 523 to 522 µs in the other. Timing remains inconclusive.
 Local captures are under `artifacts/planar-jump`.
+
+#### Module ownership
+
+Keep `ILocomotion : ITransient, IRecordable`. Hosts use the installed instances
+to toggle modules, inspect continuation, and clear transient state. Move and
+Jump now implement this contract in both dimensions. Share tuning through
+[`CreateForActor()`](../site/guides/NavMotor.md#share-tuning-across-actors).
+A second handler cannot claim live modules or rebind their clock. The shared
+handler owns discovery and retirement. A pooled spatial activation clears even
+retained state. An ordinary profile edit preserves retained slots.
+
+`JumpState2D` stages a candidate launch until the host accepts motion. A blocked
+launch must cost nothing in either dimension. Spatial Jump currently registers
+during traversal. [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
+owns the change to commit on acceptance and the review of shared jump state.
+
+Planar motor schema 5 stages Move and installed Jump in child records and
+restores into the existing modules. Navigator schema 4 is unchanged. Tests
+cover both entry points, both planar modes, Gravitas, and failed population.
+Spatial regressions cover shared slope keys, disabled steering, and a disabled
+Move restored mid-fall. At 16 Hz with gravity 8 the next speed was −0.5 instead
+of −1 before preserving accepted velocity.
+
+Windows package mode and Ubuntu pinned-source mode each passed 4,145
+`Release` tests and 4,006 `ReleaseLean` tests. Core and Gravitas passed
+all raw coverage gates. DocFX and the assembled Pages checks passed.
+
+Compared with `1dd3084` on Ubuntu, the same 16 Hz jump workload above used
+0 B after warmup with matching peak sums and final rest. Six runs per case in
+alternating order measured median ns/frame of 876 → 917 with settings alone
+and 1,156 → 1,141 with gradual Move and tuned Jump. The roughly 42 ns
+settings-only increase is a local cost signal. The spatial flat-ground control
+at 32 Hz with speed 8, acceleration 1,024 and full horizontal acceptance
+measured 1,622 → 1,632 ns/frame and 0 B. All three used 4,096 warmup and
+32,768 measured complete frames with tiering off. Setup allocates separate
+modules and spatial slope keys.
+
+`NavigationPlanarFrameBenchmarks` completed 48 launches and 600 measured
+pairs per scenario per revision. The three ordinary pairs stayed at 0 B and
+the ladder pair at 12,560 B. Side-view support medians changed from 774 to
+476 µs per pair in one order and 470 to 512 µs in reverse. Timing remains
+inconclusive. Local captures are under `artifacts/module-parity`.
 
 #### Fall
 
@@ -554,6 +594,10 @@ transitions through the Navigator lifecycle, with stable occupancy and guide
 progression across clipped motion, failed admissions, and a restored checkpoint.
 
 ### Checks for each runtime slice
+
+When a planar slice reveals a better host contract for 3D, capture the
+scenario and proposed verification under [further parity findings](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings).
+Resolve regressions introduced by the current slice before closing it.
 
 Exercise exact requested and accepted motion through direct `NavMotor2D`,
 `Navigator2D`, and the Gravitas prepare/resolve/commit batch. Where logic is

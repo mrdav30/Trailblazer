@@ -190,10 +190,8 @@ public abstract partial class Navigator
 
         if (_motor != null)
         {
-            var motor = new NavMotor(
-                context,
-                frameCondition,
-                CreateLocomotionProfile());
+            // Installed kinds come from the record. The host factory may return live actor modules.
+            var motor = new NavMotor(context, frameCondition);
             RecordDeep.Look(chronicler, ref motor, "Motor");
             ChronicleGuard.ThrowIfTrue(
                 motor.Handler.Move.MaxSlowSpeed < Fixed64.Zero

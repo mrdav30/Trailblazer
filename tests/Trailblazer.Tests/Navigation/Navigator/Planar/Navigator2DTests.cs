@@ -27,7 +27,8 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(portal: false);
         using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown,
-            new NavigationMotionResult2D(navigator.Pose, NavigationSupportStatus.NotApplicable), navigator.Locomotion.Profile);
+            new NavigationMotionResult2D(navigator.Pose, NavigationSupportStatus.NotApplicable),
+            navigator.Locomotion.Profile.CreateForActor());
 
         foreach (var move in new[] { Vector2d.Right, Vector2d.Zero, -Vector2d.Right })
         {
@@ -45,6 +46,35 @@ public sealed partial class Navigator2DTests
             navigator.Velocity.Should().Be(motor.Velocity);
             context.LateSimulate();
         }
+    }
+
+    [Fact]
+    public void DisablingMovePausesTheGuideAndResumesFromRest()
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        var move = new MoveLocomotion2D((Fixed64)16, (Fixed64)8);
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(move));
+        host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
+            .Should().Be(NavigationGuideStatus.Success);
+        Step(context, host); // Consume the source anchor.
+        Step(context, host);
+        host.Velocity.Should().Be(Vector2d.Right);
+
+        move.IsEnabled = false;
+        context.Simulate();
+        host.PrepareFrameMotion(-Vector2d.Right);
+        host.Accept(host.Request.Target.Center);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(1, 16));
+        host.Velocity.Should().Be(Vector2d.Zero);
+        host.HasArrived.Should().BeFalse();
+
+        host.Locomotion.Move.IsEnabled = true;
+        Step(context, host);
+        host.Velocity.Should().Be(Vector2d.Right);
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(2, 16));
     }
 
     [Fact]

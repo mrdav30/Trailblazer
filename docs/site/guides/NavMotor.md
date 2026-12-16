@@ -217,6 +217,44 @@ navigator.CommitFrameMotion();
 Navigator owns the motor ordering and feeds its own committed snapshots back
 into finalization.
 
+## Share tuning across actors
+
+Keep one template per setup. Call `CreateForActor()` once for each motor or
+Navigator you construct. This setup fragment assumes side-view `settings` with a
+positive jump speed.
+
+```csharp
+var planar =
+    new LocomotionProfile2D(settings)
+        .WithMove().WithJump();
+var walker = planar.CreateForActor();
+var scout = planar.CreateForActor();
+walker.Jump!.IsEnabled = false;
+
+var spatial =
+    LocomotionProfile.CreateDefault();
+var patrol = spatial.CreateForActor();
+var guard = spatial.CreateForActor();
+guard.Move.MaxFastSpeed = new Fixed64(6);
+```
+
+Each copy starts with the template's installed kinds, built-in tuning and
+enabled flags. Motion, timers and world bindings stay with the original actor.
+Bind the climb resolver per actor. Use a host factory to construct derived
+spatial modules with additional settings.
+
+Installing a profile keeps the module instances you supplied. Assigning a
+profile to another variable or changing just one slot retains references to the
+other modules. A second handler rejects an already installed module before
+changing its own state. For a spatial Navigator, return a fresh actor profile
+from `CreateLocomotionProfile()` or retain one per actor. Reinitializing a
+pooled spatial motor clears transient state even on retained modules.
+
+Use `motor.Handler` in 3D and `motor.Locomotion` in 2D. Both expose `Has<T>()`,
+`TryGet<T>(out var module)`, `Require<T>()` and `GetLocomotions()`. A disabled
+module remains installed. Check `IsEnabled` to tell whether it can run.
+Disabling a module clears its transient state. Make changes between frames.
+
 ## Setup and locomotion profiles
 
 For `Navigator2D` and `GravitasNavigator2D`, see
@@ -256,6 +294,9 @@ properties before tuning them.
 ## Movement by traversal state
 
 ### Solid
+
+Disabling Move suppresses ordinary ground and air steering. Gravity, swimming,
+and flight still use their own rules.
 
 Grounded movement applies acceleration, friction, slope projection, and a small
 downward ground-stick bias. Slopes above the configured limit can enter the

@@ -7,7 +7,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Chronicler;
 
@@ -19,7 +18,7 @@ namespace Trailblazer.Navigation.Motor;
 /// <remarks>
 /// This class coordinates multiple locomotion types, ensuring that movement states are properly managed.
 /// </remarks>
-public class LocomotionHandler : IRecordable
+public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 {
     #region Nested Types
 
@@ -86,11 +85,6 @@ public class LocomotionHandler : IRecordable
 
     #region Properties
 
-    /// <summary>
-    /// Gets the currently installed locomotion kinds.
-    /// </summary>
-    public LocomotionKind InstalledKinds { get; private set; } = LocomotionKind.All;
-
     /// <inheritdoc cref="LocomotionForces"/>
     public LocomotionForces Forces => _forces;
 
@@ -155,45 +149,6 @@ public class LocomotionHandler : IRecordable
     #region Composition
 
     /// <summary>
-    /// Gets whether a built-in locomotion kind is installed.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Has(LocomotionKind kind)
-    {
-        return (InstalledKinds & kind) == kind;
-    }
-
-    /// <summary>
-    /// Gets whether a built-in locomotion type is installed.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Has<T>() where T : class, ILocomotion
-    {
-        return TryGet<T>(out _);
-    }
-
-    /// <summary>
-    /// Attempts to retrieve an installed locomotion by type.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool TryGet<T>([NotNullWhen(true)] out T? locomotion) where T : class, ILocomotion
-    {
-        locomotion = GetLocomotion(typeof(T)) as T;
-        return locomotion != null;
-    }
-
-    /// <summary>
-    /// Retrieves an installed locomotion by type or throws if it is not installed.
-    /// </summary>
-    public T Require<T>() where T : class, ILocomotion
-    {
-        if (TryGet<T>(out T? locomotion))
-            return locomotion;
-
-        throw new InvalidOperationException($"{typeof(T).Name} is not installed on this locomotion handler.");
-    }
-
-    /// <summary>
     /// Installs or replaces a locomotion instance.
     /// </summary>
     public void Install<T>(T locomotion) where T : class, ILocomotion
@@ -229,8 +184,6 @@ public class LocomotionHandler : IRecordable
         if (locomotion == null)
             return false;
 
-        locomotion.ClearTransientState();
-
         SetLocomotion(type, null);
         RefreshInstalledKinds();
         return true;
@@ -243,14 +196,27 @@ public class LocomotionHandler : IRecordable
     {
         ChronicleGuard.ThrowIfNull(profile, nameof(profile));
 
-        ClearReplacedLocomotion(Move, profile.Move);
-        ClearReplacedLocomotion(Fall, profile.Fall);
-        ClearReplacedLocomotion(Platform, profile.Platform);
-        ClearReplacedLocomotion(Jump, profile.Jump);
-        ClearReplacedLocomotion(Slide, profile.Slide);
-        ClearReplacedLocomotion(Water, profile.Water);
-        ClearReplacedLocomotion(Fly, profile.Fly);
-        ClearReplacedLocomotion(Climb, profile.Climb);
+        if (_context != null)
+            TrailblazerWorldContext.ThrowIfUnusable(_context);
+
+        // A profile can mix an actor's retained slots with new modules.
+        profile.Move.RequireAvailable(this);
+        profile.Fall.RequireAvailable(this);
+        profile.Platform.RequireAvailable(this);
+        profile.Jump?.RequireAvailable(this);
+        profile.Slide?.RequireAvailable(this);
+        profile.Water?.RequireAvailable(this);
+        profile.Fly?.RequireAvailable(this);
+        profile.Climb?.RequireAvailable(this);
+
+        ReplaceModule(Move, profile.Move);
+        ReplaceModule(Fall, profile.Fall);
+        ReplaceModule(Platform, profile.Platform);
+        ReplaceModule(Jump, profile.Jump);
+        ReplaceModule(Slide, profile.Slide);
+        ReplaceModule(Water, profile.Water);
+        ReplaceModule(Fly, profile.Fly);
+        ReplaceModule(Climb, profile.Climb);
 
         _move = profile.Move;
         _fall = profile.Fall;
@@ -263,6 +229,16 @@ public class LocomotionHandler : IRecordable
 
         BindInstalledLocomotions();
         RefreshInstalledKinds();
+    }
+
+    internal void Reinitialize(LocomotionProfile profile)
+    {
+        ApplyProfile(profile);
+        // A new activation must clear even retained slots and disabled Move's accepted velocity.
+        foreach (LocomotionModule module in GetLocomotions())
+            module.ClearState();
+        _forces = new LocomotionForces();
+        IsInControl = true;
     }
 
     internal void BindContext(TrailblazerWorldContext context)
@@ -332,7 +308,7 @@ public class LocomotionHandler : IRecordable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ILocomotion? GetLocomotion(Type type)
+    private protected override ILocomotion? GetLocomotion(Type type)
     {
         if (!TryResolveLocomotionSlot(type, out LocomotionSlot slot))
             return null;
@@ -341,7 +317,7 @@ public class LocomotionHandler : IRecordable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ILocomotion? GetLocomotion(LocomotionSlot slot)
+    private LocomotionModule? GetLocomotion(LocomotionSlot slot)
     {
         if (slot == LocomotionSlot.Move) return Move;
         if (slot == LocomotionSlot.Platform) return Platform;
@@ -357,7 +333,7 @@ public class LocomotionHandler : IRecordable
     /// Gets and enumerates all locomotion instances in the handler.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<ILocomotion> GetLocomotions()
+    public override IEnumerable<ILocomotion> GetLocomotions()
     {
         yield return Move;
         yield return Platform;
@@ -385,7 +361,11 @@ public class LocomotionHandler : IRecordable
         if (!TryResolveLocomotionSlot(type, out LocomotionSlot slot))
             throw new NotSupportedException($"Unsupported locomotion type '{type.Name}'.");
 
-        SetLocomotion(slot, locomotion);
+        var module = (LocomotionModule?)locomotion;
+        module?.RequireAvailable(this);
+        BindLocomotion(module);
+        ReplaceModule(GetLocomotion(slot), module);
+        SetLocomotion(slot, module);
     }
 
     private static bool TryResolveLocomotionSlot(Type type, out LocomotionSlot slot)
@@ -444,8 +424,6 @@ public class LocomotionHandler : IRecordable
 
     private void SetLocomotion(LocomotionSlot slot, ILocomotion? locomotion)
     {
-        BindLocomotion(locomotion);
-
         switch (slot)
         {
             case LocomotionSlot.Move:
@@ -505,14 +483,6 @@ public class LocomotionHandler : IRecordable
         }
     }
 
-    private static void ClearReplacedLocomotion(ILocomotion? current, ILocomotion? next)
-    {
-        if (current == null || ReferenceEquals(current, next))
-            return;
-
-        current.ClearTransientState();
-    }
-
     #endregion
 
     #region Transient State Management
@@ -537,35 +507,6 @@ public class LocomotionHandler : IRecordable
             ILocomotion? otherLocomotion = other.GetLocomotion(locomotion.GetType());
             if (otherLocomotion == null) continue;
             locomotion.SyncTransientState(otherLocomotion);
-        }
-    }
-
-    /// <summary>
-    /// Clears the transient state for the locomotion component of the specified type, if it is enabled.
-    /// </summary>
-    /// <remarks>This method has no effect if the specified locomotion component is not present or is not enabled.</remarks>
-    /// <typeparam name="T">The type of locomotion component for which to clear transient state. Must implement the ILocomotion interface.</typeparam>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void ClearTransientState<T>() where T : ILocomotion
-    {
-        var locomotion = GetLocomotion(typeof(T));
-        if (locomotion != null && locomotion.IsEnabled)
-            locomotion.ClearTransientState();
-    }
-
-    /// <summary>
-    /// Clears the transient state of all locomotion modules.
-    /// </summary>
-    /// <remarks>
-    /// This method resets movement states without altering locomotion configurations,
-    /// ensuring a clean reset of position, velocity, and state-based properties.
-    /// </remarks>
-    public void ClearAllTransientState()
-    {
-        foreach (var locomotion in GetLocomotions())
-        {
-            if (locomotion.IsEnabled)
-                locomotion.ClearTransientState();
         }
     }
 

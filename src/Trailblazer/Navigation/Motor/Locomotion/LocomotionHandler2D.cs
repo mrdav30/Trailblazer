@@ -5,28 +5,48 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
+using System.Collections.Generic;
 using FixedMathSharp;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>Owns the native planar profile and committed locomotion state for one motor.</summary>
-public sealed class LocomotionHandler2D
+public sealed class LocomotionHandler2D : LocomotionHandlerBase
 {
     private (int Id, NavigationPose2D Pose, Vector2d Anchor)? _restoredCarrier;
     private JumpAllowance _jumps;
-    internal JumpState2D Jump;
+    internal NavMotor2D Motor { get; }
+
+    /// <summary>Gets the actor's movement module.</summary>
+    public MoveLocomotion2D Move => Profile.Move;
+
+    /// <summary>Gets the actor's jump module when installed.</summary>
+    public JumpLocomotion2D? Jump => Profile.Jump;
+
+    /// <inheritdoc/>
+    public override IEnumerable<ILocomotion> GetLocomotions()
+    {
+        yield return Move;
+        if (Jump != null)
+            yield return Jump;
+    }
+
+    private protected override ILocomotion? GetLocomotion(Type type) =>
+        type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump : null;
 
     /// <summary>Gets whether continued held input can extend the current jump.</summary>
-    public bool IsHoldingJump => Jump.HoldDuration > Fixed64.Zero;
+    public bool IsHoldingJump => Jump?.IsHoldingJump == true;
 
     /// <summary>Gets whether a cooldown is active at the last committed step.</summary>
-    public bool IsCoolingDown => Jump.Cooldown.HasValue;
+    public bool IsCoolingDown => Jump?.IsCoolingDown == true;
 
-    internal LocomotionHandler2D(NavigationMode2D mode, LocomotionProfile2D profile)
+    internal LocomotionHandler2D(NavMotor2D motor, NavigationMode2D mode, LocomotionProfile2D profile)
     {
+        Motor = motor;
         Mode = mode;
-        Profile = profile;
+        ApplyProfile(profile);
         SupportStatus = InitialSupportStatus;
     }
 
@@ -35,17 +55,33 @@ public sealed class LocomotionHandler2D
 
     /// <summary>Gets the velocity carried into the next gradual Move step, excluding physical carry and gravity.</summary>
     /// <remarks>Manual side-view speed is signed along the walkable tangent, stored in X. Guides use planar axes.</remarks>
-    public Vector2d MoveVelocity { get; internal set; }
+    public Vector2d MoveVelocity => Move.FrameVelocity;
 
     internal void ApplyProfile(LocomotionProfile2D profile)
     {
         profile.Validate(Mode);
-        if (profile.Move == null)
-            MoveVelocity = default;
-        if (profile.Jump == null)
-            Jump = default;
-        // The profile controls future motion. Accepted velocity and spent launches belong to this actor.
+        // Check both slots before retiring either one. A copied profile still references live modules.
+        profile.Move.RequireAvailable(this);
+        profile.Jump?.RequireAvailable(this);
+        if (Move != profile.Move)
+        {
+            profile.Move.Retune(Move);
+            ReplaceModule(Move, profile.Move);
+        }
+        if (Jump != profile.Jump)
+        {
+            profile.Jump?.Retune(Jump);
+            ReplaceModule(Jump, profile.Jump);
+        }
         Profile = profile;
+        InstalledKinds = profile.InstalledKinds;
+    }
+
+    internal void Detach()
+    {
+        Move.Owner = null;
+        if (Jump != null)
+            Jump.Owner = null;
     }
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
@@ -88,8 +124,8 @@ public sealed class LocomotionHandler2D
         bool startCooldown = preparedJump && vertical > Fixed64.Zero
             ? _jumps.RegisterLaunch(Profile.Settings.MaxJumpCount)
             : StartsJumpFall(vertical, grounded);
-        if (startCooldown && Profile.Jump is JumpLocomotion2D tuning && tuning.CooldownTime > Fixed64.Zero)
-            Jump.Cooldown = Fixed64.Zero;
+        if (startCooldown)
+            Jump?.StartCooldown();
     }
 
     private bool StartsJumpFall(Fixed64 vertical, bool grounded) =>
@@ -113,8 +149,8 @@ public sealed class LocomotionHandler2D
 
     internal void ResetMotion()
     {
-        MoveVelocity = default;
-        Jump = default;
+        Move.ClearState();
+        Jump?.ClearState();
         VerticalVelocity = Fixed64.Zero;
         _jumps.Reset();
     }
@@ -144,7 +180,8 @@ public sealed class LocomotionHandler2D
         if (grounded)
         {
             _jumps.Reset();
-            Jump = new JumpState2D { Cooldown = Jump.Cooldown };
+            if (Jump != null)
+                Jump.State = new JumpState2D { Cooldown = Jump.State.Cooldown };
         }
         SupportStatus = result.SupportStatus;
         Support = result.Support;

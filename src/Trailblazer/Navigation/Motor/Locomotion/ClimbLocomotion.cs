@@ -14,7 +14,7 @@ namespace Trailblazer.Navigation.Motor;
 /// <summary>
 /// Stores climb locomotion configuration and runtime attachment state.
 /// </summary>
-public class ClimbLocomotion : ILocomotion
+public class ClimbLocomotion : LocomotionModule
 {
     /// <summary>
     /// Default maximum speed while climbing.
@@ -35,20 +35,6 @@ public class ClimbLocomotion : ILocomotion
     /// Default positional tolerance used when validating attachment continuity without a stable affordance id.
     /// </summary>
     public static readonly Fixed64 DefaultClimbStartTolerance = Fixed64.Half;
-
-    private bool _isEnabled = true;
-
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!_isEnabled)
-                this.ClearTransientState();
-        }
-    }
 
     /// <summary>
     /// Determines whether this locomotion may engage with climb affordances.
@@ -195,7 +181,7 @@ public class ClimbLocomotion : ILocomotion
     }
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref CanClimb, "CanClimb", true);

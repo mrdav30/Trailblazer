@@ -21,6 +21,7 @@ public sealed partial class NavMotor2D
     private Fixed64 _minimumSupportNormalDot;
     private TraversalCapability _capabilities;
     private bool _recording;
+    internal bool NavigatorBusy { get; set; }
 
     /// <summary>Creates a context-bound motor at a host-accepted pose.</summary>
     /// <remarks>Top-down uses in-plane rotation and no support. Side-view stays upright and uses the supplied support.</remarks>
@@ -37,14 +38,13 @@ public sealed partial class NavMotor2D
         var tuning = profile ?? new LocomotionProfile2D(mode == NavigationMode2D.TopDown
             ? new NavigationMotorSettings2D(Fixed64.One, Fixed64.One, Fixed64.Zero, Fixed64.Zero)
             : new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, (Fixed64)10, (Fixed64)4));
-        tuning.Validate(mode);
 
         _context = context;
         _capabilities = capabilities;
         _minimumSupportNormalDot = threshold;
         _stateLifetime = CaptureLifetime();
-        Locomotion = new LocomotionHandler2D(mode, tuning);
-        ValidateMotionResult(initialState);
+        ValidateMotionResult(initialState, mode);
+        Locomotion = new LocomotionHandler2D(this, mode, tuning);
         Pose = initialState.Accepted;
         Locomotion.RefreshSupport(initialState, threshold);
     }
@@ -112,16 +112,21 @@ public sealed partial class NavMotor2D
     /// <summary>Changes locomotion tuning for future frames after the context's late step.</summary>
     public void SetLocomotionProfile(LocomotionProfile2D profile)
     {
-        EnsureAvailable();
-        LocomotionProfileLifecycle.RequireClosedFrame(_context.IsFixedFrameOpen || HasPreparedMotion);
+        RequireClosedFrame();
         Locomotion.ApplyProfile(profile);
+    }
+
+    internal void RequireClosedFrame()
+    {
+        EnsureAvailable();
+        LocomotionProfileLifecycle.RequireClosedFrame(_context.IsFixedFrameOpen || HasPreparedMotion || NavigatorBusy);
     }
 
     /// <summary>Accepts fresh support at the current pose without preparing a frame.</summary>
     public void RefreshSupport(in NavigationMotionResult2D result)
     {
         EnsureIdle();
-        ValidateMotionResult(result);
+        ValidateMotionResult(result, Mode);
         ChronicleGuard.ThrowIfArgument(result.Accepted.Center != Pose.Center
             || result.Accepted.RotationRadians != Pose.RotationRadians, nameof(result),
             "Support refresh must sample the motor's accepted pose.");
@@ -185,7 +190,10 @@ public sealed partial class NavMotor2D
         bool controlled = input.ControlledDescentRequested && Locomotion.VerticalVelocity < Fixed64.Zero
             && Locomotion.Profile.ControlledDescentEnabled;
         Fixed64 deltaTime = _context.DeltaTime;
-        if (Locomotion.Profile.Move is MoveLocomotion2D tuning)
+        var tuning = Locomotion.Move;
+        if (!tuning.IsEnabled)
+            center = Pose.Center;
+        else if (tuning.IsGradual)
             center = PrepareMove(center, input, controlled, hasGuidance, tuning, deltaTime);
         else if (input.Move is Vector2d move)
         {
@@ -200,15 +208,15 @@ public sealed partial class NavMotor2D
 
     internal Vector2d Reconcile(in NavigationMotionResult2D result, bool actionFrame, out Fixed64 motorVertical)
     {
-        ValidateMotionResult(result);
+        ValidateMotionResult(result, Mode);
         return Reconcile(Pose.Center, result.Accepted.Center, actionFrame, out motorVertical);
     }
 
     internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity, Fixed64 motorVertical)
     {
-        if (Locomotion.Profile.Move != null)
-            Locomotion.MoveVelocity = AcceptedMove(target, result.Accepted.Center);
-        if (Locomotion.Profile.Jump != null)
+        if (Locomotion.Move.IsGradual)
+            Locomotion.Move.Velocity = AcceptedMove(target, result.Accepted.Center);
+        if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true })
             CommitImpulse(target, result.Accepted.Center, motorVertical);
         Pose = result.Accepted;
         Velocity = velocity;
@@ -222,15 +230,15 @@ public sealed partial class NavMotor2D
         _minimumSupportNormalDot = minimumSupportNormalDot;
     }
 
-    private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, Vector2d moveVelocity, Vector2d facing,
-        Fixed64 verticalVelocity, int jumpCount, JumpState2D jump,
+    private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, MoveLocomotion2D move, Vector2d facing,
+        Fixed64 verticalVelocity, int jumpCount, JumpLocomotion2D? jump,
         (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
     {
         _stateLifetime = CaptureLifetime();
         Pose = pose;
         Velocity = velocity;
-        Locomotion.MoveVelocity = moveVelocity;
-        Locomotion.Jump = jump;
+        Locomotion.Move.Restore(move);
+        Locomotion.Jump?.Restore(jump!);
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 
@@ -261,10 +269,10 @@ public sealed partial class NavMotor2D
                 || input.Facing is Vector2d facing && facing.Y != Fixed64.Zero, nameof(input));
     }
 
-    private void ValidateMotionResult(in NavigationMotionResult2D result)
+    private static void ValidateMotionResult(in NavigationMotionResult2D result, NavigationMode2D mode)
     {
         result.Validate();
-        ChronicleGuard.ThrowIfArgument(Mode == NavigationMode2D.TopDown
+        ChronicleGuard.ThrowIfArgument(mode == NavigationMode2D.TopDown
             ? result.SupportStatus != NavigationSupportStatus.NotApplicable
             : result.SupportStatus == NavigationSupportStatus.NotApplicable || result.Accepted.RotationRadians != Fixed64.Zero,
             nameof(result));

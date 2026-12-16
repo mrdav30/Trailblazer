@@ -36,7 +36,6 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     private bool _mayAdvance;
     private string? _preparedDestinationMap;
     private string? _preparedRegionalMap;
-    private bool _busy;
     private bool _disposed;
 
     /// <summary>Binds a native circle and its host-accepted pose to a published top-down layer.</summary>
@@ -80,7 +79,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot);
         _medium = medium;
         GlobalId = globalId;
-        _resetHook = context.RegisterOnReset($"Navigator2D:{globalId:N}", 0, ResetNavigation);
+        try
+        {
+            _resetHook = context.RegisterOnReset($"Navigator2D:{globalId:N}", 0, ResetNavigation);
+        }
+        catch
+        {
+            Locomotion.Detach();
+            throw;
+        }
         context.World.OnReset += ResetNavigation;
     }
 
@@ -146,7 +153,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         {
             Vector2d center = Pose.Center;
             bool carrierSampled = false;
-            if (!input.Move.HasValue)
+            if (!input.Move.HasValue || !Locomotion.Move.IsEnabled)
             {
                 if (_binding.Mode == NavigationMode2D.SideView && _motor.CanStartJump(input))
                     ResetGuidance();
@@ -171,7 +178,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         finally
         {
-            _busy = false;
+            _motor.NavigatorBusy = false;
         }
     }
 
@@ -180,7 +187,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         EnsureAvailable();
         var request = _motor.ConsumeRequest();
-        _busy = true;
+        _motor.NavigatorBusy = true;
         try
         {
             _motor.ValidatePreparedFrame();
@@ -213,7 +220,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         finally
         {
-            _busy = false;
+            _motor.NavigatorBusy = false;
         }
     }
 
@@ -226,7 +233,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     private void BeginPrepareFrame()
     {
         _motor.BeginFrame();
-        _busy = true;
+        _motor.NavigatorBusy = true;
         _mayAdvance = false;
         _sideViewStagePrepared = false;
         _preparedDestinationMap = null;
@@ -247,11 +254,12 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         if (_disposed)
             return;
-        ChronicleGuard.ThrowIfTrue(_busy, message: "Cannot dispose during a frame operation.");
+        ChronicleGuard.ThrowIfTrue(_motor.NavigatorBusy, message: "Cannot dispose during a frame operation.");
         _disposed = true;
         _context.World.OnReset -= ResetNavigation;
         _resetHook.Dispose();
         ResetNavigation();
+        Locomotion.Detach();
     }
 
     private Vector2d PrepareGuidedCenter(NavigationTopDownGuideLease guide, out bool mayAdvance)
@@ -432,7 +440,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         if (_disposed || _context.IsDisposed)
             throw new ObjectDisposedException(nameof(Navigator2D));
-        ChronicleGuard.ThrowIfTrue(_busy || !_context.World.IsActive, message: "The controller cannot start a frame operation.");
+        ChronicleGuard.ThrowIfTrue(_motor.NavigatorBusy || !_context.World.IsActive, message: "The controller cannot start a frame operation.");
     }
 
     /// <summary>Requires a live controller with no prepared motion or operation in progress.</summary>

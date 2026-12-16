@@ -107,6 +107,31 @@ public sealed class LocomotionHandlerCompositionTests : IDisposable
     }
 
     [Fact]
+    public void AnotherActorsModulesCannotBeInstalledOrReboundEvenThroughOneSlot()
+    {
+        var first = TestWorld.Bind(new LocomotionHandler());
+        var second = TestWorld.Bind(new LocomotionHandler());
+        var jump = first.Jump!;
+        jump.RegisterJump();
+        var outgoing = second.Jump!;
+        outgoing.RegisterJump();
+        var incoming = LocomotionProfile.CreateCoreOnly();
+        var mixed = new LocomotionProfile(incoming.Move, incoming.Fall, jump: jump);
+        Assert.Throws<InvalidOperationException>(() => second.ApplyProfile(mixed));
+        Assert.Throws<InvalidOperationException>(() => second.Replace(jump));
+        Assert.Same(outgoing, second.Jump);
+        Assert.Equal(1, outgoing.JumpCount);
+        Assert.Equal(1, jump.JumpCount);
+
+        second.ApplyProfile(incoming);
+        Assert.Equal(0, outgoing.JumpCount);
+        first.Replace(outgoing);
+        Assert.Equal(0, jump.JumpCount);
+        second.Install(jump);
+        Assert.Same(jump, second.Jump);
+    }
+
+    [Fact]
     public void InstallAndToProfile_ShouldReflectCurrentComposition()
     {
         var handler = new LocomotionHandler(LocomotionProfile.CreateCoreOnly());

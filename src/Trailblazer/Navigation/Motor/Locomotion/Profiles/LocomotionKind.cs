@@ -10,7 +10,7 @@ using System;
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>
-/// Identifies the built-in locomotion modules that can be installed on a <see cref="LocomotionHandler"/>.
+/// Identifies the built-in locomotion modules that can be installed on a locomotion handler.
 /// </summary>
 [Flags]
 public enum LocomotionKind
@@ -61,7 +61,7 @@ public enum LocomotionKind
     Climb = 1 << 7,
 
     /// <summary>
-    /// The required locomotion set used by all motors.
+    /// The required locomotion set used by spatial motors.
     /// </summary>
     Core = Move | Platform | Fall,
 

@@ -33,7 +33,7 @@ public abstract partial class Navigator2D
     protected NavigationProfileReplacementStatus TryReplaceNavigationProfile(NavigationAgentProfile2D replacement,
         NavigationProfileReplacementCommit<NavigationAgentProfile2D, Vector2d>? commit)
     {
-        if (_disposed | _context.IsDisposed | !_context.World.IsActive | _busy | _motor.HasPreparedMotion)
+        if (_disposed | _context.IsDisposed | !_context.World.IsActive | _motor.NavigatorBusy | _motor.HasPreparedMotion)
             return NavigationProfileReplacementStatus.UnsafeLifecycle;
         if (_heldTransition.HasValue && ValidateHeldAction() != NavigationGuideStatus.Stale)
             return NavigationProfileReplacementStatus.ActionInProgress;
@@ -88,7 +88,7 @@ public abstract partial class Navigator2D
         bool published = false;
         bool open = true;
         Exception? navigationFailure = null;
-        _busy = true;
+        _motor.NavigatorBusy = true;
         try
         {
             Exception? physicalFailure;
@@ -111,7 +111,7 @@ public abstract partial class Navigator2D
         finally
         {
             open = false;
-            _busy = false;
+            _motor.NavigatorBusy = false;
         }
 
         void Publish()

@@ -20,7 +20,7 @@ namespace Trailblazer.Navigation.Motor;
 /// Attached carry uses transform-derived displacement and rotation. Departure transfer uses
 /// velocity sampled at the scout's local attachment point, not a physical force or impulse.
 /// </remarks>
-public class PlatformLocomotion : ILocomotion
+public class PlatformLocomotion : LocomotionModule
 {
     private TrailblazerWorldContext? _context;
     private PlatformSnapshot? _activePlatform;
@@ -43,11 +43,6 @@ public class PlatformLocomotion : ILocomotion
     #region Configuration State
 
     /// <summary>
-    /// Determines whether platform locomotion is enabled.
-    /// </summary>
-    private bool _isEnabled = true;
-
-    /// <summary>
     /// The height offset applied when interacting with moving platforms.
     /// </summary>
     public Fixed64 HeightAdjust = DefaultHeightAdjust;
@@ -56,19 +51,10 @@ public class PlatformLocomotion : ILocomotion
 
     #region Transient State
 
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
+    internal override void ClearState()
     {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!_isEnabled)
-            {
-                _preservePreviousTransformForAttachment = false;
-                this.ClearTransientState();
-            }
-        }
+        _preservePreviousTransformForAttachment = false;
+        base.ClearState();
     }
 
     /// <summary>
@@ -242,6 +228,12 @@ public class PlatformLocomotion : ILocomotion
         PreviousPlatform = ActivePlatform;
         IsNewPlatform = false;
         _preservePreviousTransformForAttachment = false;
+    }
+
+    internal override void Detach()
+    {
+        base.Detach();
+        _context = null;
     }
 
     internal void BindContext(TrailblazerWorldContext context)
@@ -441,7 +433,7 @@ public class PlatformLocomotion : ILocomotion
     #endregion
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         bool isEnabled = _isEnabled;
         Fixed64 heightAdjust = HeightAdjust;

@@ -387,6 +387,7 @@ public partial class NavMotor
     /// <summary>
     /// Calculates the maximum allowable speed in a given movement direction.
     /// </summary>
+    /// <remarks>Disabling Move suppresses walking and air steering. Flight and swimming have their own controls.</remarks>
     /// <param name="desiredMovementDirection">The movement direction to evaluate.</param>
     /// <param name="rate">The rate that dictates the maximum speed allowed.</param>
     /// <returns>The maximum speed possible in the specified direction.</returns>
@@ -401,7 +402,7 @@ public partial class NavMotor
         if (IsInLiquid)
             return GetLiquidHorizontalSpeed(desiredMovementDirection);
 
-        return GetGroundHorizontalSpeed(desiredMovementDirection, rate);
+        return Handler.Move.IsEnabled ? GetGroundHorizontalSpeed(desiredMovementDirection, rate) : Fixed64.Zero;
     }
 
     private Fixed64 GetFlightHorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate)

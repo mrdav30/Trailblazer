@@ -1049,7 +1049,8 @@ public class NavigatorSerializationTests : IDisposable
         sourceFall.IsControlledDescending = true;
         object payload = SerializationUtility.SerializeRecord(source.Motor, useMemoryPack);
 
-        var target = MockMotorAgentTestFactory.CreateFallingAgent(profile: profile);
+        var target = MockMotorAgentTestFactory.CreateFallingAgent(profile: profile.CreateForActor());
+        Assert.False(target.Motor.Handler.Fall.IsControlledDescending);
         SerializationUtility.PopulateRecord(target.Motor, payload, useMemoryPack);
 
         target.Motor.Handler.InstalledKinds.Should().Be(LocomotionKind.Core);

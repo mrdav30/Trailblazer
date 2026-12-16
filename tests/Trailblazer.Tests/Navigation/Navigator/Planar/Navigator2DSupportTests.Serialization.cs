@@ -25,8 +25,9 @@ public sealed partial class Navigator2DSupportTests
         using var context = Scene();
         using var restoredContext = Scene();
         var profile = JumpProfile(Settings).WithMove().WithControlledDescent(Fixed64.One, Fixed64.Two);
+        var targetProfile = profile.CreateForActor();
         using var source = new Host(profile, context);
-        using var restored = new Host(profile.WithJump(), restoredContext);
+        using var restored = new Host(targetProfile.WithJump(), restoredContext);
         source.Sample(Ground);
         source.RefreshSupport();
         Step(context, source, new NavigationInput2D(null, true));
@@ -40,11 +41,15 @@ public sealed partial class Navigator2DSupportTests
         var before = restored.Pose;
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, snapshot, memoryPack));
         restored.Pose.Should().Be(before);
-        restored.SetLocomotionProfile(profile);
-        var damaged = SerializationUtility.RemovePayloadEntry(snapshot, memoryPack, "Motor", "JumpStartTime");
+        restored.SetLocomotionProfile(targetProfile);
+        var damaged = SerializationUtility.RemovePayloadEntry(snapshot, memoryPack, "Motor", "Jump", "JumpStartTime");
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, damaged, memoryPack));
         restored.Pose.Should().Be(before);
+        restored.Locomotion.IsHoldingJump.Should().BeFalse();
+        restored.Locomotion.IsCoolingDown.Should().BeFalse();
         SerializationUtility.PopulateRecord(restored, snapshot, memoryPack);
+        restored.Locomotion.Move.Should().BeSameAs(targetProfile.Move);
+        restored.Locomotion.Jump.Should().BeSameAs(targetProfile.Jump);
         restored.Locomotion.IsHoldingJump.Should().BeTrue();
         restored.Locomotion.IsCoolingDown.Should().BeTrue();
         for (int i = 2; i <= 9; i++)
@@ -75,7 +80,7 @@ public sealed partial class Navigator2DSupportTests
         var root = document.RootElement;
         root.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(5);
         foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();
@@ -295,7 +300,8 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 2, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 3, "Motor", "SchemaVersion"),
-            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "MaxAirSpeed"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 4, "Motor", "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Move", "MaxAirSpeed"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "ControlledDescentControlMultiplier"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack,

@@ -24,6 +24,44 @@ public sealed class NavMotorApproachTests : IDisposable
     }
 
     [Fact]
+    public void DisabledMoveIgnoresSurfaceInputWhileGravityContinues()
+    {
+        var agent = CreateGroundAgent();
+        var context = TestWorld.Context;
+        ILocomotion move = agent.Motor.Handler.Move;
+        move.IsEnabled = false;
+        context.Simulate();
+        var disabled = Traverse(agent, CreateRequest(agent, Vector3d.Right));
+        context.LateSimulate();
+        Assert.Equal(Fixed64.Zero, disabled.Move.X);
+        disabled.Move.Y.Should().BeLessThan(Fixed64.Zero);
+        agent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast).Should().Be(Fixed64.Zero);
+
+        move.IsEnabled = true;
+        context.Simulate();
+        var enabled = Traverse(agent, CreateRequest(agent, Vector3d.Right));
+        context.LateSimulate();
+        enabled.Move.X.Should().BeGreaterThan(Fixed64.Zero);
+        enabled.Move.Y.Should().Be(disabled.Move.Y);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisabledMoveLeavesFlightAndSwimmingAvailable(bool flying)
+    {
+        var agent = CreateThreeDimensionalAgent(flying, Fixed64.Zero);
+        agent.Motor.Handler.Move.IsEnabled = false;
+        var request = CreateRequest(agent, Vector3d.Right);
+        request.IsRequestingFlight = flying;
+        request.IsRequestingSwim = !flying;
+        TestWorld.Context.Simulate();
+        var result = Traverse(agent, request);
+        TestWorld.Context.LateSimulate();
+        result.Move.X.Should().Be(Fixed64.Quarter);
+    }
+
+    [Fact]
     public void PlanarAndSpatialMoveShareTheGroundVelocityBudget()
     {
         var spatial = CreateGroundAgent();

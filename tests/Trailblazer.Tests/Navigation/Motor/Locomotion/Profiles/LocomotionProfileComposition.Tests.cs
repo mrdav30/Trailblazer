@@ -1,4 +1,5 @@
 using System;
+using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation.Motor;
 using Xunit;
@@ -12,6 +13,105 @@ public sealed class LocomotionProfileCompositionTests : IDisposable
     {
         TestWorld.Reset();
         GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public void DefaultSlopeTuningBelongsToOneActor()
+    {
+        var first = LocomotionProfile.CreateDefault();
+        var second = LocomotionProfile.CreateDefault();
+        var firstKeys = first.Move.SlopeSpeedMultiplier.Keyframes;
+        var secondKeys = second.Move.SlopeSpeedMultiplier.Keyframes;
+        Assert.NotSame(firstKeys, secondKeys);
+        Assert.NotSame(firstKeys, MoveLocomotion.DefaultSlopeSpeedModifier.Keyframes);
+        var original = secondKeys[0];
+        firstKeys[0] = new FixedCurveKey(original.Time, Fixed64.Zero);
+        Assert.Equal(original, secondKeys[0]);
+    }
+
+    [Fact]
+    public void CreateForActorCopiesTuningWithoutContinuingTheSourceActorsTraversal()
+    {
+        var source = TestWorld.Bind(new LocomotionHandler()).ToProfile();
+        source.Move.MaxFastSpeed = (Fixed64)9;
+        source.Move.FrameVelocity = Vector3d.Right;
+        source.Move.SlopeSpeedMultiplier = new FixedCurve(FixedCurveMode.Step,
+            new FixedCurveKey(default, Fixed64.One), new FixedCurveKey(default, Fixed64.Two));
+        source.Fall.IsFalling = true;
+        source.Fall.CanControlDescent = true;
+        source.Platform.HeightAdjust = Fixed64.Two;
+        source.Platform.PlatformVelocity = Vector3d.Forward;
+        source.Jump!.BaseJumpHeight = (Fixed64)3;
+        source.Jump.RegisterJump();
+        source.Slide!.IsEnabled = false;
+        source.Slide.SlidingSpeed = Fixed64.Two;
+        source.Water!.MaxSwimSpeed = (Fixed64)6;
+        source.Water.IsSwimming = true;
+        source.Fly!.MaxAscendSpeed = (Fixed64)4;
+        source.Fly.IsFlying = true;
+        source.Climb!.AllowLateralTraverse = false;
+        source.Climb.ClimbResolver = new Resolver();
+        source.Climb.IsClimbing = true;
+
+        var actor = source.CreateForActor();
+        Assert.Equal(LocomotionKind.All, actor.InstalledKinds);
+        Assert.Equal((Fixed64)9, actor.Move.MaxFastSpeed);
+        Assert.Equal(Vector3d.Zero, actor.Move.FrameVelocity);
+        Assert.Equal(source.Move.SlopeSpeedMultiplier, actor.Move.SlopeSpeedMultiplier);
+        Assert.NotSame(source.Move.SlopeSpeedMultiplier.Keyframes, actor.Move.SlopeSpeedMultiplier.Keyframes);
+        Assert.True(actor.Fall.CanControlDescent);
+        Assert.False(actor.Fall.IsFalling);
+        Assert.Equal(Fixed64.Two, actor.Platform.HeightAdjust);
+        Assert.Equal(Vector3d.Zero, actor.Platform.PlatformVelocity);
+        Assert.Equal((Fixed64)3, actor.Jump!.BaseJumpHeight);
+        Assert.Equal(0, actor.Jump.JumpCount);
+        Assert.False(actor.Jump.IsCoolingDown);
+        Assert.Throws<InvalidOperationException>(actor.Jump.RegisterJump);
+        Assert.False(actor.Slide!.IsEnabled);
+        Assert.Equal(Fixed64.Two, actor.Slide.SlidingSpeed);
+        Assert.Equal((Fixed64)6, actor.Water!.MaxSwimSpeed);
+        Assert.False(actor.Water.IsSwimming);
+        Assert.Equal((Fixed64)4, actor.Fly!.MaxAscendSpeed);
+        Assert.False(actor.Fly.IsFlying);
+        Assert.False(actor.Climb!.AllowLateralTraverse);
+        Assert.False(actor.Climb.IsClimbing);
+        Assert.Null(actor.Climb.ClimbResolver);
+
+        var motor = MockMotorAgentTestFactory.CreateJumpReadyAgent(profile: actor).Motor;
+        Assert.Same(actor.Jump, motor.Handler.Jump);
+        motor.Handler.Jump!.RegisterJump();
+        actor.Slide.IsEnabled = true;
+        Assert.False(source.Slide.IsEnabled);
+        Assert.Equal(1, source.Jump.JumpCount);
+        Assert.Equal(Vector3d.Right, source.Move.FrameVelocity);
+    }
+
+    [Fact]
+    public void CreateForActorPreservesAbsentSlotsAndUninitializedSlopeCurve()
+    {
+        var source = LocomotionProfile.CreateCoreOnly();
+        source.Move.ModifySpeedOnSlope = false;
+        source.Move.SlopeSpeedMultiplier = default;
+        var copy = source.CreateForActor();
+        Assert.Equal(LocomotionKind.Core, copy.InstalledKinds);
+        Assert.False(copy.Move.ModifySpeedOnSlope);
+        Assert.Null(copy.Move.SlopeSpeedMultiplier.Keyframes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RestoredDefaultCurveDoesNotAliasAnotherActor(bool memoryPack)
+    {
+        var payload = SerializationUtility.SerializeRecord(new MoveLocomotion(), memoryPack);
+        var first = new MoveLocomotion();
+        var second = new MoveLocomotion();
+        SerializationUtility.PopulateRecord(first, payload, memoryPack);
+        SerializationUtility.PopulateRecord(second, payload, memoryPack);
+        Assert.Equal(MoveLocomotion.DefaultSlopeSpeedModifier, first.SlopeSpeedMultiplier);
+        Assert.NotSame(first.SlopeSpeedMultiplier.Keyframes, second.SlopeSpeedMultiplier.Keyframes);
     }
 
     [Fact]
@@ -158,5 +258,11 @@ public sealed class LocomotionProfileCompositionTests : IDisposable
         profile.Water.Should().BeNull();
         profile.Fly.Should().BeSameAs(handler.Fly);
         profile.Climb.Should().BeSameAs(handler.Climb);
+    }
+
+    private sealed class Resolver : IClimbAffordanceResolver
+    {
+        public bool TryResolveClimbAffordance(TrekRequest request, TransitState currentState, out ClimbAffordanceSnapshot snapshot)
+            => throw new InvalidOperationException("A profile must not consult its source actor's resolver.");
     }
 }

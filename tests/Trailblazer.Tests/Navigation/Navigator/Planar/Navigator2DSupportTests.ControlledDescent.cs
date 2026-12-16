@@ -145,7 +145,7 @@ public sealed partial class Navigator2DSupportTests
             .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Quarter).WithoutJump();
         profile.ControlledDescentEnabled.Should().BeTrue();
         profile.JumpEnabled.Should().BeFalse();
-        using var host = new Host(profile, context);
+        using var host = new Host(profile.CreateForActor(), context);
         var deploy = new NavigationInput2D(-Vector2d.Right, false).WithControlledDescent();
         Step(context, host, default);
         Step(context, host, default);

@@ -32,8 +32,8 @@ public sealed partial class NavMotor2D
         _preparedMove = default;
         // Cooldown advances before admission, even on certified steps and authored actions.
         _jump = default;
-        if (Locomotion.Jump.Cooldown is Fixed64 elapsed)
-            _jump.Cooldown = JumpTiming.AdvanceCooldown(elapsed, _context.DeltaTime, Locomotion.Profile.Jump!.CooldownTime);
+        if (Locomotion.Jump?.State.Cooldown is Fixed64 elapsed)
+            _jump.Cooldown = JumpTiming.AdvanceCooldown(elapsed, _context.DeltaTime, Locomotion.Jump.CooldownTime);
     }
 
     private Fixed64 MoveDistance(Fixed64 deltaTime, bool controlled = false)
@@ -90,7 +90,7 @@ public sealed partial class NavMotor2D
     private Vector2d PrepareAirborneCenter(Vector2d center, in NavigationInput2D input, bool controlled, Fixed64 deltaTime)
     {
         var profile = Locomotion.Profile;
-        if (profile.Jump is JumpLocomotion2D tuning)
+        if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true } tuning)
             return PrepareImpulse(center, input, tuning, controlled, deltaTime);
 
         if (_preparedJump)

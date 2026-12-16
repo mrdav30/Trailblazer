@@ -92,9 +92,11 @@ stages each frame's target and reconciles accepted motion through the same
 directly. For top-down or side-view setup, pass `NavigationMotorSettings2D` to
 the constructor, or pass a
 [`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D)
-as the first argument. A profile is immutable and can be reused across actors.
-This constructor initializer excerpt assumes your host supplies the context,
-map, identity, pose, body profile, and motor settings.
+as the first argument. To
+[share tuning across actors](NavMotor.md#share-tuning-across-actors), pass
+`template.CreateForActor()` for each actor. This constructor initializer excerpt
+assumes your host supplies the context, map, identity, pose, body profile, and
+motor settings.
 
 ```csharp
 : base(new LocomotionProfile2D(settings).WithoutJump(),
@@ -106,6 +108,17 @@ input keeps movement, gravity, support, and carrier motion active. The body
 profile still controls navigation capabilities, including admission for authored
 traversal actions. The handler exposes the installed tuning through
 `navigator.Locomotion.Profile`.
+
+Move and Jump implement `ILocomotion`. Move is always installed. A positive jump
+speed installs Jump. Check `Move.IsGradual` and `Jump?.UsesImpulse` for the
+selected behaviors. Use `WithMove(null)` for immediate movement or
+`WithJump(null)` for settings-only launches.
+
+Between frames, set `navigator.Locomotion.Move.IsEnabled = false` to pause
+manual and guided travel. Valid guidance remains active. Free motion still
+applies gravity and carrier displacement. Disabling Jump clears its hold and
+cooldown. Accepted vertical motion continues and spent launches still count.
+Disabled input leaves guidance intact.
 
 ### Tune planar movement
 

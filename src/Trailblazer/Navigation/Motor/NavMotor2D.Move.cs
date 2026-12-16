@@ -70,7 +70,10 @@ public sealed partial class NavMotor2D
 
     internal Fixed64 PrepareGuideDistance(Vector2d delta, Fixed64 length, Fixed64 deltaTime)
     {
-        if (Locomotion.Profile.Move is not MoveLocomotion2D tuning)
+        var tuning = Locomotion.Move;
+        if (!tuning.IsEnabled)
+            return Fixed64.Zero;
+        if (!tuning.IsGradual)
             return MoveDistance(deltaTime);
 
         // Certified stages use ground rates even across unsupported step bends. Project only along the leg.

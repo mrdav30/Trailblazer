@@ -18,7 +18,7 @@ namespace Trailblazer.Navigation.Motor;
 /// This locomotion module determines when the scout should slide based on terrain steepness
 /// and controls how much influence the scout has over the slide direction and speed.
 /// </remarks>
-public class SlideLocomotion : ILocomotion
+public class SlideLocomotion : LocomotionModule
 {
     #region Constants
 
@@ -48,11 +48,6 @@ public class SlideLocomotion : ILocomotion
     #region Configuration State
 
     /// <summary>
-    /// Determines whether sliding mechanics are enabled.
-    /// </summary>
-    private bool _isEnabled = true;
-
-    /// <summary>
     /// The speed at which the scout slides when on a steep surface.
     /// </summary>
     public Fixed64 SlidingSpeed = DefaultSlidingSpeed;
@@ -74,18 +69,6 @@ public class SlideLocomotion : ILocomotion
 
     #region Transient State
 
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!_isEnabled)
-                this.ClearTransientState();
-        }
-    }
-
     /// <summary>
     /// Indicates whether the scout is currently sliding.
     /// </summary>
@@ -95,7 +78,7 @@ public class SlideLocomotion : ILocomotion
     #endregion
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref SlidingSpeed, "SlidingSpeed", DefaultSlidingSpeed);

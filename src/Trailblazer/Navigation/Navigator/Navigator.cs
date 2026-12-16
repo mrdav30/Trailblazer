@@ -411,7 +411,14 @@ public abstract partial class Navigator : INavigate, IRecordable
         _steering = new NavSteering(context);
         _steering.BindPendingTransitionOwner(this);
 
-        _motor = new NavMotor(context, _frameCondition, CreateLocomotionProfile());
+        if (_motor == null)
+            _motor = new NavMotor(context, _frameCondition, CreateLocomotionProfile());
+        else
+        {
+            // A pooled actor may retain its own modules across activations.
+            _motor.OnInitialize(_frameCondition, CreateLocomotionProfile());
+            _motor.Events = new NavMotorEvents();
+        }
         _motor.SetVelocity(Velocity);
 
         _turning = new NavTurning(context, Radius);

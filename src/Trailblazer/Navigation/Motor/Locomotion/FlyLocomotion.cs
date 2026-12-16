@@ -18,7 +18,7 @@ namespace Trailblazer.Navigation.Motor;
 /// Flight is distinct from both jumping and falling.
 /// It provides active air control, optional gravity cancellation, and controlled ascent or descent.
 /// </remarks>
-public class FlyLocomotion : ILocomotion
+public class FlyLocomotion : LocomotionModule
 {
     #region Constants
 
@@ -50,8 +50,6 @@ public class FlyLocomotion : ILocomotion
     #endregion
 
     #region Configuration State
-
-    private bool _isEnabled = true;
 
     /// <summary>
     /// Determines whether the scout is allowed to enter controlled flight.
@@ -87,18 +85,6 @@ public class FlyLocomotion : ILocomotion
 
     #region Transient State
 
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!_isEnabled)
-                this.ClearTransientState();
-        }
-    }
-
     /// <summary>
     /// Indicates whether controlled flight is currently active.
     /// </summary>
@@ -108,7 +94,7 @@ public class FlyLocomotion : ILocomotion
     #endregion
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref CanFly, "CanFly", true);

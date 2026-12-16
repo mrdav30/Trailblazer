@@ -51,7 +51,7 @@ public sealed partial class GravitasNavigator2DSupportTests
             MapId, new Guid("108feade-5baf-4fb7-bab7-92f6ac3ccd2b"), Standing, settings, supportProbeDistance: probeDistance);
         var standalone = new NavMotor2D(navigation, NavigationMode2D.SideView,
             new NavigationMotionResult2D(controlled.Pose, controlled.SupportStatus, controlled.Support),
-            profile, Standing.Capabilities, Standing.MinimumSupportNormalDot);
+            profile.CreateForActor(), Standing.Capabilities, Standing.MinimumSupportNormalDot);
         var steer = new NavigationInput2D(-Vector2d.Right, false).WithControlledDescent();
         AdvanceBoth(default);
         AdvanceBoth(default);
@@ -98,7 +98,7 @@ public sealed partial class GravitasNavigator2DSupportTests
     }
 
     [Fact]
-    public void SideViewMove_SharedProfileUsesEachActorsGroundOrAirRatesUntilLanding()
+    public void SideViewMove_UsesEachActorsGroundOrAirRatesUntilLanding()
     {
         using var world = new GridWorld();
         using var navigation = TrailblazerWorldContext.Attach(world);
@@ -113,7 +113,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         var probe = Fixed64.FromFraction(1, 64);
         using var walker = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, left, Standing),
             MapId, new Guid("29745882-747a-4991-a75d-c911d79677bd"), Standing, supportProbeDistance: probe);
-        using var faller = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, right, Standing),
+        using var faller = new GravitasNavigator2D(profile.CreateForActor(), navigation, CreateCapsule(physics, right, Standing),
             MapId, new Guid("4149ebac-1a52-455c-9ae8-d308525a5be8"), Standing, supportProbeDistance: probe);
         walker.RefreshSupport();
         faller.RefreshSupport();
@@ -131,6 +131,8 @@ public sealed partial class GravitasNavigator2DSupportTests
         Step(null, 0, 0);
         faller.IsGrounded.Should().BeTrue();
         Step(Vector2d.Right, 2, 2);
+        walker.Locomotion.Move.IsEnabled = false;
+        Step(Vector2d.Right, 0, 4);
 
         void Step(Vector2d? input, int walkerSpeed, int fallerSpeed)
         {
@@ -196,7 +198,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         GravitasNavigator2D Create(Fixed64 x, Guid id)
         {
             var capsule = CreateCapsule(physics, new Vector2d(x, floor), body);
-            var actor = new GravitasNavigator2D(profile, navigation, capsule, MapId, id, body,
+            var actor = new GravitasNavigator2D(profile.CreateForActor(), navigation, capsule, MapId, id, body,
                 supportProbeDistance: Fixed64.FromFraction(1, 64));
             actor.RefreshSupport();
             return actor;
@@ -228,12 +230,13 @@ public sealed partial class GravitasNavigator2DSupportTests
         var bodyProfile = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
             Fixed64.Zero, Fixed64.Zero, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Jump);
         var speed = new NavigationMotorSettings2D((Fixed64)16, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
-        var jumping = new LocomotionProfile2D(speed);
+        var jumperProfile = new LocomotionProfile2D(speed);
+        var walkerProfile = jumperProfile.CreateForActor();
         var left = new Vector2d(-(Fixed64)2, Fixed64.One + Fixed64.Half);
         var right = new Vector2d(Fixed64.Two, left.Y);
-        using var jumper = new GravitasNavigator2D(jumping, navigation, CreateCapsule(physics, left, bodyProfile), MapId,
+        using var jumper = new GravitasNavigator2D(jumperProfile, navigation, CreateCapsule(physics, left, bodyProfile), MapId,
             new Guid("924bf165-7017-4b87-9cf0-d8e27871bc4a"), bodyProfile, supportProbeDistance: Fixed64.Quarter);
-        using var walker = new GravitasNavigator2D(jumping.WithoutJump(), navigation, CreateCapsule(physics, right, bodyProfile),
+        using var walker = new GravitasNavigator2D(walkerProfile.WithoutJump(), navigation, CreateCapsule(physics, right, bodyProfile),
             MapId, new Guid("9fe9c190-59a4-474f-ac0a-9c90d0c6dee8"), bodyProfile, supportProbeDistance: Fixed64.Quarter);
         jumper.RefreshSupport();
         walker.RefreshSupport();
@@ -250,10 +253,9 @@ public sealed partial class GravitasNavigator2DSupportTests
         jumper.IsGrounded.Should().BeFalse();
         walker.IsGrounded.Should().BeTrue();
 
-        var walking = jumping.WithoutJump();
         var support = walker.Support;
-        jumper.SetLocomotionProfile(walking);
-        walker.SetLocomotionProfile(jumping);
+        jumper.SetLocomotionProfile(jumperProfile.WithoutJump());
+        walker.SetLocomotionProfile(walkerProfile);
         walker.IsGrounded.Should().BeTrue();
         walker.Support.Should().Be(support);
         AdvanceBoth();

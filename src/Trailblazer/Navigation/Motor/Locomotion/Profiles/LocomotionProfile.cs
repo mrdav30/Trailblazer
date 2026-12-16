@@ -10,8 +10,9 @@ using System;
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>
-/// Describes the installed locomotion modules for a object motor.
+/// Describes the installed locomotion modules for one actor's motor.
 /// </summary>
+/// <remarks>Modules carry live state. Use <see cref="CreateForActor"/> to reuse tuning on another actor.</remarks>
 public sealed class LocomotionProfile
 {
     /// <summary>
@@ -121,4 +122,95 @@ public sealed class LocomotionProfile
         return new LocomotionProfileBuilder(includeOptionalLocomotions: false).Build();
     }
 
+    /// <summary>Creates fresh modules with the same built-in tuning, enabled flags and installed kinds.</summary>
+    /// <remarks>
+    /// Runtime state, world bindings and the host's climb resolver stay with the original actor.
+    /// A derived module contributes only its built-in settings. Use a host factory for custom types.
+    /// </remarks>
+    public LocomotionProfile CreateForActor() => new(
+        new MoveLocomotion(Move.SlopeSpeedMultiplier)
+        {
+            IsEnabled = Move.IsEnabled,
+            MaxSlowSpeed = Move.MaxSlowSpeed,
+            MaxModerateSpeed = Move.MaxModerateSpeed,
+            MaxFastSpeed = Move.MaxFastSpeed,
+            MaxSidewaysSpeed = Move.MaxSidewaysSpeed,
+            MaxBackwardsSpeed = Move.MaxBackwardsSpeed,
+            MaxGroundAcceleration = Move.MaxGroundAcceleration,
+            MaxAirAcceleration = Move.MaxAirAcceleration,
+            MoveSpeedMultiplier = Move.MoveSpeedMultiplier,
+            ModifySpeedOnSlope = Move.ModifySpeedOnSlope,
+            SlopeLimit = Move.SlopeLimit,
+            WaterDragFactor = Move.WaterDragFactor
+        },
+        new FallLocomotion
+        {
+            IsEnabled = Fall.IsEnabled,
+            MaxFallHeight = Fall.MaxFallHeight,
+            FallControlMultiplier = Fall.FallControlMultiplier,
+            CanControlDescent = Fall.CanControlDescent,
+            ControlledDescentTerminalSpeed = Fall.ControlledDescentTerminalSpeed,
+            ControlledDescentDeceleration = Fall.ControlledDescentDeceleration,
+            ControlledDescentControlMultiplier = Fall.ControlledDescentControlMultiplier
+        },
+        new PlatformLocomotion
+        {
+            IsEnabled = Platform.IsEnabled,
+            HeightAdjust = Platform.HeightAdjust
+        },
+        Jump == null ? null : new JumpLocomotion
+        {
+            IsEnabled = Jump.IsEnabled,
+            MaxJumpCount = Jump.MaxJumpCount,
+            CooldownTime = Jump.CooldownTime,
+            AvoidGroundingTimer = Jump.AvoidGroundingTimer,
+            BaseJumpHeight = Jump.BaseJumpHeight,
+            ExtraJumpHeight = Jump.ExtraJumpHeight,
+            JumpControlMultiplier = Jump.JumpControlMultiplier,
+            PerpendicularJumpAmount = Jump.PerpendicularJumpAmount,
+            SteepPerpendicularJumpAmount = Jump.SteepPerpendicularJumpAmount
+        },
+        Slide == null ? null : new SlideLocomotion
+        {
+            IsEnabled = Slide.IsEnabled,
+            SlidingSpeed = Slide.SlidingSpeed,
+            SidewaysControl = Slide.SidewaysControl,
+            SpeedControl = Slide.SpeedControl
+        },
+        Water == null ? null : new WaterLocomotion
+        {
+            IsEnabled = Water.IsEnabled,
+            CanSwim = Water.CanSwim,
+            CanBreachWater = Water.CanBreachWater,
+            CanDrown = Water.CanDrown,
+            MaxSwimSpeed = Water.MaxSwimSpeed,
+            MaxSwimSidewaysSpeed = Water.MaxSwimSidewaysSpeed,
+            MaxWaterAcceleration = Water.MaxWaterAcceleration,
+            SwimAccelerationModifier = Water.SwimAccelerationModifier,
+            BuoyancyFactor = Water.BuoyancyFactor,
+            BreachJumpMultiplier = Water.BreachJumpMultiplier,
+            HoldBreathTime = Water.HoldBreathTime,
+            BreathRegenerateIncrement = Water.BreathRegenerateIncrement
+        },
+        Fly == null ? null : new FlyLocomotion
+        {
+            IsEnabled = Fly.IsEnabled,
+            CanFly = Fly.CanFly,
+            MaxFlySpeed = Fly.MaxFlySpeed,
+            MaxAscendSpeed = Fly.MaxAscendSpeed,
+            MaxDescendSpeed = Fly.MaxDescendSpeed,
+            MaxFlyAcceleration = Fly.MaxFlyAcceleration,
+            GravityCompensation = Fly.GravityCompensation
+        },
+        Climb == null ? null : new ClimbLocomotion
+        {
+            IsEnabled = Climb.IsEnabled,
+            CanClimb = Climb.CanClimb,
+            MaxClimbSpeed = Climb.MaxClimbSpeed,
+            MaxClimbAcceleration = Climb.MaxClimbAcceleration,
+            GravityCompensationWhileClimbing = Climb.GravityCompensationWhileClimbing,
+            ClimbStartTolerance = Climb.ClimbStartTolerance,
+            AllowLateralTraverse = Climb.AllowLateralTraverse,
+            ValidateActiveMantleWithHost = Climb.ValidateActiveMantleWithHost
+        });
 }

@@ -20,7 +20,7 @@ namespace Trailblazer.Navigation.Motor;
 /// This locomotion component determines how high the scout can jump, how much control they retain mid-air,
 /// and enforces a cooldown period between consecutive jumps.
 /// </remarks>
-public class JumpLocomotion : ILocomotion
+public class JumpLocomotion : LocomotionModule
 {
     private TrailblazerWorldContext? _context;
 
@@ -64,12 +64,6 @@ public class JumpLocomotion : ILocomotion
     #endregion
 
     #region Configuration State
-
-    /// <summary>
-    /// Determines whether jumping is enabled.
-    /// If disabled, the scout will be unable to jump.
-    /// </summary>
-    private bool _isEnabled = true;
 
     /// <summary>
     /// Maximum number of consecutive jumps allowed (e.g., 2 = double jump).
@@ -117,18 +111,6 @@ public class JumpLocomotion : ILocomotion
     #endregion
 
     #region Transient State
-
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!_isEnabled)
-                this.ClearTransientState();
-        }
-    }
 
     /// <summary>
     /// Indicates whether the scout is currently performing a jump.
@@ -246,6 +228,12 @@ public class JumpLocomotion : ILocomotion
         IsHoldingJump = false;
     }
 
+    internal override void Detach()
+    {
+        base.Detach();
+        _context = null;
+    }
+
     internal void BindContext(TrailblazerWorldContext context)
     {
         TrailblazerWorldContext.ThrowIfUnusable(context);
@@ -255,7 +243,7 @@ public class JumpLocomotion : ILocomotion
     #endregion
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         int schemaVersion = 1;
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);

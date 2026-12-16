@@ -11,6 +11,46 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DSupportTests
 {
     [Fact]
+    public void FailedRegistrationAndDisposalReleaseModuleOwnership()
+    {
+        using var context = Scene();
+        var profile = new LocomotionProfile2D(Settings).WithJump();
+        using (var first = new Host(context))
+            Assert.Throws<InvalidOperationException>(() => new Host(profile, context));
+
+        using (var retry = new Host(profile, context))
+        {
+            retry.OnRead = () => Assert.Throws<InvalidOperationException>(() => profile.Move.IsEnabled = false);
+            retry.Sample(Ground);
+            retry.RefreshSupport();
+            Assert.True(profile.Move.IsEnabled);
+        }
+        using var next = new Host(profile, context);
+        Assert.Same(profile.Jump, next.Locomotion.Jump);
+    }
+
+    [Fact]
+    public void DisabledMoveLeavesCarrierTravelAndGravityIntact()
+    {
+        using var context = Scene();
+        using var host = new Host(context);
+        var carrier = new NavigationCarrier2D(7, 11, default, default);
+        host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One, carrier));
+        host.RefreshSupport();
+        host.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, Fixed64.Zero);
+        host.Locomotion.Move.IsEnabled = false;
+        var walkLeft = new NavigationInput2D(-Vector2d.Right, false);
+        Step(context, host, walkLeft);
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
+        host.Velocity.Should().Be(Vector2d.Right * (Fixed64)4);
+
+        host.Sample(null);
+        host.RefreshSupport();
+        Step(context, host, walkLeft);
+        host.Velocity.Should().Be(-Vector2d.Forward);
+    }
+
+    [Fact]
     public void GradualMoveResumesFromAcceptedTangentSpeedAfterSlopeClipping()
     {
         using var context = Scene();
@@ -181,13 +221,13 @@ public sealed partial class Navigator2DSupportTests
 
         var reduced = new LocomotionProfile2D(new NavigationMotorSettings2D(
             Settings.MoveSpeed, Fixed64.Zero, (Fixed64)8, Fixed64.Two, maxJumpCount: 1));
-        var disabled = reduced.WithoutJump();
+        var restoredProfile = reduced.CreateForActor();
         var accepted = host.Pose;
-        host.SetLocomotionProfile(disabled);
+        host.SetLocomotionProfile(reduced.WithoutJump());
         host.Pose.Should().Be(accepted);
         host.Velocity.Y.Should().Be((Fixed64)3);
         object record = SerializationUtility.SerializeRecord(host, memoryPack);
-        using var restored = new Host(disabled, restoredContext, pose: accepted);
+        using var restored = new Host(restoredProfile.WithoutJump(), restoredContext, pose: accepted);
         SerializationUtility.PopulateRecord(restored, record, memoryPack);
         Step(context, host, jump);
         Step(restoredContext, restored, jump);
@@ -195,7 +235,7 @@ public sealed partial class Navigator2DSupportTests
         restored.Velocity.Y.Should().Be(Fixed64.FromFraction(5, 2));
 
         host.SetLocomotionProfile(reduced);
-        restored.SetLocomotionProfile(reduced);
+        restored.SetLocomotionProfile(restoredProfile);
         Step(context, host, jump);
         Step(restoredContext, restored, jump);
         restored.Pose.Should().Be(host.Pose);
@@ -229,14 +269,14 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         var jumping = new LocomotionProfile2D(Settings);
-        var walking = jumping.WithoutJump();
+        var walking = jumping.CreateForActor().WithoutJump();
         walking.WithoutJump().Settings.Should().Be(walking.Settings);
         jumping.JumpEnabled.Should().BeTrue();
         walking.JumpEnabled.Should().BeFalse();
         using var jumper = new Host(jumping, context);
         using var walker = new Host(walking, context, id: Guid.Parse("b48301f7-1501-4a50-ba3a-096ee82b4469"),
             pose: new NavigationPose2D(-Vector2d.Right, Fixed64.Zero));
-        using var otherJumper = new Host(jumping, context, id: Guid.Parse("2bc6d0f1-52e3-4ff2-b3dd-9d2144ac1c85"),
+        using var otherJumper = new Host(jumping.CreateForActor(), context, id: Guid.Parse("2bc6d0f1-52e3-4ff2-b3dd-9d2144ac1c85"),
             pose: new NavigationPose2D(Vector2d.Right, Fixed64.Zero));
         jumper.Locomotion.Should().NotBeSameAs(otherJumper.Locomotion);
         jumper.Sample(Ground);
@@ -292,10 +332,9 @@ public sealed partial class Navigator2DSupportTests
         using var context = Scene();
         using var restoredContext = Scene();
         using var incompatibleContext = Scene();
-        var profile = new LocomotionProfile2D(Settings);
         using var source = new Host(context);
-        using var restored = new Host(profile, restoredContext);
-        using var incompatible = new Host(profile.WithoutJump(), incompatibleContext);
+        using var restored = new Host(source.Locomotion.Profile.CreateForActor(), restoredContext);
+        using var incompatible = new Host(source.Locomotion.Profile.CreateForActor().WithoutJump(), incompatibleContext);
         source.Sample(Ground);
         source.RefreshSupport();
         Step(context, source, new NavigationInput2D(-Vector2d.Right, true));

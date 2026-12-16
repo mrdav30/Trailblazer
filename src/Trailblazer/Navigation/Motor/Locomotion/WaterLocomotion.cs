@@ -19,7 +19,7 @@ namespace Trailblazer.Navigation.Motor;
 /// This locomotion module owns liquid-medium runtime state. Active swim input is one capability inside
 /// that model alongside passive floating, sinking, breach behavior, and dive-time tracking.
 /// </remarks>
-public class WaterLocomotion : ILocomotion
+public class WaterLocomotion : LocomotionModule
 {
     private TrailblazerWorldContext? _context;
 
@@ -68,11 +68,6 @@ public class WaterLocomotion : ILocomotion
     #endregion
 
     #region Configuration State
-
-    /// <summary>
-    /// Determines whether water traversal mechanics are enabled.
-    /// </summary>
-    private bool _isEnabled = true;
 
     /// <summary>
     /// Determines whether the scout can actively swim while in water.
@@ -136,18 +131,6 @@ public class WaterLocomotion : ILocomotion
     #endregion
 
     #region Transient State
-
-    /// <inheritdoc cref="ILocomotion.IsEnabled"/>
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set
-        {
-            _isEnabled = value;
-            if (!_isEnabled)
-                this.ClearTransientState();
-        }
-    }
 
     /// <summary>
     /// Indicates whether the scout is currently under active swimming control.
@@ -219,6 +202,12 @@ public class WaterLocomotion : ILocomotion
             UnderwaterTimer = Fixed64.Zero;
     }
 
+    internal override void Detach()
+    {
+        base.Detach();
+        _context = null;
+    }
+
     internal void BindContext(TrailblazerWorldContext context)
     {
         TrailblazerWorldContext.ThrowIfUnusable(context);
@@ -226,7 +215,7 @@ public class WaterLocomotion : ILocomotion
     }
 
     /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
+    public override void RecordData(IChronicler chronicler)
     {
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref CanSwim, "CanSwim", true);

@@ -45,7 +45,7 @@ public abstract partial class Navigator2D
         }
         finally
         {
-            _busy = false;
+            _motor.NavigatorBusy = false;
         }
     }
 

@@ -31,7 +31,7 @@ public abstract partial class Navigator2D : IRecordable
             EnsureAvailable();
         else
             EnsureIdle();
-        _busy = true;
+        _motor.NavigatorBusy = true;
         try
         {
             var epoch = loading ? _motor.CaptureFrame() : default;
@@ -64,7 +64,7 @@ public abstract partial class Navigator2D : IRecordable
         }
         finally
         {
-            _busy = false;
+            _motor.NavigatorBusy = false;
         }
     }
 

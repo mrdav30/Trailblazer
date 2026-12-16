@@ -27,9 +27,9 @@ instead of burying it in notes.
     Both dimensions support `ILocomotion` discovery and per-actor copies of
     shared tuning through `CreateForActor()`. Both planar modes support gradual
     movement and braking. Side-view adds air control, ordinary fall limits,
-    controlled descent, tuned jumps and optional horizontal speed transfer
-    from moving carriers. Both motors share the speed clamp. Sliding comes
-    next, followed by flight, swimming and climbing.
+    controlled descent, tuned jumps, carrier departure and steep-slope
+    sliding. Both motors share the fall speed clamp and Slide defaults.
+    Flight comes next, followed by swimming and climbing.
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
   - Commit spatial jumps only when the host accepts the launch. Collect other
     improvements to 3D as planar modules establish stronger shared behavior.

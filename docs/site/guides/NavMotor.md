@@ -74,6 +74,13 @@ anchor's horizontal speed after a jump. Supply no further carry in the air. See
 [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for gravity
 and controlled descent. Side-view target rotation is zero.
 
+For [steep slopes](Navigator.md#slide-down-a-steep-ramp), install `WithSlide()`
+and supply the host's current `NavigationSupport2D` witness after each step.
+Prefer a walkable floor if both surfaces are in range. A completed miss or an
+unavailable sample ends the slide. The
+[standalone Slide tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSlide.Tests.cs)
+show how clipping affects the first airborne step.
+
 Pass a `LocomotionProfile2D` when constructing the motor or call
 `SetLocomotionProfile` after `LateSimulate()` and before the next `Simulate()`.
 Read the installed profile through `motor.Locomotion.Profile`.

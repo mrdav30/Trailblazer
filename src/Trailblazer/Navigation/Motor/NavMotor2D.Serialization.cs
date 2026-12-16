@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 7;
+    private const int RecordSchemaVersion = 8;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -59,6 +59,8 @@ public sealed partial class NavMotor2D : IRecordable
             RecordModule(chronicler, modules.Jump, "Jump");
         if (modules.Fall != null)
             RecordModule(chronicler, modules.Fall, "Fall");
+        if (modules.Slide != null)
+            RecordModule(chronicler, modules.Slide, "Slide");
 
         Vector2d center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
@@ -129,11 +131,13 @@ public sealed partial class NavMotor2D : IRecordable
         string? kind = loading ? null : RecordKind;
         int schema = loading ? 0 : RecordSchemaVersion;
         var settings = Locomotion.Profile.Settings;
+        int kinds = (int)Locomotion.InstalledKinds;
         var (mode, capabilities, normal) = (Mode, _capabilities, _minimumSupportNormalDot);
         var (speed, turn, gravity, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
             settings.JumpSpeed, settings.MaxJumpCount);
         RecordValues.Look(chronicler, ref kind, "Kind", null);
         RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
+        RecordValues.Look(chronicler, ref kinds, "InstalledKinds", 0);
         RecordValues.Look(chronicler, ref mode, "Mode", default);
         RecordValues.Look(chronicler, ref capabilities, "Capabilities", TraversalCapability.None);
         RecordValues.Look(chronicler, ref normal, "MinimumSupportNormalDot", Fixed64.Zero);
@@ -147,7 +151,8 @@ public sealed partial class NavMotor2D : IRecordable
         {
             ChronicleGuard.ThrowIfTrue(kind != RecordKind | schema != RecordSchemaVersion,
                 message: "Serialized NavMotor2D kind or schema is unsupported.");
-            ChronicleGuard.ThrowIfTrue(!(mode, capabilities, normal).Equals((Mode, _capabilities, _minimumSupportNormalDot))
+            ChronicleGuard.ThrowIfTrue(kinds != (int)Locomotion.InstalledKinds
+                | !(mode, capabilities, normal).Equals((Mode, _capabilities, _minimumSupportNormalDot))
                 | !(speed, turn, gravity, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians,
                     settings.Gravity, settings.JumpSpeed, settings.MaxJumpCount)),
                 message: "Serialized NavMotor2D must exactly match the configured mode, capabilities, and tuning.");

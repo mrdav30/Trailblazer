@@ -188,6 +188,9 @@ public sealed partial class NavMotor2D
     internal NavigationPose2D PrepareTarget(Vector2d center, in NavigationInput2D input,
         bool guidedStagePrepared = false, bool hasGuidance = false)
     {
+        if (!guidedStagePrepared && Locomotion.Slide is { IsSliding: true } slide)
+            return PrepareSlide(input, slide);
+
         // Grounding clears vertical velocity. Only a committed fall can affect either axis this frame.
         bool controlled = input.ControlledDescentRequested && Locomotion.VerticalVelocity < Fixed64.Zero
             && Locomotion.Profile.ControlledDescentEnabled;
@@ -250,6 +253,7 @@ public sealed partial class NavMotor2D
         Locomotion.Jump?.Restore(modules.Jump!);
         Locomotion.Fall?.Restore(modules.Fall!);
         Locomotion.Platform?.Restore(modules.Platform!);
+        Locomotion.Slide?.Restore(modules.Slide!);
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 

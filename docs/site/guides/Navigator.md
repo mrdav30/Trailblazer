@@ -111,15 +111,16 @@ traversal actions. The handler exposes the installed tuning through
 
 All planar modules implement `ILocomotion`. Top-down installs Move. Side-view
 installs the same `LocomotionKind.Core` set as spatial motors (Move, Platform,
-and Fall). A positive jump speed also installs Jump. Check `Move.IsGradual` and
+and Fall). A positive jump speed also installs Jump. Add
+[Slide](#slide-down-a-steep-ramp) for steep ramps. Check `Move.IsGradual` and
 `Jump?.UsesImpulse` for the selected behaviors. Use `WithMove(null)` for
 immediate movement or `WithJump(null)` for settings-only launches.
 
 Between frames, set `navigator.Locomotion.Move.IsEnabled = false` to pause
 manual and guided travel. Valid guidance remains active. Free motion still
-applies gravity and carrier displacement. Disabling Jump clears its hold and
-cooldown. Accepted vertical motion continues and spent launches still count.
-Disabled input leaves guidance intact.
+applies gravity, carrier displacement or neutral sliding. Disabling Jump clears
+its hold and cooldown. Accepted vertical motion continues and spent launches
+still count. Disabled input leaves guidance intact.
 
 ### Tune planar movement
 
@@ -348,6 +349,45 @@ anchor. Equal poses produce exact zero carry, including on rotated platforms.
 Failed lookup supplies no carry. Every accepted commit replaces the previous
 support sample, so fresh reattachment starts from its newly sampled carrier
 pose. Observable velocity includes accepted carry.
+
+### Slide down a steep ramp
+
+Call `WithSlide()` to enable downhill travel on steep side-view surfaces. The
+defaults come from spatial Slide (30 units/s, 1/2 speed control). To choose a
+slower ride, install a
+[`SlideLocomotion2D`](xref:Trailblazer.Navigation.Motor.SlideLocomotion2D)
+between frames. This example assumes an existing side-view Navigator.
+
+```csharp
+var slide = new SlideLocomotion2D(
+    (Fixed64)5, Fixed64.Half);
+var profile = navigator.Locomotion.Profile;
+navigator.SetLocomotionProfile(
+    profile.WithSlide(slide));
+navigator.RefreshSupport();
+```
+
+Report walkable support first. After a completed miss, the host can report a
+steep witness within its support probe distance. A rider can slide while
+stationary or descending when the normal points upward, has a horizontal
+component, and falls below `MinimumSupportNormalDot`. Walls and overhangs are
+ineligible. `Slide.IsSliding` describes the latest accepted sample for free
+motion. The rider stays upright and ungrounded, keeps spent jumps, and receives
+no carrier displacement.
+
+With the example tuning on a frictionless slope, neutral input requests 5
+units/s along the downhill tangent. Full uphill input brakes to 2.5 units/s.
+Full downhill input requests 7.5 units/s. Analog input scales the change. Use
+speed control 1 to allow a full stop or 0 to ignore steering. Disabled Move
+leaves neutral sliding active. Divide these speeds by one plus the witness
+friction. Unit friction halves them.
+
+Slide takes priority over ordinary Move, gravity and controlled descent.
+Certified guide stages and authored actions keep their own targets. Losing the
+witness ends Slide. The next free step applies gravity to the accepted downward
+speed, with no inherited horizontal drift. A walkable landing restores normal
+ground control. Disable Slide or use `WithoutSlide()` to keep ordinary airborne
+motion over steep surfaces. `WithSlide(null)` installs the defaults.
 
 ### Jump from a moving carrier
 

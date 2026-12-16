@@ -21,6 +21,7 @@ public sealed partial class NavMotor2D
     private Vector2d _preparedFacing;
     private bool _preparedJump;
     private bool _preparedControlled;
+    private bool _preparedSlide;
 
     internal Vector2d PreparedCarry { get; set; }
 
@@ -33,6 +34,7 @@ public sealed partial class NavMotor2D
         _preparedVertical = Locomotion.VerticalVelocity;
         _preparedJump = false;
         _preparedControlled = false;
+        _preparedSlide = false;
         _preparedMove = default;
         // Cooldown advances before admission, even on certified steps and authored actions.
         _jump = default;
@@ -68,13 +70,44 @@ public sealed partial class NavMotor2D
         return new NavigationPose2D(center, rotation);
     }
 
+    internal bool HasSlideSupport => Locomotion.Support is NavigationSupport2D support
+        && Locomotion.VerticalVelocity <= Fixed64.Zero && support.Normal.Y > Fixed64.Zero
+        && support.Normal.Y < _minimumSupportNormalDot && support.Normal.X != Fixed64.Zero;
+
+    private NavigationPose2D PrepareSlide(in NavigationInput2D input, SlideLocomotion2D slide)
+    {
+        PrepareSideViewFacing(input, Pose.Center);
+        var support = Locomotion.Support!.Value;
+        var normal = support.Normal;
+        Fixed64 direction = (Fixed64)normal.X.Sign();
+        Fixed64 inputX = Locomotion.Move.IsEnabled ? input.Move.GetValueOrDefault().X : Fixed64.Zero;
+        // Friction is a non-negative coefficient without an upper limit. Unit friction
+        // halves the speed. Stronger braking can stop the actor but never reverse travel.
+        Fixed64 factor = Fixed64.One + direction * inputX * slide.SpeedControl;
+        if (!Fixed64.TryMultiplyDivide(slide.SlidingSpeed, factor, Fixed64.One + support.Friction, out var speed))
+            throw new OverflowException("The requested slide speed is outside the representable plane.");
+
+        // A guide may have computed acceleration before its stage failed validation.
+        _preparedMove = default;
+        _preparedSlide = true;
+        _preparedVertical = Multiply(speed, -normal.X.Abs());
+        Fixed64 distance = Multiply(speed, _context.DeltaTime);
+        var step = new Vector2d(direction * normal.Y, -normal.X.Abs()) * distance;
+        return new NavigationPose2D(Add(Pose.Center, LimitVelocity(step, distance)), Fixed64.Zero);
+    }
+
+    private void PrepareSideViewFacing(in NavigationInput2D input, Vector2d center)
+    {
+        Vector2d intent = FacingIntent(input, center, Pose.Center);
+        if (intent.X != Fixed64.Zero)
+            _preparedFacing = intent.X < Fixed64.Zero ? -Vector2d.Right : Vector2d.Right;
+    }
+
     private Vector2d PrepareSideViewCenter(Vector2d center, in NavigationInput2D input,
         Fixed64 deltaTime, bool guidedStagePrepared, bool controlled)
     {
         Vector2d previousCenter = Pose.Center;
-        Vector2d intent = FacingIntent(input, center, previousCenter);
-        if (intent.X != Fixed64.Zero)
-            _preparedFacing = intent.X < Fixed64.Zero ? -Vector2d.Right : Vector2d.Right;
+        PrepareSideViewFacing(input, center);
         if (guidedStagePrepared)
         {
             _preparedVertical = Fixed64.Zero;
@@ -160,6 +193,9 @@ public sealed partial class NavMotor2D
         if (!Fixed64.TrySubtract(acceptedVerticalDisplacement, PreparedCarry.Y, out Fixed64 voluntary))
             throw new OverflowException("The accepted motor displacement is outside the representable plane.");
         Fixed64 acceptedSpeed = Multiply(voluntary, _preparedInvDelta);
+        // On leaving a ramp, gravity resumes from only the accepted downhill component.
+        if (_preparedSlide)
+            return FixedMath.Clamp(acceptedSpeed, _preparedVertical, Fixed64.Zero);
         // A clipped ceiling must stop ascent; host slope corrections must not become jump energy.
         if (_preparedVertical > Fixed64.Zero)
             return FixedMath.Clamp(acceptedSpeed, Fixed64.Zero, _preparedVertical);

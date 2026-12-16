@@ -31,6 +31,9 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     /// <summary>Gets the actor's Fall module in side-view mode.</summary>
     public FallLocomotion2D? Fall => Profile.Fall;
 
+    /// <summary>Gets the actor's optional side-view Slide module.</summary>
+    public SlideLocomotion2D? Slide => Profile.Slide;
+
     /// <inheritdoc/>
     public override IEnumerable<ILocomotion> GetLocomotions()
     {
@@ -41,11 +44,14 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             yield return Jump;
         if (Fall != null)
             yield return Fall;
+        if (Slide != null)
+            yield return Slide;
     }
 
     private protected override ILocomotion? GetLocomotion(Type type) =>
         type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump :
-        type == typeof(FallLocomotion2D) ? Fall : type == typeof(PlatformLocomotion2D) ? Platform : null;
+        type == typeof(FallLocomotion2D) ? Fall : type == typeof(PlatformLocomotion2D) ? Platform :
+        type == typeof(SlideLocomotion2D) ? Slide : null;
 
     /// <summary>Gets whether continued held input can extend the current jump.</summary>
     public bool IsHoldingJump => Jump?.IsHoldingJump == true;
@@ -76,6 +82,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         profile.Jump?.RequireAvailable(this);
         profile.Fall?.RequireAvailable(this);
         profile.Platform?.RequireAvailable(this);
+        profile.Slide?.RequireAvailable(this);
         if (Move != profile.Move)
         {
             profile.Move.Retune(Move);
@@ -97,6 +104,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             profile.Platform.ClearState();
             ReplaceModule(Platform, profile.Platform);
         }
+        ReplaceModule(Slide, profile.Slide);
         Profile = profile;
         InstalledKinds = profile.InstalledKinds;
     }
@@ -110,6 +118,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             Jump.Owner = null;
         if (Fall != null)
             Fall.Owner = null;
+        if (Slide != null)
+            Slide.Owner = null;
     }
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;

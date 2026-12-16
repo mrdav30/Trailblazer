@@ -10,10 +10,11 @@ Chronicler records.
 `Navigator2D` runs native top-down circle routes through a host-owned prepare,
 resolve, and commit barrier. It supports immediate and scheduled guidance,
 formation goals, and explicit host actions. The same controller coordinates
-manual side-view capsules with native gravity, jumping, logical facing, and
-fresh support at accepted poses. It follows side-view routes from canonical
-support anchors, including directed step waypoints. Both modes share frame
-validation and occupancy publication while the host owns physical motion.
+manual side-view capsules with native gravity, jumping, logical facing, optional
+steep-slope sliding, and fresh support at accepted poses. It follows side-view
+routes from canonical support anchors, including directed step waypoints. Both
+modes share frame validation and occupancy publication while the host owns
+physical motion.
 
 Use [navigation motors](../guides/NavMotor.md) directly when the host supplies
 movement input and resolves each fixed frame. `NavMotor2D` supports top-down and

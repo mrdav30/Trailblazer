@@ -169,6 +169,7 @@ public sealed class NavMotor2DSerializationTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 4, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 5, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 6, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 7, "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Fall"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Jump"),

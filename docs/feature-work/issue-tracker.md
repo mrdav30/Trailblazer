@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-166`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-167`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -21,7 +21,24 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-No active issues.
+### TRB-Issue-166 — Spatial Slide reverses under braking and survives support loss
+
+**High · Confirmed · `f38b92e` · Release, Ubuntu, pinned sources.** Spatial
+[`NavMotor`](../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
+scales only the input contribution by `SlidingSpeed`. A rider can move uphill
+when braking. Stale Slide can also steer in air with Move disabled.
+
+- At 16 Hz create a default motor on Solid with normal (4/5, 3/5, 0), zero
+  friction, gravity 16 and ground/air acceleration 512. Start at rest with
+  identity rotation. Accept the full traversal and finalize. On fresh motors,
+  stationary, Fast −X and Fast +X yield X speeds **1, −14, 16**. Default
+  `SlidingSpeed` is 30 and `SpeedControl` is 1/2.
+- Repeat stationary but finalize in Gas without support. Disable Move, request
+  Fast +X and accept the next step. `IsSliding` stays true and X speed reaches
+  **30**. Clearing Slide between steps gives **0**.
+- Pin both cases in spatial tests. Clear stale eligibility on contact loss,
+  apply the speed scale to downhill travel, and verify braking, sideways input,
+  friction and replay before sharing scalar response with side-view Slide.
 
 ## Resolved Issues
 

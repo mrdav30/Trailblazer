@@ -41,8 +41,8 @@ where those differences matter for locomotion.
 | [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
 | [Steering](#2-side-view-controlled-descent-steering) | Done (`5aaf335`) | Side-view controlled descent can limit manual horizontal speed. |
 | [Move, Jump, and Fall](#3-move-jump-and-fall) | Done (`66ba25d`) | Both planar modes have gradual movement and braking. Side-view adds held jumps, cooldown, directed launch and ordinary fall limits. |
-| [Carrier departure](#4-side-view-carrier-departure) | Implemented | Side-view Platform can transfer horizontal anchor speed after an accepted jump. |
-| [Slide](#5-side-view-steep-slope-sliding) | Next | Add side-view steep-slope motion through the public motor lifecycle. |
+| [Carrier departure](#4-side-view-carrier-departure) | Done (`f38b92e`) | Side-view Platform can transfer horizontal anchor speed after an accepted jump. |
+| [Slide](#5-side-view-steep-slope-sliding) | Implemented | Optional side-view Slide uses a steep witness, braking and clipped downhill travel. |
 | [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
 
@@ -118,7 +118,7 @@ horizontal input and an upright body.
 | Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, optional terminal speed, controlled descent and Move air control. | Share the ordinary speed clamp and controlled descent response. Keep support and landing native. |
 | Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Upright anchor carry with optional horizontal transfer on accepted jumps. | Use one local anchor and the prepared inverse timestep. Keep native transforms, clipping and transfer rules. |
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Hold, cooldown, and surface-directed launch are implemented. Breach and climb-off follow their respective modules. | Both motors use `JumpAllowance`, `JumpTiming`, and the same angular interpolation. Keep accepted clipping native. |
-| Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Add downhill tangent response, braking, and recovery to walkable ground. | Share scalar response where the contact rules match. |
+| Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Slide along the downhill tangent, brake, and recover walkable grounding. | Reuse spatial speed and control defaults. Side-view uses the host probe and has no sideways axis. |
 | Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | Add in-plane swim control and drag from host liquid evidence. | Add two-axis swimming, surface and depth handling, buoyancy, drag, and breach. | Share matching timers and scalar drag. Keep immersion and surface geometry native. |
 | Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | Add a host-admitted in-plane flight response. Vertical flight is **N/A**. | Add horizontal and vertical flight, hover, and return to fall or landing. | Share matching control limits and transitions. Controlled descent belongs to Fall. |
 | Climb | Host-probed attachment, climbing, detach, and mantle validation. | Use authored transitions for projected height changes. | Authored ladders exist. Add active attachment, climb, detach, and mantle using planar affordances. | Share matching attachment lifecycle rules. Keep geometry and authored-action handoff with their owners. |
@@ -134,7 +134,7 @@ Both dimensions share the closed-motion-frame replacement guard, jump allowance,
 and [module ownership](#module-ownership). Replacement clears outgoing module
 transients and retains unchanged slots. The planar motor preserves accepted
 motion, spent launches, and support. Spatial and side-view motors require `LocomotionKind.Core`
-(Move, Platform and Fall). Side-view adds Jump at positive jump speed. Top-down
+(Move, Platform and Fall). Side-view adds Jump at positive jump speed and optional Slide. Top-down
 installs Move alone. Check enablement separately.
 [Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
 [Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
@@ -571,29 +571,66 @@ are under `artifacts/carrier`.
 
 ### 5. Side-view steep slope sliding
 
-Define the first case around a static ramp too steep to stand on. The host
-supplies a fresh upward-facing physical witness after resolving the accepted
-pose. The motor generates a bounded downhill tangent target. Before coding,
-choose whether a witness within a configured probe distance is enough or actual
-contact is required, then define how input brakes the slide and how motion
-continues past the ramp edge. Keep this distinct from walkable grounding,
-carrier attachment, and jump reset.
+[Side-view Slide](../site/guides/Navigator.md#slide-down-a-steep-ramp)
+is opt-in. A stationary or descending rider uses the latest steep, upward
+witness within host probe range. A walkable floor wins. The
+[Gravitas adapter](../../src/Trailblazer.Gravitas/Planar/GravitasNavigator2D.cs)
+only broadens the normal threshold on a completed miss. Both passes share
+the work allowance. Incomplete sampling clears evidence.
 
-`GravitasNavigator2D` currently filters by the walkable normal threshold before
-returning support. Preserve the current walkable preference when adding steep
-evidence. One option is a bounded fallback after a completed walkable miss,
-with both passes sharing the discovery, candidate, and geometry allowances.
-Keep walls and overhangs ineligible. An incomplete pass provides no new steep
-witness. Gravitas supplies a sweep hit distance. The core witness carries a
-point and normal, so an exact-contact policy needs an equivalent host guarantee.
-[Gravitas support query](../../src/Trailblazer.Gravitas/Planar/GravitasNavigator2D.cs)
-· [Planar witness](../../src/Trailblazer/Navigation/Navigator/Planar/NavigationSupport2D.cs).
+The motor bounds travel along the downhill tangent. Input scales speed
+by up to `SpeedControl` in either direction. Dividing by one plus material
+friction keeps the Gravitas default useful and prevents reversal above unit
+friction. A slide spends no jump, restores none, and adds no carrier motion.
+On leaving the ramp, gravity resumes from the clipped downward speed. Only
+the host can renew the witness. Motor schema 8 checks `InstalledKinds` and
+the optional Slide record. The outer Navigator stays at schema 4.
 
-Prove the behavior from both slope directions through the host and Gravitas
-paths. Include a walkable floor near the ramp, a clipped slide, evidence loss,
-and a flat landing. Keep the ordinary profile and certified guide motion as
-controls. Once the contact and input contracts are set, decide which scalar
-tuning can be shared with spatial `SlideLocomotion`.
+Both dimensions use the same module ownership, speed and control defaults.
+The planar motor reuses its existing vector bound, logical facing and
+vertical reconciliation. Spatial Slide scales input separately from its
+base speed and can remain active in air. See
+[TRB-Issue-166](issue-tracker.md#trb-issue-166--spatial-slide-reverses-under-braking-and-survives-support-loss)
+before consolidating the scalar behavior.
+
+[Standalone](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSlide.Tests.cs),
+[Navigator](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Slide.cs)
+and [Gravitas tests](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Slide.Tests.cs)
+cover both directions, clipped and blocked travel, floor preference, budget
+exhaustion, evidence loss, landing, certified stages and replay.
+
+Windows package and Ubuntu pinned-source runs each passed 4,204 `Release`
+and 4,059 `ReleaseLean` tests with full reported coverage in both assemblies.
+DocFX passed with warnings treated as errors. Pages validation covered 494
+rendered pages and 36 required files.
+
+#### Slide measurements
+
+Compared with `f38b92e` on Ubuntu in Release at 16 Hz. The direct motor
+and Gravitas runs alternated revisions in six runs per case with tiering
+off and 0 B allocated after warmup. Times are medians of complete steps.
+
+- **Direct motor.** Each eight-step cycle enters a frictionless ramp with
+  normal (4/5, 3/5), spends five steps on it at speed 5 when enabled, falls
+  one step and rests one step. With gravity 16, 4,096 warmup and 32,768
+  measured steps, the ordinary profile traveled (0, −5,376) at 958 → 962
+  ns/frame. Slide traveled (3,840, −6,400) at 1,069 ns/frame.
+- **Bounded Gravitas.** One upright radius-1/2 capsule held still 1/16 unit
+  above a 45° polygon with probe distance 1/4. Use zero Move speed, minimum
+  positive gravity, full uphill braking and speed control 1 to hold identical
+  poses. On one CPU with 128 warmup and 512 measured frames, a walkable hit
+  (threshold 1/2) took 89 → 89 µs/frame. At threshold 3/4 an ordinary miss
+  took 89 → 87 µs/frame. Enabling Slide found the steep face at 160 µs/frame.
+  The second pass increased discovery/candidate/geometry work from 23/17/139
+  to 46/34/278. For crowds dominated by misses, evaluate a Gravitas query
+  that retains the best steep candidate during walkable selection.
+- **Existing planar benchmarks.** `NavigationPlanarFrameBenchmarks` completed
+  600 pairs per scenario per revision. Ordinary pairs stayed at 0 B and the
+  ladder at 12,560 B. Blocked top-down medians varied from 383 → 346 to
+  352 → 526 µs/pair. Another 600 pairs per revision on one CPU gave
+  530 → 518 and 523 → 517 µs/pair. Supported side-view pairs on one CPU
+  measured 797 → 796 and 792 → 798 µs/pair. Ordinary timing differences
+  were inconclusive. Local captures are under `artifacts/slide`.
 
 ### 6. Flight
 

@@ -80,11 +80,15 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// <summary>Gets the execution status of the last bounded support probe, if one was issued.</summary>
     public PhysicsQueryExecutionStatus? LastSupportQueryExecutionStatus => _supportQuery.ExecutionStatus;
 
-    /// <summary>Gets the work reported by the last bounded support probe, if one was issued.</summary>
+    /// <summary>Gets the total work of the last bounded support probe, including any steep-slope fallback.</summary>
     public PhysicsQueryWork? LastSupportQueryWork => _supportQuery.Work;
 
     /// <summary>Opts into bounded side-view support probes with caller-owned scratch.</summary>
-    /// <remarks>Call between motion operations. Scratch may be shared across sequential probes.</remarks>
+    /// <remarks>
+    /// Call between motion operations. Scratch may be shared across sequential probes.
+    /// Enabled Slide looks for steep support within the same probe distance after a walkable miss.
+    /// Both passes share one budget. An incomplete pass makes support unavailable.
+    /// </remarks>
     public void ConfigureSupportQueryBudget(PhysicsQueryBudget budget, PhysicsQueryScratch scratch)
     {
         EnsureIdle();
@@ -135,9 +139,7 @@ public sealed class GravitasNavigator2D : Navigator2D
             NavigationProfile.AxisLength, positive: false, out Vector2d lowerCap),
             message: "The registered capsule must have a representable lower cap.");
 
-        var probe = new Physics2DSupportQuery(Body.Collider, lowerCap, NavigationProfile.Radius, Vector2d.Forward,
-            _supportProbeDistance, NavigationProfile.MinimumSupportNormalDot, _supportLayers);
-        var status = QuerySupport(probe, out var support);
+        var status = QuerySupport(lowerCap, out var support);
         if (status == NavigationSupportStatus.NoSupport)
             return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NoSupport);
         if ((status != NavigationSupportStatus.Found) | (support.SampledFrame != physics.FrameCount)
@@ -180,8 +182,25 @@ public sealed class GravitasNavigator2D : Navigator2D
         _supportQuery.ResetDiagnostics();
     }
 
-    private NavigationSupportStatus QuerySupport(in Physics2DSupportQuery probe, out Physics2DSupportHit support)
+    private NavigationSupportStatus QuerySupport(Vector2d lowerCap, out Physics2DSupportHit support)
     {
+        // A closer steep face must never hide a walkable floor within the probe.
+        var threshold = NavigationProfile.MinimumSupportNormalDot;
+        PhysicsQueryWork total = default;
+        var status = ProbeSupport(lowerCap, threshold, ref total, out support);
+        if (status != NavigationSupportStatus.NoSupport || Locomotion.Slide?.IsEnabled != true
+            || threshold == Fixed64.MinIncrement)
+            return status;
+
+        // Gravitas uses an inclusive threshold. The smallest positive dot excludes walls and overhangs.
+        return ProbeSupport(lowerCap, Fixed64.MinIncrement, ref total, out support);
+    }
+
+    private NavigationSupportStatus ProbeSupport(Vector2d lowerCap, Fixed64 threshold,
+        ref PhysicsQueryWork total, out Physics2DSupportHit support)
+    {
+        var probe = new Physics2DSupportQuery(Body.Collider, lowerCap, NavigationProfile.Radius, Vector2d.Forward,
+            _supportProbeDistance, threshold, _supportLayers);
         var query = Body.Context.Query2D;
         if (_supportQuery.Scratch is not { } scratch)
             return query.QuerySupport(probe, out support) switch
@@ -191,8 +210,13 @@ public sealed class GravitasNavigator2D : Navigator2D
                 _ => NavigationSupportStatus.Unavailable
             };
 
-        var status = query.QuerySupport(probe, _supportQuery.Budget, scratch, out var sampled, out var work);
-        _supportQuery.Record(status, work);
+        var limits = _supportQuery.Budget;
+        var remaining = new PhysicsQueryBudget(limits.DiscoveryLimit - total.Discovery,
+            limits.CandidateLimit - total.Candidates, limits.GeometryLimit - total.Geometry);
+        var status = query.QuerySupport(probe, remaining, scratch, out var sampled, out var work);
+        total = new PhysicsQueryWork(total.Discovery + work.Discovery, total.Candidates + work.Candidates,
+            total.Geometry + work.Geometry);
+        _supportQuery.Record(status, total);
         support = sampled.GetValueOrDefault();
         if (status != PhysicsQueryExecutionStatus.Completed)
             return NavigationSupportStatus.Unavailable;

@@ -25,6 +25,35 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         TraversalMedia.Solid, TraversalCapability.None);
 
     [Fact]
+    public void TopDownFlight_AcceleratesFromWallClippingAndEndsOnCapabilityLoss()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishPlanarMap(world, navigation, physics);
+        var wall = AddBox(physics, Vector2d.Zero, new Vector2d(1, 4), HostY);
+        var body = CreateCircle(physics, -Vector2d.Right * Fixed64.FromFraction(3, 2));
+        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.One, default, default, default))
+            .WithFly(new FlyLocomotion2D((Fixed64)12, (Fixed64)64));
+        using var actor = new GravitasNavigator2D(profile, navigation, body, MapId,
+            new Guid("47e86613-079a-4664-ae5b-741d81006ad7"), WithCapabilities(TraversalCapability.Fly));
+
+        var flight = default(NavigationInput2D).WithFlight(Vector2d.Right, true);
+        AssertWallRestart(navigation, physics, actor, wall, flight);
+        actor.LastSupportQueryWork.Should().BeNull();
+        actor.TryReplaceNavigationProfile(WithCapabilities(TraversalCapability.Fly | TraversalCapability.Jump))
+            .Should().Be(NavigationProfileReplacementStatus.Applied);
+        actor.Locomotion.Fly!.IsFlying.Should().BeTrue();
+        actor.TryReplaceNavigationProfile(CircleProfile).Should().Be(NavigationProfileReplacementStatus.Applied);
+        actor.Locomotion.Fly.IsFlying.Should().BeFalse();
+        AssertHorizontalStep(navigation, physics, actor, flight, requested: 0, accepted: 0);
+
+        static NavigationAgentProfile2D WithCapabilities(TraversalCapability capabilities) => new(
+            NavigationMode2D.TopDown, CircleProfile.Radius, default, default, default, default,
+            TraversalMedia.Solid, capabilities);
+    }
+
+    [Fact]
     public void TopDownWall_ShouldCommitOnlyThePoseAcceptedByGravitas()
     {
         using var world = new GridWorld();
@@ -75,30 +104,39 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         navigator.SetLocomotionProfile(navigator.Locomotion.Profile.WithMove(
             new MoveLocomotion2D((Fixed64)64, (Fixed64)16, (Fixed64)32, (Fixed64)8)));
 
-        // At 16 Hz each step gains 4 units/s. The wall accepts half the second step, then none.
-        Step(Vector2d.Right, requested: 4, accepted: 4);
-        Step(Vector2d.Right, requested: 8, accepted: 4);
-        Step(Vector2d.Right, requested: 8, accepted: 0);
+        AssertWallRestart(navigation, physics, navigator, wall, new NavigationInput2D(Vector2d.Right, false));
+        AssertHorizontalStep(navigation, physics, navigator, new NavigationInput2D(Vector2d.Zero, false),
+            requested: 2, accepted: 2);
+        AssertHorizontalStep(navigation, physics, navigator, default, requested: 0, accepted: 0);
+    }
+
+    private static void AssertWallRestart(TrailblazerWorldContext navigation, GravitasWorldContext physics,
+        GravitasNavigator2D navigator, LSAABBoxCollider2D wall, NavigationInput2D input)
+    {
+        // Move and Fly each gain 4 units/s per frame. Only accepted travel can carry over.
+        AssertHorizontalStep(navigation, physics, navigator, input, requested: 4, accepted: 4);
+        AssertHorizontalStep(navigation, physics, navigator, input, requested: 8, accepted: 4);
+        AssertHorizontalStep(navigation, physics, navigator, input, requested: 8, accepted: 0);
         navigator.Pose.Center.Should().Be(-Vector2d.Right);
         wall.Deactivate();
-        Step(Vector2d.Right, requested: 4, accepted: 4);
-        Step(Vector2d.Zero, requested: 2, accepted: 2);
-        Step(null, requested: 0, accepted: 0);
+        AssertHorizontalStep(navigation, physics, navigator, input, requested: 4, accepted: 4);
+    }
 
-        void Step(Vector2d? input, int requested, int accepted)
-        {
-            var previous = navigator.Pose.Center;
-            navigation.Simulate();
-            physics.Simulate();
-            navigator.PrepareFrameMotion(input);
-            body.Agent.Transform.WorldPositionXZ.Should().Be(previous + Vector2d.Right * Fixed64.FromFraction(requested, 16));
-            physics.LateSimulate();
-            navigator.CommitFrameMotion();
-            navigation.LateSimulate();
-            navigator.Velocity.Should().Be(Vector2d.Right * (Fixed64)accepted);
-            navigator.Pose.Center.Should().Be(previous + Vector2d.Right * Fixed64.FromFraction(accepted, 16));
-            body.Position.Should().Be(navigator.Pose.Center);
-        }
+    private static void AssertHorizontalStep(TrailblazerWorldContext navigation, GravitasWorldContext physics,
+        GravitasNavigator2D navigator, NavigationInput2D input, int requested, int accepted)
+    {
+        var previous = navigator.Pose.Center;
+        navigation.Simulate();
+        physics.Simulate();
+        navigator.PrepareFrameMotion(input);
+        navigator.Body.Agent.Transform.WorldPositionXZ.Should()
+            .Be(previous + Vector2d.Right * Fixed64.FromFraction(requested, 16));
+        physics.LateSimulate();
+        navigator.CommitFrameMotion();
+        navigation.LateSimulate();
+        navigator.Velocity.Should().Be(Vector2d.Right * (Fixed64)accepted);
+        navigator.Pose.Center.Should().Be(previous + Vector2d.Right * Fixed64.FromFraction(accepted, 16));
+        navigator.Body.Position.Should().Be(navigator.Pose.Center);
     }
 
     [Fact]

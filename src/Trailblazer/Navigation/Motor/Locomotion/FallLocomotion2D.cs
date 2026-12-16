@@ -48,8 +48,9 @@ public sealed class FallLocomotion2D : Locomotion2D
     /// <summary>Gets the fraction of manual air speed available during controlled descent.</summary>
     public Fixed64 ControlledDescentControlMultiplier { get; }
 
-    /// <summary>Gets whether the installed module has committed downward motor motion.</summary>
-    public bool IsFalling => IsEnabled && Motor?.Locomotion.VerticalVelocity < Fixed64.Zero;
+    /// <summary>Gets whether the actor is descending outside controlled flight.</summary>
+    public bool IsFalling => IsEnabled && Motor?.Locomotion.VerticalVelocity < Fixed64.Zero
+        && Motor.Locomotion.Fly?.IsFlying != true;
 
     internal bool Controlled;
 
@@ -60,7 +61,7 @@ public sealed class FallLocomotion2D : Locomotion2D
         get => Controlled;
         private set
         {
-            RequireMutable();
+            RequireMutable(conflictsWithFlight: value);
             ValidateControl(value, IsEnabled);
             if (Motor != null)
                 ValidateMotion(value, Motor.Locomotion.VerticalVelocity);

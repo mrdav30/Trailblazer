@@ -18,6 +18,45 @@ public sealed partial class Navigator2DSupportTests
     private static readonly Vector2d Bend = new(Fixed64.Zero, Fixed64.Quarter);
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public void SideViewFlight_OnlyAnAdmittedTakeoffReplacesGuidanceAndBypassesCarry(bool? grant)
+    {
+        using var context = GuidedStepScene(flat: true);
+        var body = new NavigationAgentProfile2D(Profile.Mode, Profile.Radius, Profile.AxisLength, Profile.MaxStepUp,
+            Profile.MaxDropDown, Profile.MinimumSupportNormalDot, Profile.AllowedMedia,
+            TraversalCapability.Jump | TraversalCapability.Fly);
+        var profile = new LocomotionProfile2D(Settings)
+            .WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)256, (Fixed64)8));
+        using var host = new Host(profile, context, body);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
+        Step(context, host, default);
+        Step(context, host, default(NavigationInput2D).WithFlight(Vector2d.Forward, grant));
+        host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+        host.Locomotion.Fly!.IsFlying.Should().BeFalse();
+
+        host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
+            new NavigationCarrier2D(7, 11, default, default)));
+        host.RefreshSupport();
+        host.OnCarrier = () => Assert.Fail("Takeoff must not sample carrier motion.");
+        host.Locomotion.Move.IsEnabled = false;
+        context.Simulate();
+        host.PrepareFrameMotion(new NavigationInput2D(null, true).WithFlight(Vector2d.Forward, true));
+        host.Request.Target.Center.Should().Be(host.Pose.Center + Vector2d.Forward * Fixed64.Half);
+        host.Locomotion.Fly.IsFlying.Should().BeFalse();
+        host.Accept(host.Pose.Center + Vector2d.Forward * Fixed64.Quarter, null);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.GuidanceStatus.Should().BeNull();
+        host.Locomotion.Fly.IsFlying.Should().BeTrue();
+        host.Velocity.Should().Be(Vector2d.Forward * (Fixed64)4);
+        host.IsGrounded.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(PathAlgorithm.AStar, false)]
     [InlineData(PathAlgorithm.FlowField, false)]
     [InlineData(PathAlgorithm.AStar, true)]

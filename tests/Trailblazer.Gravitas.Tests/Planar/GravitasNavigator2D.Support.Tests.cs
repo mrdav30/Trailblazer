@@ -27,6 +27,70 @@ public sealed partial class GravitasNavigator2DSupportTests
     private static readonly NavigationAgentProfile2D Compact = CreateProfile(Fixed64.Zero);
     private static readonly PhysicsQueryBudget SupportBudget = new(4096, 4096, 4096);
 
+    [Fact]
+    public void SideViewFlight_CommitsIndependentCeilingClipsHoverAndLandingsInOneBatch()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        AddBox(physics, new Vector2d(Fixed64.Two, Fixed64.FromFraction(7, 2)), new Vector2d(1, 1));
+        var body = new NavigationAgentProfile2D(Standing.Mode, Standing.Radius, Standing.AxisLength,
+            default, default, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Fly);
+        var tuning = new LocomotionProfile2D(new NavigationMotorSettings2D(default, default, (Fixed64)16, default))
+            .WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)256, (Fixed64)16, (Fixed64)8));
+        var floor = Fixed64.FromFraction(3, 2);
+        using var free = Create(-Fixed64.Two, new Guid("aa30c518-5509-4915-a46f-92fe2159bb1e"));
+        using var clipped = Create(Fixed64.Two, new Guid("58432a26-ef52-4fc8-8ea8-a35d89d4c094"));
+
+        // The right capsule has only half a unit of headroom. Hover at the two accepted heights.
+        Step(default(NavigationInput2D).WithFlight(Vector2d.Forward, true));
+        free.Velocity.Should().Be(Vector2d.Forward * (Fixed64)16);
+        clipped.Velocity.Should().Be(Vector2d.Forward * (Fixed64)8);
+        Step(default(NavigationInput2D).WithFlight(Vector2d.Zero, true));
+        AssertAcceptedPose(free, new Vector2d(-Fixed64.Two, floor + Fixed64.One));
+        AssertAcceptedPose(clipped, new Vector2d(2, 2));
+        clipped.Locomotion.Fly!.IsFlying.Should().BeTrue();
+        clipped.Velocity.Should().Be(Vector2d.Zero);
+
+        Step(default(NavigationInput2D).WithFlight(Vector2d.Forward, null));
+        clipped.Locomotion.Fly.IsFlying.Should().BeFalse();
+        clipped.Velocity.Should().Be(-Vector2d.Forward);
+        var descend = default(NavigationInput2D).WithFlight(-Vector2d.Forward, true);
+        Step(descend);
+        AssertAcceptedPose(clipped, new Vector2d(Fixed64.Two, floor));
+        clipped.IsGrounded.Should().BeTrue();
+        clipped.Locomotion.Fly.IsFlying.Should().BeFalse();
+        free.Velocity.Should().Be(-Vector2d.Forward * (Fixed64)8);
+        free.Locomotion.Fly!.IsFlying.Should().BeTrue();
+        Step(descend);
+        AssertAcceptedPose(free, new Vector2d(-Fixed64.Two, floor));
+        free.IsGrounded.Should().BeTrue();
+        free.Locomotion.Fly.IsFlying.Should().BeFalse();
+
+        GravitasNavigator2D Create(Fixed64 x, Guid id)
+        {
+            var capsule = CreateCapsule(physics, new Vector2d(x, floor), body);
+            var actor = new GravitasNavigator2D(tuning.CreateForActor(), navigation, capsule, MapId, id, body,
+                supportProbeDistance: Fixed64.FromFraction(1, 64));
+            actor.RefreshSupport();
+            return actor;
+        }
+
+        void Step(NavigationInput2D input)
+        {
+            navigation.Simulate();
+            physics.Simulate();
+            free.PrepareFrameMotion(input);
+            clipped.PrepareFrameMotion(input);
+            physics.LateSimulate();
+            free.CommitFrameMotion();
+            clipped.CommitFrameMotion();
+            navigation.LateSimulate();
+        }
+    }
+
     [Theory]
     [InlineData(8)]
     [InlineData(3)]

@@ -33,7 +33,7 @@ public sealed class MoveLocomotion2D : Locomotion2D
         get => Velocity;
         private set
         {
-            RequireMutable();
+            RequireMutable(conflictsWithFlight: value != Vector2d.Zero);
             ChronicleGuard.ThrowIfTrue((!IsEnabled | !IsGradual) & value != default,
                 message: "Only enabled gradual movement retains velocity.");
             Velocity = value;

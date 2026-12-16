@@ -64,6 +64,14 @@ is no walkable support. Gravitas performs that fallback automatically. Check
 bounded support budgets for both passes together and refresh support after
 loading.
 
+### Opt into planar flight
+
+Install [`WithFly()`](site/guides/Navigator.md#fly-in-either-planar-mode), give
+the body `TraversalCapability.Fly`, and send direction and a fresh host grant
+with `NavigationInput2D.WithFlight` each step. Existing profiles keep ordinary
+movement. Rebuild consumers that pass the expanded input struct. Admitted flight
+replaces the current guide without completing a held action.
+
 ### Recreate or migrate planar Navigator saves
 
 `Navigator2D` writes and reads schema 4 for every profile. The schema 4 payload
@@ -84,13 +92,13 @@ host-owned converters that read former top-level motion fields must read them
 under `Motor` in schema 4. The wire change applies to JSON and Standard
 MemoryPack.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 8.
-Recreate development snapshots that used motor schemas 1 through 7, including
+Both standalone and nested `NavMotor2D` records now require motor schema 9.
+Recreate development snapshots that used motor schemas 1 through 8, including
 those inside a schema 4 Navigator. Restore the same `InstalledKinds` and
-matching Move, Jump, Fall, Platform, and optional Slide tuning. The side-view
-`Platform` child stores the transfer policy, enablement, and inherited speed.
-Save inspectors should read controlled descent under the side-view `Fall` child.
-The motor requires `VerticalVelocity` even at rest.
+matching Move, Jump, Fall, Platform, and optional Slide and Fly tuning. The
+side-view `Platform` child stores the transfer policy, enablement, and inherited
+speed. Save inspectors should read controlled descent under the side-view `Fall`
+child. The motor requires `VerticalVelocity` even at rest.
 
 Settings-only jumps retain their original arc. Opt into
 [tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with

@@ -42,8 +42,9 @@ where those differences matter for locomotion.
 | [Steering](#2-side-view-controlled-descent-steering) | Done (`5aaf335`) | Side-view controlled descent can limit manual horizontal speed. |
 | [Move, Jump, and Fall](#3-move-jump-and-fall) | Done (`66ba25d`) | Both planar modes have gradual movement and braking. Side-view adds held jumps, cooldown, directed launch and ordinary fall limits. |
 | [Carrier departure](#4-side-view-carrier-departure) | Done (`f38b92e`) | Side-view Platform can transfer horizontal anchor speed after an accepted jump. |
-| [Slide](#5-side-view-steep-slope-sliding) | Implemented | Optional side-view Slide uses a steep witness, braking and clipped downhill travel. |
-| [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
+| [Slide](#5-side-view-steep-slope-sliding) | Done (`1c5d29c`) | Optional side-view Slide uses a steep witness, braking and clipped downhill travel. |
+| [Fly](#6-flight) | Implemented | Both planar modes accept host-admitted flight, including hover and side-view ascent and descent. |
+| [Water](#7-swimming) and [Climb](#8-climbing-and-mantling) | Planned | Ship swimming and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
 
 ## Profile setup
@@ -120,7 +121,7 @@ horizontal input and an upright body.
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Hold, cooldown, and surface-directed launch are implemented. Breach and climb-off follow their respective modules. | Both motors use `JumpAllowance`, `JumpTiming`, and the same angular interpolation. Keep accepted clipping native. |
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Slide along the downhill tangent, brake, and recover walkable grounding. | Share speed defaults, braking and friction. Side-view uses the host probe and has no sideways axis. |
 | Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | Add in-plane swim control and drag from host liquid evidence. | Add two-axis swimming, surface and depth handling, buoyancy, drag, and breach. | Share matching timers and scalar drag. Keep immersion and surface geometry native. |
-| Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | Add a host-admitted in-plane flight response. Vertical flight is **N/A**. | Add horizontal and vertical flight, hover, and return to fall or landing. | Share matching control limits and transitions. Controlled descent belongs to Fall. |
+| Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | Fly across the plane with a host grant. Vertical flight is **N/A**. | Fly horizontally or vertically, hover and return to fall or landing. | Share vertical steering and residual gravity. Both planar modes reuse Move acceleration and clipping. |
 | Climb | Host-probed attachment, climbing, detach, and mantle validation. | Use authored transitions for projected height changes. | Authored ladders exist. Add active attachment, climb, detach, and mantle using planar affordances. | Share matching attachment lifecycle rules. Keep geometry and authored-action handoff with their owners. |
 
 `Navigator2D` binds a navigation medium at construction and samples physical
@@ -135,7 +136,7 @@ and [module ownership](#module-ownership). Replacement clears outgoing module
 transients and retains unchanged slots. The planar motor preserves accepted
 motion, spent launches, and support. Spatial and side-view motors require `LocomotionKind.Core`
 (Move, Platform and Fall). Side-view adds Jump at positive jump speed and optional Slide. Top-down
-installs Move alone. Check enablement separately.
+starts with Move. Both planar modes can add Fly. Check enablement separately.
 [Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
 [Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
 
@@ -634,17 +635,78 @@ off and 0 B allocated after warmup. Times are medians of complete steps.
 
 ### 6. Flight
 
-Enable Fly through the profile. An agent uses explicit flight intent with host
-eligibility, accelerates in the plane, and flies at configured speeds. In
-side-view, add ascent, descent, and hover. Releasing flight or losing the grant
-returns the actor to fall or landing according to accepted motion. Top-down
-flight uses in-plane control and the host's physical admission.
+[Manual flight](../site/guides/Navigator.md#fly-in-either-planar-mode)
+requires an enabled Fly, body capability and a fresh host grant.
+`NavMotor2D.TryPrepareFlight` handles both entry points before guidance or
+carrier sampling. A denied or unavailable grant leaves ordinary input and
+guidance in effect. Admitted flight cancels the route without completing a
+held action. Guided Gas proofs remain in [phase 9](#9-navigator-integration-across-modules).
 
-Define native module input for directional commands. Ordinary side-view `Move`
-and `Facing` keep their horizontal contract. Exercise hover, vertical limits,
-collision clipping, grant loss, landing, and an unavailable eligibility sample.
-Use the existing spatial flight admission and transition rules where they match.
-[Spatial air control](../site/guides/NavMotor.md#gas).
+[FlightControl](../../src/Trailblazer/Navigation/Motor/Locomotion/FlightControl.cs)
+replaces the spatial motor's inline vertical speed and gravity compensation
+calculations and serves side-view flight. Spatial rotation and trek rate stay
+local. Both planar modes reuse Move acceleration, facing and clipped velocity
+reconciliation. Top-down uses the same rounded distance bound as Move.
+Side-view flight takes independent axes. Ordinary Move and Facing remain
+horizontal. The first flight step uses accepted body velocity and a walkable
+floor cannot turn a height correction into a launch.
+
+The motor publishes flight at commit. An accepted landing ends it. A jump
+hold and carrier transfer yield to Fly. Spent launches still count. Entering
+unsupported descent after a jump starts an idle cooldown even under flight control.
+[Motor schema 9](../site/guides/Serialization.md#standalone-planar-motor-records)
+retains active hover and clipped velocity. The outer Navigator stays at schema 4.
+A host must renew its grant after restore.
+
+[Direct tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlight.Tests.cs)
+compare spatial and planar steering and exercise release and clipping.
+[Profile tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlightProfile.Tests.cs)
+cover ownership, retuning, transactional replay and incompatible state.
+[Navigator](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Guidance.cs)
+and Gravitas fixtures cover guide cancellation,
+[wall contact](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs),
+and [two riders under one resolve](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs).
+
+Windows package and Ubuntu pinned-source runs each passed 4,244 Release
+and 4,095 ReleaseLean tests. Both assemblies reached 100% reported line,
+branch and executable-method coverage. DocFX passed with warnings treated
+as errors. Pages validation checked 498 rendered pages and 36 required files.
+
+#### Flight measurements
+
+Compared with `1c5d29c` on Ubuntu in Release on one CPU. The standalone
+probe ran at 16 Hz with tiering off, 4,096 warmup frames and 32,768 measured
+frames per process. Medians use six processes per case with paired
+revisions in ABBA order. Each frame advances the context, prepares and
+accepts the entire request, then closes the frame. All cases allocated 0 B.
+
+Use speed 4, with full gravity compensation for flight. For the first
+workload use acceleration 128, right, forward twice, neutral, then mirror
+the inputs. Substitute right for forward on grounded Move. All cases
+traveled 6,144 units. For sustained steering reverse horizontal input
+every eight frames. Planar motors at acceleration 16 traveled 4,096 units.
+Spatial flight at acceleration 128 traveled 8,192 units without hovering.
+
+| Motor | Direction changes and hover (ns/frame) | Sustained steering (ns/frame) |
+| --- | ---: | ---: |
+| Top-down Move | 1,322 → 1,046 | 1,398 → 1,254 |
+| Side-view Move | 1,341 → 1,134 | 1,489 → 1,317 |
+| Spatial Fly | 1,494 → 1,465 | 1,559 → 1,506 |
+| Top-down Fly (new) | 992 | 1,234 |
+| Side-view Fly (new) | 1,095 | 1,384 |
+
+Early controls showed a 2–4% increase for side-view Move and spatial flight
+across both run orders. Skipping a zero vertical multiply alone left a
+spatial increase. Neutral spatial flight now skips both basis transforms.
+Move and Fly preserve velocity on exact acceptance and compare squared
+speeds before computing a length for rescaling. Spatial timing ranges
+still overlap, so the small differences are inconclusive.
+
+`NavigationPlanarFrameBenchmarks --filter "*TopDownBlocked*" "*SideViewSupport*"`
+ran 600 pairs per scenario per revision on one CPU with 0 B allocated.
+Blocked top-down varied from 534 → 543 to 554 → 541 µs/pair. Supported
+side-view measured 807 → 799 and 824 → 814 µs/pair. These runs do not
+establish a general Navigator speedup.
 
 ### 7. Swimming
 

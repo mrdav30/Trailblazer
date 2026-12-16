@@ -196,18 +196,25 @@ Context-owned world data is separate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 8 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 9 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
 checks the Fall limit, controlled descent, Move rates, optional air speed cap,
-Jump tuning, Platform transfer policy, and optional Slide tuning before applying
-any state. It rejects motor schemas 1 through 7.
+Jump tuning, Platform transfer policy, and optional Slide and Fly tuning before
+applying any state. It rejects motor schemas 1 through 8.
 
 `InstalledKinds` must match the shell, including the presence or absence of
 [side-view Slide](Navigator.md#slide-down-a-steep-ramp). Its `Slide` child
 records `SlidingSpeed`, `SpeedControl`, and enablement. After loading,
 `IsSliding` stays false until the host supplies a fresh steep witness. The motor
 retains accepted vertical speed if the rider resumes beyond the edge.
+
+Both modes can include a [Fly](Navigator.md#fly-in-either-planar-mode) child. It
+records tuning, enablement, `IsFlying` and the flight velocity retained after
+clipping. An active hover has zero velocity. The motor rejects active flight
+with conflicting ordinary movement, jump impulse, descent control or carrier
+state. Restore the same Fly capability. Permission and direction belong to the
+next input. Supply both again to continue flying.
 
 The side-view `Platform` child records `TransferOnJump`, enablement, and
 `FramePlatformVelocity`. Restore the same
@@ -253,7 +260,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 4 for
-every profile. Its required `Motor` record uses the same schema 8
+every profile. Its required `Motor` record uses the same schema 9
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The nested trek uses schema 2 and records the optional arrival
 radius with the requested destination. The current reader rejects older shell

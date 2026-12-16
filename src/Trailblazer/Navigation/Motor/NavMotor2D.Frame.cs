@@ -72,7 +72,7 @@ public sealed partial class NavMotor2D
     /// <remarks>
     /// Omitted Move is neutral. The optional carry is the already-sampled displacement of the attached carrier's
     /// anchor for this frame, in world units. Supply nonzero carry only while grounded on a carrier.
-    /// Disabled Platform ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
+    /// Disabled Platform or admitted flight ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
     /// </remarks>
     public NavigationMotionRequest2D PrepareFrameMotion(in NavigationInput2D input, Vector2d carrierDisplacement = default)
     {
@@ -82,9 +82,12 @@ public sealed partial class NavMotor2D
         ChronicleGuard.ThrowIfArgument(carrierDisplacement != Vector2d.Zero
             && (!Locomotion.IsGrounded || Locomotion.Support!.Value.Carrier == null), nameof(carrierDisplacement));
         BeginFrame(epoch);
-        var target = PrepareTarget(Pose.Center, input);
-        if (Locomotion.Platform is { IsEnabled: true })
-            PreparedCarry = carrierDisplacement;
+        if (!TryPrepareFlight(input, out var target))
+        {
+            target = PrepareTarget(Pose.Center, input);
+            if (Locomotion.Platform is { IsEnabled: true })
+                PreparedCarry = carrierDisplacement;
+        }
         var request = CreateRequest(new NavigationPose2D(ApplyPreparedCarry(target.Center), target.RotationRadians));
         _pending = request;
         return request;
@@ -188,7 +191,7 @@ public sealed partial class NavMotor2D
     internal NavigationPose2D PrepareTarget(Vector2d center, in NavigationInput2D input,
         bool guidedStagePrepared = false, bool hasGuidance = false)
     {
-        if (!guidedStagePrepared && Locomotion.Slide is { IsSliding: true } slide)
+        if (!guidedStagePrepared && Locomotion.Slide is { IsEnabled: true } slide && HasSlideSupport)
             return PrepareSlide(input, slide);
 
         // Grounding clears vertical velocity. Only a committed fall can affect either axis this frame.
@@ -208,7 +211,7 @@ public sealed partial class NavMotor2D
         }
 
         return Mode == NavigationMode2D.TopDown
-            ? PrepareTopDownTarget(center, Pose, input, deltaTime)
+            ? PrepareTopDownTarget(center, FacingIntent(input, center, Pose.Center), deltaTime)
             : new NavigationPose2D(PrepareSideViewCenter(center, input, deltaTime, guidedStagePrepared, controlled), Fixed64.Zero);
     }
 
@@ -220,8 +223,20 @@ public sealed partial class NavMotor2D
 
     internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity, Fixed64 motorVertical)
     {
-        if (Locomotion.Move.IsGradual)
-            Locomotion.Move.Velocity = AcceptedMove(target, result.Accepted.Center);
+        if (_preparedFlight)
+        {
+            var flight = AcceptedMove(target, result.Accepted.Center);
+            Locomotion.Fly!.Velocity = flight;
+            Locomotion.Move.Velocity = default;
+            if (Mode == NavigationMode2D.SideView)
+                motorVertical = flight.Y;
+        }
+        else
+        {
+            Locomotion.Fly?.ClearState();
+            if (Locomotion.Move.IsGradual)
+                Locomotion.Move.Velocity = AcceptedMove(target, result.Accepted.Center);
+        }
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true })
             CommitImpulse(target, result.Accepted.Center, motorVertical);
         bool launched = _preparedJump && motorVertical > Fixed64.Zero;
@@ -238,6 +253,8 @@ public sealed partial class NavMotor2D
     internal void ReplaceBodyPolicy(NavigationPose2D pose, TraversalCapability capabilities, Fixed64 minimumSupportNormalDot)
     {
         Pose = pose;
+        if ((capabilities & TraversalCapability.Fly) == 0)
+            Locomotion.Fly?.ClearState();
         _capabilities = capabilities;
         _minimumSupportNormalDot = minimumSupportNormalDot;
     }
@@ -254,12 +271,14 @@ public sealed partial class NavMotor2D
         Locomotion.Fall?.Restore(modules.Fall!);
         Locomotion.Platform?.Restore(modules.Platform!);
         Locomotion.Slide?.Restore(modules.Slide!);
+        Locomotion.Fly?.Restore(modules.Fly!);
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 
     internal void ResetState()
     {
         _pending = null;
+        Velocity = default;
         Locomotion.ResetMotion();
         Locomotion.InvalidateSupport();
     }
@@ -276,8 +295,9 @@ public sealed partial class NavMotor2D
 
     internal void ValidateInput(in NavigationInput2D input)
     {
-        ChronicleGuard.ThrowIfArgument(input.Move is Vector2d move
-            && Vector2d.CompareDistanceSquared(Vector2d.Zero, move, Vector2d.Zero, Vector2d.Right) > 0, nameof(input));
+        ChronicleGuard.ThrowIfArgument(input.Move is Vector2d move && OutsideUnitDisk(move), nameof(input));
+        if (input.FlightDirection is Vector2d flight)
+            ValidateFlightDirection(flight);
         ChronicleGuard.ThrowIfArgument(input.Facing == Vector2d.Zero, nameof(input));
         if (Mode == NavigationMode2D.SideView)
             ChronicleGuard.ThrowIfArgument(input.Move is Vector2d direction && direction.Y != Fixed64.Zero

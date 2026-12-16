@@ -35,6 +35,7 @@ public sealed partial class NavMotor2D
         _preparedJump = false;
         _preparedControlled = false;
         _preparedSlide = false;
+        _preparedFlight = false;
         _preparedMove = default;
         // Cooldown advances before admission, even on certified steps and authored actions.
         _jump = default;
@@ -54,11 +55,9 @@ public sealed partial class NavMotor2D
     private static Vector2d FacingIntent(in NavigationInput2D input, Vector2d target, Vector2d origin) =>
         input.Facing ?? input.Move ?? (target - origin);
 
-    private NavigationPose2D PrepareTopDownTarget(Vector2d center, NavigationPose2D pose,
-        in NavigationInput2D input, Fixed64 deltaTime)
+    private NavigationPose2D PrepareTopDownTarget(Vector2d center, Vector2d intent, Fixed64 deltaTime)
     {
-        Vector2d intent = FacingIntent(input, center, pose.Center);
-        Fixed64 rotation = pose.RotationRadians;
+        Fixed64 rotation = Pose.RotationRadians;
         Fixed64 turnRate = Locomotion.Profile.Settings.TurnRateRadians;
         if (intent != Vector2d.Zero && turnRate > Fixed64.Zero)
         {
@@ -76,7 +75,7 @@ public sealed partial class NavMotor2D
 
     private NavigationPose2D PrepareSlide(in NavigationInput2D input, SlideLocomotion2D slide)
     {
-        PrepareSideViewFacing(input, Pose.Center);
+        PrepareSideViewFacing(FacingIntent(input, Pose.Center, Pose.Center));
         var support = Locomotion.Support!.Value;
         var normal = support.Normal;
         Fixed64 direction = (Fixed64)normal.X.Sign();
@@ -92,9 +91,8 @@ public sealed partial class NavMotor2D
         return new NavigationPose2D(Add(Pose.Center, LimitVelocity(step, distance)), Fixed64.Zero);
     }
 
-    private void PrepareSideViewFacing(in NavigationInput2D input, Vector2d center)
+    private void PrepareSideViewFacing(Vector2d intent)
     {
-        Vector2d intent = FacingIntent(input, center, Pose.Center);
         if (intent.X != Fixed64.Zero)
             _preparedFacing = intent.X < Fixed64.Zero ? -Vector2d.Right : Vector2d.Right;
     }
@@ -103,7 +101,7 @@ public sealed partial class NavMotor2D
         Fixed64 deltaTime, bool guidedStagePrepared, bool controlled)
     {
         Vector2d previousCenter = Pose.Center;
-        PrepareSideViewFacing(input, center);
+        PrepareSideViewFacing(FacingIntent(input, center, Pose.Center));
         if (guidedStagePrepared)
         {
             _preparedVertical = Fixed64.Zero;
@@ -184,7 +182,7 @@ public sealed partial class NavMotor2D
 
     private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, bool actionFrame)
     {
-        if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame)
+        if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame || _preparedFlight)
             return Fixed64.Zero;
         if (!Fixed64.TrySubtract(acceptedVerticalDisplacement, PreparedCarry.Y, out Fixed64 voluntary))
             throw new OverflowException("The accepted motor displacement is outside the representable plane.");
@@ -222,7 +220,7 @@ public sealed partial class NavMotor2D
 
     private static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)
     {
-        if (Vector2d.CompareDistanceSquared(Vector2d.Zero, step, Vector2d.Zero, new Vector2d(distance, Fixed64.Zero)) > 0)
+        if (Vector2d.CompareMagnitudeSquared(step, new Vector2d(distance, Fixed64.Zero)) > 0)
         {
             // One final rounding can enlarge each component by at most half a raw unit.
             step -= Vector2d.Sign(step) * Fixed64.MinIncrement;

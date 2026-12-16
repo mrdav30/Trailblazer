@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 8;
+    private const int RecordSchemaVersion = 9;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -61,6 +61,8 @@ public sealed partial class NavMotor2D : IRecordable
             RecordModule(chronicler, modules.Fall, "Fall");
         if (modules.Slide != null)
             RecordModule(chronicler, modules.Slide, "Slide");
+        if (modules.Fly != null)
+            RecordModule(chronicler, modules.Fly, "Fly");
 
         Vector2d center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
@@ -86,6 +88,8 @@ public sealed partial class NavMotor2D : IRecordable
         FallLocomotion2D.ValidateMotion(modules.Fall?.Controlled == true, verticalVelocity);
         RecordValues.Look(chronicler, ref carrierId, "CarrierId", 0);
         PlatformLocomotion2D.ValidateMotion(modules.Platform?.FramePlatformVelocity ?? default, jumpCount, carrierId);
+        if (modules.Fly?.Velocity is Vector2d flight)
+            ValidateFlight(flight, modules, verticalVelocity, carrierId != 0);
         RecordValues.Look(chronicler, ref carrierCenter, "CarrierCenter", Vector2d.Zero);
         RecordValues.Look(chronicler, ref carrierRotation, "CarrierRotation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref carrierAnchor, "CarrierAnchor", Vector2d.Zero);
@@ -95,11 +99,11 @@ public sealed partial class NavMotor2D : IRecordable
             return;
 
         bool sideView = Mode == NavigationMode2D.SideView;
-        // Profile changes affect later launches, so the saved ascent can outlast the current allowance.
+        // Positive side-view speed can outlast Fly removal without any spent jump.
         ChronicleGuard.ThrowIfTrue(rotation < -Fixed64.Pi | rotation >= Fixed64.Pi
             | (sideView & rotation != Fixed64.Zero)
             | (facing != Vector2d.Right & facing != -Vector2d.Right)
-            | jumpCount < 0 | (verticalVelocity > Fixed64.Zero & jumpCount == 0)
+            | jumpCount < 0
             | (!sideView & (verticalVelocity != Fixed64.Zero | jumpCount != 0 | facing != Vector2d.Right)),
             message: "Serialized planar pose, facing, or motor continuation is invalid.");
         ChronicleGuard.ThrowIfTrue(carrierId < 0 | carrierRotation < -Fixed64.Pi
@@ -120,6 +124,14 @@ public sealed partial class NavMotor2D : IRecordable
         ChronicleGuard.ThrowIfTrue(chronicler.Mode == SerializationMode.Loading && !module.HasLoadedRecord,
             message: "Serialized planar locomotion module is missing.");
     }
+
+    internal void ValidateFlight(Vector2d velocity, in LocomotionProfile2D modules, Fixed64 vertical, bool attached) =>
+        ChronicleGuard.ThrowIfTrue((_capabilities & TraversalCapability.Fly) == 0 | attached
+            | (Mode == NavigationMode2D.SideView & velocity.Y != vertical)
+            | modules.Move.FrameVelocity != default | modules.Fall?.Controlled == true
+            | (modules.Jump?.State.Direction ?? default) != default
+            | (modules.Platform?.Velocity ?? default) != Fixed64.Zero,
+            message: "Flight continuation conflicts with accepted motion or the installed body policy.");
 
     internal void ValidateJump(JumpState2D state, int count, Fixed64 vertical) =>
         ChronicleGuard.ThrowIfTrue(state.Start > _context.ElapsedTime

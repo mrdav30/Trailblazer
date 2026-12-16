@@ -143,7 +143,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void PrepareFrameMotion(Vector2d? move = null)
         => PrepareFrameMotion(new NavigationInput2D(move, false));
 
-    /// <summary>Stages native movement, facing and an admitted jump without publishing accepted state.</summary>
+    /// <summary>Stages native movement, facing, jump or flight without publishing accepted state.</summary>
+    /// <remarks>Admitted flight replaces guidance and skips carrier motion. A denied flight request leaves ordinary input and guidance available.</remarks>
     public void PrepareFrameMotion(in NavigationInput2D input)
     {
         EnsureIdle();
@@ -151,6 +152,14 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         BeginPrepareFrame();
         try
         {
+            // Manual flight leaves the route without advancing a guide or completing a held action.
+            if (_motor.TryPrepareFlight(input, out var flight))
+            {
+                ResetGuidance();
+                SubmitPreparedTarget(flight, isAction: false);
+                return;
+            }
+
             Vector2d center = Pose.Center;
             bool carrierSampled = false;
             if (!input.Move.HasValue || !Locomotion.Move.IsEnabled)

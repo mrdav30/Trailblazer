@@ -87,6 +87,7 @@ and measured costs to the [benchmark backlog](benchmark-signal-hardening-backlog
 
 | Candidate | Current difference | Decision and evidence needed |
 | --- | --- | --- |
+| Aborting flight entry | Spatial `NavMotor.UpdateFlightState` sets Fly and clears Fall and jump holds during preparation. Planar flight publishes the switch only at commit. | Start a fall or held jump, prepare flight, abort and retry without permission. Decide which module transitions should wait for accepted motion. Verify standalone and Navigator replay across the abort. |
 | Press versus hold | Spatial `IsRequestingJump` can both extend a hold and request another launch. Planar input separates the two. | With two launches available, compare one sustained press with two distinct presses. Decide how to express both intents without changing input semantics in the commitment work. |
 | Spent launches across module changes | Spatial Jump owns the count. The planar handler retains it across module changes. | Spend the last launch, disable and re-enable or replace Jump before landing, then try again. Decide which state belongs to the actor for the entire airtime and verify replay. |
 | Partial downward clipping without support | `NavMotor2D` retains downward motor speed until grounding. `NavMotor` resumes from accepted body velocity. | Clip a fall by half without walkable contact and compare next-frame motion and replay. Include a step that rounds to zero travel before deciding how to preserve sub-step acceleration. |

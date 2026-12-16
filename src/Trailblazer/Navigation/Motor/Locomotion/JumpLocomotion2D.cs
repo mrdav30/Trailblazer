@@ -48,7 +48,7 @@ public sealed class JumpLocomotion2D : Locomotion2D
         get => State;
         private set
         {
-            RequireMutable();
+            RequireMutable(conflictsWithFlight: value.Direction != Vector2d.Zero);
             Motor?.ValidateJump(value, Motor.Locomotion.JumpCount, Motor.Locomotion.VerticalVelocity);
             RequireCompatible(value, IsEnabled);
             State = value;

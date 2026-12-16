@@ -15,6 +15,38 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DSupportTests
 {
     [Fact]
+    public void TopDownFlightEndsOnlyWhenTheCommittedBodyLosesFly()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        Assert.True(context.World.TryAddGrid(GuidedGrid, out _));
+        var map = new NavigationMapBuilder("side", GuidedGrid)
+            .SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One)
+            .SetDefaultCell(new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
+                Fixed64.Zero, Fixed64.One, Fixed64.Two)).Build();
+        PublishGuidedMap(context, map, 1);
+        using var host = new PostureHost(context, initial: Body(TraversalCapability.Fly | TraversalCapability.Jump),
+            tuning: default(NavigationMotorSettings2D));
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithFly());
+        context.Simulate();
+        host.PrepareFrameMotion(default(NavigationInput2D).WithFlight(Vector2d.Zero, true));
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        var fly = host.Locomotion.Fly!;
+        Assert.True(fly.IsFlying);
+        Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Body(TraversalCapability.Fly)));
+        Assert.True(fly.IsFlying);
+        host.AcceptReplacement = false;
+        Assert.Equal(NavigationProfileReplacementStatus.PhysicalFitRejected, host.TryReplaceNavigationProfile(Body(TraversalCapability.None)));
+        Assert.True(fly.IsFlying);
+        host.AcceptReplacement = true;
+        Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Body(TraversalCapability.None)));
+        Assert.False(fly.IsFlying);
+
+        static NavigationAgentProfile2D Body(TraversalCapability capabilities) =>
+            new(NavigationMode2D.TopDown, Fixed64.Quarter, default, default, default, default, TraversalMedia.Solid, capabilities);
+    }
+
+    [Fact]
     public void InvocationSpecificCommitRejectsWithoutPublicationAndPreservesTheNormalHostPath()
     {
         using var context = GuidedStepScene(flat: true);

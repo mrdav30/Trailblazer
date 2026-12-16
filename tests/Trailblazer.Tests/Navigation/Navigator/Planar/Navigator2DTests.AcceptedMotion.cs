@@ -4,6 +4,7 @@ using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -11,6 +12,46 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DTests
 {
+    [Fact]
+    public void TopDownFlight_ReachingTheLandingManuallyCancelsTheActionWithoutCompletingIt()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var grid = new GridConfiguration(new Vector3d(-1, 0, -1), new Vector3d(3, 1, 1));
+        context.World.TryAddGrid(grid, out _).Should().BeTrue();
+        context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)).Should().BeTrue();
+        var start = Cell(0, 0);
+        var goal = Cell(2, 0);
+        PublishLayer(context, new NavigationMapBuilder("plane", grid)
+            .SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One)
+            .AddCell(start.Index, Open).AddCell(goal.Index, Open)
+            .AddTransition(new TraversalTransitionDefinition("gap", TraversalTransitionType.Jump,
+                start.Index, TraversalMedium.Solid, goal, TraversalMedium.Solid, TraversalCapability.Jump, Fixed64.One))
+            .Build(), 2);
+        using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter,
+            capabilities: TraversalCapability.Jump | TraversalCapability.Fly);
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithFly(new FlyLocomotion2D((Fixed64)32, (Fixed64)512)));
+        host.ApplyGuidedTrekRequest(goal, Policy.Key, PathAlgorithm.AStar, Budget, allowTransitions: true)
+            .Should().Be(NavigationGuideStatus.Success);
+        Step(context, host);
+        var action = host.PendingTransition!.Value;
+
+        context.Simulate();
+        host.PrepareFrameMotion(default(NavigationInput2D).WithFlight(Vector2d.Right, true));
+        host.Request.Target.Center.Should().Be(action.DestinationPosition);
+        host.LastCommittedCell!.Value.Address.Should().Be(start);
+        host.Accept(host.Request.Target.Center);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+
+        host.Locomotion.Fly!.IsFlying.Should().BeTrue();
+        host.LastCommittedCell!.Value.Address.Should().Be(goal);
+        host.LastCommittedCell.Value.Medium.Should().Be(TraversalMedium.Solid);
+        host.HasArrived.Should().BeFalse();
+        host.GuidanceStatus.Should().BeNull();
+        host.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
+    }
+
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]

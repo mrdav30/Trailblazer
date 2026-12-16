@@ -109,18 +109,20 @@ profile still controls navigation capabilities, including admission for authored
 traversal actions. The handler exposes the installed tuning through
 `navigator.Locomotion.Profile`.
 
-All planar modules implement `ILocomotion`. Top-down installs Move. Side-view
-installs the same `LocomotionKind.Core` set as spatial motors (Move, Platform,
-and Fall). A positive jump speed also installs Jump. Add
-[Slide](#slide-down-a-steep-ramp) for steep ramps. Check `Move.IsGradual` and
-`Jump?.UsesImpulse` for the selected behaviors. Use `WithMove(null)` for
-immediate movement or `WithJump(null)` for settings-only launches.
+All planar modules implement `ILocomotion`. Both modes can add
+[Fly](#fly-in-either-planar-mode). Top-down starts with Move. Side-view installs
+the same `LocomotionKind.Core` set as spatial motors (Move, Platform, and Fall).
+A positive jump speed also installs Jump. Add [Slide](#slide-down-a-steep-ramp)
+for steep ramps. Check `Move.IsGradual` and `Jump?.UsesImpulse` for the selected
+behaviors. Use `WithMove(null)` for immediate movement or `WithJump(null)` for
+settings-only launches.
 
 Between frames, set `navigator.Locomotion.Move.IsEnabled = false` to pause
-manual and guided travel. Valid guidance remains active. Free motion still
-applies gravity, carrier displacement or neutral sliding. Disabling Jump clears
-its hold and cooldown. Accepted vertical motion continues and spent launches
-still count. Disabled input leaves guidance intact.
+ordinary manual and guided travel. Fly still accepts its own commands. Valid
+guidance remains active until a manual override. Free motion still applies
+gravity, carrier displacement or neutral sliding. Disabling Jump clears its hold
+and cooldown. Accepted vertical motion continues and spent launches still count.
+Disabled input leaves guidance intact.
 
 ### Tune planar movement
 
@@ -164,6 +166,55 @@ gradual response into the next frame. A wall removes blocked speed, and carrier
 motion and gravity contribute no extra speed. Replacing gradual tuning keeps
 that state and applies new limits on the next step. Use `WithMove(null)` to
 clear it and restore immediate response.
+
+### Fly in either planar mode
+
+Install [`FlyLocomotion2D`](xref:Trailblazer.Navigation.Motor.FlyLocomotion2D)
+with `WithFly()` and include `TraversalCapability.Fly` in the body profile. Each
+frame, supply a flight direction and the host's current permission. This example
+assumes a configured Navigator and a host sample called `canFly` of type
+`bool?`.
+
+```csharp
+// Between fixed frames
+var fly = new FlyLocomotion2D(
+    maxFlySpeed: (Fixed64)6,
+    maxFlyAcceleration: (Fixed64)32,
+    maxAscendSpeed: (Fixed64)4,
+    maxDescendSpeed: (Fixed64)3);
+var profile = navigator.Locomotion.Profile;
+navigator.SetLocomotionProfile(
+    profile.WithFly(fly));
+
+// After context.Simulate()
+var input = default(NavigationInput2D)
+    .WithFlight(Vector2d.Forward, canFly);
+navigator.PrepareFrameMotion(input);
+```
+
+Continue with the usual host resolve and `CommitFrameMotion()`. A true grant
+admits an enabled Fly with the required capability. A false or unavailable
+(`null`) grant leaves the ordinary inputs and guidance in effect. Omit
+`WithFlight` to release flight. A zero direction actively brakes toward hover.
+
+- **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
+  flies across the plane. The usual turn rate applies.
+- **Side-view** uses independent horizontal and vertical inputs from −1 to 1.
+  Forward ascends. Move and Facing stay horizontal. Both flight axes share one
+  acceleration budget. As in 3D, the motor applies the uncanceled fraction of
+  gravity after steering. Full compensation is the default. With less, an idle
+  flyer can sink and descent can exceed its steering target.
+
+Admitted flight cancels manual jump and hold input, carrier motion, sliding and
+controlled descent for the step. It replaces the current guide and retires a
+held action without completing it. It never changes the route medium or proves a
+guided Gas leg. To resume guidance, request a route from the new pose.
+
+Read `Locomotion.Fly.IsFlying` and `FrameVelocity` on the installed module after
+commit. A blocked axis loses its flight speed. An accepted walkable landing ends
+side-view flight. Otherwise, releasing flight resumes ordinary vertical motion
+from the accepted speed. Removing Fly or revoking the body capability also ends
+flight. Ascent alone cannot grant a first jump in midair.
 
 ### Replace planar locomotion between fixed frames
 
@@ -228,9 +279,10 @@ through that step raises the peak to 33/16 units.
 - **Input.** Only a new press requests another launch. Releasing ends the
   current hold. Blocking new launches, spending the last launch, and entering
   cooldown all leave a continued hold available. A ceiling can end ascent.
-- **Cooldown.** The final launch starts the timer. Entering a fall after a jump
-  starts it if idle. Landing refills the allowance while an active timer
-  continues. On the step that reaches the duration, a new launch is eligible.
+- **Cooldown.** The final launch starts the timer. Entering unsupported descent
+  after a jump starts an idle timer, even under flight control. Landing refills
+  the allowance while an active timer continues. On the step that reaches the
+  duration, a new launch is eligible.
 
 Read `Locomotion.IsHoldingJump` and `Locomotion.IsCoolingDown` after commit.
 Replacing tuned profiles keeps the original hold window and applies the new
@@ -413,11 +465,11 @@ correction on launch grants no speed.
 
 Air input and directed jumps add their own travel. Move's speed cap and braking
 apply to voluntary motion. If a wall admits half the requested horizontal travel
-in flight, the motor keeps half of each contribution. A wall that blocks all
-requested travel removes the inherited speed. Steering that exactly cancels the
-drift preserves it. Landing, another accepted jump, disabling or replacing
-Platform, and a world reset also clear it. Retuning other modules keeps the
-installed Platform and its speed.
+while airborne after the jump, the motor keeps half of each contribution. A wall
+that blocks all requested travel removes the inherited speed. Steering that
+exactly cancels the drift preserves it. Landing, another accepted jump, admitted
+flight, disabling or replacing Platform, and a world reset also clear it.
+Retuning other modules keeps the installed Platform and its speed.
 
 Use `WithPlatform(null)` to return to carry only. Setting
 `Platform.IsEnabled = false` skips the carrier lookup during preparation and

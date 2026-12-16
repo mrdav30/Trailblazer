@@ -250,9 +250,10 @@ public partial class NavMotor
     /// <summary>
     /// Computes the desired world-space velocity while controlled flight is active.
     /// </summary>
-    private Vector3d GetFlightVelocity(TrekRequest frameRequest)
+    private Vector3d GetFlightVelocity(in TrekRequest frameRequest)
     {
-        if (frameRequest.Rate == TrekRate.Stationary)
+        // Neutral input brakes in every orientation. Skip the two basis transforms.
+        if (frameRequest.Rate == TrekRate.Stationary || frameRequest.Direction == Vector3d.Zero)
             return Vector3d.Zero;
 
         FlyLocomotion flyModule = FlyModule!;
@@ -269,11 +270,9 @@ public partial class NavMotor
         if (horizontalMagnitude > Fixed64.Zero)
             desiredLocalVelocity += horizontalInput.Normalized * (flyModule.MaxFlySpeed * speedMultiplier * horizontalMagnitude);
 
-        Fixed64 verticalInput = FixedMath.Clamp(desiredLocalDirection.Y, -Fixed64.One, Fixed64.One);
-        if (verticalInput > Fixed64.Zero)
-            desiredLocalVelocity.Y = verticalInput * flyModule.MaxAscendSpeed * speedMultiplier;
-        else if (verticalInput < Fixed64.Zero)
-            desiredLocalVelocity.Y = verticalInput.Abs() * -flyModule.MaxDescendSpeed * speedMultiplier;
+        if (desiredLocalDirection.Y != Fixed64.Zero)
+            desiredLocalVelocity.Y = FlightControl.VerticalSpeed(desiredLocalDirection.Y,
+                flyModule.MaxAscendSpeed, flyModule.MaxDescendSpeed) * speedMultiplier;
 
         return Fixed3x3.TransformDirection(transposedMatrix, desiredLocalVelocity);
     }
@@ -626,11 +625,7 @@ public partial class NavMotor
 
         if (IsFlying)
         {
-            Fixed64 gravityCompensation = FixedMath.Clamp(
-                FlyModule!.GravityCompensation,
-                Fixed64.Zero,
-                Fixed64.One);
-            _forceOutput.Y -= gravityStep * (Fixed64.One - gravityCompensation);
+            _forceOutput.Y -= FlightControl.ResidualGravity(gravityStep, FlyModule!.GravityCompensation);
             return;
         }
 

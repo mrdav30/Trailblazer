@@ -9,7 +9,7 @@ using FixedMathSharp;
 
 namespace Trailblazer.Navigation;
 
-/// <summary>Describes one frame of analog movement, jump, facing, and controlled-descent intent.</summary>
+/// <summary>Describes one frame of analog movement, jump, facing, controlled descent and flight intent.</summary>
 public readonly struct NavigationInput2D
 {
     /// <summary>Creates input. Null movement selects Navigator guidance or remains neutral for a direct motor.</summary>
@@ -17,7 +17,7 @@ public readonly struct NavigationInput2D
         : this(move, jumpRequested, facing, blockJump, false, false) { }
 
     private NavigationInput2D(Vector2d? move, bool jumpRequested, Vector2d? facing, bool blockJump,
-        bool controlledDescentRequested, bool jumpHeld)
+        bool controlledDescentRequested, bool jumpHeld, Vector2d? flightDirection = null, bool? flightGranted = null)
     {
         Move = move;
         JumpRequested = jumpRequested;
@@ -25,6 +25,8 @@ public readonly struct NavigationInput2D
         BlockJump = blockJump;
         JumpHeld = jumpHeld;
         ControlledDescentRequested = controlledDescentRequested;
+        FlightDirection = flightDirection;
+        FlightGranted = flightGranted;
     }
 
     /// <summary>Gets movement of magnitude at most one, or null for no explicit movement command.</summary>
@@ -37,7 +39,8 @@ public readonly struct NavigationInput2D
     public bool JumpHeld { get; }
 
     /// <summary>Continues a tuned jump without requesting another launch. Release ends the hold until the next launch.</summary>
-    public NavigationInput2D WithJumpHeld() => new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, true);
+    public NavigationInput2D WithJumpHeld() =>
+        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, true, FlightDirection, FlightGranted);
 
     /// <summary>Gets the optional nonzero facing override.</summary>
     public Vector2d? Facing { get; }
@@ -49,5 +52,18 @@ public readonly struct NavigationInput2D
     public bool ControlledDescentRequested { get; }
 
     /// <summary>Returns this frame's input with a request for controlled descent while falling in side-view.</summary>
-    public NavigationInput2D WithControlledDescent() => new(Move, JumpRequested, Facing, BlockJump, true, JumpHeld);
+    public NavigationInput2D WithControlledDescent() =>
+        new(Move, JumpRequested, Facing, BlockJump, true, JumpHeld, FlightDirection, FlightGranted);
+
+    /// <summary>Gets the flight command. Zero requests hover, null releases flight.</summary>
+    public Vector2d? FlightDirection { get; }
+
+    /// <summary>Gets the host's physical grant for this frame. Null means eligibility is unavailable.</summary>
+    public bool? FlightGranted { get; }
+
+    /// <summary>Requests flight with a fresh physical grant. Denied or unavailable grants leave ordinary input in effect.</summary>
+    /// <param name="direction">Top-down uses a unit disk. Side-view uses independent horizontal and vertical axes in [-1, 1].</param>
+    /// <param name="canFly">True to admit flight this frame, false to deny it, null when the sample is unavailable.</param>
+    public NavigationInput2D WithFlight(Vector2d direction, bool? canFly) =>
+        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, JumpHeld, direction, canFly);
 }

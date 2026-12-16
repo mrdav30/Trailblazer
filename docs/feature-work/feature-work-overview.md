@@ -30,7 +30,9 @@ instead of burying it in notes.
     controlled descent, tuned jumps, carrier departure and steep-slope
     sliding. Both motors share the fall speed clamp and the calculation for
     downhill speed under braking and friction.
-    Flight comes next, followed by swimming and climbing.
+    Both planar modes support manual flight with fresh host admission. Spatial
+    and side-view Fly share vertical speed and gravity compensation. Swimming
+    and climbing follow.
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
   - Commit spatial jumps only when the host accepts the launch. Collect other
     improvements to 3D as planar modules establish stronger shared behavior.

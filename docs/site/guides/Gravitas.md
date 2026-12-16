@@ -136,6 +136,13 @@ after the all-prepare, one-resolve, all-commit sequence and the navigation
 context's late step. The next batch uses the new tuning. The registered body,
 its collider, and current support carry forward.
 
+For [planar flight](Navigator.md#fly-in-either-planar-mode), the host supplies
+the grant in `NavigationInput2D.WithFlight`. Keep the same shared resolve. The
+motor uses the accepted pose to remove blocked velocity. A side-view capsule can
+hit a ceiling and hover on the next step without carrying upward speed through
+the obstacle. See the
+[shared-world flight tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs).
+
 Side-view needs a positive `supportProbeDistance`. The probe starts at the
 accepted lower cap center and sweeps toward negative planar Y. Gravitas applies
 its physical collision filters and the supplied layer mask, which defaults to

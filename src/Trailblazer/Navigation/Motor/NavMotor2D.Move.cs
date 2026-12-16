@@ -44,6 +44,11 @@ public sealed partial class NavMotor2D
             current.Y = Fixed64.Zero;
 
         _preparedMove = StepMove(current, desired, speed, tuning, deltaTime);
+        return BoundedMoveTarget(speed, deltaTime);
+    }
+
+    private Vector2d BoundedMoveTarget(Fixed64 speed, Fixed64 deltaTime)
+    {
         var travel = LimitRoundedStep(_preparedMove * deltaTime, Multiply(speed, deltaTime));
         return Add(Pose.Center, travel);
     }
@@ -61,11 +66,16 @@ public sealed partial class NavMotor2D
 
     private static Vector2d ApproachVelocity(Vector2d current, Vector2d desired, Fixed64 speed, Fixed64 rate, Fixed64 deltaTime)
     {
+        return LimitVelocity(Accelerate(current, desired, rate, deltaTime), speed);
+    }
+
+    private static Vector2d Accelerate(Vector2d current, Vector2d desired, Fixed64 rate, Fixed64 deltaTime)
+    {
         // A positive rate must still accelerate or brake when rate * dt rounds to zero.
         Fixed64 change = FixedMath.Max(Fixed64.MinIncrement, Multiply(rate, deltaTime));
         if (!Vector2d.TrySubtract(desired, current, out var delta))
             throw new OverflowException("The requested velocity change is outside the representable plane.");
-        return LimitVelocity(Add(current, LimitVelocity(delta, change)), speed);
+        return Add(current, LimitVelocity(delta, change));
     }
 
     internal Fixed64 PrepareGuideDistance(Vector2d delta, Fixed64 length, Fixed64 deltaTime)
@@ -94,6 +104,10 @@ public sealed partial class NavMotor2D
 
     private Vector2d AcceptedMove(Vector2d target, Vector2d accepted)
     {
+        // Complete acceptance preserves both components, including sub-step motion.
+        if (target == accepted)
+            return _preparedMove;
+
         Vector2d travel = target - PreparedCarry - Pose.Center;
         Vector2d resolved = accepted - Pose.Center - PreparedCarry;
         return new Vector2d(AcceptedComponent(_preparedMove.X, travel.X, resolved.X),
@@ -116,9 +130,12 @@ public sealed partial class NavMotor2D
 
     private static Vector2d LimitVelocity(Vector2d velocity, Fixed64 limit)
     {
+        // Only a vector that needs rescaling needs a square root.
+        if (Vector2d.CompareMagnitudeSquared(velocity, new Vector2d(limit, Fixed64.Zero)) <= 0)
+            return velocity;
         if (!velocity.TryGetMagnitudeCeiling(out var length))
             throw new OverflowException("The velocity magnitude is outside the representable plane.");
-        return LimitStep(velocity, length, limit);
+        return ScaleStep(velocity, length, limit);
     }
 
     internal static Vector2d LimitStep(Vector2d delta, Fixed64 length, Fixed64 distance) =>

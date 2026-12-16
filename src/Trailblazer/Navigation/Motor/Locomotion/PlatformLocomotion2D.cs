@@ -30,7 +30,7 @@ public sealed class PlatformLocomotion2D : Locomotion2D
         get => Velocity;
         private set
         {
-            RequireMutable();
+            RequireMutable(conflictsWithFlight: value != Fixed64.Zero);
             ValidateTransfer(value, IsEnabled);
             if (Motor != null)
                 ValidateMotion(value, Motor.Locomotion.JumpCount, 0);

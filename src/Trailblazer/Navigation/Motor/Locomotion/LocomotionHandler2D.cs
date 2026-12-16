@@ -34,6 +34,9 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     /// <summary>Gets the actor's optional side-view Slide module.</summary>
     public SlideLocomotion2D? Slide => Profile.Slide;
 
+    /// <summary>Gets the actor's optional controlled flight module.</summary>
+    public FlyLocomotion2D? Fly => Profile.Fly;
+
     /// <inheritdoc/>
     public override IEnumerable<ILocomotion> GetLocomotions()
     {
@@ -46,12 +49,14 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             yield return Fall;
         if (Slide != null)
             yield return Slide;
+        if (Fly != null)
+            yield return Fly;
     }
 
     private protected override ILocomotion? GetLocomotion(Type type) =>
         type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump :
         type == typeof(FallLocomotion2D) ? Fall : type == typeof(PlatformLocomotion2D) ? Platform :
-        type == typeof(SlideLocomotion2D) ? Slide : null;
+        type == typeof(SlideLocomotion2D) ? Slide : type == typeof(FlyLocomotion2D) ? Fly : null;
 
     /// <summary>Gets whether continued held input can extend the current jump.</summary>
     public bool IsHoldingJump => Jump?.IsHoldingJump == true;
@@ -83,6 +88,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         profile.Fall?.RequireAvailable(this);
         profile.Platform?.RequireAvailable(this);
         profile.Slide?.RequireAvailable(this);
+        profile.Fly?.RequireAvailable(this);
         if (Move != profile.Move)
         {
             profile.Move.Retune(Move);
@@ -105,6 +111,11 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             ReplaceModule(Platform, profile.Platform);
         }
         ReplaceModule(Slide, profile.Slide);
+        if (Fly != profile.Fly)
+        {
+            profile.Fly?.Retune(Fly);
+            ReplaceModule(Fly, profile.Fly);
+        }
         Profile = profile;
         InstalledKinds = profile.InstalledKinds;
     }
@@ -120,6 +131,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             Fall.Owner = null;
         if (Slide != null)
             Slide.Owner = null;
+        if (Fly != null)
+            Fly.Owner = null;
     }
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
@@ -136,7 +149,9 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     private NavigationSupportStatus InitialSupportStatus => Mode == NavigationMode2D.TopDown
         ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
 
-    private bool CanJumpAgain => VerticalVelocity > Fixed64.Zero && _jumps.HasRemaining(Profile.Settings.MaxJumpCount);
+    // Flight ascent alone never grants a first launch in midair.
+    private bool CanJumpAgain => VerticalVelocity > Fixed64.Zero
+        && _jumps.Count > 0 && _jumps.HasRemaining(Profile.Settings.MaxJumpCount);
 
     internal bool CanStartJump(in NavigationInput2D input, TraversalCapability capabilities) =>
         input.JumpRequested && !input.BlockJump
@@ -158,7 +173,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
 
     private void CommitJump(Fixed64 vertical, bool launched, bool grounded)
     {
-        // The final launch starts cooldown. Entering a fall after any launch starts it if idle.
+        // Entering unsupported descent after a launch can start an idle cooldown even during flight.
         bool startCooldown = launched
             ? _jumps.RegisterLaunch(Profile.Settings.MaxJumpCount)
             : StartsJumpFall(vertical, grounded);
@@ -191,6 +206,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Jump?.ClearState();
         Fall?.ClearState();
         Platform?.ClearState();
+        Fly?.ClearState();
         VerticalVelocity = Fixed64.Zero;
         _jumps.Reset();
     }
@@ -221,6 +237,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         {
             Fall!.ClearState();
             Platform!.ClearState();
+            Fly?.ClearState();
             _jumps.Reset();
             if (Jump != null)
                 Jump.State = new JumpState2D { Cooldown = Jump.State.Cooldown };

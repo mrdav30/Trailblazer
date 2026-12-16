@@ -14,7 +14,7 @@ actions, and cell occupancy. The motors also work without a navigation map.
 
 Create one motor per body. Begin with the body's accepted pose and physical
 support. A top-down motor takes two-axis analog input in world X/Z and uses
-`NotApplicable` for support. A side-view motor uses horizontal input and logical
+`NotApplicable` for support. A side-view motor uses horizontal Move and logical
 facing. Its second component represents elevation along world Z.
 
 This top-down example assumes an existing `TrailblazerWorldContext` and a host
@@ -73,6 +73,15 @@ anchor's horizontal speed after a jump. Supply no further carry in the air. See
 [tuned jumps](Navigator.md#tune-side-view-jumps) for press and hold inputs and
 [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for gravity
 and controlled descent. Side-view target rotation is zero.
+
+For [manual flight](Navigator.md#fly-in-either-planar-mode), pass a profile with
+`WithFly()` and include `TraversalCapability.Fly` in the motor's `capabilities`.
+Send the same `NavigationInput2D.WithFlight` command to
+`motor.PrepareFrameMotion` as a Navigator would receive. The host grants flight
+each frame and resolves collisions. Both modes enter flight from accepted motion
+and retain the unblocked components on commit. See the
+[standalone flight tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlight.Tests.cs)
+for hover, clipping and the first step after permission loss.
 
 For [steep slopes](Navigator.md#slide-down-a-steep-ramp), install `WithSlide()`
 and supply the host's current `NavigationSupport2D` witness after each step.
@@ -365,6 +374,19 @@ own target and braking rate while active.
 
 [Side-view Fall](Navigator.md#limit-side-view-fall-speed) uses the same speed
 limit calculation with its own profile and support samples.
+
+### Controlled flight
+
+Set `TrekRequest.IsRequestingFlight` and enable `FlyLocomotion.CanFly` to steer
+in flight. A spatial Navigator also checks `TraversalCapability.Fly`. Climbing,
+liquid contact and an unknown medium prevent entry. Local X/Z controls
+horizontal travel and local Y selects ascent or descent. The motor scales the
+target by trek rate and approaches it at `MaxFlyAcceleration`.
+
+Spatial and [side-view flight](Navigator.md#fly-in-either-planar-mode) share
+vertical steering and gravity compensation. The defaults target 1.5 units/s in
+each direction with acceleration 20 units/s² and full gravity compensation. Use
+neutral input to brake to a hover.
 
 ### Fall-preserving controlled descent
 

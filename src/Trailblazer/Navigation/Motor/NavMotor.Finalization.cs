@@ -44,7 +44,10 @@ public partial class NavMotor
         HandleClimbState(newPosition);
         HandleSwimState(newPosition);
         HandleFlightState();
-        HandleFallState(newPosition);
+        // Flight or a mantle may have ended on this support. Slide and Fall must agree on it.
+        bool steep = HasUncontrolledSlope;
+        UpdateSlideState(steep);
+        HandleFallState(newPosition, IsInGas || steep);
         FinalizePlatformMovement(newFootPosition ?? newPosition, newRotation);
         AbortTraversalFrame();
     }
@@ -259,7 +262,7 @@ public partial class NavMotor
             "UpdateFlightState owns fall-state cleanup before traversal finalization.");
     }
 
-    private void HandleFallState(Vector3d position)
+    private void HandleFallState(Vector3d position, bool canFall)
     {
         if (!Handler.Fall.IsEnabled) return;
 
@@ -273,22 +276,23 @@ public partial class NavMotor
 
         if (IsFalling)
         {
-            UpdateActiveFallState(position);
+            UpdateActiveFallState(position, canFall);
             return;
         }
 
-        TryStartFall(position);
+        if (canFall && _forceOutput.Y < Fixed64.Zero)
+            StartFall(position);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool ShouldClearActiveFallState() => IsInLiquid || IsFlying || IsClimbing;
 
-    private void UpdateActiveFallState(Vector3d position)
+    private void UpdateActiveFallState(Vector3d position, bool canFall)
     {
         if (position.Y > Handler.Fall.FallStart)
             Handler.Fall.FallStart = position.Y;
 
-        if (!IsInGas && !IsTooSteep(FrameSlopeAngle))
+        if (!canFall)
         {
             Handler.Fall.IsFalling = false;
             Handler.Fall.FallEnd = position.Y;
@@ -305,12 +309,8 @@ public partial class NavMotor
             Events.OnMaxFallHeightReached?.Invoke();
     }
 
-    private void TryStartFall(Vector3d position)
+    private void StartFall(Vector3d position)
     {
-        bool isSlidingTooSteep = IsTooSteep(FrameSlopeAngle);
-        if (!(IsInGas || isSlidingTooSteep) || _forceOutput.Y >= Fixed64.Zero)
-            return;
-
         Handler.Fall.IsFalling = true;
         Handler.Fall.FallStart = position.Y;
 

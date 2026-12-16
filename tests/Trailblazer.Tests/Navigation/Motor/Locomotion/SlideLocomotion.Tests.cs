@@ -104,42 +104,181 @@ public class SlideLocomotionTests : IDisposable
         scout.Motor.Handler.Move.FrameVelocity.Magnitude.Should().BeGreaterThan(Fixed64.Zero);
     }
 
-    [Fact]
-    public void Given_ScoutSliding_When_FrictionIsHigh_Then_ShouldReduceSpeed()
+    [Theory]
+    [InlineData(0, 0, 30)]
+    [InlineData(-1, 0, 15)]
+    [InlineData(1, 0, 45)]
+    [InlineData(0, 1, 15)]
+    [InlineData(0, 2, 10)]
+    public void SpatialSlide_TargetsTheDownhillTangent(int input, int friction, int speed)
     {
-        var slopeAngle = FixedMath.DegToRad((Fixed64)60);
-        var platform = MockMotorAgentTestFactory.CreatePlatformTransform(
-            platformRotation: FixedQuaternion.FromEulerAngles(slopeAngle, Fixed64.Zero, Fixed64.Zero)
-        );
+        var slope = Ramp(friction);
+        var motor = CreateMotor(slope);
+        var direction = Vector3d.Right * (Fixed64)input;
+        var velocity = Step(motor, direction, slope);
+        var tangent = new Vector3d(Fixed64.FromFraction(3, 5), -Fixed64.FromFraction(4, 5), Fixed64.Zero);
 
-        var scout = MockMotorAgentTestFactory.CreatePlatformAgent(
-            platformMatrix: platform,
-            surfaceFriction: Fixed64.One,
-            surfaceNormal: platform.Up); // max friction
-        var slide = TestRequire.NotNull(TestRequire.NotNull(scout.Motor).Handler.Slide);
+        Assert.True(motor.Handler.Slide!.IsSliding);
+        // At 16 Hz the first step can gain at most 32 units/s.
+        AssertVelocity(tangent * (Fixed64)Math.Min(speed, 32), velocity);
+        AssertVelocity(tangent * (Fixed64)speed, Step(motor, direction, slope));
+    }
 
+    [Fact]
+    public void SpatialSlide_LosesSteeringOnSupportLoss()
+    {
+        var motor = CreateMotor(Ramp());
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        Step(motor, Vector3d.Zero, air);
+        Assert.False(motor.Handler.Slide!.IsSliding);
+
+        // A stale transient (for example, from an older save) cannot override air support.
+        motor.Handler.Slide.IsSliding = true;
+        motor.Handler.Move.IsEnabled = false;
+        var velocity = Step(motor, Vector3d.Right, air);
+        Assert.False(motor.Handler.Slide.IsSliding);
+        Assert.Equal(Fixed64.Zero, velocity.X);
+        Assert.True(velocity.Y < Fixed64.Zero);
+    }
+
+    [Fact]
+    public void SpatialSlide_SeparatesLateralSteeringAndHorizontalPlatformTransfer()
+    {
+        var slope = Ramp(1);
+        var motor = CreateMotor(slope);
+        motor.Handler.Slide!.SidewaysControl = Fixed64.Half;
+        motor.Handler.Platform.MovementTransfer = MotionTransfer.PermaTransfer;
+        motor.Handler.Platform.FramePlatformVelocity = Vector3d.Forward + Vector3d.Up;
+
+        var velocity = Step(motor, Vector3d.Forward, slope);
+        AssertVelocity(new Vector3d((Fixed64)9, (Fixed64)(-12), Fixed64.FromFraction(17, 2)), velocity);
+        motor.Handler.Move.IsEnabled = false;
+        AssertVelocity(new Vector3d(9, -12, 0), Step(motor, Vector3d.Left, slope));
+    }
+
+    [Fact]
+    public void SpatialSlide_FullBrakingStopsAndResyncRejectsWallsAndFlatGround()
+    {
+        var slope = Ramp();
+        var motor = CreateMotor(slope);
+        motor.Handler.Slide!.SpeedControl = Fixed64.One;
+        Assert.Equal(Vector3d.Zero, Step(motor, Vector3d.Left, slope));
+        Assert.True(motor.Handler.Slide.IsSliding);
+
+        var wall = Ramp();
+        wall.GroundState = new GroundCondition { SurfaceNormal = Vector3d.Right };
+        motor.SyncTraversalState(wall);
+        Assert.False(motor.Handler.Slide.IsSliding);
+
+        motor.Handler.Move.SlopeLimit = Fixed64.Zero;
+        var flat = Ramp();
+        flat.GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up };
+        Assert.True(Step(motor, Vector3d.Zero, flat).Y < Fixed64.Zero);
+        Assert.False(motor.Handler.Slide.IsSliding);
+        Assert.True(Step(motor, Vector3d.Zero, flat).Y < Fixed64.Zero);
+    }
+
+    [Fact]
+    public void SpatialSlide_OverflowDoesNotLeaveAPendingTraversal()
+    {
+        var slope = Ramp();
+        var motor = CreateMotor(slope);
+        motor.Handler.Slide!.SlidingSpeed = Fixed64.MaxValue;
+        TestWorld.Context.Simulate();
+        var request = new TrekRequest { Direction = Vector3d.Right, Rate = TrekRate.Fast };
+        Assert.Throws<OverflowException>(() => motor.TryTraversal(request, out _, out _, out _));
+        Assert.False(motor.TraversalInProgress);
+        TestWorld.Context.LateSimulate();
+        motor.Handler.Slide.SlidingSpeed = SlideLocomotion.DefaultSlidingSpeed;
+        Assert.True(Step(motor, Vector3d.Right, slope).X > Fixed64.Zero);
+    }
+
+    [Fact]
+    public void SpatialSlide_UsesTheRampHeadingAndIgnoresVerticalIntent()
+    {
+        var slope = Ramp();
+        slope.GroundState = new GroundCondition { SurfaceNormal = new Vector3d(0, 3, -4) };
+        var motor = CreateMotor(slope);
+        motor.Handler.Slide!.SpeedControl = (Fixed64)2;
+        Assert.Equal(Vector3d.Zero, Step(motor, Vector3d.Forward, slope));
+        AssertVelocity(new Vector3d(0, -24, -18), Step(motor, Vector3d.Up, slope));
+    }
+
+    [Fact]
+    public void SpatialSlide_SelectsTheAcceptedRampAfterFlightEnds()
+    {
+        var motor = CreateMotor(new TrekCondition { Medium = TraversalMedium.Gas });
+        TestWorld.Context.Simulate();
+        var request = new TrekRequest { IsRequestingFlight = true, Rotation = FixedQuaternion.Identity };
+        Assert.True(motor.TryTraversal(request, out _, out _, out _));
+        Assert.True(motor.IsFlying);
+        motor.FinalizeTraversal(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, Ramp());
+        TestWorld.Context.LateSimulate();
+        Assert.False(motor.IsFlying);
+        Assert.True(motor.Handler.Slide!.IsSliding);
+    }
+
+    [Fact]
+    public void SpatialSlide_AcceptingFlatGroundEndsFallBeforeTheNextJump()
+    {
+        var slope = Ramp();
+        var motor = CreateMotor(slope);
+        Step(motor, Vector3d.Zero, slope);
+        Assert.True(motor.IsFalling);
+
+        var flat = Ramp();
+        flat.GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up };
+        Step(motor, Vector3d.Zero, flat);
+        Assert.False(motor.Handler.Slide!.IsSliding);
+        Assert.False(motor.IsFalling);
+
+        // Even a host that disallows every incline can jump on a flat landing.
+        motor.Handler.Move.SlopeLimit = Fixed64.Zero;
+        Assert.False(motor.IsTooSteep(Fixed64.Zero));
+        TestWorld.Context.Simulate();
+        var jump = new TrekRequest { IsRequestingJump = true, Rotation = FixedQuaternion.Identity };
+        Assert.True(motor.TryTraversal(jump, out var delta, out _, out _));
+        Assert.True(delta.Y > Fixed64.Zero);
+        motor.FinalizeTraversal(delta, Vector3d.Zero, jump.Rotation, new TrekCondition { Medium = TraversalMedium.Gas });
+        TestWorld.Context.LateSimulate();
+    }
+
+    private static TrekCondition Ramp(int friction = 0) => new()
+    {
+        Medium = TraversalMedium.Solid,
+        GroundState = new GroundCondition
+        {
+            SurfaceNormal = new Vector3d(Fixed64.FromFraction(4, 5), Fixed64.FromFraction(3, 5), Fixed64.Zero),
+            SurfaceFriction = (Fixed64)friction
+        }
+    };
+
+    private static NavMotor CreateMotor(TrekCondition slope)
+    {
+        TestWorld.Context.SetFrameRate(16);
+        var motor = new NavMotor(TestWorld.Context, slope);
+        motor.Handler.Move.MaxGroundAcceleration = motor.Handler.Move.MaxAirAcceleration = (Fixed64)512;
+        motor.Handler.Forces.GravityForce = (Fixed64)16;
+        return motor;
+    }
+
+    private static Vector3d Step(NavMotor motor, Vector3d direction, TrekCondition accepted)
+    {
+        TestWorld.Context.Simulate();
         var request = new TrekRequest
         {
-            Origin = scout.Position,
-            Rotation = scout.Rotation,
-            Direction = Vector3d.Zero,
-            Rate = TrekRate.Stationary
+            Direction = direction,
+            Rate = direction == Vector3d.Zero ? TrekRate.Stationary : TrekRate.Fast,
+            Rotation = FixedQuaternion.Identity
         };
-
-        // Simulate several frames to allow friction to take effect
-        for (int i = 0; i < 3; i++)
-        {
-            TestWorld.Context.Simulate();
-            scout.Motor.TryTraversal(request, out _, out _, out _);
-            scout.Motor.FinalizeTraversal(scout.Position, scout.LastPosition, scout.Rotation, scout.FrameCondition, Vector3d.Zero);
-
-            request.Origin = scout.Position;
-            request.Rotation = scout.Rotation;
-        }
-
-        slide.IsSliding.Should().BeTrue();
-        scout.Motor.Handler.Move.FrameVelocity.Magnitude.Should().BeLessThan((Fixed64)1);
+        Assert.True(motor.TryTraversal(request, out var displacement, out var carry, out _));
+        motor.FinalizeTraversal(displacement + carry, Vector3d.Zero, FixedQuaternion.Identity, accepted);
+        TestWorld.Context.LateSimulate();
+        return motor.Handler.Move.FrameVelocity;
     }
+
+    private static void AssertVelocity(Vector3d expected, Vector3d actual) =>
+        Assert.True((actual - expected).Magnitude <= Fixed64.Epsilon, $"Expected {expected}, got {actual}.");
 
     [Fact]
     public void Given_ScoutOnHighFrictionDownSlope_When_Sliding_Then_ShouldSlideSlowerThanLowFriction()
@@ -158,6 +297,9 @@ public class SlideLocomotionTests : IDisposable
         var lowSlide = TestRequire.NotNull(TestRequire.NotNull(lowFrictionScout.Motor).Handler.Slide);
         var highSlide = TestRequire.NotNull(TestRequire.NotNull(highFrictionScout.Motor).Handler.Slide);
 
+        // Reach both material targets before comparing them, beyond the acceleration ramp.
+        lowFrictionScout.Motor.Handler.Move.MaxGroundAcceleration = (Fixed64)1024;
+        highFrictionScout.Motor.Handler.Move.MaxGroundAcceleration = (Fixed64)1024;
         for (int i = 0; i < 5; i++)
         {
             TestWorld.Context.Simulate();

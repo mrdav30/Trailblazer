@@ -29,6 +29,7 @@ public partial class NavMotor
     /// <param name="locomotionDisplacement">The world-space locomotion displacement, in world units, for this fixed frame.</param>
     /// <param name="platformDisplacement">The additional world-space platform displacement, in world units.</param>
     /// <param name="platformRotationDelta">The platform rotation delta to apply to the object.</param>
+    /// <exception cref="OverflowException">An unrepresentable slide speed aborts the pending traversal.</exception>
     public bool TryTraversal(
         TrekRequest request,
         out Vector3d locomotionDisplacement,
@@ -174,12 +175,22 @@ public partial class NavMotor
     /// </remarks>
     private void ComputeMovementForces(TrekRequest frameRequest)
     {
-        UpdateControlState();
-
-        if (InLimbo)
+        bool steep = HasUncontrolledSlope;
+        UpdateSlideState(steep);
+        bool inLimbo = InLimbo;
+        Handler.IsInControl = !steep && !inLimbo;
+        if (inLimbo)
             return;
 
         ResetDownwardMomentumIfNeeded();
+
+        if (SlideModule is { IsSliding: true } slide)
+        {
+            // Add only horizontal transfer. Projecting the whole slide again would erase its descent.
+            Vector3d target = GetSlidingVelocity(frameRequest, slide);
+            ApplyDesiredVelocity(target + ApplyPlatformTransferVelocity(Vector3d.Zero));
+            return;
+        }
 
         Vector3d desiredVelocity = GetDesiredVelocity(frameRequest);
 
@@ -189,40 +200,13 @@ public partial class NavMotor
         ApplyDesiredVelocity(desiredVelocity);
     }
 
-    private void UpdateControlState()
+    // FrameSlopeAngle still describes the previous contact at commit.
+    private bool HasUncontrolledSlope => IsTooSteep(CurrentState.SlopeAngle) && !IsClimbing && !IsFlying;
+
+    private void UpdateSlideState(bool steep)
     {
-        if (IsClimbing)
-        {
-            SetSlidingState(false);
-            Handler.IsInControl = true;
-            return;
-        }
-
-        if (IsOnSolid)
-        {
-            if (IsFlying)
-            {
-                SetSlidingState(false);
-                Handler.IsInControl = true;
-            }
-            else
-            {
-                bool isTooSteep = IsTooSteep(FrameSlopeAngle);
-                SetSlidingState(SlideModule?.IsEnabled == true && isTooSteep);
-                Handler.IsInControl = !isTooSteep;
-            }
-
-            return;
-        }
-
-        Handler.IsInControl = IsFlying || !InLimbo;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void SetSlidingState(bool isSliding)
-    {
-        if (SlideModule != null)
-            SlideModule.IsSliding = isSliding;
+        if (SlideModule is { } slide)
+            slide.IsSliding = steep && slide.IsEnabled && CurrentState.SurfaceNormal.Y > Fixed64.Zero;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -253,7 +237,9 @@ public partial class NavMotor
         if (IsClimbing)
             return GetClimbVelocity(frameRequest);
 
-        Vector3d result = GetControlledSurfaceVelocity(frameRequest);
+        Vector3d result = Handler.IsInControl && frameRequest.Rate != TrekRate.Stationary
+            ? GetHorizontalVelocity(frameRequest)
+            : Vector3d.Zero;
         if (IsInLiquid)
             return ResolveLiquidVelocity(frameRequest, result);
 
@@ -345,28 +331,32 @@ public partial class NavMotor
         return toTarget.Normalized * climbModule.MaxClimbSpeed;
     }
 
-    private Vector3d GetControlledSurfaceVelocity(TrekRequest frameRequest)
+    private Vector3d GetSlidingVelocity(TrekRequest request, SlideLocomotion slide)
     {
-        if (SlideModule?.IsSliding == true)
-            return GetSlidingVelocity(frameRequest);
+        Vector3d normal = CurrentState.SurfaceNormal;
+        Vector3d downhill = new Vector3d(normal.X, Fixed64.Zero, normal.Z).Normalized;
+        Vector3d across = new(-downhill.Z, Fixed64.Zero, downhill.X);
+        Vector3d tangent = Vector3d.Cross(normal, across).Normalized;
 
-        return Handler.IsInControl && frameRequest.Rate != TrekRate.Stationary
-            ? GetHorizontalVelocity(frameRequest)
+        // Read intent on XZ. Only the support tangent may contribute vertical motion.
+        Vector3d input = Handler.Move.IsEnabled && request.Rate != TrekRate.Stationary
+            ? request.Direction
             : Vector3d.Zero;
-    }
-
-    private Vector3d GetSlidingVelocity(TrekRequest frameRequest)
-    {
-        SlideLocomotion slideModule = SlideModule!;
-
-        Vector3d slideDirection = new Vector3d(
-            CurrentState.SurfaceNormal.X,
-            Fixed64.Zero,
-            CurrentState.SurfaceNormal.Z).Normalized;
-        Vector3d projectedMoveDir = Vector3d.Project(frameRequest.Direction, slideDirection);
-        Vector3d speedContribution = projectedMoveDir * slideModule.SpeedControl;
-        Vector3d sidewaysContribution = (frameRequest.Direction - projectedMoveDir) * slideModule.SidewaysControl;
-        return slideDirection + ((speedContribution + sidewaysContribution) * slideModule.SlidingSpeed);
+        Fixed64 alignment = FixedMath.Clamp(Vector3d.Dot(input, downhill), -Fixed64.One, Fixed64.One);
+        Fixed64 speed = FixedMath.Max(Fixed64.Zero, slide.SlidingSpeed);
+        Fixed64 friction = FixedMath.Max(Fixed64.Zero, CurrentState.GroundState!.Value.SurfaceFriction);
+        try
+        {
+            Fixed64 along = SlideSpeed.Downhill(speed, FixedMath.Clamp01(slide.SpeedControl), alignment, friction);
+            Fixed64 lateral = SlideSpeed.Scale(speed, Vector3d.Dot(input, across) * slide.SidewaysControl, friction);
+            return tangent * along + across * lateral;
+        }
+        catch (OverflowException)
+        {
+            // No displacement was published. Release the pending traversal without rolling back module state.
+            AbortTraversalFrame();
+            throw;
+        }
     }
 
     private Vector3d GetHorizontalVelocity(TrekRequest frameRequest)
@@ -551,13 +541,8 @@ public partial class NavMotor
         desiredVelocity *= Fixed64.One - surfaceFriction;
 
         // Flat or host-defined "solid but no sampled normal" surfaces should preserve the raw ground vector.
-        // Sliding also already produces a slope-aware direction, so re-projecting it here distorts the result.
-        if (CurrentState.SurfaceNormal == Vector3d.Zero
-            || CurrentState.SlopeAngle == Fixed64.Zero
-            || SlideModule?.IsSliding == true)
-        {
+        if (CurrentState.SurfaceNormal == Vector3d.Zero || CurrentState.SlopeAngle == Fixed64.Zero)
             return desiredVelocity;
-        }
 
         Vector3d sideways = Vector3d.Cross(Vector3d.Up, desiredVelocity);
         // The surface projection already owns the vertical sign, including
@@ -587,7 +572,7 @@ public partial class NavMotor
         Vector3d velocityChange = (desiredVelocity - _forceOutput).ClampMagnitude(maxVelocityChange);
         System.Diagnostics.Debug.Assert(
             IsOnSolid || Handler.IsInControl,
-            "UpdateControlState rejects limbo before desired velocity can be applied.");
+            "ComputeMovementForces rejects limbo before desired velocity can be applied.");
 
         _forceOutput += velocityChange;
         if (IsOnSolid
@@ -661,6 +646,10 @@ public partial class NavMotor
 
         if (IsOnSolid)
         {
+            // Slide already targets the tangent. A ground-stick impulse would drive it into the ramp.
+            if (SlideModule?.IsSliding == true)
+                return;
+
             if (CurrentState.SurfaceNormal == Vector3d.Zero
                 || CurrentState.SlopeAngle == Fixed64.Zero)
             {
@@ -996,9 +985,6 @@ public partial class NavMotor
             JumpModule.IsJumping = false;
             JumpModule.IsHoldingJump = false;
         }
-
-        if (SlideModule != null)
-            SlideModule.IsSliding = false;
     }
 
     private void UpdateSwimState(TrekRequest request)

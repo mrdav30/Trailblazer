@@ -43,6 +43,18 @@ carry. Use
 to inherit horizontal anchor speed on a jump. Remove any equivalent host impulse
 before enabling it. Top-down has no Platform module.
 
+### Retune spatial sliding
+
+[Spatial Slide](site/guides/NavMotor.md#slide-on-steep-ground) now applies
+`SlideLocomotion.SlidingSpeed` along the downhill tangent even at rest. Remove
+host corrections for the old unit-speed drift or missing descent. Recheck
+braking and lateral steering on high-friction surfaces. Disabling Move
+suppresses steering, while disabling Slide removes passive sliding. Slide and
+Fall now use the slope accepted at commit, so landing on walkable ground can
+allow a jump one frame earlier. `NavMotor.IsTooSteep(0)` now returns false even
+with a zero slope limit. The spatial record format is unchanged. Upgrade peers
+together and regenerate affected movement replays.
+
 ### Opt into side-view sliding
 
 Existing profiles keep ordinary airborne motion on steep slopes. Use

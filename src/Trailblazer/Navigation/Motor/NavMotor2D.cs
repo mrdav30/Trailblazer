@@ -81,11 +81,7 @@ public sealed partial class NavMotor2D
         var normal = support.Normal;
         Fixed64 direction = (Fixed64)normal.X.Sign();
         Fixed64 inputX = Locomotion.Move.IsEnabled ? input.Move.GetValueOrDefault().X : Fixed64.Zero;
-        // Friction is a non-negative coefficient without an upper limit. Unit friction
-        // halves the speed. Stronger braking can stop the actor but never reverse travel.
-        Fixed64 factor = Fixed64.One + direction * inputX * slide.SpeedControl;
-        if (!Fixed64.TryMultiplyDivide(slide.SlidingSpeed, factor, Fixed64.One + support.Friction, out var speed))
-            throw new OverflowException("The requested slide speed is outside the representable plane.");
+        Fixed64 speed = SlideSpeed.Downhill(slide.SlidingSpeed, slide.SpeedControl, direction * inputX, support.Friction);
 
         // A guide may have computed acceleration before its stage failed validation.
         _preparedMove = default;

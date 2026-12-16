@@ -328,6 +328,29 @@ collision geometry, while the transform describes carrier movement. Use
 sampled. See [moving platforms](#moving-platforms-attachment-and-momentum) for
 how attachment differs from departure-velocity transfer.
 
+#### Slide on steep ground
+
+Give the motor an upward-facing Solid normal. A flat surface stays walkable even
+at a zero slope limit. When `IsTooSteep` classifies an incline as too steep to
+walk, an enabled
+[Slide module](xref:Trailblazer.Navigation.Motor.SlideLocomotion) targets motion
+down the ramp. It replaces ordinary ground friction and the downward bias. The
+ground acceleration limit still applies to changes from the velocity the host
+accepted.
+
+As in [side-view Slide](Navigator.md#slide-down-a-steep-ramp), `SlidingSpeed`
+sets the neutral speed **along the ramp**. With the defaults on a frictionless
+surface, neutral input targets 30 units/s, full uphill input brakes to 15 and
+full downhill input targets 45. Set `SpeedControl` to 1 to allow a full stop.
+Stationary requests and disabled Move leave the passive slide intact.
+
+In 3D, the motor also reads horizontal input across the ramp and scales it by
+`SlidingSpeed` and `SidewaysControl`. Both components are divided by one plus
+surface friction. Unit friction halves them. Sync or finalize with fresh support
+so leaving the ramp ends Slide immediately. Committing a walkable landing ends
+Fall in time for the next ground jump. The host resolves collisions and supplies
+the accepted displacement.
+
 ### Gas
 
 Gas is the physical airborne medium. Jumping and falling are separate locomotion

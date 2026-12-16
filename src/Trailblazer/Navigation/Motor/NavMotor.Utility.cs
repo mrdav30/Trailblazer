@@ -25,10 +25,10 @@ public partial class NavMotor
     /// <summary>
     /// Determines whether the current surface is too steep for normal movement.
     /// </summary>
-    /// <returns>True if the slope exceeds the allowable incline; otherwise, false.</returns>
+    /// <remarks>A zero angle stays flat even with a zero slope limit. Inclines at the limit count as steep.</remarks>
     public bool IsTooSteep(Fixed64 angle)
     {
-        if (!IsOnSolid) return false;
+        if (!IsOnSolid || angle == Fixed64.Zero) return false;
 
         Fixed64 absAngle = FixedMath.Abs(angle); // Handle both positive (uphill) and negative (downhill) slopes
         return absAngle > Handler.Move.SlopeLimit - Fixed64.Epsilon;
@@ -64,15 +64,8 @@ public partial class NavMotor
     /// </remarks>
     public void SyncTraversalState(TrekCondition newCondition, bool isInitializing = false)
     {
-        if (isInitializing)
-        {
-            // Don't set the previous state as an empty state
-            CurrentState.Update(newCondition, newCondition);
-            return;
-        }
-
-        TrekCondition previousCondition = CurrentState.ToTrekCondition();
-        CurrentState.Update(newCondition, previousCondition);
+        CurrentState.Update(newCondition, isInitializing ? newCondition : CurrentState.ToTrekCondition());
+        UpdateSlideState(HasUncontrolledSlope);
     }
 
     /// <summary>

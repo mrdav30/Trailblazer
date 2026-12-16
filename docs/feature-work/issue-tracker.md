@@ -21,24 +21,7 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-### TRB-Issue-166 — Spatial Slide reverses under braking and survives support loss
-
-**High · Confirmed · `f38b92e` · Release, Ubuntu, pinned sources.** Spatial
-[`NavMotor`](../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
-scales only the input contribution by `SlidingSpeed`. A rider can move uphill
-when braking. Stale Slide can also steer in air with Move disabled.
-
-- At 16 Hz create a default motor on Solid with normal (4/5, 3/5, 0), zero
-  friction, gravity 16 and ground/air acceleration 512. Start at rest with
-  identity rotation. Accept the full traversal and finalize. On fresh motors,
-  stationary, Fast −X and Fast +X yield X speeds **1, −14, 16**. Default
-  `SlidingSpeed` is 30 and `SpeedControl` is 1/2.
-- Repeat stationary but finalize in Gas without support. Disable Move, request
-  Fast +X and accept the next step. `IsSliding` stays true and X speed reaches
-  **30**. Clearing Slide between steps gives **0**.
-- Pin both cases in spatial tests. Clear stale eligibility on contact loss,
-  apply the speed scale to downhill travel, and verify braking, sideways input,
-  friction and replay before sharing scalar response with side-view Slide.
+No active issues.
 
 ## Resolved Issues
 
@@ -56,6 +39,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-166--spatial-slide-reverses-under-braking-and-survives-support-loss"></a> [TRB-Issue-166 — Spatial Slide reverses under braking and survives support loss](done/issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss) | Fixed 2026-12-16. Both motors share downhill speed, braking and friction. Spatial Slide and Fall follow accepted support. Reopen on uphill braking, stale airborne steering or a delayed landing. |
 | <a id="trb-issue-165--flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism"></a> [TRB-Issue-165 — Flow cannot sample a volume anchor with a foot outside its prism](done/issue-evidence.md#trb-issue-165---flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism) | Fixed 2026-12-07. Exact-address volume rays locate logical cells on the body centerline and prove clearance with the original feet. Standing Flow samples, arrives, and reacquires across the generated seams. |
 | <a id="trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings"></a> [TRB-Issue-164 — GravitasNavigator3D exposes inactive heightmap settings](done/issue-evidence.md#trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings) | Closed 2026-12-07 with API and guide clarification. A conflicting registered heightmap left the adapter's accepted pose and collider support identical in disabled and configured modes in both profiles. |
 | <a id="trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects"></a> [TRB-Issue-163 — Five coordinate-limit tests require grids that current GridForge rejects](done/issue-evidence.md#trb-issue-163---five-coordinate-limit-tests-require-grids-that-current-gridforge-rejects) | The side-view fixtures now admit a unit singleton at `Z = int.MaxValue` with sufficient semantic clearance. A larger capsule exercises the checked normal offset and half-axis addition independently. |

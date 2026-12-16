@@ -11,12 +11,10 @@ using Trailblazer.Support;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <summary>
-/// Handles the scout's sliding behavior when traversing steep surfaces.
-/// </summary>
+/// <summary>Targets downhill travel on steep, upward-facing Solid support.</summary>
 /// <remarks>
-/// This locomotion module determines when the scout should slide based on terrain steepness
-/// and controls how much influence the scout has over the slide direction and speed.
+/// Ground acceleration limits the change from accepted velocity. Surface friction divides
+/// downhill and lateral speed by one plus the nonnegative coefficient.
 /// </remarks>
 public class SlideLocomotion : LocomotionModule
 {
@@ -48,20 +46,17 @@ public class SlideLocomotion : LocomotionModule
     #region Configuration State
 
     /// <summary>
-    /// The speed at which the scout slides when on a steep surface.
+    /// Neutral speed along the downhill tangent in units per second. Negative values act as zero.
     /// </summary>
     public Fixed64 SlidingSpeed = DefaultSlidingSpeed;
 
     /// <summary>
-    /// Determines how much control the scout has while sliding sideways.
+    /// Scales lateral input as a fraction of the neutral slide speed.
     /// </summary>
-    /// <remarks>
-    /// A higher value increases lateral movement freedom during a slide.
-    /// </remarks>
     public Fixed64 SidewaysControl = DefaultSidewaysControl;
 
     /// <summary>
-    /// Determines how much the scout can influence sliding speed.
+    /// Fraction of neutral speed added downhill or removed uphill. The motor clamps it to [0, 1].
     /// </summary>
     public Fixed64 SpeedControl = DefaultSpeedControl;
 
@@ -70,7 +65,7 @@ public class SlideLocomotion : LocomotionModule
     #region Transient State
 
     /// <summary>
-    /// Indicates whether the scout is currently sliding.
+    /// Indicates whether Slide is selected. Traversal, support sync and finalization refresh this flag.
     /// </summary>
     [Transient]
     public bool IsSliding { get; set; }

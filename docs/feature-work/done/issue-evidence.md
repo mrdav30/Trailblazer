@@ -245,6 +245,40 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-166 - Spatial Slide reverses under braking and survives support loss
+
+**Fixed 2026-12-16.** Reproduced on `f38b92e` and `787041c` with Ubuntu
+Release and pinned dependencies. At 16 Hz start a default `NavMotor` at rest
+with identity rotation, Solid normal (4/5, 3/5, 0), zero friction, gravity 16
+and ground/air acceleration 512. Accept each full traversal and finalize.
+
+- On fresh motors, stationary, Fast −X and Fast +X gave X speeds **1, −14,
+  16**. Only the input scaled with `SlidingSpeed`. With speed 30 and control
+  1/2 the corrected tangent targets are **30, 15, 45**. First-step X speeds
+  are **18, 9, 19.2** because acceleration limits the last step to 32 units/s.
+  The next downhill step reaches X speed **27**.
+- Repeat stationary, finalize in Gas, disable Move and request Fast +X. The
+  stale flag gave X speed **30**, or **0** after manually clearing Slide.
+  Slide now clears at commit and this request gives **0** without intervention.
+
+[Motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/SlideLocomotion.Tests.cs)
+cover both cases, lateral steering, platform transfer, friction, overflow,
+flight onto a ramp and jumping immediately after reaching flat ground.
+[Navigator replay](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs)
+checks braking, lateral travel and support loss across JSON and, in Release,
+MemoryPack. Run both with
+`dotnet test tests/Trailblazer.Tests -c Release --filter FullyQualifiedName~Slide`.
+
+Windows package and Ubuntu pinned-source runs each passed 4,217 Release and
+4,071 ReleaseLean tests with full reported coverage in both assemblies.
+At 16 Hz on one Ubuntu CPU with tiering off, six alternating runs per case
+compared `787041c` with the fix. After 4,096 warmup frames, 32,768 complete
+frames with stationary input took a median 1,791 → 1,821 ns/frame on the
+ramp and 1,286 → 1,229 on flat ground. The
+[side-view cycle](../2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements)
+took 1,082 → 1,048 ns/frame with identical travel. All allocated 0 B.
+Timing ranges overlapped in each comparison.
+
 ### TRB-Issue-165 - Flow cannot sample a volume anchor with a foot outside its prism
 
 **Fixed 2026-12-07.** On `92733a0`, the opt-in

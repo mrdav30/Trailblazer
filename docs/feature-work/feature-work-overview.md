@@ -28,7 +28,8 @@ instead of burying it in notes.
     shared tuning through `CreateForActor()`. Both planar modes support gradual
     movement and braking. Side-view adds air control, ordinary fall limits,
     controlled descent, tuned jumps, carrier departure and steep-slope
-    sliding. Both motors share the fall speed clamp and Slide defaults.
+    sliding. Both motors share the fall speed clamp and the calculation for
+    downhill speed under braking and friction.
     Flight comes next, followed by swimming and climbing.
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
   - Commit spatial jumps only when the host accepts the launch. Collect other

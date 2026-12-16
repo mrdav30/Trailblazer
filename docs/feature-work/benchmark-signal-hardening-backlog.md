@@ -1,13 +1,13 @@
 # Benchmark Signal Hardening Backlog
 
 Track measured performance, allocation, scaling, and benchmark reliability
-outside active feature plans. Use the [benchmarking guide](../benchmarking.md)
+including observations from active feature plans. Use the [benchmarking guide](../benchmarking.md)
 for current workloads and the [issue tracker](issue-tracker.md) for confirmed
 correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-014`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-015`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,7 +21,28 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-No active signals.
+### TRB-Benchmark-014 - Side-view Slide repeats support work on a walkable miss
+
+**Medium · Open · `787041c` · Release, Ubuntu, pinned sources.** With Slide
+enabled, `GravitasNavigator2D` can probe again after a completed walkable
+miss. The steep fallback spends the **remaining** budget. Crowds on ramps
+may repeat most of the support work or exhaust a limit before finding support.
+
+- [Matched 16 Hz runs](2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements)
+  on the same 45° ramp at a 3/4 threshold took 87 µs/frame for a miss with
+  Slide off and 160 µs/frame for a steep hit with Slide on. Discovery,
+  candidate and geometry counts rose from 23/17/139 to 46/34/278 at 0 B.
+  These are whole frames for one stationary capsule. The
+  [TRB-Issue-166](done/issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss)
+  rerun measured 88 and 159 µs/frame with identical work counts and 0 B.
+  A walkable hit with Slide enabled took 87 µs/frame and one pass.
+- Recheck the shared limits with
+  `dotnet test tests/Trailblazer.Gravitas.Tests -c Release --filter FullyQualifiedName~SideViewSlide_WalkableAndSteepProbesShareEveryWorkLimit`.
+- Evaluate retaining the best steep candidate during walkable selection in
+  Gravitas. Compare full frames, work counts and allocations for walkable,
+  steep and empty scenes with one rider and a crowd. Preserve walkable
+  priority even over nearer steep hits, filters, stable ties and bounded
+  work. Incomplete queries must still return unavailable support.
 
 ## Resolved Signals
 

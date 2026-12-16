@@ -96,6 +96,75 @@ public class NavigatorTests : IDisposable
         finally { navigator.Reset(); }
     }
 
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void SteepSlide_ReplaysDownhillTravelAndLosesSteeringOnAirborneCommit(bool useMemoryPack)
+    {
+        var context = TestWorld.Context;
+        context.SetFrameRate(16);
+        var source = CreateNavigator(Vector3d.Zero);
+        var restored = CreateNavigator(Vector3d.Up);
+        try
+        {
+            var handler = source.Motor!.Handler;
+            handler.Slide!.SlidingSpeed = (Fixed64)8;
+            handler.Move.MaxGroundAcceleration = (Fixed64)512;
+            handler.Move.MaxAirAcceleration = (Fixed64)512;
+            handler.Forces.GravityForce = (Fixed64)16;
+            Vector3d normal = new(Fixed64.FromFraction(4, 5), Fixed64.FromFraction(3, 5), Fixed64.Zero);
+            source.SetGroundContact(source.FootPosition.Y, normal, updateMotorState: true);
+
+            context.Simulate();
+            source.ApplyInputTrekRequest(Vector3d.Left, TrekRate.Fast);
+            source.Simulate();
+            source.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.True(handler.Slide.IsSliding);
+            Assert.True(source.Position.X > Fixed64.Zero);
+            Assert.True(source.Position.Y < Fixed64.Zero);
+
+            object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
+            SerializationUtility.PopulateRecord(restored, payload, useMemoryPack);
+            Assert.True(restored.Motor!.Handler.Slide!.IsSliding);
+
+            // The host accepts the last downhill step but finds no support at its end.
+            var actors = new[] { source, restored };
+            context.Simulate();
+            foreach (var actor in actors)
+            {
+                actor.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Fast);
+                actor.Simulate();
+                actor.SetAirborne();
+                actor.CommitFrameMotion();
+                Assert.False(actor.Motor!.Handler.Slide!.IsSliding);
+            }
+            context.LateSimulate();
+            Assert.True(source.Velocity.X > Fixed64.Zero);
+            Assert.True(source.Velocity.Z > Fixed64.Zero);
+            Assert.Equal(source.Position, restored.Position);
+            Assert.Equal(source.Velocity, restored.Velocity);
+
+            context.Simulate();
+            foreach (var actor in actors)
+            {
+                actor.Motor!.Handler.Move.IsEnabled = false;
+                actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+                actor.Simulate();
+                actor.CommitFrameMotion();
+                Assert.Equal(Fixed64.Zero, actor.Velocity.X);
+                Assert.Equal(Fixed64.Zero, actor.Velocity.Z);
+                Assert.True(actor.Velocity.Y < Fixed64.Zero);
+            }
+            context.LateSimulate();
+            Assert.Equal(source.Position, restored.Position);
+            Assert.Equal(source.Velocity, restored.Velocity);
+        }
+        finally { source.Reset(); restored.Reset(); }
+    }
+
     [Fact]
     public void Setup_ShouldUseTheExactNavigationProfileAsBodyAuthority()
     {

@@ -72,6 +72,7 @@ public sealed partial class NavMotor2D
     /// <remarks>
     /// Omitted Move is neutral. The optional carry is the already-sampled displacement of the attached carrier's
     /// anchor for this frame, in world units. Supply nonzero carry only while grounded on a carrier.
+    /// Disabled Platform ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
     /// </remarks>
     public NavigationMotionRequest2D PrepareFrameMotion(in NavigationInput2D input, Vector2d carrierDisplacement = default)
     {
@@ -82,7 +83,8 @@ public sealed partial class NavMotor2D
             && (!Locomotion.IsGrounded || Locomotion.Support!.Value.Carrier == null), nameof(carrierDisplacement));
         BeginFrame(epoch);
         var target = PrepareTarget(Pose.Center, input);
-        PreparedCarry = carrierDisplacement;
+        if (Locomotion.Platform is { IsEnabled: true })
+            PreparedCarry = carrierDisplacement;
         var request = CreateRequest(new NavigationPose2D(ApplyPreparedCarry(target.Center), target.RotationRadians));
         _pending = request;
         return request;
@@ -219,11 +221,15 @@ public sealed partial class NavMotor2D
             Locomotion.Move.Velocity = AcceptedMove(target, result.Accepted.Center);
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true })
             CommitImpulse(target, result.Accepted.Center, motorVertical);
-        if (Locomotion.Fall != null)
-            Locomotion.Fall.Controlled = _preparedControlled && motorVertical < Fixed64.Zero;
+        bool launched = _preparedJump && motorVertical > Fixed64.Zero;
+        if (Mode == NavigationMode2D.SideView)
+        {
+            Locomotion.Fall!.Controlled = _preparedControlled && motorVertical < Fixed64.Zero;
+            Locomotion.Platform!.Velocity = AcceptedTransfer(target.X, result.Accepted.Center.X, launched);
+        }
         Pose = result.Accepted;
         Velocity = velocity;
-        Locomotion.Commit(result, motorVertical, _minimumSupportNormalDot, _preparedFacing, _preparedJump);
+        Locomotion.Commit(result, motorVertical, _minimumSupportNormalDot, _preparedFacing, launched);
     }
 
     internal void ReplaceBodyPolicy(NavigationPose2D pose, TraversalCapability capabilities, Fixed64 minimumSupportNormalDot)
@@ -233,16 +239,17 @@ public sealed partial class NavMotor2D
         _minimumSupportNormalDot = minimumSupportNormalDot;
     }
 
-    private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, MoveLocomotion2D move, Vector2d facing,
-        Fixed64 verticalVelocity, int jumpCount, JumpLocomotion2D? jump, FallLocomotion2D? fall,
+    private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, in LocomotionProfile2D modules, Vector2d facing,
+        Fixed64 verticalVelocity, int jumpCount,
         (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
     {
         _stateLifetime = CaptureLifetime();
         Pose = pose;
         Velocity = velocity;
-        Locomotion.Move.Restore(move);
-        Locomotion.Jump?.Restore(jump!);
-        Locomotion.Fall?.Restore(fall!);
+        Locomotion.Move.Restore(modules.Move);
+        Locomotion.Jump?.Restore(modules.Jump!);
+        Locomotion.Fall?.Restore(modules.Fall!);
+        Locomotion.Platform?.Restore(modules.Platform!);
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 

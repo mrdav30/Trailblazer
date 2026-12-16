@@ -109,8 +109,9 @@ profile still controls navigation capabilities, including admission for authored
 traversal actions. The handler exposes the installed tuning through
 `navigator.Locomotion.Profile`.
 
-Move, Jump, and Fall implement `ILocomotion`. Move is always installed. A
-positive jump speed installs Jump. Check `Move.IsGradual` and
+All planar modules implement `ILocomotion`. Top-down installs Move. Side-view
+installs the same `LocomotionKind.Core` set as spatial motors (Move, Platform,
+and Fall). A positive jump speed also installs Jump. Check `Move.IsGradual` and
 `Jump?.UsesImpulse` for the selected behaviors. Use `WithMove(null)` for
 immediate movement or `WithJump(null)` for settings-only launches.
 
@@ -346,8 +347,43 @@ registration. Carry is the difference between transforms of the same local
 anchor. Equal poses produce exact zero carry, including on rotated platforms.
 Failed lookup supplies no carry. Every accepted commit replaces the previous
 support sample, so fresh reattachment starts from its newly sampled carrier
-pose. Observable velocity includes accepted carry while the motor keeps carry
-out of its next integration.
+pose. Observable velocity includes accepted carry.
+
+### Jump from a moving carrier
+
+By default, a side-view rider gets one final step of carry on the launch frame.
+To keep the anchor's horizontal speed in the air, enable
+[`PlatformLocomotion2D`](xref:Trailblazer.Navigation.Motor.PlatformLocomotion2D)
+on the rider's profile. This example assumes an existing side-view Navigator
+between frames.
+
+```csharp
+var profile = navigator.Locomotion.Profile;
+navigator.SetLocomotionProfile(
+    profile.WithPlatform());
+```
+
+On a native jump, the motor applies carry once. If the host accepts the launch
+and the requested X coordinate, `Platform.FramePlatformVelocity` holds the
+anchor's horizontal speed in world units per second. For example, an anchor
+moving 1/8 unit right in a 16 Hz frame contributes 2 units/s starting on the
+next airborne step. Rotation counts through the local anchor. Vertical carry
+ends on the launch frame. Walking off, a blocked launch, or a horizontal
+correction on launch grants no speed.
+
+Air input and directed jumps add their own travel. Move's speed cap and braking
+apply to voluntary motion. If a wall admits half the requested horizontal travel
+in flight, the motor keeps half of each contribution. A wall that blocks all
+requested travel removes the inherited speed. Steering that exactly cancels the
+drift preserves it. Landing, another accepted jump, disabling or replacing
+Platform, and a world reset also clear it. Retuning other modules keeps the
+installed Platform and its speed.
+
+Use `WithPlatform(null)` to return to carry only. Setting
+`Platform.IsEnabled = false` skips the carrier lookup during preparation and
+stops carry. The host can still report a carrier in the support sample. For
+spatial transfer modes, see
+[Leaving the platform](NavMotor.md#leaving-the-platform).
 
 ### Following a side-view guide
 

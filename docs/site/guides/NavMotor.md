@@ -65,10 +65,14 @@ walkability threshold, which defaults to `1/2` in side-view. It uses walkable
 support for slope movement and jump admission. To replace the sample at the
 current accepted pose outside a prepared motion, call `RefreshSupport`. For a
 grounded motor riding a registered carrier, pass the host's fixed-frame anchor
-displacement to `PrepareFrameMotion`. The target already includes that carry.
-See [tuned jumps](Navigator.md#tune-side-view-jumps) for press and hold inputs
-and [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for
-gravity and controlled descent. Side-view target rotation is zero.
+displacement to `PrepareFrameMotion`. Transform the same local anchor through
+the previous and current poses of the same live registration. Pass zero if the
+carrier is unavailable or replaced. The target already includes enabled carry.
+Use [`WithPlatform()`](Navigator.md#jump-from-a-moving-carrier) to retain the
+anchor's horizontal speed after a jump. Supply no further carry in the air. See
+[tuned jumps](Navigator.md#tune-side-view-jumps) for press and hold inputs and
+[side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for gravity
+and controlled descent. Side-view target rotation is zero.
 
 Pass a `LocomotionProfile2D` when constructing the motor or call
 `SetLocomotionProfile` after `LateSimulate()` and before the next `Simulate()`.
@@ -77,7 +81,9 @@ Read the installed profile through `motor.Locomotion.Profile`.
 The
 [direct planar motor tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2D.Tests.cs)
 show clipped top-down motion and side-view carrier motion with no navigation
-map.
+map. The
+[carrier jump tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DPlatform.Tests.cs)
+cover launch, air input, clipping, landing, and replay.
 
 ## Drive a spatial motor directly
 

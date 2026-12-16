@@ -17,6 +17,7 @@ public sealed partial class NavMotor2D
 {
     private Fixed64 _preparedInvDelta;
     private Fixed64 _preparedVertical;
+    private Fixed64 _preparedTransfer;
     private Vector2d _preparedFacing;
     private bool _preparedJump;
     private bool _preparedControlled;
@@ -28,6 +29,7 @@ public sealed partial class NavMotor2D
         _preparedInvDelta = invDeltaTime;
         _preparedFacing = Locomotion.Facing;
         PreparedCarry = Vector2d.Zero;
+        _preparedTransfer = default;
         _preparedVertical = Locomotion.VerticalVelocity;
         _preparedJump = false;
         _preparedControlled = false;
@@ -92,6 +94,10 @@ public sealed partial class NavMotor2D
     private Vector2d PrepareAirborneCenter(Vector2d center, in NavigationInput2D input, bool controlled, Fixed64 deltaTime)
     {
         var profile = Locomotion.Profile;
+        // Air input and the jump impulse have their own caps and continuation.
+        _preparedTransfer = profile.Platform!.FramePlatformVelocity;
+        if (_preparedTransfer != Fixed64.Zero)
+            center = Add(center, new Vector2d(Multiply(_preparedTransfer, deltaTime), Fixed64.Zero));
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true } tuning)
             return PrepareImpulse(center, input, tuning, controlled, deltaTime);
 
@@ -122,8 +128,30 @@ public sealed partial class NavMotor2D
         !_preparedControlled && Locomotion.Fall!.TerminalSpeed is Fixed64 limit
             ? FallSpeed.Clamp(velocity, limit) : velocity;
 
-    internal Vector2d ApplyPreparedCarry(Vector2d center) =>
-        PreparedCarry != Vector2d.Zero ? Add(center, PreparedCarry) : center;
+    internal Vector2d ApplyPreparedCarry(Vector2d center)
+    {
+        if (PreparedCarry == Vector2d.Zero)
+            return center;
+
+        // As in spatial Platform, use the sampled anchor and the prepared inverse step.
+        // Check representability before submission. Carry already covers this frame.
+        if (_preparedJump && Locomotion.Platform!.TransferOnJump)
+            _preparedTransfer = Multiply(PreparedCarry.X, _preparedInvDelta);
+        return Add(center, PreparedCarry);
+    }
+
+    private Fixed64 AcceptedTransfer(Fixed64 target, Fixed64 accepted, bool launched)
+    {
+        if (_preparedTransfer == Fixed64.Zero)
+            return Fixed64.Zero;
+
+        // A clipped launch cannot establish the anchor's full speed. A later jump
+        // has no grounded anchor and ends the old contribution once accepted.
+        if (Locomotion.IsGrounded)
+            return launched && accepted == target ? _preparedTransfer : Fixed64.Zero;
+        return launched ? Fixed64.Zero
+            : AcceptedComponent(_preparedTransfer, target - Pose.Center.X, accepted - Pose.Center.X);
+    }
 
     private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, bool actionFrame)
     {

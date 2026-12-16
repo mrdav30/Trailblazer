@@ -149,7 +149,10 @@ advances one unit along the floor, and the new support witness lies below the
 new center. An optional carrier lookup supplies a positive host-stable ID and
 registration lifetime. Publish carrier poses before rider preparation so
 Trailblazer can apply the difference from the previously committed support pose
-exactly once.
+exactly once. For
+[side-view jump transfer](Navigator.md#jump-from-a-moving-carrier), set
+`WithPlatform()` on the rider's profile. The motor adds inherited travel to
+later targets. Let Gravitas resolve those targets without another impulse.
 
 Between frames, `TryReplaceNavigationProfile(...)` checks navigation clearance
 and native collider fit in the same transaction. Side-view replacement preserves

@@ -86,7 +86,7 @@ public abstract partial class Navigator2D
 
     private Vector2d ReadCarrierDisplacement()
     {
-        if (!IsGrounded || Support!.Value.Carrier is not NavigationCarrier2D carrier
+        if (!IsGrounded || !Locomotion.Platform!.IsEnabled || Support!.Value.Carrier is not NavigationCarrier2D carrier
             || !TryReadCarrierPose(carrier.StableId, carrier.Lifetime, out NavigationPose2D current))
             return Vector2d.Zero;
         return NavMotor2D.GetCarrierDisplacement(carrier, current);

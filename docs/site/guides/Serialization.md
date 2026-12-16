@@ -196,11 +196,19 @@ Context-owned world data is separate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 6 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 7 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
 checks the Fall limit, controlled descent, Move rates, optional air speed cap,
-and Jump tuning before applying any state. It rejects motor schemas 1 through 5.
+Jump tuning, and Platform transfer policy before applying any state. It rejects
+motor schemas 1 through 6.
+
+The side-view `Platform` child records `TransferOnJump`, enablement, and
+`FramePlatformVelocity`. Restore the same
+[carrier policy](Navigator.md#jump-from-a-moving-carrier). Nonzero inherited
+speed requires enabled transfer, one spent jump, and no attached carrier.
+Airborne replay resumes that speed without a live platform. Grounded replay
+still needs a fresh carrier sample.
 
 The side-view `Fall` child stores ordinary and controlled tuning, enablement,
 and the last committed controlled descent flag. The required motor
@@ -208,11 +216,11 @@ and the last committed controlled descent flag. The required motor
 speed limit can be lower than the captured speed until the next ordinary step.
 Resume held descent by sending the input again.
 
-The required `Move` and installed `Jump` and `Fall` child records restore
-enablement and continuation into the existing modules. The motor retains the
-spent launch count even when Jump is removed. Populate installed modules through
-the motor so validation covers the entire accepted motion. A standalone module
-can be populated only while detached and with matching tuning.
+Each installed module's child record restores enablement and continuation into
+the existing instance. The motor retains the spent launch count even when Jump
+is removed. Populate installed modules through the motor so validation covers
+the entire accepted motion. A standalone module can be populated only while
+detached and with matching tuning.
 
 For [tuned jumps](Navigator.md#tune-side-view-jumps), restore the simulation
 clock to the captured instant before loading. The motor records the launch axis,
@@ -239,7 +247,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 4 for
-every profile. Its required `Motor` record uses the same schema 6
+every profile. Its required `Motor` record uses the same schema 7
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The nested trek uses schema 2 and records the optional arrival
 radius with the requested destination. The current reader rejects older shell

@@ -40,8 +40,9 @@ where those differences matter for locomotion.
 | [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. |
 | [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
 | [Steering](#2-side-view-controlled-descent-steering) | Done (`5aaf335`) | Side-view controlled descent can limit manual horizontal speed. |
-| [Move, Jump, and Fall](#3-move-jump-and-fall) | Implemented | Both planar modes have gradual movement and braking. Side-view adds held jumps, cooldown, directed launch and ordinary fall limits. Carrier departure is next. |
-| [Carrier departure](#4-side-view-carrier-departure) and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
+| [Move, Jump, and Fall](#3-move-jump-and-fall) | Done (`66ba25d`) | Both planar modes have gradual movement and braking. Side-view adds held jumps, cooldown, directed launch and ordinary fall limits. |
+| [Carrier departure](#4-side-view-carrier-departure) | Implemented | Side-view Platform can transfer horizontal anchor speed after an accepted jump. |
+| [Slide](#5-side-view-steep-slope-sliding) | Next | Add side-view steep-slope motion through the public motor lifecycle. |
 | [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
 
@@ -115,7 +116,7 @@ horizontal input and an upright body.
 | --- | --- | --- | --- | --- |
 | Move | Directional acceleration, friction, slope projection, and speed limits. | Analog translation with configurable acceleration and braking. Yaw follows intent. | Walkable tangent and airborne motion use separate rates and an optional air cap. | Reuse spatial rate defaults. Both planar modes share vector limits and accepted-motion reconciliation. |
 | Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, optional terminal speed, controlled descent and Move air control. | Share the ordinary speed clamp and controlled descent response. Keep support and landing native. |
-| Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Anchor carry exists and the body stays upright. Add departure-velocity transfer. | Share the rule that an accepted support sample drives carry once. Keep native anchor transforms. |
+| Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Upright anchor carry with optional horizontal transfer on accepted jumps. | Use one local anchor and the prepared inverse timestep. Keep native transforms, clipping and transfer rules. |
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Hold, cooldown, and surface-directed launch are implemented. Breach and climb-off follow their respective modules. | Both motors use `JumpAllowance`, `JumpTiming`, and the same angular interpolation. Keep accepted clipping native. |
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Add downhill tangent response, braking, and recovery to walkable ground. | Share scalar response where the contact rules match. |
 | Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | Add in-plane swim control and drag from host liquid evidence. | Add two-axis swimming, surface and depth handling, buoyancy, drag, and breach. | Share matching timers and scalar drag. Keep immersion and surface geometry native. |
@@ -132,9 +133,9 @@ host's accepted landing before guidance advances. [Planar routing and actions](.
 Both dimensions share the closed-motion-frame replacement guard, jump allowance,
 and [module ownership](#module-ownership). Replacement clears outgoing module
 transients and retains unchanged slots. The planar motor preserves accepted
-motion, spent launches, and support. Spatial `LocomotionKind.Core` includes Fall
-and Platform. Planar `InstalledKinds` reports Move, side-view Fall and,
-at positive jump speed, Jump. Check enablement separately.
+motion, spent launches, and support. Spatial and side-view motors require `LocomotionKind.Core`
+(Move, Platform and Fall). Side-view adds Jump at positive jump speed. Top-down
+installs Move alone. Check enablement separately.
 [Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
 [Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
 
@@ -523,24 +524,50 @@ are under `artifacts/fall`.
 
 ### 4. Side-view carrier departure
 
-Start with the case of jumping from a moving carrier. Side-view already samples
-the exact carrier anchor by stable ID and lifetime and applies its displacement
-once. Spatial profiles can transfer the sampled anchor velocity on departure.
-Derive the planar contribution from sampled anchor displacement along X divided
-by the prepared timestep. This includes motion from a rotating carrier.
-[Planar carrier sampling](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.Motor.cs)
-· [Spatial transfer modes](../site/guides/NavMotor.md#leaving-the-platform).
+[Side-view Platform](../site/guides/Navigator.md#jump-from-a-moving-carrier)
+keeps grounded carry by default. `WithPlatform()` opts into horizontal speed
+transfer for native jumps only. The motor uses the same accepted launch that
+spends the jump and requires exact horizontal acceptance. The launch step
+already includes carry. Later steps add inherited speed to air input and
+directed impulses, with all three using the same accepted travel fraction.
+An accepted second jump, landing, disable, Platform replacement or reset ends
+the transfer. Replacing only other modules preserves it.
 
-Decide whether to start with native jump only or include walking off, and how
-long inherited motion persists or responds to air input. For a jump-only slice,
-capture the carrier contribution after accepted upward motion spends a launch.
-Begin using it on subsequent airborne frames so launch-frame carry is counted
-once. Decide whether a horizontal clip on a successful upward launch suppresses
-transfer. Define when landing, a later launch, or a profile swap clears the
-contribution, then record the committed state needed for replay. Verify
-translating and rotating carriers, horizontal and vertical launch clipping, an
-unavailable or replaced carrier, midair input and replay, and landing through
-both host paths.
+Both dimensions sample a single attachment point and use the prepared inverse
+timestep. The shared handler lifecycle owns module lookup and retirement.
+[Spatial transfer](../site/guides/NavMotor.md#leaving-the-platform) uses a
+ground condition and medium transitions. Side-view has no gas transition on
+takeoff and uses checked arithmetic on the horizontal anchor displacement.
+Walking off gets no extra velocity. See the
+[spatial follow-up](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+for the lifetime of the airborne contribution.
+
+[Direct motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DPlatform.Tests.cs)
+cover blocked and repeated jumps, clipping, air input, ownership, replay and
+landing. Navigator tests exercise a rotating anchor, stale registration and
+midair reload. Gravitas resolves a translating floor through launch, flight
+and landing. Motor schema 7 requires the side-view Platform child and rejects
+prior schemas. The outer Navigator stays at schema 4.
+
+Windows package and Ubuntu pinned-source runs each passed 4,179 `Release`
+and 4,036 `ReleaseLean` tests with full reported coverage in both assemblies.
+DocFX passed with warnings treated as errors. Pages validation checked 492
+rendered pages and 36 required files.
+
+Against `66ba25d` on Ubuntu, one rider jumped from an anchor moving 1/8 unit
+on launch, landed on step seven and rested for one step at 16 Hz. Six runs
+per case alternated revisions with tiering off, 4,096 warmup and 32,768
+measured complete steps. Default travel remained 512 units. Transfer covered
+3,584 units. All runs allocated 0 B. Default median time went from 924 to
+935 ns/frame, with transfer at 944. On one CPU the same medians were 921,
+919 and 934 ns/frame.
+
+`NavigationPlanarFrameBenchmarks` ran 600 pairs per scenario per revision.
+Ordinary pairs stayed at 0 B and ladder pairs at 12,560 B. Side-view support
+medians varied from 486 → 832 µs/pair to 542 → 515 in reverse order. A
+single-CPU control with another 600 support pairs per revision gave 808 → 803
+and 804 → 812 µs/pair. Timing differences were inconclusive. Local captures
+are under `artifacts/carrier`.
 
 ### 5. Side-view steep slope sliding
 

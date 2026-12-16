@@ -80,7 +80,7 @@ public sealed partial class Navigator2DSupportTests
         var root = document.RootElement;
         root.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(6);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(7);
         foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();
@@ -302,6 +302,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 3, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 4, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 5, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 6, "Motor", "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Move", "MaxAirSpeed"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Fall", "ControlledDescentControlMultiplier"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),
@@ -414,6 +415,54 @@ public sealed partial class Navigator2DSupportTests
             host.CommitFrameMotion();
             context.LateSimulate();
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void JumpFromRotatingCarrierReplaysOnlyHorizontalAnchorSpeed(bool memoryPack)
+    {
+        using var context = Scene();
+        using var restoredContext = Scene();
+        var profile = new LocomotionProfile2D(Settings).WithPlatform();
+        using var host = new Host(profile, context);
+        using var restored = new Host(profile.CreateForActor(), restoredContext);
+        var radius = Fixed64.FromFraction(1, 8);
+        var center = Vector2d.Right * radius;
+        var carrier = new NavigationCarrier2D(7, 11, new NavigationPose2D(center, default), -center);
+        host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One, carrier));
+        host.RefreshSupport();
+        host.CarrierPose = new NavigationPose2D(center, Fixed64.Pi / 2);
+
+        // At 16 Hz a quarter turn moves the anchor (+2, -2) units/s. Add (+4, +3) from Move and Jump.
+        context.Simulate();
+        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Right, true));
+        host.Request.Target.Center.Should().Be(new Vector2d(Fixed64.FromFraction(6, 16), Fixed64.FromFraction(1, 16)));
+        host.Locomotion.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Zero);
+        host.Accept(host.Request.Target.Center, null);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Velocity.Should().Be(new Vector2d(6, 1));
+        host.Locomotion.Platform.FramePlatformVelocity.Should().Be(Fixed64.Two);
+        var snapshot = SerializationUtility.SerializeRecord(host, memoryPack);
+
+        restoredContext.Simulate();
+        restoredContext.LateSimulate();
+        SerializationUtility.PopulateRecord(restored, snapshot, memoryPack);
+        restored.Locomotion.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Two);
+        restored.Sample(null);
+        restored.RefreshSupport();
+        var left = new NavigationInput2D(-Vector2d.Right, false);
+        Step(context, host, left);
+        Step(restoredContext, restored, left);
+        restored.Pose.Should().Be(host.Pose);
+        restored.Velocity.Should().Be(new Vector2d(-2, 2));
+        Step(context, host, default);
+        Step(restoredContext, restored, default);
+        restored.Pose.Should().Be(host.Pose);
+        restored.Velocity.Should().Be(new Vector2d(2, 1));
     }
 
     [Theory]

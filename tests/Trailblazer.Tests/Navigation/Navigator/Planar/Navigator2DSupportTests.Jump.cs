@@ -13,6 +13,53 @@ public sealed partial class Navigator2DSupportTests
         new LocomotionProfile2D(settings).WithJump(new JumpLocomotion2D(
             extraJumpHeight: Fixed64.One, cooldownTime: Fixed64.Half, perpendicularJumpAmount: Fixed64.Zero));
 
+    [Theory]
+    [InlineData(false, true, 11)]
+    [InlineData(true, false, 11)]
+    [InlineData(true, true, 12)]
+    public void JumpRequiresAnEnabledPlatformAndTheSameLiveCarrierToInheritMotion(
+        bool enabled, bool available, long lifetime)
+    {
+        using var context = Scene();
+        using var host = new Host(new LocomotionProfile2D(Settings).WithPlatform(), context);
+        host.Locomotion.Platform!.IsEnabled = enabled;
+        host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
+            new NavigationCarrier2D(7, 11, default, default)));
+        host.RefreshSupport();
+        int reads = 0;
+        host.OnCarrier = () => reads++;
+        host.CarrierPose = available ? new NavigationPose2D(Vector2d.Right, default) : null;
+        host.CarrierLifetime = lifetime;
+        Step(context, host, new NavigationInput2D(null, true));
+        host.Velocity.Should().Be(new Vector2d(0, 3));
+        host.Locomotion.Platform.FramePlatformVelocity.Should().Be(Fixed64.Zero);
+        Step(context, host, default);
+        host.Velocity.Should().Be(new Vector2d(0, 2));
+        reads.Should().Be(enabled ? 1 : 0);
+    }
+
+    [Fact]
+    public void HorizontalClipPreservesTheLaunchButSuppressesCarrierTransfer()
+    {
+        using var context = Scene();
+        using var host = new Host(JumpProfile(Settings).WithPlatform(), context);
+        host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
+            new NavigationCarrier2D(7, 11, default, default)));
+        host.RefreshSupport();
+        host.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, default);
+        context.Simulate();
+        host.PrepareFrameMotion(new NavigationInput2D(null, true));
+        host.Request.Target.Center.Should().Be(new Vector2d(Fixed64.Quarter, Fixed64.Quarter));
+        host.Accept(new Vector2d(Fixed64.FromFraction(1, 8), Fixed64.Quarter), null);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Velocity.Should().Be(new Vector2d(2, 4));
+        host.Locomotion.IsCoolingDown.Should().BeTrue();
+        host.Locomotion.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Zero);
+        Step(context, host, default);
+        host.Velocity.Should().Be(new Vector2d(0, 3));
+    }
+
     [Fact]
     public void DisabledJumpKeepsTheGuideAndReenabledJumpReleasesIt()
     {

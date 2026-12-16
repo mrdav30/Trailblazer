@@ -46,7 +46,7 @@ public sealed class NavMotor2DJumpTests
         Assert.Same(profile.Jump, jump);
         Assert.False(modules.Has<JumpLocomotion>());
         Assert.True(modules.Has(LocomotionKind.Move | LocomotionKind.Jump));
-        Assert.Equal(new ILocomotion[] { profile.Move, jump, profile.Fall! }, modules.GetLocomotions());
+        Assert.Equal(new ILocomotion[] { profile.Move, profile.Platform!, jump, profile.Fall! }, modules.GetLocomotions());
         Assert.Equal(context.ElapsedTime, jump.JumpStartTime);
         Assert.Equal(Vector2d.Forward, jump.FrameJumpDirection);
         Assert.True(jump.IsCoolingDown);
@@ -113,7 +113,7 @@ public sealed class NavMotor2DJumpTests
         Assert.False(motor.Locomotion.IsCoolingDown);
         motor.SetLocomotionProfile(disabled.WithoutJump());
         Assert.False(motor.Locomotion.IsCoolingDown);
-        Assert.Equal(new ILocomotion[] { disabled.Move, disabled.Fall! }, motor.Locomotion.GetLocomotions());
+        Assert.Equal(new ILocomotion[] { disabled.Move, disabled.Platform!, disabled.Fall! }, motor.Locomotion.GetLocomotions());
     }
 
     [Theory]

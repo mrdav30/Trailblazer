@@ -16,15 +16,21 @@ public readonly struct LocomotionProfile2D
 {
     /// <summary>Creates a profile with native jumping available when the configured jump speed is positive.</summary>
     public LocomotionProfile2D(NavigationMotorSettings2D settings)
-        : this(settings, null, null, null) { }
+        : this(settings, null, null, null, null) { }
 
     private LocomotionProfile2D(NavigationMotorSettings2D settings, MoveLocomotion2D? move, JumpLocomotion2D? jump,
-        FallLocomotion2D? fall)
+        FallLocomotion2D? fall, PlatformLocomotion2D? platform)
     {
         Settings = settings;
         Move = move ?? new MoveLocomotion2D();
         Jump = jump ?? (settings.JumpSpeed > Fixed64.Zero ? new JumpLocomotion2D() : null);
-        Fall = fall ?? (settings.Gravity > Fixed64.Zero ? new FallLocomotion2D() : null);
+        if (settings.Gravity > Fixed64.Zero)
+        {
+            platform ??= new PlatformLocomotion2D(transferOnJump: false);
+            fall ??= new FallLocomotion2D();
+        }
+        Platform = platform;
+        Fall = fall;
     }
 
     /// <summary>Gets the motor settings. Zero jump speed means no Jump module is installed.</summary>
@@ -34,11 +40,13 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D CreateForActor()
     {
         ChronicleGuard.ThrowIfNull(Move, nameof(Move));
-        return new LocomotionProfile2D(Settings, Move.CreateForActor(), Jump?.CreateForActor(), Fall?.CreateForActor());
+        return new LocomotionProfile2D(Settings, Move.CreateForActor(), Jump?.CreateForActor(), Fall?.CreateForActor(),
+            Platform?.CreateForActor());
     }
 
-    /// <summary>Gets the installed movement, jump and fall kinds.</summary>
+    /// <summary>Gets the installed locomotion kinds.</summary>
     public LocomotionKind InstalledKinds => LocomotionKind.Move
+        | (Platform == null ? LocomotionKind.None : LocomotionKind.Platform)
         | (Jump == null ? LocomotionKind.None : LocomotionKind.Jump)
         | (Fall == null ? LocomotionKind.None : LocomotionKind.Fall);
 
@@ -49,7 +57,16 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithMove() => WithMove(MoveLocomotion2D.Default);
 
     /// <summary>Replaces movement tuning. Pass null to restore immediate response.</summary>
-    public LocomotionProfile2D WithMove(MoveLocomotion2D? move) => new(Settings, move, Jump, Fall);
+    public LocomotionProfile2D WithMove(MoveLocomotion2D? move) => new(Settings, move, Jump, Fall, Platform);
+
+    /// <summary>Gets the side-view carrier module. By default it applies carry only.</summary>
+    public PlatformLocomotion2D? Platform { get; }
+
+    /// <summary>Enables horizontal carrier velocity transfer on accepted side-view jumps.</summary>
+    public LocomotionProfile2D WithPlatform() => WithPlatform(new PlatformLocomotion2D());
+
+    /// <summary>Replaces carrier tuning. Pass null to restore carry without jump transfer.</summary>
+    public LocomotionProfile2D WithPlatform(PlatformLocomotion2D? platform) => new(Settings, Move, Jump, Fall, platform);
 
     /// <summary>Gets the jump module, or null when jump speed is zero.</summary>
     public JumpLocomotion2D? Jump { get; }
@@ -61,7 +78,7 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithJump(JumpLocomotion2D? jump)
     {
         ChronicleGuard.ThrowIfArgument(jump != null && Jump == null, nameof(jump), "Jump tuning requires a positive jump speed.");
-        return new LocomotionProfile2D(Settings, Move, jump, Fall);
+        return new LocomotionProfile2D(Settings, Move, jump, Fall, Platform);
     }
 
     /// <summary>Gets whether the profile enables native jump input. Launches also require the body's jump capability.</summary>
@@ -78,7 +95,7 @@ public readonly struct LocomotionProfile2D
         WithFall(Fall?.WithLimit(terminalSpeed) ?? new FallLocomotion2D(terminalSpeed));
 
     /// <summary>Replaces all Fall tuning. Pass null to restore uncapped gravity without descent control.</summary>
-    public LocomotionProfile2D WithFall(FallLocomotion2D? fall) => new(Settings, Move, Jump, fall);
+    public LocomotionProfile2D WithFall(FallLocomotion2D? fall) => new(Settings, Move, Jump, fall, Platform);
 
     /// <summary>Gets whether this profile can honor side-view controlled descent requests.</summary>
     public bool ControlledDescentEnabled => Fall is { IsEnabled: true, CanControlDescent: true };
@@ -118,14 +135,14 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithoutJump() => Jump != null
         ? new LocomotionProfile2D(new NavigationMotorSettings2D(
             Settings.MoveSpeed, Settings.TurnRateRadians, Settings.Gravity, Fixed64.Zero, Settings.MaxJumpCount),
-            Move, null, Fall)
+            Move, null, Fall, Platform)
         : this;
 
     internal void Validate(NavigationMode2D mode)
     {
         ChronicleGuard.ThrowIfNull(Move, nameof(Move));
         Settings.Validate(mode);
-        ChronicleGuard.ThrowIfArgument((mode == NavigationMode2D.TopDown) & (Fall != null),
-            nameof(mode), "Fall requires side-view locomotion.");
+        ChronicleGuard.ThrowIfArgument((mode == NavigationMode2D.TopDown) & (Fall != null | Platform != null),
+            nameof(mode), "Fall and Platform require side-view locomotion.");
     }
 }

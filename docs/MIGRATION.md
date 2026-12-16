@@ -34,6 +34,15 @@ Existing settings retain uncapped gravity. Use
 [`WithFall(speed)`](site/guides/Navigator.md#limit-side-view-fall-speed) to opt
 into a positive limit. Top-down profiles cannot install Fall.
 
+### Check side-view platform settings
+
+Side-view now installs `LocomotionKind.Core` (Move, Platform, and Fall). Update
+code that checks exact module lists or masks. Existing profiles keep one-time
+carry. Use
+[`LocomotionProfile2D.WithPlatform()`](site/guides/Navigator.md#jump-from-a-moving-carrier)
+to inherit horizontal anchor speed on a jump. Remove any equivalent host impulse
+before enabling it. Top-down has no Platform module.
+
 ### Recreate or migrate planar Navigator saves
 
 `Navigator2D` writes and reads schema 4 for every profile. The schema 4 payload
@@ -54,11 +63,13 @@ host-owned converters that read former top-level motion fields must read them
 under `Motor` in schema 4. The wire change applies to JSON and Standard
 MemoryPack.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 6.
-Recreate development snapshots that used motor schemas 1 through 5, including
-those inside a schema 4 Navigator. Restore matching Move, Jump and Fall tuning.
-Save inspectors should read controlled descent under the side-view `Fall` child.
-The motor requires `VerticalVelocity` even at rest.
+Both standalone and nested `NavMotor2D` records now require motor schema 7.
+Recreate development snapshots that used motor schemas 1 through 6, including
+those inside a schema 4 Navigator. Restore matching Move, Jump, Fall, and
+Platform tuning. The side-view `Platform` child stores the transfer policy,
+enablement, and inherited speed. Save inspectors should read controlled descent
+under the side-view `Fall` child. The motor requires `VerticalVelocity` even at
+rest.
 
 Settings-only jumps retain their original arc. Opt into
 [tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with

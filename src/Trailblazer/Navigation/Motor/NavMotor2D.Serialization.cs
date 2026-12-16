@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 6;
+    private const int RecordSchemaVersion = 7;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -26,9 +26,8 @@ public sealed partial class NavMotor2D : IRecordable
         Locomotion.Profile.CreateForActor(), _capabilities, _minimumSupportNormalDot);
 
     internal void RestoreRecordedState(NavMotor2D loaded) =>
-        RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.Move, loaded.Locomotion.Facing,
-            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.Jump,
-            loaded.Locomotion.Fall, loaded.Locomotion.CaptureCarrier());
+        RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.Profile, loaded.Locomotion.Facing,
+            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.CaptureCarrier());
 
     void IRecordable.RecordData(IChronicler chronicler)
     {
@@ -52,14 +51,14 @@ public sealed partial class NavMotor2D : IRecordable
             ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         RecordShell(chronicler, loading);
         // Deep records populate existing instances. Stage into fresh modules until every field passes.
-        var move = loading ? Locomotion.Move.CreateForActor() : Locomotion.Move;
-        var jump = loading ? Locomotion.Jump?.CreateForActor() : Locomotion.Jump;
-        var fall = loading ? Locomotion.Fall?.CreateForActor() : Locomotion.Fall;
-        RecordModule(chronicler, move, "Move");
-        if (jump != null)
-            RecordModule(chronicler, jump, "Jump");
-        if (fall != null)
-            RecordModule(chronicler, fall, "Fall");
+        var modules = loading ? Locomotion.Profile.CreateForActor() : Locomotion.Profile;
+        RecordModule(chronicler, modules.Move, "Move");
+        if (modules.Platform != null)
+            RecordModule(chronicler, modules.Platform, "Platform");
+        if (modules.Jump != null)
+            RecordModule(chronicler, modules.Jump, "Jump");
+        if (modules.Fall != null)
+            RecordModule(chronicler, modules.Fall, "Fall");
 
         Vector2d center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
@@ -81,9 +80,10 @@ public sealed partial class NavMotor2D : IRecordable
         ChronicleGuard.ThrowIfTrue(!recordedVertical.HasValue, message: "Missing planar motor vertical velocity.");
         Fixed64 verticalVelocity = recordedVertical.GetValueOrDefault();
         RecordValues.Look(chronicler, ref jumpCount, "JumpCount", -1);
-        ValidateJump(jump?.State ?? default, jumpCount, verticalVelocity);
-        FallLocomotion2D.ValidateMotion(fall?.Controlled == true, verticalVelocity);
+        ValidateJump(modules.Jump?.State ?? default, jumpCount, verticalVelocity);
+        FallLocomotion2D.ValidateMotion(modules.Fall?.Controlled == true, verticalVelocity);
         RecordValues.Look(chronicler, ref carrierId, "CarrierId", 0);
+        PlatformLocomotion2D.ValidateMotion(modules.Platform?.FramePlatformVelocity ?? default, jumpCount, carrierId);
         RecordValues.Look(chronicler, ref carrierCenter, "CarrierCenter", Vector2d.Zero);
         RecordValues.Look(chronicler, ref carrierRotation, "CarrierRotation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref carrierAnchor, "CarrierAnchor", Vector2d.Zero);
@@ -107,7 +107,7 @@ public sealed partial class NavMotor2D : IRecordable
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
         Locomotion.InvalidateSupport();
-        RestoreMotion(new NavigationPose2D(center, rotation), velocity, move, facing, verticalVelocity, jumpCount, jump, fall,
+        RestoreMotion(new NavigationPose2D(center, rotation), velocity, modules, facing, verticalVelocity, jumpCount,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));
         HasLoadedRecord = true;
     }

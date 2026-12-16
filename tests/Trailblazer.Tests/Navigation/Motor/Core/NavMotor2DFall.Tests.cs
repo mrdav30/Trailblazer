@@ -45,7 +45,7 @@ public sealed class NavMotor2DFallTests
         Assert.Equal(template.Fall.TerminalSpeed, FallLocomotion2D.Default.TerminalSpeed);
         var motor = Create(context, template.WithFall(Fixed64.One).WithoutJump());
         var fall = motor.Locomotion.Require<FallLocomotion2D>();
-        Assert.Equal(LocomotionKind.Move | LocomotionKind.Fall, motor.Locomotion.InstalledKinds);
+        Assert.Equal(LocomotionKind.Core, motor.Locomotion.InstalledKinds);
         Assert.True(fall.CanControlDescent);
         Assert.False(fall.IsFalling);
         Step(context, motor);

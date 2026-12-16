@@ -61,7 +61,7 @@ public enum LocomotionKind
     Climb = 1 << 7,
 
     /// <summary>
-    /// The required locomotion set used by spatial motors.
+    /// The required locomotion set used by spatial and side-view motors.
     /// </summary>
     Core = Move | Platform | Fall,
 

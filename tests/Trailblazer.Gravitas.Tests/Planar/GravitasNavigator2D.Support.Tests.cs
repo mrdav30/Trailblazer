@@ -469,6 +469,50 @@ public sealed partial class GravitasNavigator2DSupportTests
         navigator.Velocity.Should().Be(Vector2d.Zero);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SideViewJump_CarriesOnceThenInheritsCarrierSpeedOnlyUntilLanding(bool transfer)
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        var floor = AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        var start = new Vector2d(Fixed64.Zero, Fixed64.One + Fixed64.Half);
+        var body = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
+            Fixed64.Zero, Fixed64.Zero, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Jump);
+        var settings = new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+        var profile = new LocomotionProfile2D(settings);
+        using var rider = new GravitasNavigator2D(transfer ? profile.WithPlatform() : profile, navigation,
+            CreateCapsule(physics, start, body), MapId, new Guid("b49464bb-7929-41d7-beda-92c559436f8a"), body,
+            supportProbeDistance: Fixed64.FromFraction(1, 64), carrierIdentity: c => ReferenceEquals(c, floor) ? (19, 1L) : null);
+        rider.RefreshSupport();
+        rider.Support!.Value.Carrier!.Value.StableId.Should().Be(19);
+
+        // The floor travels at two units per second for the launch frame only.
+        var carry = Fixed64.FromFraction(1, 8);
+        floor.Agent.Transform.TrySetWorldPosition(new Vector3d(carry, HostY, Fixed64.Zero)).Should().BeTrue();
+        floor.Simulate();
+        AdvanceRider(navigation, physics, rider, jumpRequested: true);
+        AssertAcceptedPose(rider, start + new Vector2d(carry, Fixed64.FromFraction(3, 16)));
+        rider.IsGrounded.Should().BeFalse();
+
+        // At 16 Hz gravity takes one unit of speed per step. The seventh step returns to the floor.
+        var x = carry;
+        foreach (int height in new[] { 5, 6, 6, 5, 3, 0 })
+        {
+            AdvanceRider(navigation, physics, rider);
+            x += transfer ? carry : Fixed64.Zero;
+            AssertAcceptedPose(rider, start + new Vector2d(x, Fixed64.FromFraction(height, 16)));
+            rider.IsGrounded.Should().Be(height == 0);
+        }
+
+        AdvanceRider(navigation, physics, rider);
+        AssertAcceptedPose(rider, new Vector2d(x, start.Y));
+        rider.Velocity.Should().Be(Vector2d.Zero);
+    }
+
     [Fact]
     public void SideView_ShouldCarryTheSampledAnchorOnceAndRebindAChangedCarrierIdentity()
     {
@@ -795,11 +839,11 @@ public sealed partial class GravitasNavigator2DSupportTests
         GravitasPlanarPhysicsFixture.CreateAgent(physics, center, HostY);
 
     private static void AdvanceRider(TrailblazerWorldContext navigation, GravitasWorldContext physics,
-        GravitasNavigator2D navigator, Vector2d? move = null)
+        GravitasNavigator2D navigator, Vector2d? move = null, bool jumpRequested = false)
     {
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion(move);
+        navigator.PrepareFrameMotion(new NavigationInput2D(move, jumpRequested));
         physics.LateSimulate();
         navigator.CommitFrameMotion();
         navigation.LateSimulate();

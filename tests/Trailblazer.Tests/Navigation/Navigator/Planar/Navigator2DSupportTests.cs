@@ -251,6 +251,7 @@ public sealed partial class Navigator2DSupportTests
         internal NavigationMotionRequest2D Request { get; private set; }
         internal NavigationMotionResult2D Result { get; set; }
         internal NavigationPose2D? CarrierPose { get; set; }
+        internal long CarrierLifetime { get; set; } = 11;
         internal int ReadCount { get; private set; }
         internal bool LastWasRefresh { get; private set; }
         internal Action? OnRead { get; set; }
@@ -275,7 +276,7 @@ public sealed partial class Navigator2DSupportTests
             lifetime.Should().Be(11);
             OnCarrier?.Invoke();
             pose = CarrierPose.GetValueOrDefault();
-            return CarrierPose.HasValue;
+            return CarrierPose.HasValue && CarrierLifetime == lifetime;
         }
     }
 }

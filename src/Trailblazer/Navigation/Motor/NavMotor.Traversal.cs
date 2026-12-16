@@ -693,11 +693,6 @@ public partial class NavMotor
 
         _forceOutput.Y = Handler.Move.FrameVelocity.Y - gravityStep;
 
-        // Ensure velocity does not exceed terminal fall speed
-        Fixed64 terminalFallSpeed = Handler.Move.FrameVelocity.Y + (_forceOutput.Y * DeltaTime);
-        if (terminalFallSpeed < -Handler.Forces.TerminalVelocity)
-            _forceOutput.Y = -Handler.Forces.TerminalVelocity - Handler.Move.FrameVelocity.Y;
-
         // When jumping up we don't apply gravity for some time when the user is holding the jump button.
         // This allows for more control over jump height by pressing the button longer.
         JumpLocomotion? jumpModule = JumpModule;
@@ -708,6 +703,9 @@ public partial class NavMotor
                 && JumpTiming.CanExtend(ElapsedTime, jumpModule.JumpStartTime, jumpModule.ExtraJumpHeight / jumpSpeed))
                 _forceOutput += jumpModule.FrameJumpDirection * gravityStep;
         }
+
+        // Limiting the gravity step before hold compensation would add energy to a held jump.
+        _forceOutput.Y = FallSpeed.Clamp(_forceOutput.Y, Handler.Forces.TerminalVelocity);
     }
 
     private void ApplyControlledDescentForces(Fixed64 gravityStep)

@@ -34,6 +34,8 @@ public sealed partial class NavMotor2D
             velocity = Add(velocity, prior.Direction * Multiply(settings.Gravity, deltaTime));
         }
 
+        // Clamp after hold compensation so a large gravity step cannot turn a hold into a boost.
+        velocity.Y = LimitFall(velocity.Y);
         _jump.Horizontal = velocity.X;
         if (_preparedJump)
             velocity = PrepareLaunch(velocity, tuning.PerpendicularJumpAmount, settings.JumpSpeed, deltaTime);

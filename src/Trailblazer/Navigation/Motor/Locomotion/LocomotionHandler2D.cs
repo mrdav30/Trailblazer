@@ -25,16 +25,22 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     /// <summary>Gets the actor's jump module when installed.</summary>
     public JumpLocomotion2D? Jump => Profile.Jump;
 
+    /// <summary>Gets the actor's Fall module in side-view mode.</summary>
+    public FallLocomotion2D? Fall => Profile.Fall;
+
     /// <inheritdoc/>
     public override IEnumerable<ILocomotion> GetLocomotions()
     {
         yield return Move;
         if (Jump != null)
             yield return Jump;
+        if (Fall != null)
+            yield return Fall;
     }
 
     private protected override ILocomotion? GetLocomotion(Type type) =>
-        type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump : null;
+        type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump :
+        type == typeof(FallLocomotion2D) ? Fall : null;
 
     /// <summary>Gets whether continued held input can extend the current jump.</summary>
     public bool IsHoldingJump => Jump?.IsHoldingJump == true;
@@ -60,9 +66,10 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     internal void ApplyProfile(LocomotionProfile2D profile)
     {
         profile.Validate(Mode);
-        // Check both slots before retiring either one. A copied profile still references live modules.
+        // Check all slots before retiring any. A copied profile still references live modules.
         profile.Move.RequireAvailable(this);
         profile.Jump?.RequireAvailable(this);
+        profile.Fall?.RequireAvailable(this);
         if (Move != profile.Move)
         {
             profile.Move.Retune(Move);
@@ -73,6 +80,11 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             profile.Jump?.Retune(Jump);
             ReplaceModule(Jump, profile.Jump);
         }
+        if (profile.Fall != null && Fall != profile.Fall)
+        {
+            profile.Fall.Controlled = profile.ControlledDescentEnabled && Fall?.Controlled == true;
+            ReplaceModule(Fall, profile.Fall);
+        }
         Profile = profile;
         InstalledKinds = profile.InstalledKinds;
     }
@@ -82,6 +94,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Move.Owner = null;
         if (Jump != null)
             Jump.Owner = null;
+        if (Fall != null)
+            Fall.Owner = null;
     }
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
@@ -151,6 +165,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     {
         Move.ClearState();
         Jump?.ClearState();
+        Fall?.ClearState();
         VerticalVelocity = Fixed64.Zero;
         _jumps.Reset();
     }
@@ -179,6 +194,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         _restoredCarrier = null;
         if (grounded)
         {
+            Fall!.ClearState();
             _jumps.Reset();
             if (Jump != null)
                 Jump.State = new JumpState2D { Cooldown = Jump.State.Cooldown };

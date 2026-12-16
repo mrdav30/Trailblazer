@@ -109,10 +109,10 @@ profile still controls navigation capabilities, including admission for authored
 traversal actions. The handler exposes the installed tuning through
 `navigator.Locomotion.Profile`.
 
-Move and Jump implement `ILocomotion`. Move is always installed. A positive jump
-speed installs Jump. Check `Move.IsGradual` and `Jump?.UsesImpulse` for the
-selected behaviors. Use `WithMove(null)` for immediate movement or
-`WithJump(null)` for settings-only launches.
+Move, Jump, and Fall implement `ILocomotion`. Move is always installed. A
+positive jump speed installs Jump. Check `Move.IsGradual` and
+`Jump?.UsesImpulse` for the selected behaviors. Use `WithMove(null)` for
+immediate movement or `WithJump(null)` for settings-only launches.
 
 Between frames, set `navigator.Locomotion.Move.IsEnabled = false` to pause
 manual and guided travel. Valid guidance remains active. Free motion still
@@ -235,6 +235,39 @@ Replacing tuned profiles keeps the original hold window and applies the new
 cooldown limit on the next step. `WithJump(null)` restores settings-only jumps.
 `WithoutJump()` disables launches. Both clear hold, horizontal impulse, and
 cooldown while preserving accepted vertical motion and spent launches.
+
+### Limit side-view fall speed
+
+Side-view motors install
+[`FallLocomotion2D`](xref:Trailblazer.Navigation.Motor.FallLocomotion2D)
+automatically. Top-down motors omit it. Existing settings leave ordinary fall
+speed uncapped. Call `WithFall()` for the spatial default of 53 units/s or
+supply a positive speed. This fragment configures an existing side-view
+Navigator between frames.
+
+```csharp
+var profile = navigator.Locomotion.Profile
+    .WithFall((Fixed64)3)
+    .WithControlledDescent(
+        Fixed64.One, (Fixed64)32);
+navigator.SetLocomotionProfile(profile);
+```
+
+At 16 Hz with gravity 16, an unsupported actor accelerates down from rest at 1,
+2, then 3 units/s and stays at 3. Requesting controlled descent brakes it to 1
+in one step. Releasing the request returns it to 2, then 3. Move still owns
+[air acceleration and steering](#tune-planar-movement).
+
+- `WithFall(speed)` and `WithControlledDescent(...)` preserve each other's
+  tuning in either order. Passing a module replaces the entire Fall setup.
+  `WithFall(null)` restores uncapped gravity and removes descent control.
+- The ordinary cap applies after gravity and held jump compensation. Active
+  controlled descent uses its own target instead. Disabling Fall clears
+  controlled descent and fall reporting while preserving gravity and the cap.
+- Read `navigator.Locomotion.Fall!.IsFalling` and `IsControlledDescending` after
+  commit. A walkable landing clears both even if the last step moved down.
+  `Velocity` reports accepted body motion. While unsupported, the motor keeps
+  its own downward speed across clipped or rounded steps.
 
 ### Prepare and commit side-view motion
 

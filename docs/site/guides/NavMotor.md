@@ -317,9 +317,18 @@ how attachment differs from departure-velocity transfer.
 
 ### Gas
 
-Gas is the physical airborne medium. Gravity and terminal velocity apply unless
-controlled flight or climbing owns the frame. Jumping and falling are separate
-locomotion states within Gas; they are not alternate traversal media.
+Gas is the physical airborne medium. Jumping and falling are separate locomotion
+states within Gas. Flight and climbing have their own force rules.
+
+For ordinary free fall, set `motor.Handler.Forces.TerminalVelocity` to a
+positive downward speed in units per second. The spatial default is 53.
+Nonpositive limits stop downward motion. Gravity and held-jump compensation
+apply before the limit, so lowering it can stop a fall without lifting the
+actor. The limit applies even when Fall is disabled. Controlled descent uses its
+own target and braking rate while active.
+
+[Side-view Fall](Navigator.md#limit-side-view-fall-speed) uses the same speed
+limit calculation with its own profile and support samples.
 
 ### Fall-preserving controlled descent
 

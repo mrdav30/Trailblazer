@@ -196,17 +196,23 @@ Context-owned world data is separate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 5 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 6 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
-checks controlled descent, Move rates, optional air speed cap, and Jump tuning
-before applying any state. It rejects motor schemas 1 through 4.
+checks the Fall limit, controlled descent, Move rates, optional air speed cap,
+and Jump tuning before applying any state. It rejects motor schemas 1 through 5.
 
-The required `Move` and installed `Jump` child records restore enablement and
-continuation into the existing modules. The motor retains the spent launch count
-even when Jump is removed. Populate installed modules through the motor so
-validation covers the entire accepted motion. A standalone module can be
-populated only while detached and with matching tuning.
+The side-view `Fall` child stores ordinary and controlled tuning, enablement,
+and the last committed controlled descent flag. The required motor
+`VerticalVelocity` preserves downward speed independently of body travel. A new
+speed limit can be lower than the captured speed until the next ordinary step.
+Resume held descent by sending the input again.
+
+The required `Move` and installed `Jump` and `Fall` child records restore
+enablement and continuation into the existing modules. The motor retains the
+spent launch count even when Jump is removed. Populate installed modules through
+the motor so validation covers the entire accepted motion. A standalone module
+can be populated only while detached and with matching tuning.
 
 For [tuned jumps](Navigator.md#tune-side-view-jumps), restore the simulation
 clock to the captured instant before loading. The motor records the launch axis,
@@ -233,7 +239,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 4 for
-every profile. Its required `Motor` record uses the same schema 5
+every profile. Its required `Motor` record uses the same schema 6
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The nested trek uses schema 2 and records the optional arrival
 radius with the requested destination. The current reader rejects older shell

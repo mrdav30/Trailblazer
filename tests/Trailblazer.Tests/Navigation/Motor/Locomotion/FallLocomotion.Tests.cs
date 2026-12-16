@@ -18,6 +18,82 @@ public class FallLocomotionTests : IDisposable
     }
 
     [Fact]
+    public void OrdinaryFallClampsVelocityOnCrossingAndStaysAtTerminalSpeedUntilBraking()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var air = new TrekCondition { Medium = TraversalMedium.Gas, CeilingLevel = Fixed64.MaxValue };
+        var motor = new NavMotor(context, air);
+        motor.Handler.Forces.GravityForce = (Fixed64)8;
+        motor.Handler.Forces.TerminalVelocity = Fixed64.FromFraction(5, 4);
+        var fall = motor.Handler.Fall;
+        fall.CanControlDescent = true;
+        fall.ControlledDescentTerminalSpeed = Fixed64.Half;
+        fall.ControlledDescentDeceleration = (Fixed64)8;
+        var position = Vector3d.Up * (Fixed64)10;
+
+        // Gravity adds 1/2 unit/s each step. Enter controlled descent at the cap,
+        // then release to ordinary gravity and cross the cap again.
+        foreach (var (controlled, quarterSpeed) in new[]
+            { (false, 2), (false, 4), (false, 5), (false, 5), (true, 3), (true, 2), (false, 4), (false, 5) })
+        {
+            context.Simulate();
+            var request = new TrekRequest
+            {
+                Origin = position,
+                Rotation = FixedQuaternion.Identity,
+                IsRequestingControlledDescent = controlled
+            };
+            Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+            Assert.Equal(Vector3d.Down * Fixed64.FromFraction(quarterSpeed, 64), step);
+            motor.FinalizeTraversal(position + step, position, FixedQuaternion.Identity, air);
+            position += step;
+            context.LateSimulate();
+            Assert.Equal(Fixed64.FromFraction(-quarterSpeed, 4), motor.Handler.Move.FrameVelocity.Y);
+            Assert.True(fall.IsFalling);
+            Assert.Equal(controlled, fall.IsControlledDescending);
+        }
+    }
+
+    [Theory]
+    [InlineData(2, -2)]
+    [InlineData(0, 0)]
+    [InlineData(-1, 0)]
+    public void LoweringTheTerminalSpeedCannotReverseAnExistingFall(int limit, int expectedSpeed)
+    {
+        var agent = MockMotorAgentTestFactory.CreateFallingAgent(
+            startVelocity: Vector3d.Down * (Fixed64)10);
+        agent.Motor.Handler.Forces.TerminalVelocity = (Fixed64)limit;
+        TestWorld.Context.Simulate();
+        agent.Simulate();
+        TestWorld.Context.LateSimulate();
+        Assert.Equal((Fixed64)expectedSpeed, agent.Motor.Handler.Move.FrameVelocity.Y);
+    }
+
+    [Fact]
+    public void LowFallLimitCannotBoostAHeldJumpWhenOneGravityStepExceedsTheLaunchSpeed()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        TestWorld.Context.SetFrameRate(16);
+        agent.Motor.Handler.Forces.GravityForce = (Fixed64)128;
+        agent.Motor.Handler.Forces.TerminalVelocity = Fixed64.Two;
+        var jump = agent.Motor.Handler.Jump!;
+        jump.BaseJumpHeight = Fixed64.FromFraction(1, 256);
+        jump.ExtraJumpHeight = Fixed64.One;
+
+        // The 1 unit/s launch is held against an 8 unit/s gravity step.
+        // Clamping before hold compensation would produce an upward 6 units/s.
+        for (int frame = 0; frame < 2; frame++)
+        {
+            TestWorld.Context.Simulate();
+            agent.FrameRequest.IsRequestingJump = true;
+            agent.Simulate();
+            TestWorld.Context.LateSimulate();
+            Assert.Equal(Fixed64.One, agent.Motor.Handler.Move.FrameVelocity.Y);
+        }
+    }
+
+    [Fact]
     public void Given_FallingAgent_When_JumpIsTriggered_Then_ShouldNotJump()
     {
         // Arrange

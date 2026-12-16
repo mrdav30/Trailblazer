@@ -19,6 +19,7 @@ public sealed partial class NavMotor2D
     private Fixed64 _preparedVertical;
     private Vector2d _preparedFacing;
     private bool _preparedJump;
+    private bool _preparedControlled;
 
     internal Vector2d PreparedCarry { get; set; }
 
@@ -29,6 +30,7 @@ public sealed partial class NavMotor2D
         PreparedCarry = Vector2d.Zero;
         _preparedVertical = Locomotion.VerticalVelocity;
         _preparedJump = false;
+        _preparedControlled = false;
         _preparedMove = default;
         // Cooldown advances before admission, even on certified steps and authored actions.
         _jump = default;
@@ -95,7 +97,7 @@ public sealed partial class NavMotor2D
 
         if (_preparedJump)
             _preparedVertical = profile.Settings.JumpSpeed;
-        _preparedVertical = StepVertical(controlled, profile.Settings.Gravity, deltaTime);
+        _preparedVertical = LimitFall(StepVertical(controlled, profile.Settings.Gravity, deltaTime));
         return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
     }
 
@@ -108,10 +110,17 @@ public sealed partial class NavMotor2D
                 profile.ControlledDescentDeceleration, deltaTime, gravity * deltaTime);
         }
 
+        // A configured floor bounds even an unrepresentable downward result. Preserve fused rounding.
+        if (Locomotion.Fall!.TerminalSpeed.HasValue)
+            return Fixed64.MultiplyAdd(-gravity, deltaTime, _preparedVertical);
         if (!Fixed64.TryMultiplyAdd(-gravity, deltaTime, _preparedVertical, out Fixed64 velocity))
             throw new OverflowException("The vertical motor speed is outside the representable plane.");
         return velocity;
     }
+
+    private Fixed64 LimitFall(Fixed64 velocity) =>
+        !_preparedControlled && Locomotion.Fall!.TerminalSpeed is Fixed64 limit
+            ? FallSpeed.Clamp(velocity, limit) : velocity;
 
     internal Vector2d ApplyPreparedCarry(Vector2d center) =>
         PreparedCarry != Vector2d.Zero ? Add(center, PreparedCarry) : center;

@@ -98,6 +98,59 @@ public sealed partial class GravitasNavigator2DSupportTests
     }
 
     [Fact]
+    public void SideViewFall_ResumesBoundedGravityOnReleaseAndCommitsTheClippedLanding()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        var settings = new NavigationMotorSettings2D((Fixed64)5, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var profile = new LocomotionProfile2D(settings)
+            .WithMove(new MoveLocomotion2D((Fixed64)32, (Fixed64)16, maxAirSpeed: Fixed64.Two))
+            .WithFall((Fixed64)3)
+            .WithControlledDescent(Fixed64.One, (Fixed64)32);
+        var start = new Vector2d(Fixed64.Zero, Fixed64.FromFraction(42, 16));
+        using var actor = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, start, Standing),
+            MapId, new Guid("d94ffc3a-c535-4665-9089-999efcc48063"), Standing,
+            supportProbeDistance: Fixed64.FromFraction(1, 64));
+        var move = new NavigationInput2D(Vector2d.Right, false);
+        var brake = default(NavigationInput2D).WithControlledDescent();
+
+        // At 16 Hz, air acceleration and gravity each change speed by one per frame.
+        Step(move, 1, -1);
+        Step(move, 2, -2);
+        Step(move, 2, -3);
+        Step(default, 1, -3);
+        Step(brake, 0, -1);
+        Step(brake, 0, -1);
+        Step(default, 0, -2);
+        Step(default, 0, -3);
+        actor.Locomotion.Fall!.IsFalling.Should().BeTrue();
+        actor.IsGrounded.Should().BeFalse();
+
+        // Only 2/16 of clearance remains for a 3/16 step. Publish the accepted velocity.
+        Step(default, 0, -2);
+        actor.IsGrounded.Should().BeTrue();
+        actor.Locomotion.Fall!.IsFalling.Should().BeFalse();
+        var landed = new Vector2d(Fixed64.FromFraction(6, 16), Fixed64.FromFraction(3, 2));
+        AssertAcceptedPose(actor, landed);
+        Step(default, 0, 0);
+        AssertAcceptedPose(actor, landed);
+
+        void Step(NavigationInput2D input, int horizontal, int vertical)
+        {
+            navigation.Simulate();
+            physics.Simulate();
+            actor.PrepareFrameMotion(input);
+            physics.LateSimulate();
+            actor.CommitFrameMotion();
+            navigation.LateSimulate();
+            actor.Velocity.Should().Be(new Vector2d(horizontal, vertical));
+        }
+    }
+
+    [Fact]
     public void SideViewMove_UsesEachActorsGroundOrAirRatesUntilLanding()
     {
         using var world = new GridWorld();

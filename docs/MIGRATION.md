@@ -20,6 +20,20 @@ Enable Move if you relied on steering while disabled. Recapture spatial saves
 made with Move disabled for exact velocity replay. Older records lack
 `DisabledMoveVelocity` and resume from zero.
 
+### Check falling speed and replay
+
+Spatial `NavMotor` now limits ordinary downward velocity directly after gravity
+and jump hold compensation. Previously a fall could exceed
+`LocomotionForces.TerminalVelocity` or reverse when the limit dropped. Use a
+positive speed. Nonpositive spatial limits allow no downward speed in ordinary
+free fall. The spatial save format is unchanged, but falling trajectories can
+differ. Upgrade all peers together and regenerate affected replay baselines.
+
+Side-view profiles now include `LocomotionKind.Fall` even with Jump removed.
+Existing settings retain uncapped gravity. Use
+[`WithFall(speed)`](site/guides/Navigator.md#limit-side-view-fall-speed) to opt
+into a positive limit. Top-down profiles cannot install Fall.
+
 ### Recreate or migrate planar Navigator saves
 
 `Navigator2D` writes and reads schema 4 for every profile. The schema 4 payload
@@ -40,12 +54,11 @@ host-owned converters that read former top-level motion fields must read them
 under `Motor` in schema 4. The wire change applies to JSON and Standard
 MemoryPack.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 5.
-Recreate development snapshots that used motor schemas 1 through 4, including
-those inside a schema 4 Navigator. Move and installed Jump now have child
-records with their own enablement and continuation. Restore the same Move rates,
-optional air speed cap, Jump tuning, and `ControlledDescentControlMultiplier` as
-at capture.
+Both standalone and nested `NavMotor2D` records now require motor schema 6.
+Recreate development snapshots that used motor schemas 1 through 5, including
+those inside a schema 4 Navigator. Restore matching Move, Jump and Fall tuning.
+Save inspectors should read controlled descent under the side-view `Fall` child.
+The motor requires `VerticalVelocity` even at rest.
 
 Settings-only jumps retain their original arc. Opt into
 [tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with

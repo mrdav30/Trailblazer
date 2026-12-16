@@ -55,6 +55,43 @@ public sealed partial class Navigator2DSupportTests
         host.Velocity.Should().Be(new Vector2d(Fixed64.Two, -Fixed64.FromFraction(11, 4)));
     }
 
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void MidFallReplayRestoresControlAndResumesOrdinarySpeedOnRelease(bool memoryPack)
+    {
+        using var context = Scene();
+        using var restoredContext = Scene();
+        var profile = new LocomotionProfile2D(Settings).WithFall(Fixed64.Two)
+            .WithControlledDescent(Fixed64.One, (Fixed64)8).WithMove();
+        using var host = new Host(profile.CreateForActor(), context);
+        using var restored = new Host(profile.CreateForActor(), restoredContext);
+        Step(context, host, default);
+        Step(context, host, default);
+        Step(context, host, default(NavigationInput2D).WithControlledDescent());
+        var payload = SerializationUtility.SerializeRecord(host, memoryPack);
+        for (int frame = 0; frame < 3; frame++)
+        {
+            restoredContext.Simulate();
+            restoredContext.LateSimulate();
+        }
+
+        restored.Locomotion.Fall!.IsEnabled = false;
+        SerializationUtility.PopulateRecord(restored, payload, memoryPack);
+        Assert.True(restored.Locomotion.Fall.IsControlledDescending);
+        Assert.True(restored.Locomotion.Fall.IsFalling);
+        Assert.Equal(Fixed64.FromFraction(-3, 2), restored.Velocity.Y);
+        var input = new NavigationInput2D(Vector2d.Right, false);
+        Step(context, host, input);
+        Step(restoredContext, restored, input);
+        Assert.False(restored.Locomotion.Fall.IsControlledDescending);
+        Assert.Equal(-Fixed64.Two, restored.Velocity.Y);
+        Assert.Equal(host.Pose, restored.Pose);
+        Assert.Equal(host.Velocity, restored.Velocity);
+    }
+
     [Fact]
     public void ControlledDescentSlowsExistingFallAndCanReleaseAndRedeploy()
     {

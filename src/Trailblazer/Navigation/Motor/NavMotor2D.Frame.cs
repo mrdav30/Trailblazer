@@ -189,6 +189,7 @@ public sealed partial class NavMotor2D
         // Grounding clears vertical velocity. Only a committed fall can affect either axis this frame.
         bool controlled = input.ControlledDescentRequested && Locomotion.VerticalVelocity < Fixed64.Zero
             && Locomotion.Profile.ControlledDescentEnabled;
+        _preparedControlled = controlled;
         Fixed64 deltaTime = _context.DeltaTime;
         var tuning = Locomotion.Move;
         if (!tuning.IsEnabled)
@@ -218,6 +219,8 @@ public sealed partial class NavMotor2D
             Locomotion.Move.Velocity = AcceptedMove(target, result.Accepted.Center);
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true })
             CommitImpulse(target, result.Accepted.Center, motorVertical);
+        if (Locomotion.Fall != null)
+            Locomotion.Fall.Controlled = _preparedControlled && motorVertical < Fixed64.Zero;
         Pose = result.Accepted;
         Velocity = velocity;
         Locomotion.Commit(result, motorVertical, _minimumSupportNormalDot, _preparedFacing, _preparedJump);
@@ -231,7 +234,7 @@ public sealed partial class NavMotor2D
     }
 
     private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, MoveLocomotion2D move, Vector2d facing,
-        Fixed64 verticalVelocity, int jumpCount, JumpLocomotion2D? jump,
+        Fixed64 verticalVelocity, int jumpCount, JumpLocomotion2D? jump, FallLocomotion2D? fall,
         (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
     {
         _stateLifetime = CaptureLifetime();
@@ -239,6 +242,7 @@ public sealed partial class NavMotor2D
         Velocity = velocity;
         Locomotion.Move.Restore(move);
         Locomotion.Jump?.Restore(jump!);
+        Locomotion.Fall?.Restore(fall!);
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 

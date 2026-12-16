@@ -40,7 +40,7 @@ where those differences matter for locomotion.
 | [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. |
 | [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
 | [Steering](#2-side-view-controlled-descent-steering) | Done (`5aaf335`) | Side-view controlled descent can limit manual horizontal speed. |
-| [Move, Jump, and Fall](#3-move-jump-and-fall) | Move and Jump implemented | Both modes have gradual movement and braking. Side-view adds held jumps, cooldown, and directed launch. Ordinary fall limits are next. |
+| [Move, Jump, and Fall](#3-move-jump-and-fall) | Implemented | Both planar modes have gradual movement and braking. Side-view adds held jumps, cooldown, directed launch and ordinary fall limits. Carrier departure is next. |
 | [Carrier departure](#4-side-view-carrier-departure) and [Slide](#5-side-view-steep-slope-sliding) | Planned | Complete the corresponding planar tuning and motion on the public motor lifecycle. |
 | [Fly](#6-flight), [Water](#7-swimming), and [Climb](#8-climbing-and-mantling) | Planned | Ship physical flight, swimming, and active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
@@ -114,7 +114,7 @@ horizontal input and an upright body.
 | Module | Spatial behavior | Top-down 2D | Side-view 2D | Reuse |
 | --- | --- | --- | --- | --- |
 | Move | Directional acceleration, friction, slope projection, and speed limits. | Analog translation with configurable acceleration and braking. Yaw follows intent. | Walkable tangent and airborne motion use separate rates and an optional air cap. | Reuse spatial rate defaults. Both planar modes share vector limits and accepted-motion reconciliation. |
-| Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, landing, controlled-descent speed, and descent steering exist. Add ordinary fall limits and air control. | Share the scalar controlled-descent response. Keep support and landing native. |
+| Fall | Gravity, terminal speed, landing state, and opt-in controlled descent. | **N/A** for elevation-based fall. | Gravity, optional terminal speed, controlled descent and Move air control. | Share the ordinary speed clamp and controlled descent response. Keep support and landing native. |
 | Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Anchor carry exists and the body stays upright. Add departure-velocity transfer. | Share the rule that an accepted support sample drives carry once. Keep native anchor transforms. |
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Hold, cooldown, and surface-directed launch are implemented. Breach and climb-off follow their respective modules. | Both motors use `JumpAllowance`, `JumpTiming`, and the same angular interpolation. Keep accepted clipping native. |
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Add downhill tangent response, braking, and recovery to walkable ground. | Share scalar response where the contact rules match. |
@@ -133,8 +133,8 @@ Both dimensions share the closed-motion-frame replacement guard, jump allowance,
 and [module ownership](#module-ownership). Replacement clears outgoing module
 transients and retains unchanged slots. The planar motor preserves accepted
 motion, spent launches, and support. Spatial `LocomotionKind.Core` includes Fall
-and Platform. Planar `InstalledKinds` reports Move and, at positive jump speed,
-Jump. Check enablement separately.
+and Platform. Planar `InstalledKinds` reports Move, side-view Fall and,
+at positive jump speed, Jump. Check enablement separately.
 [Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
 [Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
 
@@ -452,8 +452,8 @@ launch must cost nothing in either dimension. Spatial Jump currently registers
 during traversal. [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
 owns the change to commit on acceptance and the review of shared jump state.
 
-Planar motor schema 5 stages Move and installed Jump in child records and
-restores into the existing modules. Navigator schema 4 is unchanged. Tests
+Planar motor schema 5 introduced child records for Move and installed Jump
+with restore into the existing modules. Navigator schema 4 is unchanged. Tests
 cover both entry points, both planar modes, Gravitas, and failed population.
 Spatial regressions cover shared slope keys, disabled steering, and a disabled
 Move restored mid-fall. At 16 Hz with gravity 8 the next speed was −0.5 instead
@@ -481,9 +481,45 @@ inconclusive. Local captures are under `artifacts/module-parity`.
 
 #### Fall
 
-Complete ordinary Fall tuning with a terminal speed and the existing Move
-air control. Verify release into a bounded fall, controlled descent, landing,
-and mid-fall replay with the fixed-frame clock.
+[Side-view Fall](../site/guides/Navigator.md#limit-side-view-fall-speed)
+owns an optional terminal speed and the existing controlled descent tuning.
+Positive gravity installs `FallLocomotion2D`. Top-down excludes it. The handler
+retains signed vertical motion and Move controls horizontal response. Fall
+derives `IsFalling` from that continuation and publishes the controlled flag
+on commit. The ordinary cap remains physical when Fall is disabled.
+
+Both motors use [FallSpeed.Clamp](../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
+after gravity and held-jump compensation. Planar gravity keeps its single fused
+rounding. Spatial gravity keeps its rounded speed step. The old spatial check mixed
+travel and velocity. At `6c796e3`, lowering the limit to 2 while falling at −10
+produced +8. The new result is −2. At 16 Hz and gravity 8 both motors reach a
+5/4 limit on step three, brake to 1/2 under control and return to 5/4 on release.
+
+Gravitas covers air control, braking and a landing that accepts 2/16 of a
+requested 3/16 step. [Motor schema 6](../site/guides/Serialization.md#standalone-planar-motor-records)
+requires vertical continuation and a side-view Fall child. JSON and MemoryPack
+tests cover mid-fall replay, tighter limits and failed population. The outer
+Navigator stays at schema 4. [Partial clipping without support](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+remains a separate parity question.
+
+Windows package mode and Ubuntu pinned-source mode each passed 4,162
+`Release` and 4,021 `ReleaseLean` tests with full raw coverage for both
+assemblies. DocFX passed with warnings treated as errors. The assembled
+Pages check covered 490 rendered pages and 36 required files.
+
+On Ubuntu with tiering off, six runs per case alternated baseline and candidate
+at 16 Hz, gravity 8, with 4,096 warmup and 32,768 measured complete steps.
+All measured 0 B. Four ordinary steps alternating with four controlled steps
+(target 1/2, braking 8) covered 3,072 units uncapped in both builds. Median
+time went from 890 to 893 ns/frame. Opting into the 5/4 limit covered 1,792
+units at 868 ns/frame. Ordinary spatial fall at that limit went from 1,280 to
+the expected 2,560 units and from 1,093 to 1,091 ns/frame.
+
+`NavigationPlanarFrameBenchmarks` completed 48 launches and 600 measured pairs
+per scenario per revision. Ordinary pairs stayed at 0 B and the ladder pair
+at 12,560 B. Side-view support medians were 507 → 509 µs per pair in one
+order and 509 → 490 µs in reverse. Timing remains inconclusive. Local captures
+are under `artifacts/fall`.
 
 ### 4. Side-view carrier departure
 

@@ -65,6 +65,38 @@ public class NavigatorTests : IDisposable
     }
 
     [Fact]
+    public void AirborneNavigatorLimitsRequestedFallAndResumesFromTheHostAcceptedSpeed()
+    {
+        var context = TestWorld.Context;
+        context.SetFrameRate(16);
+        var navigator = new TestNavigator(context);
+        try
+        {
+            navigator.Setup(Vector3d.Up, PathTestFactory.DefaultNavigationProfile, velocity: Vector3d.Down * (Fixed64)10);
+            navigator.Initialize(new TrekCondition { Medium = TraversalMedium.Gas, CeilingLevel = Fixed64.MaxValue });
+            var forces = navigator.Motor!.Handler.Forces;
+            forces.GravityForce = (Fixed64)8;
+            forces.TerminalVelocity = Fixed64.Two;
+
+            context.Simulate();
+            navigator.Simulate();
+            Assert.Equal(Fixed64.FromFraction(7, 8), navigator.RequestedFramePosition.Y);
+            navigator.ResolveAcceptedFramePosition(Vector3d.Up * Fixed64.FromFraction(31, 32));
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(-Fixed64.Half, navigator.Velocity.Y);
+
+            context.Simulate();
+            navigator.Simulate();
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(-Fixed64.One, navigator.Velocity.Y);
+            Assert.Equal(navigator.Velocity, navigator.Motor.Handler.Move.FrameVelocity);
+        }
+        finally { navigator.Reset(); }
+    }
+
+    [Fact]
     public void Setup_ShouldUseTheExactNavigationProfileAsBodyAuthority()
     {
         var profile = new NavigationAgentProfile(

@@ -50,7 +50,8 @@ public sealed class LocomotionForces : IRecordable
 
 
     /// <summary>
-    /// The terminal fall velocity cap for this object.
+    /// Maximum ordinary downward speed in world units per second for this spatial motor.
+    /// Nonpositive values limit downward speed to zero. Controlled descent has its own speed limit.
     /// Returns the per-instance override when one is set; otherwise delegates to
     /// <see cref="GlobalEnvironmentForces"/>.
     /// Assigning this property sets the per-instance override.

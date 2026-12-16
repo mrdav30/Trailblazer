@@ -26,10 +26,10 @@ instead of burying it in notes.
   - Public `NavMotor2D` and `Navigator2D` share the planar motor lifecycle.
     Both dimensions support `ILocomotion` discovery and per-actor copies of
     shared tuning through `CreateForActor()`. Both planar modes support gradual
-    movement and braking. Side-view adds
-    air control, adjustable descent steering, and tuned jumps with hold,
-    cooldown, and directed launch. Ordinary Fall limits come next, followed
-    by platforms, sliding, flight, swimming, and climbing.
+    movement and braking. Side-view adds air control, ordinary fall limits,
+    controlled descent and tuned jumps. Both motors share the speed clamp.
+    Carrier departure comes next, followed by sliding, flight, swimming and
+    climbing.
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
   - Commit spatial jumps only when the host accepts the launch. Collect other
     improvements to 3D as planar modules establish stronger shared behavior.

@@ -42,7 +42,8 @@ public sealed class GlobalEnvironmentForces
     public Fixed64 GravityForce;
 
     /// <summary>
-    /// The terminal fall velocity cap applied to all navigators without a per-instance override.
+    /// Maximum ordinary downward speed in world units per second for spatial motors without an override.
+    /// Nonpositive values limit downward speed to zero. Controlled descent has its own speed limit.
     /// </summary>
     public Fixed64 TerminalVelocity;
 

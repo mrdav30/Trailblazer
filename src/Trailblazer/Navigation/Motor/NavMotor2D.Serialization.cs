@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 5;
+    private const int RecordSchemaVersion = 6;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -27,7 +27,8 @@ public sealed partial class NavMotor2D : IRecordable
 
     internal void RestoreRecordedState(NavMotor2D loaded) =>
         RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.Move, loaded.Locomotion.Facing,
-            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.Jump, loaded.Locomotion.CaptureCarrier());
+            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.Jump,
+            loaded.Locomotion.Fall, loaded.Locomotion.CaptureCarrier());
 
     void IRecordable.RecordData(IChronicler chronicler)
     {
@@ -53,15 +54,18 @@ public sealed partial class NavMotor2D : IRecordable
         // Deep records populate existing instances. Stage into fresh modules until every field passes.
         var move = loading ? Locomotion.Move.CreateForActor() : Locomotion.Move;
         var jump = loading ? Locomotion.Jump?.CreateForActor() : Locomotion.Jump;
+        var fall = loading ? Locomotion.Fall?.CreateForActor() : Locomotion.Fall;
         RecordModule(chronicler, move, "Move");
         if (jump != null)
             RecordModule(chronicler, jump, "Jump");
+        if (fall != null)
+            RecordModule(chronicler, fall, "Fall");
 
         Vector2d center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
         Vector2d velocity = Velocity;
         Vector2d facing = Locomotion.Facing;
-        Fixed64 verticalVelocity = Locomotion.VerticalVelocity;
+        Fixed64? recordedVertical = Locomotion.VerticalVelocity;
         int jumpCount = Locomotion.JumpCount;
         var carrier = Locomotion.CaptureCarrier();
         int carrierId = carrier?.Id ?? 0;
@@ -72,9 +76,13 @@ public sealed partial class NavMotor2D : IRecordable
         RecordValues.Look(chronicler, ref rotation, "Rotation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref velocity, "Velocity", Vector2d.Zero);
         RecordValues.Look(chronicler, ref facing, "Facing", Vector2d.Right);
-        RecordValues.Look(chronicler, ref verticalVelocity, "VerticalVelocity", Fixed64.Zero);
+        // A missing speed must not silently restart an ordinary fall from rest.
+        RecordValues.Look(chronicler, ref recordedVertical, "VerticalVelocity", null);
+        ChronicleGuard.ThrowIfTrue(!recordedVertical.HasValue, message: "Missing planar motor vertical velocity.");
+        Fixed64 verticalVelocity = recordedVertical.GetValueOrDefault();
         RecordValues.Look(chronicler, ref jumpCount, "JumpCount", -1);
         ValidateJump(jump?.State ?? default, jumpCount, verticalVelocity);
+        FallLocomotion2D.ValidateMotion(fall?.Controlled == true, verticalVelocity);
         RecordValues.Look(chronicler, ref carrierId, "CarrierId", 0);
         RecordValues.Look(chronicler, ref carrierCenter, "CarrierCenter", Vector2d.Zero);
         RecordValues.Look(chronicler, ref carrierRotation, "CarrierRotation", Fixed64.Zero);
@@ -99,7 +107,7 @@ public sealed partial class NavMotor2D : IRecordable
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
         Locomotion.InvalidateSupport();
-        RestoreMotion(new NavigationPose2D(center, rotation), velocity, move, facing, verticalVelocity, jumpCount, jump,
+        RestoreMotion(new NavigationPose2D(center, rotation), velocity, move, facing, verticalVelocity, jumpCount, jump, fall,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));
         HasLoadedRecord = true;
     }
@@ -120,14 +128,10 @@ public sealed partial class NavMotor2D : IRecordable
     {
         string? kind = loading ? null : RecordKind;
         int schema = loading ? 0 : RecordSchemaVersion;
-        var profile = Locomotion.Profile;
-        var settings = profile.Settings;
+        var settings = Locomotion.Profile.Settings;
         var (mode, capabilities, normal) = (Mode, _capabilities, _minimumSupportNormalDot);
         var (speed, turn, gravity, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
             settings.JumpSpeed, settings.MaxJumpCount);
-        Fixed64 terminalSpeed = profile.ControlledDescentTerminalSpeed;
-        Fixed64 deceleration = profile.ControlledDescentDeceleration;
-        Fixed64 control = profile.ControlledDescentControlMultiplier;
         RecordValues.Look(chronicler, ref kind, "Kind", null);
         RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
         RecordValues.Look(chronicler, ref mode, "Mode", default);
@@ -138,10 +142,6 @@ public sealed partial class NavMotor2D : IRecordable
         RecordValues.Look(chronicler, ref gravity, "Gravity", Fixed64.Zero);
         RecordValues.Look(chronicler, ref jump, "JumpSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref jumps, "MaxJumpCount", 0);
-        RecordValues.Look(chronicler, ref terminalSpeed, "ControlledDescentTerminalSpeed", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref deceleration, "ControlledDescentDeceleration", Fixed64.Zero);
-        // Zero is valid steering, so a missing field must decode outside the allowed range.
-        RecordValues.Look(chronicler, ref control, "ControlledDescentControlMultiplier", -Fixed64.One);
 
         if (loading)
         {
@@ -149,9 +149,7 @@ public sealed partial class NavMotor2D : IRecordable
                 message: "Serialized NavMotor2D kind or schema is unsupported.");
             ChronicleGuard.ThrowIfTrue(!(mode, capabilities, normal).Equals((Mode, _capabilities, _minimumSupportNormalDot))
                 | !(speed, turn, gravity, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians,
-                    settings.Gravity, settings.JumpSpeed, settings.MaxJumpCount))
-                | terminalSpeed != profile.ControlledDescentTerminalSpeed | deceleration != profile.ControlledDescentDeceleration
-                | control != profile.ControlledDescentControlMultiplier,
+                    settings.Gravity, settings.JumpSpeed, settings.MaxJumpCount)),
                 message: "Serialized NavMotor2D must exactly match the configured mode, capabilities, and tuning.");
         }
     }

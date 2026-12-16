@@ -167,10 +167,12 @@ public sealed class NavMotor2DSerializationTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 3, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 4, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 5, "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Fall"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Jump"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, Vector2d.Right, "Move", "MoveVelocity"),
-            SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Two, "ControlledDescentTerminalSpeed"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Two, "Fall", "ControlledDescentTerminalSpeed"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "JumpCount"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "CarrierId")
         })

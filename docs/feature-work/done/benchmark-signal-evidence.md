@@ -4,6 +4,75 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-016 - Isolate allocation on planar cell crossings
+
+**Resolved 2026-12-17 in coordinated sources.** The [Phase 9 controls](2026-12-07-planar-locomotion-profiles-plan.md#navigation-measurements)
+on `3275c32` and the Phase 9 candidate allocated 262,144 B for 8,192
+crossings in 32,768 frames. Alternating inside one cell allocated nothing.
+On `f566141`, 32,768 crossings allocated 1,048,576 B in each mode and
+medium. Keeping a stationary occupant in each cell eliminated the bytes
+without changing the moving actor's handoffs.
+
+Allocation ticks sampled 32 B `ConcurrentStack` nodes for
+`SwiftSlotMap<OccupantEntry>`. GridForge `ScanCell` (`6ac3d32`) returned the
+bucket when its last occupant left. SwiftCollections `SwiftObjectPool.Release`
+(`4f07acb`) allocated a new node on every return. The pool now reuses a
+`SwiftStack` and synchronizes the capacity check and push together. No
+changes to GridForge or Navigator ticket ownership were needed.
+
+**Repeat the control.** Use Ubuntu 24.04 on WSL, i7-9700K, .NET 10.0.7,
+SDK 10.0.203, Release, `UseLocalLsfStack=true` and `DOTNET_TieredCompilation=0`.
+Compare Trailblazer `c5a5c67`, GridForge `9c7c803`, Gravitas `60712f33`,
+FixedMathSharp `5bd231e`, Chronicler `c3158ce` and SwiftCollections
+`9800d8d` with only the pool change. Use three ABBA blocks on CPU 3 and
+three BAAB blocks on CPU 2, twelve processes per build. Check the loaded
+assemblies and the moving and stationary tickets before timing.
+
+- Follow [the regression](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Media.cs)
+  with manual Fly and Swim in both modes, without a guide or action. Travel
+  four quarter-cell steps right and four left at 16 Hz. Warm 4,096 frames,
+  then measure 131,072 complete frames including late simulation. Repeat
+  with one stationary resident in each cell. Check the alternating sequence
+  of 32,768 notifications and the final pose and occupancy.
+- Run `dotnet test tests/Trailblazer.Tests -c Release --filter FullyQualifiedName~ManualVolumeCrossings`
+  and repeat in ReleaseLean with local sources. The shorter Windows guard
+  measured 2,048 B before and 0 B after for 64 crossings in every case.
+  In SwiftCollections run `dotnet test tests/SwiftCollections.Tests -c Release --filter FullyQualifiedName~SwiftObjectPoolTests`
+  to exercise reuse, capacity, callbacks and counts. The two-deep guard
+  dropped from 16,384 B to 0 B over 512 returns.
+
+**Full frames.** Every empty-cell run fell from 1,048,576 B to 0 B. Shared
+cells stayed at 0 B. All 192 samples preserved accepted movement and event
+order. Ranges overlapped in every case, so the frame measurements support
+an allocation improvement only.
+
+| Mode and input | Empty median ns/frame, before → after | Shared median ns/frame, before → after |
+| --- | ---: | ---: |
+| Top-down Fly | 2,671 → 2,686 | 2,675 → 2,608 |
+| Top-down Swim | 2,719 → 2,712 | 2,769 → 2,693 |
+| Side-view Fly | 2,704 → 2,594 | 2,603 → 2,568 |
+| Side-view Swim | 2,725 → 2,739 | 2,711 → 2,667 |
+
+**Direct pool control.** A monitor around the reusable stack removed allocations
+but raised the one-worker, one-object median from 25 to 39 ns/pair and
+from 24 to 38 ns in reverse order. A short spin lock avoided that cost.
+Callbacks run outside the gate. Growth can still allocate and copy under
+the gate. Cached storage remains at peak capacity after clearing.
+
+Preload a shared pool to its inactive limit. Each worker repeatedly rents
+one object, increments its visit count and returns it. Warm 32,768 pairs
+per worker, synchronize, then split 1,048,576 pairs evenly. Verify the
+original inventory, visits and counts. Use the same process orders on
+CPUs 2–5 and 3–6. All cases fell from 32 to 0 B/pair. Median wall time
+divided by completed pairs measures throughput, not fairness or tail latency.
+
+| Workers | Preloaded objects | Before, ns/pair | After, ns/pair |
+| ---: | ---: | ---: | ---: |
+| 1 | 1 | 24.15 | 21.05 |
+| 1 | 64 | 85.44 | 21.10 |
+| 4 | 4 | 53.93 | 22.22 |
+| 4 | 64 | 127.26 | 22.16 |
+
 ### TRB-Benchmark-014 - Side-view Slide repeats support work on a walkable miss
 
 **Resolved 2026-12-17.** On `787041c`, a walkable miss with Slide off took

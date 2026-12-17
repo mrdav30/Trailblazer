@@ -90,13 +90,41 @@ Trailblazer. Design for the same three integration choices in each mode.
 - **Integrated controller.** Use `Navigator` or `Navigator2D` to compose the
   same pathfinding and motor implementations with guidance and occupancy.
 
-Give each component an explicit entry point, state owner, and lifecycle. Use the
-spatial implementation as a reference when adding parity. Reuse matching enums,
-policies, validation, and algorithms at their closest common owner, as with
-`NavigationSupportStatus`. Keep geometry, input axes, state, and lifecycle rules
-specific to a mode when their contracts differ. Verify shared changes through
-each affected mode's production callers, including direct and composed entry
-points where applicable.
+Give each component an explicit entry point, state owner, and lifecycle. Check
+parity in both directions. Compare what a host can discover, configure, run
+independently, replace, and restore. Use the stronger behavior wherever the
+contracts match, even when the newer implementation establishes it. Review
+existing callers and examples for the same improvement.
+
+Share matching enums, policies, validation, and algorithms at their closest
+common owner, as with `JumpAllowance` and `ControlledDescent`. Keep geometry,
+axes, physical evidence, and lifecycle rules specific to a mode where needed.
+Explain differences in the owning guide and verify shared changes through each
+affected mode's direct and composed production callers where applicable.
+
+### Motor And Locomotion Architecture
+
+- **Profiles** supply tuning. Use
+  [`CreateForActor()`](docs/site/guides/NavMotor.md#share-tuning-across-actors)
+  to reuse a template. Copying a profile can retain references to live modules.
+- **Handlers** own installed `ILocomotion` modules and expose discovery through
+  `LocomotionHandler` and `LocomotionHandler2D`. Mutable modules belong to one
+  handler. Decide which state follows the actor across replacements, such as the
+  planar jump allowance.
+- **Motors** integrate movement and reconcile accepted motion. Keep them usable
+  without maps or guides. Change spatial profiles outside traversal. Replace
+  planar profiles before the first frame or after the late step and before the
+  next frame. Check direct handler edits for ways to bypass motor guards.
+- **Navigators** combine the same motors with guidance, action coordination, and
+  occupancy. Guidance supplies intent and route constraints. Hosts supply
+  physical evidence and resolve collisions directly or through an adapter.
+
+Distinguish a requested target from accepted motion. Base committed pose and
+occupancy on the accepted result. Check route evidence before advancing a guide.
+Define what commits or survives rejection and abort. Distinguish passive effects
+from manual overrides and specify when lost eligibility suspends, retries, or
+cancels an action. See
+[guided swimming and flight](docs/site/guides/Navigator.md#guide-a-swimmer-or-flyer).
 
 ## Runtime Architecture
 
@@ -108,21 +136,31 @@ one-resolve / all-commit barrier.
 One `TrailblazerWorldContext` owns one active GridForge `GridWorld` binding and
 all Trailblazer state for that world.
 
-The integrated Navigator lifecycle is as follows.
+Create an owned context or attach one to a host-owned `GridWorld`. For
+pathfinding, create GridForge grids, build immutable `NavigationMap` values and
+exact `NavigationAreaPolicy` revisions, then admit maps, policies, removals, and
+overlays through `context.Pathing`.
 
-1. create an owned context or attach one to a host-owned `GridWorld`;
-2. create GridForge grids;
-3. build immutable `NavigationMap` values and exact `NavigationAreaPolicy`
-   revisions;
-4. admit maps, policies, removals, and overlays through `context.Pathing`;
-5. call `context.Simulate()` once per deterministic fixed frame to advance graph
-   publication, scheduled acquisition within shared frame allowances, and
-   ordered simulation hooks;
-6. acquire A\* or Flow leases through `context.Guides`, synchronously or by
-   polling an owned scheduled request after each fixed frame;
-7. call `Simulate()` and `CommitFrameMotion()` on `Navigator` or `Navigator2D`
-   for controller-owned movement;
-8. dispose leases, Navigators, and then the context.
+Direct callers acquire A\* or Flow leases through `context.Guides` synchronously
+or poll their own scheduled request after each fixed frame. For integrated
+guidance, submit a trek to the Navigator. It owns acquisition and the lease.
+
+Call `context.Simulate()` once per fixed frame to advance graph publication,
+scheduled acquisition within shared frame allowances, and ordered simulation
+hooks. Prepare motion through the chosen entry point, resolve any host motion,
+then commit each successfully prepared request. See the
+[motor guide](docs/site/guides/NavMotor.md) for inputs, accepted results, and
+abort rules.
+
+| Entry point        | Prepare                                                                  | Commit                      |
+| ------------------ | ------------------------------------------------------------------------ | --------------------------- |
+| Spatial motor      | `NavMotor.TryTraversal(...)`                                             | `FinalizeTraversal(...)`    |
+| Planar motor       | `NavMotor2D.PrepareFrameMotion(...)`                                     | `CommitFrameMotion(result)` |
+| Spatial controller | `Navigator.Simulate()`                                                   | `CommitFrameMotion()`       |
+| Planar controller  | `Navigator2D.PrepareFrameMotion(...)` or `PrepareActionFrameMotion(...)` | `CommitFrameMotion()`       |
+
+Finish the frame with `context.LateSimulate()` after all commits. At teardown,
+dispose caller-owned leases and Navigators before disposing the context.
 
 `PathQuery` describes spatial A\*/Flow requests. Search state is an exact
 `NavigationCellAddress` plus `TraversalMedium`. Solid, Gas, and Liquid movement
@@ -302,6 +340,20 @@ repo-only local property may not reach sibling NuGet restores. See
 Keep package mode the default; never infer release readiness from source builds.
 
 ## Test Design
+
+For locomotion changes, select cases that can expose the affected contract.
+
+- Compare standalone motor and Navigator motion with equivalent inputs. Check
+  default and tuned profiles. Exercise the Gravitas batch when resolution
+  matters.
+- Accept, clip, reject, or deflect the target. Check committed state, progress,
+  and the next frame. Lose permission or contact before and during an action,
+  then restore it and verify retry and exactly-once completion.
+- Exercise disablement, replacement, and reuse with two actors sharing tuning.
+  Verify independent state and replay from a meaningful mid-action checkpoint
+  where supported.
+- Compare warmed complete frames during steady movement and repeated
+  transitions. Isolate costs such as water entry or occupancy handoff.
 
 For scheduled Navigator changes, verify moving-foot adoption and waiting motion,
 not just ticket completion. A\* connector proofs belong to one lease and consume

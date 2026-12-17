@@ -1,110 +1,333 @@
 # Spatial Locomotion Parity
 
-Follow up on [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
-Use the stronger behavior from either dimension when the same host action
-should have the same result. Start with jump commitment. Preserve the
-[spatial handler guard](issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
-when changing the timing of jump callbacks.
+A host moving from a side-view game to a spatial one should recognize how to
+configure an actor, run a motor on its own, and let a Navigator drive it.
+Keep path and guide queries independent of both. Compare top-down wherever
+the behavior applies. A top-down swimmer still needs steering, but has no
+vertical fall within its plane.
 
-## First priority — commit only accepted jumps
+**Start with Phase 1.** This is the implementation plan following
+[Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
+The target behaviors below describe planned work. Use the stronger contract
+from either dimension and keep differences that physical evidence warrants.
 
-**A rejected launch spends no jump.** An actor pressed against a low ceiling
-can try again on the next eligible frame. An airborne actor keeps its remaining
-launch if the host accepts only the ascent it already had.
+<a id="further-parity-findings"></a>
 
-Today [spatial traversal](../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
-calls `RegisterJump()` before the host resolves motion. It can also emit a
-start event, stop climbing, and suppress platform motion. By the time
-[`FinalizeTraversal`](../../src/Trailblazer/Navigation/Motor/NavMotor.Finalization.cs)
-sees the accepted pose, observers may already have acted on a rejected jump.
-The [tuned planar motor](../../src/Trailblazer/Navigation/Motor/NavMotor2D.Jump.cs)
-keeps the proposed impulse separate until commit.
+## Implementation sequence
 
-### 1. Prove the rule on a standalone motor
-
-Add failing cases through `NavMotor.TryTraversal` and `FinalizeTraversal`.
-Start grounded with one launch available. Accept zero displacement, verify
-the allowance and callbacks, then accept a retry. Pair each case with a
-successful control and the equivalent [tuned side-view tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DJump.Tests.cs).
-Preserve successful trajectories. At 32 Hz with gravity 8, launch speed 4
-and extra height 1, check peaks of 17/16 units for a tap and 33/16 for
-eight held steps.
-
-Include the [settings-only planar arc](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs)
-in the comparison. At 16 Hz with gravity 16, jump speed 4 and two launches,
-accept the first 3/16 step. Request another 3/16 but accept only the 2/16
-that gravity alone would leave. The settings-only path currently counts any
-positive ascent. Compare `Locomotion.JumpCount` and a third press against
-the tuned path. Preserve the settings-only speed reset and decide how to
-measure an accepted extra launch without changing successful arcs.
-
-| Host result | Expected outcome |
+| Phase | What a host should be able to do |
 | --- | --- |
-| Blocked launch, horizontal travel only, or impulse rounded away | No launch, new hold, launch cooldown, or start event. Preserve ordinary motion. |
-| Extra jump clipped to the prior ascent after gravity | Keep the original launch and remaining allowance. Positive vertical travel alone proves nothing. |
-| One representable step of extra upward travel, even with lateral clipping | Spend exactly one launch. Start cooldown on exhaustion and extend only an accepted jump. |
-| Abort, stale frame, or changed clock lifetime | Discard the proposal without spending a launch or advancing its timers. Reject stale finalization before publication. |
-| Landing after an accepted launch | Replenish the allowance once and preserve an active cooldown. |
+| [1. Jump commitment](#phase-1--commit-only-accepted-jumps) | Retry a blocked jump without spending it. |
+| [2. Environmental forces](#phase-2--share-environmental-forces) | Give two worlds different gravity and let an actor opt out of the fall speed limit. |
+| [3. Jump lifetime](#phase-3--separate-jump-input-from-actor-state) | Hold a jump or ask for another one, even across a profile change. |
+| [4. Platforms](#phase-4--carry-momentum-through-takeoff) | Predict how far an actor drifts after leaving a moving platform. |
+| [5. Water](#phase-5--enter-water-and-breach-the-surface) | Swim out of a fast entry and retry a blocked breach. |
+| [6. Flight](#phase-6--commit-flight-changes) | Cancel a proposed takeoff without losing the current movement state. |
+| [7. Climbing](#phase-7--validate-grips-and-mantle-exits) | Replace a ladder or block a ledge safely. |
+| [8. Guidance](#phase-8--complete-guided-actions) | Poll and complete an action once the actor reaches an eligible destination. |
+| [9. Closeout](#phase-9--verify-the-whole-journey) | Replay the same journey through the supported integrations. |
 
-### 2. Stage the launch and publish it once
+<a id="first-priority--commit-only-accepted-jumps"></a>
 
-Keep proposed direction, hold timing, cooldown progression and the baseline
-travel for the step on the motor until validation succeeds. Compare accepted
-motor travel against the prepared no-launch baseline using identical fixed-point
-rounding, before platform inertia or ceiling clamps change the derived velocity.
-Exclude carrier and unrelated host motion. Prove the distinction
-with a rising platform and a blocked launch. If the final pose alone is
-ambiguous, establish the smallest explicit host evidence needed before
-changing the public API.
+## Phase 1 — Commit only accepted jumps
 
-Use the proposal for same-frame calculations that currently read `IsJumping`.
-Publish the accepted result once during finalization. A rejected launch still
-allows normal gravity, landing, and existing cooldown progress on a committed
-frame. Abort discards pending Jump work. Keep pending data out of snapshots.
+**A rejected launch spends no jump.** Today [spatial traversal](../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
+can announce a jump, detach a climber, call `RegisterJump()` and suppress
+platform motion before the host resolves collisions. Start by pressing against
+a low ceiling, accepting no movement, then trying again on the next eligible
+frame.
 
-Reuse `JumpAllowance` and `JumpTiming`. Compare the staged state with
-`JumpState2D` and extract common acceptance and timing rules where both
-motors can use them. Keep spatial normals, launch axes and contact evidence
-native. A second state type is useful only if it owns distinct spatial data.
+### Prove the rule on a standalone motor
 
-### 3. Verify transitions and host integration
+Add failing cases through `NavMotor.TryTraversal` and
+[`FinalizeTraversal`](../../src/Trailblazer/Navigation/Motor/NavMotor.Finalization.cs).
+Check the allowance, callbacks and retry with one launch available. Pair
+each rejection with a successful control and the equivalent
+[tuned planar cases](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DJump.Tests.cs).
+At 32 Hz with gravity 8, launch speed 4 and extra height 1, preserve peaks
+of 17/16 units for a tap and 33/16 for eight held steps.
 
-- Exercise ground and extra jumps, water breach, and climb detach. Rejection
-  must not detach a still-valid climber or announce a breach. Independent
-  support or attachment loss still applies. Check carrier motion exactly once.
-- Publish `OnStartJump` or `OnStartWaterBreach` only for an accepted launch.
-  Verify ordering with detach, ceiling and landing events. Audit callers that
-  use the grounding delay during preparation. Throwing or reentrant callbacks
-  must leave the committed launch observable, close the prepared frame in both
-  motor and adapter, and prevent duplicate publication.
-- Drive the same cases through [Navigator](../../src/Trailblazer/Navigation/Navigator/Navigator.cs)
-  and the [Gravitas adapter](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
-  Resolve a blocked and a free actor in one batch. Check body pose, occupancy,
-  jump state and next-frame eligibility against the accepted motion.
-- Replay accepted and rejected frames through JSON and Standard MemoryPack.
-  Cover reset, profile replacement and a restored clock. Document callback
-  timing, host changes and any record impact in the guides, XML and migration
-  notes. Verify both profiles, full raw coverage, and warmed complete-frame
-  costs against the committed baseline.
+Include the [settings-only planar arc](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs).
+At 16 Hz with gravity 16, jump speed 4 and two launches, accept the first
+3/16 step. Request another 3/16 but accept only the 2/16 that gravity alone
+would leave. Today any positive ascent can spend the second launch. Check
+`Locomotion.JumpCount` and a third press against the tuned path. Preserve
+the settings-only speed reset on successful jumps.
 
-## Further parity findings
+| Host result | Required outcome |
+| --- | --- |
+| Ordinary upward jump blocked, only lateral travel accepted, or impulse rounded away | Preserve ordinary motion. No new launch, hold, launch cooldown or start event. |
+| Extra jump clipped to the prior ascent after gravity | Keep the original launch and remaining allowance. |
+| One representable increment of extra upward travel, even with lateral clipping | Spend once, start cooldown on exhaustion and allow a hold only on an accepted jump. |
+| [Horizontal climb detach](../../src/Trailblazer/Navigation/Motor/NavMotor2D.Climb.cs) | Require outward travel along the proposed detach direction. An upward correction alone cannot spend it. Do not grant an upward hold. |
+| Abort, stale frame or changed clock lifetime | Reject stale finalization before publication. Discard the proposal on abort without advancing Jump timers. |
+| Accepted jump, ceiling interruption, then landing | Replenish once even if the ceiling cleared `IsJumping`. Preserve active cooldown and prove the next eligible press succeeds. |
 
-Record a concrete host scenario, the differing outcomes, the owning component
-and the test that would settle each finding. Promote an agreed change to an
-implementation step here. Route independent defects to the [issue tracker](issue-tracker.md)
-and measured costs to the [benchmark backlog](benchmark-signal-hardening-backlog.md).
+### Stage the launch and publish it once
 
-| Candidate | Current difference | Decision and evidence needed |
-| --- | --- | --- |
-| Completing a change of medium | Spatial `NavSteering.CompletePendingTransition` changes the query's start medium on lease completion and checks actual medium separately. Planar completion also requires the accepted landing and fresh admission. | Clip a takeoff, deny flight at the exact destination, then retry with permission. Compare occupancy, pending stamps and save boundaries. Decide whether spatial hosts need an opt-in accepted-landing check while preserving host-owned trajectories. |
-| Advancing a held Climb action | With a valid instruction, spatial A* [`TryAdvanceStep`](../../src/Trailblazer/Pathing/Search/AStar/NavigationGuideLease.cs) reports `Stale` and planar guides report `Pending`. Both keep the action and accept its exact completion once. | Decide whether a host polling an active action should see `Pending` in both modes. Test copied leases at the source, then distinguish a valid hold from a disposed lease and duplicate completion. Check [existing spatial expectations](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs) before changing status mapping. |
-| Reusing a ladder ID | Spatial `IsCompatibleClimbAffordance` accepts equal IDs before checking kind or geometry. Side-view also requires a stable kind and lifetime. | Replace a ladder with a ledge under the same ID while attached, then repeat after restore. Decide how hosts can distinguish generations without losing anonymous spatial grips. |
-| Completing a mantle | Spatial `HandleClimbState` can complete on solid contact before validating the exit, or on proximity alone. Side-view requires renewed clearance and exact supported arrival. | Block the lip, accept early shelf contact and then reach the exit without support. Compare completion events, retry and replay. Decide which spatial completion rules need explicit host policy. |
-| Entering a pool at speed | Spatial `HandleSwimState` clears all transient state on entry, including the velocity just calculated from accepted movement. Planar Water retains accepted entry velocity. | Enter with lateral speed above a low swim acceleration budget. Compare the first steering step and replay, then decide which components should carry into the pool. |
-| Breach admission | Spatial `CanApplyJumpForce` accepts a liquid jump without a surface test and starts the breach during preparation. Planar Water requires surface contact and spends the launch on confirmed exit. | Test deep input, a blocked surface, a still-wet partial exit and two successive presses. Decide when to emit the start event and how to retain the unassisted swim component on rejection. |
-| Aborting flight entry | Spatial `NavMotor.UpdateFlightState` sets Fly and clears Fall and jump holds during preparation. Planar flight publishes the switch only at commit. | Start a fall or held jump, prepare flight, abort and retry without permission. Decide which module transitions should wait for accepted motion. Verify standalone and Navigator replay across the abort. |
-| Press versus hold | Spatial `IsRequestingJump` can both extend a hold and request another launch. Planar input separates the two. | With two launches available, compare one sustained press with two distinct presses. Decide how to express both intents without changing input semantics in the commitment work. |
-| Spent launches across module changes | Spatial Jump owns the count. The planar handler retains it across module changes. | Spend the last launch, disable and re-enable or replace Jump before landing, then try again. Decide which state belongs to the actor for the entire airtime and verify replay. |
-| Partial downward clipping without support | `NavMotor2D` retains downward motor speed until grounding. `NavMotor` resumes from accepted body velocity. | Clip a fall by half without walkable contact and compare next-frame motion and replay. Include a step that rounds to zero travel before deciding how to preserve sub-step acceleration. |
-| Carrier speed after takeoff | Side-view Platform keeps inherited X independent of Move until clipped, cleared or superseded. Spatial `PermaTransfer` adds to Move, then `PlatformLocomotion.HandlePlatformChange` clears the captured contribution on refresh. | Jump from a translating platform, remove the contact and oppose travel for several frames. Compare neutral drift, wall clipping and replay. Decide how long the spatial contribution should survive without a live attachment. |
-| Hold duration after retuning | Planar Jump captures the hold window at launch. Spatial Jump derives it from current tuning during traversal. | Compare mid-ascent retuning and replay on both motors. Decide whether an accepted launch keeps its original window while later launches use the new tuning. |
+Keep the proposed direction, hold timing, cooldown progression and no-launch
+travel on the motor. Compare accepted motor travel with that baseline using
+identical fixed-point rounding before platform inertia or ceiling clamps
+change the derived velocity. Exclude carrier motion and unrelated host
+corrections. Test a rising carrier under a blocked jumper. If the pose alone
+is ambiguous, prove what additional host evidence is necessary before
+expanding the API.
+
+Use the proposal for same-frame decisions that read `IsJumping`. Commit
+normal gravity, landing and existing cooldown progress even on a rejected
+launch. Keep proposals out of snapshots. Reuse `JumpAllowance` and
+`JumpTiming`. Compare [planar impulse staging](../../src/Trailblazer/Navigation/Motor/NavMotor2D.Jump.cs)
+and `JumpState2D` before adding state. Share acceptance and timing where
+possible, keeping axes, normals and contact evidence native.
+
+### Follow the result through the host
+
+- Exercise ground and extra jumps, climb detach and water breach. Preserve a
+  valid grip on rejection, respect independent contact loss and apply carrier
+  motion once. Phase 5 covers surface admission.
+- Publish `OnStartJump` or `OnStartWaterBreach` only on acceptance. Verify
+  ordering with detach, ceiling and landing. Audit hosts that consume the
+  grounding delay before resolution. Preserve the
+  [handler guard](issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal).
+- Throw or attempt reentry from a start callback. Keep the committed result
+  observable, close motor and adapter frames, clear the
+  [Navigator request](../../src/Trailblazer/Navigation/Navigator/Navigator.cs)
+  and finish committed-cell bookkeeping. A retry must never republish it.
+- Resolve a blocked actor and a free actor in one
+  [Gravitas batch](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
+  Compare body pose, occupancy, remaining jumps, replay and the next press.
+  Show the retry and event timing in [NavMotor](../site/guides/NavMotor.md#events)
+  and [Gravitas](../site/guides/Gravitas.md#one-fixed-frame).
+
+## Phase 2 — Share environmental forces
+
+Run a low-gravity world alongside an ordinary one. A side-view and a spatial
+actor in the same world inherit its gravity and ordinary terminal speed.
+Changing one actor's limit leaves its gravity alone. Clearing that override
+makes the actor follow the world's **current** limit again.
+
+Today [LocomotionForces](../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/LocomotionForces.cs)
+uses process-wide mutable defaults. Side-view takes gravity from settings,
+starts uncapped and copies the constant 53 when `WithFall()` is called.
+Both motors already share [FallSpeed.Clamp](../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs).
+The gap is who supplies its inputs.
+
+### Give each world its own defaults
+
+1. Move mutable defaults onto [TrailblazerWorldContext](../../src/Trailblazer/Runtime/TrailblazerWorldContext.cs).
+   Start each world at the built-in gravity magnitude (about 9.8 units/s²)
+   and terminal speed (53 units/s). Keep constants shared. Retire the static
+   mutable source and avoid storing live state on shared context settings.
+2. Reuse `LocomotionForces` on both handlers. Resolve each property from
+   the actor's explicit override or its bound world. Make inheritance the
+   default for new side-view and spatial actors. Migrate explicit planar
+   gravity and fall limits to actor overrides. Remove competing force fields
+   from settings and Fall once their callers use the shared owner. Give
+   ordinary fall speed three distinct choices.
+
+   | Actor choice | When the world's limit changes |
+   | --- | --- |
+   | Inherit | Follow the new cap or the world's uncapped setting. |
+   | Fixed limit | Keep the chosen downward speed limit. |
+   | Uncapped | Keep applying gravity without a terminal speed clamp. |
+
+   Support uncapped fall at world and actor level. Clearing either local
+   override resumes inheritance independently. Preserve the spatial meaning
+   of a zero cap, which stops downward speed. Test negative inputs against
+   today's spatial clamp and planar validation before aligning them. Never
+   use zero, a missing field or a very large number to mean uncapped.
+3. Publish world changes at a deterministic fixed-frame boundary. All actors
+   in a tick must see the same world values, regardless of preparation order.
+   An edit between prepare and commit cannot change prepared motion. Check
+   direct handler edits, profile replacement, actor reuse, reset, disposal
+   and binding to a different world. Preserve overrides on ordinary module
+   swaps. A new actor must never inherit another actor's overrides.
+4. Separate planar mode selection from gravity. [Settings validation](../../src/Trailblazer/Navigation/Navigator/Planar/NavigationMotorSettings2D.cs)
+   and [profile construction](../../src/Trailblazer/Navigation/Motor/Locomotion/Profiles/LocomotionProfile2D.cs)
+   currently use its magnitude to distinguish modes or install Fall and
+   Platform. Resolve eligibility from the mode even when gravity is inherited.
+   Top-down must gain no vertical motion or side-view modules.
+
+### Prove the motion and restore it
+
+Start airborne at rest at 16 Hz. Read downward speed in units/s after each
+accepted step. Run the same example through both motors.
+
+| Actor | World gravity (units/s²) | World limit (units/s) | Actor choice | First four speeds |
+| --- | ---: | ---: | --- | --- |
+| Scout | 16 | 3 | Inherit | 1, 2, 3, 3 |
+| Diver | 16 | 3 | Uncapped | 1, 2, 3, 4 |
+| Scout in a second world | 8 | Uncapped | Inherit | ½, 1, 1½, 2 |
+
+Lower the first world's limit to 2 and clear the diver's override. On step
+five both actors there fall at 2. The other scout reaches 2½. Interleave
+both contexts, reverse actor order and reset just one world.
+
+- Leave falling state and controlled descent tuning on Fall. Disabling Fall
+  must not suspend ordinary gravity or its limit. Check controlled braking
+  and release, a tighter limit mid-fall, the last representable uncapped step
+  and overflow before mutation. Preserve planar fused rounding and spatial
+  step rounding. Compare [existing fall traces](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFall.Tests.cs).
+- Clip a downward step by half without support. Planar retains motor speed
+  while spatial resumes from accepted velocity. Compare the following step
+  and replay against full acceptance, landing and sub-step travel that rounds
+  to zero. Choose a shared rule that respects clipping without losing small
+  accelerations. Record any necessary difference.
+- Trace the resolved forces through Jump, Fly, Water and Climb where applicable.
+  Protect height-derived spatial impulses and speed-driven planar jumps.
+  Gravitas continues to resolve the requested motion with gravity applied once.
+- Restore the world environment alongside the host clock before populating
+  actors. Persist each actor's override choices independently of the effective
+  value. Save an inherited and a pinned actor with identical limits, plus an
+  uncapped actor. Change the world after load to prove the three stay distinct.
+  Validate malformed records before mutation.
+
+Teach the two-world example in [Gravity](../site/guides/Gravity.md). Replace
+the advice about process-wide settings and explain the difference between
+acceleration and maximum speed. Update [Overview](../site/guides/Overview.md#one-world-one-context),
+both motor entry points, [side-view Fall](../site/guides/Navigator.md#limit-side-view-fall-speed)
+and [Serialization](../site/guides/Serialization.md). Show how callers move
+from `GlobalForces`, explicit planar gravity and `WithFall` to the new model,
+including how to retain previously uncapped motion.
+
+## Phase 3 — Separate jump input from actor state
+
+- Give spatial callers a way to distinguish one sustained press from two
+  presses. Today `IsRequestingJump` can extend a hold and spend another
+  launch. Compare both input sequences with two launches available, then
+  release and press again at the apex and during descent.
+- Keep spent launches with the actor through disablement, removal, replacement
+  and reinstallation. Compare the spatial Jump counter with the planar handler.
+  Exhaust the allowance, swap modules in the air, save, restore and retry
+  before and after landing. Check cooldown on exhaustion and on entering a
+  fall with an unused launch.
+- Retune extra height mid-ascent. Compare spatial recalculation with the
+  planar window captured at launch. Verify the accepted hold and the next
+  launch independently. Explain press, hold and retuning with a short input
+  sequence in [Gravity](../site/guides/Gravity.md#jump-height-and-held-input)
+  and [Navigator](../site/guides/Navigator.md#manual-input).
+
+## Phase 4 — Carry momentum through takeoff
+
+Jump from a translating platform and remove the contact. Side-view keeps
+inherited X separate from Move. Spatial `PermaTransfer` adds to Move and
+`HandlePlatformChange` clears the captured contribution on refresh.
+
+Compare neutral drift, opposing input, partial wall clipping, landing and
+replay. Determine how long inherited speed survives detachment. Check a
+rotating anchor and a rejected jump for lost or doubled carry. Show which
+component the host supplies on the first airborne step in
+[NavMotor](../site/guides/NavMotor.md#leaving-the-platform) and [Gravitas](../site/guides/Gravitas.md#contacts-and-moving-platforms).
+
+## Phase 5 — Enter water and breach the surface
+
+1. Enter a pool faster than one swim acceleration step. Spatial
+   `HandleSwimState` clears accepted velocity with transient state. Planar
+   Water retains it. Compare the first steering step and replay, including
+   top-down swimming. Decide which components survive entry.
+2. Spatial `CanApplyJumpForce` currently allows a liquid jump without a
+   surface test. Exercise deep input, blocked and still-wet partial exits,
+   a confirmed exit and two successive presses. Require surface evidence and
+   an accepted exit for a breach. Retain unassisted swim motion on rejection.
+   Use Phase 1 for event publication and spending.
+
+Show how to supply surface contact and recognize a successful exit in
+[Gravity](../site/guides/Gravity.md#liquid-and-buoyancy) and [Navigator](../site/guides/Navigator.md#guide-a-swimmer-or-flyer).
+
+## Phase 6 — Commit flight changes
+
+Spatial `UpdateFlightState` can enable Fly and clear Fall and jump holds
+during preparation. Follow the planar commit boundary. Prepare flight during
+a fall or held jump, abort, then retry without permission. Compare with a
+control that never requested flight. Verify authorized entry, permission
+loss, exit and replay through standalone and integrated motors. In
+[NavMotor](../site/guides/NavMotor.md#the-two-phase-frame-contract), show
+when the host can observe a committed mode change.
+
+## Phase 7 — Validate grips and mantle exits
+
+- Replace a ladder with a ledge under the same ID, then repeat after restore.
+  Spatial `IsCompatibleClimbAffordance` accepts equal IDs early. Compare
+  side-view kind and lifetime checks. Distinguish a moving ladder from a
+  reused ID and retain a way to use anonymous spatial grips.
+- Block the lip, accept early shelf contact and reach the exit without
+  support. Spatial `HandleClimbState` can complete on contact or proximity.
+  Compare renewed clearance and supported arrival with side-view. Settle
+  which evidence spatial hosts must provide. Verify retry, completion once,
+  detach, contact loss and replay.
+
+Walk through the blocked ledge in [NavMotor](../site/guides/NavMotor.md#host-authored-traversal-state).
+Link the host's clearance and support responsibilities from [Navigator](../site/guides/Navigator.md#climb-a-side-view-ladder).
+
+## Phase 8 — Complete guided actions
+
+- Poll a held Climb instruction through copied leases at its source. Spatial
+  A* [`TryAdvanceStep`](../../src/Trailblazer/Pathing/Search/AStar/NavigationGuideLease.cs)
+  reports `Stale` where planar returns `Pending`. Review the
+  [spatial expectations](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
+  before aligning valid holds. Distinguish invalidation, disposal, wrong
+  instructions and duplicate completion. Accept the exact instruction once.
+- Spatial `NavSteering.CompletePendingTransition` updates the query's start
+  medium on lease completion and checks actual medium separately. Planar
+  also requires accepted arrival and fresh admission. Clip a takeoff, deny
+  flight at the destination, then retry with permission. Decide where to
+  enforce arrival for spatial callers while preserving direct guide use and
+  host-owned trajectories. Check pending stamps, medium, occupancy and save
+  boundaries through A* and Flow where supported.
+
+Follow one action from polling to retry and completion in
+[Transitions](../site/guides/Transitions.md#guide-completion). Keep
+[PathGuides](../site/guides/PathGuides.md#status-and-retry),
+[NavSteering](../site/guides/NavSteering.md) and both Navigators consistent.
+
+## Phase 9 — Verify the whole journey
+
+Replay a route that leaves a moving platform, enters water and climbs out.
+Include a rejected action, a profile swap and a checkpoint. Compare requested
+and accepted motion, events, support and occupancy with uninterrupted play.
+Use a swim or flight route for top-down. Repeat with standalone host intent
+where applicable. Check that direct pathfinding still needs no controller.
+
+Review the full diff for duplicate state, unused helpers, stale docs, public
+API and record changes, and cumulative time or allocation regressions.
+Reconcile every phase and review finding before archiving. Link independent
+defects to the [issue tracker](issue-tracker.md), measured costs to the
+[benchmark backlog](benchmark-signal-hardening-backlog.md) and separate
+design work to an active plan. Keep outcomes and reopening evidence here.
+
+## Checks for each phase
+
+**Compare five things.** How does a host configure the feature, compose it
+with other modules, use it, change it during play and restore it? Record the
+answer, the shared owner, the paths replaced and any intentional difference
+in the phase as it lands.
+
+- Start with a failing example or a measured baseline. Exercise the smallest
+  shared change through both production callers before expanding it. Review
+  independently at that point and before handoff. Verify standalone motors,
+  Navigators and the Gravitas all-prepare, one-resolve, all-commit batch
+  wherever affected. Keep the host in charge of collision and actions.
+- Check exact fixed-point results, rejected and aborted frames, eligibility
+  on retry, reset, clock lifetime, two actors using the same tuning and
+  transactional load. Replay JSON in both profiles and MemoryPack in Standard.
+  Preserve deterministic ordering and warmed allocation gates. Compare
+  complete fixed-frame timings with the committed baseline, including the
+  [Jump controls](done/benchmark-signal-evidence.md#trb-benchmark-017---settings-only-jump-cost)
+  when relevant.
+- For runtime changes run focused tests first, then build both target
+  frameworks and run Release and ReleaseLean on Windows and Linux with
+  `UseLocalLsfStack=true`. Require the raw 100% line, branch and executable
+  method gates for core and Gravitas. Review changed complexity above 10.
+
+### Teach each change when it lands
+
+Update the affected [guides](../site/guides/index.md) and public XML in the
+same phase as the behavior. Start with a task and one small example. Show
+what the host supplies, what the actor actually does and what happens on the
+next frame. Reuse verified inputs and outputs. Link to the exact contract
+for edge cases. Keep proposed APIs and investigation history in this plan.
+
+Check snippets against public signatures. Put before-and-after calls, rebuild
+steps and saved-data requirements in [Migration](../MIGRATION.md#unreleased)
+for breaking changes. Build DocFX with warnings as errors, check rendered
+links and anchors, and preview changed guides at wide and narrow widths.

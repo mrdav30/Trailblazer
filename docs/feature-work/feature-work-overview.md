@@ -23,8 +23,9 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
-  - Commit spatial jumps only on accepted motion. Compare settings-only planar
-    jumps and the remaining differences in module state and action handoffs.
+  - Start with accepted jumps, then give each world its own gravity and fall
+    speed defaults. Align actor state, movement and guided actions across
+    dimensions, with a host example and replay checks in each phase.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

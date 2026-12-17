@@ -1,7 +1,9 @@
 using System.Collections.Generic;
+using System.Linq;
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
+using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -245,6 +247,66 @@ public sealed partial class Navigator2DSupportTests
         host.CompletePendingTransition(landing).Should().Be(NavigationGuideStatus.Success);
         host.CurrentMedium.Should().Be(TraversalMedium.Solid);
         host.HasArrived.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(NavigationMode2D.SideView, TraversalMedium.Gas)]
+    [InlineData(NavigationMode2D.SideView, TraversalMedium.Liquid)]
+    [InlineData(NavigationMode2D.TopDown, TraversalMedium.Gas)]
+    [InlineData(NavigationMode2D.TopDown, TraversalMedium.Liquid)]
+    public void ManualVolumeCrossings_RecycleEmptyBucketsWithoutAllocating(NavigationMode2D mode, TraversalMedium medium)
+    {
+        bool flying = medium == TraversalMedium.Gas;
+        bool side = mode == NavigationMode2D.SideView;
+        var volume = new NavigationCell(flying ? TraversalMedia.Gas : TraversalMedia.Liquid,
+            flying ? TraversalCapability.Fly : TraversalCapability.Swim, default, default, Fixed64.One, Fixed64.Two);
+        var home = GuidedAddress(0);
+        var away = GuidedAddress(1);
+        using var context = GuidedScene(new NavigationMapBuilder("side", GuidedGrid)
+            .SetPlanarLayer(mode, 1, Fixed64.One).AddCell(home.Index, volume).AddCell(away.Index, volume).Build());
+        using var host = MediaHost(context, mode, medium);
+        var support = side ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable;
+        var water = flying ? NavigationWaterContact2D.Dry
+            : side ? NavigationWaterContact2D.SideView(Fixed64.Two) : NavigationWaterContact2D.TopDown(true);
+        host.Result = new NavigationMotionResult2D(host.Pose, support, water: water);
+        host.RefreshSupport();
+        var right = Input(Vector2d.Right);
+        var left = Input(-Vector2d.Right);
+
+        // One rider empties the departing bucket on every crossing.
+        const int trips = 32;
+        RoundTrips();
+        var index = GridOccupantManager.GetOccupiedIndices(context.World, host).Single();
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, host, index, out var before));
+        var entries = new NavigationCellAddress?[2 * trips];
+        int count = 0;
+        host.CommittedCellChanged += cell => entries[count++] = cell?.Address;
+        long bytes = AllocationTestUtility.MeasureAllocatedBytes(RoundTrips);
+
+        Assert.Equal(entries.Length, count);
+        for (int i = 0; i < count; i++)
+            Assert.Equal(i % 2 == 0 ? away : home, entries[i]);
+        Assert.Equal(Vector2d.Zero, host.Pose.Center);
+        Assert.Equal(index, GridOccupantManager.GetOccupiedIndices(context.World, host).Single());
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, host, index, out var after));
+        Assert.NotEqual(before.Generation, after.Generation);
+        Assert.Equal(0, bytes);
+
+        NavigationInput2D Input(Vector2d direction) => flying
+            ? default(NavigationInput2D).WithFlight(direction, true)
+            : default(NavigationInput2D).WithSwim(direction);
+
+        void RoundTrips()
+        {
+            for (int frame = 0; frame < trips * 8; frame++)
+            {
+                context.Simulate();
+                host.PrepareFrameMotion(frame % 8 < 4 ? right : left);
+                host.Result = new NavigationMotionResult2D(host.Request.Target, support, water: water);
+                host.CommitFrameMotion();
+                context.LateSimulate();
+            }
+        }
     }
 
     [Fact]

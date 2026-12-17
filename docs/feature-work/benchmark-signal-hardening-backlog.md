@@ -21,28 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-016 - Isolate allocation on planar cell crossings
-
-**Medium · Open · `3275c32` and Phase 9 · Ubuntu, .NET 10 Release, pinned sources.**
-The [paired controls](done/2026-12-07-planar-locomotion-profiles-plan.md#navigation-measurements)
-allocated **262,144 B in 32,768 frames** with 8,192 cell crossings, or **32 B
-per crossing** averaged over the run. Alternating within one cell allocated
-0 B. Repeated crossings in a crowd can scale with the number of handoffs.
-The control uses manual movement and no guide or action.
-
-- On `f566141`, warm 4,096 frames and run the same eight-frame round trip
-  for 131,072 frames with tiering off. In both modes and both media, 32,768
-  crossings allocated **1,048,576 B**. Keep a second occupant in each cell
-  throughout and repeat with the same moving actor. All four runs drop to
-  **0 B** despite the same ticket handoffs.
-- Runtime allocation ticks sampled 32 B stack nodes for
-  `SwiftSlotMap<OccupantEntry>`. When the last occupant leaves, GridForge
-  `ScanCell` (`6ac3d32`) returns the empty bucket to the pool. SwiftCollections
-  `SwiftObjectPool.Release` (`4f07acb`) pushes it onto a `ConcurrentStack`.
-- Evaluate reuse at the pool boundary with the GridForge and SwiftCollections
-  owners. Measure empty and shared cells separately. Preserve concurrent pool
-  safety, bounded retention, exact tickets and event order. Do not skip handoffs.
-
 ### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
 
 **Low · Open · `73ac5f0` · Release, Ubuntu, pinned sources.** The
@@ -90,6 +68,15 @@ All cases allocated 0 B and matched the peak and rest checks.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-016 - Isolate allocation on planar cell crossings
+
+**Resolved 2026-12-17 in coordinated sources.** SwiftCollections reuses
+inactive pool storage. Emptying a cell now allocates **0 B** after warmup,
+down from **32 B per crossing** in top-down and side-view flight and swimming.
+Shared cells stayed at 0 B. Reopen if returns allocate at stable depth or
+occupancy tickets or notifications change.
+[Measurements and regression checks](done/benchmark-signal-evidence.md#trb-benchmark-016---isolate-allocation-on-planar-cell-crossings).
 
 ### TRB-Benchmark-018 - Spatial liquid entry allocated a module iterator
 

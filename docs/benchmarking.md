@@ -277,9 +277,11 @@ created in global setup. Worker allocation is measured during the search slices.
 
 Select `NavigationFlowFieldBenchmarks` to measure cold Flow alone on open
 corridors of 100, 1K, 10K and 100K cells. The preflight expects `8N - 10` edge
-evaluations for this layout. It counts incoming candidates and both forward
-scans, one to identify the surface edge and one to check agent traversal. The
-selected route contains only `N - 1` edges.
+evaluations for this layout. Each incoming candidate pays for surface edge
+identification and agent traversal. On native-only rows, Flow derives the
+forward direction and counts earlier present neighbors without enumerating the
+forward edges twice. This preserves the same work budget and frame boundaries.
+The selected route contains `N - 1` edges.
 
 The full `navigation-flow-field` group also covers near-to-far prefix promotion,
 warm 100/500/5,000 agent batches, affected/unaffected invalidation and an exact

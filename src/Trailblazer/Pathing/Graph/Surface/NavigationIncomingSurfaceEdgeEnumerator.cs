@@ -16,9 +16,10 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
     private readonly bool _structural;
     private NavigationSurfaceEdgeEnumerator _incomingCandidates;
     private NavigationSurfaceEdgeEnumerator _outgoingEdges;
-    private NavigationGraphEdge _incomingCandidate;
-    private NavigationNodeRef _predecessor;
+    private NavigationGraphEdge _nativeForward;
     private bool _hasIncomingCandidate;
+    private int _nativeOrdinal;
+    private int _nativeDebits;
 
     internal NavigationIncomingSurfaceEdgeEnumerator(
         NavigationWorldGraph graph,
@@ -27,8 +28,7 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
     {
         _destination = destination;
         _outgoingEdges = default;
-        _incomingCandidate = default;
-        _predecessor = default;
+        _nativeForward = default;
         _hasIncomingCandidate = false;
         _structural = structural;
         Current = default;
@@ -93,65 +93,94 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
 
         if (!_hasIncomingCandidate)
         {
-            NavigationSurfaceEdgeAdvanceStatus incomingStatus =
-                queryMeter != null
-                    ? _incomingCandidates.AdvanceOne(queryMeter, ref edgeStepRemaining)
-                    : maintenanceMeter != null
-                        ? _incomingCandidates.AdvanceOne(
-                            maintenanceMeter,
-                            ref edgeStepRemaining)
-                        : _incomingCandidates.AdvanceOne(
-                            (NavigationWorkMeter?)null,
-                            ref edgeStepRemaining);
-            if (incomingStatus == NavigationSurfaceEdgeAdvanceStatus.Complete)
+            NavigationSurfaceEdgeAdvanceStatus status = maintenanceMeter != null
+                ? _incomingCandidates.AdvanceOne(maintenanceMeter, ref edgeStepRemaining)
+                : _incomingCandidates.AdvanceOne(queryMeter, ref edgeStepRemaining);
+            if (status == NavigationSurfaceEdgeAdvanceStatus.Complete)
                 Current = default;
-            if (incomingStatus != NavigationSurfaceEdgeAdvanceStatus.Edge)
-                return incomingStatus;
-
-            _incomingCandidate = _incomingCandidates.Current;
-            _predecessor = _incomingCandidate.Target;
-            _outgoingEdges = _structural
-                ? _graph.EnumerateStructuralSurfaceEdges(_predecessor)
-                : _graph.EnumerateSurfaceEdges(_predecessor);
-            _hasIncomingCandidate = true;
+            if (status != NavigationSurfaceEdgeAdvanceStatus.Edge)
+                return status;
+            BeginCandidate(queryMeter);
         }
 
-        NavigationSurfaceEdgeAdvanceStatus outgoingStatus;
-        while ((outgoingStatus =
-                queryMeter != null
-                    ? _outgoingEdges.AdvanceOne(queryMeter, ref edgeStepRemaining)
-                    : maintenanceMeter != null
-                        ? _outgoingEdges.AdvanceOne(
-                            maintenanceMeter,
-                            ref edgeStepRemaining)
-                        : _outgoingEdges.AdvanceOne(
-                            (NavigationWorkMeter?)null,
-                            ref edgeStepRemaining))
-            == NavigationSurfaceEdgeAdvanceStatus.Edge)
+        return _nativeDebits > 0
+            ? AdvanceNative(queryMeter, maintenanceMeter, ref edgeStepRemaining)
+            : AdvanceMerged(queryMeter, maintenanceMeter, ref edgeStepRemaining);
+    }
+
+    private void BeginCandidate(NavigationWorkMeter? queryMeter)
+    {
+        _hasIncomingCandidate = true;
+        NavigationGraphEdge incoming = _incomingCandidates.Current;
+        if (_structural)
         {
-            NavigationGraphEdge forwardEdge = _outgoingEdges.Current;
-            if (!MatchesIncomingCandidate(forwardEdge))
-                continue;
-
-            Current = new NavigationIncomingSurfaceEdge(
-                _predecessor,
-                forwardEdge,
-                new NavigationSelectedEdgeRef(
-                    _destinationAddress,
-                    TraversalMedium.Solid,
-                    _outgoingEdges.CurrentOrdinal));
-            ClearIncomingCandidate();
-            return NavigationSurfaceEdgeAdvanceStatus.Edge;
+            _outgoingEdges = _graph!.EnumerateStructuralSurfaceEdges(incoming.Target);
+            return;
         }
-        System.Diagnostics.Debug.Assert(
-            outgoingStatus != NavigationSurfaceEdgeAdvanceStatus.Complete);
-        return outgoingStatus;
+
+        if (queryMeter != null && incoming.Kind == NavigationGraphEdgeKind.Native
+            && _graph!.TryResolveNativeIncoming(_destination, incoming, out _nativeForward, out _nativeOrdinal))
+        {
+            _nativeDebits = _nativeOrdinal + 1;
+            return;
+        }
+        _outgoingEdges = _graph!.EnumerateSurfaceEdges(incoming.Target);
+    }
+
+    private NavigationSurfaceEdgeAdvanceStatus AdvanceNative(
+        NavigationWorkMeter? queryMeter,
+        MaintenanceWorkMeter? maintenanceMeter,
+        ref int edgeStepRemaining)
+    {
+        // Rank is known, but the prefix must still be interruptible at each credit.
+        GuideSampleWorkMeter unused = default;
+        while (_nativeDebits > 0)
+        {
+            if (!NavigationSurfaceEdgeEnumerator.TryConsumeCandidate(
+                    queryMeter, maintenanceMeter, ref unused, false, ref edgeStepRemaining))
+                return NavigationSurfaceEdgeAdvanceStatus.Blocked;
+            _nativeDebits--;
+        }
+        return Emit(_nativeForward, _nativeOrdinal);
+    }
+
+    private NavigationSurfaceEdgeAdvanceStatus AdvanceMerged(
+        NavigationWorkMeter? queryMeter,
+        MaintenanceWorkMeter? maintenanceMeter,
+        ref int edgeStepRemaining)
+    {
+        NavigationSurfaceEdgeAdvanceStatus status;
+        do
+        {
+            status = maintenanceMeter != null
+                ? _outgoingEdges.AdvanceOne(maintenanceMeter, ref edgeStepRemaining)
+                : _outgoingEdges.AdvanceOne(queryMeter, ref edgeStepRemaining);
+            if (status == NavigationSurfaceEdgeAdvanceStatus.Edge
+                && MatchesIncomingCandidate(_outgoingEdges.Current))
+            {
+                return Emit(_outgoingEdges.Current, _outgoingEdges.CurrentOrdinal);
+            }
+        }
+        while (status == NavigationSurfaceEdgeAdvanceStatus.Edge);
+        System.Diagnostics.Debug.Assert(status != NavigationSurfaceEdgeAdvanceStatus.Complete);
+        return status;
+    }
+
+    private NavigationSurfaceEdgeAdvanceStatus Emit(in NavigationGraphEdge forward, int ordinal)
+    {
+        Current = new NavigationIncomingSurfaceEdge(
+            _incomingCandidates.Current.Target,
+            forward,
+            new NavigationSelectedEdgeRef(_destinationAddress, TraversalMedium.Solid, ordinal));
+        ClearIncomingCandidate();
+        return NavigationSurfaceEdgeAdvanceStatus.Edge;
     }
 
     private bool MatchesIncomingCandidate(in NavigationGraphEdge forwardEdge)
     {
+        NavigationGraphEdge incoming = _incomingCandidates.Current;
         if (!forwardEdge.Target.Equals(_destination)
-            || forwardEdge.Kind != _incomingCandidate.Kind)
+            || forwardEdge.Kind != incoming.Kind)
         {
             return false;
         }
@@ -160,10 +189,10 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
         {
             NavigationGraphEdgeKind.Explicit => ReferenceEquals(
                 forwardEdge.ExplicitConnection,
-                _incomingCandidate.ExplicitConnection),
+                incoming.ExplicitConnection),
             NavigationGraphEdgeKind.Seam => ReferenceEquals(
                 forwardEdge.AutomaticSeam.Pair,
-                _incomingCandidate.AutomaticSeam.Pair),
+                incoming.AutomaticSeam.Pair),
             _ => true
         };
     }
@@ -171,8 +200,7 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
     private void ClearIncomingCandidate()
     {
         _outgoingEdges = default;
-        _incomingCandidate = default;
-        _predecessor = default;
+        _nativeForward = default;
         _hasIncomingCandidate = false;
     }
 }

@@ -297,6 +297,62 @@ internal sealed partial class NavigationWorldGraph
         return TryGetNodeRef(address, out neighbor);
     }
 
+    // Native directions are sorted by offset, so reversing a direction also
+    // reverses its index. Mixed rows need the full merge, including lookahead
+    // charges for incident connections that point the other way.
+    internal bool TryResolveNativeIncoming(
+        NavigationNodeRef destination,
+        in NavigationGraphEdge incoming,
+        out NavigationGraphEdge forward,
+        out int ordinal)
+    {
+        NavigationMapInstance instance = GetInstance(incoming.Target.MapOrdinal);
+        VoxelIndex source = instance.GetSlotIndex(incoming.Target.CellSlot);
+        var address = new NavigationCellAddress(instance.MapId, source);
+        ordinal = 0;
+        if (ExplicitConnections.GetEndpointOwnerRow(address).Count != 0
+            || AutomaticSeams.GetActiveRow(address).Count != 0)
+        {
+            forward = default;
+            return false;
+        }
+
+        NavigationMap map = instance.Map;
+        int direction = map.NativePortalTemplateCount - 1 - incoming.NativeDirectionOrdinal;
+        forward = new NavigationGraphEdge(destination, NavigationGraphEdgeKind.Native,
+            map.GetNativePortalTemplate(direction), direction);
+
+        // The destination is known present. Only earlier physical neighbors
+        // affect its rank. Agent traversal keeps its own structural ordinal.
+        for (int i = 0; i < direction; i++)
+        {
+            if (TryGetNativeSurfaceSlot(instance, source, i, structural: false, out _))
+                ordinal++;
+        }
+        return true;
+    }
+
+    internal bool TryGetNativeSurfaceSlot(
+        NavigationMapInstance instance,
+        VoxelIndex source,
+        int direction,
+        bool structural,
+        out int slot)
+    {
+        GridTopologyKind topology = instance.Map.GridBinding.Configuration.TopologyKind;
+        VoxelIndex offset = NavigationMap.GetNativeSurfaceOffset(topology, direction);
+        var index = new VoxelIndex(source.x + offset.x, source.y + offset.y, source.z + offset.z);
+        if (!instance.TryGetSlot(index, out slot) || !instance.TryGetEffectiveCell(slot, out _))
+            return false;
+        if (structural)
+            return true;
+
+        // Map admission validates prism geometry. Neighbor discovery needs
+        // only presence, even for cells an agent will reject during traversal.
+        instance.TryGetPhysicalState(slot, out bool present, out _);
+        return present && !IsSurfaceAddressClosed(new NavigationCellAddress(instance.MapId, index), TraversalMedium.Solid);
+    }
+
     internal NavigationNativeSurfaceEdgeEnumerator EnumerateNativeSurfaceEdges(
         NavigationNodeRef source)
     {

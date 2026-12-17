@@ -44,22 +44,18 @@ All cases allocated 0 B and matched the peak and rest checks.
   before attributing a cost to module ownership. Require a repeatable change
   on both CPUs before tuning further.
 
-### TRB-Benchmark-020 - Profile the two forward scans in cold Flow
-
-**Low · Open · `7a2da3d` · Ubuntu 24.04, .NET 10.0.7 Release, local sources.**
-The [cold corridor](done/benchmark-signal-evidence.md#trb-benchmark-019---cold-flow-preflight-rejects-the-evaluated-edge-count) visits
-the same forward edges twice. At 100K nodes, surface identity and agent
-traversal each account for 299,996 of 799,990 evaluations. Their share of
-elapsed time is unknown.
-
-- Profile each scan in `NavigationFlowFieldBenchmarks`, then repeat on a
-  branching map with filtered edges. If the overlap is costly, test sharing
-  work while preserving edge identity, traversal order, costs, dependencies,
-  exact budget limits and fixed-frame yields.
-
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-020 - Profile the two forward scans in cold Flow
+
+**Resolved 2026-12-17.** Deriving the native forward edge from the reverse
+direction cut median cold integration time by **19% on a corridor** and
+**22% on a filtered map**. Allocations and budget charges held steady.
+Reopen if the [paired workloads](done/benchmark-signal-evidence.md#trb-benchmark-020---profile-the-two-forward-scans-in-cold-flow)
+regress or a profile shows that merging connections and seams dominates
+a representative map.
 
 ### TRB-Benchmark-019 - Cold Flow preflight rejects the evaluated edge count
 

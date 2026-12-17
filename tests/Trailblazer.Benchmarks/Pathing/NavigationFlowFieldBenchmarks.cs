@@ -68,12 +68,12 @@ public class NavigationFlowFieldBenchmarks
 
         long cost = ColdReverseIntegration();
         long expectedCost = checked((SettledNodeCount - 1L) * Fixed64.One.m_rawValue);
-        // Each directed neighbor is discovered once. Both forward scans (surface
-        // identity and agent traversal) visit one edge at each end and prefixes
-        // of length one and two at each interior predecessor.
+        // Surface identity and agent traversal each charge one edge at each end
+        // and prefixes of length one and two per interior predecessor. Native
+        // identity uses the forward rank directly but retains those charges.
         int incomingCandidates = checked(2 * (SettledNodeCount - 1));
-        int forwardProbesPerPass = checked(2 + 3 * (SettledNodeCount - 2));
-        int expectedEvaluatedEdges = checked(incomingCandidates + 2 * forwardProbesPerPass);
+        int forwardChargesPerStage = checked(2 + 3 * (SettledNodeCount - 2));
+        int expectedEvaluatedEdges = checked(incomingCandidates + 2 * forwardChargesPerStage);
         if (_endpointCandidates != 2
             || _settledNodes != SettledNodeCount
             || _evaluatedEdges != expectedEvaluatedEdges

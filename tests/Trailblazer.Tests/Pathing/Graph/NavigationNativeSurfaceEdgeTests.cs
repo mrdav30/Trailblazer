@@ -132,6 +132,62 @@ public sealed class NavigationNativeSurfaceEdgeTests
         ReadTargets(lease.Graph, Resolve(lease.Graph, east)).Should().Equal(Address(west));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(HexOrientation.PointyTop)]
+    [InlineData(HexOrientation.FlatTop)]
+    public void IncomingNativeEdges_ShouldMatchForwardOrderOneCreditAtATime(HexOrientation? orientation)
+    {
+        GridConfiguration configuration = orientation.HasValue
+            ? CreateHexConfiguration(orientation.Value, GridStorageKind.Sparse)
+            : CreateRectangularConfiguration(GridStorageKind.Sparse);
+        configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
+        VoxelIndex[] cells = orientation.HasValue
+            ? CreateHexNeighborhood(FindHexCenter(binding))
+            : CreateRectangularCells();
+        // Keep one authored neighbor absent so structural and physical ordinals differ.
+        VoxelIndex[] present = Array.FindAll(cells, cell => !cell.Equals(cells[1]));
+        using TrailblazerWorldContext context = CreateContext(configuration, cells, present);
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        NavigationWorldGraph graph = lease.Graph;
+        foreach (VoxelIndex cell in present)
+        {
+            NavigationNodeRef destination = Resolve(graph, cell);
+            var incoming = graph.EnumerateIncomingSurfaceEdges(destination);
+            var neighbors = graph.EnumerateSurfaceEdges(destination);
+            var meter = new NavigationWorkMeter(new NavigationWorkBudget(
+                0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0));
+            while (neighbors.MoveNext())
+            {
+                int before = meter.EvaluatedEdges;
+                var forward = graph.EnumerateSurfaceEdges(neighbors.Current.Target);
+                do
+                {
+                    forward.MoveNext().Should().BeTrue();
+                }
+                while (!forward.Current.Target.Equals(destination));
+
+                int expected = forward.CurrentOrdinal + 2; // incoming candidate and forward prefix
+                NavigationSurfaceEdgeAdvanceStatus status = default;
+                for (int step = 0; step <= expected; step++)
+                {
+                    int credit = 1;
+                    int prior = meter.EvaluatedEdges;
+                    status = incoming.AdvanceOne(meter, ref credit);
+                    credit.Should().BeInRange(0, 1);
+                    (meter.EvaluatedEdges - prior).Should().Be(1 - credit);
+                    if (status == NavigationSurfaceEdgeAdvanceStatus.Edge)
+                        break;
+                }
+                status.Should().Be(NavigationSurfaceEdgeAdvanceStatus.Edge);
+                (meter.EvaluatedEdges - before).Should().Be(expected);
+                incoming.Current.Predecessor.Should().Be(neighbors.Current.Target);
+                incoming.Current.SelectedEdge.CanonicalOutgoingOrdinal.Should().Be(forward.CurrentOrdinal);
+                incoming.Current.ForwardEdge.Should().Be(forward.Current);
+            }
+        }
+    }
+
     [Fact]
     public void NativeSurfaceEdgeStep_ShouldRetryTheSameDirectionAfterEitherBudgetBlocks()
     {

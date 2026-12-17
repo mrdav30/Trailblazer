@@ -4,6 +4,55 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-020 - Profile the two forward scans in cold Flow
+
+**Resolved 2026-12-17.** The [019 investigation](#trb-benchmark-019---cold-flow-preflight-rejects-the-evaluated-edge-count)
+found two forward scans of 299,996 edges each in the 100K corridor. On a
+native-only row, [Flow](../../../src/Trailblazer/Pathing/Graph/Surface/NavigationIncomingSurfaceEdgeEnumerator.cs)
+now reverses the direction and counts earlier present neighbors to recover
+the edge and its ordinal. This takes at most three slot checks on a rectangle
+or five on a hex grid. [Native enumeration](../../../src/Trailblazer/Pathing/Graph/Surface/NavigationNativeSurfaceEdgeEnumerator.cs)
+shares the slot check and skips prism construction. An incident connection
+or active seam still requires the ordered merge, including lookahead.
+
+Agent traversal must still visit authored neighbors, even absent ones,
+to preserve dependency pages, costs and tie order. In an instrumented
+baseline, identifying edges took about 8.9 ms on the 10K corridor and
+9.9 ms on the filtered map. Traversal and evaluation took 33.1 and 37.4 ms.
+On the filtered map it charged **37,940** probes against **34,916** for
+identity. Doubling either count would change budgets.
+
+| Cold integration | Baseline ms | Revised ms | Bytes per run, both | Edge evaluations, both |
+| --- | ---: | ---: | ---: | ---: |
+| 10,000 × 1 open | 105.85 | 85.35 | 769,616 | 79,990 |
+| 64 × 64 filtered | 81.30 | 63.35 | 276,792 | 86,952 |
+
+- Compared `2a60ca4` with the revision on Ubuntu 24.04 under WSL, .NET 10.0.7
+  Release, local sources, CPU 2, tiering off. Repeated baseline, revised,
+  revised, baseline three times without instrumentation. Each process ran
+  setup, a cost check and three warmups before timing twelve integrations.
+  The table reports medians of six process means. Ranges were 104.19–106.67
+  vs 84.88–87.15 ms and 80.70–82.14 vs 62.86–66.89 ms.
+- Use [ColdReverseIntegration](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationFlowFieldBenchmarks.cs)
+  with a published map and reused workspace. For the branching control, use
+  opposite corners and require Jump at `x % 4 == 1 && z % 2 == 1`. Keep the
+  default agent, allow 136 edge evaluations per cell and replace the line-only
+  chain check with a comparison of all 3,584 settled nodes outside timing.
+  Both workloads matched on ordered addresses, integration costs, selected
+  targets and ordinals.
+- Replayed each integration with one lookup, node and connection credit per
+  call and one edge credit except zero on every seventh call starting at
+  call zero. The baseline and revised traces matched byte for byte over
+  596,317 calls on the line and 261,515 on the filtered map. Compared status,
+  meter totals, remaining credits, dependency pages and components, and the
+  ordered payload fields above. [One-credit tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
+  also check native forward order on sparse rectangular and both hex layouts.
+- Run `NavigationFlowFieldBenchmarks NavigationSurfaceAStarBenchmarks` with
+  the [source setup](../../benchmarking.md#native-planar-frames). All eight
+  cold cases completed at 100 through 100K nodes with identical counters
+  for local sources and CI pins. The Flow corridor still charges `8N - 10`
+  evaluations, including 799,990 at 100K.
+
 ### TRB-Benchmark-019 - Cold Flow preflight rejects the evaluated edge count
 
 **Resolved 2026-12-17.** On `93f5e01` and the [015 candidate](#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations),

@@ -5,12 +5,11 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using GridForge.Grids.Topology;
 using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
 
-/// <summary>Enumerates physically present native surface neighbors in canonical address order.</summary>
+/// <summary>Enumerates structural or physically present native surface neighbors in canonical address order.</summary>
 internal struct NavigationNativeSurfaceEdgeEnumerator
 {
     private readonly NavigationWorldGraph? _graph;
@@ -40,35 +39,13 @@ internal struct NavigationNativeSurfaceEdgeEnumerator
 
     internal bool MoveNext()
     {
-        if (_graph == null || _instance == null)
+        if (_instance == null)
             return false;
 
-        GridTopologyKind topology = _instance.Map.GridBinding.Configuration.TopologyKind;
-        int directionCount = NavigationMap.GetNativeSurfaceDirectionCount(topology);
-        while (_directionIndex < directionCount)
+        while (_directionIndex < _instance.Map.NativePortalTemplateCount)
         {
-            int directionIndex = _directionIndex++;
-            VoxelIndex offset = NavigationMap.GetNativeSurfaceOffset(topology, directionIndex);
-            var targetIndex = new VoxelIndex(
-                _sourceIndex.x + offset.x,
-                _sourceIndex.y + offset.y,
-                _sourceIndex.z + offset.z);
-            if (!_instance.Map.GridBinding.IsValidIndex(targetIndex)
-                || !_graph.TryGetNodeRef(_mapOrdinal, targetIndex, out NavigationNodeRef target)
-                || (_structural
-                    ? !_instance.TryGetEffectiveCell(target.CellSlot, out _)
-                    : !_graph.TryGetNodeState(target, out NavigationNodeState state)
-                        || !state.IsPresent))
-            {
-                continue;
-            }
-
-            Current = new NavigationGraphEdge(
-                target,
-                NavigationGraphEdgeKind.Native,
-                _instance.Map.GetNativePortalTemplate(directionIndex),
-                directionIndex);
-            return true;
+            if (TrySelectDirection(_directionIndex++))
+                return true;
         }
 
         Current = default;
@@ -79,11 +56,7 @@ internal struct NavigationNativeSurfaceEdgeEnumerator
         MaintenanceWorkMeter meter,
         ref int edgeStepRemaining)
     {
-        if (_graph == null || _instance == null)
-            return NavigationSurfaceEdgeAdvanceStatus.Complete;
-        GridTopologyKind topology = _instance.Map.GridBinding.Configuration.TopologyKind;
-        int directionCount = NavigationMap.GetNativeSurfaceDirectionCount(topology);
-        if (_directionIndex >= directionCount)
+        if (_instance == null || _directionIndex >= _instance.Map.NativePortalTemplateCount)
         {
             Current = default;
             return NavigationSurfaceEdgeAdvanceStatus.Complete;
@@ -91,26 +64,21 @@ internal struct NavigationNativeSurfaceEdgeEnumerator
         if (edgeStepRemaining == 0 || !meter.TryConsumeSurfaceComponentEdges(1))
             return NavigationSurfaceEdgeAdvanceStatus.Blocked;
         edgeStepRemaining--;
-        int directionIndex = _directionIndex++;
-        VoxelIndex offset = NavigationMap.GetNativeSurfaceOffset(topology, directionIndex);
-        var targetIndex = new VoxelIndex(
-            _sourceIndex.x + offset.x,
-            _sourceIndex.y + offset.y,
-            _sourceIndex.z + offset.z);
-        if (!_instance.Map.GridBinding.IsValidIndex(targetIndex)
-            || !_graph.TryGetNodeRef(_mapOrdinal, targetIndex, out NavigationNodeRef target)
-            || (_structural
-                ? !_instance.TryGetEffectiveCell(target.CellSlot, out _)
-                : !_graph.TryGetNodeState(target, out NavigationNodeState state)
-                    || !state.IsPresent))
-        {
-            return NavigationSurfaceEdgeAdvanceStatus.Pending;
-        }
+        return TrySelectDirection(_directionIndex++)
+            ? NavigationSurfaceEdgeAdvanceStatus.Edge
+            : NavigationSurfaceEdgeAdvanceStatus.Pending;
+    }
+
+    private bool TrySelectDirection(int direction)
+    {
+        if (!_graph!.TryGetNativeSurfaceSlot(_instance!, _sourceIndex, direction, _structural, out int slot))
+            return false;
+
         Current = new NavigationGraphEdge(
-            target,
+            new NavigationNodeRef(_mapOrdinal, slot),
             NavigationGraphEdgeKind.Native,
-            _instance.Map.GetNativePortalTemplate(directionIndex),
-            directionIndex);
-        return NavigationSurfaceEdgeAdvanceStatus.Edge;
+            _instance!.Map.GetNativePortalTemplate(direction),
+            direction);
+        return true;
     }
 }

@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Chronicler;
 
@@ -28,10 +27,10 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         Platform,
         Jump,
         Fall,
-        Slide,
         Water,
         Fly,
-        Climb
+        Climb,
+        Slide
     }
 
     #endregion
@@ -235,8 +234,8 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     {
         ApplyProfile(profile);
         // A new activation must clear even retained slots and disabled Move's accepted velocity.
-        foreach (LocomotionModule module in GetLocomotions())
-            module.ClearState();
+        for (int index = 0; index < SlotCount; index++)
+            ModuleAt(index)?.ClearState();
         _forces = new LocomotionForces();
         IsInControl = true;
     }
@@ -329,32 +328,8 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         return Climb;
     }
 
-    /// <summary>
-    /// Gets and enumerates all locomotion instances in the handler.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public override IEnumerable<ILocomotion> GetLocomotions()
-    {
-        yield return Move;
-        yield return Platform;
-
-        if (Jump != null)
-            yield return Jump;
-
-        yield return Fall;
-
-        if (Water != null)
-            yield return Water;
-
-        if (Fly != null)
-            yield return Fly;
-
-        if (Climb != null)
-            yield return Climb;
-
-        if (Slide != null)
-            yield return Slide;
-    }
+    // The private slot ordinals follow the spatial discovery order.
+    private protected override LocomotionModule? ModuleAt(int index) => GetLocomotion((LocomotionSlot)index);
 
     private void SetLocomotion(Type type, ILocomotion? locomotion)
     {

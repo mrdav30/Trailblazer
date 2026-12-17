@@ -18,6 +18,41 @@ public class WaterLocomotionTests : IDisposable
     }
 
     [Fact]
+    public void RepeatedWaterEntry_ResetsEnabledModulesWithoutAllocating()
+    {
+        var wet = new TrekCondition { Medium = TraversalMedium.Liquid, SurfaceLevel = Fixed64.One };
+        var dry = new TrekCondition
+        {
+            Medium = TraversalMedium.Solid,
+            GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
+        };
+        var motor = new NavMotor(TestWorld.Context, dry);
+        var request = new TrekRequest { Rotation = FixedQuaternion.Identity, IsRequestingSwim = true };
+        void Step(TrekCondition sample)
+        {
+            TestWorld.Context.Simulate();
+            if (!motor.TryTraversal(request, out _, out _, out _))
+                throw new InvalidOperationException("Traversal was not admitted.");
+            motor.FinalizeTraversal(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, sample);
+            TestWorld.Context.LateSimulate();
+            if (motor.IsInLiquid != (sample.Medium == TraversalMedium.Liquid))
+                throw new InvalidOperationException("The accepted medium was lost.");
+        }
+
+        void CrossShore()
+        {
+            for (int i = 0; i < 256; i++)
+            {
+                Step(wet);
+                Step(dry);
+            }
+        }
+
+        CrossShore();
+        AllocationTestUtility.MeasureAllocatedBytes(CrossShore).Should().Be(0);
+    }
+
+    [Fact]
     public void UpdateDiveTime_ShouldRejectStandaloneDivingStateWithoutWorldContext()
     {
         var swim = new WaterLocomotion { IsDiving = true };

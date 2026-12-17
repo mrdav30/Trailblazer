@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System;
-using System.Collections.Generic;
 using FixedMathSharp;
 using Trailblazer.Pathing;
 
@@ -43,25 +42,17 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     /// <summary>Gets the actor's optional side-view attachment and mantle module.</summary>
     public ClimbLocomotion2D? Climb => Profile.Climb;
 
-    /// <inheritdoc/>
-    public override IEnumerable<ILocomotion> GetLocomotions()
+    private protected override LocomotionModule? ModuleAt(int index) => index switch
     {
-        yield return Move;
-        if (Platform != null)
-            yield return Platform;
-        if (Jump != null)
-            yield return Jump;
-        if (Fall != null)
-            yield return Fall;
-        if (Slide != null)
-            yield return Slide;
-        if (Water != null)
-            yield return Water;
-        if (Fly != null)
-            yield return Fly;
-        if (Climb != null)
-            yield return Climb;
-    }
+        0 => Move,
+        1 => Platform,
+        2 => Jump,
+        3 => Fall,
+        4 => Slide,
+        5 => Water,
+        6 => Fly,
+        _ => Climb,
+    };
 
     private protected override ILocomotion? GetLocomotion(Type type) =>
         type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump :
@@ -145,26 +136,16 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
 
     internal void Detach()
     {
-        Move.Owner = null;
-        if (Platform != null)
-            Platform.Owner = null;
-        if (Jump != null)
-            Jump.Owner = null;
-        if (Fall != null)
-            Fall.Owner = null;
-        if (Slide != null)
-            Slide.Owner = null;
-        if (Water != null)
-            Water.Owner = null;
-        if (Fly != null)
-            Fly.Owner = null;
-        if (Climb != null)
-            Climb.Owner = null;
+        // Transfer staged modules without clearing the state just validated.
+        for (int index = 0; index < SlotCount; index++)
+            if (ModuleAt(index) is { } module)
+                module.Owner = null;
     }
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
     internal Fixed64 VerticalVelocity { get; private set; }
-    internal int JumpCount => _jumps.Count;
+    /// <summary>Gets the number of side-view launches spent against this actor's jump allowance.</summary>
+    public int JumpCount => _jumps.Count;
     /// <summary>Gets the status of the last committed physical support sample.</summary>
     public NavigationSupportStatus SupportStatus { get; private set; }
     /// <summary>Gets the last committed support witness when available.</summary>
@@ -288,8 +269,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Platform?.ClearState();
         Fly?.ClearState();
         _jumps.Reset();
-        if (Jump != null)
-            Jump.State = new JumpState2D { Cooldown = Jump.State.Cooldown };
+        if (Jump is { UsesImpulse: true } jump)
+            jump.State = new JumpState2D { Cooldown = jump.State.Cooldown };
     }
 
     private NavigationMotionResult2D RebindRestoredCarrier(in NavigationMotionResult2D result, bool grounded)

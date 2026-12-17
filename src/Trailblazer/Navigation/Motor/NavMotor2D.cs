@@ -128,17 +128,17 @@ public sealed partial class NavMotor2D
 
     private Vector2d PrepareAirborneCenter(Vector2d center, in NavigationInput2D input, bool controlled, Fixed64 deltaTime)
     {
-        var profile = Locomotion.Profile;
         // Air input and the jump impulse have their own caps and continuation.
-        _preparedTransfer = profile.Platform!.FramePlatformVelocity;
+        _preparedTransfer = Locomotion.Platform!.FramePlatformVelocity;
         if (_preparedTransfer != Fixed64.Zero)
             center = Add(center, new Vector2d(Multiply(_preparedTransfer, deltaTime), Fixed64.Zero));
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true } tuning)
             return PrepareImpulse(center, input, tuning, controlled, deltaTime);
 
+        var settings = Locomotion.Profile.Settings;
         if (_preparedJump)
-            _preparedVertical = profile.Settings.JumpSpeed;
-        _preparedVertical = LimitFall(StepVertical(controlled, profile.Settings.Gravity, deltaTime));
+            _preparedVertical = settings.JumpSpeed;
+        _preparedVertical = LimitFall(StepVertical(controlled, settings.Gravity, deltaTime));
         return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
     }
 

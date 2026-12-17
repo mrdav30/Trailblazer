@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-017`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-019`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -53,10 +53,18 @@ per crossing** averaged over the run. Alternating within one cell allocated
 0 B. Repeated crossings in a crowd can scale with the number of handoffs.
 The control uses manual movement and no guide or action.
 
-- Repeat the eight-frame round trip with and without an occupancy handoff.
-  Attribute bytes by call site across `Navigator2D.PublishCell`, ticket transfer
-  and GridForge. Separate first use from repeated crossings and preserve
-  accepted pose, sole occupancy, event order and zero-allocation in-cell movement.
+- On `f566141`, warm 4,096 frames and run the same eight-frame round trip
+  for 131,072 frames with tiering off. In both modes and both media, 32,768
+  crossings allocated **1,048,576 B**. Keep a second occupant in each cell
+  throughout and repeat with the same moving actor. All four runs drop to
+  **0 B** despite the same ticket handoffs.
+- Runtime allocation ticks sampled 32 B stack nodes for
+  `SwiftSlotMap<OccupantEntry>`. When the last occupant leaves, GridForge
+  `ScanCell` (`6ac3d32`) returns the empty bucket to the pool. SwiftCollections
+  `SwiftObjectPool.Release` (`4f07acb`) pushes it onto a `ConcurrentStack`.
+- Evaluate reuse at the pool boundary with the GridForge and SwiftCollections
+  owners. Measure empty and shared cells separately. Preserve concurrent pool
+  safety, bounded retention, exact tickets and event order. Do not skip handoffs.
 
 ### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
 
@@ -79,9 +87,46 @@ Use that result as the new comparison point.
   required lease ownership costs and any avoidable per-step allocations while
   preserving the supported exit and once-only completion checks.
 
+### TRB-Benchmark-017 - Settings-only Jump cost
+
+**Low · Open · Ubuntu under WSL, .NET 10 Release, pinned sources.** The
+[ownership comparison](done/2026-12-07-planar-locomotion-profiles-plan.md#3-move-jump-and-fall)
+measured 876 → 917 ns/frame for settings-only Jump. A fixed CPU rerun of
+`1dd3084` → `6c796e3` → `f566141` gave 878 → 956 → 904 on CPU 2 and
+867 → 865 → 961 on CPU 3. The original increase did not repeat consistently.
+All cases allocated 0 B and matched the peak and rest checks.
+
+- Run a side-view motor at 16 Hz with speed 4, gravity 16, no horizontal
+  movement and one press per 32 frames. Accept each target above zero and
+  ground at zero otherwise. With tiering off, warm 4,096 frames and time
+  32,768 per process. Alternate all three revisions in forward and reverse
+  order, six processes per case per CPU. Compare median ns/frame.
+- Against `f566141` the hardening pass measured 890 → 900 and 922 → 912
+  ns/frame on CPUs 2 and 3. With 262,144 frames, reversing the order gave
+  949 → 969 and 917 → 936. Alternating both orders over 16 processes per
+  revision per CPU gave 930 → 919 and 920 → 915. The longer tuned control
+  gave 1,029 → 1,019 and 990 → 997. No consistent timing change emerged.
+- Isolate the airborne step from grounded idle and compare with tuned Jump
+  before attributing a cost to module ownership. Require a repeatable change
+  on both CPUs before tuning further.
+
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-018 - Spatial liquid entry allocated a module iterator
+
+**Resolved 2026-12-17.** On `f566141`, Windows .NET 10 packages in both
+profiles measured 163,840 B per 4,096 dry/wet pairs and per 4,096 isolated
+`ClearAllTransientState` calls. Steady wet and dry controls each measured
+0 B after warmup. The shared handler now visits installed slots in order
+without constructing a discovery iterator. Public enumeration remains available.
+The warmed guard measured 10,240 B for 256 entries before the fix and
+0 B after it. The final guard includes the late step in both profiles.
+
+- Run `dotnet test tests/Trailblazer.Tests -c Release --filter FullyQualifiedName~RepeatedWaterEntry`
+  and repeat in ReleaseLean. Reopen if the [complete frame guard](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/WaterLocomotion.Tests.cs)
+  allocates on repeated crossings or a reset touches disabled modules.
 
 ### TRB-Benchmark-013 - Recovery readiness smoke stops at the invalid-end check
 

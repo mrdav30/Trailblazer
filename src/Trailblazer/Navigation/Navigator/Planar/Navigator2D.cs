@@ -160,7 +160,12 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             bool volume = !manualMove && HasVolumeIntent;
             if (_motor.TryPrepareManualMotion(input, out var manual, deferPassiveWater: volume))
             {
-                ResetGuidance();
+                // A wet actor cannot adopt a grounded start. Release any queued work
+                // while suspended, retaining the intent and any already adopted guide.
+                if (!manualMove && _motor.PreparedPassiveWater)
+                    ReleaseRequest();
+                else
+                    ResetGuidance();
                 SubmitPreparedTarget(manual, isAction: false);
                 return;
             }

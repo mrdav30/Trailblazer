@@ -2,8 +2,9 @@
 
 Follow up on [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger behavior from either dimension when the same host action
-should have the same result. Start with jump commitment. Collect further
-improvements as the remaining planar modules land.
+should have the same result. Start with jump commitment. Resolve the separate
+[spatial handler mutation defect](issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
+before changing the timing of jump callbacks.
 
 ## First priority — commit only accepted jumps
 
@@ -16,7 +17,7 @@ calls `RegisterJump()` before the host resolves motion. It can also emit a
 start event, stop climbing, and suppress platform motion. By the time
 [`FinalizeTraversal`](../../src/Trailblazer/Navigation/Motor/NavMotor.Finalization.cs)
 sees the accepted pose, observers may already have acted on a rejected jump.
-The [planar motor](../../src/Trailblazer/Navigation/Motor/NavMotor2D.Jump.cs)
+The [tuned planar motor](../../src/Trailblazer/Navigation/Motor/NavMotor2D.Jump.cs)
 keeps the proposed impulse separate until commit.
 
 ### 1. Prove the rule on a standalone motor
@@ -28,6 +29,14 @@ successful control and the equivalent [tuned side-view tests](../../tests/Trailb
 Preserve successful trajectories. At 32 Hz with gravity 8, launch speed 4
 and extra height 1, check peaks of 17/16 units for a tap and 33/16 for
 eight held steps.
+
+Include the [settings-only planar arc](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs)
+in the comparison. At 16 Hz with gravity 16, jump speed 4 and two launches,
+accept the first 3/16 step. Request another 3/16 but accept only the 2/16
+that gravity alone would leave. The settings-only path currently counts any
+positive ascent. Compare `Locomotion.JumpCount` and a third press against
+the tuned path. Preserve the settings-only speed reset and decide how to
+measure an accepted extra launch without changing successful arcs.
 
 | Host result | Expected outcome |
 | --- | --- |

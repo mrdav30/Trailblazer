@@ -34,8 +34,17 @@ public abstract class LocomotionHandlerBase
 
     private protected abstract ILocomotion? GetLocomotion(Type type);
 
+    // Each dimension keeps its published order. A missing slot does not shift later modules.
+    private protected const int SlotCount = 8;
+    private protected abstract LocomotionModule? ModuleAt(int index);
+
     /// <summary>Returns installed modules in the handler's stable traversal order, including disabled modules.</summary>
-    public abstract IEnumerable<ILocomotion> GetLocomotions();
+    public IEnumerable<ILocomotion> GetLocomotions()
+    {
+        for (int index = 0; index < SlotCount; index++)
+            if (ModuleAt(index) is { } module)
+                yield return module;
+    }
 
     /// <summary>
     /// Gets whether a built-in locomotion kind is installed.
@@ -90,7 +99,7 @@ public abstract class LocomotionHandlerBase
     }
 
     /// <summary>
-    /// Clears the transient state of all locomotion modules.
+    /// Clears the transient state of all enabled locomotion modules.
     /// </summary>
     /// <remarks>
     /// This method resets movement states without altering locomotion configurations,
@@ -98,10 +107,9 @@ public abstract class LocomotionHandlerBase
     /// </remarks>
     public void ClearAllTransientState()
     {
-        foreach (var locomotion in GetLocomotions())
-        {
-            if (locomotion.IsEnabled)
+        // Liquid entry runs in the simulation loop. Avoid allocating a discovery iterator.
+        for (int index = 0; index < SlotCount; index++)
+            if (ModuleAt(index) is ILocomotion { IsEnabled: true } locomotion)
                 locomotion.ClearTransientState();
-        }
     }
 }

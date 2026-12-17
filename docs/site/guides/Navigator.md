@@ -20,7 +20,9 @@ controller can approach the first canonical center from a clear off-axis
 position. Each nonzero guided target requires a swept-circle proof from the last
 accepted center. The budget applies separately to acquisition and each movement
 proof. An explicit analog move replaces guidance and delegates motion clearance
-to the host. Targets carry the current accepted rotation.
+to the host. Set `TurnRateRadians` to zero to preserve the accepted rotation. A
+positive value limits turning in radians per second. The target turns toward
+`Facing` when supplied and toward the movement direction otherwise.
 
 Immediate acquisition is the default. Set `ConfigureAcquisitionMode` to
 `Scheduled` to use the context queue. A pending controller submits a held target
@@ -33,11 +35,13 @@ Pass a movement group ID to select a formation cell when a compatible group
 approaches the same destination. Each adjusted goal must pass clearance and
 route acquisition. Groups use the same formation policy as spatial navigation
 and keep separate membership by planar destination map. An invalid formation
-route retries the common goal. `ConfigurePathRechecks` optionally looks one
-ordinary leg ahead on a fixed frame phase from an already accepted center. The
-lookahead keeps the selected edge and checks the actual sweep. A clipped result
-on that sweep can leave the source waypoint behind. The next waypoint still
-requires its own accepted arrival.
+route retries the common goal.
+
+On Solid legs, `ConfigurePathRechecks` can look one ordinary leg ahead from an
+accepted center on a fixed frame phase. The controller keeps the selected edge
+and checks the actual sweep. A clipped result on that sweep can leave the source
+waypoint behind. The next waypoint still requires its own accepted arrival. In
+Gas and Liquid, the controller follows the current step.
 
 A positive arrival range keeps the requested target as the center of the goal
 region. Use distinct reachable endpoints when a group must reserve separate
@@ -101,12 +105,18 @@ requires a map action, even when both states occupy the same cell.
 
 1. **Approach.** Follow the normal prepare, resolve and commit sequence. Liquid
    and Gas target cell centers. Each step sweeps the actual circle or upright
-   capsule. A clip along the request keeps the waypoint. An off-segment
-   correction commits the physical pose and retires the route.
+   capsule. The guide limits overshoot toward the waypoint. While approaching, a
+   horizontal leg still feels gravity or buoyancy, and turns can retain sideways
+   momentum. At the exact center the motor holds for acceptance. A clip along
+   the request keeps the waypoint. An off-segment correction commits the
+   physical pose and retires the route.
 2. **Act.** At `PendingTransition`, use its exact stamp with
    `PrepareActionFrameMotion` for each host-controlled frame. Pass
    `canFly: true` to start an action from Gas. The host owns the trajectory and
-   any grip, breach or landing checks. Resolve and commit as usual.
+   any grip, breach or landing checks. If gravity or buoyancy moves the actor
+   off a Gas or Liquid source before the action starts, resume normal frames
+   with fresh admission. The guide returns to the source. Retry the same stamp
+   there. Once started, the host controls the rest of the trajectory.
 3. **Handoff.** Call `CompletePendingTransition` after the accepted pose reaches
    the exact destination and its cell resolves. Side-view Solid needs walkable
    support, Liquid needs fresh wet contact, and Gas needs `canFly: true`. Retry
@@ -121,7 +131,10 @@ requires a map action, even when both states occupy the same cell.
 
 An admitted manual swim, breach, climb or flight replaces guidance. Enabled
 Water controls wet motion first, then climb and flight take priority over
-ordinary jump and fall. A denied override leaves the guide available.
+ordinary jump and fall. Passive water alone suspends a Solid leg. The actor
+keeps its destination and any adopted guide, releases queued work and can resume
+when dry with valid support. Enabled manual Move still cancels guidance, even
+when water prevents walking.
 [Profile replacement](#replace-planar-locomotion-between-fixed-frames) takes
 effect between frames. Removing a slot retires its active state without
 completing an action.
@@ -450,7 +463,9 @@ through that step raises the peak to 33/16 units.
 
 - **Ground and extra launches.** A tuned impulse adds to upward speed remaining
   after gravity. Settings-only jumps set vertical speed before gravity. Only
-  accepted ascent beyond what the actor already had spends a tuned launch.
+  accepted ascent beyond what the actor already had spends a tuned launch. Read
+  `Locomotion.JumpCount` after commit for the actor's spent launches. Replacing
+  the Jump module does not refill that allowance.
   [Detaching from a grip](#climb-a-side-view-ladder) skips that gravity step and
   can launch horizontally.
 - **Direction.** A surface influence of one launches along the walkable normal.
@@ -677,7 +692,7 @@ to the anchor, plus a sweep to the actual target if rounding takes it off that
 line. Both sweeps share the movement work budget. The scheduled return completes
 when the host accepts the exact first anchor with live walkable support. An
 explicit analog input or an admitted manual jump cancels the guide. Formation
-and lookahead apply to top-down guidance.
+requires top-down guidance. Lookahead requires a top-down Solid leg.
 
 Guided motion follows the retained capsule sweep one stage at a time, at the
 configured move speed. A step-up lifts before crossing. A drop crosses before
@@ -894,11 +909,15 @@ map binding. See
 
 Both spatial and planar movement retain the exact GridForge ticket they acquire
 on entry. If a host removes it and leaves the cell vacant, the next accepted
-commit in that cell reacquires occupancy. The planar controller emits a cell
-entry event only when the committed cell changes. If a host removes that ticket
-and registers the same Navigator again at the same voxel, moving away preserves
-the host's replacement ticket. A spatial Navigator reset or record load
-deregisters the occupant across the world.
+commit in that cell reacquires occupancy. If a host removes that ticket and
+registers the same Navigator again at the same voxel, moving away preserves the
+host's replacement ticket. A spatial Navigator reset or record load deregisters
+the occupant across the world.
+
+A planar landing can produce two `CommittedCellChanged` events. The motion
+commit reports entry into the destination cell with the original medium. If
+`CompletePendingTransition` then changes the medium, it reports the new medium
+at the same address without reacquiring occupancy.
 
 An unavailable graph generation preserves the previous value for retry. A
 definitive position with no physical/effective navigation cell clears it once.

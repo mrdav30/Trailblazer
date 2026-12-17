@@ -10,6 +10,11 @@ for each actor in both dimensions. Installing even one module already owned by
 another handler throws `InvalidOperationException`. A copy of a
 `LocomotionProfile2D` still refers to the same live modules.
 
+Spatial Move now owns its slope curve. Editing
+`MoveLocomotion.DefaultSlopeSpeedModifier.Keyframes` no longer changes the
+defaults for new actors. Set `template.Move.SlopeSpeedMultiplier` before calling
+`CreateForActor()` to give each actor a copy of your curve.
+
 Planar Move is always present. Check `Move.IsGradual` for rate limits and
 `Jump?.UsesImpulse == true` for tuned launches. A positive jump speed installs
 Jump even for settings-only motion. Use `WithoutJump()` to remove it or
@@ -111,6 +116,12 @@ let the guide choose the direction. Pass `canFly: true` to
 when entering Gas. Liquid requires fresh water contact. Side-view Solid requires
 walkable support. Only completion of the exact accepted action changes
 `CurrentMedium` during traversal.
+
+Passive water now pauses a Solid trek. Call `CancelGuidance()` to abandon it
+explicitly. Expect gravity and buoyancy on horizontal guided legs and
+[return to the source](site/guides/Navigator.md#guide-a-swimmer-or-flyer) before
+starting a displaced action. Update peers together and regenerate affected
+replays. These guidance corrections require no new record fields.
 
 Direct guide callers can pass a `NavigationAgentProfile2D`, `startMedium` and
 `endMedium` to `RequestTopDownGuide`, `ScheduleTopDownGuide`,

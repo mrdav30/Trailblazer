@@ -212,6 +212,41 @@ public sealed partial class Navigator2DSupportTests
         }
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void GuidedVolume_RenewedFlightReapproachesAnUnstartedActionAfterGravity(PathAlgorithm algorithm)
+    {
+        using var context = GuidedScene(MediaMap(NavigationMode2D.SideView, TraversalMedium.Gas));
+        using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
+        RequestMediaRoute(host, GuidedAddress(1), GuidedAddress(0), TraversalMedium.Solid, algorithm)
+            .Should().Be(NavigationGuideStatus.Success);
+        var grant = default(NavigationInput2D).WithFlightPermission(true);
+        Step(context, host, grant);
+        var landing = host.PendingTransition!.Value;
+
+        Step(context, host, default);
+        host.Pose.Center.Y.Should().BeLessThan(landing.SourcePosition.Y);
+        host.PendingTransition!.Value.Matches(landing).Should().BeTrue();
+        host.CurrentMedium.Should().Be(TraversalMedium.Gas);
+        var target = new NavigationPose2D(landing.DestinationPosition, default);
+        host.PrepareActionFrameMotion(landing, target, canFly: true).Should().Be(NavigationGuideStatus.InvalidStart);
+
+        Step(context, host, grant);
+        host.Pose.Center.Should().Be(landing.SourcePosition);
+        host.PendingTransition!.Value.Matches(landing).Should().BeTrue();
+        host.HasArrived.Should().BeFalse();
+
+        context.Simulate();
+        host.PrepareActionFrameMotion(landing, target, canFly: true).Should().Be(NavigationGuideStatus.Success);
+        host.Accept(target.Center, Ground);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.CompletePendingTransition(landing).Should().Be(NavigationGuideStatus.Success);
+        host.CurrentMedium.Should().Be(TraversalMedium.Solid);
+        host.HasArrived.Should().BeTrue();
+    }
+
     [Fact]
     public void StaleTakeoff_CannotSwitchMediumAfterTheAcceptedAction()
     {

@@ -26,15 +26,18 @@ public sealed partial class Navigator2DSupportTests
         host.IsGrounded.Should().BeFalse();
         Step(context, host, new NavigationInput2D(null, true, blockJump: true));
         host.Velocity.Y.Should().Be(Fixed64.Two);
+        host.Locomotion.JumpCount.Should().Be(1);
 
         context.Simulate();
         host.PrepareFrameMotion(jump);
+        host.Locomotion.JumpCount.Should().Be(1);
         Vector2d launch = host.Request.Target.Center - host.Pose.Center;
         launch.Y.Should().Be(Fixed64.FromFraction(3, 16));
         host.Accept(host.Pose.Center + launch * Fixed64.Half, Ground);
         host.CommitFrameMotion();
         context.LateSimulate();
         host.Velocity.Y.Should().Be(Fixed64.FromFraction(3, 2));
+        host.Locomotion.JumpCount.Should().Be(2);
         Step(context, host, jump);
         host.Velocity.Y.Should().Be(Fixed64.Half);
 
@@ -54,6 +57,7 @@ public sealed partial class Navigator2DSupportTests
         }
 
         host.IsGrounded.Should().BeTrue();
+        host.Locomotion.JumpCount.Should().Be(0);
         Step(context, host, jump);
         Step(context, host, jump);
         host.Pose.Center.Y.Should().Be(Fixed64.FromFraction(3, 8));

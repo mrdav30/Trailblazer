@@ -347,6 +347,7 @@ public sealed class LocomotionHandlerCompositionTests : IDisposable
         coreOnly.Move.FrameVelocity = Vector3d.Right;
 
         coreOnly.ClearTransientState<MoveLocomotion>();
+        coreOnly.ClearAllTransientState();
 
         coreOnly.Move.FrameVelocity.Should().Be(Vector3d.Right);
     }

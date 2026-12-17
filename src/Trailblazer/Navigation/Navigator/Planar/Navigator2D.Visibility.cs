@@ -21,7 +21,10 @@ public abstract partial class Navigator2D
     private Vector2d? _preparedVisibleAnchor;
 
     /// <summary>Sets an optional fixed-frame phase for looking ahead from an already accepted route center.</summary>
-    /// <remarks>A null phase disables lookahead. Lookahead only follows the next certified ordinary leg.</remarks>
+    /// <remarks>
+    /// Only top-down guidance in Solid can preview the next certified ordinary leg.
+    /// A null phase disables lookahead.
+    /// </remarks>
     public void ConfigurePathRechecks(int intervalFrames, int? phase = null)
     {
         EnsureIdle();

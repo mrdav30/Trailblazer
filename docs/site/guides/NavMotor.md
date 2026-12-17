@@ -296,7 +296,10 @@ pooled spatial motor clears transient state even on retained modules.
 Use `motor.Handler` in 3D and `motor.Locomotion` in 2D. Both expose `Has<T>()`,
 `TryGet<T>(out var module)`, `Require<T>()` and `GetLocomotions()`. A disabled
 module remains installed. Check `IsEnabled` to tell whether it can run.
-Disabling a module clears its transient state. Make changes between frames.
+Disabling a module clears its transient state. Make changes between frames. Use
+`ClearAllTransientState()` to reset enabled modules without enumerating them
+yourself. It skips disabled slots. The public `GetLocomotions()` iterator is
+useful for inspection and allocates when enumerated.
 
 ## Setup and locomotion profiles
 
@@ -321,7 +324,9 @@ installed module sets without global controller state.
 
 Use `SetLocomotionProfile(...)` to replace the complete composition, or
 `ConfigureLocomotions(...)` to start from the current handler settings. A
-profile cannot change while a traversal frame is open.
+profile change through the motor is rejected while traversal is open. Keep
+direct `Handler` edits out of traversal callbacks. They can currently remove a
+module that the motor still needs for that step.
 
 Public modules are available through `Handler`, for example:
 

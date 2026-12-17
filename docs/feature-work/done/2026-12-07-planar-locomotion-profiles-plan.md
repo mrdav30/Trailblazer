@@ -35,7 +35,7 @@ where those differences matter for locomotion.
 | Slice | Status on `develop` | Result |
 | --- | --- | --- |
 | [Profile setup](#profile-setup) | Done (`2469b35`) | `LocomotionProfile2D` configures independent actor state through `LocomotionHandler2D`. |
-| [Runtime replacement](#runtime-replacement) | Done (`8e21e48`) | Both reject swaps during a motion transaction. Planar swaps also wait for the context's late step and preserve accepted continuation. |
+| [Runtime replacement](#runtime-replacement) | Done (`8e21e48`) | Both motors reject swaps during a motion transaction. Direct spatial handler edits have a [separate defect](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal). Planar swaps also wait for the context's late step and preserve accepted continuation. |
 | [Internal motor](#navmotor2d-extraction) | Done (`d50935a`) | `NavMotor2D` handles both planar modes. `Navigator2D` runs the host transaction and guidance. |
 | [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. |
 | [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
@@ -46,7 +46,7 @@ where those differences matter for locomotion.
 | [Fly](#6-flight) | Done (`acc88c6`) | Both planar modes accept host-admitted flight, including hover and side-view ascent and descent. |
 | [Water](#7-swimming) | Done (`73ac5f0`) | Both modes swim from fresh contact. Side-view adds buoyancy and a confirmed surface breach. |
 | [Climb](#8-climbing-and-mantling) | Done (`3275c32`) | Side-view actors can grab, climb, jump away and mantle onto supported exits. |
-| [Navigator integration](#9-navigator-integration-across-modules) | Done | Both planar modes follow mixed routes through explicit action handoffs and accepted flight or swimming. |
+| [Navigator integration](#9-navigator-integration-across-modules) | Done (`f566141`) | Both planar modes follow mixed routes through explicit action handoffs and accepted flight or swimming. |
 
 ## Profile setup
 
@@ -470,7 +470,7 @@ Compared with `1dd3084` on Ubuntu, the same 16 Hz jump workload above used
 0 B after warmup with matching peak sums and final rest. Six runs per case in
 alternating order measured median ns/frame of 876 → 917 with settings alone
 and 1,156 → 1,141 with gradual Move and tuned Jump. The roughly 42 ns
-settings-only increase is a local cost signal. The spatial flat-ground control
+settings-only increase is tracked in [TRB-Benchmark-017](../benchmark-signal-hardening-backlog.md#trb-benchmark-017---settings-only-jump-cost). The spatial flat-ground control
 at 32 Hz with speed 8, acceleration 1,024 and full horizontal acceptance
 measured 1,622 → 1,632 ns/frame and 0 B. All three used 4,096 warmup and
 32,768 measured complete frames with tiering off. Setup allocates separate
@@ -918,7 +918,7 @@ and full gravity compensation.
   allocated 0 B and the second 262,144 B on **both revisions** across
   two processes each in baseline, candidate, candidate, baseline order.
   [TRB-Benchmark-016](../benchmark-signal-hardening-backlog.md#trb-benchmark-016---isolate-allocation-on-planar-cell-crossings)
-  tracks attribution.
+  isolates the cost to returning empty occupancy buckets.
 - For the new A* legs, use speed 1/4096 and the same frame counts to
   travel exactly ½ unit during measurement. The first 24,576 measured
   frames stayed inside one cell and allocated 0 B. The last 8,192 included
@@ -943,6 +943,58 @@ and core assemblies. Warm 64 pairs and time 120 per process, six processes
 per revision in reverse order. Median process medians reversed from
 6.18 to 6.04 ms with tiering and from 1.51 to 1.49 ms without. Allocations
 matched BenchmarkDotNet. The timings do not establish a consistent change.
+
+### Whole-feature review
+
+Reviewed `7588638..f566141` through standalone, Navigator and adapter callers.
+The [guide](../../site/guides/Navigator.md#guide-a-swimmer-or-flyer) covers
+three corrections. Passive water suspends a Solid route, including scheduled
+requests. A displaced swimmer or flyer can return to an unstarted action.
+Moving toward a volume waypoint preserves gravity, buoyancy and momentum on
+the perpendicular axis. A reached anchor still holds for acceptance. Tests
+compare the standalone and guided targets and complete the displaced action
+under both A* and Flow.
+
+The shared handler now walks its fixed slots for reset, spatial reactivation
+and planar staged transfer. Each mode retains its discovery order. Repeated
+spatial liquid entry dropped from 40 B to 0 B per entry
+([TRB-Benchmark-018](../benchmark-signal-hardening-backlog.md#trb-benchmark-018---spatial-liquid-entry-allocated-a-module-iterator)).
+The public planar `Locomotion.JumpCount` reports the actor's spent allowance.
+Grounding skips the impulse state reset for settings-only Jump. The
+[matched comparison](../benchmark-signal-hardening-backlog.md#trb-benchmark-017---settings-only-jump-cost)
+retained the jump peaks and 0 B per warmed frame. No record shape changed.
+
+The [spatial plan](../2026-12-16-spatial-locomotion-parity-plan.md) owns jump
+commitment, including the settings-only planar comparison, and the remaining
+module and handoff decisions. [TRB-Issue-167](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
+owns unsafe spatial composition during traversal. The
+[benchmark queue](../benchmark-signal-hardening-backlog.md#active-signals)
+owns Slide fallback, ladder trips, empty occupancy buckets and the settings-only
+Jump timing signal.
+
+On Windows with packages and Ubuntu under WSL with pinned sources, each
+Release lane passed 4,178 core and 180 adapter tests. ReleaseLean passed
+4,030 and 169. Both assemblies met the full line, branch and executable-method
+gate in all four lanes. Reran the extended action and complete-frame
+allocation checks in each lane after independent review.
+
+#### Hardening measurements
+
+Repeat the [navigation workloads](#navigation-measurements) against
+`f566141` in baseline, candidate, candidate, baseline order on CPU 3.
+Each process ran both modes in Gas and Liquid, with exact travel, 0 B
+before crossing and the same 664 B first crossing (1,008 B in the first
+case). Process means ranged from 96–108 µs/frame before and 99–110 after.
+
+BenchmarkDotNet measured 600 pairs per revision per scenario. Blocked
+top-down and supported side-view stayed at 0 B and the ladder at 12,288 B
+per pair. Median µs/pair ranged from 522–533 → 523–531, 779–790 → 794–810
+and 6,165–6,197 → 6,158–6,373 respectively. Drive the same three fixtures
+directly on CPU 2 in reverse order, six processes per build with 64 warmup
+and 240 timed pairs. With tiering, median process medians were 410 → 410,
+678 → 669 and 5,751 → 5,836 µs/pair. Without tiering they were 75 → 76,
+129 → 136 and 1,426 → 1,418. The support difference reversed with the
+harness. These timings do not establish a consistent throughput change.
 
 ### Checks for each runtime slice
 

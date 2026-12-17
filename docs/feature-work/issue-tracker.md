@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-167`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-168`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -21,7 +21,23 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-No active issues.
+### TRB-Issue-167 — Spatial handler can remove Jump during traversal
+
+**High · Confirmed · `f566141` · Windows, Release and ReleaseLean, packages.**
+The [profile contract](../site/guides/NavMotor.md#setup-and-locomotion-profiles)
+forbids composition changes during traversal. A jump callback can still remove
+the live module and interrupt the frame.
+
+- Start with [`MockMotorAgentTestFactory.CreateJumpReadyAgent()`](../../tests/Trailblazer.Tests/Navigation/Motor/TestDoubles/MockMotorAgentTestFactory.cs).
+  In `motor.Events.OnStartJump`, call `motor.Handler.Remove<JumpLocomotion>()`.
+  Advance the context, set `FrameRequest.IsRequestingJump = true` and simulate
+  the agent.
+- `SetLocomotionProfile` rejects a change in the same callback. Removal returns
+  `true`, then [`CommitJumpForce`](../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs#L793)
+  throws `NullReferenceException` with Jump absent and `TraversalInProgress` still true.
+- Guard bound handler changes before mutation. Test removal, installation,
+  replacement and profile application in callbacks and before finalization.
+  Verify changes still work after finalization or abort and on standalone handlers.
 
 ## Resolved Issues
 

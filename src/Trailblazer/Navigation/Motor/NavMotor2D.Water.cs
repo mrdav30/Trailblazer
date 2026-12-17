@@ -18,6 +18,8 @@ public sealed partial class NavMotor2D
     private bool _preparedWater;
     private bool _swimRequested;
 
+    internal bool PreparedPassiveWater => _preparedWater && !_swimRequested && !_preparedJump;
+
     internal bool HasFreshWater =>
         Locomotion.WaterContact is { IsWet: true } && _context.FrameCount - _waterFrame <= 1;
 

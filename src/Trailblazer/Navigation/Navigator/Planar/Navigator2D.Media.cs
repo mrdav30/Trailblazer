@@ -53,7 +53,11 @@ public abstract partial class Navigator2D
     private NavigationPose2D PrepareVolumeFrame(in NavigationInput2D input)
     {
         AdvanceAcquisition();
-        if (!_heldTransition.HasValue && _guide is NavigationGuideLease guide
+        // Gravity or buoyancy can displace a waiting actor. Re-approach the
+        // stamped volume source until the host takes over the trajectory.
+        if (_medium != TraversalMedium.Solid && !_actionStarted
+            && (!_heldTransition.HasValue || Pose.Center != _heldTransition.Value.SourcePosition)
+            && _guide is NavigationGuideLease guide
             && TryPrepareVolumeStep(guide, input, out var target))
             return target;
 

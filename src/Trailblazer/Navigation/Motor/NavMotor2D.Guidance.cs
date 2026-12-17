@@ -21,17 +21,18 @@ public sealed partial class NavMotor2D
             ? PrepareWater(input.WithSwim(direction), Locomotion.Water!, Locomotion.WaterContact!.Value)
             : PrepareFlight(input, direction, Locomotion.Fly!);
 
-        // A waypoint caps travel on each
-        // axis so fast movers can accept the exact action center without banking the excess.
+        // Hold a reached anchor for acceptance. En route cap only overshoot toward
+        // the target, leaving transverse momentum, gravity and buoyancy to the sweep.
         var travel = target.Center - Pose.Center;
-        var bounded = new Vector2d(CapTravel(travel.X, delta.X), CapTravel(travel.Y, delta.Y));
+        var bounded = delta == Vector2d.Zero ? Vector2d.Zero
+            : new Vector2d(CapTravel(travel.X, delta.X), CapTravel(travel.Y, delta.Y));
         var center = Pose.Center + bounded;
         _preparedMove = AcceptedMove(target.Center, center);
         return new NavigationPose2D(center, target.RotationRadians);
     }
 
     private static Fixed64 CapTravel(Fixed64 travel, Fixed64 delta) =>
-        delta == Fixed64.Zero ? Fixed64.Zero :
+        delta == Fixed64.Zero ? travel :
         delta > Fixed64.Zero ? FixedMath.Min(travel, delta) : FixedMath.Max(travel, delta);
 
     internal void DiscardVolumeTarget() => BeginMotorStep(_context.InvDeltaTime);

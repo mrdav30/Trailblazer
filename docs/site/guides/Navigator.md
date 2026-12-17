@@ -615,13 +615,12 @@ navigator.SetLocomotionProfile(
 navigator.RefreshSupport();
 ```
 
-Report walkable support first. After a completed miss, the host can report a
-steep witness within its support probe distance. A rider can slide while
-stationary or descending when the normal points upward, has a horizontal
-component, and falls below `MinimumSupportNormalDot`. Walls and overhangs are
-ineligible. `Slide.IsSliding` describes the latest accepted sample for free
-motion. The rider stays upright and ungrounded, keeps spent jumps, and receives
-no carrier displacement.
+Report a steep witness only if the complete probe finds no walkable support
+within range. A rider can slide while stationary or descending when the normal
+points upward, has a horizontal component, and falls below
+`MinimumSupportNormalDot`. Walls and overhangs are ineligible. `Slide.IsSliding`
+describes the latest accepted sample for free motion. The rider stays upright
+and ungrounded, keeps spent jumps, and receives no carrier displacement.
 
 With the example tuning on a frictionless slope, neutral input requests 5
 units/s along the downhill tangent. Full uphill input brakes to 2.5 units/s.

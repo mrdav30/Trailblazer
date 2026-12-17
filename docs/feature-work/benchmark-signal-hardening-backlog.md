@@ -21,29 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-014 - Side-view Slide repeats support work on a walkable miss
-
-**Medium · Open · `787041c` · Release, Ubuntu, pinned sources.** With Slide
-enabled, `GravitasNavigator2D` can probe again after a completed walkable
-miss. The steep fallback spends the **remaining** budget. Crowds on ramps
-may repeat most of the support work or exhaust a limit before finding support.
-
-- [Matched 16 Hz runs](done/2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements)
-  on the same 45° ramp at a 3/4 threshold took 87 µs/frame for a miss with
-  Slide off and 160 µs/frame for a steep hit with Slide on. Discovery,
-  candidate and geometry counts rose from 23/17/139 to 46/34/278 at 0 B.
-  These are whole frames for one stationary capsule. The
-  [TRB-Issue-166](done/issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss)
-  rerun measured 88 and 159 µs/frame with identical work counts and 0 B.
-  A walkable hit with Slide enabled took 87 µs/frame and one pass.
-- Recheck the shared limits with
-  `dotnet test tests/Trailblazer.Gravitas.Tests -c Release --filter FullyQualifiedName~SideViewSlide_WalkableAndSteepProbesShareEveryWorkLimit`.
-- Evaluate retaining the best steep candidate during walkable selection in
-  Gravitas. Compare full frames, work counts and allocations for walkable,
-  steep and empty scenes with one rider and a crowd. Preserve walkable
-  priority even over nearer steep hits, filters, stable ties and bounded
-  work. Incomplete queries must still return unavailable support.
-
 ### TRB-Benchmark-016 - Isolate allocation on planar cell crossings
 
 **Medium · Open · `3275c32` and Phase 9 · Ubuntu, .NET 10 Release, pinned sources.**
@@ -127,6 +104,15 @@ The warmed guard measured 10,240 B for 256 entries before the fix and
 - Run `dotnet test tests/Trailblazer.Tests -c Release --filter FullyQualifiedName~RepeatedWaterEntry`
   and repeat in ReleaseLean. Reopen if the [complete frame guard](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/WaterLocomotion.Tests.cs)
   allocates on repeated crossings or a reset touches disabled modules.
+
+### TRB-Benchmark-014 - Side-view Slide repeats support work on a walkable miss
+
+**Resolved 2026-12-17 in coordinated sources.** Gravitas ranks walkable
+and steep hits together. Steep and empty probes each use half the previous
+work. Median complete steep frames fell from 165 to 95 µs for one rider and
+2.50 to 1.32 ms for 16 riders, at 0 B after warmup. Reopen if Slide repeats
+discovery or geometry, hides a walkable floor or publishes an incomplete hit.
+[Workloads, controls and regression checks](done/benchmark-signal-evidence.md#trb-benchmark-014---side-view-slide-repeats-support-work-on-a-walkable-miss).
 
 ### TRB-Benchmark-013 - Recovery readiness smoke stops at the invalid-end check
 

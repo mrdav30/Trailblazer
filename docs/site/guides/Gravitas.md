@@ -174,10 +174,12 @@ exactly once. For
 later targets. Let Gravitas resolve those targets without another impulse.
 
 With [side-view Slide](Navigator.md#slide-down-a-steep-ramp) enabled, a walkable
-floor wins even when a steep ramp is closer. After a complete walkable miss the
-adapter probes for an upward-facing surface within the same distance and layers.
-Choose a short probe distance if sliding should begin close to contact. The
-default material's dynamic friction of 1 halves the requested speed. See the
+floor wins even when a steep ramp is closer. One probe prefers normals at or
+above `MinimumSupportNormalDot`. If none qualify, it returns the nearest
+upward-facing surface. Walls and overhangs never qualify. With Slide disabled,
+only walkable surfaces count. Choose a short probe distance if sliding should
+begin close to contact. The default material's dynamic friction of 1 halves the
+requested speed. See the
 [ramp tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Slide.Tests.cs)
 for both directions and a clipped landing.
 
@@ -255,15 +257,15 @@ synchronous sampling and releases the adapter's scratch reference.
 
 Support sampling runs after Gravitas resolves motion. Explicit planar
 `RefreshSupport()` uses the same policy. Top-down actors issue no support probe.
-When side-view Slide needs a second pass, both passes share one discovery,
-candidate, and geometry budget. `LastSupportQueryWork` totals their work and
-`LastSupportQueryExecutionStatus` reports the final pass. An incomplete pass
-returns `Unavailable` and clears any old slope evidence. A bounded query can
-report `WorldNotReady` after topology changes. Advance the normal host physics
-step to reconcile the query view. `LastSupportQueryExecutionStatus` and
-`LastSupportQueryWork` describe bounded attempts and are null before an attempt
-and after a policy change, reset, or successful load. The host supplies the
-policy and scratch on a new navigator before resuming a bounded replay.
+Side-view Slide uses the same discovery, candidate and geometry work as a
+walkable-only probe of the same scene. An incomplete query returns `Unavailable`
+and clears old slope evidence, even if it already found a steep surface. A
+bounded query can report `WorldNotReady` after topology changes. Advance the
+normal host physics step to reconcile the query view.
+`LastSupportQueryExecutionStatus` and `LastSupportQueryWork` describe bounded
+attempts and are null before an attempt and after a policy change, reset, or
+successful load. The host supplies the policy and scratch on a new navigator
+before resuming a bounded replay.
 
 Both adapters expose the core `NavigationSupportStatus` enum through
 `SupportStatus`. For bounded probes it distinguishes a support witness, a

@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/Gravitas
-          ref: 34ecbb7c1ba7afbdc1dfbca513f694c34296774a
+          ref: 60712f335b4f92be5f43000bd2e4e43ce18b8c96
           path: Gravitas
           persist-credentials: false
 

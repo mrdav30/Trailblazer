@@ -75,9 +75,15 @@ together and regenerate affected movement replays.
 Existing profiles keep ordinary airborne motion on steep slopes. Use
 [`WithSlide()`](site/guides/Navigator.md#slide-down-a-steep-ramp) to add
 `SlideLocomotion2D`. Return a fresh upward-facing steep witness only when there
-is no walkable support. Gravitas performs that fallback automatically. Check
-bounded support budgets for both passes together and refresh support after
-loading.
+is no walkable support. The Gravitas adapter now selects both in one query. Keep
+existing budgets or retune them using `LastSupportQueryWork`. A budget that
+previously ran out during the second pass can now return support or a confirmed
+miss. Regenerate affected replays. The save format is unchanged.
+
+Rebuild the adapter with a matching Gravitas build that provides
+`Physics2DSupportQuery.PreferredNormalDot`. Until that API ships, use the
+[coordinated source build](../CONTRIBUTING.md#coordinated-source-development-and-ide-restore).
+Refresh support after loading.
 
 ### Opt into planar flight
 

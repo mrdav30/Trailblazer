@@ -124,7 +124,7 @@ public sealed partial class GravitasNavigator2DSupportTests
     }
 
     [Fact]
-    public void SideViewSlide_WalkableAndSteepProbesShareEveryWorkLimit()
+    public void SideViewSlide_SteepSupportUsesExactlyOneProbeAndHonorsEveryWorkLimit()
     {
         using var world = new GridWorld();
         using var navigation = TrailblazerWorldContext.Attach(world);
@@ -150,20 +150,20 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.LastSupportQueryWork.Should().Be(firstPass);
         actor.SetLocomotionProfile(profile);
 
-        // Only the normal threshold changes. Both probes visit the same candidates.
+        // The same geometry must now yield a steep hit within the walkable miss's budget.
         actor.Locomotion.Slide.IsEnabled = true;
-        var both = new PhysicsQueryWork(firstPass.Discovery * 2, firstPass.Candidates * 2, firstPass.Geometry * 2);
+        var exact = new PhysicsQueryBudget(firstPass.Discovery, firstPass.Candidates, firstPass.Geometry);
         foreach (var budget in new[]
         {
-            new PhysicsQueryBudget(both.Discovery - 1, both.Candidates, both.Geometry),
-            new PhysicsQueryBudget(both.Discovery, both.Candidates - 1, both.Geometry),
-            new PhysicsQueryBudget(both.Discovery, both.Candidates, both.Geometry - 1)
+            new PhysicsQueryBudget(firstPass.Discovery - 1, firstPass.Candidates, firstPass.Geometry),
+            new PhysicsQueryBudget(firstPass.Discovery, firstPass.Candidates - 1, firstPass.Geometry),
+            new PhysicsQueryBudget(firstPass.Discovery, firstPass.Candidates, firstPass.Geometry - 1)
         })
         {
-            actor.ConfigureSupportQueryBudget(new PhysicsQueryBudget(both.Discovery, both.Candidates, both.Geometry), scratch);
+            actor.ConfigureSupportQueryBudget(exact, scratch);
             actor.RefreshSupport();
             actor.LastSupportQueryExecutionStatus.Should().Be(PhysicsQueryExecutionStatus.Completed);
-            actor.LastSupportQueryWork.Should().Be(both);
+            actor.LastSupportQueryWork.Should().Be(firstPass);
             actor.Locomotion.Slide.IsSliding.Should().BeTrue();
 
             actor.ConfigureSupportQueryBudget(budget, scratch);
@@ -173,9 +173,9 @@ public sealed partial class GravitasNavigator2DSupportTests
             actor.Locomotion.Slide.IsSliding.Should().BeFalse();
             actor.LastSupportQueryExecutionStatus.Should().Be(PhysicsQueryExecutionStatus.WorkBudgetExceeded);
             var work = actor.LastSupportQueryWork!.Value;
-            work.Discovery.Should().BeInRange(firstPass.Discovery, budget.DiscoveryLimit);
-            work.Candidates.Should().BeInRange(firstPass.Candidates, budget.CandidateLimit);
-            work.Geometry.Should().BeInRange(firstPass.Geometry, budget.GeometryLimit);
+            work.Discovery.Should().BeLessThanOrEqualTo(budget.DiscoveryLimit);
+            work.Candidates.Should().BeLessThanOrEqualTo(budget.CandidateLimit);
+            work.Geometry.Should().BeLessThanOrEqualTo(budget.GeometryLimit);
         }
     }
 
@@ -199,8 +199,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.RefreshSupport();
         actor.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
         actor.Locomotion.Slide.IsSliding.Should().BeFalse();
-        if (minimumThreshold)
-            actor.LastSupportQueryWork.Should().Be(firstPass);
+        actor.LastSupportQueryWork.Should().Be(firstPass);
     }
 
     private static LSPolygonCollider2D AddRamp(GravitasWorldContext physics, int downhill, PhysicsMaterial material)

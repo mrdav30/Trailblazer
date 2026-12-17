@@ -4,6 +4,48 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-014 - Side-view Slide repeats support work on a walkable miss
+
+**Resolved 2026-12-17.** On `787041c`, a walkable miss with Slide off took
+87 µs/frame. Enabling Slide found the steep hit in 160 µs and doubled
+discovery/candidates/geometry from 23/17/139 to 46/34/278 at 0 B.
+[Original setup](2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements).
+The [TRB-Issue-166 rerun](issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss)
+measured 88 and 159 µs with the same counts. A walkable hit took 87 µs.
+
+Compare Trailblazer `576e43d` and Gravitas `8a90ecf7` before and after the
+single-pass change. Use the Gravitas CI revisions of FixedMathSharp `d261756f`,
+SwiftCollections `0f3a5349`, GridForge `8bea20e9` and Chronicler `0f0b7e44`.
+Ubuntu x64 under WSL, .NET 10 Release, tiering off. Alternate ABBA on CPU 3
+and BAAB on CPU 2, three blocks each. Each of 12 processes per build warms
+128 frames and measures 512 full frames per case.
+
+At 16 Hz, hold one capsule or 16 spaced 10 units apart at the original ramp
+pose. Use a 1/4-unit probe, work limits of 4,096 each and scratch (128, 16)
+per rider. Walkable uses threshold 1/2. Other cases use 3/4. Remove the ramps
+for empty space. Advance both contexts, prepare all riders, resolve once,
+commit all and finish the navigation step. Check accepted pose, zero velocity,
+support, grounding, Slide and completion every frame.
+
+| Scene | Median µs/frame, 1 rider | Median µs/frame, 16 riders | Work per rider |
+| --- | ---: | ---: | --- |
+| Steep, Slide on | 165.15 → 95.17 | 2,495.47 → 1,319.20 | 46/34/278 → 23/17/139 |
+| Empty, Slide on | 8.11 → 7.65 | 85.79 → 76.50 | 46/12/0 → 23/6/0 |
+| Walkable, Slide on | 90.35 → 91.28 | 1,323.78 → 1,326.15 | 23/17/139 unchanged |
+| Steep, Slide off | 90.56 → 91.47 | 1,324.20 → 1,310.91 | 23/17/139 unchanged |
+
+All cases allocated 0 B after warmup. Steep batch times ranged from
+2.30–2.60 ms before and 1.25–1.49 ms after. The empty and control ranges
+overlapped. Only the steep case showed a clear timing improvement.
+
+The [adapter regression](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Slide.Tests.cs)
+previously returned `WorkBudgetExceeded` at the exact one-pass limit. Run
+`dotnet test tests/Trailblazer.Gravitas.Tests -c Release -p:UseLocalLsfStack=true -p:DisableTransitiveProjectReferences=true -m:1 --filter FullyQualifiedName~SideViewSlide`
+and repeat in ReleaseLean. Check each limit one below, a farther walkable floor
+beating a nearer ramp, and the wall miss. In Gravitas run `Physics2DSupportQueryTests`
+for both compound orders, filtered fallback ties and failure at the final
+view check.
+
 ### TRB-Benchmark-013 - Recovery readiness smoke stops at the invalid-end check
 
 - **Reproduced 2026-12-07 on `3551d2fc2405`.** Build the benchmarks with

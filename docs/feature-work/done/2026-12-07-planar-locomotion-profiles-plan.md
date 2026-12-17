@@ -625,7 +625,7 @@ off and 0 B allocated after warmup. Times are medians of complete steps.
   took 89 → 87 µs/frame. Enabling Slide found the steep face at 160 µs/frame.
   The second pass increased discovery/candidate/geometry work from 23/17/139
   to 46/34/278. [TRB-Benchmark-014](../benchmark-signal-hardening-backlog.md#trb-benchmark-014---side-view-slide-repeats-support-work-on-a-walkable-miss)
-  tracks retaining a steep candidate during walkable selection.
+  later removed the second pass by ranking both kinds of support together.
 - **Existing planar benchmarks.** `NavigationPlanarFrameBenchmarks` completed
   600 pairs per scenario per revision. Ordinary pairs stayed at 0 B and the
   ladder at 12,560 B. Blocked top-down medians varied from 383 → 346 to
@@ -969,7 +969,7 @@ commitment, including the settings-only planar comparison, and the remaining
 module and handoff decisions. [TRB-Issue-167](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
 closed the gap for direct spatial handler edits during traversal. The
 [benchmark queue](../benchmark-signal-hardening-backlog.md#active-signals)
-owns Slide fallback, ladder trips, empty occupancy buckets and the settings-only
+owns ladder trips, empty occupancy buckets and the settings-only
 Jump timing signal.
 
 On Windows with packages and Ubuntu under WSL with pinned sources, each

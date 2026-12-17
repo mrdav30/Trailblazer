@@ -159,16 +159,15 @@ public sealed class NavigationPlanarMapTests
     }
 
     [Theory]
-    [InlineData(0, 1, TraversalMedium.Solid, false)]
-    [InlineData(1, 0, TraversalMedium.Solid, false)]
-    [InlineData(1, 1, TraversalMedium.Gas, false)]
-    [InlineData(1, 1, TraversalMedium.Solid, true)]
-    public void Build_RejectsPlanarActionsWithoutCanonicalSameMediumAnchors(int sourceLayer, int destinationLayer,
-        TraversalMedium destinationMedium, bool overrideDestination)
+    [InlineData(0, 1, false)]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 1, true)]
+    public void Build_RejectsPlanarActionsWithoutCanonicalAnchors(int sourceLayer, int destinationLayer,
+        bool overrideDestination)
     {
         var transition = new TraversalTransitionDefinition("gap", TraversalTransitionType.Jump,
             new VoxelIndex(1, sourceLayer, 1), TraversalMedium.Solid,
-            new NavigationCellAddress("map", new VoxelIndex(3, destinationLayer, 1)), destinationMedium,
+            new NavigationCellAddress("map", new VoxelIndex(3, destinationLayer, 1)), TraversalMedium.Solid,
             destinationPointOverride: new Vector3d(2, 1, 0), hasDestinationPointOverride: overrideDestination);
         Action build = () => TopDown("map", Fixed64.One).SetDefaultCell(Open).AddTransition(transition).Build();
         build.Should().Throw<ArgumentException>().WithParameterName(nameof(NavigationMap.PlanarBinding));

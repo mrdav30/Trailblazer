@@ -38,8 +38,8 @@ internal partial class NavigationPlanarSearch
                 // The covered-address window is centered vertically on the selected prism layer.
                 Debug.Assert(candidate.VoxelIndex.y == _request.End.Index.y);
                 var address = new NavigationCellAddress(_goalMap!.MapId, candidate.VoxelIndex);
-                var status = Resolve(_goalMap, _goalMapOrdinal, address, NavigationGuideStatus.InvalidEnd,
-                    out var endpoint, (_goalCenter, _request.ArrivalRadius));
+                var status = Resolve(_goalMap, _goalMapOrdinal, address, _request.EndMedium,
+                    NavigationGuideStatus.InvalidEnd, out var endpoint, (_goalCenter, _request.ArrivalRadius));
                 if (status == NavigationGuideStatus.Success)
                 {
                     if (count == goals.Length)
@@ -68,7 +68,7 @@ internal partial class NavigationPlanarSearch
         Vector2d center = prism.Center.ToVector2d();
         Fixed64 radius = _request.ArrivalRadius;
         Vector2d extent = new(radius, radius);
-        if (this is NavigationSideViewSearch sideView)
+        if (this is NavigationSideViewSearch sideView && _request.EndMedium == TraversalMedium.Solid)
         {
             if (map.Map.TryGetPlanarSupport(index, out var support))
             {

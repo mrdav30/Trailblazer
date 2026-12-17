@@ -147,10 +147,12 @@ the callback read-only. The
 resolve two swimmers in one physics step.
 
 For [planar flight](Navigator.md#fly-in-either-planar-mode), the host supplies
-the grant in `NavigationInput2D.WithFlight`. Keep the same shared resolve. The
-motor uses the accepted pose to remove blocked velocity. A side-view capsule can
-hit a ceiling and hover on the next step without carrying upward speed through
-the obstacle. See the
+the grant in `NavigationInput2D.WithFlight` for manual input or
+`WithFlightPermission` for
+[guided flight](Navigator.md#guide-a-swimmer-or-flyer). Keep the same shared
+resolve. The motor uses the accepted pose to remove blocked velocity. A
+side-view capsule can hit a ceiling and hover on the next step without carrying
+upward speed through the obstacle. See the
 [shared-world flight tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs).
 
 Side-view needs a positive `supportProbeDistance`. The probe starts at the

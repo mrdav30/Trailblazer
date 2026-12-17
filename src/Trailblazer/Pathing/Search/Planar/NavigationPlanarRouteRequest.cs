@@ -10,18 +10,28 @@ using System.Runtime.CompilerServices;
 
 namespace Trailblazer.Pathing;
 
+/// <summary>Identifies a planar route and the traversal permissions shared by its search and scheduler.</summary>
 internal readonly struct NavigationPlanarRouteRequest
 {
     internal NavigationPlanarRouteRequest(NavigationCellAddress start, NavigationCellAddress end, Fixed64 radius,
         NavigationAreaPolicyKey areaPolicy, TraversalMedium medium, TraversalCapability capabilities,
         NavigationWorkBudget budget, bool allowTransitions = false, Fixed64? arrivalRadius = null)
+        : this(start, end, radius, areaPolicy, medium, medium, NavigationCell.ToMedia(medium), capabilities, budget,
+            allowTransitions, arrivalRadius) { }
+
+    private NavigationPlanarRouteRequest(NavigationCellAddress start, NavigationCellAddress end, Fixed64 radius,
+        NavigationAreaPolicyKey areaPolicy, TraversalMedium medium, TraversalMedium endMedium,
+        TraversalMedia allowedMedia, TraversalCapability capabilities, NavigationWorkBudget budget,
+        bool allowTransitions, Fixed64? arrivalRadius)
     {
         ChronicleGuard.ThrowIfArgumentOutOfRange(arrivalRadius < Fixed64.Zero, actualValue: null, nameof(arrivalRadius));
         Start = start;
         End = end;
         Radius = radius;
         AreaPolicy = areaPolicy;
-        Medium = medium;
+        StartMedium = medium;
+        EndMedium = endMedium;
+        AllowedMedia = allowedMedia;
         Capabilities = capabilities;
         Budget = budget;
         AllowTransitions = allowTransitions;
@@ -32,7 +42,9 @@ internal readonly struct NavigationPlanarRouteRequest
     internal NavigationCellAddress End { get; }
     internal Fixed64 Radius { get; }
     internal NavigationAreaPolicyKey AreaPolicy { get; }
-    internal TraversalMedium Medium { get; }
+    internal TraversalMedium StartMedium { get; }
+    internal TraversalMedium EndMedium { get; }
+    internal TraversalMedia AllowedMedia { get; }
     internal TraversalCapability Capabilities { get; }
     internal NavigationWorkBudget Budget { get; }
     internal bool AllowTransitions { get; }
@@ -43,24 +55,50 @@ internal readonly struct NavigationPlanarRouteRequest
         NavigationWorkBudget budget, bool allowTransitions, out NavigationPlanarRouteRequest request,
         Fixed64? arrivalRadius = null)
     {
+        var status = Validate(start, end, areaPolicy, algorithm,
+            TrailblazerPathingService.IsTopDownProfileValid(radius, NavigationCell.ToMedia(medium), capabilities));
+        request = status == NavigationGuideStatus.Success
+            ? new NavigationPlanarRouteRequest(start, end, radius, areaPolicy, medium, capabilities, budget,
+                allowTransitions, arrivalRadius)
+            : default;
+        return status;
+    }
+
+    internal static NavigationGuideStatus TryCreate(NavigationCellAddress start, NavigationCellAddress end,
+        in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, NavigationMode2D mode,
+        TraversalMedium startMedium, TraversalMedium endMedium, TraversalMedia allowedMedia, PathAlgorithm algorithm,
+        NavigationWorkBudget budget, bool allowTransitions, out NavigationPlanarRouteRequest request,
+        Fixed64? arrivalRadius)
+    {
+        allowedMedia &= profile.AllowedMedia;
+        var status = Validate(start, end, areaPolicy, algorithm, profile.Mode == mode
+            && (allowedMedia & NavigationCell.ToMedia(startMedium)) != 0
+            && (allowedMedia & NavigationCell.ToMedia(endMedium)) != 0);
+        request = status == NavigationGuideStatus.Success
+            ? new NavigationPlanarRouteRequest(start, end, profile.Radius, areaPolicy, startMedium, endMedium,
+                allowedMedia, profile.Capabilities, budget, allowTransitions, arrivalRadius)
+            : default;
+        return status;
+    }
+
+    private static NavigationGuideStatus Validate(NavigationCellAddress start, NavigationCellAddress end,
+        NavigationAreaPolicyKey areaPolicy, PathAlgorithm algorithm, bool validProfile)
+    {
         areaPolicy.Validate(nameof(areaPolicy));
-        request = default;
         if (start.MapId == null)
             return NavigationGuideStatus.InvalidStart;
         if (end.MapId == null)
             return NavigationGuideStatus.InvalidEnd;
-        if (!TrailblazerPathingService.IsTopDownProfileValid(radius, NavigationCell.ToMedia(medium), capabilities))
+        if (!validProfile)
             return NavigationGuideStatus.InvalidProfile;
-        if (algorithm != PathAlgorithm.AStar && algorithm != PathAlgorithm.FlowField)
-            return NavigationGuideStatus.Unsupported;
-        request = new NavigationPlanarRouteRequest(start, end, radius, areaPolicy, medium, capabilities, budget,
-            allowTransitions, arrivalRadius);
-        return NavigationGuideStatus.Success;
+        return algorithm is PathAlgorithm.AStar or PathAlgorithm.FlowField
+            ? NavigationGuideStatus.Success : NavigationGuideStatus.Unsupported;
     }
 
     internal bool Matches(in NavigationPlanarRouteRequest candidate, bool requireStart) =>
         (!requireStart || Start == candidate.Start) && End == candidate.End && Radius == candidate.Radius
-        && AreaPolicy == candidate.AreaPolicy && Medium == candidate.Medium && Capabilities == candidate.Capabilities
+        && AreaPolicy == candidate.AreaPolicy && StartMedium == candidate.StartMedium && EndMedium == candidate.EndMedium
+        && Capabilities == candidate.Capabilities && AllowedMedia == candidate.AllowedMedia
         && Budget == candidate.Budget && AllowTransitions == candidate.AllowTransitions
         && ArrivalRadius == candidate.ArrivalRadius;
 

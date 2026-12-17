@@ -29,9 +29,26 @@ required medium is not currently active. Publication does not silently delete
 it. When the endpoint later becomes compatible, ordinary graph composition can
 activate it; an incompatible replacement rejects transactionally.
 
+## Planar actions
+
+Use explicit definitions on top-down and side-view maps. Keep both endpoints on
+compatible selected layers in the same mode and leave point overrides unset. The
+route proves each endpoint in its own medium. Top-down actions use cell centers.
+Side-view Solid uses the supported capsule center, while Gas and Liquid use the
+cell center. The host owns motion between those anchors.
+
+For example, connect Solid to Gas with `Takeoff` and author a separate `Landing`
+for the return. Use `SwimEntry` and `SwimExit` for water, `Jump` for a gap,
+`Climb` for a ladder, or `Custom` for a host-defined drop. Two media can share
+one address and still require an explicit handoff.
+[Planar guide leases](Pathing.md#planar-guides-across-media) report the source
+and destination positions in world X/Z and hold the source medium until the host
+completes the exact instruction.
+
 ## Procedural Rules
 
-`TraversalTransitionRule` describes one reusable bounded action:
+On spatial maps, `TraversalTransitionRule` describes one reusable bounded
+action:
 
 - `TraversalTransitionRuleScope.SameCell`; or
 - `TraversalTransitionRuleScope.PositiveFaceContact`.
@@ -152,7 +169,7 @@ staleness clock.
 
 ## Guide Completion
 
-An A* `NavigationGuideStep` or Flow `NavigationFlowSample` with
+A spatial A* `NavigationGuideStep` or Flow `NavigationFlowSample` with
 `HasTransition == true` includes the exact instruction. The lease remains at the
 source action until completion. This fragment assumes `guide` and `step` come
 from the same active lease and that the host action has already executed:
@@ -169,6 +186,13 @@ unchanged.
 For `Navigator`, read `PendingTransition`, perform the host action, call
 `CompletePendingTransition(...)`, then update the host's physical
 `TrekCondition`/position to the destination state before continuing.
+
+For `Navigator2D`, submit the held instruction and host target with
+`PrepareActionFrameMotion`, then commit the accepted pose with
+`CommitFrameMotion`. Call `CompletePendingTransition` once the destination
+anchor is accepted. Supply fresh flight permission at a Gas departure or arrival
+and fresh water contact for Liquid. A rejected landing leaves the source medium
+active.
 
 ## Locomotion Hints
 

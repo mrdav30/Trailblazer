@@ -293,8 +293,8 @@ public sealed partial class Navigator2DSupportTests
                 pose ?? new NavigationPose2D(Vector2d.Zero, Fixed64.Zero), profile ?? Profile, settings ?? Settings, medium) { }
 
         internal Host(LocomotionProfile2D locomotion, TrailblazerWorldContext context, NavigationAgentProfile2D? profile = null,
-            Guid? id = null, NavigationPose2D pose = default)
-            : base(locomotion, context, "side", id ?? DefaultId, pose, profile ?? Profile) { }
+            Guid? id = null, NavigationPose2D pose = default, TraversalMedium medium = TraversalMedium.Solid)
+            : base(locomotion, context, "side", id ?? DefaultId, pose, profile ?? Profile, medium) { }
 
         internal NavigationMotionRequest2D Request { get; private set; }
         internal NavigationMotionResult2D Result { get; set; }

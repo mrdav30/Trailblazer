@@ -73,6 +73,11 @@ public readonly struct NavigationInput2D
         new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, JumpHeld, direction, canFly,
             SwimDirection, ClimbDirection);
 
+    /// <summary>Supplies this frame's flight permission without overriding the guide's direction.</summary>
+    public NavigationInput2D WithFlightPermission(bool? canFly) =>
+        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, JumpHeld, null, canFly,
+            SwimDirection, ClimbDirection);
+
     /// <summary>Gets the requested swim direction. Null leaves the body under passive water control in liquid.</summary>
     public Vector2d? SwimDirection { get; }
 

@@ -38,7 +38,7 @@ internal sealed partial class NavigationPlanarWork
     internal NavigationGuideStatus ValidateMotion(GridWorld world, NavigationWorldGraph graph,
         NavigationMapInstance map, NavigationPlanarBinding binding, Vector2d start, Vector2d end, Fixed64 radius,
         TraversalMedia medium, TraversalCapability capabilities, NavigationAreaPolicy policy, NavigationWorkMeter meter,
-        (string? Start, string? End) preferredMaps)
+        (string? Start, string? End) preferredMaps, Fixed64 axisLength)
     {
         if (!meter.TryConsumeEvaluatedEdges(1))
             return NavigationGuideStatus.BudgetExceeded;
@@ -50,7 +50,7 @@ internal sealed partial class NavigationPlanarWork
         if (status != NavigationGuideStatus.Success)
             return status;
         return TraceBoundMotion(world, graph, map, binding, source!.WorldIndex, target!.WorldIndex,
-            start, end, radius, Fixed64.Zero, medium, capabilities, policy, meter);
+            start, end, radius, axisLength, medium, capabilities, policy, meter);
     }
 
     internal NavigationGuideStatus TraceBoundMotion(GridWorld world, NavigationWorldGraph graph,
@@ -71,7 +71,7 @@ internal sealed partial class NavigationPlanarWork
     internal NavigationGuideStatus ResolveControllerStart(GridWorld world, NavigationWorldGraph graph,
         NavigationPlanarBinding plane, Vector2d center, Fixed64 radius, TraversalMedia medium,
         TraversalCapability capabilities, NavigationAreaPolicy policy, NavigationWorkMeter meter,
-        out NavigationCellAddress address, string preferredMapId)
+        out NavigationCellAddress address, string preferredMapId, Fixed64 axisLength)
     {
         address = default;
         int preferred = graph.FindMapOrdinal(preferredMapId);
@@ -90,7 +90,7 @@ internal sealed partial class NavigationPlanarWork
             if (status != NavigationGuideStatus.Success)
                 return status;
             status = ResolveContainingCells(world, graph, map, layer, point, center, radius, medium, capabilities,
-                policy, meter, layerCount, cursorStatus, out address);
+                policy, meter, layerCount, cursorStatus, out address, axisLength);
             if (status != NavigationGuideStatus.InvalidStart)
                 return status;
         }

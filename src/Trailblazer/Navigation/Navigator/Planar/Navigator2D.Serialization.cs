@@ -18,12 +18,15 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.Navigator2D";
-    private const int RecordSchemaVersion = 4;
+    private const int RecordSchemaVersion = 5;
 
     private bool _resumeSideView;
 
     /// <summary>Records accepted planar motion and durable guidance, or populates a matching existing shell.</summary>
-    /// <remarks>Restore the host body and world before population. Successful population retires the old guidance.</remarks>
+    /// <remarks>
+    /// Restore the host body and world before population. Successful population restores the current and
+    /// requested media and retires old guidance. Supply fresh physical evidence when resuming motion.
+    /// </remarks>
     public virtual void RecordData(IChronicler chronicler)
     {
         bool loading = chronicler.Mode == SerializationMode.Loading;
@@ -81,7 +84,6 @@ public abstract partial class Navigator2D : IRecordable
         string? map = _mapId;
         int layer = _binding.LayerIndex;
         Fixed64 embedding = _binding.EmbeddingY;
-        TraversalMedium medium = _medium;
         var profile = NavigationProfile;
         var (mode, radius, axis, step, drop, normal, media, capabilities) = (profile.Mode, profile.Radius,
             profile.AxisLength, profile.MaxStepUp, profile.MaxDropDown, profile.MinimumSupportNormalDot,
@@ -90,7 +92,6 @@ public abstract partial class Navigator2D : IRecordable
         RecordValues.Look(chronicler, ref map, "InitialMap", null);
         RecordValues.Look(chronicler, ref layer, "Layer", -1);
         RecordValues.Look(chronicler, ref embedding, "EmbeddingY", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref medium, "Medium", default);
         RecordValues.Look(chronicler, ref mode, "Mode", default);
         RecordValues.Look(chronicler, ref radius, "Radius", Fixed64.Zero);
         RecordValues.Look(chronicler, ref axis, "AxisLength", Fixed64.Zero);
@@ -103,25 +104,31 @@ public abstract partial class Navigator2D : IRecordable
         if (!loading)
             return;
         ChronicleGuard.ThrowIfTrue(id != GlobalId | map != _mapId | layer != _binding.LayerIndex
-            | embedding != _binding.EmbeddingY | medium != _medium
+            | embedding != _binding.EmbeddingY
             | !(mode, radius, axis, step, drop, normal, media, capabilities).Equals((profile.Mode, profile.Radius,
                 profile.AxisLength, profile.MaxStepUp, profile.MaxDropDown, profile.MinimumSupportNormalDot,
                 profile.AllowedMedia, profile.Capabilities)),
             message: "Serialized Navigator2D must exactly match the configured identity and domain.");
     }
 
-    private RecordedFrame CaptureRecordedFrame() =>
-        new()
+    private RecordedFrame CaptureRecordedFrame()
+    {
+        // A support address can differ from the occupied cell. Free travel follows the
+        // accepted cell across seams so retiring an earlier sector cannot erase the trek.
+        var source = _medium == TraversalMedium.Solid ? _sideViewSource : LastCommittedCell?.Address ?? _sideViewSource;
+        return new RecordedFrame
         {
+            Medium = _medium,
             OccupantGroup = OccupantGroupId,
             AcceptedMap = _acceptedMapId,
             AcquisitionMode = AcquisitionMode,
             VisibilityInterval = _visibilityInterval,
             VisibilityPhase = _visibilityPhase,
-            Trek = CanRecordTrek() ? new Navigator2DTrekRecord
+            Trek = CanRecordTrek(source) ? new Navigator2DTrekRecord
             {
-                Source = _binding.Mode == NavigationMode2D.SideView ? _sideViewSource : default,
+                Source = _binding.Mode == NavigationMode2D.SideView ? source : default,
                 Destination = _requestedGoal,
+                DestinationMedium = _destinationMedium,
                 ArrivalRadius = _arrivalRadius.GetValueOrDefault(),
                 Policy = _policy,
                 Budget = _budget,
@@ -131,19 +138,26 @@ public abstract partial class Navigator2D : IRecordable
                 Arrived = HasArrived
             } : null
         };
+    }
 
-    private bool CanRecordTrek() =>
+    private bool CanRecordTrek(NavigationCellAddress source) =>
         (_hasIntent & (_algorithm == PathAlgorithm.AStar | _algorithm == PathAlgorithm.FlowField))
-        && IsPublishedTrek(_context.Pathing.NavigationGraphStore.Current, _sideViewSource, _requestedGoal, _policy);
+        && IsPublishedTrek(_context.Pathing.NavigationGraphStore.Current, source, _requestedGoal, _policy);
 
     private void ValidateRecordedFrame(in RecordedFrame frame)
     {
         bool sideView = _binding.Mode == NavigationMode2D.SideView;
+        ChronicleGuard.ThrowIfTrue((NavigationProfile.AllowedMedia & NavigationCell.ToMedia(frame.Medium)) == 0,
+            message: "Serialized Navigator2D medium is outside its configured profile.");
         ChronicleGuard.ThrowIfTrue(frame.AcquisitionMode != NavigationAcquisitionMode.Immediate
             & frame.AcquisitionMode != NavigationAcquisitionMode.Scheduled, message: "Serialized Navigator2D acquisition mode is invalid.");
         NavigationFramePhase.ValidateConfiguration(frame.VisibilityInterval, frame.VisibilityPhase);
         if (frame.Trek is Navigator2DTrekRecord trek)
         {
+            // A completed route cannot still owe a medium handoff.
+            ChronicleGuard.ThrowIfTrue(!CanRequestMedium(NavigationProfile, frame.Medium, trek.DestinationMedium,
+                trek.AllowTransitions && !trek.Arrived),
+                message: "Serialized Navigator2D trek media are incompatible with the route or profile.");
             ChronicleGuard.ThrowIfTrue((trek.Algorithm != PathAlgorithm.AStar & trek.Algorithm != PathAlgorithm.FlowField)
                 | trek.MovementGroupId < -1 | ((sideView | trek.Arrived) & trek.MovementGroupId >= 0)
                 | trek.ArrivalRadius < Fixed64.Zero
@@ -174,7 +188,7 @@ public abstract partial class Navigator2D : IRecordable
             }
         }
 
-        var status = pathing.ResolvePlanarCommittedCell(_mapId, _binding, motor.Pose.Center, _medium,
+        var status = pathing.ResolvePlanarCommittedCell(_mapId, _binding, motor.Pose.Center, frame.Medium,
             frame.Trek?.Policy, _context.FrameCount, out var grid, out var voxel, out var cell, out var resolvedMap,
             frame.AcceptedMap ?? _mapId, frame.AcceptedMap ?? _mapId);
         ChronicleGuard.ThrowIfTrue(status == NavigationCommittedCellResolveStatus.Unavailable | !CanPublishCell(voxel)
@@ -184,6 +198,7 @@ public abstract partial class Navigator2D : IRecordable
 
         ResetNavigation(releaseOccupancy: false);
         _motor.RestoreRecordedState(motor);
+        _medium = frame.Medium;
         OccupantGroupId = frame.OccupantGroup;
         AcquisitionMode = frame.AcquisitionMode;
         _visibilityInterval = frame.VisibilityInterval;
@@ -193,6 +208,7 @@ public abstract partial class Navigator2D : IRecordable
         {
             _hasIntent = true;
             _requestedGoal = _routeGoal = restored.Destination;
+            _destinationMedium = restored.DestinationMedium;
             _arrivalRadius = restored.ArrivalRadius == Fixed64.Zero ? null : restored.ArrivalRadius;
             _sideViewSource = restored.Source;
             _policy = restored.Policy;
@@ -220,6 +236,7 @@ public abstract partial class Navigator2D : IRecordable
 
     private struct RecordedFrame
     {
+        internal TraversalMedium Medium;
         internal int VisibilityInterval;
         internal int? VisibilityPhase;
         internal byte OccupantGroup;
@@ -229,6 +246,7 @@ public abstract partial class Navigator2D : IRecordable
 
         internal void Look(IChronicler chronicler)
         {
+            RecordValues.Look(chronicler, ref Medium, "Medium", TraversalMedium.Unknown);
             RecordValues.Look(chronicler, ref OccupantGroup, "OccupantGroup", (byte)0);
             RecordValues.Look(chronicler, ref AcceptedMap, "AcceptedMap", null);
             RecordValues.Look(chronicler, ref AcquisitionMode, "AcquisitionMode", NavigationAcquisitionMode.Immediate);

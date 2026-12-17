@@ -43,7 +43,8 @@ public abstract partial class Navigator2D
             return NavigationProfileReplacementStatus.Unchanged;
         if ((replacement.AllowedMedia & NavigationCell.ToMedia(_medium)) == 0)
             return NavigationProfileReplacementStatus.CurrentMediumNotAllowed;
-        if (_hasIntent && _requestedGoal.MapId == null)
+        if (_hasIntent && (_requestedGoal.MapId == null || !CanRequestMedium(replacement, _medium,
+            _destinationMedium, _allowTransitions)))
             return NavigationProfileReplacementStatus.GuidanceIncompatible;
         var center = Pose.Center;
         if (_binding.Mode == NavigationMode2D.SideView)

@@ -91,6 +91,10 @@ ascend. Return the actual accepted pose and support to `CommitFrameMotion`. The
 [standalone climb tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
 cover inclined ladders, clipped jumps and blocked exits without a map.
 
+For [guided swimming or flight](Navigator.md#guide-a-swimmer-or-flyer), let
+`Navigator2D` supply direction to these same modules and prove each requested
+step against the published map.
+
 For [manual flight](Navigator.md#fly-in-either-planar-mode), pass a profile with
 `WithFly()` and include `TraversalCapability.Fly` in the motor's `capabilities`.
 Send the same `NavigationInput2D.WithFlight` command to

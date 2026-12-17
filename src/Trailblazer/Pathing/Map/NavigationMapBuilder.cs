@@ -388,7 +388,7 @@ public sealed class NavigationMapBuilder
                 ChronicleGuard.ThrowIfArgument(
                     !transition.UsesCanonicalPlanarAnchors(planar.LayerIndex)
                     || (isLocal && transition.Destination.Index.y != planar.LayerIndex),
-                    nameof(NavigationMap.PlanarBinding), "Planar actions require canonical same-medium anchors on the selected layers.");
+                    nameof(NavigationMap.PlanarBinding), "Planar actions require canonical anchors on the selected layers.");
             }
             ChronicleGuard.ThrowIfArgument(
                 i > 0 && string.Equals(transitions[i - 1].Id, transition.Id, StringComparison.Ordinal),

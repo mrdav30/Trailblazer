@@ -36,4 +36,23 @@ public sealed partial class TrailblazerGuideService
         request = (NavigationTopDownGuideRequest?)queued;
         return status;
     }
+
+    /// <summary>Schedules a top-down guide with explicit start and destination media.</summary>
+    /// <remarks>
+    /// Each step uses the cell center and sweeps the profile circle in its own medium.
+    /// Only enabled authored actions may change medium, within the profile's allowed media.
+    /// An arrival radius admits reachable anchors in the destination medium on the destination map.
+    /// Dispose the pending request or take its result once.
+    /// </remarks>
+    public NavigationGuideStatus ScheduleTopDownGuide(NavigationCellAddress start, NavigationCellAddress end,
+        in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, TraversalMedium startMedium,
+        TraversalMedium endMedium, PathAlgorithm algorithm, NavigationWorkBudget budget,
+        out NavigationTopDownGuideRequest? request, bool allowTransitions = false, Fixed64? arrivalRadius = null)
+    {
+        var status = SchedulePlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.TopDown,
+            startMedium, endMedium, profile.AllowedMedia, algorithm, budget, out var queued,
+            allowTransitions, arrivalRadius);
+        request = (NavigationTopDownGuideRequest?)queued;
+        return status;
+    }
 }

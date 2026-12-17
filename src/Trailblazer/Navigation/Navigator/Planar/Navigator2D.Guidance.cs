@@ -19,6 +19,7 @@ public abstract partial class Navigator2D
     private Fixed64? _arrivalRadius;
     private PathAlgorithm _algorithm;
     private bool _allowTransitions;
+    private TraversalMedium _destinationMedium;
     private bool _hasIntent;
     private long _lastAcquisitionFrame = -1;
     private NavigationGuideRequest? _guideRequest;
@@ -52,20 +53,21 @@ public abstract partial class Navigator2D
 
     /// <summary>Replaces guidance and optionally joins a movement group or admits authored actions.</summary>
     /// <remarks>
+    /// The destination defaults to the current medium. Changing medium requires an authored action and allowTransitions.
     /// The supplied budget bounds acquisition and each separate guided movement proof.
     /// A positive arrival radius allows reachable centers within the inclusive range of the requested
     /// destination center on its map. The accepted pose can complete the final proved leg within that range.
     /// </remarks>
     public NavigationGuideStatus ApplyGuidedTrekRequest(NavigationCellAddress destination, NavigationAreaPolicyKey policy,
         PathAlgorithm algorithm, NavigationWorkBudget budget, int groupId = -1, bool allowTransitions = false,
-        Fixed64? arrivalRadius = null)
+        Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
     {
         EnsureIdle();
-        if (_binding.Mode != NavigationMode2D.TopDown)
+        if (_binding.Mode != NavigationMode2D.TopDown || !CanRequestMedium(destinationMedium, allowTransitions))
             return NavigationGuideStatus.InvalidProfile;
         policy.Validate(nameof(policy));
         ChronicleGuard.ThrowIfArgumentOutOfRange(groupId < -1, groupId, nameof(groupId));
-        BeginTrek(destination, policy, algorithm, budget, arrivalRadius);
+        BeginTrek(destination, policy, algorithm, budget, arrivalRadius, destinationMedium);
         _allowTransitions = allowTransitions;
         JoinGroup(groupId);
         RefreshGroupTarget();
@@ -73,11 +75,12 @@ public abstract partial class Navigator2D
     }
 
     private void BeginTrek(NavigationCellAddress destination, NavigationAreaPolicyKey policy,
-        PathAlgorithm algorithm, NavigationWorkBudget budget, Fixed64? arrivalRadius)
+        PathAlgorithm algorithm, NavigationWorkBudget budget, Fixed64? arrivalRadius, TraversalMedium? destinationMedium)
     {
         ChronicleGuard.ThrowIfArgumentOutOfRange(arrivalRadius < Fixed64.Zero, actualValue: null, nameof(arrivalRadius));
         ResetGuidance();
         _hasIntent = true;
+        _destinationMedium = destinationMedium ?? _medium;
         _requestedGoal = _routeGoal = destination;
         _arrivalRadius = arrivalRadius > Fixed64.Zero ? arrivalRadius : null;
         _policy = policy;
@@ -86,7 +89,7 @@ public abstract partial class Navigator2D
         _allowTransitions = false;
     }
 
-    private NavigationGuideStatus StartAcquisition()
+    private NavigationGuideStatus StartAcquisition(bool initial = false)
     {
         _lastAcquisitionFrame = _context.FrameCount;
         var pathing = _context.Pathing;
@@ -94,7 +97,7 @@ public abstract partial class Navigator2D
         var world = _context.World;
         var epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
         var status = _binding.Mode == NavigationMode2D.SideView
-            ? BeginSideViewAcquisition(out var guide) : BeginTopDownAcquisition(out guide);
+            ? BeginSideViewAcquisition(initial, out var guide) : BeginTopDownAcquisition(out guide);
         status = TrailblazerPathingService.ResolvePlanarSnapshotStatus(status, graph, pathing.NavigationGraphStore.Current,
             epoch, (world.SpawnToken, world.Version, world.ChangeSequence));
         if (status == NavigationGuideStatus.Success)
@@ -115,20 +118,20 @@ public abstract partial class Navigator2D
     private NavigationGuideStatus BeginTopDownAcquisition(out NavigationGuideLease guide)
     {
         guide = default;
-        var status = _context.Pathing.ResolveTopDownControllerStart(_mapId, _binding, Pose.Center, NavigationProfile.Radius, _policy,
+        var status = _context.Pathing.ResolvePlanarControllerStart(_mapId, _binding, Pose.Center, NavigationProfile.Radius, _policy,
             _medium, NavigationProfile.Capabilities, _budget, out NavigationCellAddress start, CurrentMapId);
         if (status != NavigationGuideStatus.Success)
             return status;
         if (AcquisitionMode == NavigationAcquisitionMode.Scheduled)
         {
             _queuedOrigin = Pose.Center;
-            status = _context.Guides.ScheduleTopDownGuide(start, _routeGoal, NavigationProfile.Radius, _policy, _medium,
-                NavigationProfile.Capabilities, _algorithm, _budget, out var request, _allowTransitions, _arrivalRadius);
+            status = _context.Guides.ScheduleTopDownGuide(start, _routeGoal, GuideProfile(), _policy, _medium,
+                _destinationMedium, _algorithm, _budget, out var request, _allowTransitions, _arrivalRadius);
             _guideRequest = request;
             return status;
         }
-        status = _context.Guides.RequestTopDownGuide(start, _routeGoal, NavigationProfile.Radius, _policy, _medium,
-            NavigationProfile.Capabilities, _algorithm, _budget, out var acquired, _allowTransitions, _arrivalRadius);
+        status = _context.Guides.RequestTopDownGuide(start, _routeGoal, GuideProfile(), _policy, _medium,
+            _destinationMedium, _algorithm, _budget, out var acquired, _allowTransitions, _arrivalRadius);
         guide = acquired.RouteLease;
         return status;
     }
@@ -207,8 +210,8 @@ public abstract partial class Navigator2D
             return true;
         if (!TryConsumeConnectorValidationTurn())
             return false;
-        var status = _context.Pathing.ValidateTopDownMotion(_mapId, _binding, Pose.Center, waypoint, NavigationProfile.Radius,
-            _policy, _medium, NavigationProfile.Capabilities, _budget, (CurrentMapId, waypointMapId));
+        var status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, waypoint, NavigationProfile.Radius,
+            _policy, _medium, NavigationProfile.Capabilities, _budget, (CurrentMapId, waypointMapId), NavigationProfile.AxisLength);
         if (status == NavigationGuideStatus.Success)
             return true;
         ReleaseGuide();

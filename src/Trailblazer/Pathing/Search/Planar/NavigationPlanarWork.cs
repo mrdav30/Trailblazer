@@ -198,9 +198,11 @@ internal sealed partial class NavigationPlanarWork
         if (status == NavigationVolumeAnchorStatus.Success)
         {
             bool sideView = binding.Mode == NavigationMode2D.SideView;
-            // Support constraints belong to anchors. The rest of the body needs open space.
-            TraversalMedia coverageMedium = sideView ? TraversalMedia.None : medium;
-            Fixed64 coverageRadius = sideView ? Fixed64.Zero : radius;
+            // Only supported legs prove medium and radius at their anchors. Free travel needs
+            // the requested medium and clearance over the whole swept capsule.
+            bool supported = sideView && medium == TraversalMedia.Solid;
+            TraversalMedia coverageMedium = supported ? TraversalMedia.None : medium;
+            Fixed64 coverageRadius = supported ? Fixed64.Zero : radius;
             // Complete traces contain only required cells. The cursor validated their generations before tracing.
             for (int i = 0; i < cells.Count; i++)
             {

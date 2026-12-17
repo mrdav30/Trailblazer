@@ -25,6 +25,9 @@ public readonly struct NavigationTopDownGuideLease : IDisposable
     /// <summary>Gets the current snapshot-validated status.</summary>
     public NavigationGuideStatus Status => _lease.Status;
 
+    /// <summary>Gets the medium of the current step, or Unknown when no valid step is available.</summary>
+    public TraversalMedium CurrentMedium => _lease.CurrentMedium;
+
     /// <summary>Gets the zero-based cursor, or -1 for an unbound or disposed lease.</summary>
     public int CurrentStepIndex => _lease.CurrentStepIndex;
 

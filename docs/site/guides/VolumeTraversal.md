@@ -15,8 +15,18 @@ A Gas or Liquid search state exists when all of these agree:
 - the area policy admits the cell;
 - the body profile fits the required coverage.
 
-The same `PathQuery`, A*, Flow, dependency, cache, and guide machinery used for
-Solid traversal is used for Gas and Liquid.
+Spatial queries use `PathQuery` for all three media. The spatial geometry and
+examples below describe those queries.
+
+## Planar volumes
+
+For [planar A* and Flow guides](Pathing.md#planar-guides-across-media), name the
+start and destination media explicitly. Top-down movement sweeps a circle.
+Side-view flight and swimming sweep the upright capsule between cell centers,
+including vertical neighbors. Every required cell must admit the leg's medium. A
+change of medium requires an [authored action](Transitions.md#planar-actions).
+The map describes where an actor can travel. The host supplies flight permission
+or water contact to [Navigator2D](Navigator.md).
 
 ## Free-Form Geometry
 
@@ -133,12 +143,12 @@ even when a map supplies default semantics. If the missing cell has no semantic
 slot, the proof tracks its grid's generation and change sequence. Publishing a
 physical edit to that grid can invalidate guides that depended on the gap.
 
-Swept volume proofs exclude the exact grid generations bound to published planar
-maps before choosing between coincident prisms. Those generations can neither
-supply missing spatial coverage nor displace a spatial prism. A retained guide
-tracks the published maps excluded from its candidate set. A raw grid without a
-matching spatial publication can still make the proof stale if the trace needs
-its evidence.
+Spatial volume proofs exclude the exact grid generations bound to published
+planar maps before choosing between coincident prisms. Those generations can
+neither supply missing spatial coverage nor displace a spatial prism. A retained
+guide tracks the published maps excluded from its candidate set. A raw grid
+without a matching spatial publication can still make the proof stale if the
+trace needs its evidence.
 
 Automatic seams can connect compatible map/grid faces. Heterogeneous or
 misaligned geometry fails closed when GridForge cannot issue an exact directed

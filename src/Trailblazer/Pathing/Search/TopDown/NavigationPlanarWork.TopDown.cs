@@ -36,7 +36,7 @@ internal sealed partial class NavigationPlanarWork
     private NavigationGuideStatus ResolveContainingCells(GridWorld world, NavigationWorldGraph graph,
         NavigationMapInstance source, NavigationPlanarBinding binding, Vector3d point, Vector2d center, Fixed64 radius,
         TraversalMedia medium, TraversalCapability capabilities, NavigationAreaPolicy policy, NavigationWorkMeter meter,
-        int layerCount, GridCoveredAddressCursorStatus cursorStatus, out NavigationCellAddress address)
+        int layerCount, GridCoveredAddressCursorStatus cursorStatus, out NavigationCellAddress address, Fixed64 axisLength = default)
     {
         address = default;
         while (cursorStatus != GridCoveredAddressCursorStatus.Complete)
@@ -48,7 +48,7 @@ internal sealed partial class NavigationPlanarWork
                 return status;
             WorldVoxelIndex pinned = Pin(source, candidate);
             status = TraceBody(world, graph, layerCount, binding, pinned, pinned, center, center,
-                radius, Fixed64.Zero, medium, capabilities, policy, meter, NavigationGuideStatus.InvalidStart);
+                radius, axisLength, medium, capabilities, policy, meter, NavigationGuideStatus.InvalidStart);
             if (status == NavigationGuideStatus.Success)
                 address = new NavigationCellAddress(source.MapId, candidate);
             if (status != NavigationGuideStatus.InvalidStart)

@@ -19,7 +19,6 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     private readonly NavigationWorldGraphLease? _graphLease;
     private readonly NavigationQueryCapacityReservation _lane;
     private readonly (long Spawn, uint Version, ulong Sequence) _epoch;
-    private readonly NavigationPlanarRouteRequest _request;
     private readonly NavigationAStarWorkspace? _aStar;
     private readonly NavigationRayWork? _ray;
     private readonly NavigationFlowFieldWorkspace? _flow;
@@ -55,7 +54,6 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         _world = world;
         _store = store;
         _lane = lane;
-        _request = request;
         _aStar = aStar;
         _ray = ray;
         _flow = flow;
@@ -164,7 +162,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
             }
             else
             {
-                if (_request.ArrivalRadius > Fixed64.Zero)
+                if (planar.Request.ArrivalRadius > Fixed64.Zero)
                 {
                     _goals ??= (_aStar?.EndpointWorkspace ?? _flow!.EndpointWorkspace).Goals;
                     status = planar.AdvanceGoalCandidates(_goals, ref _goalCount);
@@ -220,7 +218,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         while (remaining.NodeRemaining > 0)
         {
             ref NavigationFlowFieldSearchNode current = ref workspace.GetRecord(_flowPathSlot);
-            bool atDestination = _goalCount == 0 ? current.Address.Equals(_query.End.Address) : !current.SelectedEdge.IsValid;
+            // An action can revisit a goal address in another medium. Only seeded goals have no successor.
+            bool atDestination = !current.SelectedEdge.IsValid;
             if (!atDestination && remaining.LookupRemaining == 0)
                 return NavigationGuideStatus.Pending;
             remaining.NodeRemaining--;
@@ -233,7 +232,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
                 return NavigationGuideStatus.BudgetExceeded;
             remaining.LookupRemaining--;
             bool foundNode = _planar!.TryGetNode(current.SelectedEdge.Target, out NavigationNodeRef next);
-            bool foundSlot = workspace.TryGetSlot(new NavigationMediumStateRef(next, medium), out _flowPathSlot);
+            bool foundSlot = workspace.TryGetSlot(new NavigationMediumStateRef(next, current.SelectedEdge.TargetMedium),
+                out _flowPathSlot);
             System.Diagnostics.Debug.Assert(foundNode && foundSlot && workspace.GetRecord(_flowPathSlot).Closed
                 && workspace.GetRecord(_flowPathSlot).IntegrationCost <= current.IntegrationCost);
         }
@@ -247,7 +247,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         if (ResolveSnapshotStatus(NavigationGuideStatus.Success) == NavigationGuideStatus.Stale)
             return NavigationGuideStatus.Stale;
         var sideView = _planar as NavigationSideViewSearch;
-        if (sideView == null && _request.AllowTransitions)
+        if (sideView == null && _planar!.Request.AllowTransitions)
         {
             while (_countedActionsAt < _length - 1)
             {
@@ -297,10 +297,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
                 if (remaining.NodeRemaining == 0)
                     return NavigationGuideStatus.Pending;
                 remaining.NodeRemaining--;
-                NavigationCellAddress address = GetAddress(_pointWrite);
-                graph.TryGetSeamPrism(address, out var prism);
-                var position = new Vector3d(prism.Center.X, _query.Start.FootAnchor.Y, prism.Center.Z);
-                _points[_pointWrite++] = new NavigationAStarGuidePoint(address, position, _request.Medium);
+                WriteCenterPoint(GetAddress(_pointWrite), GetMedium(_pointWrite));
             }
             while (_actionWrite < _actionCount)
             {
@@ -320,12 +317,23 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
                 return NavigationGuideStatus.Pending;
         }
         var payload = _goalCount == 0
-            ? new NavigationPlanarGuidePayload(_points, _cost, _request.AreaPolicy, graph.GraphVersion,
+            ? new NavigationPlanarGuidePayload(_points, _cost, _policy!.Key, graph.GraphVersion,
                 _epoch, _instructions!)
-            : new NavigationPlanarRegionGuidePayload(_points, _cost, _request.AreaPolicy, graph.GraphVersion,
+            : new NavigationPlanarRegionGuidePayload(_points, _cost, _policy!.Key, graph.GraphVersion,
                 _epoch, _instructions!, _planar!.GoalCenter);
         return retention.PublishPlanarPayload(_store, payload, ref _payloadReservation, out pin);
     }
+
+    private void WriteCenterPoint(NavigationCellAddress address, TraversalMedium medium)
+    {
+        _query.Graph.TryGetSeamPrism(address, out var prism);
+        var position = new Vector3d(prism.Center.X, _query.Start.FootAnchor.Y, prism.Center.Z);
+        _points![_pointWrite++] = new NavigationAStarGuidePoint(address, position, medium);
+    }
+
+    private TraversalMedium GetMedium(int index) => _aStar == null
+        ? _flow!.GetNode(_flow.SettledSlots[index]).Medium
+        : _aStar.PathNodes[index].Medium;
 
     private NavigationCellAddress GetAddress(int index)
     {

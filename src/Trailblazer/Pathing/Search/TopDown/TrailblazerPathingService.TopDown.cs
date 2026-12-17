@@ -101,7 +101,7 @@ public sealed partial class TrailblazerPathingService
         NavigationCellAddress destination, Fixed64 radius, NavigationAreaPolicyKey areaPolicy, TraversalMedium medium,
         TraversalCapability capabilities, NavigationWorkBudget budget, out NavigationCellAddress address,
         Vector2d? motionTarget = null, NavigationPlanarBinding? controllerBinding = null,
-        (string? Start, string? End) preferredMaps = default)
+        (string? Start, string? End) preferredMaps = default, Fixed64 axisLength = default)
     {
         areaPolicy.Validate(nameof(areaPolicy));
         address = default;
@@ -136,13 +136,13 @@ public sealed partial class TrailblazerPathingService
             immediate.WorkMeter.Reset(budget);
             NavigationGuideStatus status = motionTarget is Vector2d target
                 ? topDown.ValidateMotion(world, graph, source, binding, center, target, radius, media,
-                    capabilities, policy, immediate.WorkMeter, preferredMaps)
+                    capabilities, policy, immediate.WorkMeter, preferredMaps, axisLength)
                 : sourceIndex is VoxelIndex index
                 ? topDown.ValidateLeg(world, graph, source, binding, index, destination, radius, media,
                     capabilities, policy, immediate.WorkMeter)
                 : controllerBinding.HasValue
                 ? topDown.ResolveControllerStart(world, graph, binding, center, radius, media,
-                    capabilities, policy, immediate.WorkMeter, out address, preferredMaps.Start!)
+                    capabilities, policy, immediate.WorkMeter, out address, preferredMaps.Start!, axisLength)
                 : topDown.Resolve(world, graph, source, binding, center, radius, media, capabilities, policy,
                     immediate.WorkMeter, out address);
             return FinishTopDownQuery(status, graph, _navigationGraph.Current, epoch,
@@ -150,18 +150,18 @@ public sealed partial class TrailblazerPathingService
         }
     }
 
-    internal NavigationGuideStatus ValidateTopDownMotion(string mapId, NavigationPlanarBinding binding, Vector2d start,
+    internal NavigationGuideStatus ValidatePlanarMotion(string mapId, NavigationPlanarBinding binding, Vector2d start,
         Vector2d end, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,
-        TraversalCapability capabilities, NavigationWorkBudget budget, (string? Start, string? End) preferredMaps = default) =>
+        TraversalCapability capabilities, NavigationWorkBudget budget, (string? Start, string? End) preferredMaps = default, Fixed64 axisLength = default) =>
         RunTopDownQuery(mapId, null, start, default, radius, policy, medium, capabilities, budget, out _, end, binding,
-            preferredMaps);
+            preferredMaps, axisLength);
 
-    internal NavigationGuideStatus ResolveTopDownControllerStart(string mapId, NavigationPlanarBinding binding,
+    internal NavigationGuideStatus ResolvePlanarControllerStart(string mapId, NavigationPlanarBinding binding,
         Vector2d center, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,
         TraversalCapability capabilities, NavigationWorkBudget budget, out NavigationCellAddress address,
-        string preferredMapId) =>
+        string preferredMapId, Fixed64 axisLength = default) =>
         RunTopDownQuery(mapId, null, center, default, radius, policy, medium, capabilities, budget, out address,
-            controllerBinding: binding, preferredMaps: (preferredMapId, null));
+            controllerBinding: binding, preferredMaps: (preferredMapId, null), axisLength: axisLength);
 
     internal static bool IsTopDownProfileValid(Fixed64 radius, TraversalMedia media, TraversalCapability capabilities) =>
         radius > Fixed64.Zero && media != TraversalMedia.None && (capabilities & ~NavigationCell.KnownCapabilities) == 0;

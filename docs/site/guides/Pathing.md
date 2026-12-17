@@ -54,10 +54,10 @@ accepted foot, including when it differs from the selected terminal anchor.
 Candidate discovery and route proof use the request's finite work budget.
 Negative radii are invalid.
 
-Spatial requests measure range from the requested foot position. Top-down
-requests measure from the destination cell center. Side-view requests use the
-canonical capsule anchor of an authored destination support, or the cell center
-when no support is authored. Planar distances use world X/Z.
+Spatial requests measure range from the requested foot position. Planar requests
+use world X/Z distance from the destination cell center. For a side-view Solid
+goal with authored support, the origin is the canonical capsule anchor above
+that support. A planar candidate must admit the requested destination medium.
 
 `NavigationEndpoint` supports:
 
@@ -132,6 +132,40 @@ in-plane length plus the destination cell and area entry costs. The result is an
 immediate snapshot of the current graph. Run a fresh query to account for
 subsequent publication changes.
 
+### Planar guides across media
+
+For A* or Flow, use the `NavigationAgentProfile2D` overloads with explicit
+`startMedium` and `endMedium` on `RequestTopDownGuide`, `RequestSideViewGuide`
+or their scheduled counterparts. The profile must match the mode and permit both
+media. `AllowedMedia` also bounds intermediate legs. A Solid-to-Solid route can
+cross a pool if the profile permits Liquid and the map supplies both entry and
+exit actions. The single-medium top-down overloads stay in the specified medium.
+Side-view overloads without explicit media stay on Solid.
+
+This fragment assumes a published side-view map, a profile permitting Solid and
+Gas, and a [takeoff definition](Transitions.md#planar-actions).
+
+```csharp
+var status = context.Guides.RequestSideViewGuide(
+    start, end, profile, policy.Key, TraversalMedium.Solid, TraversalMedium.Gas,
+    PathAlgorithm.AStar, budget, out var acquired, allowTransitions: true);
+if (status == NavigationGuideStatus.Success)
+{
+    using var guide = acquired;
+    // Read and follow the guide here, keeping the lease alive through completion.
+}
+```
+
+Ordinary steps keep their medium. Set `allowTransitions: true` to admit authored
+actions. At the source, `TryAdvanceStep` returns `Pending`. Read the instruction
+with `TryGetPendingTransition`, execute the action in the host, then pass the
+exact token to `CompletePendingTransition` after accepting the destination pose.
+Only successful completion changes `CurrentMedium`, even if both steps share an
+address. A token from another lease or an already completed action returns
+`Stale`. Each lease owns its cursor. A direct guide proves a route against the
+map. [Navigator2D](Navigator.md) also checks the actor's capabilities and fresh
+physical evidence.
+
 ### Retained top-down guides
 
 Use `context.Guides.RequestTopDownGuide` with the same route inputs to lease the
@@ -148,25 +182,25 @@ graph publication or raw GridWorld change makes the route stale. Read and
 advance operations validate the snapshot before exposing a center or moving the
 cursor.
 
-Pass `allowTransitions: true` when requesting a retained guide to admit authored
-same-medium top-down actions. Both endpoints must fit the circle. The action
-charges its authored cost and the destination entry costs.
-`TryGetPendingTransition` reads the exact lease-issued action with its source
-and destination centers in world X/Z. At that step, ordinary `TryAdvanceStep`
-returns `Pending`. Execute the action through the host and call
-`CompletePendingTransition` with the same token after the host accepts the
-destination pose. Disposed, replaced, and previously completed tokens return
-`Stale`.
+Both endpoints of a [planar action](#planar-guides-across-media) must fit the
+circle in their own media. The action charges its authored cost and the
+destination entry costs.
 
 ### Immediate side-view guides
 
-Call `context.Guides.RequestSideViewGuide` with two authored support addresses,
-a SideView profile that permits Solid, an area policy, a finite work budget, and
-either A* or Flow. The endpoints resolve to the canonical upright capsule
-centers above the two [support midpoints](NavigationMaps.md#side-view-support).
-Compatible maps at the same embedding can supply support and headroom. Flow
-evaluates each predecessor's forward leg so step-up and drop limits apply in the
-requested direction.
+Call `context.Guides.RequestSideViewGuide` with two addresses, a SideView
+profile, an area policy, a finite work budget, and either A* or Flow. Solid
+endpoints resolve to the canonical upright capsule centers above
+[support midpoints](NavigationMaps.md#side-view-support). Compatible maps at the
+same embedding can supply support and headroom. Flow evaluates each
+predecessor's forward leg so step-up and drop limits apply in the requested
+direction.
+
+For Gas or Liquid, specify the [endpoint media](#planar-guides-across-media).
+The capsule center follows cell centers and can move vertically without support.
+Every cell needed by the swept capsule must admit that medium and the profile's
+radius, capabilities and area policy. Obstacles and intersecting support
+segments still block travel.
 
 Each successful `NavigationSideViewGuideLease` starts at the first capsule
 center. Use `TryGetCurrentStep` to read it and `TryAdvanceStep` after accepting
@@ -177,15 +211,6 @@ point. A valley retains a grounded bend owned by the left support in either
 travel direction. Your host owns the actual motion. Advancing at the final
 waypoint leaves the cursor there.
 
-Opt in to authored actions with `allowTransitions: true` on immediate or
-scheduled acquisition. A side-view action connects two canonical Solid anchors
-with the requested profile's clearance and capabilities. Author a jump as
-`Jump`, a ladder as `Climb`, or a host-defined drop as `Custom` with its
-map-local action ID. At an action source, `TryAdvanceStep` returns `Pending`.
-Read the token through `TryGetPendingTransition` and complete the exact token
-after the host accepts the supported destination. The host resolves the
-trajectory between the two proved anchors.
-
 The cost sums the proved stage lengths rounded up to the fixed-point unit,
 authored action costs, and the forward destination's cell and area entry costs.
 Headroom adds no entry cost. The route describes one publication and raw world
@@ -195,7 +220,7 @@ lease to return its shared route capacity.
 Use [scheduled acquisition](#scheduled-side-view-routes) to spread search and
 publication across fixed frames. Use
 [Navigator2D](Navigator.md#following-a-side-view-guide) to coordinate accepted
-motion through the stages from a canonical support anchor.
+motion through supported stages.
 
 ## Agent Profile
 
@@ -330,7 +355,7 @@ Dispose requests that no longer have a consumer.
 ### Scheduled side-view routes
 
 For side-view routes, use `context.Guides.ScheduleSideViewGuide` with the same
-support addresses, capsule profile, policy, and total budget as the immediate
+addresses, media, capsule profile, policy, and total budget as the immediate
 request. Poll the `NavigationSideViewGuideRequest` and transfer its result with
 `TryTakeSideViewGuide`. Its retained waypoints and host motion contract match
 the immediate guide.
@@ -341,12 +366,13 @@ Planar acquisition uses the same FIFO and frame allowances as spatial A* and
 Flow. It counts endpoint proofs, search, reconstruction, and payload copying
 against those allowances. An atomic circle or capsule proof can overrun the
 frame's lookup allowance within the query's total work budget. For side-view
-publication, counting and emitting each support takes one node and one lookup
-step per pass. Emission writes the support's optional bend and anchor together.
+publication, counting and emitting each route node takes one node and one lookup
+step per pass. Emission writes a support's optional bend and anchor together.
 
-Contiguous planar A* requests with identical route intent share a build.
-Side-view sharing requires an identical capsule profile. Planar Flow cohorts
-share destination intent across origins. The retained result covers its selected
+Contiguous planar A* requests with identical route intent share a build. Both
+modes require matching start, destination and allowed media. Side-view sharing
+also requires an identical capsule profile. Planar Flow cohorts share
+destination intent across origins. The retained result covers its selected
 origin, so other origins re-admit and build in order when the available result
 cannot serve them. Followers admit their own endpoints and each lease owns its
 cursor. A graph publication or raw world change invalidates an active result

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using FixedMathSharp;
 using FluentAssertions;
+using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
@@ -15,6 +16,159 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DSupportTests
 {
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void VolumeCheckpoint_BeforeFirstCommitRetainsTheSuppliedSource(bool memoryPack)
+    {
+        using var context = GuidedScene(MediaMap(NavigationMode2D.SideView, TraversalMedium.Gas));
+        using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
+        host.ApplySideViewGuidedTrekRequest(GuidedAddress(1), UpperVolume, SideViewPolicy, PathAlgorithm.AStar,
+            MediaBudget).Should().Be(NavigationGuideStatus.Success);
+        host.LastCommittedCell.Should().BeNull();
+        var saved = SerializationUtility.SerializeRecord(host, memoryPack);
+        host.CancelGuidance();
+        SerializationUtility.PopulateRecord(host, saved, memoryPack);
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
+        host.LastCommittedCell!.Value.Address.Should().Be(GuidedAddress(1));
+        for (int i = 0; i < 12 && !host.HasArrived; i++)
+            Step(context, host, default(NavigationInput2D).WithFlightPermission(true));
+        host.HasArrived.Should().BeTrue();
+        host.LastCommittedCell!.Value.Address.Should().Be(UpperVolume);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void VolumeCheckpoint_ArrivalSurvivesRemovalOfTheMapLeftInFlight(bool memoryPack)
+    {
+        var air = new NavigationCell(TraversalMedia.Gas, TraversalCapability.Fly, default,
+            Fixed64.Zero, Fixed64.One, Fixed64.Two);
+        using var context = GuidedScene(new NavigationMapBuilder("side", GuidedGrid)
+            .SetPlanarLayer(NavigationMode2D.SideView, 1, Fixed64.One).SetDefaultCell(air).Build());
+        var east = new GridConfiguration(new Vector3d(2, 0, -1), new Vector3d(3, 1, 1));
+        context.World.TryAddGrid(east, out var eastIndex).Should().BeTrue();
+        PublishGuidedMap(context, new NavigationMapBuilder("east", east)
+            .SetPlanarLayer(NavigationMode2D.SideView, 1, Fixed64.One).SetDefaultCell(air).Build(), 3);
+        var destination = new NavigationCellAddress("east", new VoxelIndex(0, 1, 1));
+        using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
+        host.ApplySideViewGuidedTrekRequest(GuidedAddress(1), destination, SideViewPolicy, PathAlgorithm.AStar,
+            MediaBudget).Should().Be(NavigationGuideStatus.Success);
+        for (int i = 0; i < 16 && !host.HasArrived; i++)
+            Step(context, host, default(NavigationInput2D).WithFlightPermission(true));
+        host.HasArrived.Should().BeTrue();
+        host.LastCommittedCell!.Value.Address.Should().Be(destination);
+
+        var removal = new NavigationMapRemoveOperation("side", 4, context.FrameCount + 1);
+        context.Pathing.Admit(removal).Should().BeTrue();
+        for (int i = 0; i < 8; i++) { context.Simulate(); context.LateSimulate(); }
+        removal.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        var saved = SerializationUtility.SerializeRecord(host, memoryPack);
+        host.CancelGuidance();
+        host.HasArrived.Should().BeFalse();
+        SerializationUtility.PopulateRecord(host, saved, memoryPack);
+        host.HasArrived.Should().BeTrue();
+        host.CurrentMedium.Should().Be(TraversalMedium.Gas);
+        host.LastCommittedCell!.Value.Address.Should().Be(destination);
+        host.LastCommittedCell.Value.Medium.Should().Be(TraversalMedium.Gas);
+        Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, host)).GridIndex.Should().Be(eastIndex);
+    }
+
+    [Theory]
+    [InlineData(false, NavigationMode2D.SideView, TraversalMedium.Liquid)]
+    [InlineData(false, NavigationMode2D.TopDown, TraversalMedium.Gas)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, NavigationMode2D.SideView, TraversalMedium.Liquid)]
+    [InlineData(true, NavigationMode2D.TopDown, TraversalMedium.Gas)]
+#endif
+    public void VolumeCheckpoint_RebindsFromAcceptedCellAndPreservesTheRequestedLanding(
+        bool memoryPack, NavigationMode2D mode, TraversalMedium medium)
+    {
+        bool side = mode == NavigationMode2D.SideView;
+        var home = GuidedAddress(0);
+        var entry = GuidedAddress(1);
+        var contact = medium == TraversalMedium.Liquid ? NavigationWaterContact2D.SideView(Fixed64.Two) : NavigationWaterContact2D.Dry;
+        var permission = default(NavigationInput2D).WithFlightPermission(medium == TraversalMedium.Gas);
+        using var sourceContext = GuidedScene(MediaMap(mode, medium));
+        using var source = MediaHost(sourceContext, mode, medium, Vector2d.Right + Vector2d.Forward);
+        source.Result = Sample(source.Pose);
+        source.RefreshSupport();
+        RequestMediaRoute(source, UpperVolume, home, TraversalMedium.Solid, PathAlgorithm.AStar)
+            .Should().Be(NavigationGuideStatus.Success);
+        // Cross into the new cell without reaching its canonical center.
+        var checkpoint = Vector2d.Right + Vector2d.Forward * Fixed64.Quarter;
+        for (int i = 0; i < 8 && source.Pose.Center != checkpoint; i++)
+            Advance(sourceContext, source);
+        source.Pose.Center.Should().Be(checkpoint);
+        source.LastCommittedCell!.Value.Address.Should().Be(entry);
+        var saved = SerializationUtility.SerializeRecord(source, memoryPack);
+
+        using var context = GuidedScene(MediaMap(mode, medium));
+        using var actor = MediaHost(context, mode);
+        actor.Result = side ? new NavigationMotionResult2D(actor.Pose, NavigationSupportStatus.Found, Ground)
+            : new NavigationMotionResult2D(actor.Pose, NavigationSupportStatus.NotApplicable);
+        actor.RefreshSupport();
+        RequestMediaRoute(actor, home, entry, medium, PathAlgorithm.AStar).Should().Be(NavigationGuideStatus.Success);
+        for (int i = 0; i < 8 && !actor.PendingTransition.HasValue; i++)
+        {
+            context.Simulate();
+            actor.PrepareFrameMotion();
+            actor.CommitFrameMotion();
+            context.LateSimulate();
+        }
+        var prior = actor.PendingTransition!.Value;
+        var priorCell = actor.LastCommittedCell;
+        int notifications = 0;
+        actor.CommittedCellChanged += _ => notifications++;
+        foreach (var invalid in new[]
+        {
+            SerializationUtility.SetPayloadValue(saved, memoryPack, false, "Trek", "AllowTransitions"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, true, "Trek", "Arrived")
+        })
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(actor, invalid, memoryPack));
+            actor.CurrentMedium.Should().Be(TraversalMedium.Solid);
+            actor.Pose.Center.Should().Be(Vector2d.Zero);
+            actor.PendingTransition!.Value.Should().Be(prior);
+            actor.LastCommittedCell.Should().Be(priorCell);
+        }
+
+        SerializationUtility.PopulateRecord(actor, saved, memoryPack);
+        notifications.Should().Be(0);
+        actor.CurrentMedium.Should().Be(medium);
+        actor.LastCommittedCell!.Value.Medium.Should().Be(medium);
+        actor.LastCommittedCell.Value.Address.Should().Be(entry);
+        actor.Pose.Should().Be(source.Pose);
+        actor.CompletePendingTransition(prior).Should().Be(NavigationGuideStatus.Stale);
+        actor.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
+        actor.Result = Sample(actor.Pose);
+        actor.RefreshSupport();
+        for (int i = 0; i < 16 && !actor.PendingTransition.HasValue; i++)
+            Advance(context, actor);
+        var landing = actor.PendingTransition!.Value;
+        landing.SourceAddress.Should().Be(entry);
+        landing.SourceMedium.Should().Be(medium);
+        landing.DestinationAddress.Should().Be(home);
+        landing.DestinationMedium.Should().Be(TraversalMedium.Solid);
+        actor.Pose.Center.Should().Be(Vector2d.Right);
+
+        NavigationMotionResult2D Sample(NavigationPose2D pose) =>
+            new(pose, side ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable, water: contact);
+
+        void Advance(TrailblazerWorldContext simulation, Host host)
+        {
+            simulation.Simulate();
+            host.PrepareFrameMotion(permission);
+            host.Result = Sample(host.Request.Target);
+            host.CommitFrameMotion();
+            simulation.LateSimulate();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
@@ -78,7 +232,7 @@ public sealed partial class Navigator2DSupportTests
 
         using var document = JsonDocument.Parse((string)SerializationUtility.SerializeRecord(host, useMemoryPack: false));
         var root = document.RootElement;
-        root.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
+        root.GetProperty("SchemaVersion").GetInt32().Should().Be(5);
         var motor = root.GetProperty("Motor");
         motor.GetProperty("SchemaVersion").GetInt32().Should().Be(11);
         foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
@@ -293,6 +447,9 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 0, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 2, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 3, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 4, "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Medium"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, TraversalMedium.Gas, "Medium"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, "Trailblazer.Navigator", "Kind"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 0, "Layer"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Motor"),
@@ -318,6 +475,9 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "missing", "AcceptedMap"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 0, "Trek", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "Trek", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "Trek", "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Trek", "DestinationMedium"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, TraversalMedium.Liquid, "Trek", "DestinationMedium"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -Fixed64.One, "Trek", "ArrivalRadius"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -1, "Trek", "MaxLookupProbes"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 99L, "Trek", "PolicyRevision"),

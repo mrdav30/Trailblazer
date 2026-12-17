@@ -30,21 +30,22 @@ public sealed partial class NavMotor2D
             || (_capabilities & TraversalCapability.Fly) == 0 || Locomotion.Fly is not { IsEnabled: true } fly)
             return false;
 
+        target = PrepareFlight(input, direction, fly);
+        return true;
+    }
+
+    private NavigationPose2D PrepareFlight(in NavigationInput2D input, Vector2d direction, FlyLocomotion2D fly)
+    {
         // Move and Fly are mutually exclusive. Reuse the same clipped-component reconciliation.
         _preparedFlight = true;
         var delta = _context.DeltaTime;
         var facing = input.Facing ?? direction;
         var current = fly.IsFlying ? fly.FrameVelocity : Velocity;
         if (Mode == NavigationMode2D.TopDown)
-        {
-            target = SteerTopDown(current, direction * fly.MaxFlySpeed, facing, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
-        }
-        else
-        {
-            _preparedMove = SideViewFlightVelocity(direction, current, fly, delta);
-            target = SteerSideView(facing, delta);
-        }
-        return true;
+            return SteerTopDown(current, direction * fly.MaxFlySpeed, facing, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
+
+        _preparedMove = SideViewFlightVelocity(direction, current, fly, delta);
+        return SteerSideView(facing, delta);
     }
 
     private Vector2d SideViewFlightVelocity(Vector2d direction, Vector2d current, FlyLocomotion2D fly, Fixed64 delta)

@@ -124,8 +124,10 @@ lease-specific `NavigationTransitionInstruction2D`.
 motion. Its native profile owns geometry and traversal permissions, motor
 settings own speed and gravity, and the host owns physical support witnesses and
 accepted motion. Side-view gravity and support act in the native X/Z plane. Both
-modes share frame validation and accepted-cell occupancy publication. See
-[Navigator.md](Navigator.md#side-view-navigator2d).
+modes share frame validation and accepted-cell occupancy publication.
+[Guided swimmers and flyers](Navigator.md#guide-a-swimmer-or-flyer) change
+medium through authored actions. The host supplies water contact or flight
+permission separately from the map's route permissions.
 
 The host approaches the source position, performs the action, and calls
 `CompletePendingTransition(...)` with that exact instruction. Transient capacity

@@ -15,6 +15,10 @@ namespace Trailblazer.Pathing;
 /// <summary>
 /// Describes one directed, source-map-owned semantic traversal action.
 /// </summary>
+/// <remarks>
+/// Planar actions use canonical anchors on compatible selected layers. Leave point overrides
+/// unset. The two media can differ even when the addresses are identical.
+/// </remarks>
 public readonly struct TraversalTransitionDefinition : IEquatable<TraversalTransitionDefinition>
 {
     /// <summary>
@@ -198,7 +202,6 @@ public readonly struct TraversalTransitionDefinition : IEquatable<TraversalTrans
 
     internal bool UsesCanonicalPlanarAnchors(int sourceLayer) =>
         SourceIndex.y == sourceLayer
-        && SourceMedium == DestinationMedium
         && !HasSourcePointOverride
         && !HasDestinationPointOverride;
 

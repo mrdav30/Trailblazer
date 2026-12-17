@@ -273,12 +273,22 @@ show how to populate a motor in both planar modes and refresh side-view support.
 
 ## Planar Navigator Records
 
-`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 4 for
+`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 5 for
 every profile. Its required `Motor` record uses the same schema 11
 [planar motor payload](#standalone-planar-motor-records) as standalone
-`NavMotor2D`. The nested trek uses schema 2 and records the optional arrival
-radius with the requested destination. The current reader rejects older shell
-schemas and version 1 trek records before changing the live controller.
+`NavMotor2D`. The optional `Trek` uses schema 3 and records the destination, its
+`DestinationMedium` and the optional arrival radius. The reader rejects older
+shell and trek schemas before changing the live controller.
+
+The outer `Medium` restores `CurrentMedium` even if the shell started in another
+medium. The profile must allow the saved medium. Guided Gas and Liquid legs also
+require Fly and Swim capabilities respectively. A trek with different current
+and destination media must allow transitions and still be in progress. During a
+held action the record keeps the source medium until `CompletePendingTransition`
+succeeds. For automatic resumption, checkpoint before starting a host action or
+after completing it. If you save mid-action, restore the host's action state
+separately and return the actor to a valid anchor before reacquisition. The old
+action token cannot be replayed.
 
 Create a shell with the matching identity, dimensional binding, body profile,
 and effective motor settings. The settings constructor and a
@@ -300,9 +310,16 @@ transient. Turning follows the host's ordered per-frame facing inputs from the
 restored accepted angle. After a successful population, refresh side-view
 support before the first frame's commands. A fresh carrier sample at the
 recorded prior pose with the recorded stable ID rebinds the saved local anchor
-to its new runtime registration. For side-view guidance saved between anchors,
-the refreshed support witness can identify the current authored support. The
-fresh route proves the return to its first anchor before advancing the cursor.
+to its new runtime registration. For Solid side-view guidance saved between
+anchors, the refreshed support witness can identify the current authored
+support. The fresh route proves the return to its first anchor before advancing
+the cursor.
+
+Gas and Liquid routes reacquire from the cell containing the restored center in
+either planar mode. For swimming, call `RefreshSupport` with fresh water contact
+at that pose. For guided flight, supply
+`NavigationInput2D.WithFlightPermission(true)` on each eligible frame. The guide
+supplies the direction.
 
 Successful population silently rebuilds occupancy and the committed-cell sample.
 It retires prepared targets, route leases, scheduled requests, and action

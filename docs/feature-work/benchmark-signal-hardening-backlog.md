@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-016`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-017`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -28,7 +28,7 @@ enabled, `GravitasNavigator2D` can probe again after a completed walkable
 miss. The steep fallback spends the **remaining** budget. Crowds on ramps
 may repeat most of the support work or exhaust a limit before finding support.
 
-- [Matched 16 Hz runs](2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements)
+- [Matched 16 Hz runs](done/2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements)
   on the same 45° ramp at a 3/4 threshold took 87 µs/frame for a miss with
   Slide off and 160 µs/frame for a steep hit with Slide on. Discovery,
   candidate and geometry counts rose from 23/17/139 to 46/34/278 at 0 B.
@@ -44,14 +44,31 @@ may repeat most of the support work or exhaust a limit before finding support.
   priority even over nearer steep hits, filters, stable ties and bounded
   work. Incomplete queries must still return unavailable support.
 
+### TRB-Benchmark-016 - Isolate allocation on planar cell crossings
+
+**Medium · Open · `3275c32` and Phase 9 · Ubuntu, .NET 10 Release, pinned sources.**
+The [paired controls](done/2026-12-07-planar-locomotion-profiles-plan.md#navigation-measurements)
+allocated **262,144 B in 32,768 frames** with 8,192 cell crossings, or **32 B
+per crossing** averaged over the run. Alternating within one cell allocated
+0 B. Repeated crossings in a crowd can scale with the number of handoffs.
+The control uses manual movement and no guide or action.
+
+- Repeat the eight-frame round trip with and without an occupancy handoff.
+  Attribute bytes by call site across `Navigator2D.PublishCell`, ticket transfer
+  and GridForge. Separate first use from repeated crossings and preserve
+  accepted pose, sole occupancy, event order and zero-allocation in-cell movement.
+
 ### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
 
 **Low · Open · `73ac5f0` · Release, Ubuntu, pinned sources.** The
-[Phase 8 comparison](2026-12-07-planar-locomotion-profiles-plan.md#climbing-measurements)
+[Phase 8 comparison](done/2026-12-07-planar-locomotion-profiles-plan.md#climbing-measurements)
 reproduced **12,560 B per ascent and descent** before and after manual Climb.
 Repeated guided trips can create allocation pressure. The pair includes two
 immediate A\* acquisitions, six shared physics steps and two completions.
 The total cannot identify which stage allocates.
+[Phase 9](done/2026-12-07-planar-locomotion-profiles-plan.md#navigation-measurements)
+removed a duplicate route request and reduced the pair to **12,288 B**.
+Use that result as the new comparison point.
 
 - Run `NavigationPlanarFrameBenchmarks --filter "*SideViewLadder*" "*SideViewSupport*"`
   using the [benchmarking guide](../benchmarking.md). Supported motion alone

@@ -43,7 +43,7 @@ internal partial class NavigationPlanarSearch
         if (_incoming)
         {
             NavigationIncomingTransitionRef incoming = page.GetIncomingAt(slot);
-            if (incoming.SourceMedium != _request.Medium)
+            if (incoming.DestinationMedium != _currentMedium)
                 return NavigationTraversalEdgeAdvanceStatus.Pending;
             page = Graph.GetTransitionPage(incoming.SourcePage)!;
             slot = page.FindIncomingSourceOrdinal(incoming, _actionEndpoint, _meter, out bool budgetExhausted);
@@ -54,7 +54,9 @@ internal partial class NavigationPlanarSearch
 
         NavigationPublishedTransition transition = page.GetOutgoingAt(slot);
         TraversalTransitionDefinition definition = transition.Definition;
-        if ((!_incoming && (transition.SourceAddress != _actionEndpoint || definition.SourceMedium != _request.Medium))
+        TraversalMedium adjacentMedium = _incoming ? definition.SourceMedium : definition.DestinationMedium;
+        if ((!_incoming && (transition.SourceAddress != _actionEndpoint || definition.SourceMedium != _currentMedium))
+            || (_request.AllowedMedia & NavigationCell.ToMedia(adjacentMedium)) == 0
             || (_request.Capabilities & definition.RequiredCapabilities) != definition.RequiredCapabilities
             || !TryGetNode(_incoming ? transition.SourceAddress : definition.Destination, out var adjacentMap, out var adjacentNode))
             return NavigationTraversalEdgeAdvanceStatus.Pending;
@@ -63,9 +65,9 @@ internal partial class NavigationPlanarSearch
 
         NavigationMapInstance sourceMap = _incoming ? adjacentMap : _currentMap;
         NavigationMapInstance targetMap = _incoming ? _currentMap : adjacentMap;
-        NavigationGuideStatus status = TraceActionAnchor(sourceMap, transition.SourceAddress);
+        NavigationGuideStatus status = TraceActionAnchor(sourceMap, transition.SourceAddress, definition.SourceMedium);
         if (status == NavigationGuideStatus.Success)
-            status = TraceActionAnchor(targetMap, definition.Destination);
+            status = TraceActionAnchor(targetMap, definition.Destination, definition.DestinationMedium);
         if (status != NavigationGuideStatus.Success)
             return MapTraceFailure(status);
         targetMap.TryGetSlot(definition.Destination.Index, out int targetSlot);
@@ -75,17 +77,18 @@ internal partial class NavigationPlanarSearch
             return NavigationTraversalEdgeAdvanceStatus.CostOverflow;
 
         ordinal = FirstActionOrdinal + slot;
-        neighbor = new NavigationMediumStateRef(adjacentNode, _request.Medium);
+        neighbor = new NavigationMediumStateRef(adjacentNode, adjacentMedium);
         return NavigationTraversalEdgeAdvanceStatus.Edge;
     }
 
-    private NavigationGuideStatus TraceActionAnchor(NavigationMapInstance map, NavigationCellAddress address)
+    private NavigationGuideStatus TraceActionAnchor(NavigationMapInstance map, NavigationCellAddress address,
+        TraversalMedium medium)
     {
-        if (this is NavigationSideViewSearch sideView)
+        if (this is NavigationSideViewSearch sideView && medium == TraversalMedium.Solid)
             return _proof.ResolveSideViewAnchor(_world, Graph, map, _binding, address.Index, _layerCount,
                 sideView.Profile, _policy, _meter, out _, NavigationGuideStatus.NoPath);
         map.Map.GridBinding.TryGetCellPrism(address.Index, out var prism);
         Vector2d center = prism.Center.ToVector2d();
-        return Trace(map, address.Index, map, address.Index, center, center, NavigationGuideStatus.NoPath);
+        return Trace(map, address.Index, map, address.Index, center, center, medium, NavigationGuideStatus.NoPath);
     }
 }

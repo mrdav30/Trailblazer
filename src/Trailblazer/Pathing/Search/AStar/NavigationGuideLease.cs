@@ -35,6 +35,15 @@ public readonly struct NavigationGuideLease : IDisposable
     /// <summary>Gets the immutable exact route payload cost, excluding any Navigator current-foot connector.</summary>
     public Fixed64 TotalCost => _inner?.GetTotalCost(_generation) ?? Fixed64.Zero;
 
+    internal TraversalMedium CurrentMedium
+    {
+        get
+        {
+            TryGetCurrentStep(out var step);
+            return step.Medium;
+        }
+    }
+
     internal bool HasConnector => _inner?.HasConnector(_generation) ?? false;
 
     internal bool IsPlanarArrivalInRange(Vector2d accepted, string mapId, Fixed64 radius) =>

@@ -24,7 +24,7 @@ internal partial class NavigationPlanarSearch
     private readonly NavigationPlanarRouteRequest _request;
     private readonly NavigationAreaPolicy _policy;
     private readonly NavigationWorkMeter _meter;
-    private readonly TraversalMedia _media;
+    private TraversalMedium _currentMedium;
     private readonly int _mapOrdinal;
     private int _layerCount;
     private int _direction;
@@ -50,9 +50,11 @@ internal partial class NavigationPlanarSearch
         _request = request;
         _policy = policy;
         _meter = meter;
-        _media = NavigationCell.ToMedia(request.Medium);
         _mapOrdinal = graph.FindMapOrdinal(map.MapId);
     }
+
+    // Route admission and publication read the search's immutable request without retaining a second copy.
+    internal ref readonly NavigationPlanarRouteRequest Request => ref _request;
 
     internal NavigationWorldGraph Graph { get; }
 
@@ -66,7 +68,7 @@ internal partial class NavigationPlanarSearch
     }
 
     internal NavigationGuideStatus ResolveStart(out NavigationResolvedEndpoint endpoint) =>
-        Resolve(_map, _mapOrdinal, _request.Start, NavigationGuideStatus.InvalidStart, out endpoint);
+        Resolve(_map, _mapOrdinal, _request.Start, _request.StartMedium, NavigationGuideStatus.InvalidStart, out endpoint);
 
     internal NavigationGuideStatus ResolveEnd(out NavigationResolvedEndpoint endpoint)
     {
@@ -75,23 +77,23 @@ internal partial class NavigationPlanarSearch
             return NavigationGuideStatus.NoMap;
         if (binding.EmbeddingY != _binding.EmbeddingY)
             return NavigationGuideStatus.NoPath;
-        return Resolve(map, Graph.FindMapOrdinal(map.MapId), _request.End, NavigationGuideStatus.InvalidEnd,
-            out endpoint);
+        return Resolve(map, Graph.FindMapOrdinal(map.MapId), _request.End, _request.EndMedium,
+            NavigationGuideStatus.InvalidEnd, out endpoint);
     }
 
     private NavigationGuideStatus Resolve(NavigationMapInstance map, int mapOrdinal,
-        NavigationCellAddress address, NavigationGuideStatus blocked,
+        NavigationCellAddress address, TraversalMedium medium, NavigationGuideStatus blocked,
         out NavigationResolvedEndpoint endpoint, (Vector2d Center, Fixed64 Radius)? goalRegion = null)
     {
         endpoint = default;
-        if (this is NavigationSideViewSearch sideView)
+        if (this is NavigationSideViewSearch sideView && medium == TraversalMedium.Solid)
         {
             var supportStatus = _proof.ResolveSideViewAnchor(_world, Graph, map, _binding, address.Index,
                 _layerCount, sideView.Profile, _policy, _meter, out Vector2d anchor, blocked, goalRegion);
             if (supportStatus != NavigationGuideStatus.Success)
                 return supportStatus;
             TryGetNode(map, mapOrdinal, address.Index, out var supportNode);
-            endpoint = new NavigationResolvedEndpoint(supportNode, address, _media, _request.Medium,
+            endpoint = new NavigationResolvedEndpoint(supportNode, address, NavigationCell.ToMedia(medium), medium,
                 new Vector3d(anchor.X, _binding.EmbeddingY, anchor.Y), Fixed64.Zero);
             return NavigationGuideStatus.Success;
         }
@@ -103,15 +105,16 @@ internal partial class NavigationPlanarSearch
         Vector2d center = prism.Center.ToVector2d();
         if (!NavigationPlanarWork.IsInsideGoalRegion(center, goalRegion))
             return blocked;
-        NavigationGuideStatus status = Trace(map, address.Index, map, address.Index, center, center, blocked);
+        NavigationGuideStatus status = Trace(map, address.Index, map, address.Index, center, center, medium, blocked);
         if (status == NavigationGuideStatus.Success)
-            endpoint = new NavigationResolvedEndpoint(node, address, _media, _request.Medium,
+            endpoint = new NavigationResolvedEndpoint(node, address, NavigationCell.ToMedia(medium), medium,
                 new Vector3d(center.X, _binding.EmbeddingY, center.Y), Fixed64.Zero);
         return status;
     }
 
     internal void BeginEdges(NavigationMediumStateRef current, bool incoming)
     {
+        _currentMedium = current.Medium;
         _currentMapOrdinal = current.Node.MapOrdinal;
         _currentMap = Graph.GetInstance(_currentMapOrdinal);
         _currentMap.TryGetSlotIndex(current.Node.CellSlot, out _current);
@@ -242,7 +245,7 @@ internal partial class NavigationPlanarSearch
         Vector2d start, end;
         Vector2d? bend = null;
         NavigationGuideStatus status;
-        if (this is NavigationSideViewSearch sideView)
+        if (this is NavigationSideViewSearch sideView && _currentMedium == TraversalMedium.Solid)
             status = _proof.TraceSideViewLeg(_world, Graph, fromMap, _binding, from, toMap, to,
                 _layerCount, sideView.Profile, _policy, _meter, out start, out end, out bend);
         else
@@ -253,7 +256,7 @@ internal partial class NavigationPlanarSearch
             end = destination.Center.ToVector2d();
             if (!NavigationPlanarWork.IsOrdinaryNeighbor(_topology, start, end))
                 return NavigationTraversalEdgeAdvanceStatus.Pending;
-            status = Trace(fromMap, from, toMap, to, start, end, NavigationGuideStatus.NoPath);
+            status = Trace(fromMap, from, toMap, to, start, end, _currentMedium, NavigationGuideStatus.NoPath);
         }
         if (status != NavigationGuideStatus.Success)
             return MapTraceFailure(status);
@@ -270,7 +273,7 @@ internal partial class NavigationPlanarSearch
         if (!costFits)
             return NavigationTraversalEdgeAdvanceStatus.CostOverflow;
 
-        neighbor = new NavigationMediumStateRef(node, _request.Medium);
+        neighbor = new NavigationMediumStateRef(node, _currentMedium);
         return NavigationTraversalEdgeAdvanceStatus.Edge;
     }
 
@@ -314,8 +317,9 @@ internal partial class NavigationPlanarSearch
     }
 
     private NavigationGuideStatus Trace(NavigationMapInstance fromMap, VoxelIndex from, NavigationMapInstance toMap,
-        VoxelIndex to, Vector2d start, Vector2d end, NavigationGuideStatus blocked) =>
+        VoxelIndex to, Vector2d start, Vector2d end, TraversalMedium medium, NavigationGuideStatus blocked) =>
         _proof.TraceBody(_world, Graph, _layerCount, _binding,
         NavigationPlanarWork.Pin(fromMap, from), NavigationPlanarWork.Pin(toMap, to), start, end,
-        _request.Radius, Fixed64.Zero, _media, _request.Capabilities, _policy, _meter, blocked);
+        _request.Radius, (this as NavigationSideViewSearch)?.Profile.AxisLength ?? Fixed64.Zero,
+        NavigationCell.ToMedia(medium), _request.Capabilities, _policy, _meter, blocked);
 }

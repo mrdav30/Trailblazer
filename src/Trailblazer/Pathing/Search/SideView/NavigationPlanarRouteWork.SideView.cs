@@ -15,7 +15,7 @@ internal sealed partial class NavigationPlanarRouteWork
     private NavigationGuideStatus AdvanceSideViewPoints(NavigationSideViewSearch sideView,
         ref NavigationAcquisitionSlice remaining)
     {
-        // Count before reserving exact payload bytes. Each counted or emitted support takes
+        // Count before reserving exact payload bytes. Each counted or emitted point takes
         // one work step. Emission writes its optional bend and anchor together.
         while (sideView.RouteSupportCursor < _length)
         {
@@ -27,11 +27,13 @@ internal sealed partial class NavigationPlanarRouteWork
             remaining.NodeRemaining--;
             int index = sideView.RouteSupportCursor++;
             var address = GetAddress(index);
-            var support = GetRouteSupport(address);
+            var medium = GetMedium(index);
+            var support = medium == TraversalMedium.Solid ? GetRouteSupport(address) : default;
             var previous = sideView.PreviousRouteSupport;
             bool previousOnLeft = previous.Left.X < support.Left.X;
-            int actionOrdinal = index != 0 && _request.AllowTransitions ? GetActionOrdinal(index - 1) : -1;
-            int bendOrdinal = index == 0 || actionOrdinal >= 0 ? NavigationAStarGuidePoint.OrdinaryOrdinal : previousOnLeft
+            int actionOrdinal = index != 0 && sideView.Request.AllowTransitions ? GetActionOrdinal(index - 1) : -1;
+            int bendOrdinal = index == 0 || actionOrdinal >= 0 || medium != TraversalMedium.Solid
+                ? NavigationAStarGuidePoint.OrdinaryOrdinal : previousOnLeft
                 ? NavigationPlanarWork.GetSideViewBendOrdinal(previous, support)
                 : NavigationPlanarWork.GetSideViewBendOrdinal(support, previous);
             if (_points == null)
@@ -43,7 +45,10 @@ internal sealed partial class NavigationPlanarRouteWork
             }
             else
             {
-                WriteSideViewAnchor(sideView, address, support, previousOnLeft, bendOrdinal);
+                if (medium == TraversalMedium.Solid)
+                    WriteSideViewAnchor(sideView, address, support, previousOnLeft, bendOrdinal);
+                else
+                    WriteCenterPoint(address, medium);
                 // Route-node ordinals exclude inserted bends. Stamp the emitted source once its landing exists.
                 if (actionOrdinal >= 0)
                     FillActionAt(_points, _instructions!, _pointWrite - 2, actionOrdinal, _actionWrite++);

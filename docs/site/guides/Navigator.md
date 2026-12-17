@@ -54,14 +54,14 @@ current waypoint. An exact request requires the final center. A ranged request
 may finish on the proved final segment after the accepted center enters the
 original goal region.
 
-Opt in to authored same-medium actions with `allowTransitions`. Once the
-controller accepts the action's source center, `PendingTransition` exposes the
-exact lease stamp. Use `PrepareActionFrameMotion` with that stamp for each
-host-controlled action frame. Complete with `CompletePendingTransition` after
-the accepted result reaches the exact destination center. The accepted landing
-selects the action's destination map, including at coincident layers. A wrong
-landing leaves the action held. A stale, cancelled, or completed stamp cannot
-submit another action frame or complete it again.
+Opt in to [authored actions](#guide-a-swimmer-or-flyer) with `allowTransitions`.
+Once the controller accepts the action's source center, `PendingTransition`
+exposes the exact lease stamp. Use `PrepareActionFrameMotion` with that stamp
+for each host-controlled action frame. Complete with `CompletePendingTransition`
+after the accepted result reaches the exact destination center. The accepted
+landing selects the action's destination map, including at coincident layers. A
+wrong landing leaves the action held. A stale, cancelled, or completed stamp
+cannot submit another action frame or complete it again.
 
 If a publication invalidates the guide between prepare and commit, the valid
 host pose still commits and the guide is released. A temporarily unavailable
@@ -71,6 +71,64 @@ occupancy ticket even when it has no authored navigation semantics. Queue
 authoritative changes from host callbacks and cell notifications for the next
 ordered command boundary. Dispose the controller to release guidance and
 occupancy.
+
+## Guide a swimmer or flyer
+
+Top-down and side-view controllers use the same
+[planar route proofs](Pathing.md#planar-guides-across-media) as direct guide
+callers. The navigation profile must allow every medium on the route, including
+detours. Give the body `TraversalCapability.Swim` for Liquid or
+`TraversalCapability.Fly` for Gas. Install the corresponding
+[Water](#swim-in-either-planar-mode) or [Fly](#fly-in-either-planar-mode) module
+on the actor.
+
+This fragment requests a side-view route from a supported Solid anchor into a
+pool. It assumes the host has published a swim entry and refreshed support.
+
+```csharp
+var end = TraversalMedium.Liquid;
+var status = navigator
+    .ApplySideViewGuidedTrekRequest(
+        shore, pool, policy.Key,
+        PathAlgorithm.AStar, budget,
+        allowTransitions: true,
+        destinationMedium: end);
+```
+
+For top-down use `ApplyGuidedTrekRequest` without a source argument. Both
+requests default to `CurrentMedium` at the destination. A medium change always
+requires a map action, even when both states occupy the same cell.
+
+1. **Approach.** Follow the normal prepare, resolve and commit sequence. Liquid
+   and Gas target cell centers. Each step sweeps the actual circle or upright
+   capsule. A clip along the request keeps the waypoint. An off-segment
+   correction commits the physical pose and retires the route.
+2. **Act.** At `PendingTransition`, use its exact stamp with
+   `PrepareActionFrameMotion` for each host-controlled frame. Pass
+   `canFly: true` to start an action from Gas. The host owns the trajectory and
+   any grip, breach or landing checks. Resolve and commit as usual.
+3. **Handoff.** Call `CompletePendingTransition` after the accepted pose reaches
+   the exact destination and its cell resolves. Side-view Solid needs walkable
+   support, Liquid needs fresh wet contact, and Gas needs `canFly: true`. Retry
+   a rejected landing with the same stamp. Only successful completion changes
+   `CurrentMedium` and publishes the new medium on the occupied cell.
+4. **Continue.** For swimming, return water contact with each accepted pose. For
+   flight, pass `default(NavigationInput2D).WithFlightPermission(canFly)` to
+   `PrepareFrameMotion` every frame. The guide supplies direction. Missing
+   admission or a removed module pauses cursor progress. Passive water or
+   gravity can still move the body. Refresh evidence after restoring a
+   [checkpoint](Serialization.md) and let the controller reacquire the route.
+
+An admitted manual swim, breach, climb or flight replaces guidance. Enabled
+Water controls wet motion first, then climb and flight take priority over
+ordinary jump and fall. A denied override leaves the guide available.
+[Profile replacement](#replace-planar-locomotion-between-fixed-frames) takes
+effect between frames. Removing a slot retires its active state without
+completing an action.
+
+See the
+[round-trip tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Media.cs)
+for scheduled entry, partial movement and the return to Solid.
 
 ## Side-view Navigator2D
 
@@ -219,12 +277,11 @@ surface. Check `IsDrowning` for the host's damage policy. Report
 (`null`) ends water control and preserves elapsed exposure.
 
 With fresh contact, enabled Water takes priority over climbing, flight, ordinary
-movement and carrier motion. It cancels guidance without completing a held
-action or changing the route medium. Omitted swim input or a missing Swim
-capability leaves passive braking, buoyancy and breath timing active.
-`IsInLiquid` includes passive motion. `IsSwimming` requires an admitted command.
-Retuning keeps compatible motion and exposure. Disabling or removing Water
-clears both.
+movement and carrier motion. A manual swim leaves the route without completing a
+held action. In the absence of a manual or guided swim command, passive braking,
+buoyancy and breath timing remain active. `IsInLiquid` includes passive motion.
+`IsSwimming` requires an admitted command. Retuning keeps compatible motion and
+exposure. Disabling or removing Water clears both.
 
 To breach in side-view, press Jump at the surface with Jump installed, the Jump
 capability and `CanBreachWater` enabled. The launch uses jump speed times
@@ -325,10 +382,11 @@ direction actively brakes toward hover.
   gravity after steering. Full compensation is the default. With less, an idle
   flyer can sink and descent can exceed its steering target.
 
-Admitted flight cancels manual jump and hold input, carrier motion, sliding and
-controlled descent for the step. It replaces the current guide and retires a
-held action without completing it. It never changes the route medium or proves a
-guided Gas leg. To resume guidance, request a route from the new pose.
+Admitted manual flight cancels manual jump and hold input, carrier motion,
+sliding and controlled descent for the step. It replaces the current guide and
+retires a held action without completing it. It never changes the route medium
+or proves a guided Gas leg. To resume guidance, request a route from the new
+pose.
 
 Read `Locomotion.Fly.IsFlying` and `FrameVelocity` on the installed module after
 commit. A blocked axis loses its flight speed. An accepted walkable landing ends
@@ -603,11 +661,12 @@ spatial transfer modes, see
 
 ### Following a side-view guide
 
-Call `ApplySideViewGuidedTrekRequest` with the source and destination support
-addresses, area policy, search algorithm, and work budget. The accepted capsule
-center must initially equal the canonical source anchor and have walkable host
-support. The support address is independent of the physical cell occupied by the
-center. Use `RefreshSupport()` to seed the host sample between frames.
+For a Solid route, call `ApplySideViewGuidedTrekRequest` with the source and
+destination support addresses, area policy, search algorithm, and work budget.
+The accepted capsule center must initially equal the canonical source anchor and
+have walkable host support. The support address is independent of the physical
+cell occupied by the center. Use `RefreshSupport()` to seed the host sample
+between frames.
 
 Immediate acquisition is the default. In Scheduled mode, waiting frames still
 run the free motor. If the accepted center moves while waiting, the controller
@@ -663,14 +722,16 @@ next prepared frame. A notification failure surfaces after the accepted change.
 A recovering side-view trek waits to reacquire if support is temporarily lost
 while a scheduled result is pending.
 
-Pass `allowTransitions: true` to use authored Solid-to-Solid actions. The
-controller holds at the accepted source anchor and exposes `PendingTransition`.
-For each action frame, pass that instruction and the host's upright target to
-`PrepareActionFrameMotion`, then resolve and commit through the usual barrier.
-The host owns the trajectory. Call `CompletePendingTransition` after the exact
-destination center is accepted with fresh walkable support. A displaced or
-unsupported landing returns `InvalidEnd` and the host can continue the held
-action. A cancelled, stale, or consumed token cannot submit another action.
+For [changes of medium](#guide-a-swimmer-or-flyer), use the destination medium's
+admission rules. Pass `allowTransitions: true` for Solid-to-Solid actions as
+well. The controller holds at the accepted source anchor and exposes
+`PendingTransition`. For each action frame, pass that instruction and the host's
+upright target to `PrepareActionFrameMotion`, then resolve and commit through
+the usual barrier. The host owns the trajectory. Call
+`CompletePendingTransition` after the exact destination center is accepted with
+fresh walkable support. A displaced or unsupported landing returns `InvalidEnd`
+and the host can continue the held action. A cancelled, stale, or consumed token
+cannot submit another action.
 
 ## Setup
 

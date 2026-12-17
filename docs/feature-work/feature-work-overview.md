@@ -22,19 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Planar and Spatial Locomotion Parity](2026-12-07-planar-locomotion-profiles-plan.md)
-  - Public `NavMotor2D` and `Navigator2D` share the planar motor lifecycle.
-    Both dimensions support `ILocomotion` discovery and per-actor copies of
-    shared tuning through `CreateForActor()`. Both planar modes support gradual
-    movement and braking. Side-view adds air control, ordinary fall limits,
-    controlled descent, tuned jumps, carrier departure and steep-slope
-    sliding. Both motors share the fall speed clamp and the calculation for
-    downhill speed under braking and friction.
-    Both planar modes support manual flight with fresh host admission. Spatial
-    and side-view Fly share vertical speed and gravity compensation. Both planar
-    modes now sample liquid at the accepted pose. Water shares drag, buoyancy
-    and breath timing with spatial movement. Side-view now supports ladder travel,
-    detach jumps and ledge mantles with host clearance.
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
   - Commit spatial jumps only when the host accepts the launch. Collect other
     improvements to 3D as planar modules establish stronger shared behavior.
@@ -59,6 +46,11 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md)
+  - Both planar modes support standalone motors, per-actor profiles and guided
+    swimming and flight through authored transitions. Side-view also supports
+    jump, fall, carrier departure, sliding, climbing and mantling.
 
 - [Heightmap Grounding Alongside Mesh Physics](done/2026-12-07-heightmaps-and-mesh-physics-plan.md)
   - The adapter test suite demonstrates both grounding paths in one fixed

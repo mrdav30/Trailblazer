@@ -18,23 +18,34 @@ public sealed partial class NavMotor2D
     private bool _preparedWater;
     private bool _swimRequested;
 
-    internal bool TryPrepareManualMotion(in NavigationInput2D input, out NavigationPose2D target)
+    internal bool HasFreshWater =>
+        Locomotion.WaterContact is { IsWet: true } && _context.FrameCount - _waterFrame <= 1;
+
+    internal bool TryPrepareManualMotion(in NavigationInput2D input, out NavigationPose2D target, bool deferPassiveWater = false)
     {
         // Contact is evidence for the next step only. A saved velocity alone never admits swimming.
         if (Locomotion.Water is { IsEnabled: true } water)
         {
             _swimRequested = input.SwimDirection.HasValue && water.CanSwim
                 && (_capabilities & TraversalCapability.Swim) != 0;
-            if (Locomotion.WaterContact is { IsWet: true } contact && _preparedEpoch.Frame - _waterFrame <= 1)
+            if (HasFreshWater)
             {
+                if (deferPassiveWater && !_swimRequested && !CanBreach(input, water, Locomotion.WaterContact!.Value))
+                {
+                    target = default;
+                    return false;
+                }
                 _preparedWater = true;
-                target = PrepareWater(input, water, contact);
+                target = PrepareWater(input, water, Locomotion.WaterContact!.Value);
                 return true;
             }
         }
         return input.ClimbDirection.HasValue && TryPrepareClimb(input, out target)
             || TryPrepareFlight(input, out target);
     }
+
+    private bool CanBreach(in NavigationInput2D input, WaterLocomotion2D water, NavigationWaterContact2D contact) =>
+        AllowsLaunch(input) && water.CanBreachWater && !contact.IsSubmerged(Pose.Center);
 
     private NavigationPose2D PrepareWater(in NavigationInput2D input, WaterLocomotion2D water,
         NavigationWaterContact2D contact)
@@ -52,7 +63,7 @@ public sealed partial class NavMotor2D
         var buoyancy = WaterControl.BuoyancyStep(Multiply(settings.Gravity, delta), water.BuoyancyFactor);
         _preparedMove = Add(velocity, new Vector2d(default, buoyancy));
 
-        if (AllowsLaunch(input) && water.CanBreachWater && !contact.IsSubmerged(Pose.Center))
+        if (CanBreach(input, water, contact))
         {
             // Swim already owns X. Only the upward impulse can become a held jump.
             _preparedVertical = FixedMath.Max(Fixed64.Zero, _preparedMove.Y);

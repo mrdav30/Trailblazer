@@ -566,7 +566,7 @@ public sealed partial class Navigator2DTests
         firstSuccess.Should().BeInRange(1, 127);
 
         NavigationGuideStatus Proof(Vector2d start, Vector2d end, NavigationWorkBudget budget) =>
-            context.Pathing.ValidateTopDownMotion("plane", binding, start, end, Fixed64.Quarter, Policy.Key,
+            context.Pathing.ValidatePlanarMotion("plane", binding, start, end, Fixed64.Quarter, Policy.Key,
                 TraversalMedium.Solid, TraversalCapability.None, budget);
     }
 

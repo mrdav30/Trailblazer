@@ -275,7 +275,7 @@ At 16 Hz on one Ubuntu CPU with tiering off, six alternating runs per case
 compared `787041c` with the fix. After 4,096 warmup frames, 32,768 complete
 frames with stationary input took a median 1,791 → 1,821 ns/frame on the
 ramp and 1,286 → 1,229 on flat ground. The
-[side-view cycle](../2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements)
+[side-view cycle](2026-12-07-planar-locomotion-profiles-plan.md#slide-measurements)
 took 1,082 → 1,048 ns/frame with identical travel. All allocated 0 B.
 Timing ranges overlapped in each comparison.
 

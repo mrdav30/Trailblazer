@@ -16,10 +16,11 @@ namespace Trailblazer.Navigation;
 /// <summary>Records a planar destination and its acquisition options independently of any guide.</summary>
 internal struct Navigator2DTrekRecord : IRecordable
 {
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
 
     internal NavigationCellAddress Source;
     internal NavigationCellAddress Destination;
+    internal TraversalMedium DestinationMedium;
     internal Fixed64 ArrivalRadius;
     internal NavigationAreaPolicyKey Policy;
     internal NavigationWorkBudget Budget;
@@ -36,6 +37,7 @@ internal struct Navigator2DTrekRecord : IRecordable
         ChronicleGuard.ThrowIfTrue(schema != CurrentSchemaVersion, message: "Serialized planar trek schema is missing or unsupported.");
         LookAddress(chronicler, ref Source, "Source");
         LookAddress(chronicler, ref Destination, "Destination");
+        RecordValues.Look(chronicler, ref DestinationMedium, "DestinationMedium", TraversalMedium.Unknown);
         RecordValues.Look(chronicler, ref ArrivalRadius, "ArrivalRadius", Fixed64.Zero);
         string? policy = Policy.PolicyId;
         long revision = Policy.Revision;

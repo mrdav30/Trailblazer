@@ -42,7 +42,7 @@ public abstract partial class Navigator2D
         if (_formationGoalChosen || groupTarget.TravelMode != MovementGroupTravelMode.Formation)
             return false;
         var status = _context.Pathing.ResolveTopDownEndpoint(_requestedGoal.MapId, groupTarget.Destination.ToVector2d(),
-            NavigationProfile.Radius, _policy, _medium, NavigationProfile.Capabilities, _budget, out var address);
+            NavigationProfile.Radius, _policy, _destinationMedium, NavigationProfile.Capabilities, _budget, out var address);
         if (status != NavigationGuideStatus.Success)
             return false;
         _formationGoalChosen = true;

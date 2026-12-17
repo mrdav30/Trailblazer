@@ -25,7 +25,10 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     private readonly TrailblazerWorldContext _context;
     private readonly string _mapId;
     private readonly NavigationPlanarBinding _binding;
-    private readonly TraversalMedium _medium;
+    private TraversalMedium _medium;
+
+    /// <summary>Gets the committed route medium. Only completion of an authored action can switch it during a trek.</summary>
+    public TraversalMedium CurrentMedium => _medium;
     private readonly IDisposable _resetHook;
     private NavigationGuideLease? _guide;
     private NavigationAreaPolicyKey _policy;
@@ -144,7 +147,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         => PrepareFrameMotion(new NavigationInput2D(move, false));
 
     /// <summary>Stages native movement, facing, jump, flight, climbing or swimming without publishing accepted state.</summary>
-    /// <remarks>Water, climbing and flight replace guidance and skip carrier motion, in that priority order.</remarks>
+    /// <remarks>Manual water, climb and flight commands take priority in that order. Use WithFlightPermission for a guided Gas leg.</remarks>
     public void PrepareFrameMotion(in NavigationInput2D input)
     {
         EnsureIdle();
@@ -152,8 +155,10 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         BeginPrepareFrame();
         try
         {
-            // Manual locomotion leaves the route without advancing a guide or completing a held action.
-            if (_motor.TryPrepareManualMotion(input, out var manual))
+            // Defer passive water until we know whether the guide supplies a swim command.
+            bool manualMove = input.Move.HasValue && Locomotion.Move.IsEnabled;
+            bool volume = !manualMove && HasVolumeIntent;
+            if (_motor.TryPrepareManualMotion(input, out var manual, deferPassiveWater: volume))
             {
                 ResetGuidance();
                 SubmitPreparedTarget(manual, isAction: false);
@@ -162,10 +167,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
             Vector2d center = Pose.Center;
             bool carrierSampled = false;
-            if (!input.Move.HasValue || !Locomotion.Move.IsEnabled)
+            if (!manualMove)
             {
                 if (_binding.Mode == NavigationMode2D.SideView && _motor.CanStartJump(input))
                     ResetGuidance();
+                else if (volume)
+                {
+                    SubmitPreparedTarget(PrepareVolumeFrame(input), isAction: false);
+                    return;
+                }
                 else
                 {
                     AdvanceAcquisition();
@@ -206,7 +216,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             Vector2d velocity = _motor.Reconcile(result, _actionFrame, out Fixed64 motorVertical);
             bool acceptedTarget = accepted.Center == request.Target.Center;
             string? actionMap = GetAcceptedActionMap(accepted.Center);
-            bool? acceptedGuidedSegment = _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue
+            bool? acceptedGuidedSegment = _volumePrepared || _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue
                 ? NavMotor2D.IsOnSegment(Pose.Center, request.Target.Center, accepted.Center) : null;
             string? preparedMap = (acceptedTarget ? _preparedDestinationMap : null)
                 ?? (acceptedGuidedSegment == true ? _preparedRegionalMap : null);
@@ -216,7 +226,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 out var acceptedMapId, CurrentMapId, preferredMap);
             Vector2d previousCenter = Pose.Center;
             _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical);
-            CommitActionMotion(actionMap != null);
+            CommitActionMotion(actionMap != null && cell.HasValue);
             CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
                 acceptedGuidedSegment);
             if (cellStatus != NavigationCommittedCellResolveStatus.Unavailable)
@@ -244,6 +254,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _motor.BeginFrame();
         _motor.NavigatorBusy = true;
         _mayAdvance = false;
+        _volumePrepared = false;
         _sideViewStagePrepared = false;
         _preparedDestinationMap = null;
         _preparedRegionalMap = null;
@@ -315,7 +326,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         if (!_requiresConnector || target != waypoint)
         {
-            status = _context.Pathing.ValidateTopDownMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
+            status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
                 _policy, _medium, NavigationProfile.Capabilities, _budget, (CurrentMapId, address.MapId));
         }
         if (status == NavigationGuideStatus.Success)
@@ -352,6 +363,11 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         if (_guide is not NavigationGuideLease route)
             return;
+        if (_medium != TraversalMedium.Solid)
+        {
+            CommitVolumeStep(route, acceptedRequestedTarget, acceptedMapId, acceptedGuidedSegment);
+            return;
+        }
         if (_binding.Mode == NavigationMode2D.SideView)
         {
             CommitSideViewStage(route, acceptedRequestedTarget, previousCenter, requestedCenter, acceptedMapId,
@@ -364,18 +380,39 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             ref reachedTarget))
             return;
         reachedTarget = reachedTarget || IsAcceptedRegionalArrival(route, acceptedMapId, acceptedGuidedSegment);
-        bool arrived = reachedTarget && guide.CurrentStepIndex == guide.StepCount - 1;
-        if (reachedTarget && HoldActionIfPresent(route))
-            return;
-        NavigationGuideStatus status = reachedTarget ? guide.TryAdvanceStep() : guide.Status;
-        if (status != NavigationGuideStatus.Success)
-            ApplyGuideStatus(status);
-        else if (reachedTarget)
+        if (reachedTarget)
+            AcceptPlanarAnchor(route, canonical: true);
+        else
+            CheckGuideStatus(route);
+    }
+
+    private bool CheckGuideStatus(NavigationGuideLease route)
+    {
+        var status = route.Status;
+        if (status == NavigationGuideStatus.Success)
+            return true;
+        ApplyGuideStatus(status);
+        return false;
+    }
+
+    private void AcceptPlanarAnchor(NavigationGuideLease route, bool canonical)
+    {
+        if (_allowTransitions && HoldActionIfPresent(route))
         {
-            ReleaseConnectorValidation();
-            if (arrived)
-                FinishArrival();
+            _resumeSideView &= !canonical;
+            return;
         }
+        bool arrived = route.CurrentStepIndex == route.StepCount - 1;
+        var status = route.TryAdvancePlanarStep();
+        if (status != NavigationGuideStatus.Success)
+        {
+            ApplyGuideStatus(status);
+            return;
+        }
+        _resumeSideView &= !canonical;
+        ReleaseConnectorValidation();
+        if (arrived)
+            FinishArrival();
     }
 
     private bool IsAcceptedRegionalArrival(NavigationGuideLease route, string? acceptedMapId, bool? acceptedRegionalSegment) =>

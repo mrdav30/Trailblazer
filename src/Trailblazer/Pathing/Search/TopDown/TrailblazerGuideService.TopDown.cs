@@ -38,4 +38,23 @@ public sealed partial class TrailblazerGuideService
         return pathing.RunTopDownRoute(start, end, radius, areaPolicy, medium, capabilities, algorithm, budget,
             default, out _, out _, pathing.NavigationAStarAdmissionGate.PayloadCache, out guide, allowTransitions, arrivalRadius);
     }
+
+    /// <summary>Acquires a top-down guide with explicit start and destination media.</summary>
+    /// <remarks>
+    /// Each step uses the cell center and sweeps the profile circle in its own medium.
+    /// Only enabled authored actions may change medium, within the profile's allowed media.
+    /// An arrival radius admits reachable anchors in the destination medium on the destination map.
+    /// Dispose each successful lease.
+    /// </remarks>
+    public NavigationGuideStatus RequestTopDownGuide(NavigationCellAddress start, NavigationCellAddress end,
+        in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, TraversalMedium startMedium,
+        TraversalMedium endMedium, PathAlgorithm algorithm, NavigationWorkBudget budget,
+        out NavigationTopDownGuideLease guide, bool allowTransitions = false, Fixed64? arrivalRadius = null)
+    {
+        var status = RequestPlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.TopDown,
+            startMedium, endMedium, profile.AllowedMedia, algorithm, budget, out var lease,
+            allowTransitions, arrivalRadius);
+        guide = new NavigationTopDownGuideLease(lease);
+        return status;
+    }
 }

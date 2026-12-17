@@ -68,9 +68,9 @@ loading.
 
 Install [`WithFly()`](site/guides/Navigator.md#fly-in-either-planar-mode), give
 the body `TraversalCapability.Fly`, and send direction and a fresh host grant
-with `NavigationInput2D.WithFlight` each step. Existing profiles keep ordinary
-movement. Rebuild consumers that pass the expanded input struct. Admitted flight
-replaces the current guide without completing a held action.
+with `NavigationInput2D.WithFlight` each manual step. Existing profiles keep
+ordinary movement. Admitted manual flight replaces the current guide without
+completing a held action.
 
 ### Supply physical water contact for swimming
 
@@ -94,12 +94,35 @@ install `WithClimb()`, grant `TraversalCapability.Climb`, and bind
 keep their completion workflow. Sending `WithClimb` and successfully grabbing
 the ladder cancels that action.
 
+### Guide planar actors across media
+
+Rebuild callers of `Navigator2D.ApplyGuidedTrekRequest` and
+`ApplySideViewGuidedTrekRequest`. The extended overloads now take an optional
+`destinationMedium` that defaults to `CurrentMedium`. To enter water, for
+example, author a swim entry, include Liquid in `AllowedMedia`, enable swimming
+as above and pass
+`allowTransitions: true, destinationMedium: TraversalMedium.Liquid`. Even a
+Solid-to-Solid trek can now use authored detours through media the profile
+permits. Restrict `AllowedMedia` to Solid for ground-only routes.
+
+For guided flight, supply `WithFlightPermission(true)` each permitted frame and
+let the guide choose the direction. Pass `canFly: true` to
+`PrepareActionFrameMotion` when leaving Gas and to `CompletePendingTransition`
+when entering Gas. Liquid requires fresh water contact. Side-view Solid requires
+walkable support. Only completion of the exact accepted action changes
+`CurrentMedium` during traversal.
+
+Direct guide callers can pass a `NavigationAgentProfile2D`, `startMedium` and
+`endMedium` to `RequestTopDownGuide`, `ScheduleTopDownGuide`,
+`RequestSideViewGuide` or `ScheduleSideViewGuide`. Set `allowTransitions: true`
+to permit authored handoffs and read `CurrentMedium` on the lease. Existing
+single-medium overloads keep their original routing scope.
+
 ### Recreate or migrate planar Navigator saves
 
-`Navigator2D` writes and reads schema 4 for every profile. The schema 4 payload
-stores pose, velocity, facing, and locomotion continuation in the required
-`Motor` record. Older readers reject schema 4. The current reader rejects schema
-2 and 3 saves before changing the live controller.
+`Navigator2D` requires schema 5 and its optional `Trek` requires schema 3. The
+reader rejects older records, including shell schema 4 and trek schema 2, before
+changing the live controller. This applies to JSON and Standard MemoryPack.
 
 Keep a compatible older Trailblazer build available to open old saves. To
 restart from an old save on the current version, export the host state with that
@@ -109,19 +132,19 @@ is required, implement and verify a host-owned conversion to the new record
 format. Write a new save with the current build before sharing it. Keep separate
 copies for hosts that still use the older format.
 
-Applications can keep using Chronicler with `Navigator2D`. Save inspectors and
-host-owned converters that read former top-level motion fields must read them
-under `Motor` in schema 4. The wire change applies to JSON and Standard
-MemoryPack.
+Keep using Chronicler with `Navigator2D`. Save inspectors and converters should
+read motion under `Motor`, the committed route medium under `Medium`, and the
+requested medium under `Trek.DestinationMedium`. For a converted single-medium
+trek, set the destination medium to the recorded current medium. Restore fresh
+support, water contact or flight permission before resuming guidance.
 
 Both standalone and nested `NavMotor2D` records now require motor schema 11.
-Recreate development snapshots that used motor schemas 1 through 10, including
-those inside a schema 4 Navigator. Restore the same `InstalledKinds` and
-matching Move, Jump, Fall, Platform, and optional Slide, Fly, Water and Climb
-tuning. The side-view `Platform` child stores the transfer policy, enablement,
-and inherited speed. Save inspectors should read controlled descent under the
-side-view `Fall` child. The motor requires `Center`, `Velocity` and
-`VerticalVelocity` even at rest.
+Recreate development snapshots that used motor schemas 1 through 10. Restore the
+same `InstalledKinds` and matching Move, Jump, Fall, Platform, and optional
+Slide, Fly, Water and Climb tuning. The side-view `Platform` child stores the
+transfer policy, enablement, and inherited speed. Save inspectors should read
+controlled descent under the side-view `Fall` child. The motor requires
+`Center`, `Velocity` and `VerticalVelocity` even at rest.
 
 Settings-only jumps retain their original arc. Opt into
 [tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with

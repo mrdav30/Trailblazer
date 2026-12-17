@@ -1,7 +1,7 @@
 # Planar and Spatial Locomotion Parity
 
-Give planar and spatial callers the same integration choices. Hosts will be able
-to run public `NavMotor2D` or `NavMotor` directly, or use `Navigator2D` or `Navigator`
+Give planar and spatial callers the same integration choices. Hosts can
+run public `NavMotor2D` or `NavMotor` directly, or use `Navigator2D` or `Navigator`
 to combine the motor with guidance, map proofs, and occupancy. Both motor
 paths let hosts select and tune locomotion modules through a profile and replace
 that profile at the supported fixed-frame boundary. Agents can move, jump,
@@ -9,9 +9,9 @@ fall, ride platforms, slide, swim, fly, and climb in the modes that represent
 those behaviors. Ship usable defaults and cover setup, accepted motion, and
 module transitions through both entry points.
 
-[Spatial profile setup](../site/guides/NavMotor.md#setup-and-locomotion-profiles) ·
-[Planar profile setup](../site/guides/Navigator.md#configure-planar-locomotion) ·
-[Original 2D parity contract](done/twoDimensionalNavigationPlan.md#records-proof-identity-and-parity-gates).
+[Spatial profile setup](../../site/guides/NavMotor.md#setup-and-locomotion-profiles) ·
+[Planar profile setup](../../site/guides/Navigator.md#configure-planar-locomotion) ·
+[Original 2D parity contract](twoDimensionalNavigationPlan.md#records-proof-identity-and-parity-gates).
 
 ## Standalone components and shared rules
 
@@ -45,8 +45,8 @@ where those differences matter for locomotion.
 | [Slide](#5-side-view-steep-slope-sliding) | Done (`1c5d29c`) | Optional side-view Slide uses a steep witness, braking and clipped downhill travel. |
 | [Fly](#6-flight) | Done (`acc88c6`) | Both planar modes accept host-admitted flight, including hover and side-view ascent and descent. |
 | [Water](#7-swimming) | Done (`73ac5f0`) | Both modes swim from fresh contact. Side-view adds buoyancy and a confirmed surface breach. |
-| [Climb](#8-climbing-and-mantling) | Implemented | Side-view actors can grab, climb, jump away and mantle onto supported exits. |
-| [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
+| [Climb](#8-climbing-and-mantling) | Done (`3275c32`) | Side-view actors can grab, climb, jump away and mantle onto supported exits. |
+| [Navigator integration](#9-navigator-integration-across-modules) | Done | Both planar modes follow mixed routes through explicit action handoffs and accepted flight or swimming. |
 
 ## Profile setup
 
@@ -107,7 +107,7 @@ Spatial profiles require Move, Fall, and Platform. The default also installs
 Jump, Slide, Water, Fly, and Climb as optional modules. The planar columns
 describe existing behavior and the corresponding behavior this plan delivers.
 “N/A” marks mechanics that require an axis or support model the mode lacks.
-[Spatial profile and module contracts](../site/guides/NavMotor.md#setup-and-locomotion-profiles).
+[Spatial profile and module contracts](../../site/guides/NavMotor.md#setup-and-locomotion-profiles).
 
 Both planar modes use an X/Z map layer at a fixed world Y embedding. The host
 owns the body's physical world Y. Top-down uses both planar axes for movement
@@ -125,12 +125,12 @@ horizontal input and an upright body.
 | Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | Fly across the plane with a host grant. Vertical flight is **N/A**. | Fly horizontally or vertically, hover and return to fall or landing. | Share vertical steering and residual gravity. Both planar modes reuse Move acceleration and clipping. |
 | Climb | Host-probed attachment, climbing, detach, and mantle validation. | Use authored transitions for projected height changes. | Manual grip, finite travel, detach jumps and confirmed ledge exits. | Share descent permission, ledge eligibility and detach steering. Keep geometry and authored-action handoff with their owners. |
 
-`Navigator2D` binds a navigation medium at construction and samples physical
-support separately. Treat liquid and gas route eligibility as routing policy.
+`Navigator2D` starts in the configured medium and changes it on accepted
+host action completion. It samples physical support separately. Treat liquid and gas route eligibility as routing policy.
 Swimming and flight use explicit host-supplied physical state.
 Likewise, an authored jump or ladder uses the guide's exact action token and the
-host's accepted landing before guidance advances. [Planar routing and actions](../site/guides/Pathing.md#retained-top-down-guides) ·
-[Side-view guide lifecycle](../site/guides/Navigator.md#following-a-side-view-guide).
+host's accepted landing before guidance advances. [Planar routing and actions](../../site/guides/Pathing.md#retained-top-down-guides) ·
+[Side-view guide lifecycle](../../site/guides/Navigator.md#following-a-side-view-guide).
 
 Both dimensions share the closed-motion-frame replacement guard, jump allowance,
 and [module ownership](#module-ownership). Replacement clears outgoing module
@@ -138,8 +138,8 @@ transients and retains unchanged slots. The planar motor preserves accepted
 motion, spent launches, and support. Spatial and side-view motors require `LocomotionKind.Core`
 (Move, Platform and Fall). Side-view adds Jump at positive jump speed and optional Slide. Top-down
 starts with Move. Both planar modes can add Water and Fly. Check enablement separately.
-[Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
-[Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
+[Spatial lifecycle owner](../../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
+[Planar continuation owner](../../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
 
 ## NavMotor2D extraction
 
@@ -147,7 +147,7 @@ The extraction established one internal `NavMotor2D` step for both planar modes.
 It combined native target synthesis and accepted-motion reconciliation over the
 same per-actor `LocomotionHandler2D`. `Navigator2D` initially stored the motor
 inline. This was the starting point for the public motor phase.
-[Planar motor](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs).
+[Planar motor](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs).
 
 At extraction, `Navigator2D` retained the fixed-frame transaction, host callbacks,
 guide selection and proofs, authored-action tokens, accepted pose and velocity
@@ -158,8 +158,8 @@ the guide check and reuse that displacement in the fallback if the stage
 rejects. Stage checked reconciliation before publishing any accepted state.
 The host resolves the Gravitas bodies once per batch. `GravitasNavigator2D`
 binds each body, verifies the resolve and samples support and carrier identity.
-[Planar prepare and commit](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs) ·
-[Gravitas frame order](../site/guides/Gravitas.md#one-fixed-frame).
+[Planar prepare and commit](../../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs) ·
+[Gravitas frame order](../../site/guides/Gravitas.md#one-fixed-frame).
 
 ### First implementation checks
 
@@ -204,8 +204,8 @@ entry points, including fixed-point rounding and release and redeployment.
 When controlled descent landed, ordinary planar profiles wrote schema 2 and
 opt-in profiles wrote schema 3. The record captured committed vertical
 continuation and the tuning needed to match the installed profile. Hosts
-replay the request as input. [Side-view input and tuning](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
-[Planar records](../site/guides/Serialization.md#planar-navigator-records).
+replay the request as input. [Side-view input and tuning](../../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
+[Planar records](../../site/guides/Serialization.md#planar-navigator-records).
 
 The host-resolved tests cover release, redeployment, a fixed-point half-unit
 rounding tie, runtime profile disable, and continuation with matching tuning
@@ -229,7 +229,7 @@ per-actor `NavMotor2D` with a world context, planar mode, initial physical state
 and optional profile. The direct path works with zero admitted navigation maps.
 Use a reference owner for the live motor so copying a value cannot duplicate
 prepared state while sharing the handler.
-[Spatial two-phase contract](../site/guides/NavMotor.md#the-two-phase-frame-contract).
+[Spatial two-phase contract](../../site/guides/NavMotor.md#the-two-phase-frame-contract).
 
 1. Expose one prepare, accept, and abort lifecycle. The host supplies intent and
    current evidence, resolves the target, and returns the accepted pose and
@@ -271,8 +271,8 @@ complete controller state before applying it. Standalone recording rejects
 reentrant motor operations and a changed frame or world before applying the
 snapshot. The current reader rejects schemas 2 and 3. Hosts continue to
 refresh physical support after loading.
-[Direct motor guide](../site/guides/NavMotor.md#drive-a-planar-motor-directly) ·
-[Planar save migration](../MIGRATION.md#recreate-or-migrate-planar-navigator-saves).
+[Direct motor guide](../../site/guides/NavMotor.md#drive-a-planar-motor-directly) ·
+[Planar save migration](../../MIGRATION.md#recreate-or-migrate-planar-navigator-saves).
 
 The standalone tests cover map-free motion, clipping with the captured step,
 carrier admission, and JSON and MemoryPack continuation. The warmed standalone
@@ -297,8 +297,8 @@ Like spatial `FallLocomotion`, `LocomotionProfile2D` now exposes
 `ControlledDescentControlMultiplier`. The three-argument
 `WithControlledDescent` validates the fraction from zero to one. The original
 overload retains full steering.
-[Spatial descent contract](../site/guides/NavMotor.md#fall-preserving-controlled-descent)
-· [Original gameplay requirement](done/issue-evidence.md#trb-issue-104---falling-has-no-fall-preserving-controlled-descent-contract).
+[Spatial descent contract](../../site/guides/NavMotor.md#fall-preserving-controlled-descent)
+· [Original gameplay requirement](issue-evidence.md#trb-issue-104---falling-has-no-fall-preserving-controlled-descent-contract).
 
 `NavMotor2D.PrepareTarget` now builds manual targets for both entry points.
 The same held request, installed profile, and negative committed motor speed
@@ -311,8 +311,8 @@ their certified or host-supplied targets.
 Swap tuning between fixed frames. Steering introduced motor schema 2 for
 all profiles. Move introduced motor schema 3 and Jump introduced schema 4. Navigator schema 4 stays
 unchanged. The host restores matching tuning and replays held intent.
-[Side-view input](../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
-[Motor records](../site/guides/Serialization.md#standalone-planar-motor-records).
+[Side-view input](../../site/guides/Navigator.md#prepare-and-commit-side-view-motion) ·
+[Motor records](../../site/guides/Serialization.md#standalone-planar-motor-records).
 
 At 16 Hz, the shared Gravitas resolve accepted horizontal speeds of 8, 3,
 and 0 for full, 3/8, and zero control. The free-fall actor retained speed 8.
@@ -343,7 +343,7 @@ remains inconclusive. Local captures are under `artifacts/descent-steering`.
 
 #### Move
 
-[`WithMove()`](../site/guides/Navigator.md#tune-planar-movement) opts into
+[`WithMove()`](../../site/guides/Navigator.md#tune-planar-movement) opts into
 the spatial Move acceleration defaults. Existing settings retain immediate
 response. `MoveLocomotion2D` adds separate ground and air rates for acceleration
 and braking, plus an optional air speed cap. Top-down uses the whole vector.
@@ -360,7 +360,7 @@ and bounds velocity changes with the same planar rounding rules.
 The handler keeps voluntary velocity separate from accepted body velocity.
 Commit scales clipped components and excludes carry, gravity, and authored
 actions. Replacing gradual tuning preserves that state. Disabling it clears
-the state. Move introduced [motor schema 3](../site/guides/Serialization.md#standalone-planar-motor-records)
+the state. Move introduced [motor schema 3](../../site/guides/Serialization.md#standalone-planar-motor-records)
 with matching tuning, superseded by Jump. Tests cover carrier replay and transactional rejection
 through JSON and MemoryPack.
 
@@ -393,7 +393,7 @@ Local captures are under `artifacts/planar-move`.
 
 #### Jump
 
-[Side-view jump tuning](../site/guides/Navigator.md#tune-side-view-jumps)
+[Side-view jump tuning](../../site/guides/Navigator.md#tune-side-view-jumps)
 opts into the spatial impulse order. Gravity applies before launch. An extra
 jump adds to remaining ascent. Settings-only jumps retain their previous arc.
 A press requests a launch. Held frames extend an accepted jump without
@@ -411,7 +411,7 @@ A host accepting only the ascent remaining after gravity rejects the extra
 impulse. It costs no launch. A sub-step impulse that rounds away leaves
 gravity intact. Tests cover both, horizontal clipping, profile replacement,
 clock changes, and malformed records. Jump introduced motor
-[schema 4](../site/guides/Serialization.md#standalone-planar-motor-records).
+[schema 4](../../site/guides/Serialization.md#standalone-planar-motor-records).
 JSON and MemoryPack replay the launch axis, remaining horizontal motion,
 hold window and cooldown. The outer Navigator stays at schema 4.
 
@@ -445,14 +445,14 @@ Local captures are under `artifacts/planar-jump`.
 Keep `ILocomotion : ITransient, IRecordable`. Hosts use the installed instances
 to toggle modules, inspect continuation, and clear transient state. Move and
 Jump now implement this contract in both dimensions. Share tuning through
-[`CreateForActor()`](../site/guides/NavMotor.md#share-tuning-across-actors).
+[`CreateForActor()`](../../site/guides/NavMotor.md#share-tuning-across-actors).
 A second handler cannot claim live modules or rebind their clock. The shared
 handler owns discovery and retirement. A pooled spatial activation clears even
 retained state. An ordinary profile edit preserves retained slots.
 
 `JumpState2D` stages a candidate launch until the host accepts motion. A blocked
 launch must cost nothing in either dimension. Spatial Jump currently registers
-during traversal. [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
+during traversal. [Spatial Locomotion Parity](../2026-12-16-spatial-locomotion-parity-plan.md)
 owns the change to commit on acceptance and the review of shared jump state.
 
 Planar motor schema 5 introduced child records for Move and installed Jump
@@ -484,14 +484,14 @@ inconclusive. Local captures are under `artifacts/module-parity`.
 
 #### Fall
 
-[Side-view Fall](../site/guides/Navigator.md#limit-side-view-fall-speed)
+[Side-view Fall](../../site/guides/Navigator.md#limit-side-view-fall-speed)
 owns an optional terminal speed and the existing controlled descent tuning.
 Positive gravity installs `FallLocomotion2D`. Top-down excludes it. The handler
 retains signed vertical motion and Move controls horizontal response. Fall
 derives `IsFalling` from that continuation and publishes the controlled flag
 on commit. The ordinary cap remains physical when Fall is disabled.
 
-Both motors use [FallSpeed.Clamp](../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
+Both motors use [FallSpeed.Clamp](../../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
 after gravity and held-jump compensation. Planar gravity keeps its single fused
 rounding. Spatial gravity keeps its rounded speed step. The old spatial check mixed
 travel and velocity. At `6c796e3`, lowering the limit to 2 while falling at −10
@@ -499,10 +499,10 @@ produced +8. The new result is −2. At 16 Hz and gravity 8 both motors reach a
 5/4 limit on step three, brake to 1/2 under control and return to 5/4 on release.
 
 Gravitas covers air control, braking and a landing that accepts 2/16 of a
-requested 3/16 step. [Motor schema 6](../site/guides/Serialization.md#standalone-planar-motor-records)
+requested 3/16 step. [Motor schema 6](../../site/guides/Serialization.md#standalone-planar-motor-records)
 requires vertical continuation and a side-view Fall child. JSON and MemoryPack
 tests cover mid-fall replay, tighter limits and failed population. The outer
-Navigator stays at schema 4. [Partial clipping without support](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+Navigator stays at schema 4. [Partial clipping without support](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
 remains a separate parity question.
 
 Windows package mode and Ubuntu pinned-source mode each passed 4,162
@@ -526,7 +526,7 @@ are under `artifacts/fall`.
 
 ### 4. Side-view carrier departure
 
-[Side-view Platform](../site/guides/Navigator.md#jump-from-a-moving-carrier)
+[Side-view Platform](../../site/guides/Navigator.md#jump-from-a-moving-carrier)
 keeps grounded carry by default. `WithPlatform()` opts into horizontal speed
 transfer for native jumps only. The motor uses the same accepted launch that
 spends the jump and requires exact horizontal acceptance. The launch step
@@ -537,14 +537,14 @@ the transfer. Replacing only other modules preserves it.
 
 Both dimensions sample a single attachment point and use the prepared inverse
 timestep. The shared handler lifecycle owns module lookup and retirement.
-[Spatial transfer](../site/guides/NavMotor.md#leaving-the-platform) uses a
+[Spatial transfer](../../site/guides/NavMotor.md#leaving-the-platform) uses a
 ground condition and medium transitions. Side-view has no gas transition on
 takeoff and uses checked arithmetic on the horizontal anchor displacement.
 Walking off gets no extra velocity. See the
-[spatial follow-up](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+[spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
 for the lifetime of the airborne contribution.
 
-[Direct motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DPlatform.Tests.cs)
+[Direct motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DPlatform.Tests.cs)
 cover blocked and repeated jumps, clipping, air input, ownership, replay and
 landing. Navigator tests exercise a rotating anchor, stale registration and
 midair reload. Gravitas resolves a translating floor through launch, flight
@@ -573,10 +573,10 @@ are under `artifacts/carrier`.
 
 ### 5. Side-view steep slope sliding
 
-[Side-view Slide](../site/guides/Navigator.md#slide-down-a-steep-ramp)
+[Side-view Slide](../../site/guides/Navigator.md#slide-down-a-steep-ramp)
 is opt-in. A stationary or descending rider uses the latest steep, upward
 witness within host probe range. A walkable floor wins. The
-[Gravitas adapter](../../src/Trailblazer.Gravitas/Planar/GravitasNavigator2D.cs)
+[Gravitas adapter](../../../src/Trailblazer.Gravitas/Planar/GravitasNavigator2D.cs)
 only broadens the normal threshold on a completed miss. Both passes share
 the work allowance. Incomplete sampling clears evidence.
 
@@ -590,13 +590,13 @@ the optional Slide record. The outer Navigator stays at schema 4.
 
 Both motors share module ownership, tuning defaults and the downhill speed
 and friction calculation. The planar motor keeps its vector bound, logical
-facing and vertical reconciliation. [Spatial Slide](../site/guides/NavMotor.md#slide-on-steep-ground)
-retains ground acceleration and lateral steering. [TRB-Issue-166](done/issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss)
+facing and vertical reconciliation. [Spatial Slide](../../site/guides/NavMotor.md#slide-on-steep-ground)
+retains ground acceleration and lateral steering. [TRB-Issue-166](issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss)
 covers braking and support loss.
 
-[Standalone](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSlide.Tests.cs),
-[Navigator](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Slide.cs)
-and [Gravitas tests](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Slide.Tests.cs)
+[Standalone](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSlide.Tests.cs),
+[Navigator](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Slide.cs)
+and [Gravitas tests](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Slide.Tests.cs)
 cover both directions, clipped and blocked travel, floor preference, budget
 exhaustion, evidence loss, landing, certified stages and replay.
 
@@ -624,7 +624,7 @@ off and 0 B allocated after warmup. Times are medians of complete steps.
   (threshold 1/2) took 89 → 89 µs/frame. At threshold 3/4 an ordinary miss
   took 89 → 87 µs/frame. Enabling Slide found the steep face at 160 µs/frame.
   The second pass increased discovery/candidate/geometry work from 23/17/139
-  to 46/34/278. [TRB-Benchmark-014](benchmark-signal-hardening-backlog.md#trb-benchmark-014---side-view-slide-repeats-support-work-on-a-walkable-miss)
+  to 46/34/278. [TRB-Benchmark-014](../benchmark-signal-hardening-backlog.md#trb-benchmark-014---side-view-slide-repeats-support-work-on-a-walkable-miss)
   tracks retaining a steep candidate during walkable selection.
 - **Existing planar benchmarks.** `NavigationPlanarFrameBenchmarks` completed
   600 pairs per scenario per revision. Ordinary pairs stayed at 0 B and the
@@ -636,14 +636,14 @@ off and 0 B allocated after warmup. Times are medians of complete steps.
 
 ### 6. Flight
 
-[Manual flight](../site/guides/Navigator.md#fly-in-either-planar-mode)
+[Manual flight](../../site/guides/Navigator.md#fly-in-either-planar-mode)
 requires an enabled Fly, body capability and a fresh host grant.
 `NavMotor2D.TryPrepareFlight` handles both entry points before guidance or
 carrier sampling. A denied or unavailable grant leaves ordinary input and
 guidance in effect. Admitted flight cancels the route without completing a
-held action. Guided Gas proofs remain in [phase 9](#9-navigator-integration-across-modules).
+held action. Guided Gas proofs landed in [phase 9](#9-navigator-integration-across-modules).
 
-[FlightControl](../../src/Trailblazer/Navigation/Motor/Locomotion/FlightControl.cs)
+[FlightControl](../../../src/Trailblazer/Navigation/Motor/Locomotion/FlightControl.cs)
 replaces the spatial motor's inline vertical speed and gravity compensation
 calculations and serves side-view flight. Spatial rotation and trek rate stay
 local. Both planar modes reuse Move acceleration, facing and clipped velocity
@@ -655,18 +655,18 @@ floor cannot turn a height correction into a launch.
 The motor publishes flight at commit. An accepted landing ends it. A jump
 hold and carrier transfer yield to Fly. Spent launches still count. Entering
 unsupported descent after a jump starts an idle cooldown even under flight control.
-[Motor schema 9](../site/guides/Serialization.md#standalone-planar-motor-records)
+[Motor schema 9](../../site/guides/Serialization.md#standalone-planar-motor-records)
 retains active hover and clipped velocity. The outer Navigator stays at schema 4.
 A host must renew its grant after restore.
 
-[Direct tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlight.Tests.cs)
+[Direct tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlight.Tests.cs)
 compare spatial and planar steering and exercise release and clipping.
-[Profile tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlightProfile.Tests.cs)
+[Profile tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlightProfile.Tests.cs)
 cover ownership, retuning, transactional replay and incompatible state.
-[Navigator](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Guidance.cs)
+[Navigator](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Guidance.cs)
 and Gravitas fixtures cover guide cancellation,
-[wall contact](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs),
-and [two riders under one resolve](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs).
+[wall contact](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs),
+and [two riders under one resolve](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs).
 
 Windows package and Ubuntu pinned-source runs each passed 4,244 Release
 and 4,095 ReleaseLean tests. Both assemblies reached 100% reported line,
@@ -711,14 +711,14 @@ establish a general Navigator speedup.
 
 ### 7. Swimming
 
-[Planar Water](../site/guides/Navigator.md#swim-in-either-planar-mode) uses
+[Planar Water](../../site/guides/Navigator.md#swim-in-either-planar-mode) uses
 the accepted host contact in both entry points. A wet actor can brake,
 float or sink without active swim permission. Fresh contact takes priority
 over manual flight and guidance. A stale or absent sample cannot drive
 the next swim. Unknown contact suspends elapsed exposure and a dry result
-clears it. Guided Liquid traversal remains in [phase 9](#9-navigator-integration-across-modules).
+clears it. Guided Liquid traversal landed in [phase 9](#9-navigator-integration-across-modules).
 
-[WaterControl](../../src/Trailblazer/Navigation/Motor/Locomotion/WaterControl.cs)
+[WaterControl](../../../src/Trailblazer/Navigation/Motor/Locomotion/WaterControl.cs)
 owns drag, buoyancy and exposure timing for both dimensions, replacing inline
 math in spatial traversal and `WaterLocomotion.UpdateDiveTime`. Spatial exit
 clears Water once. Planar Move, Fly and Water share bounded acceleration and
@@ -728,17 +728,17 @@ height. Gravitas samples once at the resolved pose.
 Side-view breach uses the existing launch checks, jump direction and hold
 lifecycle. A jump spends a launch only on a confirmed dry exit beyond the
 unassisted step. A wet result preserves the accepted pose without banking
-a second impulse. The [spatial follow-up](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+a second impulse. The [spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
 covers entry speed and breach commitment.
 
-[Direct tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
+[Direct tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
 compare spatial and planar swim forces and timing.
-[Profile tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWaterProfile.Tests.cs)
-and [Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.WaterSerialization.cs)
+[Profile tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWaterProfile.Tests.cs)
+and [Navigator replay](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.WaterSerialization.cs)
 cover replacement, clipped continuation, transactional rejection and fresh
 contact after loading. This phase used motor schema 10 for both entry points. The
 outer Navigator stays at schema 4.
-[Gravitas](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
+[Gravitas](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
 checks two swimmers under one resolve.
 
 Windows package and Ubuntu pinned-source runs each passed 4,270 Release
@@ -786,31 +786,31 @@ specific workloads do not establish a general Navigator speedup.
 
 ### 8. Climbing and mantling
 
-[Side-view Climb](../site/guides/Navigator.md#climb-a-side-view-ladder)
+[Side-view Climb](../../site/guides/Navigator.md#climb-a-side-view-ladder)
 runs through `NavMotor2D` with or without a Navigator. Bind a resolver per
 actor and send signed input each step. Enabled Water with fresh contact takes
 priority over Climb, then Fly. A grip bypasses ordinary travel and carry.
 An active mantle needs fresh clearance to the pinned target and ends on exact
 accepted arrival with walkable support.
 
-[`ClimbControl`](../../src/Trailblazer/Navigation/Motor/Climbing/ClimbControl.cs)
+[`ClimbControl`](../../../src/Trailblazer/Navigation/Motor/Climbing/ClimbControl.cs)
 replaces inline spatial descent filtering, ledge eligibility and detach
 direction calculations. Planar travel reuses the motor's step limit and
 the same accepted-segment check as guidance. Reach applies on entry.
 Rechecking exact reach after every rounded step dropped a zero-tolerance
 grip on an incline. Continued travel requires the same kind, ID, lifetime and
 host permission. A displaced rejection releases the grip without spending
-a jump. The [spatial follow-up](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+a jump. The [spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
 tracks identity reuse and early shelf contact.
 
-[Motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
+[Motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
 exercise finite travel, rounding, clipping, detach commitment and reset.
-[Profile tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimbProfile.Tests.cs)
-and [Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.ClimbSerialization.cs)
+[Profile tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimbProfile.Tests.cs)
+and [Navigator replay](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.ClimbSerialization.cs)
 cover replacement and transactional restore. Motor schema 11 requires center
 and velocity, preserves the grip and exit, and leaves host probes on the live
 shell. Navigator remains at schema 4. Both planar modes retain once-only
-authored actions. The [Gravitas ladder](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
+authored actions. The [Gravitas ladder](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
 also verifies that a manual grab cancels the action, then commits occupancy
 on the shelf through collision resolution.
 
@@ -841,7 +841,7 @@ Move measured 1,048 → 1,028 and 1,029 → 1,036. Spatial ladder travel measure
 measured 600 pairs per scenario per revision. Authored ladder medians were
 5.96 → 6.06 and 6.05 → 6.05 ms/pair. Both revisions allocated 12,560 B for
 two immediate A\* requests, six physics steps and two completions.
-[TRB-Benchmark-015](benchmark-signal-hardening-backlog.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations)
+[TRB-Benchmark-015](../benchmark-signal-hardening-backlog.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations)
 tracks isolation of those costs.
 
 The ordinary pairs allocated 0 B, including a reverse-order rerun on another
@@ -858,26 +858,96 @@ a throughput conclusion.
 
 ### 9. Navigator integration across modules
 
-Make each behavior usable through `Navigator2D` as it lands, using the same
-profile and host-input contract as direct motor use. Keep route media,
-capabilities, and authored actions separate from physical admission. Publish
-one committed locomotion state per frame. Define ordering for competing swim,
-fly, climb, jump, and fall requests, including how active behaviors leave when
-their profile slots are disabled or replaced.
+[Guide a swimmer or flyer](../../site/guides/Navigator.md#guide-a-swimmer-or-flyer)
+walks through the host contract. Both modes use the existing A* and Flow
+medium-state graph, action tokens and scheduler. The planar request now
+distinguishes each endpoint medium and the media allowed along the way.
+Ordinary edges retain their medium. Side-view Solid uses a supported capsule
+anchor. Gas and Liquid use the cell center with a full-body sweep. The
+profile-based [direct APIs](../../site/guides/Pathing.md#planar-guides-across-media)
+work without a motor.
 
-Side-view certified guide stages currently require Solid routing, and
-`Navigator2D` binds its route medium at setup. Add native planar proofs for
-Liquid and Gas legs and a committed route-medium handoff for guided swim and
-flight. Require fresh physical admission when adopting a leg. Use existing
-authored transitions to pass control to the host where an attachment, breach,
-or landing must complete. Verify a host can set up profiles and drive these
-transitions through the Navigator lifecycle, with stable occupancy and guide
-progression across clipped motion, failed admissions, and a restored checkpoint.
+`Navigator2D` also filters intermediate legs by the body's Fly and Swim
+capabilities. It passes guided intent to the motor's existing flight and
+water controls. Water, grip and flight outrank ordinary jump and fall.
+Only an admitted manual override leaves the route. A missing module or grant
+can pause guidance while passive movement continues. Accepting a clip updates
+pose and occupancy. Only an accepted anchor or proved final region advances
+the lease. `AcceptPlanarAnchor` replaces separate top-down and side-view
+action holds and advancement. The controller retains its medium until the
+host completes the exact action with fresh evidence and a resolved cell.
+
+Spatial and planar routes share `NavigationMediumStateRef` and the retained
+lease's transition validation. Spatial `NavSteering` receives the physical
+medium separately. The [spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+records the accepted-landing comparison. The planar motor record stays at 11.
+[Navigator schema 5 and trek schema 3](../../site/guides/Serialization.md#planar-navigator-records)
+restore current and requested media independently. After a free leg crosses
+a seam, capture uses the accepted cell so the host can unload the old sector.
+
+[Round trips](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Media.cs),
+[recovery](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.VolumeRecovery.cs)
+and the [shared Gravitas batch](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Media.Tests.cs)
+cover both modes, failed admission, blocked and partial motion, stale
+publication and exactly-once completion. Replay includes JSON and Standard
+MemoryPack, rejected records and removal of the departure map.
+
+Both profiles built and passed on Windows with published packages and
+Ubuntu under WSL with pinned sources. Each Release lane passed 4,170 core
+and 180 adapter tests. Each ReleaseLean lane passed 4,022 and 169.
+All four raw coverage gates reported full lines, branches and executable
+methods for both assemblies. DocFX, the assembled Pages checks, formatting
+and independent review passed. Rebuild consumers of the extended trek
+overloads. The old ladder caller produced `MissingMethodException` until
+paired with the matching build.
+
+#### Navigation measurements
+
+Compared the working tree with `3275c32` on Ubuntu under WSL, .NET 10
+Release, pinned sibling sources, one CPU and tiered compilation disabled.
+A temporary console probe used the real `Navigator2D` frame sequence
+at 16 Hz, one radius-¼ actor, two adjacent unit cells, full target
+acceptance and no cell event listeners. Warm 4,096 frames, then measure
+32,768 with `GC.GetAllocatedBytesForCurrentThread`. Run both modes with
+Gas and Liquid. Use speed 4, acceleration 128, zero drag, neutral buoyancy
+and full gravity compensation.
+
+- Grant manual flight or supply wet contact and manual swim. Alternate
+  right and left every frame inside the cell, then repeat in a separate
+  run with four right and four left frames per cycle. The first pattern
+  allocated 0 B and the second 262,144 B on **both revisions** across
+  two processes each in baseline, candidate, candidate, baseline order.
+  [TRB-Benchmark-016](../benchmark-signal-hardening-backlog.md#trb-benchmark-016---isolate-allocation-on-planar-cell-crossings)
+  tracks attribution.
+- For the new A* legs, use speed 1/4096 and the same frame counts to
+  travel exactly ½ unit during measurement. The first 24,576 measured
+  frames stayed inside one cell and allocated 0 B. The last 8,192 included
+  the first crossing and allocated 664 B, or 1,008 B in the first case
+  of each process. Manual movement reproduced that split on both revisions.
+
+  The median of three process means per case ranged from 100 to 101 µs
+  per guided frame, including the actual swept proof. The baseline has no
+  equivalent guided volume path.
+
+Run `NavigationPlanarFrameBenchmarks` with the three Phase 8 filters in
+baseline, candidate, candidate, baseline order. Each revision measured
+600 pairs per scenario. Blocked top-down and side-view support stayed at
+0 B with medians of 515–526 → 513–519 and 783–803 → 784 µs per pair.
+Ladder trips initially grew from 12,560 to 12,592 B. The search now owns
+the immutable route request and the route worker reads it by reference.
+Removing that second copy reduced each pair to **12,288 B**.
+
+Ladder medians moved from 5.97–6.10 to 6.16–6.18 ms per pair. On another
+CPU, drive the same fixture directly with each revision's rebuilt benchmark
+and core assemblies. Warm 64 pairs and time 120 per process, six processes
+per revision in reverse order. Median process medians reversed from
+6.18 to 6.04 ms with tiering and from 1.51 to 1.49 ms without. Allocations
+matched BenchmarkDotNet. The timings do not establish a consistent change.
 
 ### Checks for each runtime slice
 
 When a planar slice reveals a better host contract for 3D, capture the
-scenario and proposed verification under [further parity findings](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings).
+scenario and proposed verification under [further parity findings](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings).
 Resolve regressions introduced by the current slice before closing it.
 
 Exercise exact requested and accepted motion through direct `NavMotor2D`,

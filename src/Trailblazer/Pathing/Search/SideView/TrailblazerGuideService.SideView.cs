@@ -9,7 +9,7 @@ using FixedMathSharp;
 
 namespace Trailblazer.Pathing;
 
-/// <content>Acquires guides over authored side-view support.</content>
+/// <content>Acquires side-view guides over support and free media.</content>
 public sealed partial class TrailblazerGuideService
 {
     /// <summary>Acquires an ordinary Solid side-view guide between two authored support anchors.</summary>
@@ -36,17 +36,29 @@ public sealed partial class TrailblazerGuideService
         NavigationWorkBudget budget, out NavigationSideViewGuideLease guide, bool allowTransitions,
         Fixed64? arrivalRadius = null)
     {
-        EnsureUsable();
-        guide = default;
-        var status = TryCreateSideViewRequest(start, end, profile, areaPolicy, algorithm, budget, allowTransitions,
-            out var request, arrivalRadius);
-        if (status != NavigationGuideStatus.Success)
-            return status;
-        var pathing = _context.Pathing;
-        status = pathing.FindPlanarRoute(request, algorithm, default, out _, out _,
-            pathing.NavigationAStarAdmissionGate.PayloadCache, out var acquired, profile);
-        if (acquired != null)
-            guide = new NavigationSideViewGuideLease(acquired);
+        var status = RequestPlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.SideView,
+            TraversalMedium.Solid, TraversalMedium.Solid, TraversalMedia.Solid, algorithm, budget, out var lease,
+            allowTransitions, arrivalRadius);
+        guide = new NavigationSideViewGuideLease(lease);
+        return status;
+    }
+
+    /// <summary>Acquires a side-view guide with explicit start and destination media.</summary>
+    /// <remarks>
+    /// Solid uses support anchors. Gas and Liquid use cell centers and sweep the full upright capsule.
+    /// Only enabled authored actions may change medium, within the profile's allowed media.
+    /// An arrival radius admits reachable anchors in the destination medium on the destination map.
+    /// Dispose each successful lease.
+    /// </remarks>
+    public NavigationGuideStatus RequestSideViewGuide(NavigationCellAddress start, NavigationCellAddress end,
+        in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, TraversalMedium startMedium,
+        TraversalMedium endMedium, PathAlgorithm algorithm, NavigationWorkBudget budget,
+        out NavigationSideViewGuideLease guide, bool allowTransitions = false, Fixed64? arrivalRadius = null)
+    {
+        var status = RequestPlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.SideView,
+            startMedium, endMedium, profile.AllowedMedia, algorithm, budget, out var lease,
+            allowTransitions, arrivalRadius);
+        guide = new NavigationSideViewGuideLease(lease);
         return status;
     }
 
@@ -69,35 +81,29 @@ public sealed partial class TrailblazerGuideService
         NavigationWorkBudget budget, out NavigationSideViewGuideRequest? request, bool allowTransitions,
         Fixed64? arrivalRadius = null)
     {
-        EnsureUsable();
-        request = null;
-        var status = TryCreateSideViewRequest(start, end, profile, areaPolicy, algorithm, budget, allowTransitions,
-            out var query, arrivalRadius);
-        if (status != NavigationGuideStatus.Success)
-            return status;
-        status = _scheduler.SchedulePlanar(query, algorithm, out var queued, profile);
+        var status = SchedulePlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.SideView,
+            TraversalMedium.Solid, TraversalMedium.Solid, TraversalMedia.Solid, algorithm, budget, out var queued,
+            allowTransitions, arrivalRadius);
         request = (NavigationSideViewGuideRequest?)queued;
         return status;
     }
 
-    private static NavigationGuideStatus TryCreateSideViewRequest(NavigationCellAddress start, NavigationCellAddress end,
-        in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, PathAlgorithm algorithm,
-        NavigationWorkBudget budget, bool allowTransitions, out NavigationPlanarRouteRequest request,
-        Fixed64? arrivalRadius)
+    /// <summary>Schedules a side-view guide with explicit start and destination media.</summary>
+    /// <remarks>
+    /// Solid uses support anchors. Gas and Liquid use cell centers and sweep the full upright capsule.
+    /// Only enabled authored actions may change medium, within the profile's allowed media.
+    /// An arrival radius admits reachable anchors in the destination medium on the destination map.
+    /// Dispose the pending request or take its result once.
+    /// </remarks>
+    public NavigationGuideStatus ScheduleSideViewGuide(NavigationCellAddress start, NavigationCellAddress end,
+        in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, TraversalMedium startMedium,
+        TraversalMedium endMedium, PathAlgorithm algorithm, NavigationWorkBudget budget,
+        out NavigationSideViewGuideRequest? request, bool allowTransitions = false, Fixed64? arrivalRadius = null)
     {
-        request = default;
-        areaPolicy.Validate(nameof(areaPolicy));
-        if (start.MapId == null)
-            return NavigationGuideStatus.InvalidStart;
-        if (end.MapId == null)
-            return NavigationGuideStatus.InvalidEnd;
-        if (!TrailblazerPathingService.IsSideViewSolidProfile(profile))
-            return NavigationGuideStatus.InvalidProfile;
-        if (algorithm is not PathAlgorithm.AStar and not PathAlgorithm.FlowField)
-            return NavigationGuideStatus.Unsupported;
-
-        request = new NavigationPlanarRouteRequest(start, end, profile.Radius, areaPolicy,
-            TraversalMedium.Solid, profile.Capabilities, budget, allowTransitions, arrivalRadius);
-        return NavigationGuideStatus.Success;
+        var status = SchedulePlanarGuide(start, end, profile, areaPolicy, NavigationMode2D.SideView,
+            startMedium, endMedium, profile.AllowedMedia, algorithm, budget, out var queued,
+            allowTransitions, arrivalRadius);
+        request = (NavigationSideViewGuideRequest?)queued;
+        return status;
     }
 }

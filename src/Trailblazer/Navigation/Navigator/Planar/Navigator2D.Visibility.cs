@@ -6,7 +6,6 @@
 //=======================================================================
 
 using FixedMathSharp;
-using FixedMathSharp.Geometry;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
@@ -71,8 +70,4 @@ public abstract partial class Navigator2D
         reachedTarget = acceptedRequestedTarget && Pose.Center == next;
         return true;
     }
-
-    private static bool IsOnSegment(Vector2d start, Vector2d end, Vector2d point) =>
-        point == start || point == end || new FixedSegment2d(start, end)
-            .TryGetUniqueIntersection(new FixedSegment2d(point, point), out _);
 }

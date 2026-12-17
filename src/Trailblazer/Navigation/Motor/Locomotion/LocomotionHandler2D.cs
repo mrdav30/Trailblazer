@@ -40,6 +40,9 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     /// <summary>Gets the actor's optional controlled flight module.</summary>
     public FlyLocomotion2D? Fly => Profile.Fly;
 
+    /// <summary>Gets the actor's optional side-view attachment and mantle module.</summary>
+    public ClimbLocomotion2D? Climb => Profile.Climb;
+
     /// <inheritdoc/>
     public override IEnumerable<ILocomotion> GetLocomotions()
     {
@@ -56,13 +59,15 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             yield return Water;
         if (Fly != null)
             yield return Fly;
+        if (Climb != null)
+            yield return Climb;
     }
 
     private protected override ILocomotion? GetLocomotion(Type type) =>
         type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump :
         type == typeof(FallLocomotion2D) ? Fall : type == typeof(PlatformLocomotion2D) ? Platform :
         type == typeof(SlideLocomotion2D) ? Slide : type == typeof(WaterLocomotion2D) ? Water :
-        type == typeof(FlyLocomotion2D) ? Fly : null;
+        type == typeof(FlyLocomotion2D) ? Fly : type == typeof(ClimbLocomotion2D) ? Climb : null;
 
     /// <summary>Gets whether continued held input can extend the current jump.</summary>
     public bool IsHoldingJump => Jump?.IsHoldingJump == true;
@@ -96,6 +101,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         profile.Slide?.RequireAvailable(this);
         profile.Water?.RequireAvailable(this);
         profile.Fly?.RequireAvailable(this);
+        profile.Climb?.RequireAvailable(this);
         if (Move != profile.Move)
         {
             profile.Move.Retune(Move);
@@ -128,6 +134,11 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             profile.Fly?.Retune(Fly);
             ReplaceModule(Fly, profile.Fly);
         }
+        if (Climb != profile.Climb)
+        {
+            profile.Climb?.Retune(Climb);
+            ReplaceModule(Climb, profile.Climb);
+        }
         Profile = profile;
         InstalledKinds = profile.InstalledKinds;
     }
@@ -147,6 +158,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             Water.Owner = null;
         if (Fly != null)
             Fly.Owner = null;
+        if (Climb != null)
+            Climb.Owner = null;
     }
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
@@ -179,7 +192,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         if (Mode == NavigationMode2D.SideView)
         {
             Facing = facing;
-            if (Water?.IsInLiquid != true)
+            if (Water?.IsInLiquid != true && Climb?.IsClimbing != true)
                 CommitJump(motorVertical, launched, grounded);
             VerticalVelocity = grounded ? Fixed64.Zero : motorVertical;
         }
@@ -223,6 +236,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Fall?.ClearState();
         Platform?.ClearState();
         Water?.ClearState();
+        Climb?.ClearState();
         Fly?.ClearState();
         VerticalVelocity = Fixed64.Zero;
         _jumps.Reset();
@@ -244,7 +258,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         _restoredCarrier = carrier;
     }
 
-    private static bool IsSupported(in NavigationMotionResult2D result, Fixed64 minimumSupportNormalDot) =>
+    internal static bool IsSupported(in NavigationMotionResult2D result, Fixed64 minimumSupportNormalDot) =>
         result.Support is NavigationSupport2D support && support.Normal.Y >= minimumSupportNormalDot;
 
     private void PublishSupport(in NavigationMotionResult2D result, bool grounded)
@@ -256,10 +270,16 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         IsGrounded = grounded;
         if (Water is { IsInLiquid: true } water)
         {
-            // A pool floor remains observable, but it cannot admit a simultaneous ground jump or carrier.
+            Climb?.ClearState();
             IsGrounded = false;
             Move.ClearState();
             VerticalVelocity = Mode == NavigationMode2D.SideView ? water.FrameVelocity.Y : Fixed64.Zero;
+        }
+        else if (Climb?.IsClimbing == true)
+        {
+            // Support remains observable, but only a completed exit can attach a carrier.
+            IsGrounded = false;
+            Move.ClearState();
         }
         else if (!grounded)
             return;

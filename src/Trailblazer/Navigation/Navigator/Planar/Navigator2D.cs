@@ -143,8 +143,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void PrepareFrameMotion(Vector2d? move = null)
         => PrepareFrameMotion(new NavigationInput2D(move, false));
 
-    /// <summary>Stages native movement, facing, jump, flight or swimming without publishing accepted state.</summary>
-    /// <remarks>Water control and admitted flight replace guidance and skip carrier motion. Water takes priority over flight.</remarks>
+    /// <summary>Stages native movement, facing, jump, flight, climbing or swimming without publishing accepted state.</summary>
+    /// <remarks>Water, climbing and flight replace guidance and skip carrier motion, in that priority order.</remarks>
     public void PrepareFrameMotion(in NavigationInput2D input)
     {
         EnsureIdle();
@@ -152,7 +152,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         BeginPrepareFrame();
         try
         {
-            // Water and flight leave the route without advancing a guide or completing a held action.
+            // Manual locomotion leaves the route without advancing a guide or completing a held action.
             if (_motor.TryPrepareManualMotion(input, out var manual))
             {
                 ResetGuidance();
@@ -207,7 +207,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             bool acceptedTarget = accepted.Center == request.Target.Center;
             string? actionMap = GetAcceptedActionMap(accepted.Center);
             bool? acceptedGuidedSegment = _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue
-                ? IsOnSegment(Pose.Center, request.Target.Center, accepted.Center) : null;
+                ? NavMotor2D.IsOnSegment(Pose.Center, request.Target.Center, accepted.Center) : null;
             string? preparedMap = (acceptedTarget ? _preparedDestinationMap : null)
                 ?? (acceptedGuidedSegment == true ? _preparedRegionalMap : null);
             string preferredMap = actionMap ?? preparedMap ?? CurrentMapId;

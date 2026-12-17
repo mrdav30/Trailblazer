@@ -44,8 +44,8 @@ where those differences matter for locomotion.
 | [Carrier departure](#4-side-view-carrier-departure) | Done (`f38b92e`) | Side-view Platform can transfer horizontal anchor speed after an accepted jump. |
 | [Slide](#5-side-view-steep-slope-sliding) | Done (`1c5d29c`) | Optional side-view Slide uses a steep witness, braking and clipped downhill travel. |
 | [Fly](#6-flight) | Done (`acc88c6`) | Both planar modes accept host-admitted flight, including hover and side-view ascent and descent. |
-| [Water](#7-swimming) | Implemented | Both modes swim from fresh contact. Side-view adds buoyancy and a confirmed surface breach. |
-| [Climb](#8-climbing-and-mantling) | Planned | Ship active climbing with native planar controls and host evidence. |
+| [Water](#7-swimming) | Done (`73ac5f0`) | Both modes swim from fresh contact. Side-view adds buoyancy and a confirmed surface breach. |
+| [Climb](#8-climbing-and-mantling) | Implemented | Side-view actors can grab, climb, jump away and mantle onto supported exits. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
 
 ## Profile setup
@@ -123,7 +123,7 @@ horizontal input and an upright body.
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Slide along the downhill tangent, brake, and recover walkable grounding. | Share speed defaults, braking and friction. Side-view uses the host probe and has no sideways axis. |
 | Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | In-plane steering and drag with host-supplied exposure. | Two-axis swimming, depth, buoyancy, drag and breach. | Share breath timing, buoyancy and scalar drag. Keep immersion and surface geometry native. |
 | Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | Fly across the plane with a host grant. Vertical flight is **N/A**. | Fly horizontally or vertically, hover and return to fall or landing. | Share vertical steering and residual gravity. Both planar modes reuse Move acceleration and clipping. |
-| Climb | Host-probed attachment, climbing, detach, and mantle validation. | Use authored transitions for projected height changes. | Authored ladders exist. Add active attachment, climb, detach, and mantle using planar affordances. | Share matching attachment lifecycle rules. Keep geometry and authored-action handoff with their owners. |
+| Climb | Host-probed attachment, climbing, detach, and mantle validation. | Use authored transitions for projected height changes. | Manual grip, finite travel, detach jumps and confirmed ledge exits. | Share descent permission, ledge eligibility and detach steering. Keep geometry and authored-action handoff with their owners. |
 
 `Navigator2D` binds a navigation medium at construction and samples physical
 support separately. Treat liquid and gas route eligibility as routing policy.
@@ -736,7 +736,7 @@ compare spatial and planar swim forces and timing.
 [Profile tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWaterProfile.Tests.cs)
 and [Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.WaterSerialization.cs)
 cover replacement, clipped continuation, transactional rejection and fresh
-contact after loading. Motor schema 10 applies to both entry points. The
+contact after loading. This phase used motor schema 10 for both entry points. The
 outer Navigator stays at schema 4.
 [Gravitas](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
 checks two swimmers under one resolve.
@@ -786,18 +786,75 @@ specific workloads do not establish a general Navigator speedup.
 
 ### 8. Climbing and mantling
 
-An agent with Climb installed grabs a host-provided side-view ladder or ledge,
-moves along its finite planar axis, and climbs off or releases. Start with
-attachment, upward and downward travel, and revalidation by stable identity and
-lifetime. Add detach jumps and mantle through the same lifecycle. Use a fresh
-host clearance sample for the exit pose and commit only the motion the host
-accepts.
+[Side-view Climb](../site/guides/Navigator.md#climb-a-side-view-ladder)
+runs through `NavMotor2D` with or without a Navigator. Bind a resolver per
+actor and send signed input each step. Enabled Water with fresh contact takes
+priority over Climb, then Fly. A grip bypasses ordinary travel and carry.
+An active mantle needs fresh clearance to the pinned target and ends on exact
+accepted arrival with walkable support.
 
-Keep the authored action handoff available in both planar modes. Exercise
-attachment loss, blocked travel, blocked or incomplete mantle, and a successful
-exit into accepted support. Verify that authored actions advance once after
-completion. Reuse spatial affordance and detach rules where the data and
-ordering agree. [Spatial climb contract](../site/guides/NavMotor.md#climbing-and-mantling).
+[`ClimbControl`](../../src/Trailblazer/Navigation/Motor/Climbing/ClimbControl.cs)
+replaces inline spatial descent filtering, ledge eligibility and detach
+direction calculations. Planar travel reuses the motor's step limit and
+the same accepted-segment check as guidance. Reach applies on entry.
+Rechecking exact reach after every rounded step dropped a zero-tolerance
+grip on an incline. Continued travel requires the same kind, ID, lifetime and
+host permission. A displaced rejection releases the grip without spending
+a jump. The [spatial follow-up](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+tracks identity reuse and early shelf contact.
+
+[Motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
+exercise finite travel, rounding, clipping, detach commitment and reset.
+[Profile tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimbProfile.Tests.cs)
+and [Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.ClimbSerialization.cs)
+cover replacement and transactional restore. Motor schema 11 requires center
+and velocity, preserves the grip and exit, and leaves host probes on the live
+shell. Navigator remains at schema 4. Both planar modes retain once-only
+authored actions. The [Gravitas ladder](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
+also verifies that a manual grab cancels the action, then commits occupancy
+on the shelf through collision resolution.
+
+Windows with packages and Ubuntu with CI-pinned sources each passed 4,303
+Release and 4,148 ReleaseLean tests. Both assemblies passed the full raw
+line, branch and executable-method gate in every lane. The subsequent
+clock-reset case passed in all four focused reruns. DocFX built without
+warnings. Pages validation checked 509 rendered pages and 36 required files.
+
+#### Climbing measurements
+
+Compared with `73ac5f0` on Ubuntu, .NET 10 Release, with the pinned stack.
+For one standalone actor at 16 Hz, advance the context, prepare, accept the
+full target, commit and close the step. Use speed 4, acceleration 128 and
+three positive inputs, neutral, three negative inputs, neutral. Warm 4,096
+frames and measure 32,768 with tiering off. Each process traveled 6,144 units
+and allocated 0 B. A side-view ladder from (0, 0) to (0, 1) with a fresh
+probe each frame measured **1,132 ns/frame** across six runs (median).
+
+For existing paths use one caller binary against both revisions, with six
+processes each in ABBA order on one CPU and BAAB on another. Top-down Move
+first measured 938 → 960 ns/frame with separate caller builds. The identical
+caller comparison gave 953 → 979 and 968 → 955 ns/frame. Grounded side-view
+Move measured 1,048 → 1,028 and 1,029 → 1,036. Spatial ladder travel measured
+1,318 → 1,298 and 1,318 → 1,291. These timings do not establish zero overhead.
+
+`NavigationPlanarFrameBenchmarks --filter "*SideViewLadder*" "*SideViewSupport*" "*TopDownBlocked*"`
+measured 600 pairs per scenario per revision. Authored ladder medians were
+5.96 → 6.06 and 6.05 → 6.05 ms/pair. Both revisions allocated 12,560 B for
+two immediate A\* requests, six physics steps and two completions.
+[TRB-Benchmark-015](benchmark-signal-hardening-backlog.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations)
+tracks isolation of those costs.
+
+The ordinary pairs allocated 0 B, including a reverse-order rerun on another
+CPU. Blocked top-down medians ranged from 495–510 to 502–511 µs/pair.
+Side-view support rose from 761–770 to 788–801 µs/pair in BenchmarkDotNet.
+To isolate that increase, call the same fixture's `Setup`, `SimulatePair`
+and `Cleanup` directly from one fixed executable. Alternate the two builds
+in BAAB order, six processes per revision. The median of process medians
+reversed to 680 → 657 µs/pair with 10 warmup and 100 measured pairs.
+Swapping only the core DLL with 128 warmup and 400 measured pairs gave
+672 → 660 with tiering on and 140 → 131 with it off. The timing difference
+depends on the harness. Recheck with a representative host before drawing
+a throughput conclusion.
 
 ### 9. Navigator integration across modules
 

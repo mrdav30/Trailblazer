@@ -135,8 +135,8 @@ public sealed class JumpLocomotion2D : Locomotion2D
         bool held = state.HoldDuration > Fixed64.Zero;
         ChronicleGuard.ThrowIfTrue((state.Cooldown.GetValueOrDefault() < Fixed64.Zero)
             | state.HoldDuration < Fixed64.Zero | state.Start < default(ChronicleTimestamp)
-            | (held != (state.Start != default)) | (held & !directed)
-            | (directed & (state.Direction.Y <= Fixed64.Zero | !state.Direction.IsNormalized()))
+            | (held != (state.Start != default)) | (held & state.Direction.Y <= Fixed64.Zero)
+            | (directed & (state.Direction.Y < Fixed64.Zero | !state.Direction.IsNormalized()))
             | ((!enabled | !UsesImpulse) & (held | directed | state.Cooldown.HasValue))
             | (state.Horizontal != Fixed64.Zero & state.Horizontal.Sign() != state.Direction.X.Sign()),
             message: "Serialized planar jump continuation is invalid.");

@@ -78,7 +78,7 @@ public sealed partial class NavMotor2D
     {
         // Upward motion left over from a previous jump doesn't spend another launch.
         Vector2d resolved = accepted - Pose.Center - PreparedCarry;
-        _preparedJump = _preparedJump && resolved.Y > _launch.BaseTravel;
+        _preparedJump = _preparedJump && (_horizontalDetach || resolved.Y > _launch.BaseTravel);
         if (_preparedJump)
         {
             var profile = Locomotion.Profile;

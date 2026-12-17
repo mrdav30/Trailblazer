@@ -83,6 +83,14 @@ The
 [standalone pool tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
 show surface crossing, breath recovery and clipped breaches.
 
+For a [side-view ladder or ledge](Navigator.md#climb-a-side-view-ladder),
+install `WithClimb()`, include `TraversalCapability.Climb` and bind
+`motor.Locomotion.Climb!.ClimbResolver` between frames. Pass
+`default(NavigationInput2D).WithClimb(Fixed64.One)` to `PrepareFrameMotion` to
+ascend. Return the actual accepted pose and support to `CommitFrameMotion`. The
+[standalone climb tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
+cover inclined ladders, clipped jumps and blocked exits without a map.
+
 For [manual flight](Navigator.md#fly-in-either-planar-mode), pass a profile with
 `WithFly()` and include `TraversalCapability.Fly` in the motor's `capabilities`.
 Send the same `NavigationInput2D.WithFlight` command to
@@ -441,8 +449,13 @@ input axes.
 
 ### Climbing and mantling
 
-Climb geometry remains host owned. An optional `IClimbAffordanceResolver`
-supplies a deterministic `ClimbAffordanceSnapshot` for the frame.
+Both motors use host geometry and share descent permission, ledge eligibility
+and the angular blend for jumping away from a grip. The
+[side-view motor](Navigator.md#climb-a-side-view-ladder) uses a finite segment
+and requires fresh clearance on every mantle step.
+
+In 3D, an optional `IClimbAffordanceResolver` supplies a deterministic
+`ClimbAffordanceSnapshot` for the frame.
 
 When active mantle validation is enabled and the resolver also implements
 `IActiveMantleValidator`, a failed validation cancels the mantle. Successful

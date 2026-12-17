@@ -80,7 +80,7 @@ public sealed partial class Navigator2DSupportTests
         var root = document.RootElement;
         root.GetProperty("SchemaVersion").GetInt32().Should().Be(4);
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(10);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(11);
         foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();
@@ -283,7 +283,7 @@ public sealed partial class Navigator2DSupportTests
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
         Step(context, host, default);
         object payload = SerializationUtility.SerializeRecord(host, memoryPack);
-        object differentPose = SerializationUtility.SetPayloadValue(payload, memoryPack,
+        object differentPose = SerializationUtility.SetPayloadValue<Vector2d?>(payload, memoryPack,
             host.Pose.Center + Vector2d.Right * Fixed64.Quarter, "Motor", "Center");
         object priorSchema = SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "SchemaVersion");
         priorSchema = SerializationUtility.SetPayloadValue(priorSchema, memoryPack, Fixed64.Zero, "ArrivalRadius");
@@ -306,6 +306,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 7, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 8, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 9, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 10, "Motor", "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Move", "MaxAirSpeed"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Fall", "ControlledDescentControlMultiplier"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),

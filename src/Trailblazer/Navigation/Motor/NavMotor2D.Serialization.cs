@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 10;
+    private const int RecordSchemaVersion = 11;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -65,10 +65,12 @@ public sealed partial class NavMotor2D : IRecordable
             RecordModule(chronicler, modules.Water, "Water");
         if (modules.Fly != null)
             RecordModule(chronicler, modules.Fly, "Fly");
+        if (modules.Climb != null)
+            RecordModule(chronicler, modules.Climb, "Climb");
 
-        Vector2d center = Pose.Center;
+        Vector2d? center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
-        Vector2d velocity = Velocity;
+        Vector2d? velocity = Velocity;
         Vector2d facing = Locomotion.Facing;
         Fixed64? recordedVertical = Locomotion.VerticalVelocity;
         int jumpCount = Locomotion.JumpCount;
@@ -77,13 +79,14 @@ public sealed partial class NavMotor2D : IRecordable
         Vector2d carrierCenter = carrier?.Pose.Center ?? default;
         Fixed64 carrierRotation = carrier?.Pose.RotationRadians ?? default;
         Vector2d carrierAnchor = carrier?.Anchor ?? default;
-        RecordValues.Look(chronicler, ref center, "Center", Vector2d.Zero);
+        RecordValues.Look(chronicler, ref center, "Center", null);
         RecordValues.Look(chronicler, ref rotation, "Rotation", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref velocity, "Velocity", Vector2d.Zero);
+        RecordValues.Look(chronicler, ref velocity, "Velocity", null);
         RecordValues.Look(chronicler, ref facing, "Facing", Vector2d.Right);
-        // A missing speed must not silently restart an ordinary fall from rest.
+        // A missing center or velocity would silently relocate a grip or restart a climb or fall.
         RecordValues.Look(chronicler, ref recordedVertical, "VerticalVelocity", null);
-        ChronicleGuard.ThrowIfTrue(!recordedVertical.HasValue, message: "Missing planar motor vertical velocity.");
+        ChronicleGuard.ThrowIfTrue(!center.HasValue | !velocity.HasValue | !recordedVertical.HasValue,
+            message: "Missing planar motor position or velocity.");
         Fixed64 verticalVelocity = recordedVertical.GetValueOrDefault();
         RecordValues.Look(chronicler, ref jumpCount, "JumpCount", -1);
         ValidateJump(modules.Jump?.State ?? default, jumpCount, verticalVelocity);
@@ -94,6 +97,8 @@ public sealed partial class NavMotor2D : IRecordable
             ValidateWater(water.State, modules, verticalVelocity, jumpCount, carrierId != 0);
         if (modules.Fly?.Velocity is Vector2d flight)
             ValidateFlight(flight, modules, verticalVelocity, carrierId != 0);
+        if (modules.Climb?.IsClimbing == true)
+            ValidateClimb(modules, verticalVelocity, jumpCount, carrierId != 0);
         RecordValues.Look(chronicler, ref carrierCenter, "CarrierCenter", Vector2d.Zero);
         RecordValues.Look(chronicler, ref carrierRotation, "CarrierRotation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref carrierAnchor, "CarrierAnchor", Vector2d.Zero);
@@ -117,7 +122,8 @@ public sealed partial class NavMotor2D : IRecordable
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
         Locomotion.InvalidateSupport();
-        RestoreMotion(new NavigationPose2D(center, rotation), velocity, modules, facing, verticalVelocity, jumpCount,
+        RestoreMotion(new NavigationPose2D(center.GetValueOrDefault(), rotation), velocity.GetValueOrDefault(),
+            modules, facing, verticalVelocity, jumpCount,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));
         HasLoadedRecord = true;
     }
@@ -131,13 +137,21 @@ public sealed partial class NavMotor2D : IRecordable
 
     internal void ValidateWater(in WaterState2D state, in LocomotionProfile2D modules, Fixed64 vertical, int jumps, bool attached) =>
         ChronicleGuard.ThrowIfTrue((state.Swimming & (_capabilities & TraversalCapability.Swim) == 0)
-            | jumps != 0 | attached | modules.Fly?.IsFlying == true | ConflictsWithMotion(state.Velocity, modules, vertical),
+            | jumps != 0 | attached | modules.Fly?.IsFlying == true | modules.Climb?.IsClimbing == true
+            | ConflictsWithMotion(state.Velocity, modules, vertical),
             message: "Water continuation conflicts with accepted motion or the installed body policy.");
 
     internal void ValidateFlight(Vector2d velocity, in LocomotionProfile2D modules, Fixed64 vertical, bool attached) =>
         ChronicleGuard.ThrowIfTrue((_capabilities & TraversalCapability.Fly) == 0
-            | attached | modules.Water?.IsInLiquid == true | ConflictsWithMotion(velocity, modules, vertical),
+            | attached | modules.Water?.IsInLiquid == true | modules.Climb?.IsClimbing == true
+            | ConflictsWithMotion(velocity, modules, vertical),
             message: "Flight continuation conflicts with accepted motion or the installed body policy.");
+
+    internal void ValidateClimb(in LocomotionProfile2D modules, Fixed64 vertical, int jumps, bool attached) =>
+        ChronicleGuard.ThrowIfTrue((_capabilities & TraversalCapability.Climb) == 0
+            | jumps != 0 | attached | modules.Fly?.IsFlying == true | modules.Water?.IsInLiquid == true
+            | ConflictsWithMotion(default, modules, vertical),
+            message: "Climb continuation conflicts with accepted motion or the installed body policy.");
 
     private bool ConflictsWithMotion(Vector2d velocity, in LocomotionProfile2D modules, Fixed64 vertical) =>
         (Mode == NavigationMode2D.SideView & velocity.Y != vertical)

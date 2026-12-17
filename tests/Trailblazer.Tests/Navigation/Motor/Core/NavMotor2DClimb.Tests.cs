@@ -1,0 +1,368 @@
+using System;
+using FixedMathSharp;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
+using Xunit;
+
+namespace Trailblazer.Tests.Navigation.Motor;
+
+public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver2D
+{
+    private const TraversalCapability All = TraversalCapability.Climb | TraversalCapability.Jump | TraversalCapability.Fly;
+    private static readonly Vector2d Up = Vector2d.Forward;
+    private static readonly Vector2d Right = Vector2d.Right;
+    private static readonly NavigationSupport2D Floor = new(default, Up, default);
+    private readonly TrailblazerWorldContext _context = TrailblazerWorldContext.CreateOwned();
+    private ClimbAffordanceSnapshot2D _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up);
+    private int _calls;
+    private Action? _onSample;
+
+    public NavMotor2DClimbTests() => _context.SetFrameRate(16);
+    public void Dispose() => _context.Dispose();
+
+    bool IClimbAffordanceResolver2D.TryResolveClimbAffordance(NavigationPose2D pose, out ClimbAffordanceSnapshot2D snapshot)
+    {
+        ++_calls;
+        _onSample?.Invoke();
+        snapshot = _sample;
+        return true;
+    }
+
+    private NavMotor2D Motor(Vector2d center = default, TraversalCapability capabilities = All,
+        ClimbLocomotion2D? climb = null, JumpLocomotion2D? jump = null)
+    {
+        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)4, default, (Fixed64)16, (Fixed64)4))
+            .WithJump(jump).WithFly().WithWater().WithClimb(climb ?? new ClimbLocomotion2D((Fixed64)4, (Fixed64)64));
+        profile.Climb!.ClimbResolver = this;
+        return new NavMotor2D(_context, NavigationMode2D.SideView,
+            new NavigationMotionResult2D(new NavigationPose2D(center, default), NavigationSupportStatus.NoSupport),
+            profile, capabilities);
+    }
+
+    private NavigationInput2D Ascend => default(NavigationInput2D).WithClimb(Fixed64.One);
+    private NavigationInput2D Grip => default(NavigationInput2D).WithClimb(default);
+
+    private Vector2d Step(NavMotor2D motor, NavigationInput2D input, Vector2d? accepted = null,
+        NavigationSupport2D? support = null, NavigationWaterContact2D? water = null)
+    {
+        _context.Simulate();
+        var target = motor.PrepareFrameMotion(input).Target;
+        motor.CommitFrameMotion(new NavigationMotionResult2D(new NavigationPose2D(accepted ?? target.Center, default),
+            support.HasValue ? NavigationSupportStatus.Found : NavigationSupportStatus.NoSupport, support, water));
+        _context.LateSimulate();
+        return target.Center;
+    }
+
+    [Fact]
+    public void InvalidGeometryCannotBecomeAnAttachment()
+    {
+        Assert.Throws<ArgumentException>(() => new ClimbAffordanceSnapshot2D(ClimbAffordanceKind.Surface, 1, 1, default, Up));
+        Assert.Throws<ArgumentException>(() => new ClimbAffordanceSnapshot2D(ClimbAffordanceKind.Ladder, 1, -1, default, Up));
+        Assert.Throws<ArgumentException>(() => new ClimbAffordanceSnapshot2D(ClimbAffordanceKind.Ladder, 1, 1, default, Right));
+        Assert.Throws<ArgumentException>(() => new ClimbAffordanceSnapshot2D(ClimbAffordanceKind.Ladder, 1, 1, Up, default));
+        Assert.Throws<ArgumentException>(() => new ClimbAffordanceSnapshot2D(ClimbAffordanceKind.Ladder, 1, 1, default, Up,
+            mantleTargetPosition: Right));
+        _sample = default;
+        var motor = Motor();
+        Step(motor, Ascend);
+        Assert.False(motor.Locomotion.Climb!.IsClimbing);
+    }
+
+    [Fact]
+    public void ReachIncludesTheFiniteAxisAndItsEndCapsOnly()
+    {
+        foreach (var origin in new[] { Right * Fixed64.Half, -Up * Fixed64.Half, Up + Up * Fixed64.Half })
+        {
+            var motor = Motor(origin);
+            Assert.Equal(origin, Step(motor, Grip));
+            Assert.True(motor.Locomotion.Climb!.IsClimbing);
+            var outside = Motor(origin + Vector2d.Sign(origin) * Fixed64.MinIncrement);
+            Step(outside, Grip);
+            Assert.False(outside.Locomotion.Climb!.IsClimbing);
+        }
+    }
+
+    [Fact]
+    public void EndCapAdmissionDoesNotReverseTheRequestedDirection()
+    {
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up, allowDescent: false);
+        var above = Up + Up * Fixed64.Quarter;
+        Assert.Equal(above, Step(Motor(above), Ascend));
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up);
+        var below = -Up * Fixed64.Quarter;
+        Assert.Equal(below, Step(Motor(below), default(NavigationInput2D).WithClimb(-Fixed64.One)));
+    }
+
+    [Fact]
+    public void InclinedTravelUsesAcceptedAccelerationStopsAtBothEndsAndHonorsDescent()
+    {
+        var top = new Vector2d((Fixed64)3, (Fixed64)4) * Fixed64.FromFraction(1, 16);
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, top, faceRight: false);
+        var motor = Motor();
+        Assert.Equal(top * Fixed64.FromFraction(4, 5), Step(motor, Ascend, Vector2d.Zero));
+        Assert.True(motor.Locomotion.Climb!.IsClimbing);
+        Assert.Equal(-Right, motor.Facing);
+        Assert.Equal(Vector2d.Zero, motor.Velocity);
+        var first = Step(motor, Ascend.WithClimb(Fixed64.Half));
+        Assert.True(first.Y > first.X && first.X > Fixed64.Zero);
+        Assert.Equal(top, Step(motor, Ascend));
+        Assert.Equal(top, Step(motor, Ascend));
+        var down = default(NavigationInput2D).WithClimb(-Fixed64.One);
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, top, canStartClimb: false, allowDescent: false);
+        Assert.Equal(top, Step(motor, down));
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, top);
+        Assert.True(Step(motor, down).Y < top.Y);
+        Assert.Equal(Vector2d.Zero, Step(motor, down));
+        Assert.Equal(Vector2d.Zero, Step(motor, down));
+        Step(motor, Ascend, Right);
+        Assert.False(motor.Locomotion.Climb.IsClimbing);
+        Assert.Equal(Right, motor.Pose.Center);
+    }
+
+    [Fact]
+    public void AcceptedRoundingOnAZeroToleranceInclineCannotDropTheGrip()
+    {
+        var top = Right + Up * Fixed64.Two;
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, top);
+        var motor = Motor(climb: new ClimbLocomotion2D((Fixed64)4, (Fixed64)128, Fixed64.Zero));
+        for (int i = 0; i < 10; ++i)
+        {
+            Step(motor, Ascend);
+            Assert.True(motor.Locomotion.Climb!.IsClimbing);
+        }
+        Assert.Equal(top, motor.Pose.Center);
+    }
+
+    [Fact]
+    public void SidewaysCorrectionCannotKeepARejectedJumpAttached()
+    {
+        var motor = Motor(jump: JumpLocomotion2D.Default);
+        Step(motor, Grip);
+        Step(motor, new NavigationInput2D(null, true).WithClimb(default), Right);
+        Assert.False(motor.Locomotion.Climb!.IsClimbing);
+        Assert.False(motor.Locomotion.IsCoolingDown);
+    }
+
+    [Fact]
+    public void GripRequiresAnUnbrokenHostIdentityAndPermission()
+    {
+        foreach (var replacement in new ClimbAffordanceSnapshot2D[]
+        {
+            new(ClimbAffordanceKind.Ladder, 8, 1, default, Up),
+            new(ClimbAffordanceKind.Ladder, 7, 2, default, Up),
+            new(ClimbAffordanceKind.Ledge, 7, 1, default, Up),
+            new(ClimbAffordanceKind.Ladder, 7, 1, default, Up, canContinueClimb: false)
+        })
+        {
+            _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up);
+            var motor = Motor();
+            Step(motor, Grip);
+            _sample = replacement;
+            Assert.True(Step(motor, Ascend).Y < Fixed64.Zero);
+            Assert.False(motor.Locomotion.Climb!.IsClimbing);
+            Assert.True(motor.Locomotion.Fall!.IsFalling);
+        }
+    }
+
+    [Fact]
+    public void AdmissionRunsBetweenLiquidResponseAndFlightAndRequiresBodyAndModule()
+    {
+        var input = Ascend.WithFlight(default, true);
+        Step(Motor(capabilities: TraversalCapability.Fly), input);
+        var disabled = Motor();
+        disabled.Locomotion.Climb!.IsEnabled = false;
+        Step(disabled, input);
+        Step(Motor(climb: new ClimbLocomotion2D(Fixed64.One, Fixed64.One, canClimb: false)), input);
+        var unbound = Motor();
+        unbound.Locomotion.Climb!.ClimbResolver = null;
+        Step(unbound, input);
+        unbound.SetLocomotionProfile(unbound.Locomotion.Profile.WithoutClimb());
+        Step(unbound, input);
+        Assert.Equal(0, _calls);
+        var motor = Motor();
+        Step(motor, input, support: Floor);
+        Assert.True(motor.Locomotion.Climb!.IsClimbing);
+        Assert.False(motor.Locomotion.IsGrounded);
+        Assert.False(motor.Locomotion.Fly!.IsFlying);
+        var wet = NavigationWaterContact2D.SideView(Up.Y);
+        Step(motor, input, water: wet);
+        Assert.False(motor.Locomotion.Climb.IsClimbing);
+        Step(motor, input);
+        Assert.Equal(2, _calls);
+        _sample = default;
+        Step(motor, input);
+        Assert.True(motor.Locomotion.Fly.IsFlying);
+    }
+
+    [Fact]
+    public void ProbeCannotMutateAcceptedStateAndAbortingAGrabPublishesNothing()
+    {
+        var motor = Motor();
+        _onSample = () => Assert.Throws<InvalidOperationException>(() => motor.AbortFrameMotion());
+        _context.Simulate();
+        motor.PrepareFrameMotion(Ascend);
+        motor.AbortFrameMotion();
+        _context.LateSimulate();
+        Assert.False(motor.Locomotion.Climb!.IsClimbing);
+        Assert.Equal(Vector2d.Zero, motor.Pose.Center);
+        Step(motor, Grip);
+        Assert.True(motor.Locomotion.Climb.IsClimbing);
+    }
+
+    [Fact]
+    public void ClockResetRequiresANewGrabEvenWhenTheHostRenewsTheSameLedge()
+    {
+        var motor = Motor();
+        _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default, mantleTargetPosition: Right);
+        Step(motor, Grip);
+        Step(motor, Ascend);
+        Assert.True(motor.Locomotion.Climb!.IsMantling);
+        _context.Reset();
+        _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default, canStartClimb: false, mantleTargetPosition: Right);
+        var position = motor.Pose.Center;
+        var next = Step(motor, Ascend);
+        Assert.False(motor.Locomotion.Climb.IsClimbing);
+        Assert.Equal(position.X, next.X);
+        Assert.True(next.Y < position.Y);
+    }
+
+    [Fact]
+    public void ClimbRejectsUnrepresentableTravelBeforeSubmission()
+    {
+        var far = new Vector2d(Fixed64.MaxValue, Fixed64.MaxValue);
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, far);
+        var motor = Motor();
+        _context.Simulate();
+        Assert.Throws<OverflowException>(() => motor.PrepareFrameMotion(Ascend));
+        Assert.False(motor.HasPreparedMotion);
+        _context.LateSimulate();
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, -Up, far);
+        motor = Motor(-Up);
+        _context.Simulate();
+        Assert.Throws<OverflowException>(() => motor.PrepareFrameMotion(Ascend));
+        _context.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DetachNeedsAPermittedAcceptedLaunchAndRetainsTheClippedImpulse(bool horizontal)
+    {
+        var motor = Motor(jump: new JumpLocomotion2D(Fixed64.One, Fixed64.One, horizontal ? Fixed64.One : Fixed64.Half));
+        var jump = new NavigationInput2D(null, true).WithClimb(default);
+        Assert.Equal(Vector2d.Zero, Step(motor, jump));
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up, allowDetachJump: false);
+        Assert.Equal(Vector2d.Zero, Step(motor, jump));
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up);
+        var requested = Step(motor, jump, Vector2d.Zero);
+        Assert.True(requested.X < Fixed64.Zero);
+        Assert.Equal(horizontal, requested.Y == Fixed64.Zero);
+        Assert.True(motor.Locomotion.Climb!.IsClimbing);
+        Assert.False(motor.Locomotion.IsCoolingDown);
+        Assert.False(motor.Locomotion.IsHoldingJump);
+        var clipped = requested * Fixed64.Half;
+        Assert.Equal(requested, Step(motor, jump, clipped));
+        Assert.False(motor.Locomotion.Climb.IsClimbing);
+        Assert.True(motor.Locomotion.IsCoolingDown);
+        Assert.Equal(!horizontal, motor.Locomotion.IsHoldingJump);
+        Assert.True(motor.Locomotion.Jump!.FrameJumpDirection.X < Fixed64.Zero);
+        var next = Step(motor, default);
+        Assert.True((next.X - clipped.X - clipped.X).Abs() <= Fixed64.MinIncrement);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DetachOnlySpendsTheImpulseThatFitsInTheStep(bool roundsAway)
+    {
+        var settings = new NavigationMotorSettings2D(default, default, Fixed64.One,
+            roundsAway ? Fixed64.MinIncrement : Fixed64.MinIncrement * (Fixed64)16);
+        var jump = new JumpLocomotion2D(default, Fixed64.One, roundsAway ? Fixed64.One : Fixed64.FromFraction(3, 4));
+        var profile = new LocomotionProfile2D(settings).WithJump(jump).WithClimb();
+        profile.Climb!.ClimbResolver = this;
+        var motor = new NavMotor2D(_context, NavigationMode2D.SideView,
+            new NavigationMotionResult2D(default, NavigationSupportStatus.NoSupport), profile, All);
+        Step(motor, Grip);
+        var requested = Step(motor, new NavigationInput2D(null, true).WithClimb(default), -Right * Fixed64.MinIncrement);
+        Assert.Equal(roundsAway ? default : -Right * Fixed64.MinIncrement, requested);
+        Assert.Equal(!roundsAway, jump.IsCoolingDown);
+        Assert.False(jump.IsHoldingJump);
+        Assert.False(profile.Climb.IsClimbing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void HorizontalDetachRestoresOutwardDriftWithoutGrantingHold(bool memoryPack)
+    {
+        var jump = new JumpLocomotion2D(Fixed64.One, Fixed64.One, Fixed64.One);
+        var motor = Motor(jump: jump);
+        Step(motor, Grip);
+        Step(motor, new NavigationInput2D(null, true).WithClimb(default));
+        var saved = SerializationUtility.SerializeRecord(motor, memoryPack);
+        var next = Step(motor, default);
+        SerializationUtility.PopulateRecord(motor, saved, memoryPack);
+        Assert.True(jump.IsCoolingDown);
+        Assert.Equal(-Right, jump.FrameJumpDirection);
+        Assert.Equal(next, Step(motor, default(NavigationInput2D).WithJumpHeld()));
+
+        var held = Motor(jump: JumpLocomotion2D.Default);
+        Step(held, Grip);
+        Step(held, new NavigationInput2D(null, true).WithClimb(default));
+        Assert.True(held.Locomotion.IsHoldingJump);
+        var malformed = SerializationUtility.SetPayloadValue(SerializationUtility.SerializeRecord(held, memoryPack),
+            memoryPack, -Right, "Jump", "FrameJumpDirection");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(held, malformed, memoryPack));
+    }
+
+    [Fact]
+    public void SettingsOnlyDetachIsUprightAndBlockJumpHoldsTheGrip()
+    {
+        var motor = Motor();
+        Step(motor, Grip);
+        Assert.Equal(default, Step(motor, new NavigationInput2D(null, true, blockJump: true).WithClimb(default)));
+        Assert.Equal(Up * Fixed64.Quarter, Step(motor, new NavigationInput2D(null, true).WithClimb(default)));
+        Assert.False(motor.Locomotion.Climb!.IsClimbing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PartialMantleCannotFollowChangedOrMissingClearance(bool missing)
+    {
+        _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default, mantleTargetPosition: Right);
+        var motor = Motor();
+        Step(motor, Ascend);
+        Assert.False(motor.Locomotion.Climb!.IsMantling);
+        Step(motor, Ascend, Right * Fixed64.FromFraction(1, 8));
+        Assert.True(motor.Locomotion.Climb.IsMantling);
+        _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default, mantleTargetPosition: missing ? null : Up);
+        var target = Step(motor, Ascend);
+        Assert.True(target.Y < Fixed64.Zero);
+        Assert.Equal(motor.Pose.Center.X, Fixed64.FromFraction(1, 8));
+        Assert.False(motor.Locomotion.Climb.IsClimbing);
+    }
+
+    [Fact]
+    public void BlockedMantleWaitsForTheExactSupportedExit()
+    {
+        var exit = Right * Fixed64.Quarter;
+        var motor = Motor();
+        _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default);
+        Step(motor, Grip);
+        Step(motor, Ascend);
+        Assert.False(motor.Locomotion.Climb!.IsMantling);
+        _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default, mantleTargetPosition: exit);
+        Assert.Equal(exit, Step(motor, Ascend, Vector2d.Zero, Floor));
+        Assert.True(motor.Locomotion.Climb.IsMantling);
+        Assert.False(motor.Locomotion.IsGrounded);
+        Assert.Equal(exit, Step(motor, Grip));
+        Assert.True(motor.Locomotion.Climb.IsMantling);
+        Assert.Equal(exit, Step(motor, Grip, support: Floor));
+        Assert.False(motor.Locomotion.Climb.IsClimbing);
+        Assert.True(motor.Locomotion.IsGrounded);
+    }
+}

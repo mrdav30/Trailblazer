@@ -74,7 +74,7 @@ public sealed partial class NavMotor2D
     /// <remarks>
     /// Omitted Move is neutral. The optional carry is the already-sampled displacement of the attached carrier's
     /// anchor for this frame, in world units. Supply nonzero carry only while grounded on a carrier.
-    /// Water control, admitted flight or disabled Platform ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
+    /// Water control, climbing, admitted flight or disabled Platform ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
     /// </remarks>
     public NavigationMotionRequest2D PrepareFrameMotion(in NavigationInput2D input, Vector2d carrierDisplacement = default)
     {
@@ -232,6 +232,8 @@ public sealed partial class NavMotor2D
         if (_preparedWater && _preparedJump)
             ReconcileBreach(result, ref retained);
         SampleWater(result, _preparedWater ? retained : velocity, advance: true);
+        if (Locomotion.Climb is { } climb)
+            CommitClimb(climb, target, result, motorVertical);
         if (Locomotion.Fly is { } fly)
             fly.Velocity = _preparedFlight ? retained : null;
         if (Locomotion.Move.IsGradual)
@@ -240,7 +242,7 @@ public sealed partial class NavMotor2D
             motorVertical = retained.Y;
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true })
             CommitImpulse(target, result.Accepted.Center, motorVertical);
-        bool launched = _preparedJump && motorVertical > Fixed64.Zero;
+        bool launched = _preparedJump && (motorVertical > Fixed64.Zero || _horizontalDetach);
         if (Mode == NavigationMode2D.SideView)
         {
             Locomotion.Fall!.Controlled = _preparedControlled && motorVertical < Fixed64.Zero;
@@ -255,6 +257,7 @@ public sealed partial class NavMotor2D
     internal void ReplaceBodyPolicy(NavigationPose2D pose, TraversalCapability capabilities, Fixed64 minimumSupportNormalDot)
     {
         Pose = pose;
+        Locomotion.Climb?.ClearState();
         if ((capabilities & TraversalCapability.Fly) == 0)
             Locomotion.Fly?.ClearState();
         if (Locomotion.Water is { } water)
@@ -277,6 +280,7 @@ public sealed partial class NavMotor2D
         Locomotion.Slide?.Restore(modules.Slide!);
         Locomotion.Fly?.Restore(modules.Fly!);
         Locomotion.Water?.Restore(modules.Water!);
+        Locomotion.Climb?.Restore(modules.Climb!);
         Locomotion.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
     }
 
@@ -333,5 +337,5 @@ public sealed partial class NavMotor2D
     }
 
     private void EnsureNotRecording() =>
-        ChronicleGuard.ThrowIfTrue(_recording, message: "The motor is already recording or populating a snapshot.");
+        ChronicleGuard.ThrowIfTrue(_recording || _resolvingClimb, message: "The motor is recording, loading or sampling a climb.");
 }

@@ -7,6 +7,7 @@
 
 using FixedMathSharp;
 using GridForge.Spatial;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
@@ -119,7 +120,7 @@ public abstract partial class Navigator2D
         Vector2d start = _requiresConnector ? _sideViewConnectorStart : source.Position.ToVector2d();
         Vector2d end = target.Position.ToVector2d();
         bool requiresSupport = !source.IsSideViewStepBend && (Pose.Center == start || !target.IsSideViewStepBend);
-        bool exactOrigin = IsOnSegment(start, end, Pose.Center);
+        bool exactOrigin = NavMotor2D.IsOnSegment(start, end, Pose.Center);
         if ((requiresSupport && !IsGrounded) || (!exactOrigin && !_sideViewContinuesStage))
             return RejectSideViewStage(NavigationGuideStatus.InvalidStart);
         if (!TryGetStepTarget(end, out var bounded, out var distance))
@@ -129,7 +130,7 @@ public abstract partial class Navigator2D
             GuidanceStatus = NavigationGuideStatus.Pending;
             return false;
         }
-        bool onRemainingSegment = exactOrigin && IsOnSegment(Pose.Center, end, bounded);
+        bool onRemainingSegment = exactOrigin && NavMotor2D.IsOnSegment(Pose.Center, end, bounded);
         bool rounded = !onRemainingSegment;
         Vector2d stepTarget = bounded;
         if (rounded && bounded != end)
@@ -142,7 +143,7 @@ public abstract partial class Navigator2D
                 if (TryConsumeConnectorValidationTurn())
                 {
                     bool connectorTargetOnSegment = exactOrigin && bounded == stepTarget
-                        ? onRemainingSegment : IsOnSegment(Pose.Center, end, bounded);
+                        ? onRemainingSegment : NavMotor2D.IsOnSegment(Pose.Center, end, bounded);
                     status = _context.Pathing.ValidateSideViewControllerConnector(target.Address, _mapId, _binding, CurrentMapId,
                         start, Pose.Center, end, connectorTargetOnSegment ? null : bounded,
                         NavigationProfile, _policy, _budget, allowRoundedOrigin: _resumeSideView);
@@ -198,7 +199,7 @@ public abstract partial class Navigator2D
             // Snapshot pressure can delay validation without invalidating an accepted clip.
             if (_sideViewStagePrepared)
             {
-                _sideViewContinuesStage = acceptedRegionalSegment ?? IsOnSegment(previousCenter, requestedCenter, Pose.Center);
+                _sideViewContinuesStage = acceptedRegionalSegment ?? NavMotor2D.IsOnSegment(previousCenter, requestedCenter, Pose.Center);
                 if (!_sideViewContinuesStage)
                     RejectSideViewStage(NavigationGuideStatus.InvalidStart);
             }

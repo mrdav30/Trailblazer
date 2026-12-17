@@ -32,7 +32,8 @@ public sealed partial class NavMotor2D
                 return true;
             }
         }
-        return TryPrepareFlight(input, out target);
+        return input.ClimbDirection.HasValue && TryPrepareClimb(input, out target)
+            || TryPrepareFlight(input, out target);
     }
 
     private NavigationPose2D PrepareWater(in NavigationInput2D input, WaterLocomotion2D water,

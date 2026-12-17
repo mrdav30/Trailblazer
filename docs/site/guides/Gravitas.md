@@ -185,6 +185,12 @@ the nominal foot. For a ladder, read the exact instruction, use
 `PrepareActionFrameMotion` to submit bounded climbing poses through the same
 physics step, then call `CompletePendingTransition` after the accepted pose
 meets its destination. The host owns the climb commands.
+
+For [manual side-view climbing](Navigator.md#climb-a-side-view-ladder), bind a
+probe to `navigator.Locomotion.Climb!.ClimbResolver` and pass climb input to
+`PrepareFrameMotion`. Use the usual shared resolve and commit. An admitted grab
+retires any pending action. Leave obstacle clipping and final support to
+Gravitas, even when the host has cleared the ledge exit.
 [Support and posture tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
 and
 [ladder tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)

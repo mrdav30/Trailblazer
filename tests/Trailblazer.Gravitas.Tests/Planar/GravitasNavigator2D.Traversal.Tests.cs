@@ -9,6 +9,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 using static Trailblazer.Gravitas.Tests.Support.GravitasPlanarPhysicsFixture;
@@ -36,9 +37,19 @@ public sealed class GravitasNavigator2DTraversalTests
         replay.Entries.Should().Equal(first.Entries);
     }
 
+    [Fact]
+    public void ManualClimbAndMantle_CancelRatherThanCompleteTheHeldActionEvenOnTheSameShelf()
+    {
+        var first = Climb(PathAlgorithm.AStar, manual: true);
+        var replay = Climb(PathAlgorithm.AStar, manual: true);
+        replay.Frames.Should().Equal(first.Frames);
+        replay.Entries.Should().Equal(first.Entries);
+    }
+
     private static (List<(NavigationPose2D Pose, Vector2d Velocity, NavigationSupportStatus Support,
         bool Grounded, bool ActionPending, NavigationCellAddress? Cell)> Frames,
-        List<(int Frame, NavigationCellAddress? Address, TraversalMedium? Medium)> Entries) Climb(PathAlgorithm algorithm)
+        List<(int Frame, NavigationCellAddress? Address, TraversalMedium? Medium)> Entries) Climb(PathAlgorithm algorithm,
+        bool manual = false)
     {
         using var world = new GridWorld();
         using var navigation = TrailblazerWorldContext.Attach(world);
@@ -74,6 +85,8 @@ public sealed class GravitasNavigator2DTraversalTests
             new Guid("253a97dd-7719-4112-9e43-c351a85b9499"), Profile,
             new NavigationMotorSettings2D((Fixed64)4, Fixed64.Zero, (Fixed64)16, Fixed64.Zero),
             supportProbeDistance: Fixed64.Quarter);
+        if (manual)
+            navigator.SetLocomotionProfile(navigator.Locomotion.Profile.WithClimb(new ClimbLocomotion2D((Fixed64)4, (Fixed64)128)));
 
         var frames = new List<(NavigationPose2D, Vector2d, NavigationSupportStatus, bool, bool, NavigationCellAddress?)>();
         var entries = new List<(int Frame, NavigationCellAddress? Address, TraversalMedium? Medium)>();
@@ -112,6 +125,39 @@ public sealed class GravitasNavigator2DTraversalTests
         // The blocker begins tangent to the upper cap and clips the first host climb request.
         var blocker = AddBox(physics, new Vector2d(Fixed64.One, Fixed64.Half + Fixed64.Quarter),
             new Vector2d(Fixed64.Half, Fixed64.Half), HostY);
+        if (manual)
+        {
+            var input = default(NavigationInput2D).WithClimb(Fixed64.One);
+            var module = navigator.Locomotion.Climb!;
+            module.ClimbResolver = new Ledge(sourceCenter, landingCenter);
+            Step(input: input);
+            navigator.Pose.Center.Should().Be(sourceCenter);
+            navigator.Velocity.Should().Be(Vector2d.Zero);
+            module.IsClimbing.Should().BeTrue();
+            navigator.PendingTransition.Should().BeNull();
+            blocker.Deactivate();
+
+            for (int i = 1; i <= 5; i++)
+            {
+                Step(input: input);
+                navigator.Pose.Center.Should().Be(sourceCenter + Vector2d.Forward * (i * Fixed64.Quarter));
+            }
+            navigator.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
+            for (int i = 1; i <= 4; i++)
+            {
+                Step(input: input);
+                navigator.Pose.Center.Should().Be(landingCenter - Vector2d.Right * ((4 - i) * Fixed64.Quarter));
+                module.IsMantling.Should().Be(i < 4, "early shelf contact cannot complete a mantle");
+            }
+            module.IsClimbing.Should().BeFalse();
+            navigator.IsGrounded.Should().BeTrue();
+            navigator.LastCommittedCell!.Value.Address.Should().Be(landing);
+            navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
+            navigator.GuidanceStatus.Should().BeNull();
+            navigator.HasArrived.Should().BeFalse();
+            return (frames, entries);
+        }
+
         Step(action, sourceCenter + Vector2d.Forward * Fixed64.Quarter);
         navigator.Pose.Center.Should().Be(sourceCenter);
         navigator.Velocity.Should().Be(Vector2d.Zero);
@@ -177,7 +223,8 @@ public sealed class GravitasNavigator2DTraversalTests
             entry.Medium.Should().Be(TraversalMedium.Solid);
         }
 
-        void Step(NavigationTransitionInstruction2D? instruction = null, Vector2d target = default)
+        void Step(NavigationTransitionInstruction2D? instruction = null, Vector2d target = default,
+            NavigationInput2D input = default)
         {
             navigation.Simulate();
             physics.Simulate();
@@ -188,7 +235,7 @@ public sealed class GravitasNavigator2DTraversalTests
                 body.Agent.Transform.WorldPosition.Should().Be(target.ToVector3d(HostY));
             }
             else
-                navigator.PrepareFrameMotion();
+                navigator.PrepareFrameMotion(input);
             physics.LateSimulate();
             navigator.CommitFrameMotion();
             navigation.LateSimulate();
@@ -198,6 +245,17 @@ public sealed class GravitasNavigator2DTraversalTests
             body.Agent.Transform.WorldPosition.Should().Be(body.Position.ToVector3d(HostY));
             frames.Add((navigator.Pose, navigator.Velocity, navigator.SupportStatus, navigator.IsGrounded,
                 navigator.PendingTransition.HasValue, navigator.LastCommittedCell?.Address));
+        }
+    }
+
+    private sealed class Ledge(Vector2d bottom, Vector2d exit) : IClimbAffordanceResolver2D
+    {
+        public bool TryResolveClimbAffordance(NavigationPose2D pose, out ClimbAffordanceSnapshot2D snapshot)
+        {
+            var top = new Vector2d(bottom.X, exit.Y);
+            snapshot = new(ClimbAffordanceKind.Ledge, 7, 11, bottom, top,
+                mantleTargetPosition: pose.Center.Y == top.Y ? exit : null);
+            return true;
         }
     }
 }

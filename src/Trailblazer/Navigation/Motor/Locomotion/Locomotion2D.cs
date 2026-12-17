@@ -30,8 +30,9 @@ public abstract class Locomotion2D : LocomotionModule
         Motor?.RequireClosedFrame();
         // Transient sync must preserve the same exclusive motion sources as commit and restore.
         ChronicleGuard.ThrowIfTrue(ordinaryMotion && Motor is { } motor
-            && (motor.Locomotion.Fly?.IsFlying == true || motor.Locomotion.Water?.IsInLiquid == true),
-            message: "Cannot import ordinary motion during flight or liquid motion.");
+            && (motor.Locomotion.Fly?.IsFlying == true || motor.Locomotion.Water?.IsInLiquid == true
+                || motor.Locomotion.Climb?.IsClimbing == true),
+            message: "Cannot import ordinary motion during flight, liquid motion or climbing.");
     }
 
     internal override void RequireAvailable(LocomotionHandlerBase handler)

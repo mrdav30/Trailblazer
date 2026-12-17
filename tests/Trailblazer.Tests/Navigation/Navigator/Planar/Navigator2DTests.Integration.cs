@@ -287,8 +287,10 @@ public sealed partial class Navigator2DTests
     [InlineData(PathAlgorithm.FlowField, true, false, false)]
     [InlineData(PathAlgorithm.AStar, false, true, false)]
     [InlineData(PathAlgorithm.AStar, false, false, true)]
+    [InlineData(PathAlgorithm.AStar, false, false, false, true)]
+    [InlineData(PathAlgorithm.FlowField, true, false, false, true)]
     public void HeldActionCompletesOnceAfterTheHostAcceptsItsExactLanding(PathAlgorithm algorithm, bool scheduled,
-        bool terminalLanding, bool cancel)
+        bool terminalLanding, bool cancel, bool climb = false)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
@@ -297,21 +299,23 @@ public sealed partial class Navigator2DTests
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)).Should().BeTrue();
         var toll = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
             Fixed64.Half, Fixed64.One, Fixed64.Two);
+        var capability = climb ? TraversalCapability.Climb : TraversalCapability.Jump;
+        var type = climb ? TraversalTransitionType.Climb : TraversalTransitionType.Jump;
         var builder = new NavigationMapBuilder("plane", grid).SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One)
             .AddCell(Cell(0, 0).Index, Open).AddCell(Cell(1, 0).Index, Open)
             .AddCell(Cell(3, 0).Index, toll).AddCell(Cell(4, 0).Index, Open)
-            .AddTransition(new TraversalTransitionDefinition("gap", TraversalTransitionType.Jump,
+            .AddTransition(new TraversalTransitionDefinition("gap", type,
                 Cell(1, 0).Index, TraversalMedium.Solid, Cell(3, 0), TraversalMedium.Solid,
-                TraversalCapability.Jump, (Fixed64)3));
+                capability, (Fixed64)3));
         PublishLayer(context, builder.Build(), 2);
-        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter, capabilities: TraversalCapability.Jump);
+        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter, capabilities: capability);
         if (scheduled)
             navigator.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         var goal = Cell(terminalLanding ? 3 : 4, 0);
         if (!scheduled && !terminalLanding && !cancel)
         {
             context.Guides.RequestTopDownGuide(Cell(0, 0), goal, Fixed64.Quarter, Policy.Key, TraversalMedium.Solid,
-                TraversalCapability.Jump, algorithm, Budget, out var preview, allowTransitions: true)
+                capability, algorithm, Budget, out var preview, allowTransitions: true)
                 .Should().Be(NavigationGuideStatus.Success);
             using var previewLease = preview;
             preview.TryGetNextOrdinaryStep(out _, out _).Should().BeFalse();
@@ -323,6 +327,7 @@ public sealed partial class Navigator2DTests
         for (int i = 0; i < 128 && !navigator.PendingTransition.HasValue; i++)
             Step(context, navigator);
         var action = navigator.PendingTransition!.Value;
+        action.Type.Should().Be(type);
         navigator.Pose.Center.Should().Be(new Vector2d(1, 0));
         navigator.GuideCost.Should().Be((Fixed64)(terminalLanding ? 4 : 5) + Fixed64.Half);
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);

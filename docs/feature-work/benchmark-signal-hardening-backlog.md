@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-015`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-016`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -43,6 +43,24 @@ may repeat most of the support work or exhaust a limit before finding support.
   steep and empty scenes with one rider and a crowd. Preserve walkable
   priority even over nearer steep hits, filters, stable ties and bounded
   work. Incomplete queries must still return unavailable support.
+
+### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
+
+**Low · Open · `73ac5f0` · Release, Ubuntu, pinned sources.** The
+[Phase 8 comparison](2026-12-07-planar-locomotion-profiles-plan.md#climbing-measurements)
+reproduced **12,560 B per ascent and descent** before and after manual Climb.
+Repeated guided trips can create allocation pressure. The pair includes two
+immediate A\* acquisitions, six shared physics steps and two completions.
+The total cannot identify which stage allocates.
+
+- Run `NavigationPlanarFrameBenchmarks --filter "*SideViewLadder*" "*SideViewSupport*"`
+  using the [benchmarking guide](../benchmarking.md). Supported motion alone
+  measured 0 B per pair.
+- Separate acquisition, held actions, motion and completion in the
+  [existing workload](../../tests/Trailblazer.Benchmarks/Pathing/NavigationPlanarFrameBenchmarks.cs).
+  Compare repeated trips with a matched route without actions. Identify
+  required lease ownership costs and any avoidable per-step allocations while
+  preserving the supported exit and once-only completion checks.
 
 ## Resolved Signals
 

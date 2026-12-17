@@ -85,6 +85,15 @@ Rebuild core and adapter consumers together. The planar input and result structs
 grew and the result and Gravitas constructor signatures changed. Existing source
 calls can omit the optional arguments.
 
+### Bind side-view climb probes per actor
+
+For [manual climbing](site/guides/Navigator.md#climb-a-side-view-ladder),
+install `WithClimb()`, grant `TraversalCapability.Climb`, and bind
+`ClimbLocomotion2D.ClimbResolver` on each actor. Rebuild consumers of
+`NavigationInput2D` for its new signed axis. Existing authored ladder actions
+keep their completion workflow. Sending `WithClimb` and successfully grabbing
+the ladder cancels that action.
+
 ### Recreate or migrate planar Navigator saves
 
 `Navigator2D` writes and reads schema 4 for every profile. The schema 4 payload
@@ -105,13 +114,14 @@ host-owned converters that read former top-level motion fields must read them
 under `Motor` in schema 4. The wire change applies to JSON and Standard
 MemoryPack.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 10.
-Recreate development snapshots that used motor schemas 1 through 9, including
+Both standalone and nested `NavMotor2D` records now require motor schema 11.
+Recreate development snapshots that used motor schemas 1 through 10, including
 those inside a schema 4 Navigator. Restore the same `InstalledKinds` and
-matching Move, Jump, Fall, Platform, and optional Slide, Fly and Water tuning.
-The side-view `Platform` child stores the transfer policy, enablement, and
-inherited speed. Save inspectors should read controlled descent under the
-side-view `Fall` child. The motor requires `VerticalVelocity` even at rest.
+matching Move, Jump, Fall, Platform, and optional Slide, Fly, Water and Climb
+tuning. The side-view `Platform` child stores the transfer policy, enablement,
+and inherited speed. Save inspectors should read controlled descent under the
+side-view `Fall` child. The motor requires `Center`, `Velocity` and
+`VerticalVelocity` even at rest.
 
 Settings-only jumps retain their original arc. Opt into
 [tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with

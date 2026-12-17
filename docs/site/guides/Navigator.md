@@ -113,13 +113,14 @@ All planar modules implement `ILocomotion`. Both modes can add
 [Water](#swim-in-either-planar-mode) and [Fly](#fly-in-either-planar-mode).
 Top-down starts with Move. Side-view installs the same `LocomotionKind.Core` set
 as spatial motors (Move, Platform, and Fall). A positive jump speed also
-installs Jump. Add [Slide](#slide-down-a-steep-ramp) for steep ramps. Check
+installs Jump. Add [Slide](#slide-down-a-steep-ramp) for steep ramps and
+[Climb](#climb-a-side-view-ladder) for ladders and ledges. Check
 `Move.IsGradual` and `Jump?.UsesImpulse` for the selected behaviors. Use
 `WithMove(null)` for immediate movement or `WithJump(null)` for settings-only
 launches.
 
 Between frames, set `navigator.Locomotion.Move.IsEnabled = false` to pause
-ordinary manual and guided travel. Fly and Water still accept their own
+ordinary manual and guided travel. Fly, Water and Climb still accept their own
 commands. Valid guidance remains active until a manual override. Free motion
 still applies gravity, carrier displacement or neutral sliding. Disabling Jump
 clears its hold and cooldown. Accepted vertical motion continues and spent
@@ -217,12 +218,13 @@ surface. Check `IsDrowning` for the host's damage policy. Report
 `NavigationWaterContact2D.Dry` on exit to clear exposure. A missing sample
 (`null`) ends water control and preserves elapsed exposure.
 
-With fresh contact, enabled Water takes priority over flight, ordinary movement
-and carrier motion. It cancels guidance without completing a held action or
-changing the route medium. Omitted swim input or a missing Swim capability
-leaves passive braking, buoyancy and breath timing active. `IsInLiquid` includes
-passive motion. `IsSwimming` requires an admitted command. Retuning keeps
-compatible motion and exposure. Disabling or removing Water clears both.
+With fresh contact, enabled Water takes priority over climbing, flight, ordinary
+movement and carrier motion. It cancels guidance without completing a held
+action or changing the route medium. Omitted swim input or a missing Swim
+capability leaves passive braking, buoyancy and breath timing active.
+`IsInLiquid` includes passive motion. `IsSwimming` requires an admitted command.
+Retuning keeps compatible motion and exposure. Disabling or removing Water
+clears both.
 
 To breach in side-view, press Jump at the surface with Jump installed, the Jump
 capability and `CanBreachWater` enabled. The launch uses jump speed times
@@ -230,6 +232,59 @@ capability and `CanBreachWater` enabled. The launch uses jump speed times
 spends a launch. If the body still touches water, it keeps the accepted pose and
 discards any extra launch speed. A successful breach follows the usual
 [jump and fall rules](#tune-side-view-jumps).
+
+### Climb a side-view ladder
+
+Give the body `TraversalCapability.Climb` and install
+[Climb](xref:Trailblazer.Navigation.Motor.ClimbLocomotion2D). This example
+assumes a side-view Navigator and a host
+[resolver](xref:Trailblazer.Navigation.Motor.IClimbAffordanceResolver2D) called
+`ladder`. Bind each new module between frames, including copies from
+`CreateForActor()`.
+
+```csharp
+var climb = ClimbLocomotion2D.Default;
+climb.ClimbResolver = ladder;
+var profile = navigator.Locomotion.Profile;
+navigator.SetLocomotionProfile(
+    profile.WithClimb(climb));
+
+// After context.Simulate()
+var input = default(NavigationInput2D)
+    .WithClimb(Fixed64.One);
+navigator.PrepareFrameMotion(input);
+```
+
+Resolve and commit as usual. Read `climb.IsClimbing` after commit. It stays true
+during a mantle. Each step the resolver returns a fresh
+[snapshot](xref:Trailblazer.Navigation.Motor.ClimbAffordanceSnapshot2D) with the
+bottom and top **body centers** in world coordinates. The top must be higher.
+Choose deterministically among nearby features.
+
+- **Grab and travel.** Start within `ClimbStartTolerance` of the finite segment,
+  including its ends. Input ranges from −1 to 1. Positive moves toward the top,
+  negative toward the bottom when descent is allowed. Zero holds. The motor
+  accelerates from accepted travel and stops at the endpoint.
+- **Stay attached.** Return the same kind, ID and lifetime with
+  `CanContinueClimb`. Change the lifetime when reusing an ID or replacing the
+  geometry. A blocked step keeps the grip. A correction outside the requested
+  segment releases it. Omit `WithClimb` to let go.
+- **Jump off.** Send a jump press with climb input from an existing grip. The
+  feature must allow it and the usual Jump module, capability, block and
+  cooldown checks apply. Settings-only jumps go up. Tuned jumps turn away from
+  the facing side by `PerpendicularJumpAmount`. A fully horizontal jump has no
+  hold. Only accepted launch travel spends a jump.
+- **Mantle.** Press up from a committed grip at the top of a ledge. Return
+  `MantleTargetPosition` only after checking clearance. Keep sending climb input
+  and confirming that same exit each step. Missing or changed clearance cancels
+  the mantle. A partial step or early floor contact cannot finish it. The host
+  must accept the exact exit center with walkable support.
+
+Fresh Water control takes priority, then an admitted climb, then flight. A grab
+replaces guidance and bypasses carrier motion. It cancels any held action
+without completing it. To follow an authored ladder in either planar mode, use
+the [action workflow](Gravitas.md#native-planar-bodies) instead. Disabling or
+removing Climb, or replacing the body, releases the grip.
 
 ### Fly in either planar mode
 
@@ -257,10 +312,10 @@ navigator.PrepareFrameMotion(input);
 ```
 
 Continue with the usual host resolve and `CommitFrameMotion()`. Outside water
-control, a true grant admits an enabled Fly with the required capability. A
-false or unavailable (`null`) grant leaves the ordinary inputs and guidance in
-effect. Omit `WithFlight` to release flight. A zero direction actively brakes
-toward hover.
+control or an admitted climb, a true grant admits an enabled Fly with the
+required capability. A false or unavailable (`null`) grant leaves the ordinary
+inputs and guidance in effect. Omit `WithFlight` to release flight. A zero
+direction actively brakes toward hover.
 
 - **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
   flies across the plane. The usual turn rate applies.
@@ -294,8 +349,9 @@ The accepted pose, velocity, facing, support, carrier, and current route or
 authored action carry forward. In side-view, new gravity applies on the next
 step. Lowering jump speed or disabling jump input leaves accepted ascent in
 progress, and changing the launch limit counts the launches already spent in
-that airtime. Fresh walkable grounding replenishes the allowance. For body
-geometry and clearance changes, use
+that airtime. A grip, liquid entry or walkable landing replenishes the
+allowance. A compatible Climb replacement keeps the grip. Bind its resolver
+before the next step. For body geometry and clearance changes, use
 [planar body profile replacement](#replacing-a-planar-profile).
 
 ### Tune side-view jumps
@@ -334,9 +390,11 @@ acceptance, a tap peaks at 17/16 units. The hold window lasts 1/4 second (extra
 height divided by launch speed), including the eighth step after launch. Holding
 through that step raises the peak to 33/16 units.
 
-- **Launch.** A tuned impulse adds to upward speed remaining after gravity.
-  Existing settings-only jumps set vertical speed before gravity. Only accepted
-  ascent beyond what the actor already had spends a tuned launch.
+- **Ground and extra launches.** A tuned impulse adds to upward speed remaining
+  after gravity. Settings-only jumps set vertical speed before gravity. Only
+  accepted ascent beyond what the actor already had spends a tuned launch.
+  [Detaching from a grip](#climb-a-side-view-ladder) skips that gravity step and
+  can launch horizontally.
 - **Direction.** A surface influence of one launches along the walkable normal.
   Intermediate values interpolate the angle from upright. Holding offsets
   gravity along that axis. Extra launches reuse it. Horizontal impulse persists
@@ -533,8 +591,9 @@ apply to voluntary motion. If a wall admits half the requested horizontal travel
 while airborne after the jump, the motor keeps half of each contribution. A wall
 that blocks all requested travel removes the inherited speed. Steering that
 exactly cancels the drift preserves it. Landing, another accepted jump, admitted
-flight, disabling or replacing Platform, and a world reset also clear it.
-Retuning other modules keeps the installed Platform and its speed.
+flight, climbing, liquid entry, disabling or replacing Platform, and a world
+reset also clear it. Retuning other modules keeps the installed Platform and its
+speed.
 
 Use `WithPlatform(null)` to return to carry only. Setting
 `Platform.IsEnabled = false` skips the carrier lookup during preparation and

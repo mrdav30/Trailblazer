@@ -296,9 +296,8 @@ public partial class NavMotor
             lateralAxis = Vector3d.Right;
         lateralAxis = lateralAxis.Normalized;
 
-        Fixed64 verticalAmount = Vector3d.Dot(frameRequest.Direction, upAxis);
-        if (!climbModule.ActiveAllowDescent && verticalAmount < Fixed64.Zero)
-            verticalAmount = Fixed64.Zero;
+        Fixed64 verticalAmount = ClimbControl.AlongAxis(Vector3d.Dot(frameRequest.Direction, upAxis),
+            climbModule.ActiveAllowDescent);
 
         Fixed64 lateralAmount = climbModule.ActiveAllowLateralTraverse
             ? Vector3d.Dot(frameRequest.Direction, lateralAxis)
@@ -764,13 +763,8 @@ public partial class NavMotor
         JumpLocomotion jumpModule = JumpModule!;
         ClimbLocomotion climbModule = ClimbModule!;
 
-        Vector3d upward = climbModule.AttachedUpDirection != Vector3d.Zero
-            ? climbModule.AttachedUpDirection.Normalized
-            : Vector3d.Up;
-        Vector3d outward = climbModule.AttachedSurfaceNormal != Vector3d.Zero
-            ? climbModule.AttachedSurfaceNormal.Normalized
-            : Vector3d.Backward;
-        jumpModule.FrameJumpDirection = Vector3d.Slerp(upward, outward, jumpModule.PerpendicularJumpAmount);
+        jumpModule.FrameJumpDirection = ClimbControl.DetachDirection(climbModule.AttachedUpDirection,
+            climbModule.AttachedSurfaceNormal, jumpModule.PerpendicularJumpAmount);
         Events.OnStartJump?.Invoke(jumpModule.AvoidGroundingTimer);
         return jumpModule.FrameJumpDirection * GetVerticalJumpSpeed();
     }
@@ -934,13 +928,8 @@ public partial class NavMotor
     private bool ShouldStartMantle(TrekRequest request, ClimbAffordanceSnapshot snapshot)
     {
         ClimbLocomotion climbModule = ClimbModule!;
-
-        if (snapshot.Kind != ClimbAffordanceKind.Ledge
-            || !climbModule.ActiveAllowMantle
-            || request.Rate == TrekRate.Stationary)
-        {
+        if (!ClimbControl.CanMantle(snapshot.Kind, climbModule.ActiveAllowMantle) || request.Rate == TrekRate.Stationary)
             return false;
-        }
 
         Vector3d upAxis = climbModule.AttachedUpDirection != Vector3d.Zero
             ? climbModule.AttachedUpDirection.Normalized

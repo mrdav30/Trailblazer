@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-020`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-021`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -20,21 +20,6 @@ correctness defects.
 ## Active Signals
 
 Highest priority first. Break ties by impact on representative workloads.
-
-### TRB-Benchmark-019 - Cold Flow preflight rejects the evaluated edge count
-
-**Medium · Open · `93f5e01` · Ubuntu 24.04, .NET 10.0.7 Release, local sources.**
-[Cold reverse integration](../../tests/Trailblazer.Benchmarks/Pathing/NavigationFlowFieldBenchmarks.cs)
-stops before timing. On the [015 baseline and candidate](done/benchmark-signal-evidence.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations),
-calling `Setup()` with 100 and 1,000 settled nodes reported **790 vs 494**
-and **7,990 vs 4,994** evaluated edges. Both returned Success and matched
-the endpoint, settled node, selected edge, heap and cost checks.
-
-- Reproduce with `navigation-flow-field --filter "*ColdReverseIntegration*Count: 100)"`
-  using the [source benchmark setup](../benchmarking.md#native-planar-frames).
-  Count incoming candidates and forward proofs at each corridor boundary.
-  Determine whether the extra charges are required before changing the
-  `5 * N - 6` expectation or the traversal. Verify every size.
 
 ### TRB-Benchmark-017 - Settings-only Jump cost
 
@@ -59,9 +44,30 @@ All cases allocated 0 B and matched the peak and rest checks.
   before attributing a cost to module ownership. Require a repeatable change
   on both CPUs before tuning further.
 
+### TRB-Benchmark-020 - Profile the two forward scans in cold Flow
+
+**Low · Open · `7a2da3d` · Ubuntu 24.04, .NET 10.0.7 Release, local sources.**
+The [cold corridor](done/benchmark-signal-evidence.md#trb-benchmark-019---cold-flow-preflight-rejects-the-evaluated-edge-count) visits
+the same forward edges twice. At 100K nodes, surface identity and agent
+traversal each account for 299,996 of 799,990 evaluations. Their share of
+elapsed time is unknown.
+
+- Profile each scan in `NavigationFlowFieldBenchmarks`, then repeat on a
+  branching map with filtered edges. If the overlap is costly, test sharing
+  work while preserving edge identity, traversal order, costs, dependencies,
+  exact budget limits and fixed-frame yields.
+
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-019 - Cold Flow preflight rejects the evaluated edge count
+
+**Resolved 2026-12-17.** The preflight missed the forward traversal scan
+added for medium-aware Flow. Counting both scans restored all four cold
+benchmarks without changing search or budgets. Reopen if a corridor misses
+the [expected counts](done/benchmark-signal-evidence.md#trb-benchmark-019---cold-flow-preflight-rejects-the-evaluated-edge-count)
+or stops before timing.
 
 ### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
 

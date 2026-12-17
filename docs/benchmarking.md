@@ -275,15 +275,22 @@ reservation, result-payload, active/retained workspace, worker-thread
 allocation, detached, and retired accounting. Persistent threads and events are
 created in global setup. Worker allocation is measured during the search slices.
 
-`NavigationFlowFieldBenchmarks` covers cold reverse integration at 100, 1K, 10K,
-and 100K settled nodes, near-to-far prefix promotion, warm 100/500/5,000 agent
-batches, affected/unaffected invalidation, and an exact 1,000,000-node
-articulation split. `NavigationFlowFieldContentionBenchmarks` covers same-key
-and near/far publication with persistent manual workers and reversed completion.
-Its opening node slice lets workers clear reused search records. The edge
-allowance limits integration before the nearest origin settles. In both fixtures
-the finishing slice includes payload preparation and uses the same finite query
-budgets as the opening slice.
+Select `NavigationFlowFieldBenchmarks` to measure cold Flow alone on open
+corridors of 100, 1K, 10K and 100K cells. The preflight expects `8N - 10` edge
+evaluations for this layout. It counts incoming candidates and both forward
+scans, one to identify the surface edge and one to check agent traversal. The
+selected route contains only `N - 1` edges.
+
+The full `navigation-flow-field` group also covers near-to-far prefix promotion,
+warm 100/500/5,000 agent batches, affected/unaffected invalidation and an exact
+1,000,000-node articulation split.
+
+`NavigationFlowFieldContentionBenchmarks` covers same-key and near/far
+publication with persistent manual workers and reversed completion. Its opening
+node slice lets workers clear reused search records. The edge allowance limits
+integration before the nearest origin settles. In both fixtures the finishing
+slice includes payload preparation and uses the same finite query budgets as the
+opening slice.
 
 `NavigationRayBenchmarks` covers short, medium, and long successful rays; a
 sparse blocked trace; one mixed seam/explicit world; worst-case raw A* guide

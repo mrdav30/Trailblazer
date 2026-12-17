@@ -4,6 +4,45 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-019 - Cold Flow preflight rejects the evaluated edge count
+
+**Resolved 2026-12-17.** On `93f5e01` and the [015 candidate](#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations),
+preflights for 100 and 1,000 cells rejected successful searches. On `7a2da3d`
+all four sizes failed before timing. Endpoint, settled node, selected edge,
+heap and origin cost checks agreed. Only the expected edge count changed.
+
+| Corridor cells | Previous expectation | Evaluations before and after |
+| ---: | ---: | ---: |
+| 100 | 494 | 790 |
+| 1,000 | 4,994 | 7,990 |
+| 10,000 | 49,994 | 79,990 |
+| 100,000 | 499,994 | 799,990 |
+
+Medium-aware Flow (`4ae2e98`) added a second forward scan. The
+[three-cell test](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationFlowFieldTests.cs)
+moved from 9 to 14 evaluations and rejects 13. The
+[benchmark](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationFlowFieldBenchmarks.cs)
+still counted only the first scan.
+
+- On an open row of `N ≥ 2` cells, reverse integration discovers `2(N - 1)`
+  directed candidates. One scan [identifies the forward surface edge](../../../src/Trailblazer/Pathing/Graph/Surface/NavigationIncomingSurfaceEdgeEnumerator.cs).
+  The other [checks agent traversal](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationIncomingTraversalEdgeEnumerator.cs)
+  and supplies cost and traversal order.
+- In each scan the two ends contribute one probe each. An interior cell
+  contributes one probe toward lower X and two toward higher X. That gives
+  `3N - 4` per scan and `8N - 10` overall. Tracing 2, 3, 4, 5, 10, 100 and
+  1,000 cells confirmed the order. At 100 cells the split was 198 + 296 + 296.
+
+On Ubuntu 24.04 under WSL with .NET 10.0.7 Release and
+[local sources](../../benchmarking.md#native-planar-frames), all eight
+launches completed with `navigation-flow-field --filter "*ColdReverseIntegration*"`
+(two launches per size, each with three warmups and five measured iterations).
+To run just these four cases, use
+`NavigationFlowFieldBenchmarks --launchCount 1 --warmupCount 1 --iterationCount 3`.
+That selection produced identical counters on local heads and the CI pins
+from `7a2da3d`. Windows Release and ReleaseLean passed setup and a repeat
+integration at every size. The failed baseline gives no timing comparison.
+
 ### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
 
 **Resolved 2026-12-17.** The [native planar frame workload](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationPlanarFrameBenchmarks.cs)

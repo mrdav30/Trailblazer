@@ -55,6 +55,31 @@ public sealed class NavMotor2DPlatformTests
         Assert.False(rider.Locomotion.Platform!.TransferOnJump);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void ClippedLaunchReportsWorldVelocityButOnlyRetainsAscentRelativeToCarrier(int verticalCarry)
+    {
+        using var context = CreateContext();
+        var rider = Create(context, new LocomotionProfile2D(Settings).WithPlatform());
+        var lift = Vector2d.Forward * (Fixed64)verticalCarry;
+        var accepted = new NavigationPose2D(lift + Vector2d.Forward * Fixed64.FromFraction(1, 16), default);
+
+        context.Simulate();
+        var requested = rider.PrepareFrameMotion(Launch, lift).Target;
+        Assert.True(requested.Center.Y > accepted.Center.Y);
+        rider.CommitFrameMotion(Air(accepted));
+        context.LateSimulate();
+
+        Assert.Equal((Fixed64)(16 * verticalCarry + 1), rider.Velocity.Y);
+        Assert.Equal(1, rider.Locomotion.JumpCount);
+        // Gravity cancels exactly the accepted unit of relative speed on the next step.
+        Step(context, rider);
+        Assert.Equal(accepted.Center, rider.Pose.Center);
+        Assert.Equal(Fixed64.Zero, rider.Velocity.Y);
+    }
+
     [Fact]
     public void WalkOffAndBlockedLaunchDoNotGrantMomentumAndCarrierLiftCannotSpendAJump()
     {

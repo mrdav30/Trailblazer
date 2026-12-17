@@ -21,32 +21,21 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-017 - Settings-only Jump cost
-
-**Low · Open · Ubuntu under WSL, .NET 10 Release, pinned sources.** The
-[ownership comparison](done/2026-12-07-planar-locomotion-profiles-plan.md#3-move-jump-and-fall)
-measured 876 → 917 ns/frame for settings-only Jump. A fixed CPU rerun of
-`1dd3084` → `6c796e3` → `f566141` gave 878 → 956 → 904 on CPU 2 and
-867 → 865 → 961 on CPU 3. The original increase did not repeat consistently.
-All cases allocated 0 B and matched the peak and rest checks.
-
-- Run a side-view motor at 16 Hz with speed 4, gravity 16, no horizontal
-  movement and one press per 32 frames. Accept each target above zero and
-  ground at zero otherwise. With tiering off, warm 4,096 frames and time
-  32,768 per process. Alternate all three revisions in forward and reverse
-  order, six processes per case per CPU. Compare median ns/frame.
-- Against `f566141` the hardening pass measured 890 → 900 and 922 → 912
-  ns/frame on CPUs 2 and 3. With 262,144 frames, reversing the order gave
-  949 → 969 and 917 → 936. Alternating both orders over 16 processes per
-  revision per CPU gave 930 → 919 and 920 → 915. The longer tuned control
-  gave 1,029 → 1,019 and 990 → 997. No consistent timing change emerged.
-- Isolate the airborne step from grounded idle and compare with tuned Jump
-  before attributing a cost to module ownership. Require a repeatable change
-  on both CPUs before tuning further.
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-017 - Settings-only Jump cost
+
+**Resolved 2026-12-17.** Matching the jump arc and separating airborne
+steps from idle showed no repeatable ownership penalty. Reusing accepted
+vertical speed without vertical carry saved about 3–4% per motor in the
+64-actor runs with a single batch timer. Single-actor timing was mixed.
+All runs stayed at 0 B after warmup.
+Reopen if the [matched comparison](done/benchmark-signal-evidence.md#trb-benchmark-017---settings-only-jump-cost)
+shows a settings-specific slowdown on both CPUs.
 
 ### TRB-Benchmark-020 - Profile the two forward scans in cold Flow
 

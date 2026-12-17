@@ -4,6 +4,101 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-017 - Settings-only Jump cost
+
+**Resolved 2026-12-17.** The [ownership change](2026-12-07-planar-locomotion-profiles-plan.md#3-move-jump-and-fall)
+did not consistently slow settings-only Jump. Later revisions spent more time
+preparing airborne steps in **both** profiles. A separate cost in
+[NavMotor2D](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs)
+predates ownership. Without vertical carry, the motor subtracted zero and
+repeated the same checked multiplication it had just used for world velocity.
+It now reuses that result. A rising or descending carrier still requires
+subtracting its displacement **before** scaling and clamping.
+
+#### Matching the arc
+
+Run a standalone side-view motor at 16 Hz, gravity 16, zero horizontal motion,
+with one press every 32 frames. Between `Simulate` and `LateSimulate`, prepare
+motion and commit positive targets unsupported, otherwise commit a floor at
+zero. Compare three profiles.
+
+- Settings alone use speed 4. Gravity applies on launch.
+- Keep immediate Move and use speed 3 with `WithJump(new JumpLocomotion2D(default, default, default))`.
+  The grounded impulse skips gravity on launch. Both profiles reach speed 3
+  and heights of 3, 5, 6, 6, 5, 3 and 0 sixteenths. Separate launch (index 0),
+  airborne steps (1–5), landing (6) and grounded idle (7–31).
+- The original tuned control uses gradual `WithMove()`, speed 4, Jump
+  parameters (1, ½, 0) and hold on steps 1–4. It peaks at 26/16 and lands
+  on step 15, so its full cycle spends much more time airborne.
+
+Use Ubuntu 24.04 under WSL, i7-9700K, .NET 10.0.7 Release, `UseLocalLsfStack=true`
+and the sibling pins from `692b369` for every revision. Run a disposable
+console with concurrent GC off and `DOTNET_TieredCompilation=0`, pinned via
+`taskset -c 2` or `taskset -c 3`. Alternate revision and profile order.
+All pairs below give **CPU 2 / CPU 3**, median of process means in ns per
+actor per frame. Each measured loop allocated 0 B after warmup. Raw requested
+and accepted heights, velocity and grounding matched across revisions and
+between the two equal arcs. Check peak and final grounded rest each run.
+
+Warm 4,096 frames, measure 65,536 in each of six processes per revision per CPU.
+Time full cycles in one batch, then time the phases separately. In another
+run bracket preparation and host result construction plus commit with
+`Stopwatch.GetTimestamp()`. Stage costs include instrumentation.
+
+| Revision | Settings full cycle | Settings air | Settings idle | Air prepare, settings | Air prepare, matched impulse |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `1dd3084` before ownership | 899 / 898 | 920 / 922 | 884 / 881 | 150 / 151 | 166 / 169 |
+| `6c796e3` ownership | 883 / 872 | 926 / 915 | 882 / 882 | 149 / 150 | 173 / 171 |
+| `f566141` module integration | 885 / 886 | 941 / 934 | 878 / 878 | 166 / 174 | 197 / 190 |
+| `692b369` baseline | 915 / 900 | 956 / 959 | 867 / 878 | 171 / 173 | 192 / 193 |
+
+At baseline, matched impulse took 995 / 981 airborne and 922 / 905 idle.
+World ticks alone cost about 700 ns in the instrumented single-actor case.
+Checking input before support and reading only the needed settings during
+preparation gave mixed results. We kept the existing preparation order.
+
+#### Reusing vertical speed
+
+Against `692b369`, six processes per CPU showed settings-only result
+construction and commit falling from 125 / 125 to 116 / 115. Use eight
+processes per revision per CPU for the longer comparisons below.
+Over 262,144 complete single-actor frames the settings medians were mixed
+(884 → 883 and 882 → 889). To amortize world ticks, prepare all 64 motors
+then commit all 64 on one clock. Warm four cycles, then measure 128 cycles.
+Repeat with the opposite starting order and 256 cycles (524,288 actor-frames).
+Time the entire batch including peak checks and bracket the two motor loops.
+
+| 64 motors | Baseline full frame | Revised full frame | Baseline commit | Revised commit |
+| --- | ---: | ---: | ---: | ---: |
+| Settings, 128 cycles | 207.2 / 209.7 | 203.6 / 198.1 | 95.6 / 97.0 | 88.7 / 87.0 |
+| Settings, 256 cycles | 208.0 / 206.9 | 199.6 / 198.1 | 96.3 / 95.2 | 87.5 / 87.2 |
+| Matched impulse, 256 cycles | 234.1 / 229.1 | 224.6 / 221.8 | 112.1 / 109.8 | 104.4 / 103.0 |
+| Original tuned, 256 cycles | 326.4 / 319.9 | 313.1 / 313.4 | 113.4 / 110.8 | 103.4 / 103.3 |
+
+The longer settings run saved about 4% per motor. Repeating 256 cycles
+with only a batch timer and peak checks confined to warmup gave 212.0 → 204.3
+and 209.7 → 203.9 (**3.6% and 2.8%**). With no jump requests, 64 idle
+motors went from 206.1 → 198.3 and 207.1 → 199.7.
+
+For a single motor the timed idle segment rose from 865 → 875 and 866 → 880.
+Even with no presses, that segment rose while the complete 262,144-frame
+idle batch fell from 895.2 → 882.5 and 895.0 → 877.3. Process ranges overlap.
+Limit the performance claim to the synchronized crowd.
+
+[Clipped launch tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DPlatform.Tests.cs)
+check world velocity and next-frame ascent with zero, rising and descending carry.
+
+#### Earlier signal
+
+The original 876 → 917 ns/frame used 4,096 warmup and 32,768 timed frames,
+tiering off. Six alternating processes per CPU across the first three revisions
+gave 878 → 956 → 904 on CPU 2 and 867 → 865 → 961 on CPU 3.
+Against `f566141`, hardening measured 890 → 900 and 922 → 912.
+Reversing order at 262,144 frames gave 949 → 969 and 917 → 936.
+Alternating both orders across 16 processes per revision per CPU gave
+930 → 919 and 920 → 915. The longer tuned control gave 1,029 → 1,019
+and 990 → 997. Peak and rest checks passed with 0 B after warmup.
+
 ### TRB-Benchmark-020 - Profile the two forward scans in cold Flow
 
 **Resolved 2026-12-17.** The [019 investigation](#trb-benchmark-019---cold-flow-preflight-rejects-the-evaluated-edge-count)

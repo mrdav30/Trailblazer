@@ -469,8 +469,8 @@ all raw coverage gates. DocFX and the assembled Pages checks passed.
 Compared with `1dd3084` on Ubuntu, the same 16 Hz jump workload above used
 0 B after warmup with matching peak sums and final rest. Six runs per case in
 alternating order measured median ns/frame of 876 → 917 with settings alone
-and 1,156 → 1,141 with gradual Move and tuned Jump. The roughly 42 ns
-settings-only increase is tracked in [TRB-Benchmark-017](../benchmark-signal-hardening-backlog.md#trb-benchmark-017---settings-only-jump-cost). The spatial flat-ground control
+and 1,156 → 1,141 with gradual Move and tuned Jump. The settings-only increase
+did not repeat consistently in [TRB-Benchmark-017](../benchmark-signal-hardening-backlog.md#trb-benchmark-017---settings-only-jump-cost). The spatial flat-ground control
 at 32 Hz with speed 8, acceleration 1,024 and full horizontal acceptance
 measured 1,622 → 1,632 ns/frame and 0 B. All three used 4,096 warmup and
 32,768 measured complete frames with tiering off. Setup allocates separate
@@ -968,9 +968,8 @@ The [spatial plan](../2026-12-16-spatial-locomotion-parity-plan.md) owns jump
 commitment, including the settings-only planar comparison, and the remaining
 module and handoff decisions. [TRB-Issue-167](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
 closed the gap for direct spatial handler edits during traversal. The
-[benchmark queue](../benchmark-signal-hardening-backlog.md#active-signals)
-owns ladder trips, empty occupancy buckets and the settings-only
-Jump timing signal.
+[resolved signals](../benchmark-signal-hardening-backlog.md#closed-signals)
+cover ladder trips, empty occupancy buckets and settings-only Jump timing.
 
 On Windows with packages and Ubuntu under WSL with pinned sources, each
 Release lane passed 4,178 core and 180 adapter tests. ReleaseLean passed

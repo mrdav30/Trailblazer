@@ -188,13 +188,19 @@ public sealed partial class NavMotor2D
             : AcceptedComponent(_preparedTransfer, target - Pose.Center.X, accepted - Pose.Center.X);
     }
 
-    private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, bool actionFrame)
+    private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, Fixed64 acceptedSpeed, bool actionFrame)
     {
         if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame || _preparedFlight || _preparedWater)
             return Fixed64.Zero;
-        if (!Fixed64.TrySubtract(acceptedVerticalDisplacement, PreparedCarry.Y, out Fixed64 voluntary))
-            throw new OverflowException("The accepted motor displacement is outside the representable plane.");
-        Fixed64 acceptedSpeed = Multiply(voluntary, _preparedInvDelta);
+
+        // Without vertical carry the checked world speed is also the motor speed.
+        if (PreparedCarry.Y != Fixed64.Zero)
+        {
+            if (!Fixed64.TrySubtract(acceptedVerticalDisplacement, PreparedCarry.Y, out Fixed64 voluntary))
+                throw new OverflowException("The accepted motor displacement is outside the representable plane.");
+            acceptedSpeed = Multiply(voluntary, _preparedInvDelta);
+        }
+
         // On leaving a ramp, gravity resumes from only the accepted downhill component.
         if (_preparedSlide)
             return FixedMath.Clamp(acceptedSpeed, _preparedVertical, Fixed64.Zero);
@@ -219,11 +225,11 @@ public sealed partial class NavMotor2D
     {
         if (!Vector2d.TrySubtract(acceptedCenter, previousCenter, out Vector2d displacement)
             || !Fixed64.TryMultiplyAdd(displacement.X, _preparedInvDelta, Fixed64.Zero, out Fixed64 x)
-            || !Fixed64.TryMultiplyAdd(displacement.Y, _preparedInvDelta, Fixed64.Zero, out Fixed64 z))
+            || !Fixed64.TryMultiplyAdd(displacement.Y, _preparedInvDelta, Fixed64.Zero, out Fixed64 y))
             throw new OverflowException("The accepted displacement or velocity is outside the representable plane.");
 
-        motorVertical = ResolveVertical(displacement.Y, actionFrame);
-        return new Vector2d(x, z);
+        motorVertical = ResolveVertical(displacement.Y, y, actionFrame);
+        return new Vector2d(x, y);
     }
 
     private static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)

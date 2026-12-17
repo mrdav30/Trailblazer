@@ -111,6 +111,8 @@ public abstract partial class Navigator
                 rotation = FixedQuaternion.Identity;
             }
 
+            // Only a fully validated controller restore may discard prepared motion.
+            DiscardPreparedMotion();
             GridOccupantManager.TryDeregister(RequireContext().World, this);
             Occupancy = default;
             _position = position;
@@ -146,9 +148,6 @@ public abstract partial class Navigator
                 ? Rotation.Rotate(Vector3d.Forward)
                 : Vector3d.Forward;
 
-            _positionDelta = Vector3d.Zero;
-            _locomotionDisplacement = Vector3d.Zero;
-            _rotationDelta = FixedQuaternion.Identity;
             _isSet = true;
             _isInitialized = Motor != null;
 

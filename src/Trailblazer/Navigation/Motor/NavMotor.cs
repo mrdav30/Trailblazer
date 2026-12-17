@@ -50,7 +50,11 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Indicates whether a traversal has started for the current frame and still requires finalization or abort.
     /// </summary>
-    public bool TraversalInProgress { get; private set; }
+    public bool TraversalInProgress
+    {
+        get => _handler.TraversalInProgress;
+        private set => _handler.TraversalInProgress = value;
+    }
 
     /// <summary>
     /// Gets a value indicating whether the object has been initialized.
@@ -86,6 +90,9 @@ public partial class NavMotor : IRecordable
     /// Accumulates forces applied during the traversal phase before they are committed.
     /// </summary>
     private Vector3d _forceOutput;
+
+    // A host may discard pending motion, but a callback cannot close the frame under its caller.
+    private bool _executingTraversal;
 
     /// <summary>
     /// Records the simulation frame that opened the current traversal so stale traversal usage can be detected.
@@ -234,12 +241,9 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Replaces the currently installed locomotion profile.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Traversal is open or another handler owns an incoming module.</exception>
     public void SetLocomotionProfile(LocomotionProfile profile)
     {
-        ChronicleGuard.ThrowIfNull(profile, nameof(profile));
-
-        LocomotionProfileLifecycle.RequireClosedFrame(TraversalInProgress);
-
         Handler.ApplyProfile(profile);
 
         if (CurrentState?.GroundState.HasValue == true)
@@ -249,10 +253,13 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Reconfigures the currently installed locomotion profile from the active handler state.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Traversal is open. The callback has not run.</exception>
     public void ConfigureLocomotions(Action<LocomotionProfileBuilder> configure)
     {
         ChronicleGuard.ThrowIfNull(configure, nameof(configure));
 
+        // The builder exposes the currently installed modules to the callback.
+        Handler.RequireClosedTraversal();
         var builder = LocomotionProfileBuilder.FromHandler(Handler);
         configure(builder);
         SetLocomotionProfile(builder.Build());

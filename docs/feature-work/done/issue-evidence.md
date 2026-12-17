@@ -245,6 +245,38 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-167 - Spatial handler can remove Jump during traversal
+
+**Fixed 2026-12-17.** Confirmed on `f566141` with Windows Release and
+ReleaseLean packages and reproduced on `3267539` in Release. Start a
+[`CreateJumpReadyAgent()`](../../../tests/Trailblazer.Tests/Navigation/Motor/TestDoubles/MockMotorAgentTestFactory.cs),
+call `motor.Handler.Remove<JumpLocomotion>()` in `OnStartJump`, advance the
+context, request a jump and simulate. Profile replacement already rejected
+the edit. Direct removal returned `true`, then `CommitJumpForce` threw
+`NullReferenceException` with traversal still open.
+
+The [motor regressions](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/Profiles/NavMotorLocomotionProfile.Tests.cs)
+verify that catching the rejection lets the original module register one
+launch. Callbacks cannot close their own frame. Direct loads, profile changes
+and slot edits reject before mutation. Standalone handlers and closed frames
+remain editable. [Navigator reuse](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/LocomotionComposition.Tests.cs)
+also clears pending movement on reset. Previously a queued +X displacement of
+one unit reached the next actor. [Gravitas](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Lifecycle.Tests.cs)
+holds the same guard through physics resolution.
+
+Windows packages and Ubuntu pinned sources each passed 4,366 Release and
+4,206 ReleaseLean tests with full reported coverage for both assemblies.
+Rerun the focused cases with `dotnet test tests/Trailblazer.Tests -c Release
+--filter "FullyQualifiedName~NavMotorLocomotionProfileTests|FullyQualifiedName~LocomotionCompositionTests"`.
+
+Against `3267539` on Ubuntu Release with tiering off, alternate 12 runs per
+build across two pinned CPUs. At 32 Hz, drive a grounded motor Fast along +X
+at speed 8 with acceleration 1,024. Accept 1/4 unit per frame. Include the
+context step, traversal, finalization and late step after 4,096 warmup frames.
+Median ns/frame went from 1,721 to 1,736 over 32,768 frames and from 1,698 to
+1,685 over 262,144 frames. Both builds allocated 0 B and reached identical
+positions. The timing difference changed direction.
+
 ### TRB-Issue-166 - Spatial Slide reverses under braking and survives support loss
 
 **Fixed 2026-12-16.** Reproduced on `f38b92e` and `787041c` with Ubuntu

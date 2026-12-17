@@ -2,9 +2,9 @@
 
 Follow up on [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger behavior from either dimension when the same host action
-should have the same result. Start with jump commitment. Resolve the separate
-[spatial handler mutation defect](issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
-before changing the timing of jump callbacks.
+should have the same result. Start with jump commitment. Preserve the
+[spatial handler guard](issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
+when changing the timing of jump callbacks.
 
 ## First priority — commit only accepted jumps
 

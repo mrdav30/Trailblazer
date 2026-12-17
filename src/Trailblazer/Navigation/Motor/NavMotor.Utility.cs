@@ -75,7 +75,18 @@ public partial class NavMotor
     /// This is an explicit recovery escape hatch for hosts that must discard an in-progress traversal.
     /// It clears traversal bookkeeping only and does not roll back locomotion state changes that already occurred.
     /// </remarks>
+    /// <exception cref="System.InvalidOperationException">A traversal callback is still executing.</exception>
     public void AbortTraversalFrame()
+    {
+        RequireOutsideTraversalCallback();
+        ClearTraversalFrame();
+    }
+
+    private void RequireOutsideTraversalCallback() =>
+        ChronicleGuard.ThrowIfTrue(_executingTraversal,
+            message: "Cannot abort or finalize traversal from a traversal callback.");
+
+    private void ClearTraversalFrame()
     {
         TraversalInProgress = false;
         _pendingTraversalFrame = -1;

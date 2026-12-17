@@ -217,6 +217,7 @@ Direct motor integration has two phases in the same simulation frame:
 4. Call `FinalizeTraversal(...)` with the resulting snapshots.
 
 ```csharp
+context.Simulate();
 if (motor.TryTraversal(
         frameRequest,
         out Vector3d locomotionDisplacement,
@@ -233,6 +234,7 @@ if (motor.TryTraversal(
         refreshed,
         newFootPosition);
 }
+context.LateSimulate();
 ```
 
 `ApplyMotion(...)` and `ProbeTraversalState()` are host placeholders. They are
@@ -255,6 +257,7 @@ With `Navigator`, the equivalent public lifecycle is simpler:
 context.Simulate();
 navigator.Simulate();
 navigator.CommitFrameMotion();
+context.LateSimulate();
 ```
 
 Navigator owns the motor ordering and feeds its own committed snapshots back
@@ -324,9 +327,21 @@ installed module sets without global controller state.
 
 Use `SetLocomotionProfile(...)` to replace the complete composition, or
 `ConfigureLocomotions(...)` to start from the current handler settings. A
-profile change through the motor is rejected while traversal is open. Keep
-direct `Handler` edits out of traversal callbacks. They can currently remove a
-module that the motor still needs for that step.
+traversal keeps the same modules from `TryTraversal` through the return of
+`FinalizeTraversal`. While it is open, profile changes and direct edits through
+`Handler.Install`, `Replace`, `Remove` or `ApplyProfile` throw
+`InvalidOperationException` before any swap or configuration callback. Removing
+a required or absent module still returns `false`.
+
+For example, if a jump should disable future jumps, record that intent in
+`OnStartJump` and call `motor.Handler.Remove<JumpLocomotion>()` after
+finalization or after `Navigator.CommitFrameMotion()` returns. A callback cannot
+finalize or abort its own traversal.
+
+If a standalone motor callback throws, the host can call `AbortTraversalFrame()`
+after it unwinds. Abort releases the frame without undoing state changes already
+made. For a failed physics frame, follow the
+[Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
 
 Public modules are available through `Handler`, for example:
 

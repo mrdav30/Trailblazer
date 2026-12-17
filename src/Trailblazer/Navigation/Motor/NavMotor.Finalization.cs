@@ -28,6 +28,7 @@ public partial class NavMotor
     /// <param name="newRotation">The accepted world rotation, without presentation interpolation.</param>
     /// <param name="conditonRefresh">The host's refreshed traversal and contact snapshot.</param>
     /// <param name="newFootPosition">The accepted foot position for platform tracking, or newPosition when omitted.</param>
+    /// <exception cref="System.InvalidOperationException">The pending frame is stale or a traversal callback is still executing.</exception>
     public void FinalizeTraversal(
         Vector3d newPosition,
         Vector3d lastPosition,
@@ -39,17 +40,25 @@ public partial class NavMotor
             return;
 
         ValidatePendingTraversalFrame();
-        RefreshTraversalState(newPosition, lastPosition, conditonRefresh);
-        HandleTraversalTransitions();
-        HandleClimbState(newPosition);
-        HandleSwimState(newPosition);
-        HandleFlightState();
-        // Flight or a mantle may have ended on this support. Slide and Fall must agree on it.
-        bool steep = HasUncontrolledSlope;
-        UpdateSlideState(steep);
-        HandleFallState(newPosition, IsInGas || steep);
-        FinalizePlatformMovement(newFootPosition ?? newPosition, newRotation);
-        AbortTraversalFrame();
+        _executingTraversal = true;
+        try
+        {
+            RefreshTraversalState(newPosition, lastPosition, conditonRefresh);
+            HandleTraversalTransitions();
+            HandleClimbState(newPosition);
+            HandleSwimState(newPosition);
+            HandleFlightState();
+            // Flight or a mantle may have ended on this support. Slide and Fall must agree on it.
+            bool steep = HasUncontrolledSlope;
+            UpdateSlideState(steep);
+            HandleFallState(newPosition, IsInGas || steep);
+            FinalizePlatformMovement(newFootPosition ?? newPosition, newRotation);
+        }
+        finally
+        {
+            _executingTraversal = false;
+        }
+        ClearTraversalFrame();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -60,6 +69,7 @@ public partial class NavMotor
 
     internal void ValidatePendingTraversalFrame()
     {
+        RequireOutsideTraversalCallback();
         ChronicleGuard.ThrowIfTrue(
             FrameCount != _pendingTraversalFrame
                 || !ReferenceEquals(_pendingTraversalLifetime, RequireContext().ClockLifetime),

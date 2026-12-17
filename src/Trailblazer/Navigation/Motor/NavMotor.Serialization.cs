@@ -17,6 +17,9 @@ public partial class NavMotor
     /// <inheritdoc />
     public void RecordData(IChronicler chronicler)
     {
+        if (chronicler.Mode == SerializationMode.Loading)
+            Handler.RequireClosedTraversal();
+
         TrekCondition currentCondition = CurrentState?.ToTrekCondition() ?? new TrekCondition();
         TrekCondition? previousCondition = CurrentState?.PreviousState;
 

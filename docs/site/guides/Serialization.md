@@ -109,6 +109,11 @@ same deterministic timestep. The turning controller's context, body-radius
 threshold, and `CanTurnOnCollision` predicate remain shell-owned; the callback
 is not serialized. Restoring a collision signal does not bypass that predicate.
 
+Finish or abort traversal before loading a spatial `NavMotor` or its
+`LocomotionHandler` directly. Loading either while motion is pending throws
+`InvalidOperationException` before changing live state. A full `Navigator`
+restore validates the snapshot before discarding the pending request.
+
 For a Gravitas-backed Navigator, restore the authoritative body before the
 Navigator. Successful population discards adapter-local prepared motion and its
 cached contact; the next complete prepare/resolve/commit frame samples support

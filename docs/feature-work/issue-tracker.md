@@ -21,23 +21,7 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-### TRB-Issue-167 — Spatial handler can remove Jump during traversal
-
-**High · Confirmed · `f566141` · Windows, Release and ReleaseLean, packages.**
-The [profile contract](../site/guides/NavMotor.md#setup-and-locomotion-profiles)
-forbids composition changes during traversal. A jump callback can still remove
-the live module and interrupt the frame.
-
-- Start with [`MockMotorAgentTestFactory.CreateJumpReadyAgent()`](../../tests/Trailblazer.Tests/Navigation/Motor/TestDoubles/MockMotorAgentTestFactory.cs).
-  In `motor.Events.OnStartJump`, call `motor.Handler.Remove<JumpLocomotion>()`.
-  Advance the context, set `FrameRequest.IsRequestingJump = true` and simulate
-  the agent.
-- `SetLocomotionProfile` rejects a change in the same callback. Removal returns
-  `true`, then [`CommitJumpForce`](../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs#L793)
-  throws `NullReferenceException` with Jump absent and `TraversalInProgress` still true.
-- Guard bound handler changes before mutation. Test removal, installation,
-  replacement and profile application in callbacks and before finalization.
-  Verify changes still work after finalization or abort and on standalone handlers.
+No active issues.
 
 ## Resolved Issues
 
@@ -55,6 +39,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-167--spatial-handler-can-remove-jump-during-traversal"></a> [TRB-Issue-167 — Spatial handler can remove Jump during traversal](done/issue-evidence.md#trb-issue-167---spatial-handler-can-remove-jump-during-traversal) | Fixed 2026-12-17. Spatial modules stay installed until finalization or abort. Reopen if a callback can replace a live module or a closed frame still blocks edits. |
 | <a id="trb-issue-166--spatial-slide-reverses-under-braking-and-survives-support-loss"></a> [TRB-Issue-166 — Spatial Slide reverses under braking and survives support loss](done/issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss) | Fixed 2026-12-16. Both motors share downhill speed, braking and friction. Spatial Slide and Fall follow accepted support. Reopen on uphill braking, stale airborne steering or a delayed landing. |
 | <a id="trb-issue-165--flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism"></a> [TRB-Issue-165 — Flow cannot sample a volume anchor with a foot outside its prism](done/issue-evidence.md#trb-issue-165---flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism) | Fixed 2026-12-07. Exact-address volume rays locate logical cells on the body centerline and prove clearance with the original feet. Standing Flow samples, arrives, and reacquires across the generated seams. |
 | <a id="trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings"></a> [TRB-Issue-164 — GravitasNavigator3D exposes inactive heightmap settings](done/issue-evidence.md#trb-issue-164---gravitasnavigator3d-exposes-inactive-heightmap-settings) | Closed 2026-12-07 with API and guide clarification. A conflicting registered heightmap left the adapter's accepted pose and collider support identical in disabled and configured modes in both profiles. |

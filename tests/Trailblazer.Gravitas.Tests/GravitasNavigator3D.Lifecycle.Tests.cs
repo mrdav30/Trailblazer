@@ -53,9 +53,15 @@ public sealed class GravitasNavigator3DLifecycleTests
         duplicatePrepare.Should().Throw<InvalidOperationException>();
         actor.Navigator.Motor!.TraversalInProgress.Should().BeTrue();
 
+        var handler = actor.Navigator.Motor.Handler;
+        var replacement = new MoveLocomotion();
+        Assert.Throws<InvalidOperationException>(() => handler.Replace(replacement));
+
         fixture.Resolve(actor);
         committedCellChanges.Should().Be(1);
         actor.Navigator.Motor.TraversalInProgress.Should().BeFalse();
+        handler.Replace(replacement);
+        Assert.Same(replacement, handler.Move);
 
         Action duplicateCommit = actor.Navigator.CommitFrameMotion;
         duplicateCommit.Should().Throw<InvalidOperationException>();

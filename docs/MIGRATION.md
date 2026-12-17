@@ -25,6 +25,16 @@ Enable Move if you relied on steering while disabled. Recapture spatial saves
 made with Move disabled for exact velocity replay. Older records lack
 `DisabledMoveVelocity` and resume from zero.
 
+### Defer spatial module changes until traversal closes
+
+Move profile changes and direct `NavMotor.Handler` composition edits out of
+traversal callbacks. Apply them after `FinalizeTraversal()` or
+`Navigator.CommitFrameMotion()` returns. Direct motor and handler loads also
+require a closed traversal. These operations now throw
+`InvalidOperationException` while traversal is open. Only the host can abort a
+frame after a callback returns or throws. No saved-data conversion is needed for
+this guard.
+
 ### Check falling speed and replay
 
 Spatial `NavMotor` now limits ordinary downward velocity directly after gravity

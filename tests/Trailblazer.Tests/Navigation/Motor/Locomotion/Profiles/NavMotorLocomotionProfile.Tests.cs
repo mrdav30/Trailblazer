@@ -17,6 +17,160 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
     }
 
     [Fact]
+    public void JumpCallback_CannotRemoveTheModuleThatWillRegisterTheLaunch()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var motor = agent.Motor;
+        var jump = motor.Handler.Jump!;
+        Exception? rejection = null;
+        motor.Events.OnStartJump += _ =>
+            rejection = Record.Exception(() => motor.Handler.Remove<JumpLocomotion>());
+
+        TestWorld.Context.Simulate();
+        agent.FrameRequest.IsRequestingJump = true;
+        agent.Simulate();
+        TestWorld.Context.LateSimulate();
+
+        Assert.IsType<InvalidOperationException>(rejection);
+        Assert.Same(jump, motor.Handler.Jump);
+        Assert.Equal(1, jump.JumpCount);
+        Assert.True(agent.Position.Y > agent.LastPosition.Y);
+        Assert.False(motor.TraversalInProgress);
+        Assert.True(motor.Handler.Remove<JumpLocomotion>());
+    }
+
+    [Fact]
+    public void PendingTraversal_RejectsCompositionChangesBeforeClaimingIncomingModules()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var motor = agent.Motor;
+        var handler = motor.Handler;
+        var original = handler.Jump;
+        var kinds = handler.InstalledKinds;
+        var replacement = new JumpLocomotion();
+        var profile = LocomotionProfile.CreateCoreOnly();
+        var standalone = new LocomotionHandler(LocomotionProfile.CreateCoreOnly());
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+
+        Assert.Throws<InvalidOperationException>(() => handler.Install(replacement));
+        Assert.Throws<InvalidOperationException>(() => handler.Replace(replacement));
+        Assert.Throws<InvalidOperationException>(() => handler.Remove<JumpLocomotion>());
+        Assert.Throws<InvalidOperationException>(() => handler.ApplyProfile(profile));
+        Assert.False(handler.Remove<MoveLocomotion>());
+        Assert.Same(original, handler.Jump);
+        Assert.Equal(kinds, handler.InstalledKinds);
+        standalone.Install(replacement);
+        Assert.Same(replacement, standalone.Jump);
+        Assert.True(standalone.Remove<JumpLocomotion>());
+
+        motor.AbortTraversalFrame();
+        handler.ApplyProfile(profile);
+        Assert.Same(profile.Move, handler.Move);
+        handler.Install(replacement);
+        Assert.Same(replacement, handler.Jump);
+        TestWorld.Context.LateSimulate();
+    }
+
+    [Fact]
+    public void PendingTraversal_RejectsConfigurationBeforeExposingLiveModulesToTheBuilder()
+    {
+        var motor = MockMotorAgentTestFactory.CreateJumpReadyAgent().Motor;
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(new TrekRequest { Rotation = FixedQuaternion.Identity }, out _, out _, out _));
+        bool called = false;
+        Assert.Throws<InvalidOperationException>(() => motor.ConfigureLocomotions(builder => called = true));
+        Assert.False(called);
+        motor.AbortTraversalFrame();
+        TestWorld.Context.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void PendingTraversal_RejectsHandlerPopulationBeforeChangingControlOrComposition(bool memoryPack)
+    {
+        var source = new LocomotionHandler(LocomotionProfile.CreateCoreOnly()) { IsInControl = false };
+        var record = SerializationUtility.SerializeRecord(source, memoryPack);
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var motor = agent.Motor;
+        var handler = motor.Handler;
+        var jump = handler.Jump;
+        // Chronicler skips absent nested records. The motor must guard its own load.
+        var motorRecord = SerializationUtility.RemovePayloadEntry(
+            SerializationUtility.SerializeRecord(motor, memoryPack), memoryPack, "Handler");
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+        Assert.True(handler.IsInControl);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(handler, record, memoryPack));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, motorRecord, memoryPack));
+        Assert.True(motor.TraversalInProgress);
+        Assert.True(handler.IsInControl);
+        Assert.Same(jump, handler.Jump);
+        motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        SerializationUtility.PopulateRecord(handler, record, memoryPack);
+        Assert.False(handler.IsInControl);
+        Assert.Null(handler.Jump);
+    }
+
+    [Fact]
+    public void JumpCallback_CannotEndTraversalToBypassTheCompositionGuard()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var motor = agent.Motor;
+        bool started = false;
+        motor.Events.OnStartJump += _ =>
+        {
+            started = true;
+            Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
+            Assert.Throws<InvalidOperationException>(() =>
+                motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, agent.FrameCondition));
+            Assert.Throws<InvalidOperationException>(() => motor.OnInitialize(agent.FrameCondition));
+            Assert.Throws<InvalidOperationException>(() => motor.Handler.ApplyProfile(LocomotionProfile.CreateCoreOnly()));
+        };
+
+        TestWorld.Context.Simulate();
+        agent.FrameRequest.IsRequestingJump = true;
+        agent.Simulate();
+        TestWorld.Context.LateSimulate();
+        Assert.True(started);
+        Assert.False(motor.TraversalInProgress);
+    }
+
+    [Fact]
+    public void LandingCallback_FailedReplacementLeavesTraversalAbortableByTheHost()
+    {
+        var agent = MockMotorAgentTestFactory.CreateFallingAgent(surfaceLevel: Fixed64.Zero);
+        var motor = agent.Motor;
+        var original = motor.Handler.Fall;
+        var replacement = new FallLocomotion();
+        motor.Events.OnLandedFall += () =>
+        {
+            Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
+            motor.Handler.Replace(replacement);
+        };
+
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+        var ground = new TrekCondition
+        {
+            Medium = TraversalMedium.Solid,
+            GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
+        };
+        Assert.Throws<InvalidOperationException>(() =>
+            motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, ground));
+        Assert.Same(original, motor.Handler.Fall);
+        Assert.True(motor.TraversalInProgress);
+        motor.AbortTraversalFrame();
+        motor.Handler.Replace(replacement);
+        Assert.Same(replacement, motor.Handler.Fall);
+        TestWorld.Context.LateSimulate();
+    }
+
+    [Fact]
     public void SetLocomotionProfile_ShouldThrowWhileTraversalIsInProgress()
     {
         var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();

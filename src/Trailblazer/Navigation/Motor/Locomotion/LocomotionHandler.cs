@@ -15,7 +15,9 @@ namespace Trailblazer.Navigation.Motor;
 /// Manages locomotion states and behaviors for the <see cref="NavMotor"/>.
 /// </summary>
 /// <remarks>
-/// This class coordinates multiple locomotion types, ensuring that movement states are properly managed.
+/// While the owning motor has an open traversal, changing the installed modules or loading
+/// a record throws <see cref="InvalidOperationException"/>. Wait for finalization or abort.
+/// Standalone handlers have no traversal boundary.
 /// </remarks>
 public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 {
@@ -61,6 +63,12 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     private ClimbLocomotion? _climb;
 
     private TrailblazerWorldContext? _context;
+
+    // The motor opens and closes this frame. Standalone handlers remain editable.
+    internal bool TraversalInProgress { get; set; }
+
+    internal void RequireClosedTraversal() =>
+        LocomotionProfileLifecycle.RequireClosedFrame(TraversalInProgress);
 
     #endregion
 
@@ -169,6 +177,8 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     /// <summary>
     /// Removes an optional locomotion from the handler.
     /// </summary>
+    /// <returns>False for required or absent modules.</returns>
+    /// <exception cref="InvalidOperationException">An installed optional module would be removed during traversal.</exception>
     public bool Remove<T>() where T : class, ILocomotion
     {
         Type type = typeof(T);
@@ -194,6 +204,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     public void ApplyProfile(LocomotionProfile profile)
     {
         ChronicleGuard.ThrowIfNull(profile, nameof(profile));
+        RequireClosedTraversal();
 
         if (_context != null)
             TrailblazerWorldContext.ThrowIfUnusable(_context);
@@ -336,6 +347,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         if (!TryResolveLocomotionSlot(type, out LocomotionSlot slot))
             throw new NotSupportedException($"Unsupported locomotion type '{type.Name}'.");
 
+        RequireClosedTraversal();
         var module = (LocomotionModule?)locomotion;
         module?.RequireAvailable(this);
         BindLocomotion(module);
@@ -492,6 +504,9 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     /// <inheritdoc />
     public void RecordData(IChronicler chronicler)
     {
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireClosedTraversal();
+
         RecordValues.Look(chronicler, ref IsInControl, "IsInControl", true);
         int installedKinds = (int)InstalledKinds;
         RecordValues.Look(chronicler, ref installedKinds, "InstalledKinds", (int)LocomotionKind.All);

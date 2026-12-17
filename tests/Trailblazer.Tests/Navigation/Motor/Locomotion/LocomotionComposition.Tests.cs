@@ -227,6 +227,42 @@ public class LocomotionCompositionTests : IDisposable
     }
 
     [Fact]
+    public void ResetDuringPreparedMotion_DiscardsTheWholeRequestBeforeReusingTheHandler()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var navigator = new MinimalProfileNavigator(context);
+        var ground = new TrekCondition
+        {
+            Medium = TraversalMedium.Solid,
+            GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
+        };
+        navigator.Activate(context, ground, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
+        var handler = navigator.Motor!.Handler;
+        var steering = navigator.Steering;
+        context.Simulate();
+        navigator.Simulate();
+        navigator.AddPositionDelta(Vector3d.Right);
+        navigator.AddLocomotionDisplacement(Vector3d.Forward);
+        navigator.ApplyRotationDelta(FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.Half));
+        Assert.Throws<InvalidOperationException>(() => navigator.Initialize(ground));
+        Assert.Same(steering, navigator.Steering);
+        navigator.Reset();
+        Assert.False(navigator.Motor.TraversalInProgress);
+        context.LateSimulate();
+
+        navigator.Activate(context, ground, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
+        Assert.Same(handler, navigator.Motor.Handler);
+        context.Simulate();
+        navigator.Simulate();
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        Assert.Equal(Fixed64.Zero, navigator.Position.X);
+        Assert.Equal(Fixed64.Zero, navigator.Position.Z);
+        Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+        navigator.Reset();
+    }
+
+    [Fact]
     public void RetainedProfileSurvivesNavigatorValidationAndReuse()
     {
         using var context = TrailblazerWorldContext.CreateOwned();

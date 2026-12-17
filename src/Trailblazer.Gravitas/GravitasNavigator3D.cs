@@ -323,14 +323,8 @@ public sealed class GravitasNavigator3D : Navigator
     /// <inheritdoc/>
     public override void Reset()
     {
-        if (Motor?.TraversalInProgress == true)
-            Motor.AbortTraversalFrame();
-
-        _positionDelta = Vector3d.Zero;
-        _locomotionDisplacement = Vector3d.Zero;
-        _rotationDelta = FixedQuaternion.Identity;
-        ClearPreparedMotion();
         base.Reset();
+        ClearPreparedMotion();
     }
 
     /// <inheritdoc/>

@@ -48,12 +48,20 @@ public partial class NavMotor
         if (!TryBeginTraversalFrame())
             return false;
 
-        PrepareTraversalState(request);
-        Vector3d approachCorrection = ResolveTraversalForces(request, approachTarget);
+        _executingTraversal = true;
+        try
+        {
+            PrepareTraversalState(request);
+            Vector3d approachCorrection = ResolveTraversalForces(request, approachTarget);
 
-        locomotionDisplacement = ResolveLocomotionDisplacement() + approachCorrection;
-        ResolvePlatformTraversal(request, ref platformDisplacement, ref platformRotationDelta);
-        return true;
+            locomotionDisplacement = ResolveLocomotionDisplacement() + approachCorrection;
+            ResolvePlatformTraversal(request, ref platformDisplacement, ref platformRotationDelta);
+            return true;
+        }
+        finally
+        {
+            _executingTraversal = false;
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -352,7 +360,7 @@ public partial class NavMotor
         catch (OverflowException)
         {
             // No displacement was published. Release the pending traversal without rolling back module state.
-            AbortTraversalFrame();
+            ClearTraversalFrame();
             throw;
         }
     }

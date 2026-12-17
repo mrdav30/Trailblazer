@@ -35,7 +35,7 @@ where those differences matter for locomotion.
 | Slice | Status on `develop` | Result |
 | --- | --- | --- |
 | [Profile setup](#profile-setup) | Done (`2469b35`) | `LocomotionProfile2D` configures independent actor state through `LocomotionHandler2D`. |
-| [Runtime replacement](#runtime-replacement) | Done (`8e21e48`) | Both motors reject swaps during a motion transaction. Direct spatial handler edits have a [separate defect](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal). Planar swaps also wait for the context's late step and preserve accepted continuation. |
+| [Runtime replacement](#runtime-replacement) | Done (`8e21e48`) | Both motors reject swaps during a motion transaction. Direct spatial handler edits now [follow the same rule](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal). Planar swaps also wait for the context's late step and preserve accepted continuation. |
 | [Internal motor](#navmotor2d-extraction) | Done (`d50935a`) | `NavMotor2D` handles both planar modes. `Navigator2D` runs the host transaction and guidance. |
 | [Controlled-descent speed](#side-view-controlled-descent) | Done (`c39bb28`) | Side-view and spatial motors share the scalar downward response. |
 | [Public `NavMotor2D`](#1-public-navmotor2d-and-profile-composition) | Done (`6ab1f17`) | Hosts can step a planar motor directly. `Navigator2D` composes the same motor and stores its record under `Motor` in schema 4. |
@@ -967,7 +967,7 @@ retained the jump peaks and 0 B per warmed frame. No record shape changed.
 The [spatial plan](../2026-12-16-spatial-locomotion-parity-plan.md) owns jump
 commitment, including the settings-only planar comparison, and the remaining
 module and handoff decisions. [TRB-Issue-167](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
-owns unsafe spatial composition during traversal. The
+closed the gap for direct spatial handler edits during traversal. The
 [benchmark queue](../benchmark-signal-hardening-backlog.md#active-signals)
 owns Slide fallback, ladder trips, empty occupancy buckets and the settings-only
 Jump timing signal.

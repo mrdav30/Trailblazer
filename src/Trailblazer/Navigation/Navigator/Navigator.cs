@@ -405,6 +405,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     public virtual void Initialize(TrekCondition condition)
     {
         TrailblazerWorldContext context = RequireContext();
+        _motor?.Handler.RequireClosedTraversal();
 
         _frameCondition = condition.Clone();
 
@@ -451,6 +452,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </remarks>
     public virtual void Reset()
     {
+        DiscardPreparedMotion();
         _frameCondition.Reset();
         _frameRequest.Reset();
         _isGuided = false;
@@ -467,6 +469,14 @@ public abstract partial class Navigator : INavigate, IRecordable
         _isSet = false;
         _isInitialized = false;
         _context = null;
+    }
+
+    private void DiscardPreparedMotion()
+    {
+        _motor?.AbortTraversalFrame();
+        _positionDelta = Vector3d.Zero;
+        _locomotionDisplacement = Vector3d.Zero;
+        _rotationDelta = FixedQuaternion.Identity;
     }
 
     #endregion

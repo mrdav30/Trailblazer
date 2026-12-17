@@ -10,7 +10,7 @@ using GridForge.Grids;
 
 namespace Trailblazer.Pathing;
 
-/// <summary>Resolves one surface A* query against an exact leased graph generation.</summary>
+/// <summary>Resolves one spatial query against an exact leased graph generation.</summary>
 internal sealed class NavigationQueryAdmissionWork : IDisposable
 {
     private enum Stage : byte
@@ -23,17 +23,14 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
     private readonly NavigationEndpointWorkspace _workspace;
     private readonly GridWorld _world;
     private readonly PathAlgorithm _expectedAlgorithm;
-    private readonly NavigationWorkMeter _meter;
     private readonly NavigationRayWork _rayWork;
     private readonly NavigationEndpointResolutionWork _endpointWork;
-    private readonly NavigationResolvedPathQuery _result;
     private NavigationWorldGraphLease? _lease;
     private NavigationAreaPolicy? _areaPolicy;
     private PathQuery _query;
     private TraversalMedium _startMedium;
     private TraversalMedia _targetMedia;
     private NavigationResolvedEndpoint _start;
-    private NavigationResolvedEndpoint _end;
     private Stage _stage;
     private bool _endpointActive;
     private bool _active;
@@ -54,16 +51,14 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
         _workspace = workspace;
         _world = world;
         _expectedAlgorithm = expectedAlgorithm;
-        _meter = new NavigationWorkMeter(default);
         _rayWork = new NavigationRayWork(rayWorkspace);
         _endpointWork = new NavigationEndpointResolutionWork(
             world,
             store,
-            _meter,
+            Meter,
             workspace,
             rayWorkspace,
             _rayWork);
-        _result = new NavigationResolvedPathQuery();
     }
 
     internal void Begin(
@@ -80,10 +75,9 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
         _lease = lease;
         _query = query;
         _workspace.Reset();
-        _meter.Reset(query.Budget);
+        Meter.Reset(query.Budget);
         _areaPolicy = null;
         _start = default;
-        _end = default;
         _worldChangeSequence = _world.ChangeSequence;
         _startMedium = startMedium;
         _targetMedia = targetMedia;
@@ -116,9 +110,9 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
 
     internal NavigationQueryAdmissionStatus Status { get; private set; }
 
-    internal NavigationResolvedPathQuery Result => _result;
+    internal NavigationResolvedPathQuery Result => _workspace.Result;
 
-    internal NavigationWorkMeter Meter => _meter;
+    internal NavigationWorkMeter Meter => _workspace.Meter;
 
     internal NavigationRayWork RayWork => _rayWork;
 
@@ -143,11 +137,11 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
             {
                 if (lookupRemaining == 0)
                 {
-                    return _meter.RemainingLookupProbes == 0
+                    return Meter.RemainingLookupProbes == 0
                         ? Finish(NavigationQueryAdmissionStatus.BudgetExceeded)
                         : Status;
                 }
-                if (!_meter.TryConsumeLookupProbes(1))
+                if (!Meter.TryConsumeLookupProbes(1))
                     return Finish(NavigationQueryAdmissionStatus.BudgetExceeded);
                 lookupRemaining--;
                 if (!_lease!.Graph.AreaCatalog.TryGet(
@@ -172,17 +166,17 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
                         : NavigationEndpointRole.Destination);
                 _endpointActive = true;
             }
-            int lookupBefore = _meter.LookupProbes;
-            int candidatesBefore = _meter.EndpointCandidates;
+            int lookupBefore = Meter.LookupProbes;
+            int candidatesBefore = Meter.EndpointCandidates;
             NavigationEndpointResolutionStatus endpointStatus = _endpointWork.Advance(
                 lookupRemaining,
                 candidateRemaining);
             lookupRemaining = Math.Max(
                 0,
-                lookupRemaining - (_meter.LookupProbes - lookupBefore));
+                lookupRemaining - (Meter.LookupProbes - lookupBefore));
             candidateRemaining = Math.Max(
                 0,
-                candidateRemaining - (_meter.EndpointCandidates - candidatesBefore));
+                candidateRemaining - (Meter.EndpointCandidates - candidatesBefore));
             if (endpointStatus == NavigationEndpointResolutionStatus.Pending)
                 return Status;
             if (endpointStatus != NavigationEndpointResolutionStatus.Success)
@@ -201,19 +195,19 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
             {
                 if (_world.ChangeSequence != _worldChangeSequence)
                     return Finish(NavigationQueryAdmissionStatus.Stale);
-                _end = _endpointWork.Result;
+                var end = _endpointWork.Result;
                 var goals = _endpointWork.TakeGoals();
                 _endpointWork.Reset();
                 NavigationWorldGraphLease lease = _lease!;
-                _result.Bind(
+                Result.Bind(
                     lease,
                     _query,
                     _start,
-                    _end,
+                    end,
                     _areaPolicy!,
                     _startMedium,
                     _targetMedia,
-                    _meter,
+                    Meter,
                     _worldChangeSequence,
                     _requiresWorldStamp,
                     goals);
@@ -236,7 +230,6 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
         _startMedium = default;
         _targetMedia = default;
         _start = default;
-        _end = default;
         _worldChangeSequence = 0;
         _requiresWorldStamp = false;
         _endpointActive = false;

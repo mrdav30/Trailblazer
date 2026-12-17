@@ -34,6 +34,11 @@ internal sealed class NavigationEndpointWorkspace
         _goalCapacity = goalCapacity;
     }
 
+    // One exclusive lane admits either a spatial or a planar query. The result is
+    // disposed before returning the lane, independently of any published guide.
+    internal NavigationResolvedPathQuery Result { get; } = new();
+    internal NavigationWorkMeter Meter { get; } = new(default);
+
     internal NavigationDependencyWorkspace Dependencies { get; }
     internal GridCoveredAddressCursor CoveredAddressCursor { get; }
     internal GridCoveredAddressGeneration[] CoveredAddressGenerations { get; }

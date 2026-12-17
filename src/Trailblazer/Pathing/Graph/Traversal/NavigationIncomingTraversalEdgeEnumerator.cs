@@ -25,7 +25,8 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
     private NavigationAutomaticSeamRef _volumeSeamLookahead;
     private NavigationTransitionPage.Enumerator _definitions;
     private NavigationPublishedTransition _definitionLookahead;
-    private NavigationTraversalEdgeEnumerator _outgoing;
+    // Flow can reuse this storage for replay after the last incoming edge.
+    internal NavigationTraversalEdgeEnumerator Outgoing;
     private NavigationMediumStateRef _candidateSource;
     private NavigationTraversalEdgeKind _candidateTraversalKind;
     private NavigationGraphEdge _candidateSurfaceEdge;
@@ -93,7 +94,7 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
             ? graph.EnumerateIncomingTransitionCandidates(destination)
             : default;
         _definitionLookahead = default;
-        _outgoing = default;
+        Outgoing = default;
         _candidateSource = default;
         _candidateTraversalKind = default;
         _candidateSurfaceEdge = default;
@@ -158,12 +159,12 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
 
     internal Vector3d CurrentTransitionSourceAction =>
         CurrentKind == NavigationTraversalEdgeKind.Transition
-            ? _outgoing.CurrentTransitionSourceAction
+            ? Outgoing.CurrentTransitionSourceAction
             : default;
 
     internal Vector3d CurrentTransitionDestinationAction =>
         CurrentKind == NavigationTraversalEdgeKind.Transition
-            ? _outgoing.CurrentTransitionDestinationAction
+            ? Outgoing.CurrentTransitionDestinationAction
             : default;
 
     internal NavigationTraversalEdgeAdvanceStatus AdvanceOne(
@@ -232,13 +233,13 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
                 return NavigationTraversalEdgeAdvanceStatus.Pending;
             }
 
-            NavigationTraversalEdgeAdvanceStatus status = _outgoing.AdvanceOne(
+            NavigationTraversalEdgeAdvanceStatus status = Outgoing.AdvanceOne(
                 meter,
                 dependencies,
                 ref edgeStepRemaining,
                 ref connectionStepRemaining,
                 ref lookupRemaining);
-            if (_outgoing.RequiresWorldStamp)
+            if (Outgoing.RequiresWorldStamp)
                 RequiresWorldStamp = true;
             if (status == NavigationTraversalEdgeAdvanceStatus.Complete)
             {
@@ -253,14 +254,14 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
             }
 
             CurrentPredecessor = _candidateSource;
-            CurrentKind = _outgoing.CurrentKind;
-            CurrentOrdinal = _outgoing.CurrentOrdinal;
-            CurrentCost = _outgoing.CurrentCost;
-            CurrentTransitionId = _outgoing.CurrentTransitionId;
-            CurrentTransitionOwnerMapId = _outgoing.CurrentTransitionOwnerMapId;
-            CurrentTransitionType = _outgoing.CurrentTransitionType;
-            CurrentTransitionHints = _outgoing.CurrentTransitionHints;
-            CurrentTransitionIdentityKind = _outgoing.CurrentTransitionIdentityKind;
+            CurrentKind = Outgoing.CurrentKind;
+            CurrentOrdinal = Outgoing.CurrentOrdinal;
+            CurrentCost = Outgoing.CurrentCost;
+            CurrentTransitionId = Outgoing.CurrentTransitionId;
+            CurrentTransitionOwnerMapId = Outgoing.CurrentTransitionOwnerMapId;
+            CurrentTransitionType = Outgoing.CurrentTransitionType;
+            CurrentTransitionHints = Outgoing.CurrentTransitionHints;
+            CurrentTransitionIdentityKind = Outgoing.CurrentTransitionIdentityKind;
             _rescanActive = false;
             return NavigationTraversalEdgeAdvanceStatus.Edge;
         }
@@ -388,7 +389,7 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
         {
             RequiresWorldStamp = true;
         }
-        _outgoing = new NavigationTraversalEdgeEnumerator(
+        Outgoing = new NavigationTraversalEdgeEnumerator(
             _world,
             _graph!,
             _candidateSource,
@@ -402,8 +403,8 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
 
     private bool MatchesCandidate()
     {
-        if (_outgoing.CurrentKind != _candidateTraversalKind
-            || !_outgoing.CurrentTarget.Equals(_destination))
+        if (Outgoing.CurrentKind != _candidateTraversalKind
+            || !Outgoing.CurrentTarget.Equals(_destination))
         {
             return false;
         }
@@ -412,15 +413,15 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
         if (_candidateTraversalKind == NavigationTraversalEdgeKind.Surface)
             return MatchesSurfaceEdge(
                 _candidateSurfaceEdge,
-                _outgoing.CurrentSurfaceEdge);
-        return _outgoing.CurrentTransitionIdentityKind == _candidateKind
-            && _outgoing.CurrentTransitionType == _candidateType
+                Outgoing.CurrentSurfaceEdge);
+        return Outgoing.CurrentTransitionIdentityKind == _candidateKind
+            && Outgoing.CurrentTransitionType == _candidateType
             && string.Equals(
-                _outgoing.CurrentTransitionOwnerMapId,
+                Outgoing.CurrentTransitionOwnerMapId,
                 _candidateOwnerMapId,
                 System.StringComparison.Ordinal)
             && string.Equals(
-                _outgoing.CurrentTransitionId,
+                Outgoing.CurrentTransitionId,
                 _candidateId,
                 System.StringComparison.Ordinal);
     }

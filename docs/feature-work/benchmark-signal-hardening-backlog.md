@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-019`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-020`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,26 +21,20 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
+### TRB-Benchmark-019 - Cold Flow preflight rejects the evaluated edge count
 
-**Low · Open · `73ac5f0` · Release, Ubuntu, pinned sources.** The
-[Phase 8 comparison](done/2026-12-07-planar-locomotion-profiles-plan.md#climbing-measurements)
-reproduced **12,560 B per ascent and descent** before and after manual Climb.
-Repeated guided trips can create allocation pressure. The pair includes two
-immediate A\* acquisitions, six shared physics steps and two completions.
-The total cannot identify which stage allocates.
-[Phase 9](done/2026-12-07-planar-locomotion-profiles-plan.md#navigation-measurements)
-removed a duplicate route request and reduced the pair to **12,288 B**.
-Use that result as the new comparison point.
+**Medium · Open · `93f5e01` · Ubuntu 24.04, .NET 10.0.7 Release, local sources.**
+[Cold reverse integration](../../tests/Trailblazer.Benchmarks/Pathing/NavigationFlowFieldBenchmarks.cs)
+stops before timing. On the [015 baseline and candidate](done/benchmark-signal-evidence.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations),
+calling `Setup()` with 100 and 1,000 settled nodes reported **790 vs 494**
+and **7,990 vs 4,994** evaluated edges. Both returned Success and matched
+the endpoint, settled node, selected edge, heap and cost checks.
 
-- Run `NavigationPlanarFrameBenchmarks --filter "*SideViewLadder*" "*SideViewSupport*"`
-  using the [benchmarking guide](../benchmarking.md). Supported motion alone
-  measured 0 B per pair.
-- Separate acquisition, held actions, motion and completion in the
-  [existing workload](../../tests/Trailblazer.Benchmarks/Pathing/NavigationPlanarFrameBenchmarks.cs).
-  Compare repeated trips with a matched route without actions. Identify
-  required lease ownership costs and any avoidable per-step allocations while
-  preserving the supported exit and once-only completion checks.
+- Reproduce with `navigation-flow-field --filter "*ColdReverseIntegration*Count: 100)"`
+  using the [source benchmark setup](../benchmarking.md#native-planar-frames).
+  Count incoming candidates and forward proofs at each corridor boundary.
+  Determine whether the extra charges are required before changing the
+  `5 * N - 6` expectation or the traversal. Verify every size.
 
 ### TRB-Benchmark-017 - Settings-only Jump cost
 
@@ -68,6 +62,14 @@ All cases allocated 0 B and matched the peak and rest checks.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
+
+**Resolved 2026-12-17.** Reusing query state cut the guided climb pair
+from **12,160 B to 4,048 B**. Both requests own independent guides. Holding,
+moving and completing the action allocated 0 B. Reopen if the two-point guide
+exceeds 2 KiB per acquisition, action steps allocate or lane reuse disturbs
+a live guide. [Stage breakdown and controls](done/benchmark-signal-evidence.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations).
 
 ### TRB-Benchmark-016 - Isolate allocation on planar cell crossings
 

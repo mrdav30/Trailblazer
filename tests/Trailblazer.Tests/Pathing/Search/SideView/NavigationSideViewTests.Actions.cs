@@ -8,6 +8,73 @@ namespace Trailblazer.Tests.Pathing.Graph;
 public sealed partial class NavigationSideViewTests
 {
     [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void WarmClimbGuide_BoundsAcquisitionAndAllocatesNothingToHoldOrComplete(PathAlgorithm algorithm)
+    {
+        using var context = Scene(out _);
+        var builder = SideView("side", Grid);
+        var lower = Cell(0);
+        var upper = Cell(1, 2);
+        AddFloor(builder, 0, -Fixed64.Half);
+        builder.AddCell(upper.Index, Solid).AddPlanarSupport(upper.Index,
+            new(Fixed64.Half, Fixed64.Half), new(Fixed64.One + Fixed64.Half, Fixed64.Half));
+        builder.AddTransition(new TraversalTransitionDefinition("up", TraversalTransitionType.Climb,
+            lower.Index, TraversalMedium.Solid, upper, TraversalMedium.Solid, TraversalCapability.Climb, Fixed64.One));
+        builder.AddTransition(new TraversalTransitionDefinition("down", TraversalTransitionType.Climb,
+            upper.Index, TraversalMedium.Solid, lower, TraversalMedium.Solid, TraversalCapability.Climb, Fixed64.One));
+        Publish(context, builder.Build());
+        var profile = Profile(capabilities: TraversalCapability.Climb);
+        var budget = new NavigationWorkBudget(8192, 128, 128, 512, 512, 128, 128, 128, 1024, 4096, 0);
+        NavigationSideViewGuideLease guide = default;
+        NavigationGuideStatus status = default;
+        void Acquire() => status = context.Guides.RequestSideViewGuide(lower, upper, profile, Policy.Key,
+            algorithm, budget, out guide, allowTransitions: true);
+
+        Acquire();
+        using (guide)
+        {
+            Assert.Equal(NavigationGuideStatus.Success, status);
+            Assert.Equal(NavigationGuideStatus.Success, guide.TryGetPendingTransition(out var warm));
+            Assert.Equal(NavigationGuideStatus.Success, guide.CompletePendingTransition(warm));
+        }
+
+        long bytes = AllocationTestUtility.MeasureAllocatedBytes(Acquire);
+        using (guide)
+        {
+            Assert.Equal(NavigationGuideStatus.Success, status);
+            // Reuse the lane in the opposite direction while the first guide is still live.
+            var reverseStatus = context.Guides.RequestSideViewGuide(upper, lower, profile, Policy.Key,
+                algorithm, budget, out var reverse, allowTransitions: true);
+            using var returning = reverse;
+            Assert.Equal(NavigationGuideStatus.Success, reverseStatus);
+            NavigationTransitionInstruction2D action = default;
+            NavigationGuideStatus held = default, completed = default, repeated = default;
+            long actionBytes = AllocationTestUtility.MeasureAllocatedBytes(() =>
+            {
+                status = guide.TryGetPendingTransition(out action);
+                held = guide.TryAdvanceStep();
+                completed = guide.CompletePendingTransition(action);
+                repeated = guide.CompletePendingTransition(action);
+            });
+            Assert.Equal(NavigationGuideStatus.Success, status);
+            Assert.Equal(lower, action.SourceAddress);
+            Assert.Equal(upper, action.DestinationAddress);
+            Assert.Equal(NavigationGuideStatus.Pending, held);
+            Assert.Equal(NavigationGuideStatus.Success, completed);
+            Assert.Equal(NavigationGuideStatus.Stale, repeated);
+            Assert.Equal(0, actionBytes);
+            Assert.Equal(1, guide.CurrentStepIndex);
+            Assert.Equal(0, returning.CurrentStepIndex);
+            Assert.Equal(NavigationGuideStatus.Success, returning.TryGetPendingTransition(out var down));
+            Assert.Equal(upper, down.SourceAddress);
+            Assert.Equal(lower, down.DestinationAddress);
+            // Two points, one instruction and a fresh lease fit in 2 KiB with the reusable search buffers.
+            Assert.InRange(bytes, 0, 2 * 1024);
+        }
+    }
+
+    [Theory]
     [InlineData(PathAlgorithm.AStar, false)]
     [InlineData(PathAlgorithm.FlowField, false)]
     [InlineData(PathAlgorithm.AStar, true)]

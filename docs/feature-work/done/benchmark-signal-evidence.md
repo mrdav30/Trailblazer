@@ -4,6 +4,94 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-015 - Separate guided ladder acquisition and action allocations
+
+**Resolved 2026-12-17.** The [native planar frame workload](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationPlanarFrameBenchmarks.cs)
+acquires one immediate A* guide for each direction. Each leg holds the
+Climb instruction for one shared step, moves to the corner and exit in two
+action steps, then completes once on the supported destination.
+
+| Warm allocation | Baseline | Revised |
+| --- | ---: | ---: |
+| Ladder acquisition, per leg | 6,080 B | 2,024 B |
+| Hold, each action step and completion | 0 B | 0 B |
+| Ladder ascent and descent | 12,160 B | 4,048 B |
+| Ordinary guided round trip | 11,792 B | 3,680 B |
+| Unguided supported pair | 0 B | 0 B |
+
+[Phase 8](2026-12-07-planar-locomotion-profiles-plan.md#climbing-measurements)
+measured 12,560 B on `73ac5f0` and after manual Climb.
+[Phase 9](2026-12-07-planar-locomotion-profiles-plan.md#navigation-measurements)
+removed a duplicate route request and reached 12,288 B. Swapping only
+SwiftCollections back to `9800d8d` reproduced 12,288 B. Each of four action
+steps returned an empty bucket at 32 B, removed by
+[TRB-Benchmark-016](#trb-benchmark-016---isolate-allocation-on-planar-cell-crossings).
+
+**Where the bytes go.** Per acquisition, the exclusive query lane now
+supplies the resolved query and work meter (472 + 152 B saved). The A* work
+object fell from 3,704 to 272 B. Planar edges need no spatial cursor, and
+the target anchor already belongs to the resolved query. Spatial A* and
+Flow allocate cursor storage when each lane constructs its first spatial
+search and clear its references on exit. Deferring allocation until
+`Advance` put 3,416 B into the first A* candidate proof. The
+[existing zero-byte guard](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs)
+caught this in both profiles. Flow finishes reverse expansion before
+reusing the outgoing cursor for transition replay.
+
+- Temporary work totals 1,224 B per ladder leg. Route work costs 336 B,
+  the side-view search 616 B and A* 272 B.
+- The independently owned guide accounts for the remaining 800 B. The
+  payload is 384 B, dependency stamp 64 B, two points 136 B, one instruction
+  184 B and detached entry 32 B. Only the instruction array differs on
+  the ordinary route. Logical retention charges were 776 and 592 B, respectively.
+  The ladder kept one lease through both action frames. Completion returned
+  the active lease count and detached bytes to zero.
+
+**Reproduction.** Compare `93f5e01` with this change on Ubuntu 24.04 WSL,
+i7-9700K, SDK 10.0.203, .NET 10.0.7 Release. Use local sources with
+Chronicler `c3158ce`, FixedMathSharp `5bd231e`, SwiftCollections `bf4613b`,
+GridForge `9c7c803` and Gravitas `60712f33`. Follow the
+[prebuilt source instructions](../../benchmarking.md#native-planar-frames)
+with `navigation-planar-frame --filter "*SideViewLadder*" "*SideViewSupport*" --launchCount 2 --warmupCount 3 --iterationCount 5`.
+Both child launches per case matched the pair allocations. The ladder
+and support medians were 6.80 → 6.49 ms and 874 → 826 µs across launches.
+
+- Warm 64 pairs, then sample current-thread bytes around each request,
+  held step, action step and completion for 128 verified pairs. Keep the
+  profile and transition permission for the ordinary control. Use adjacent
+  supports on a continuous flat floor without actions, moving four quarter
+  steps per leg. Check poses, support, cells and the released guide.
+- With tiering disabled, time the unchanged fixture directly for 240 pairs
+  after 64 warmups per process. Verify loaded assemblies and swap only the
+  core. Run three ABBA and three BAAB blocks on each of CPUs 2 and 3.
+  Across 24 processes per revision the median of ladder process medians
+  moved from 1,531 to 1,503 µs. The two run orders gave +0.4% and −2.4%.
+  Support moved from 145.47 to 145.73 µs. No clear timing conclusion.
+- In [query-capacity-capture](../../benchmarking.md#query-slot-reservation)
+  with four samples, first spatial A* fell from 6,560 to 6,544 B and first
+  Flow from 18,832 to 15,448 B across all slot counts. One-slot attachment
+  fell from 26,704,312 to 26,704,184 B. The isolated workspace constructor
+  now includes the query and meter formerly constructed during admission.
+- Run `NavigationSurfaceAStarBenchmarks.ResolveEndpointsAndColdAStar` on
+  the same prebuilt assemblies with tiering off. After setup and five
+  untimed calls, time 200 searches at 100 nodes and 20 at 1,000 nodes.
+  Three ABBA blocks on CPU 2 and three BAAB blocks on CPU 3 preserved
+  exact costs. At 100 nodes each search fell from 15,600 to 12,168 B
+  and the two process medians from 621 to 569 and 627 to 576 µs.
+  At 1,000 nodes, 117,184 to 113,752 B and 6.42 to 5.84 and 6.39 to
+  5.83 ms. The [cold Flow preflight](../benchmark-signal-hardening-backlog.md#trb-benchmark-019---cold-flow-preflight-rejects-the-evaluated-edge-count)
+  rejected both revisions before timing.
+- Run `dotnet test tests/Trailblazer.Tests -c Release --filter FullyQualifiedName~WarmClimbGuide`
+  and repeat in ReleaseLean. The [two-point guide regression](../../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Actions.cs)
+  went from 6,080 to 2,024 B for A* and 12,760 to 1,992 B for Flow.
+  Both must fit in 2 KiB, preserve a live reverse guide and hold and
+  complete without allocating. A second completion must be stale.
+- In four mixed contexts, alternate spatial and side-view requests in both
+  orders for each algorithm. Keep three Climb guides live and complete
+  them in order 3, 1, 2. All retained their own actions and rejected
+  duplicate completion. The [spatial parity plan](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+  records the existing difference in held-step status.
+
 ### TRB-Benchmark-016 - Isolate allocation on planar cell crossings
 
 **Resolved 2026-12-17 in coordinated sources.** The [Phase 9 controls](2026-12-07-planar-locomotion-profiles-plan.md#navigation-measurements)

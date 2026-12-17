@@ -35,8 +35,6 @@ internal sealed class NavigationFlowFieldWork : IDisposable
     private readonly NavigationWorkMeter _meter;
     private readonly long _maximumPayloadBytes;
     private NavigationFlowFieldOpenHeap _heap;
-    private NavigationIncomingTraversalEdgeEnumerator _incoming;
-    private NavigationTraversalEdgeEnumerator _replayEdges;
     private NavigationDependencySortWork _dependencySort;
     private NavigationFlowPayloadSortWork _payloadSort;
     private NavigationDependencyStampWork? _dependencyStamp;
@@ -83,6 +81,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
 
         if (query.Planar == null)
         {
+            _workspace.PrepareSpatialTraversal();
             if (!TryRecordPage(query.Start.Node)
                 || !TryRecordPage(query.End.Node))
             {
@@ -169,13 +168,13 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 NavigationTraversalEdgeAdvanceStatus edgeStatus;
                 if (planar == null)
                 {
-                    edgeStatus = _incoming.AdvanceOne(
+                    edgeStatus = _workspace.Incoming.AdvanceOne(
                         _meter,
                         _workspace.EndpointWorkspace.Dependencies,
                         ref edgeRemaining,
                         ref connectionRemaining,
                         ref lookupRemaining);
-                    CaptureWorldDependency(_incoming.RequiresWorldStamp);
+                    CaptureWorldDependency(_workspace.Incoming.RequiresWorldStamp);
                 }
                 else
                 {
@@ -196,8 +195,8 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 if (edgeStatus != NavigationTraversalEdgeAdvanceStatus.Edge)
                     return Finish(NavigationGuideStatusMapper.ToFlowField(edgeStatus));
                 NavigationFlowFieldStatus applied = planar == null
-                    ? ApplyIncoming(_incoming.CurrentPredecessor, _incoming.CurrentCost,
-                        _incoming.CurrentOrdinal, _incoming.CurrentKind)
+                    ? ApplyIncoming(_workspace.Incoming.CurrentPredecessor, _workspace.Incoming.CurrentCost,
+                        _workspace.Incoming.CurrentOrdinal, _workspace.Incoming.CurrentKind)
                     : ApplyIncoming(predecessor, cost, forwardOrdinal, kind);
                 if (applied != NavigationFlowFieldStatus.Pending)
                     return applied;
@@ -373,10 +372,11 @@ internal sealed class NavigationFlowFieldWork : IDisposable
 
     private void ReleaseRuntimeState()
     {
+        if (_graph == null)
+            return;
         _graph = null;
         _world = null;
-        _incoming = default;
-        _replayEdges = default;
+        _workspace.ClearEdges();
         _dependencySort = default;
         _dependencyStamp = null;
         _payloadNodes = null;
@@ -449,7 +449,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         }
         if (planar == null)
         {
-            _incoming = new NavigationIncomingTraversalEdgeEnumerator(
+            _workspace.Incoming = new NavigationIncomingTraversalEdgeEnumerator(
                 _world!,
                 _graph!,
                 currentState,
@@ -540,13 +540,16 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 _postNodeOrdinal++;
                 continue;
             }
+            // Reverse expansion has finished. Reuse its outgoing cursor for
+            // forward replay without keeping a second copy across slices.
+            ref var replay = ref _workspace.Incoming.Outgoing;
             NavigationMediumStateRef source = _workspace.GetNode(slot);
             if (!_replayActive)
             {
                 if (nodeRemaining == 0)
                     return Status;
                 nodeRemaining--;
-                _replayEdges = new NavigationTraversalEdgeEnumerator(
+                replay = new NavigationTraversalEdgeEnumerator(
                     _world!,
                     _graph!,
                     source,
@@ -557,13 +560,13 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                     emittedSurfaceOrdinal: -1);
                 _replayActive = true;
             }
-            NavigationTraversalEdgeAdvanceStatus status = _replayEdges.AdvanceOne(
+            NavigationTraversalEdgeAdvanceStatus status = replay.AdvanceOne(
                 _meter,
                 _workspace.EndpointWorkspace.Dependencies,
                 ref edgeRemaining,
                 ref connectionRemaining,
                 ref lookupRemaining);
-            CaptureWorldDependency(_replayEdges.RequiresWorldStamp);
+            CaptureWorldDependency(replay.RequiresWorldStamp);
             status = ResolvePostEnumerationStatus(IsWorldCurrent(), status);
             if (status == NavigationTraversalEdgeAdvanceStatus.Pending)
                 continue;
@@ -572,23 +575,22 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             if (status != NavigationTraversalEdgeAdvanceStatus.Edge)
                 return Finish(NavigationGuideStatusMapper.ToFlowField(status));
             int selectedOrdinal = record.SelectedEdge.CanonicalOutgoingOrdinal;
-            if (_replayEdges.CurrentOrdinal < selectedOrdinal)
+            if (replay.CurrentOrdinal < selectedOrdinal)
                 continue;
-            NavigationMediumStateRef target = _replayEdges.CurrentTarget;
+            NavigationMediumStateRef target = replay.CurrentTarget;
             _payloadTransitionInstructions![_transitionOrdinal++] =
                 new NavigationTransitionInstruction(
-                    _replayEdges.CurrentTransitionIdentityKind,
-                    _replayEdges.CurrentTransitionOwnerMapId,
-                    _replayEdges.CurrentTransitionId,
-                    _replayEdges.CurrentTransitionType,
+                    replay.CurrentTransitionIdentityKind,
+                    replay.CurrentTransitionOwnerMapId,
+                    replay.CurrentTransitionId,
+                    replay.CurrentTransitionType,
                     record.Address,
                     record.SelectedEdge.Target,
                     source.Medium,
                     target.Medium,
-                    _replayEdges.CurrentTransitionSourceAction,
-                    _replayEdges.CurrentTransitionDestinationAction,
-                    _replayEdges.CurrentTransitionHints);
-            _replayEdges = default;
+                    replay.CurrentTransitionSourceAction,
+                    replay.CurrentTransitionDestinationAction,
+                    replay.CurrentTransitionHints);
             _replayActive = false;
             _postNodeOrdinal++;
         }

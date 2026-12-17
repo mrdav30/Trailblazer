@@ -36,9 +36,7 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
     private readonly NavigationAStarWorkspace _workspace;
     private readonly NavigationWorkMeter _meter;
     private readonly long _maximumPayloadBytes;
-    private readonly Vector3d _targetFootAnchor;
     private readonly bool _useEuclideanHeuristic;
-    private NavigationTraversalEdgeEnumerator _edges;
     private NavigationMediumStateRef _current;
     private NavigationMediumStateRef _pathCursor;
     private NavigationMediumStateRef _goal;
@@ -91,6 +89,8 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
         _workspace = workspace;
         _rayWork = rayWork;
         _workspace.ResetSearch();
+        if (query.Planar == null)
+            _workspace.PrepareSpatialTraversal();
         _meter = query.Meter;
         _maximumPayloadBytes = maximumPayloadBytes;
         _simplificationWorldChangeSequence = query.WorldChangeSequence;
@@ -106,7 +106,6 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                 query.StartMedium,
                 out NavigationSurfaceComponent startComponent)
             && startComponent.AllSurfaceEdgesEuclideanCertified;
-        _targetFootAnchor = query.End.FootAnchor;
         if (query.Planar == null
             && query.Goals.Count == 0
             && !query.Query.AllowTransitions
@@ -212,7 +211,7 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                         continue;
                     }
                     if (planar == null)
-                        _edges = EnumerateEdges(_current, emittedSurfaceOrdinal: -1);
+                        _workspace.Edges = EnumerateEdges(_current, emittedSurfaceOrdinal: -1);
                     else
                         planar.BeginEdges(_current, incoming: false);
                     _hasCurrent = true;
@@ -225,13 +224,13 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                 NavigationTraversalEdgeKind kind = default;
                 if (planar == null)
                 {
-                    edgeStatus = _edges.AdvanceOne(
+                    edgeStatus = _workspace.Edges.AdvanceOne(
                         _meter,
                         _workspace.EndpointWorkspace.Dependencies,
                         ref edgeRemaining,
                         ref connectionRemaining,
                         ref lookupRemaining);
-                    CaptureWorldDependency(_edges);
+                    CaptureWorldDependency(_workspace.Edges);
                 }
                 else
                 {
@@ -246,7 +245,7 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                         return Status;
                     return ApplyTerminalStatus(
                         NavigationSearchFinalizationRules.ResolveBlockedTraversalStatus(
-                            _edges.RequiresConnectionProgress,
+                            _workspace.Edges.RequiresConnectionProgress,
                             _meter.RemainingConnectionLegs,
                             _meter.RemainingEvaluatedEdges));
                 }
@@ -254,7 +253,6 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                     continue;
                 if (edgeStatus == NavigationTraversalEdgeAdvanceStatus.Complete)
                 {
-                    _edges = default;
                     _hasCurrent = false;
                     continue;
                 }
@@ -267,14 +265,14 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                 if (edgeStatus != NavigationTraversalEdgeAdvanceStatus.Edge)
                     continue;
                 if (planar == null)
-                    target = _edges.CurrentTarget;
+                    target = _workspace.Edges.CurrentTarget;
                 if (_workspace.NodeTable.TryGetSlot(target, out int existingSlot)
                     && _workspace.NodeTable.GetRecord(existingSlot).Closed)
                 {
                     continue;
                 }
                 NavigationSurfaceAStarStatus completion = planar == null
-                    ? ApplyRoute(target, _edges.CurrentCost, _edges.CurrentOrdinal, _edges.CurrentKind)
+                    ? ApplyRoute(target, _workspace.Edges.CurrentCost, _workspace.Edges.CurrentOrdinal, _workspace.Edges.CurrentKind)
                     : ApplyRoute(target, cost, ordinal, kind);
                 if (completion != NavigationSurfaceAStarStatus.Pending)
                     return completion;
@@ -355,7 +353,6 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
             {
                 if (_pathEdgeOrdinal + 1 >= _workspace.PathNodeCount)
                 {
-                    _edges = default;
                     BeginSimplification();
                     continue;
                 }
@@ -367,31 +364,31 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                 NavigationAStarNodeRecord targetRecord = _workspace.NodeTable
                     .GetRecord(targetSlot);
                 int parentEdgeOrdinal = targetRecord.ParentEdgeOrdinal;
-                NavigationTraversalEdgeAdvanceStatus edgeStatus = _edges.AdvanceOne(
+                NavigationTraversalEdgeAdvanceStatus edgeStatus = _workspace.Edges.AdvanceOne(
                     _meter,
                     _workspace.EndpointWorkspace.Dependencies,
                     ref edgeRemaining,
                     ref connectionRemaining,
                     ref lookupRemaining);
-                CaptureWorldDependency(_edges);
+                CaptureWorldDependency(_workspace.Edges);
                 edgeStatus = NavigationSearchFinalizationRules.ResolveTraversalEpochStatus(
                     edgeStatus,
                     IsWorldCurrent());
                 if (NavigationSearchFinalizationRules.ShouldConsumeTraversalSurfacePoint(
-                        _edges.HasCurrentSurfacePoint,
+                        _workspace.Edges.HasCurrentSurfacePoint,
                         edgeStatus))
                 {
                     if (nodeRemaining == 0)
                         return Status;
                     nodeRemaining--;
-                    bool isTarget = _edges.CurrentSurfacePointIsTargetFootAnchor;
+                    bool isTarget = _workspace.Edges.CurrentSurfacePointIsTargetFootAnchor;
                     if (!AppendGuidePoint(
-                            _edges.CurrentSurfacePoint,
+                            _workspace.Edges.CurrentSurfacePoint,
                             isTarget ? _pathEdgeOrdinal + 1 : -1))
                     {
                         return Finish(NavigationSurfaceAStarStatus.CapacityExceeded);
                     }
-                    _edges.ConsumeCurrentSurfacePoint();
+                    _workspace.Edges.ConsumeCurrentSurfacePoint();
                     continue;
                 }
                 if (edgeStatus == NavigationTraversalEdgeAdvanceStatus.Blocked)
@@ -400,7 +397,7 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                         return Status;
                     return ApplyTerminalStatus(
                         NavigationSearchFinalizationRules.ResolveBlockedTraversalStatus(
-                            _edges.RequiresConnectionProgress,
+                            _workspace.Edges.RequiresConnectionProgress,
                             _meter.RemainingConnectionLegs,
                             _meter.RemainingEvaluatedEdges));
                 }
@@ -415,14 +412,14 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
                 System.Diagnostics.Debug.Assert(
                     edgeStatus == NavigationTraversalEdgeAdvanceStatus.Edge,
                     "the immutable selected edge passed the same evaluator during search");
-                if (_edges.CurrentOrdinal < parentEdgeOrdinal)
+                if (_workspace.Edges.CurrentOrdinal < parentEdgeOrdinal)
                     continue;
-                if (_edges.CurrentKind == NavigationTraversalEdgeKind.Transition)
+                if (_workspace.Edges.CurrentKind == NavigationTraversalEdgeKind.Transition)
                 {
                     if (!AppendTransitionGuidePoints(sourceNode, targetNode))
                         return Finish(NavigationSurfaceAStarStatus.CapacityExceeded);
                 }
-                else if (_edges.CurrentKind == NavigationTraversalEdgeKind.Volume)
+                else if (_workspace.Edges.CurrentKind == NavigationTraversalEdgeKind.Volume)
                 {
                     _graph!.TryGetNodeAddress(
                         targetNode.Node,
@@ -898,8 +895,10 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
 
     private void ReleaseRuntimeState()
     {
+        if (_graph == null)
+            return;
         _graph = null;
-        _edges = default;
+        _workspace.ClearEdges();
         _meter.ReleaseLookupReservationFloor();
         _finalizationLookupReservation = 0;
         _rayWork.Reset();
@@ -920,13 +919,12 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
 
     private void BeginSelectedEdgeReplay(int sourcePathOrdinal)
     {
-        _edges = default;
         int targetPathOrdinal = sourcePathOrdinal + 1;
         if (targetPathOrdinal >= _workspace.PathNodeCount)
             return;
         NavigationMediumStateRef target = _workspace.PathNodes[targetPathOrdinal];
         _workspace.NodeTable.TryGetSlot(target, out int targetSlot);
-        _edges = EnumerateEdges(
+        _workspace.Edges = EnumerateEdges(
             _workspace.PathNodes[sourcePathOrdinal],
             _workspace.NodeTable.GetRecord(targetSlot).ParentEdgeOrdinal);
     }
@@ -1044,17 +1042,17 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
         int guideRollback = _workspace.GuidePointCount;
         _payloadTransitionInstructions![transitionOrdinal] =
             new NavigationTransitionInstruction(
-                _edges.CurrentTransitionIdentityKind,
-                _edges.CurrentTransitionOwnerMapId,
-                _edges.CurrentTransitionId,
-                _edges.CurrentTransitionType,
+                _workspace.Edges.CurrentTransitionIdentityKind,
+                _workspace.Edges.CurrentTransitionOwnerMapId,
+                _workspace.Edges.CurrentTransitionId,
+                _workspace.Edges.CurrentTransitionType,
                 sourceAddress,
                 targetAddress,
                 source.Medium,
                 target.Medium,
-                _edges.CurrentTransitionSourceAction,
-                _edges.CurrentTransitionDestinationAction,
-                _edges.CurrentTransitionHints);
+                _workspace.Edges.CurrentTransitionSourceAction,
+                _workspace.Edges.CurrentTransitionDestinationAction,
+                _workspace.Edges.CurrentTransitionHints);
         _transitionPayloadWrite++;
         _graph.TryGetNodeState(
             target.Node,
@@ -1063,14 +1061,14 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
         if (!AppendGuidePoint(
                 new NavigationAStarGuidePoint(
                     sourceAddress,
-                    _edges.CurrentTransitionSourceAction,
+                    _workspace.Edges.CurrentTransitionSourceAction,
                     source.Medium,
                     transitionOrdinal),
                 pathNodeOrdinal: -1)
             || !AppendGuidePoint(
                 new NavigationAStarGuidePoint(
                     targetAddress,
-                    _edges.CurrentTransitionDestinationAction,
+                    _workspace.Edges.CurrentTransitionDestinationAction,
                     target.Medium),
                 pathNodeOrdinal: -1)
             || !AppendGuidePoint(
@@ -1258,7 +1256,7 @@ internal sealed class NavigationSurfaceAStarWork : IDisposable
             NavigationSearchFinalizationRules.TryGetEuclideanHeuristic(
                 hasFootAnchor,
                 footAnchor,
-                _targetFootAnchor,
+                _query!.End.FootAnchor,
                 out heuristic);
         }
         return heuristic;

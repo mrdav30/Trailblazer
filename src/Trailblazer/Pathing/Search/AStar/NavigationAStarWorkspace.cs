@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Trailblazer.Pathing;
 
@@ -50,6 +51,20 @@ internal sealed class NavigationAStarWorkspace
         GuidePoints = guidePointCapacity == 0
             ? Array.Empty<NavigationAStarGuidePoint>()
             : new NavigationAStarGuidePoint[guidePointCapacity];
+    }
+
+    // Spatial expansion and replay share one cursor across slices. Planar
+    // requests and unused lanes never need to allocate this storage.
+    private StrongBox<NavigationTraversalEdgeEnumerator>? _edges;
+    internal ref NavigationTraversalEdgeEnumerator Edges => ref _edges!.Value;
+
+    // Allocate on the first spatial search, before any budgeted Advance call.
+    internal void PrepareSpatialTraversal() => _edges ??= new();
+
+    internal void ClearEdges()
+    {
+        if (_edges != null)
+            _edges.Value = default;
     }
 
     internal NavigationEndpointWorkspace EndpointWorkspace { get; }

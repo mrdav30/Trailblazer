@@ -25,7 +25,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     private readonly NavigationPlanarSearch? _planar;
     private readonly NavigationAreaPolicy? _policy;
     private readonly NavigationWorkMeter? _meter;
-    private readonly NavigationResolvedPathQuery _query = new();
+    private readonly NavigationResolvedPathQuery _query;
     private NavigationResolvedEndpoint _start;
     private NavigationResolvedEndpoint[]? _goals;
     private int _goalCount;
@@ -57,6 +57,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         _aStar = aStar;
         _ray = ray;
         _flow = flow;
+        var endpoints = aStar?.EndpointWorkspace ?? flow!.EndpointWorkspace;
+        _query = endpoints.Result;
         _epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
         _graphLease = store.TryAcquire();
         if (_graphLease == null)
@@ -78,7 +80,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
             return;
         }
         NavigationRayWorkspace rayWorkspace = aStar?.RayWorkspace ?? flow!.RayWorkspace;
-        _meter = new NavigationWorkMeter(request.Budget);
+        _meter = endpoints.Meter;
+        _meter.Reset(request.Budget);
         _policy = policy;
         _planar = mode == NavigationMode2D.SideView
             ? new NavigationSideViewSearch(world, graph, rayWorkspace.Planar, map, binding, request, policy, _meter,

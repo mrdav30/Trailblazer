@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Trailblazer.Pathing;
 
@@ -59,6 +60,19 @@ internal sealed class NavigationFlowFieldWorkspace
             dependencyComponentCapacity,
             rayCoveredAddressCapacity,
             rayTraceIntervalCapacity);
+    }
+
+    // Keep the large cursor only on lanes used for spatial traversal.
+    private StrongBox<NavigationIncomingTraversalEdgeEnumerator>? _incoming;
+    internal ref NavigationIncomingTraversalEdgeEnumerator Incoming => ref _incoming!.Value;
+
+    // Allocate on the first spatial search, before any budgeted Advance call.
+    internal void PrepareSpatialTraversal() => _incoming ??= new();
+
+    internal void ClearEdges()
+    {
+        if (_incoming != null)
+            _incoming.Value = default;
     }
 
     internal NavigationEndpointWorkspace EndpointWorkspace { get; }

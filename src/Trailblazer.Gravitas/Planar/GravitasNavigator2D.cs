@@ -31,6 +31,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     private readonly PhysicsLayerMask _supportLayers;
     private readonly Fixed64 _supportProbeDistance;
     private readonly Func<LSCollider2D, (int StableId, long Lifetime)?>? _carrierIdentity;
+    private readonly Func<NavigationPose2D, NavigationWaterContact2D?>? _waterContact;
     private Physics2DSupportHit _carrierHit;
     private long _preparedPhysicsFrame;
     private ChronicleTimestamp _preparedPhysicsTime;
@@ -51,19 +52,27 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// Optional lookup of a supporting collider's positive host-stable ID and registration lifetime.
     /// Return null for inert support. The lookup must be deterministic and must not mutate the world.
     /// </param>
+    /// <param name="waterContact">Optional deterministic, read-only liquid lookup at the accepted pose on commit or refresh.
+    /// Return null when unavailable or <see cref="NavigationWaterContact2D.Dry"/> for a confirmed exit.</param>
     public GravitasNavigator2D(TrailblazerWorldContext context, SolidBody2D body, string initialMapId,
         Guid globalId, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings,
         TraversalMedium medium = TraversalMedium.Solid, PhysicsLayerMask? supportLayers = null,
-        Fixed64 supportProbeDistance = default, Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null)
+        Fixed64 supportProbeDistance = default, Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null,
+        Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null)
         : this(new LocomotionProfile2D(settings), context, body, initialMapId, globalId, profile, medium,
-            supportLayers, supportProbeDistance, carrierIdentity) { }
+            supportLayers, supportProbeDistance, carrierIdentity, waterContact) { }
 
     /// <summary>Attaches a planar locomotion profile to an active kinematic body with a centered circle or upright capsule.</summary>
-    /// <remarks>The body shape must match the navigation profile. Side-view bodies need a positive support probe distance.</remarks>
+    /// <remarks>
+    /// The body shape must match the navigation profile. Side-view bodies need a positive support probe distance.
+    /// The optional waterContact lookup samples the accepted pose once per commit or refresh. It must be deterministic
+    /// and read-only. Return null for unavailable contact or <see cref="NavigationWaterContact2D.Dry"/> for an exit.
+    /// </remarks>
     public GravitasNavigator2D(LocomotionProfile2D locomotionProfile, TrailblazerWorldContext context, SolidBody2D body,
         string initialMapId, Guid globalId, NavigationAgentProfile2D profile, TraversalMedium medium = TraversalMedium.Solid,
         PhysicsLayerMask? supportLayers = null, Fixed64 supportProbeDistance = default,
-        Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null)
+        Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null,
+        Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null)
         : base(locomotionProfile, context, initialMapId, globalId,
             ValidateBinding(context, body, profile, supportProbeDistance), profile, medium)
     {
@@ -72,6 +81,7 @@ public sealed class GravitasNavigator2D : Navigator2D
         _supportLayers = supportLayers ?? PhysicsLayerMask.All;
         _supportProbeDistance = supportProbeDistance;
         _carrierIdentity = carrierIdentity;
+        _waterContact = waterContact;
     }
 
     /// <summary>Gets the host-owned kinematic body.</summary>
@@ -131,8 +141,9 @@ public sealed class GravitasNavigator2D : Navigator2D
             message: "Commit after one Gravitas collision pass in the prepared fixed frame.");
 
         var accepted = new NavigationPose2D(Body.Position, Body.Rotation);
+        var water = _waterContact?.Invoke(accepted);
         if (NavigationProfile.Mode == NavigationMode2D.TopDown)
-            return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable);
+            return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable, water: water);
 
         _carrierHit = default;
         ChronicleGuard.ThrowIfTrue(!FixedSegment2d.TryGetCenteredAxisEndpoint(accepted.Center, Vector2d.Forward,
@@ -141,10 +152,10 @@ public sealed class GravitasNavigator2D : Navigator2D
 
         var status = QuerySupport(lowerCap, out var support);
         if (status == NavigationSupportStatus.NoSupport)
-            return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NoSupport);
+            return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NoSupport, water: water);
         if ((status != NavigationSupportStatus.Found) | (support.SampledFrame != physics.FrameCount)
             | !support.IsCurrentLifetime | !support.Hit.TryGetPoint(out Vector2d point))
-            return new NavigationMotionResult2D(accepted, NavigationSupportStatus.Unavailable);
+            return new NavigationMotionResult2D(accepted, NavigationSupportStatus.Unavailable, water: water);
 
         var collider = support.Hit.Collider;
         NavigationCarrier2D? carrier = null;
@@ -159,7 +170,7 @@ public sealed class GravitasNavigator2D : Navigator2D
         }
 
         return new NavigationMotionResult2D(accepted, NavigationSupportStatus.Found,
-            new NavigationSupport2D(point, support.Hit.Normal, collider.Material.DynamicFriction, carrier));
+            new NavigationSupport2D(point, support.Hit.Normal, collider.Material.DynamicFriction, carrier), water);
     }
 
     /// <inheritdoc/>

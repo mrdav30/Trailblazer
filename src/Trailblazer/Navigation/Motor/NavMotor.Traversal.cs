@@ -358,8 +358,12 @@ public partial class NavMotor
         }
     }
 
-    private Vector3d GetHorizontalVelocity(TrekRequest frameRequest)
+    private Vector3d GetHorizontalVelocity(in TrekRequest frameRequest)
     {
+        // As in flight, neutral input needs no orientation transform. Liquid forces still apply.
+        if (frameRequest.Direction == Vector3d.Zero)
+            return Vector3d.Zero;
+
         Fixed3x3 transposedMatrix = frameRequest.Rotation.ToMatrix3x3();
         Vector3d desiredLocalDirection = Fixed3x3.InverseTransformDirection(transposedMatrix, frameRequest.Direction);
         Fixed64 speed = MaxHoritzontalSpeedInDirection(desiredLocalDirection, frameRequest.Rate);
@@ -501,7 +505,7 @@ public partial class NavMotor
         };
     }
 
-    private Vector3d ResolveLiquidVelocity(TrekRequest frameRequest, Vector3d desiredVelocity)
+    private Vector3d ResolveLiquidVelocity(in TrekRequest frameRequest, Vector3d desiredVelocity)
     {
         if (WaterModule?.IsEnabled != true
             || !WaterModule.CanSwim
@@ -514,7 +518,7 @@ public partial class NavMotor
             desiredVelocity.Y = frameRequest.Direction.Y * WaterModule.MaxSwimSpeed;
 
         if (desiredVelocity != Vector3d.Zero)
-            desiredVelocity *= FixedMath.Clamp01(Fixed64.One - Handler.Move.WaterDragFactor);
+            desiredVelocity *= WaterControl.RetainedSpeed(Handler.Move.WaterDragFactor);
 
         return desiredVelocity;
     }
@@ -660,7 +664,7 @@ public partial class NavMotor
             // Even if we can swim, we still apply gravity but reduce it based on the buoyancy factor to
             // create a more natural sinking effect when not actively swimming upwards.
             if (WaterModule?.IsEnabled == true)
-                _forceOutput.Y += gravityStep * (WaterModule.BuoyancyFactor - Fixed64.One);
+                _forceOutput.Y += WaterControl.BuoyancyStep(gravityStep, WaterModule.BuoyancyFactor);
             else
                 _forceOutput.Y = Handler.Move.FrameVelocity.Y - gravityStep;
 

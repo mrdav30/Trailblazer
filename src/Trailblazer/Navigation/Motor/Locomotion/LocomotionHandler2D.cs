@@ -34,6 +34,9 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     /// <summary>Gets the actor's optional side-view Slide module.</summary>
     public SlideLocomotion2D? Slide => Profile.Slide;
 
+    /// <summary>Gets the actor's optional liquid motion and breath module.</summary>
+    public WaterLocomotion2D? Water => Profile.Water;
+
     /// <summary>Gets the actor's optional controlled flight module.</summary>
     public FlyLocomotion2D? Fly => Profile.Fly;
 
@@ -49,6 +52,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             yield return Fall;
         if (Slide != null)
             yield return Slide;
+        if (Water != null)
+            yield return Water;
         if (Fly != null)
             yield return Fly;
     }
@@ -56,7 +61,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     private protected override ILocomotion? GetLocomotion(Type type) =>
         type == typeof(MoveLocomotion2D) ? Move : type == typeof(JumpLocomotion2D) ? Jump :
         type == typeof(FallLocomotion2D) ? Fall : type == typeof(PlatformLocomotion2D) ? Platform :
-        type == typeof(SlideLocomotion2D) ? Slide : type == typeof(FlyLocomotion2D) ? Fly : null;
+        type == typeof(SlideLocomotion2D) ? Slide : type == typeof(WaterLocomotion2D) ? Water :
+        type == typeof(FlyLocomotion2D) ? Fly : null;
 
     /// <summary>Gets whether continued held input can extend the current jump.</summary>
     public bool IsHoldingJump => Jump?.IsHoldingJump == true;
@@ -88,6 +94,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         profile.Fall?.RequireAvailable(this);
         profile.Platform?.RequireAvailable(this);
         profile.Slide?.RequireAvailable(this);
+        profile.Water?.RequireAvailable(this);
         profile.Fly?.RequireAvailable(this);
         if (Move != profile.Move)
         {
@@ -111,6 +118,11 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             ReplaceModule(Platform, profile.Platform);
         }
         ReplaceModule(Slide, profile.Slide);
+        if (Water != profile.Water)
+        {
+            profile.Water?.Retune(Water);
+            ReplaceModule(Water, profile.Water);
+        }
         if (Fly != profile.Fly)
         {
             profile.Fly?.Retune(Fly);
@@ -131,6 +143,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             Fall.Owner = null;
         if (Slide != null)
             Slide.Owner = null;
+        if (Water != null)
+            Water.Owner = null;
         if (Fly != null)
             Fly.Owner = null;
     }
@@ -144,19 +158,19 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     public NavigationSupport2D? Support { get; private set; }
     /// <summary>Gets whether the last support sample grounded the motor.</summary>
     public bool IsGrounded { get; private set; }
+    /// <summary>Gets the last host liquid sample, or null after invalidation or unavailable evidence.</summary>
+    public NavigationWaterContact2D? WaterContact { get; private set; }
+
     internal NavigationMode2D Mode { get; }
 
     private NavigationSupportStatus InitialSupportStatus => Mode == NavigationMode2D.TopDown
         ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
 
-    // Flight ascent alone never grants a first launch in midair.
+    // Flight or swim ascent alone never grants a first launch in midair.
     private bool CanJumpAgain => VerticalVelocity > Fixed64.Zero
         && _jumps.Count > 0 && _jumps.HasRemaining(Profile.Settings.MaxJumpCount);
 
-    internal bool CanStartJump(in NavigationInput2D input, TraversalCapability capabilities) =>
-        input.JumpRequested && !input.BlockJump
-        && (IsGrounded || CanJumpAgain)
-        && (capabilities & TraversalCapability.Jump) != 0 && Profile.JumpEnabled;
+    internal bool HasJumpSupport => IsGrounded || CanJumpAgain;
 
     internal void Commit(in NavigationMotionResult2D result, Fixed64 motorVertical, Fixed64 minimumSupportNormalDot,
         Vector2d facing, bool launched)
@@ -165,7 +179,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         if (Mode == NavigationMode2D.SideView)
         {
             Facing = facing;
-            CommitJump(motorVertical, launched, grounded);
+            if (Water?.IsInLiquid != true)
+                CommitJump(motorVertical, launched, grounded);
             VerticalVelocity = grounded ? Fixed64.Zero : motorVertical;
         }
         PublishSupport(result, grounded);
@@ -197,6 +212,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         _restoredCarrier = null;
         SupportStatus = InitialSupportStatus;
         Support = null;
+        WaterContact = null;
         IsGrounded = false;
     }
 
@@ -206,6 +222,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Jump?.ClearState();
         Fall?.ClearState();
         Platform?.ClearState();
+        Water?.ClearState();
         Fly?.ClearState();
         VerticalVelocity = Fixed64.Zero;
         _jumps.Reset();
@@ -233,18 +250,26 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     private void PublishSupport(in NavigationMotionResult2D result, bool grounded)
     {
         _restoredCarrier = null;
-        if (grounded)
-        {
-            Fall!.ClearState();
-            Platform!.ClearState();
-            Fly?.ClearState();
-            _jumps.Reset();
-            if (Jump != null)
-                Jump.State = new JumpState2D { Cooldown = Jump.State.Cooldown };
-        }
+        WaterContact = result.Water;
         SupportStatus = result.SupportStatus;
         Support = result.Support;
         IsGrounded = grounded;
+        if (Water is { IsInLiquid: true } water)
+        {
+            // A pool floor remains observable, but it cannot admit a simultaneous ground jump or carrier.
+            IsGrounded = false;
+            Move.ClearState();
+            VerticalVelocity = Mode == NavigationMode2D.SideView ? water.FrameVelocity.Y : Fixed64.Zero;
+        }
+        else if (!grounded)
+            return;
+
+        Fall?.ClearState();
+        Platform?.ClearState();
+        Fly?.ClearState();
+        _jumps.Reset();
+        if (Jump != null)
+            Jump.State = new JumpState2D { Cooldown = Jump.State.Cooldown };
     }
 
     private NavigationMotionResult2D RebindRestoredCarrier(in NavigationMotionResult2D result, bool grounded)
@@ -257,6 +282,6 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             return result;
         var rebound = new NavigationCarrier2D(fresh.StableId, fresh.Lifetime, fresh.Pose, prior.Anchor);
         return new NavigationMotionResult2D(result.Accepted, result.SupportStatus,
-            new NavigationSupport2D(sample.Point, sample.Normal, sample.Friction, rebound));
+            new NavigationSupport2D(sample.Point, sample.Normal, sample.Friction, rebound), result.Water);
     }
 }

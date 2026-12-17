@@ -24,13 +24,14 @@ public abstract class Locomotion2D : LocomotionModule
         base.SetEnabled(enabled);
     }
 
-    private protected void RequireMutable(bool conflictsWithFlight = false)
+    private protected void RequireMutable(bool ordinaryMotion = false)
     {
         ChronicleGuard.ThrowIfTrue(_recording, message: "The module is recording or loading.");
         Motor?.RequireClosedFrame();
         // Transient sync must preserve the same exclusive motion sources as commit and restore.
-        ChronicleGuard.ThrowIfTrue(conflictsWithFlight && Motor?.Locomotion.Fly?.IsFlying == true,
-            message: "Cannot import ordinary motion into active flight.");
+        ChronicleGuard.ThrowIfTrue(ordinaryMotion && Motor is { } motor
+            && (motor.Locomotion.Fly?.IsFlying == true || motor.Locomotion.Water?.IsInLiquid == true),
+            message: "Cannot import ordinary motion during flight or liquid motion.");
     }
 
     internal override void RequireAvailable(LocomotionHandlerBase handler)

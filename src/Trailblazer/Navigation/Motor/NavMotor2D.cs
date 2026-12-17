@@ -36,6 +36,8 @@ public sealed partial class NavMotor2D
         _preparedControlled = false;
         _preparedSlide = false;
         _preparedFlight = false;
+        _preparedWater = false;
+        _swimRequested = false;
         _preparedMove = default;
         // Cooldown advances before admission, even on certified steps and authored actions.
         _jump = default;
@@ -113,6 +115,10 @@ public sealed partial class NavMotor2D
             return PrepareAirborneCenter(center, input, controlled, deltaTime);
 
         NavigationSupport2D support = Locomotion.Support!.Value;
+        // A flat floor already has the requested tangent, including on the step out of water.
+        if (support.Normal == Vector2d.Forward)
+            return new Vector2d(center.X, previousCenter.Y);
+
         // Preserve speed along the walkable tangent rather than adding energy on slopes.
         Fixed64 travel = center.X - previousCenter.X;
         return Add(previousCenter, new Vector2d(Multiply(travel, support.Normal.Y), Multiply(travel, -support.Normal.X)));
@@ -182,7 +188,7 @@ public sealed partial class NavMotor2D
 
     private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, bool actionFrame)
     {
-        if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame || _preparedFlight)
+        if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame || _preparedFlight || _preparedWater)
             return Fixed64.Zero;
         if (!Fixed64.TrySubtract(acceptedVerticalDisplacement, PreparedCarry.Y, out Fixed64 voluntary))
             throw new OverflowException("The accepted motor displacement is outside the representable plane.");

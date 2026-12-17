@@ -143,8 +143,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void PrepareFrameMotion(Vector2d? move = null)
         => PrepareFrameMotion(new NavigationInput2D(move, false));
 
-    /// <summary>Stages native movement, facing, jump or flight without publishing accepted state.</summary>
-    /// <remarks>Admitted flight replaces guidance and skips carrier motion. A denied flight request leaves ordinary input and guidance available.</remarks>
+    /// <summary>Stages native movement, facing, jump, flight or swimming without publishing accepted state.</summary>
+    /// <remarks>Water control and admitted flight replace guidance and skip carrier motion. Water takes priority over flight.</remarks>
     public void PrepareFrameMotion(in NavigationInput2D input)
     {
         EnsureIdle();
@@ -152,11 +152,11 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         BeginPrepareFrame();
         try
         {
-            // Manual flight leaves the route without advancing a guide or completing a held action.
-            if (_motor.TryPrepareFlight(input, out var flight))
+            // Water and flight leave the route without advancing a guide or completing a held action.
+            if (_motor.TryPrepareManualMotion(input, out var manual))
             {
                 ResetGuidance();
-                SubmitPreparedTarget(flight, isAction: false);
+                SubmitPreparedTarget(manual, isAction: false);
                 return;
             }
 
@@ -236,7 +236,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     /// <summary>Submits the absolute request to the host motion resolver.</summary>
     protected abstract void SubmitMotionTarget(in NavigationMotionRequest2D request);
 
-    /// <summary>Reads accepted pose and fresh support after resolution, or support at the current pose for a null request.</summary>
+    /// <summary>Reads accepted pose, support and water after resolution. A null request samples the current pose.</summary>
     protected abstract NavigationMotionResult2D ReadAcceptedMotion(NavigationMotionRequest2D? request);
 
     private void BeginPrepareFrame()

@@ -47,6 +47,29 @@ public sealed partial class Navigator2DSupportTests
     }
 
     [Fact]
+    public void BodyReplacementRetiresLiquidContactButKeepsExposureOnlyOnAcceptance()
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var host = new PostureHost(context) { Water = NavigationWaterContact2D.SideView(Fixed64.One) };
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithWater());
+        host.RefreshSupport();
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        var water = host.Locomotion.Water!;
+        host.AcceptReplacement = false;
+        Assert.Equal(NavigationProfileReplacementStatus.PhysicalFitRejected, host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)));
+        Assert.True(water.IsDiving);
+        Assert.Equal(host.Water, host.Locomotion.WaterContact);
+        host.AcceptReplacement = true;
+        Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)));
+        Assert.False(water.IsInLiquid);
+        Assert.Null(host.Locomotion.WaterContact);
+        Assert.Equal(context.DeltaTime, water.UnderwaterTimer);
+    }
+
+    [Fact]
     public void InvocationSpecificCommitRejectsWithoutPublicationAndPreservesTheNormalHostPath()
     {
         using var context = GuidedStepScene(flat: true);
@@ -667,6 +690,7 @@ public sealed partial class Navigator2DSupportTests
         internal Exception? HostFailure { get; set; }
         internal Action? LastPublisher { get; private set; }
         internal bool SkipPublisher { get; set; }
+        internal NavigationWaterContact2D? Water { get; init; }
         internal NavigationSupport2D SupportSample { get; set; } = Ground;
 
         internal NavigationProfileReplacementStatus ReplaceProfileWithCommit(
@@ -694,7 +718,7 @@ public sealed partial class Navigator2DSupportTests
             var pose = new NavigationPose2D(HostCenter, Fixed64.Zero);
             return HostProfile.Mode == NavigationMode2D.TopDown
                 ? new NavigationMotionResult2D(pose, NavigationSupportStatus.NotApplicable)
-                : new NavigationMotionResult2D(pose, NavigationSupportStatus.Found, SupportSample);
+                : new NavigationMotionResult2D(pose, NavigationSupportStatus.Found, SupportSample, Water);
         }
 
         protected override bool TryCommitPhysicalProfileReplacement(NavigationAgentProfile2D replacement,

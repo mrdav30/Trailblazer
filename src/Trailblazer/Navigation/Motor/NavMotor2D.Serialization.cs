@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 9;
+    private const int RecordSchemaVersion = 10;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -61,6 +61,8 @@ public sealed partial class NavMotor2D : IRecordable
             RecordModule(chronicler, modules.Fall, "Fall");
         if (modules.Slide != null)
             RecordModule(chronicler, modules.Slide, "Slide");
+        if (modules.Water != null)
+            RecordModule(chronicler, modules.Water, "Water");
         if (modules.Fly != null)
             RecordModule(chronicler, modules.Fly, "Fly");
 
@@ -88,6 +90,8 @@ public sealed partial class NavMotor2D : IRecordable
         FallLocomotion2D.ValidateMotion(modules.Fall?.Controlled == true, verticalVelocity);
         RecordValues.Look(chronicler, ref carrierId, "CarrierId", 0);
         PlatformLocomotion2D.ValidateMotion(modules.Platform?.FramePlatformVelocity ?? default, jumpCount, carrierId);
+        if (modules.Water is { IsInLiquid: true } water)
+            ValidateWater(water.State, modules, verticalVelocity, jumpCount, carrierId != 0);
         if (modules.Fly?.Velocity is Vector2d flight)
             ValidateFlight(flight, modules, verticalVelocity, carrierId != 0);
         RecordValues.Look(chronicler, ref carrierCenter, "CarrierCenter", Vector2d.Zero);
@@ -99,7 +103,7 @@ public sealed partial class NavMotor2D : IRecordable
             return;
 
         bool sideView = Mode == NavigationMode2D.SideView;
-        // Positive side-view speed can outlast Fly removal without any spent jump.
+        // Positive side-view speed can outlast Fly or Water removal without any spent jump.
         ChronicleGuard.ThrowIfTrue(rotation < -Fixed64.Pi | rotation >= Fixed64.Pi
             | (sideView & rotation != Fixed64.Zero)
             | (facing != Vector2d.Right & facing != -Vector2d.Right)
@@ -125,13 +129,21 @@ public sealed partial class NavMotor2D : IRecordable
             message: "Serialized planar locomotion module is missing.");
     }
 
+    internal void ValidateWater(in WaterState2D state, in LocomotionProfile2D modules, Fixed64 vertical, int jumps, bool attached) =>
+        ChronicleGuard.ThrowIfTrue((state.Swimming & (_capabilities & TraversalCapability.Swim) == 0)
+            | jumps != 0 | attached | modules.Fly?.IsFlying == true | ConflictsWithMotion(state.Velocity, modules, vertical),
+            message: "Water continuation conflicts with accepted motion or the installed body policy.");
+
     internal void ValidateFlight(Vector2d velocity, in LocomotionProfile2D modules, Fixed64 vertical, bool attached) =>
-        ChronicleGuard.ThrowIfTrue((_capabilities & TraversalCapability.Fly) == 0 | attached
-            | (Mode == NavigationMode2D.SideView & velocity.Y != vertical)
-            | modules.Move.FrameVelocity != default | modules.Fall?.Controlled == true
-            | (modules.Jump?.State.Direction ?? default) != default
-            | (modules.Platform?.Velocity ?? default) != Fixed64.Zero,
+        ChronicleGuard.ThrowIfTrue((_capabilities & TraversalCapability.Fly) == 0
+            | attached | modules.Water?.IsInLiquid == true | ConflictsWithMotion(velocity, modules, vertical),
             message: "Flight continuation conflicts with accepted motion or the installed body policy.");
+
+    private bool ConflictsWithMotion(Vector2d velocity, in LocomotionProfile2D modules, Fixed64 vertical) =>
+        (Mode == NavigationMode2D.SideView & velocity.Y != vertical)
+        | modules.Move.FrameVelocity != default | modules.Fall?.Controlled == true
+        | (modules.Jump?.State.Direction ?? default) != default
+        | (modules.Platform?.Velocity ?? default) != Fixed64.Zero;
 
     internal void ValidateJump(JumpState2D state, int count, Fixed64 vertical) =>
         ChronicleGuard.ThrowIfTrue(state.Start > _context.ElapsedTime

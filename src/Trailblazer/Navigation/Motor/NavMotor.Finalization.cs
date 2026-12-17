@@ -219,13 +219,9 @@ public partial class NavMotor
 
     private void HandleSwimState(Vector3d position)
     {
+        // HandleTraversalTransitions has already retired water state on exit.
         if (!IsInLiquid)
-        {
-            if (WaterModule?.IsEnabled == true && WasInLiquid)
-                Handler.ClearTransientState<WaterLocomotion>();
-
             return;
-        }
 
         bool hadSwimIntent = WaterModule?.RequestedSwimThisTraversal == true;
         // Clear the transient state when entering water for the first time

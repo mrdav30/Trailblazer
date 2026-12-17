@@ -74,6 +74,15 @@ anchor's horizontal speed after a jump. Supply no further carry in the air. See
 [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for gravity
 and controlled descent. Side-view target rotation is zero.
 
+For [swimming](Navigator.md#swim-in-either-planar-mode), pass a profile with
+`WithWater()` and add `TraversalCapability.Swim` to the motor's capabilities.
+Supply `water` on the initial `NavigationMotionResult2D` and each accepted
+result. Pass `NavigationInput2D.WithSwim` to `PrepareFrameMotion`. If contact
+changes between steps, use `RefreshSupport` to replace both physical samples.
+The
+[standalone pool tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
+show surface crossing, breath recovery and clipped breaches.
+
 For [manual flight](Navigator.md#fly-in-either-planar-mode), pass a profile with
 `WithFly()` and include `TraversalCapability.Fly` in the motor's `capabilities`.
 Send the same `NavigationInput2D.WithFlight` command to
@@ -424,7 +433,11 @@ to reinterpret Gas traversal or navigation Fly capability.
 
 Liquid movement combines buoyancy, water drag, swim input, underwater timing,
 and optional breach jumping. Entering or leaving water updates water, jump, and
-fall lifecycle state explicitly.
+fall lifecycle state explicitly. Spatial and
+[planar swimming](Navigator.md#swim-in-either-planar-mode) share drag, buoyancy
+and breath timing. Spatial Move supplies the drag factor and Water sets forward
+and sideways speeds. Planar Water owns its drag and uses one speed for both
+input axes.
 
 ### Climbing and mantling
 

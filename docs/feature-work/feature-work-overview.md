@@ -31,8 +31,9 @@ instead of burying it in notes.
     sliding. Both motors share the fall speed clamp and the calculation for
     downhill speed under braking and friction.
     Both planar modes support manual flight with fresh host admission. Spatial
-    and side-view Fly share vertical speed and gravity compensation. Swimming
-    and climbing follow.
+    and side-view Fly share vertical speed and gravity compensation. Both planar
+    modes now sample liquid at the accepted pose. Water shares drag, buoyancy
+    and breath timing with spatial movement. Climbing follows.
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
   - Commit spatial jumps only when the host accepts the launch. Collect other
     improvements to 3D as planar modules establish stronger shared behavior.

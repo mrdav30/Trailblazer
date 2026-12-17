@@ -187,19 +187,8 @@ public class WaterLocomotion : LocomotionModule
     /// </summary>
     public void UpdateDiveTime()
     {
-        if (IsDiving)
-        {
-            UnderwaterTimer += DeltaTime;
-            return;
-        }
-
-        if (UnderwaterTimer == Fixed64.Zero)
-            return;
-
-        Fixed64 time = DeltaTime * BreathRegenerateIncrement;
-        UnderwaterTimer -= time;
-        if (UnderwaterTimer < Fixed64.Zero)
-            UnderwaterTimer = Fixed64.Zero;
+        if (IsDiving || UnderwaterTimer != Fixed64.Zero)
+            UnderwaterTimer = WaterControl.AdvanceTimer(UnderwaterTimer, IsDiving, DeltaTime, BreathRegenerateIncrement);
     }
 
     internal override void Detach()

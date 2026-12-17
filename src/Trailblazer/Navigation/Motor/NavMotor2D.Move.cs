@@ -47,6 +47,26 @@ public sealed partial class NavMotor2D
         return BoundedMoveTarget(speed, deltaTime);
     }
 
+    // Snapshot continuation requires a representable vector length, even when each axis fits.
+    private static bool FitsVelocity(Vector2d velocity) =>
+        Vector2d.CompareMagnitudeSquared(velocity, new Vector2d(Fixed64.MaxValue, default)) <= 0;
+
+    private NavigationPose2D SteerTopDown(Vector2d current, Vector2d desired, Vector2d facing, Fixed64 speed,
+        Fixed64 acceleration, Fixed64 delta)
+    {
+        _preparedMove = Accelerate(current, LimitRoundedStep(desired, speed), acceleration, delta, speed);
+        return PrepareTopDownTarget(BoundedMoveTarget(speed, delta), facing, delta);
+    }
+
+    private NavigationPose2D SteerSideView(Vector2d facing, Fixed64 delta)
+    {
+        if (!FitsVelocity(_preparedMove))
+            throw new OverflowException("The requested velocity is outside the representable plane.");
+        var step = new Vector2d(Multiply(_preparedMove.X, delta), Multiply(_preparedMove.Y, delta));
+        PrepareSideViewFacing(facing);
+        return new NavigationPose2D(Add(Pose.Center, step), Fixed64.Zero);
+    }
+
     private Vector2d BoundedMoveTarget(Fixed64 speed, Fixed64 deltaTime)
     {
         var travel = LimitRoundedStep(_preparedMove * deltaTime, Multiply(speed, deltaTime));
@@ -55,27 +75,32 @@ public sealed partial class NavMotor2D
 
     private Vector2d StepMove(Vector2d current, Vector2d desired, Fixed64 speed, MoveLocomotion2D tuning, Fixed64 deltaTime)
     {
-        // Compare exact distances for the dot-product sign. A reversal can cross zero within one step.
-        bool braking = Vector2d.CompareDistanceSquared(current, desired, current, -desired) > 0
+        // The target has already been bounded. Steady motion needs no rate selection.
+        if (current == desired)
+            return desired;
+
+        // A negative projection means the input reverses the current motion.
+        bool braking = Vector2d.CompareProjection(current, Vector2d.Zero, desired) < 0
             || Vector2d.CompareMagnitudeSquared(desired, current) < 0;
         Fixed64 rate = UsesGroundRates
             ? braking ? tuning.MaxGroundBraking : tuning.MaxGroundAcceleration
             : braking ? tuning.MaxAirBraking : tuning.MaxAirAcceleration;
-        return ApproachVelocity(current, desired, speed, rate, deltaTime);
+        return Accelerate(current, desired, rate, deltaTime, speed);
     }
 
-    private static Vector2d ApproachVelocity(Vector2d current, Vector2d desired, Fixed64 speed, Fixed64 rate, Fixed64 deltaTime)
-    {
-        return LimitVelocity(Accelerate(current, desired, rate, deltaTime), speed);
-    }
-
-    private static Vector2d Accelerate(Vector2d current, Vector2d desired, Fixed64 rate, Fixed64 deltaTime)
+    private static Vector2d Accelerate(Vector2d current, Vector2d desired, Fixed64 rate, Fixed64 deltaTime,
+        Fixed64? speedLimit = null)
     {
         // A positive rate must still accelerate or brake when rate * dt rounds to zero.
         Fixed64 change = FixedMath.Max(Fixed64.MinIncrement, Multiply(rate, deltaTime));
         if (!Vector2d.TrySubtract(desired, current, out var delta))
             throw new OverflowException("The requested velocity change is outside the representable plane.");
-        return Add(current, LimitVelocity(delta, change));
+        // An admitted target can be used directly, without reconstructing it from the difference.
+        if (Vector2d.CompareMagnitudeSquared(delta, new Vector2d(change, default)) <= 0)
+            return desired;
+        // Only an intermediate step can retain excess speed from the previous profile.
+        var intermediate = Add(current, ScaleVelocity(delta, change));
+        return speedLimit.HasValue ? LimitVelocity(intermediate, speedLimit.Value) : intermediate;
     }
 
     internal Fixed64 PrepareGuideDistance(Vector2d delta, Fixed64 length, Fixed64 deltaTime)
@@ -97,7 +122,7 @@ public sealed partial class NavMotor2D
 
         // Keep the vector between frames. Feeding the rounded projection back into the ramp
         // can erase every increment at low acceleration on diagonal legs.
-        _preparedMove = ApproachVelocity(current, desired, limit, tuning.MaxGroundAcceleration, deltaTime);
+        _preparedMove = Accelerate(current, desired, tuning.MaxGroundAcceleration, deltaTime, limit);
         Fixed64 forward = Vector2d.Dot(_preparedMove, delta / length);
         return FixedMath.Min(MoveDistance(deltaTime), FixedMath.Max(Fixed64.MinIncrement, Multiply(forward, deltaTime)));
     }
@@ -133,6 +158,11 @@ public sealed partial class NavMotor2D
         // Only a vector that needs rescaling needs a square root.
         if (Vector2d.CompareMagnitudeSquared(velocity, new Vector2d(limit, Fixed64.Zero)) <= 0)
             return velocity;
+        return ScaleVelocity(velocity, limit);
+    }
+
+    private static Vector2d ScaleVelocity(Vector2d velocity, Fixed64 limit)
+    {
         if (!velocity.TryGetMagnitudeCeiling(out var length))
             throw new OverflowException("The velocity magnitude is outside the representable plane.");
         return ScaleStep(velocity, length, limit);

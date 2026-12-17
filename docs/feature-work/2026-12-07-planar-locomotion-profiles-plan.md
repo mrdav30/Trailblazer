@@ -43,8 +43,9 @@ where those differences matter for locomotion.
 | [Move, Jump, and Fall](#3-move-jump-and-fall) | Done (`66ba25d`) | Both planar modes have gradual movement and braking. Side-view adds held jumps, cooldown, directed launch and ordinary fall limits. |
 | [Carrier departure](#4-side-view-carrier-departure) | Done (`f38b92e`) | Side-view Platform can transfer horizontal anchor speed after an accepted jump. |
 | [Slide](#5-side-view-steep-slope-sliding) | Done (`1c5d29c`) | Optional side-view Slide uses a steep witness, braking and clipped downhill travel. |
-| [Fly](#6-flight) | Implemented | Both planar modes accept host-admitted flight, including hover and side-view ascent and descent. |
-| [Water](#7-swimming) and [Climb](#8-climbing-and-mantling) | Planned | Ship swimming and active climbing with native planar controls and host evidence. |
+| [Fly](#6-flight) | Done (`acc88c6`) | Both planar modes accept host-admitted flight, including hover and side-view ascent and descent. |
+| [Water](#7-swimming) | Implemented | Both modes swim from fresh contact. Side-view adds buoyancy and a confirmed surface breach. |
+| [Climb](#8-climbing-and-mantling) | Planned | Ship active climbing with native planar controls and host evidence. |
 | [Navigator integration](#9-navigator-integration-across-modules) | Planned | Tie module admission and motion to guides, authored actions, and occupancy. |
 
 ## Profile setup
@@ -120,7 +121,7 @@ horizontal input and an upright body.
 | Platform | Attachment-point carry, orientation change, and configured departure-velocity transfer. | **N/A** for support-based carry. | Upright anchor carry with optional horizontal transfer on accepted jumps. | Use one local anchor and the prepared inverse timestep. Keep native transforms, clipping and transfer rules. |
 | Jump | Launch and hold, cooldown, directed impulses, and special launches from water or climbing. | **N/A** for native jumps. Authored actions can move an actor across a gap. | Hold, cooldown, and surface-directed launch are implemented. Breach and climb-off follow their respective modules. | Both motors use `JumpAllowance`, `JumpTiming`, and the same angular interpolation. Keep accepted clipping native. |
 | Slide | Steep-support sliding with downhill motion, friction, and steering. | **N/A** for slope-driven sliding. | Slide along the downhill tangent, brake, and recover walkable grounding. | Share speed defaults, braking and friction. Side-view uses the host probe and has no sideways axis. |
-| Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | Add in-plane swim control and drag from host liquid evidence. | Add two-axis swimming, surface and depth handling, buoyancy, drag, and breach. | Share matching timers and scalar drag. Keep immersion and surface geometry native. |
+| Water | Surface and depth tracking, swimming, buoyancy, drag, and breach. | In-plane steering and drag with host-supplied exposure. | Two-axis swimming, depth, buoyancy, drag and breach. | Share breath timing, buoyancy and scalar drag. Keep immersion and surface geometry native. |
 | Fly | Controlled airborne movement, including ascent, descent, and gravity compensation. | Fly across the plane with a host grant. Vertical flight is **N/A**. | Fly horizontally or vertically, hover and return to fall or landing. | Share vertical steering and residual gravity. Both planar modes reuse Move acceleration and clipping. |
 | Climb | Host-probed attachment, climbing, detach, and mantle validation. | Use authored transitions for projected height changes. | Authored ladders exist. Add active attachment, climb, detach, and mantle using planar affordances. | Share matching attachment lifecycle rules. Keep geometry and authored-action handoff with their owners. |
 
@@ -136,7 +137,7 @@ and [module ownership](#module-ownership). Replacement clears outgoing module
 transients and retains unchanged slots. The planar motor preserves accepted
 motion, spent launches, and support. Spatial and side-view motors require `LocomotionKind.Core`
 (Move, Platform and Fall). Side-view adds Jump at positive jump speed and optional Slide. Top-down
-starts with Move. Both planar modes can add Fly. Check enablement separately.
+starts with Move. Both planar modes can add Water and Fly. Check enablement separately.
 [Spatial lifecycle owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler.cs) ·
 [Planar continuation owner](../../src/Trailblazer/Navigation/Motor/Locomotion/LocomotionHandler2D.cs).
 
@@ -710,17 +711,78 @@ establish a general Navigator speedup.
 
 ### 7. Swimming
 
-An agent with Water installed enters a pool, swims, and exits it. Consume the
-host's fresh liquid contact and immersion or surface sample at the accepted
-pose. Support side-view swim input on both axes, drag, buoyancy, surface
-transitions, breath timing, and breach into the Jump/Fall lifecycle. Top-down
-swimming uses wet contact, in-plane speed and drag, and host-supplied exposure
-if breath timing applies.
+[Planar Water](../site/guides/Navigator.md#swim-in-either-planar-mode) uses
+the accepted host contact in both entry points. A wet actor can brake,
+float or sink without active swim permission. Fresh contact takes priority
+over manual flight and guidance. A stale or absent sample cannot drive
+the next swim. Unknown contact suspends elapsed exposure and a dry result
+clears it. Guided Liquid traversal remains in [phase 9](#9-navigator-integration-across-modules).
 
-Exercise entry and exit, submerge and resurface, breach, clipped swim motion,
-and missing or stale contact. Replay breath and committed swim continuation.
-Reuse matching scalar drag and timer logic once both callers are covered.
-[Spatial water contract](../site/guides/NavMotor.md#liquid).
+[WaterControl](../../src/Trailblazer/Navigation/Motor/Locomotion/WaterControl.cs)
+owns drag, buoyancy and exposure timing for both dimensions, replacing inline
+math in spatial traversal and `WaterLocomotion.UpdateDiveTime`. Spatial exit
+clears Water once. Planar Move, Fly and Water share bounded acceleration and
+component clipping. The host reports top-down exposure or side-view surface
+height. Gravitas samples once at the resolved pose.
+
+Side-view breach uses the existing launch checks, jump direction and hold
+lifecycle. A jump spends a launch only on a confirmed dry exit beyond the
+unassisted step. A wet result preserves the accepted pose without banking
+a second impulse. The [spatial follow-up](2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+covers entry speed and breach commitment.
+
+[Direct tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
+compare spatial and planar swim forces and timing.
+[Profile tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWaterProfile.Tests.cs)
+and [Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.WaterSerialization.cs)
+cover replacement, clipped continuation, transactional rejection and fresh
+contact after loading. Motor schema 10 applies to both entry points. The
+outer Navigator stays at schema 4.
+[Gravitas](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
+checks two swimmers under one resolve.
+
+Windows package and Ubuntu pinned-source runs each passed 4,270 Release
+and 4,118 ReleaseLean tests. Both assemblies reached 100% reported line,
+branch and executable-method coverage. DocFX passed with warnings treated
+as errors. Pages validation checked 503 rendered pages and 36 required files.
+
+#### Swimming measurements
+
+Compared with `acc88c6` on Ubuntu in Release. Run one standalone motor on
+one CPU at 16 Hz with tiering off. Advance the context, prepare, accept the
+full target and close each frame. The medians below use six processes per
+case with paired revisions in ABBA order, 4,096 warmup and 32,768 measured
+frames. All runs allocated 0 B and matched exact travel.
+
+Use Move speed 4 on dry ground or in top-down play. For swimming, keep the
+actor submerged with swim speed 8, half drag and neutral buoyancy.
+
+- **Changing direction.** At acceleration 128 use right, forward twice,
+  neutral, then mirror the commands. Use right for forward on grounded
+  side-view Move. Each actor traveled 6,144 units.
+- **Sustained input.** Reverse horizontal input every eight frames.
+  Planar actors at acceleration 16 traveled 4,096 units. The spatial
+  swimmer at acceleration 128 traveled 8,192 units.
+
+| Motor | Changing direction (ns/frame) | Sustained input (ns/frame) |
+| --- | ---: | ---: |
+| Top-down Move | 1,006 → 1,008 | 1,222 → 1,234 |
+| Side-view Move | 1,053 → 1,046 | 1,298 → 1,266 |
+| Spatial Water | 1,624 → 1,456 | 1,564 → 1,508 |
+| Top-down Water (new) | 1,011 | 1,237 |
+| Side-view Water (new) | 1,007 | 1,206 |
+
+An early side-view Move run went from 1,159 to 1,243 ns/frame. Reversing
+the order on two CPUs narrowed the increase to 1–3%. Planar steering now
+returns an admitted target directly, skips rate selection at steady speed
+and avoids slope projection on flat ground. Spatial steering skips basis
+transforms on neutral input. The final ordinary Move ranges overlap.
+
+`NavigationPlanarFrameBenchmarks --filter "*TopDownBlocked*" "*SideViewSupport*"`
+completed 600 pairs per scenario per revision on one CPU with 0 B allocated.
+Blocked top-down medians varied from 526 → 516 to 496 → 499 µs/pair.
+Supported side-view measured 797 → 783 and 761 → 753 µs/pair. These
+specific workloads do not establish a general Navigator speedup.
 
 ### 8. Climbing and mantling
 

@@ -6,6 +6,7 @@
 //=======================================================================
 
 using FixedMathSharp;
+using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
@@ -16,7 +17,11 @@ public sealed partial class NavMotor2D
     private (Vector2d Direction, Fixed64 Horizontal, Fixed64 BaseTravel) _launch;
 
     internal bool CanStartJump(in NavigationInput2D input) =>
-        !_jump.Cooldown.HasValue && Locomotion.CanStartJump(input, _capabilities);
+        Locomotion.HasJumpSupport && AllowsLaunch(input);
+
+    private bool AllowsLaunch(in NavigationInput2D input) =>
+        input.JumpRequested && !input.BlockJump && !_jump.Cooldown.HasValue && Locomotion.Profile.JumpEnabled
+        && (_capabilities & TraversalCapability.Jump) != 0;
 
     private Vector2d PrepareImpulse(Vector2d center, in NavigationInput2D input, JumpLocomotion2D tuning,
         bool controlled, Fixed64 deltaTime)

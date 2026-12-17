@@ -37,7 +37,7 @@ public abstract partial class Navigator2D
         _motor.SetLocomotionProfile(profile);
     }
 
-    /// <summary>Samples support at the current pose without preparing motion or publishing occupancy.</summary>
+    /// <summary>Samples support and water at the current pose without advancing breath time or publishing occupancy.</summary>
     public void RefreshSupport()
     {
         EnsureIdle();

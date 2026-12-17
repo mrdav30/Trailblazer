@@ -78,17 +78,58 @@ public sealed partial class GravitasNavigator2DSupportTests
             return actor;
         }
 
-        void Step(NavigationInput2D input)
+        void Step(NavigationInput2D input) => StepPair(navigation, physics, free, clipped, input);
+    }
+
+    [Fact]
+    public void SideViewSwim_OnlyTheUnobstructedSwimmerLeavesWaterAfterOneSharedResolve()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        AddBox(physics, new Vector2d(Fixed64.Two, Fixed64.FromFraction(7, 2)), new Vector2d(1, 1));
+        var body = new NavigationAgentProfile2D(Standing.Mode, Standing.Radius, Standing.AxisLength,
+            default, default, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Swim);
+        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(default, default, (Fixed64)16, default))
+            .WithWater(new WaterLocomotion2D((Fixed64)16, (Fixed64)256, waterDragFactor: Fixed64.Zero));
+        var surface = Fixed64.FromFraction(9, 4);
+        using var free = Create(-Fixed64.Two, new Guid("c95b7407-892e-4fbd-9bce-aab443c619ae"));
+        using var clipped = Create(Fixed64.Two, new Guid("8d58b3d9-bb68-43c5-8333-e660b12325cb"));
+
+        StepPair(navigation, physics, free, clipped, default(NavigationInput2D).WithSwim(Vector2d.Forward));
+        AssertAcceptedPose(free, new Vector2d(-Fixed64.Two, Fixed64.FromFraction(5, 2)));
+        AssertAcceptedPose(clipped, new Vector2d(2, 2));
+        free.Locomotion.Water!.IsInLiquid.Should().BeFalse();
+        var swimmer = clipped.Locomotion.Water!;
+        swimmer.IsSwimming.Should().BeTrue();
+        swimmer.IsDiving.Should().BeTrue();
+        swimmer.FrameVelocity.Should().Be(Vector2d.Forward * (Fixed64)8);
+        swimmer.UnderwaterTimer.Should().Be(navigation.DeltaTime);
+
+        GravitasNavigator2D Create(Fixed64 x, Guid id)
         {
-            navigation.Simulate();
-            physics.Simulate();
-            free.PrepareFrameMotion(input);
-            clipped.PrepareFrameMotion(input);
-            physics.LateSimulate();
-            free.CommitFrameMotion();
-            clipped.CommitFrameMotion();
-            navigation.LateSimulate();
+            var capsule = CreateCapsule(physics, new Vector2d(x, Fixed64.FromFraction(3, 2)), body);
+            var actor = new GravitasNavigator2D(profile.CreateForActor(), navigation, capsule, MapId, id, body,
+                supportProbeDistance: Fixed64.FromFraction(1, 64), waterContact: pose => pose.Center.Y > surface
+                    ? NavigationWaterContact2D.Dry : NavigationWaterContact2D.SideView(surface));
+            actor.RefreshSupport();
+            return actor;
         }
+    }
+
+    private static void StepPair(TrailblazerWorldContext navigation, GravitasWorldContext physics,
+        GravitasNavigator2D free, GravitasNavigator2D clipped, NavigationInput2D input)
+    {
+        navigation.Simulate();
+        physics.Simulate();
+        free.PrepareFrameMotion(input);
+        clipped.PrepareFrameMotion(input);
+        physics.LateSimulate();
+        free.CommitFrameMotion();
+        clipped.CommitFrameMotion();
+        navigation.LateSimulate();
     }
 
     [Theory]

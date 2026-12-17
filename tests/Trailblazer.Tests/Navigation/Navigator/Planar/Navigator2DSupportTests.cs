@@ -19,6 +19,54 @@ public sealed partial class Navigator2DSupportTests
     private static readonly NavigationSupport2D Ground = new(Vector2d.Zero, Vector2d.Forward, Fixed64.One);
 
     [Fact]
+    public void WaterContact_UsesAcceptedElevationOrTopDownExposureAndRejectsMixedSamples()
+    {
+        var pool = NavigationWaterContact2D.SideView(Fixed64.One);
+        pool.DepthAt(Vector2d.Zero).Should().Be(Fixed64.One);
+        pool.DepthAt(Vector2d.Forward * Fixed64.Two).Should().Be(Fixed64.Zero);
+        pool.IsSubmerged(Vector2d.Forward).Should().BeFalse();
+        pool.IsSubmerged(Vector2d.Zero).Should().BeTrue();
+        NavigationWaterContact2D.SideView(Fixed64.MaxValue)
+            .DepthAt(new Vector2d(default, Fixed64.MinValue)).Should().Be(Fixed64.MaxValue);
+
+        var submerged = NavigationWaterContact2D.TopDown(submerged: true);
+        submerged.DepthAt(-Vector2d.Forward).Should().Be(Fixed64.Zero);
+        submerged.IsSubmerged(Vector2d.Forward).Should().BeTrue();
+        NavigationWaterContact2D.Dry.IsSubmerged(-Vector2d.Forward).Should().BeFalse();
+        Assert.Throws<ArgumentException>(() => new NavigationMotionResult2D(default, NavigationSupportStatus.NoSupport, water: submerged));
+        Assert.Throws<ArgumentException>(() => new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable, water: pool));
+    }
+
+    [Fact]
+    public void InstallingWaterAfterWetFlight_UsesFreshContactAndRetiresFlightEvenOnImmediateExit()
+    {
+        using var context = Scene();
+        var body = new NavigationAgentProfile2D(Profile.Mode, Profile.Radius, Profile.AxisLength, Profile.MaxStepUp,
+            Profile.MaxDropDown, Profile.MinimumSupportNormalDot, Profile.AllowedMedia,
+            TraversalCapability.Swim | TraversalCapability.Fly);
+        using var host = new Host(new LocomotionProfile2D(Settings).WithFly(), context, body);
+        context.Simulate();
+        host.PrepareFrameMotion(default(NavigationInput2D).WithFlight(Vector2d.Zero, true));
+        host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport,
+            water: NavigationWaterContact2D.SideView(Fixed64.Zero));
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Locomotion.Fly!.IsFlying.Should().BeTrue();
+
+        host.SetLocomotionProfile(host.Locomotion.Profile.WithWater(new WaterLocomotion2D((Fixed64)4, (Fixed64)64, Fixed64.Zero)));
+        context.Simulate();
+        host.PrepareFrameMotion(default(NavigationInput2D).WithSwim(Vector2d.Forward));
+        host.Request.Target.Center.Should().Be(Vector2d.Forward * Fixed64.Quarter);
+        host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport,
+            water: NavigationWaterContact2D.Dry);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Locomotion.Fly.IsFlying.Should().BeFalse();
+        host.Locomotion.Water!.IsInLiquid.Should().BeFalse();
+        host.Velocity.Should().Be(Vector2d.Forward * (Fixed64)4);
+    }
+
+    [Fact]
     public void StandingAndHorizontalMotionPublishOnlyAcceptedSupportAndFacing()
     {
         using var context = Scene();

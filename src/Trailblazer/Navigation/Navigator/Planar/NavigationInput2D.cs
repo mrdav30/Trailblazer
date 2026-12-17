@@ -9,7 +9,7 @@ using FixedMathSharp;
 
 namespace Trailblazer.Navigation;
 
-/// <summary>Describes one frame of analog movement, jump, facing, controlled descent and flight intent.</summary>
+/// <summary>Describes one frame of analog movement, jump, facing, controlled descent, flight and swim intent.</summary>
 public readonly struct NavigationInput2D
 {
     /// <summary>Creates input. Null movement selects Navigator guidance or remains neutral for a direct motor.</summary>
@@ -17,7 +17,8 @@ public readonly struct NavigationInput2D
         : this(move, jumpRequested, facing, blockJump, false, false) { }
 
     private NavigationInput2D(Vector2d? move, bool jumpRequested, Vector2d? facing, bool blockJump,
-        bool controlledDescentRequested, bool jumpHeld, Vector2d? flightDirection = null, bool? flightGranted = null)
+        bool controlledDescentRequested, bool jumpHeld, Vector2d? flightDirection = null, bool? flightGranted = null,
+        Vector2d? swimDirection = null)
     {
         Move = move;
         JumpRequested = jumpRequested;
@@ -27,6 +28,7 @@ public readonly struct NavigationInput2D
         ControlledDescentRequested = controlledDescentRequested;
         FlightDirection = flightDirection;
         FlightGranted = flightGranted;
+        SwimDirection = swimDirection;
     }
 
     /// <summary>Gets movement of magnitude at most one, or null for no explicit movement command.</summary>
@@ -40,7 +42,7 @@ public readonly struct NavigationInput2D
 
     /// <summary>Continues a tuned jump without requesting another launch. Release ends the hold until the next launch.</summary>
     public NavigationInput2D WithJumpHeld() =>
-        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, true, FlightDirection, FlightGranted);
+        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, true, FlightDirection, FlightGranted, SwimDirection);
 
     /// <summary>Gets the optional nonzero facing override.</summary>
     public Vector2d? Facing { get; }
@@ -53,7 +55,7 @@ public readonly struct NavigationInput2D
 
     /// <summary>Returns this frame's input with a request for controlled descent while falling in side-view.</summary>
     public NavigationInput2D WithControlledDescent() =>
-        new(Move, JumpRequested, Facing, BlockJump, true, JumpHeld, FlightDirection, FlightGranted);
+        new(Move, JumpRequested, Facing, BlockJump, true, JumpHeld, FlightDirection, FlightGranted, SwimDirection);
 
     /// <summary>Gets the flight command. Zero requests hover, null releases flight.</summary>
     public Vector2d? FlightDirection { get; }
@@ -65,5 +67,13 @@ public readonly struct NavigationInput2D
     /// <param name="direction">Top-down uses a unit disk. Side-view uses independent horizontal and vertical axes in [-1, 1].</param>
     /// <param name="canFly">True to admit flight this frame, false to deny it, null when the sample is unavailable.</param>
     public NavigationInput2D WithFlight(Vector2d direction, bool? canFly) =>
-        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, JumpHeld, direction, canFly);
+        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, JumpHeld, direction, canFly, SwimDirection);
+
+    /// <summary>Gets the requested swim direction. Null leaves the body under passive water control in liquid.</summary>
+    public Vector2d? SwimDirection { get; }
+
+    /// <summary>Requests active swimming when a fresh liquid sample and the body's capabilities allow it.</summary>
+    /// <param name="direction">Top-down uses a unit disk. Side-view uses independent horizontal and vertical axes in [-1, 1].</param>
+    public NavigationInput2D WithSwim(Vector2d direction) =>
+        new(Move, JumpRequested, Facing, BlockJump, ControlledDescentRequested, JumpHeld, FlightDirection, FlightGranted, direction);
 }

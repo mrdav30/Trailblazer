@@ -5,7 +5,6 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using System;
 using FixedMathSharp;
 using Trailblazer.Pathing;
 
@@ -19,12 +18,12 @@ public sealed partial class NavMotor2D
     private static bool OutsideUnitDisk(Vector2d direction) =>
         Vector2d.CompareMagnitudeSquared(direction, Vector2d.Right) > 0;
 
-    private void ValidateFlightDirection(Vector2d direction) =>
+    private void ValidateSteeringDirection(Vector2d direction) =>
         ChronicleGuard.ThrowIfArgument(Mode == NavigationMode2D.TopDown
             ? OutsideUnitDisk(direction)
             : direction.X.Abs() > Fixed64.One || direction.Y.Abs() > Fixed64.One, nameof(direction));
 
-    internal bool TryPrepareFlight(in NavigationInput2D input, out NavigationPose2D target)
+    private bool TryPrepareFlight(in NavigationInput2D input, out NavigationPose2D target)
     {
         target = default;
         if (input.FlightDirection is not Vector2d direction || input.FlightGranted != true
@@ -38,16 +37,12 @@ public sealed partial class NavMotor2D
         var current = fly.IsFlying ? fly.FrameVelocity : Velocity;
         if (Mode == NavigationMode2D.TopDown)
         {
-            var desired = LimitRoundedStep(direction * fly.MaxFlySpeed, fly.MaxFlySpeed);
-            _preparedMove = ApproachVelocity(current, desired, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
-            target = PrepareTopDownTarget(BoundedMoveTarget(fly.MaxFlySpeed, delta), facing, delta);
+            target = SteerTopDown(current, direction * fly.MaxFlySpeed, facing, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
         }
         else
         {
             _preparedMove = SideViewFlightVelocity(direction, current, fly, delta);
-            var step = new Vector2d(Multiply(_preparedMove.X, delta), Multiply(_preparedMove.Y, delta));
-            PrepareSideViewFacing(facing);
-            target = new NavigationPose2D(Add(Pose.Center, step), Fixed64.Zero);
+            target = SteerSideView(facing, delta);
         }
         return true;
     }
@@ -62,9 +57,6 @@ public sealed partial class NavMotor2D
             FlightControl.VerticalSpeed(direction.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed));
         var velocity = Accelerate(current, target, fly.MaxFlyAcceleration, delta);
         var gravity = FlightControl.ResidualGravity(Locomotion.Profile.Settings.Gravity * delta, fly.GravityCompensation);
-        velocity = Add(velocity, new Vector2d(Fixed64.Zero, -gravity));
-        if (!velocity.TryGetMagnitudeCeiling(out _))
-            throw new OverflowException("The requested flight velocity is outside the representable plane.");
-        return velocity;
+        return Add(velocity, new Vector2d(Fixed64.Zero, -gravity));
     }
 }

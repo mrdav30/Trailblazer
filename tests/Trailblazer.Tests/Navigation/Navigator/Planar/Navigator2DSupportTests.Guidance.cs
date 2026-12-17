@@ -17,6 +17,56 @@ public sealed partial class Navigator2DSupportTests
     private static readonly Vector2d HighAnchor = new(Fixed64.One, Fixed64.Quarter);
     private static readonly Vector2d Bend = new(Fixed64.Zero, Fixed64.Quarter);
 
+    [Fact]
+    public void SideViewSwim_DryGuidanceEntersWaterAndFreshContactTakesPriorityOverFlight()
+    {
+        using var context = GuidedStepScene(flat: true);
+        var body = new NavigationAgentProfile2D(Profile.Mode, Profile.Radius, Profile.AxisLength, Profile.MaxStepUp,
+            Profile.MaxDropDown, Profile.MinimumSupportNormalDot, Profile.AllowedMedia,
+            TraversalCapability.Jump | TraversalCapability.Fly | TraversalCapability.Swim);
+        var profile = new LocomotionProfile2D(Settings).WithFly()
+            .WithWater(new WaterLocomotion2D((Fixed64)4, (Fixed64)256, Fixed64.Zero));
+        using var host = new Host(profile, context, body);
+        var water = host.Locomotion.Water!;
+        host.Result = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.Found, Ground, NavigationWaterContact2D.Dry);
+        host.RefreshSupport();
+        ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
+        var swim = default(NavigationInput2D).WithSwim(Vector2d.Forward);
+        Step(context, host, swim);
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+        water.IsInLiquid.Should().BeFalse();
+
+        context.Simulate();
+        host.PrepareFrameMotion(swim);
+        host.Request.Target.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
+        var pool = NavigationWaterContact2D.SideView(Fixed64.One);
+        host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.Found, Ground, pool);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        water.IsSwimming.Should().BeTrue();
+        host.IsGrounded.Should().BeFalse();
+        water.UnderwaterTimer.Should().Be(context.DeltaTime);
+
+        context.Simulate();
+        host.PrepareFrameMotion(swim.WithJumpHeld().WithControlledDescent().WithFlight(Vector2d.Right, true));
+        host.Request.Target.Center.Should().Be(host.Pose.Center + Vector2d.Forward * Fixed64.Quarter);
+        host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport, water: pool);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.GuidanceStatus.Should().BeNull();
+        host.Locomotion.Fly!.IsFlying.Should().BeFalse();
+        host.Velocity.Should().Be(Vector2d.Forward * (Fixed64)4);
+        water.UnderwaterTimer.Should().Be(context.DeltaTime * Fixed64.Two);
+
+        // One skipped frame invalidates contact. Only a fresh grant admits flight.
+        context.Simulate();
+        context.LateSimulate();
+        Step(context, host, default(NavigationInput2D).WithFlight(Vector2d.Right, true).WithSwim(Vector2d.Forward));
+        host.Locomotion.Fly.IsFlying.Should().BeTrue();
+        water.IsInLiquid.Should().BeFalse();
+        water.UnderwaterTimer.Should().Be(context.DeltaTime * Fixed64.Two);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(false)]

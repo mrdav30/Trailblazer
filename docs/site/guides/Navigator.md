@@ -110,19 +110,20 @@ traversal actions. The handler exposes the installed tuning through
 `navigator.Locomotion.Profile`.
 
 All planar modules implement `ILocomotion`. Both modes can add
-[Fly](#fly-in-either-planar-mode). Top-down starts with Move. Side-view installs
-the same `LocomotionKind.Core` set as spatial motors (Move, Platform, and Fall).
-A positive jump speed also installs Jump. Add [Slide](#slide-down-a-steep-ramp)
-for steep ramps. Check `Move.IsGradual` and `Jump?.UsesImpulse` for the selected
-behaviors. Use `WithMove(null)` for immediate movement or `WithJump(null)` for
-settings-only launches.
+[Water](#swim-in-either-planar-mode) and [Fly](#fly-in-either-planar-mode).
+Top-down starts with Move. Side-view installs the same `LocomotionKind.Core` set
+as spatial motors (Move, Platform, and Fall). A positive jump speed also
+installs Jump. Add [Slide](#slide-down-a-steep-ramp) for steep ramps. Check
+`Move.IsGradual` and `Jump?.UsesImpulse` for the selected behaviors. Use
+`WithMove(null)` for immediate movement or `WithJump(null)` for settings-only
+launches.
 
 Between frames, set `navigator.Locomotion.Move.IsEnabled = false` to pause
-ordinary manual and guided travel. Fly still accepts its own commands. Valid
-guidance remains active until a manual override. Free motion still applies
-gravity, carrier displacement or neutral sliding. Disabling Jump clears its hold
-and cooldown. Accepted vertical motion continues and spent launches still count.
-Disabled input leaves guidance intact.
+ordinary manual and guided travel. Fly and Water still accept their own
+commands. Valid guidance remains active until a manual override. Free motion
+still applies gravity, carrier displacement or neutral sliding. Disabling Jump
+clears its hold and cooldown. Accepted vertical motion continues and spent
+launches still count. Disabled input leaves guidance intact.
 
 ### Tune planar movement
 
@@ -167,6 +168,69 @@ motion and gravity contribute no extra speed. Replacing gradual tuning keeps
 that state and applies new limits on the next step. Use `WithMove(null)` to
 clear it and restore immediate response.
 
+### Swim in either planar mode
+
+Install [Water](xref:Trailblazer.Navigation.Motor.WaterLocomotion2D) with
+`WithWater()` and give the body `TraversalCapability.Swim` for active control.
+The host reports liquid contact at the **accepted** center through
+`ReadAcceptedMotion`. A Liquid route alone gives no physical evidence.
+
+This example assumes a side-view Navigator with the Swim capability. Its host
+reports `NavigationWaterContact2D.SideView(surfaceLevel)` while the body touches
+the pool. Use the pool's elevation in planar coordinates. For a physics-backed
+example, see [Gravitas](Gravitas.md#native-planar-bodies).
+
+```csharp
+// Between fixed frames
+var profile = navigator.Locomotion.Profile;
+var water = new WaterLocomotion2D(
+    maxSwimSpeed: (Fixed64)4,
+    maxSwimAcceleration: (Fixed64)16,
+    waterDragFactor: Fixed64.Quarter);
+navigator.SetLocomotionProfile(
+    profile.WithWater(water));
+navigator.RefreshSupport();
+
+// After context.Simulate()
+var input = default(NavigationInput2D)
+    .WithSwim(Vector2d.Forward);
+navigator.PrepareFrameMotion(input);
+```
+
+Resolve and commit as usual. At 16 Hz, this command accelerates from rest by 1
+unit/s per step toward 3 units/s. Drag reduces the target speed. The motor
+retains only the motion the host accepts, so a blocked axis loses its speed.
+
+- **Side-view** uses independent inputs from −1 to 1. Forward swims up. Buoyancy
+  of one balances gravity. Lower values sink and higher values lift. Below the
+  surface, the actor dives. At or above it, breath recovers.
+  `Locomotion.WaterContact` exposes the last sample, including
+  `DepthAt(center)`.
+- **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
+  crosses the pool. Report `NavigationWaterContact2D.TopDown()` for surface
+  motion or pass `submerged: true` to count underwater exposure.
+
+A wet sample can drive the next step. Refresh after a skipped frame or load. A
+refresh never advances breath time. On commit, `Water.UnderwaterTimer` counts
+submerged seconds and recovers at `BreathRegenerateIncrement` per second on the
+surface. Check `IsDrowning` for the host's damage policy. Report
+`NavigationWaterContact2D.Dry` on exit to clear exposure. A missing sample
+(`null`) ends water control and preserves elapsed exposure.
+
+With fresh contact, enabled Water takes priority over flight, ordinary movement
+and carrier motion. It cancels guidance without completing a held action or
+changing the route medium. Omitted swim input or a missing Swim capability
+leaves passive braking, buoyancy and breath timing active. `IsInLiquid` includes
+passive motion. `IsSwimming` requires an admitted command. Retuning keeps
+compatible motion and exposure. Disabling or removing Water clears both.
+
+To breach in side-view, press Jump at the surface with Jump installed, the Jump
+capability and `CanBreachWater` enabled. The launch uses jump speed times
+`BreachJumpMultiplier`. Only a confirmed dry exit above the unassisted swim step
+spends a launch. If the body still touches water, it keeps the accepted pose and
+discards any extra launch speed. A successful breach follows the usual
+[jump and fall rules](#tune-side-view-jumps).
+
 ### Fly in either planar mode
 
 Install [`FlyLocomotion2D`](xref:Trailblazer.Navigation.Motor.FlyLocomotion2D)
@@ -192,10 +256,11 @@ var input = default(NavigationInput2D)
 navigator.PrepareFrameMotion(input);
 ```
 
-Continue with the usual host resolve and `CommitFrameMotion()`. A true grant
-admits an enabled Fly with the required capability. A false or unavailable
-(`null`) grant leaves the ordinary inputs and guidance in effect. Omit
-`WithFlight` to release flight. A zero direction actively brakes toward hover.
+Continue with the usual host resolve and `CommitFrameMotion()`. Outside water
+control, a true grant admits an enabled Fly with the required capability. A
+false or unavailable (`null`) grant leaves the ordinary inputs and guidance in
+effect. Omit `WithFlight` to release flight. A zero direction actively brakes
+toward hover.
 
 - **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
   flies across the plane. The usual turn rate applies.

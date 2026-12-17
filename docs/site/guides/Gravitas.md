@@ -136,6 +136,16 @@ after the all-prepare, one-resolve, all-commit sequence and the navigation
 context's late step. The next batch uses the new tuning. The registered body,
 its collider, and current support carry forward.
 
+For [swimming](Navigator.md#swim-in-either-planar-mode), pass a deterministic
+`waterContact` lookup to either `GravitasNavigator2D` constructor. The adapter
+calls it once with the accepted pose on commit or `RefreshSupport()`. Sample
+your pool after collision resolution. A wall can stop a body before the water or
+a ceiling can keep a swimmer submerged. Return `Dry` outside the pool, `null` if
+the lookup is unavailable, or the matching top-down or side-view contact. Keep
+the callback read-only. The
+[pool tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
+resolve two swimmers in one physics step.
+
 For [planar flight](Navigator.md#fly-in-either-planar-mode), the host supplies
 the grant in `NavigationInput2D.WithFlight`. Keep the same shared resolve. The
 motor uses the accepted pose to remove blocked velocity. A side-view capsule can

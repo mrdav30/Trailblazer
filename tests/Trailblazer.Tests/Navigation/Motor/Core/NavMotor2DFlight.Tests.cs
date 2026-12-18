@@ -11,7 +11,7 @@ public sealed partial class NavMotor2DFlightTests
 {
     private static readonly NavigationMotionResult2D Top = new(default, NavigationSupportStatus.NotApplicable);
     private static readonly NavigationMotionResult2D Air = new(default, NavigationSupportStatus.NoSupport);
-    private static readonly NavigationMotorSettings2D SideSettings = new((Fixed64)4, default, (Fixed64)16, (Fixed64)4);
+    private static readonly NavigationMotorSettings2D SideSettings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4);
     private const TraversalCapability Capabilities = TraversalCapability.Fly | TraversalCapability.Jump;
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed partial class NavMotor2DFlightTests
     public void HoverBrakesFromAcceptedTravelAndResetClearsFlight(bool gradual)
     {
         using var context = CreateContext();
-        var settings = new NavigationMotorSettings2D((Fixed64)4, Fixed64.One, default, default);
+        var settings = NavigationMotorSettings2D.TopDown((Fixed64)4, Fixed64.One);
         var profile = new LocomotionProfile2D(settings).WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)16));
         if (gradual)
             profile = profile.WithMove(new MoveLocomotion2D((Fixed64)64, Fixed64.One));
@@ -75,7 +75,6 @@ public sealed partial class NavMotor2DFlightTests
         fly.MaxDescendSpeed = tuning.MaxDescendSpeed;
         fly.GravityCompensation = tuning.GravityCompensation;
         fly.MaxFlyAcceleration = tuning.MaxFlyAcceleration;
-        spatial.Handler.Forces.GravityForce = SideSettings.Gravity;
         context.Simulate();
         var request = new TrekRequest
         {
@@ -161,7 +160,8 @@ public sealed partial class NavMotor2DFlightTests
     {
         using var context = CreateContext();
         context.SetFrameRate(1);
-        var settings = new NavigationMotorSettings2D(default, default, Fixed64.MaxValue, default);
+        context.Forces.GravityForce = Fixed64.MaxValue;
+        var settings = NavigationMotorSettings2D.SideView(default);
         var profile = new LocomotionProfile2D(settings).WithFly(new FlyLocomotion2D(
             Fixed64.MaxValue, Fixed64.MaxValue, gravityCompensation: Fixed64.Zero));
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile, Capabilities);
@@ -174,10 +174,11 @@ public sealed partial class NavMotor2DFlightTests
 
     private static NavigationInput2D Fly(Vector2d direction) => default(NavigationInput2D).WithFlight(direction, true);
 
-    private static TrailblazerWorldContext CreateContext()
+    private static TrailblazerWorldContext CreateContext(int gravity = 16)
     {
         var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)gravity;
         return context;
     }
 

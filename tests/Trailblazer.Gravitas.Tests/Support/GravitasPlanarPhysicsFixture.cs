@@ -9,6 +9,8 @@ internal static class GravitasPlanarPhysicsFixture
     internal static void Configure(TrailblazerWorldContext navigation, GravitasWorldContext physics)
     {
         navigation.SetFrameRate(16);
+        navigation.Forces.GravityForce = (Fixed64)16;
+        navigation.Forces.TerminalVelocity = null;
         physics.SetFrameRate(16);
         physics.Settings.RuntimeMode = PhysicsRuntimeMode.TwoD;
     }

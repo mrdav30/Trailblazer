@@ -214,6 +214,28 @@ public sealed class ClimbLocomotionTests : IDisposable
     }
 
     [Fact]
+    public void ReleasingGripChecksFlightPermissionAfterTheHostCallback()
+    {
+        var agent = CreateClimbingAgent(new Vector3d(0, 10, 0));
+        var motor = agent.Motor;
+        motor.Handler.Climb!.ClimbResolver = new MutableClimbResolver { Snapshot = CreateLadderSnapshot() };
+        motor.Handler.Fly!.CanFly = true;
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Stationary);
+        Assert.True(motor.IsClimbing);
+
+        var prior = agent.Position.Y;
+        motor.Events.OnStopClimb = () => motor.Handler.Fly.CanFly = false;
+        TestWorld.Context.Simulate();
+        agent.FrameRequest.IsRequestingClimb = false;
+        agent.FrameRequest.IsRequestingFlight = true;
+        agent.Simulate();
+
+        Assert.False(motor.IsClimbing);
+        Assert.False(motor.IsFlying);
+        Assert.True(agent.Position.Y < prior);
+    }
+
+    [Fact]
     public void Given_ActiveClimb_When_AffordanceRemainsValid_Then_ContinuesWithoutRestarting()
     {
         var agent = CreateClimbingAgent();

@@ -13,7 +13,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotor2DSerializationTests
 {
     private static LocomotionProfile2D SideViewProfile => new LocomotionProfile2D(
-        new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, (Fixed64)4, (Fixed64)3))
+        NavigationMotorSettings2D.SideView(Fixed64.One, (Fixed64)3))
         .WithControlledDescent(Fixed64.One, Fixed64.Two, Fixed64.Quarter);
 
     [Theory]
@@ -25,7 +25,7 @@ public sealed class NavMotor2DSerializationTests
     {
         using var sourceContext = CreateContext();
         using var targetContext = CreateContext();
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)4, default, default, default))
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown((Fixed64)4))
             .WithMove(new MoveLocomotion2D((Fixed64)4, (Fixed64)3, Fixed64.Two, Fixed64.One));
         var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
         var source = new NavMotor2D(sourceContext, NavigationMode2D.TopDown, initial, profile);
@@ -122,7 +122,7 @@ public sealed class NavMotor2DSerializationTests
     {
         using var context = CreateContext();
         var profile = new LocomotionProfile2D(
-            new NavigationMotorSettings2D(Fixed64.One, Fixed64.Two, Fixed64.Zero, Fixed64.Zero));
+            NavigationMotorSettings2D.TopDown(Fixed64.One, Fixed64.Two));
         var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
         var source = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile);
         var target = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile.CreateForActor());
@@ -173,6 +173,8 @@ public sealed class NavMotor2DSerializationTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 8, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 9, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 10, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 11, "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Forces"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Fall"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Jump"),
@@ -286,6 +288,7 @@ public sealed class NavMotor2DSerializationTests
     {
         var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(4);
+        context.Forces.GravityForce = (Fixed64)4;
         return context;
     }
 

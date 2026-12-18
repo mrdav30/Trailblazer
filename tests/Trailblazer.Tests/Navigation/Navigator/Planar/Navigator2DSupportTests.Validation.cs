@@ -141,8 +141,7 @@ public sealed partial class Navigator2DSupportTests
         using var context = Scene(NavigationMode2D.TopDown);
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter, Fixed64.Zero,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
-        using var host = new Host(context, profile, new NavigationMotorSettings2D((Fixed64)4, (Fixed64)4,
-            Fixed64.Zero, Fixed64.Zero));
+        using var host = new Host(context, profile, NavigationMotorSettings2D.TopDown((Fixed64)4, (Fixed64)4));
         context.Simulate();
         host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Right, false, Vector2d.Forward));
         host.Request.Target.RotationRadians.Should().Be(Fixed64.Quarter);
@@ -157,25 +156,19 @@ public sealed partial class Navigator2DSupportTests
         host.PrepareFrameMotion(Vector2d.Zero);
         host.Accept(host.Pose.Center, Ground);
         host.Invoking(h => h.CommitFrameMotion()).Should().Throw<ArgumentException>();
-        Action create = () => new Host(context, profile, new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero,
-            Fixed64.One, Fixed64.Zero));
+        Action create = () => new Host(context, profile, NavigationMotorSettings2D.SideView(Fixed64.Zero));
         create.Should().Throw<ArgumentException>();
-        create = () => new Host(context, profile, new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero,
-            Fixed64.Zero, Fixed64.One));
+        create = () => new Host(context, profile, NavigationMotorSettings2D.SideView(Fixed64.Zero, Fixed64.One));
         create.Should().Throw<ArgumentException>();
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void MotorSettingsRejectNegativeValues(int field)
+    [Fact]
+    public void MotorSettingsRejectNegativeValues()
     {
-        Action create = () => new NavigationMotorSettings2D(field == 0 ? -Fixed64.One : Fixed64.Zero,
-            field == 1 ? -Fixed64.One : Fixed64.Zero, field == 2 ? -Fixed64.One : Fixed64.Zero,
-            field == 3 ? -Fixed64.One : Fixed64.Zero);
-        create.Should().Throw<ArgumentException>();
+        Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.TopDown(-Fixed64.One));
+        Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.TopDown(default, -Fixed64.One));
+        Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.SideView(-Fixed64.One));
+        Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.SideView(default, -Fixed64.One));
     }
 
     [Fact]
@@ -205,8 +198,7 @@ public sealed partial class Navigator2DSupportTests
     public void ModeSpecificMotorSettingsAndZeroFacingReject()
     {
         using var context = Scene();
-        Action create = () => new Host(context, settings: new NavigationMotorSettings2D(Fixed64.One, Fixed64.One,
-            Fixed64.One, Fixed64.Zero));
+        Action create = () => new Host(context, settings: NavigationMotorSettings2D.TopDown(Fixed64.One, Fixed64.One));
         create.Should().Throw<ArgumentException>();
         using var host = new Host(context);
         context.Simulate();

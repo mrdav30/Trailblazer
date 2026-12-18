@@ -44,8 +44,6 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     /// </summary>
     public bool IsInControl = true;
 
-    private LocomotionForces _forces = new();
-
     private MoveLocomotion _move = null!;
 
     private FallLocomotion _fall = null!;
@@ -92,8 +90,11 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     #region Properties
 
-    /// <inheritdoc cref="LocomotionForces"/>
-    public LocomotionForces Forces => _forces;
+    internal override void RequireForceChange()
+    {
+        RequireClosedTraversal();
+        _context?.ThrowIfDisposed();
+    }
 
     /// <summary>
     /// Handles general movement, including speed limits, acceleration, and velocity calculations.
@@ -247,14 +248,16 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         // A new activation must clear even retained slots and disabled Move's accepted velocity.
         for (int index = 0; index < SlotCount; index++)
             ModuleAt(index)?.ClearState();
-        _forces = new LocomotionForces();
+        Forces = new LocomotionForces(this);
         IsInControl = true;
     }
 
     internal void BindContext(TrailblazerWorldContext context)
     {
         TrailblazerWorldContext.ThrowIfUnusable(context);
+        RequireClosedTraversal();
         _context = context;
+        Environment = context.Forces;
         BindInstalledLocomotions();
     }
 
@@ -501,12 +504,15 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     #region Serialization
 
+    internal bool HasLoadedRecord { get; set; }
+
     /// <inheritdoc />
     public void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
             RequireClosedTraversal();
 
+        var forces = Forces.RecordOverrides(chronicler);
         RecordValues.Look(chronicler, ref IsInControl, "IsInControl", true);
         int installedKinds = (int)InstalledKinds;
         RecordValues.Look(chronicler, ref installedKinds, "InstalledKinds", (int)LocomotionKind.All);
@@ -514,7 +520,6 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         if (chronicler.Mode == SerializationMode.Loading)
             ConfigureInstalledKinds((LocomotionKind)installedKinds);
 
-        RecordDeep.Look(chronicler, ref _forces, "Forces");
         RecordDeep.Look(chronicler, ref _move, "Move");
         RecordDeep.Look(chronicler, ref _platform, "Platform");
         RecordOptionalLocomotion(chronicler, ref _jump, "Jump");
@@ -526,6 +531,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            Forces.Restore(forces);
             ApplyProfile(new LocomotionProfile(
                 _move,
                 _fall,
@@ -535,6 +541,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
                 _water,
                 _fly,
                 _climb));
+            HasLoadedRecord = true;
         }
     }
 

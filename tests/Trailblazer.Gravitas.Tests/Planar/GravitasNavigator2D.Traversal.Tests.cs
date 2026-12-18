@@ -83,7 +83,7 @@ public sealed class GravitasNavigator2DTraversalTests
             new LSCapsuleCollider2D(Profile.Radius, Profile.AxisLength + Profile.Radius * (Fixed64)2));
         using var navigator = new GravitasNavigator2D(navigation, body, MapId,
             new Guid("253a97dd-7719-4112-9e43-c351a85b9499"), Profile,
-            new NavigationMotorSettings2D((Fixed64)4, Fixed64.Zero, (Fixed64)16, Fixed64.Zero),
+            NavigationMotorSettings2D.SideView((Fixed64)4),
             supportProbeDistance: Fixed64.Quarter);
         if (manual)
             navigator.SetLocomotionProfile(navigator.Locomotion.Profile.WithClimb(new ClimbLocomotion2D((Fixed64)4, (Fixed64)128)));

@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 11;
+    private const int RecordSchemaVersion = 12;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -25,9 +25,12 @@ public sealed partial class NavMotor2D : IRecordable
             ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable),
         Locomotion.Profile.CreateForActor(), _capabilities, _minimumSupportNormalDot);
 
-    internal void RestoreRecordedState(NavMotor2D loaded) =>
+    internal void RestoreRecordedState(NavMotor2D loaded)
+    {
+        Locomotion.Forces.Restore(loaded.Locomotion.Forces);
         RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.Profile, loaded.Locomotion.Facing,
             loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.CaptureCarrier());
+    }
 
     void IRecordable.RecordData(IChronicler chronicler)
     {
@@ -50,6 +53,7 @@ public sealed partial class NavMotor2D : IRecordable
         if (!loading)
             ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         RecordShell(chronicler, loading);
+        var forces = Locomotion.Forces.RecordOverrides(chronicler);
         // Deep records populate existing instances. Stage into fresh modules until every field passes.
         var modules = loading ? Locomotion.Profile.CreateForActor() : Locomotion.Profile;
         RecordModule(chronicler, modules.Move, "Move");
@@ -121,6 +125,7 @@ public sealed partial class NavMotor2D : IRecordable
                 | carrierRotation != Fixed64.Zero)), message: "Serialized planar carrier continuation is invalid.");
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
+        Locomotion.Forces.Restore(forces);
         Locomotion.InvalidateSupport();
         RestoreMotion(new NavigationPose2D(center.GetValueOrDefault(), rotation), velocity.GetValueOrDefault(),
             modules, facing, verticalVelocity, jumpCount,
@@ -171,8 +176,7 @@ public sealed partial class NavMotor2D : IRecordable
         var settings = Locomotion.Profile.Settings;
         int kinds = (int)Locomotion.InstalledKinds;
         var (mode, capabilities, normal) = (Mode, _capabilities, _minimumSupportNormalDot);
-        var (speed, turn, gravity, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.Gravity,
-            settings.JumpSpeed, settings.MaxJumpCount);
+        var (speed, turn, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.JumpSpeed, settings.MaxJumpCount);
         RecordValues.Look(chronicler, ref kind, "Kind", null);
         RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
         RecordValues.Look(chronicler, ref kinds, "InstalledKinds", 0);
@@ -181,7 +185,6 @@ public sealed partial class NavMotor2D : IRecordable
         RecordValues.Look(chronicler, ref normal, "MinimumSupportNormalDot", Fixed64.Zero);
         RecordValues.Look(chronicler, ref speed, "MoveSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref turn, "TurnRateRadians", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref gravity, "Gravity", Fixed64.Zero);
         RecordValues.Look(chronicler, ref jump, "JumpSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref jumps, "MaxJumpCount", 0);
 
@@ -191,8 +194,8 @@ public sealed partial class NavMotor2D : IRecordable
                 message: "Serialized NavMotor2D kind or schema is unsupported.");
             ChronicleGuard.ThrowIfTrue(kinds != (int)Locomotion.InstalledKinds
                 | !(mode, capabilities, normal).Equals((Mode, _capabilities, _minimumSupportNormalDot))
-                | !(speed, turn, gravity, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians,
-                    settings.Gravity, settings.JumpSpeed, settings.MaxJumpCount)),
+                | !(speed, turn, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians,
+                    settings.JumpSpeed, settings.MaxJumpCount)),
                 message: "Serialized NavMotor2D must exactly match the configured mode, capabilities, and tuning.");
         }
     }

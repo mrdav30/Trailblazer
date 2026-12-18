@@ -12,6 +12,7 @@ using GridForge.Grids;
 using SwiftCollections;
 using Trailblazer.Heightmaps;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer;
@@ -46,6 +47,7 @@ public sealed class TrailblazerWorldContext : IDisposable
     {
         World = world;
         Settings = settings;
+        Forces = new WorldForces(this);
         _ownsWorld = ownsWorld;
         Pathing = new TrailblazerPathingService(this);
         Guides = new TrailblazerGuideService(this);
@@ -61,6 +63,9 @@ public sealed class TrailblazerWorldContext : IDisposable
 
     /// <summary>Gets the immutable finite runtime ceilings for this context.</summary>
     public TrailblazerWorldContextSettings Settings { get; }
+
+    /// <summary>Gets the gravity and ordinary fall speed shared by motors in this world.</summary>
+    public WorldForces Forces { get; }
 
     /// <summary>
     /// Gets this context's world-local pathing service.
@@ -246,6 +251,7 @@ public sealed class TrailblazerWorldContext : IDisposable
             Guides.ResetScheduled();
         ThrowIfDisposed();
         _clock.Simulate();
+        Forces.Publish();
         Pathing.MaintainNavigationGraph(_clock.FrameCount);
         Guides.AdvanceScheduled();
         _hooks.InvokeSimulate();
@@ -283,6 +289,7 @@ public sealed class TrailblazerWorldContext : IDisposable
     {
         ThrowIfDisposed();
         _clock.Reset();
+        Forces.Reset();
         _lastCompletedFrame = 0;
         Navigation.Reset();
         Heightmaps.Reset();
@@ -398,7 +405,7 @@ public sealed class TrailblazerWorldContext : IDisposable
             message: "An active TrailblazerWorldContext is required.");
     }
 
-    private void ThrowIfDisposed()
+    internal void ThrowIfDisposed()
     {
         ChronicleGuard.ThrowIfDisposed(_disposed, nameof(TrailblazerWorldContext));
         ChronicleGuard.ThrowIfTrue(

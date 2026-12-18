@@ -47,6 +47,8 @@ public class NavigationPlanarFrameBenchmarks
         _navigation = TrailblazerWorldContext.Attach(_world);
         _physics = GravitasWorldContext.Attach(_world);
         _navigation.SetFrameRate(16);
+        _navigation.Forces.GravityForce = (Fixed64)16;
+        _navigation.Forces.TerminalVelocity = null;
         _physics.SetFrameRate(16);
         _physics.Settings.RuntimeMode = PhysicsRuntimeMode.TwoD;
         var grid = new GridConfiguration(new Vector3d(-4, 0, -1), new Vector3d(4, 1, 2));
@@ -108,7 +110,7 @@ public class NavigationPlanarFrameBenchmarks
         body.Initialize(_start, motionType: PhysicsMobilityType.Kinematic);
         _navigator = new GravitasNavigator2D(_navigation, body, MapId,
             new Guid("3833213d-8e04-458c-bc30-7b7ba60d045b"), profile,
-            new NavigationMotorSettings2D((Fixed64)4, Fixed64.Zero, _sideView ? (Fixed64)16 : Fixed64.Zero, Fixed64.Zero),
+            _sideView ? NavigationMotorSettings2D.SideView((Fixed64)4) : NavigationMotorSettings2D.TopDown((Fixed64)4),
             supportProbeDistance: Fixed64.MinIncrement);
         if (_sideView)
             _navigator.RefreshSupport();

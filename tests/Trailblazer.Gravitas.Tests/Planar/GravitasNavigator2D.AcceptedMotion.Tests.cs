@@ -33,7 +33,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         PublishPlanarMap(world, navigation, physics);
         var wall = AddBox(physics, Vector2d.Zero, new Vector2d(1, 4), HostY);
         var body = CreateCircle(physics, -Vector2d.Right * Fixed64.FromFraction(3, 2));
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.One, default, default, default))
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One))
             .WithFly(new FlyLocomotion2D((Fixed64)12, (Fixed64)64));
         using var actor = new GravitasNavigator2D(profile, navigation, body, MapId,
             new Guid("47e86613-079a-4664-ae5b-741d81006ad7"), WithCapabilities(TraversalCapability.Fly));
@@ -65,7 +65,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         var samples = 0;
         using var actor = new GravitasNavigator2D(navigation, body, MapId,
             new Guid("b9a7777b-1d9e-4141-a61a-512461128a92"), WithCapabilities(TraversalCapability.Swim),
-            new NavigationMotorSettings2D(Fixed64.One, default, default, default), waterContact: pose =>
+            NavigationMotorSettings2D.TopDown(Fixed64.One), waterContact: pose =>
             {
                 samples++;
                 pose.Center.Should().Be(body.Position);
@@ -330,7 +330,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         PublishPlanarMap(world, navigation, physics);
         SolidBody2D body = CreateCircle(physics, Vector2d.Zero);
         var id = new Guid("d42827f4-46e6-41d6-86ba-145eeec65a41");
-        var settings = new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
+        var settings = NavigationMotorSettings2D.TopDown(Fixed64.One);
         var sideView = new NavigationAgentProfile2D(NavigationMode2D.SideView, Fixed64.Half,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Half, TraversalMedia.Solid, TraversalCapability.None);
 
@@ -364,5 +364,5 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
 
     private static GravitasNavigator2D CreateNavigator(TrailblazerWorldContext context, SolidBody2D body, Guid id,
         Fixed64 speed) => new(context, body, MapId, id, CircleProfile,
-            new NavigationMotorSettings2D(speed, Fixed64.Pi * (Fixed64)16, Fixed64.Zero, Fixed64.Zero));
+            NavigationMotorSettings2D.TopDown(speed, Fixed64.Pi * (Fixed64)16));
 }

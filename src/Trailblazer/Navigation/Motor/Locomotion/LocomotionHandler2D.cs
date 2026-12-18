@@ -18,29 +18,31 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     private JumpAllowance _jumps;
     internal NavMotor2D Motor { get; }
 
+    internal override void RequireForceChange() => Motor.RequireIdleActor();
+
     /// <summary>Gets the actor's movement module.</summary>
-    public MoveLocomotion2D Move => Profile.Move;
+    public MoveLocomotion2D Move => _profile.Move;
 
     /// <summary>Gets the actor's Platform module in side-view mode.</summary>
-    public PlatformLocomotion2D? Platform => Profile.Platform;
+    public PlatformLocomotion2D? Platform => _profile.Platform;
 
     /// <summary>Gets the actor's jump module when installed.</summary>
-    public JumpLocomotion2D? Jump => Profile.Jump;
+    public JumpLocomotion2D? Jump => _profile.Jump;
 
     /// <summary>Gets the actor's Fall module in side-view mode.</summary>
-    public FallLocomotion2D? Fall => Profile.Fall;
+    public FallLocomotion2D? Fall => _profile.Fall;
 
     /// <summary>Gets the actor's optional side-view Slide module.</summary>
-    public SlideLocomotion2D? Slide => Profile.Slide;
+    public SlideLocomotion2D? Slide => _profile.Slide;
 
     /// <summary>Gets the actor's optional liquid motion and breath module.</summary>
-    public WaterLocomotion2D? Water => Profile.Water;
+    public WaterLocomotion2D? Water => _profile.Water;
 
     /// <summary>Gets the actor's optional controlled flight module.</summary>
-    public FlyLocomotion2D? Fly => Profile.Fly;
+    public FlyLocomotion2D? Fly => _profile.Fly;
 
     /// <summary>Gets the actor's optional side-view attachment and mantle module.</summary>
-    public ClimbLocomotion2D? Climb => Profile.Climb;
+    public ClimbLocomotion2D? Climb => _profile.Climb;
 
     private protected override LocomotionModule? ModuleAt(int index) => index switch
     {
@@ -66,8 +68,9 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     /// <summary>Gets whether a cooldown is active at the last committed step.</summary>
     public bool IsCoolingDown => Jump?.IsCoolingDown == true;
 
-    internal LocomotionHandler2D(NavMotor2D motor, NavigationMode2D mode, LocomotionProfile2D profile)
+    internal LocomotionHandler2D(NavMotor2D motor, NavigationMode2D mode, LocomotionProfile2D profile, WorldForces environment)
     {
+        Environment = environment;
         Motor = motor;
         Mode = mode;
         ApplyProfile(profile);
@@ -75,7 +78,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     }
 
     /// <summary>Gets the active profile bound to this handler.</summary>
-    public LocomotionProfile2D Profile { get; private set; }
+    public LocomotionProfile2D Profile => _profile;
+    private LocomotionProfile2D _profile;
 
     /// <summary>Gets the velocity carried into the next gradual Move step, excluding physical carry and gravity.</summary>
     /// <remarks>Manual side-view speed is signed along the walkable tangent, stored in X. Guides use planar axes.</remarks>
@@ -130,7 +134,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
             profile.Climb?.Retune(Climb);
             ReplaceModule(Climb, profile.Climb);
         }
-        Profile = profile;
+        _profile = profile;
         InstalledKinds = profile.InstalledKinds;
     }
 
@@ -162,7 +166,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
 
     // Flight or swim ascent alone never grants a first launch in midair.
     private bool CanJumpAgain => VerticalVelocity > Fixed64.Zero
-        && _jumps.Count > 0 && _jumps.HasRemaining(Profile.Settings.MaxJumpCount);
+        && _jumps.Count > 0 && _jumps.HasRemaining(_profile.Settings.MaxJumpCount);
 
     internal bool HasJumpSupport => IsGrounded || CanJumpAgain;
 
@@ -184,7 +188,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     {
         // Entering unsupported descent after a launch can start an idle cooldown even during flight.
         bool startCooldown = launched
-            ? _jumps.RegisterLaunch(Profile.Settings.MaxJumpCount)
+            ? _jumps.RegisterLaunch(_profile.Settings.MaxJumpCount)
             : StartsJumpFall(vertical, grounded);
         if (startCooldown)
             Jump?.StartCooldown();

@@ -103,8 +103,8 @@ public sealed partial class Navigator2DSupportTests
         using var context = Scene(NavigationMode2D.TopDown);
         var body = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
-        var initial = new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
-        var faster = new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.Two, Fixed64.Two, Fixed64.Zero, Fixed64.Zero));
+        var initial = NavigationMotorSettings2D.TopDown(Fixed64.One);
+        var faster = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.Two, Fixed64.Two));
         using var host = new Host(context, body, initial);
         var command = new NavigationInput2D(Vector2d.Right, false, Vector2d.Forward);
         using var late = context.RegisterOnLateSimulate("late-profile-replacement", 0,
@@ -175,8 +175,7 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(carrier);
         host.RefreshSupport();
         host.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, Fixed64.Zero);
-        var next = new LocomotionProfile2D(new NavigationMotorSettings2D(
-            Fixed64.Two, Fixed64.Zero, Settings.Gravity, Fixed64.Zero));
+        var next = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(Fixed64.Two));
 
         host.SetLocomotionProfile(next);
         host.IsGrounded.Should().BeTrue();
@@ -219,16 +218,18 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(null);
         host.RefreshSupport();
 
-        var reduced = new LocomotionProfile2D(new NavigationMotorSettings2D(
-            Settings.MoveSpeed, Fixed64.Zero, (Fixed64)8, Fixed64.Two, maxJumpCount: 1));
+        var reduced = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(Settings.MoveSpeed, Fixed64.Two, maxJumpCount: 1));
         var restoredProfile = reduced.CreateForActor();
+        host.Locomotion.Forces.GravityForce = (Fixed64)8;
         var accepted = host.Pose;
         host.SetLocomotionProfile(reduced.WithoutJump());
+        host.Locomotion.Forces.GravityForce.Should().Be((Fixed64)8);
         host.Pose.Should().Be(accepted);
         host.Velocity.Y.Should().Be((Fixed64)3);
         object record = SerializationUtility.SerializeRecord(host, memoryPack);
         using var restored = new Host(restoredProfile.WithoutJump(), restoredContext, pose: accepted);
         SerializationUtility.PopulateRecord(restored, record, memoryPack);
+        restored.Locomotion.Forces.GravityForce.Should().Be((Fixed64)8);
         Step(context, host, jump);
         Step(restoredContext, restored, jump);
         restored.Pose.Should().Be(host.Pose);

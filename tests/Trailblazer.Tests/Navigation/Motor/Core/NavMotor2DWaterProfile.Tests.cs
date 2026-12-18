@@ -81,7 +81,7 @@ public sealed class NavMotor2DWaterProfileTests
     public void TransientTransfersRespectFlightMoveAndSwimPermissions()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
-        var settings = new NavigationMotorSettings2D(Fixed64.One, default, default, default);
+        var settings = NavigationMotorSettings2D.TopDown(Fixed64.One);
         var profile = new LocomotionProfile2D(settings).WithWater().WithMove().WithFly();
         var dry = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable,
             water: NavigationWaterContact2D.Dry);
@@ -125,12 +125,13 @@ public sealed class NavMotor2DWaterProfileTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)8;
         bool side = mode == NavigationMode2D.SideView;
         var status = side ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable;
         var contact = side ? NavigationWaterContact2D.SideView(Fixed64.One) : Pool.Water;
         var initial = new NavigationMotionResult2D(default, status, water: contact);
         var profile = new LocomotionProfile2D(side
-            ? new NavigationMotorSettings2D(Fixed64.One, default, (Fixed64)8, Fixed64.Two) : default)
+            ? NavigationMotorSettings2D.SideView(Fixed64.One, Fixed64.Two) : default)
             .WithMove().WithFly().WithWater(new WaterLocomotion2D(Fixed64.Two, (Fixed64)16,
                 waterDragFactor: Fixed64.Zero, holdBreathTime: Fixed64.FromFraction(1, 8)));
         var source = new NavMotor2D(context, mode, initial, profile, Capabilities);

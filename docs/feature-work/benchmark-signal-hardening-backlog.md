@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-021`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-022`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,7 +21,20 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-No active signals.
+### TRB-Benchmark-021 - Isolate tuned side-view Jump time
+
+**Low priority.** The [Phase 2 comparison](2026-12-16-spatial-locomotion-parity-plan.md#full-frame-comparison)
+against `3233abf` kept the tuned arc and 0 B but added 0.4% and 4.0% to
+the two CPU medians. Earlier passes also varied. Settings-only and matched
+impulses showed mixed results. The cause and crowd impact are unproven.
+
+Repeat the [three Jump controls](done/benchmark-signal-evidence.md#matching-the-arc)
+in a temporary standalone .NET 10 Release driver on WSL with local sources.
+Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 4096 settings match tuned`
+and repeat on CPU 3. Alternate revisions and case order. Set gravity 16
+and an uncapped world on Phase 2. Compare one and 64 actors with a single
+batch timer, separating airborne and idle frames. Vary only the cap next
+to isolate checked uncapped integration. Preserve the tuned 26/16 peak.
 
 ## Resolved Signals
 

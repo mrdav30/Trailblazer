@@ -32,10 +32,11 @@ public sealed partial class NavMotor2D
         // A settings-only jump replaces speed before gravity. After a profile swap it can
         // request less travel than the actor already has. Keep ordinary motion in that case.
         var settings = Locomotion.Profile.Settings;
-        Fixed64 speed = Fixed64.MultiplyAdd(-settings.Gravity, deltaTime, settings.JumpSpeed);
+        var gravity = Locomotion.Forces.Gravity;
+        Fixed64 speed = Fixed64.MultiplyAdd(-gravity, deltaTime, settings.JumpSpeed);
         _launch.BaseTravel = _preparedVertical == Fixed64.Zero
             ? Fixed64.Zero
-            : Multiply(StepVertical(false, settings.Gravity, deltaTime), deltaTime);
+            : Multiply(StepVertical(false, gravity, deltaTime, Locomotion.Forces.Limit), deltaTime);
         if (!JumpAllowance.AcceptsAscent(Multiply(speed, deltaTime), _launch.BaseTravel))
             return false;
         _preparedVertical = speed;
@@ -46,20 +47,23 @@ public sealed partial class NavMotor2D
         bool controlled, Fixed64 deltaTime)
     {
         var settings = Locomotion.Profile.Settings;
+        var gravity = Locomotion.Forces.Gravity;
+        var limit = Locomotion.Forces.Limit;
         var prior = tuning.State;
         _jump.Direction = prior.Direction;
         var velocity = new Vector2d(prior.Horizontal,
-            Locomotion.IsGrounded ? Fixed64.Zero : StepVertical(controlled, settings.Gravity, deltaTime));
+            Locomotion.IsGrounded ? Fixed64.Zero : StepVertical(controlled, gravity, deltaTime, limit));
         if (input.JumpHeld && Locomotion.IsHoldingJump
             && JumpTiming.CanExtend(_context.ElapsedTime, prior.Start, prior.HoldDuration))
         {
             _jump.HoldDuration = prior.HoldDuration;
             _jump.Start = prior.Start;
-            velocity = Add(velocity, prior.Direction * Multiply(settings.Gravity, deltaTime));
+            velocity = Add(velocity, prior.Direction * Multiply(gravity, deltaTime));
         }
 
         // Clamp after hold compensation so a large gravity step cannot turn a hold into a boost.
-        velocity.Y = LimitFall(velocity.Y);
+        if (!controlled)
+            velocity.Y = FallSpeed.Clamp(velocity.Y, limit);
         _jump.Horizontal = velocity.X;
         if (_preparedJump)
             velocity = PrepareLaunch(velocity, tuning.PerpendicularJumpAmount, settings.JumpSpeed, deltaTime);

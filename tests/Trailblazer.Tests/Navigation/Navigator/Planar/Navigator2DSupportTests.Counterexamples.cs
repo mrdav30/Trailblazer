@@ -239,19 +239,24 @@ public sealed partial class Navigator2DSupportTests
     public void GravityAndTargetOverflowCannotSubmitASaturatedPose()
     {
         using var context = Scene();
-        using var host = new Host(context, settings: new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero,
-            Fixed64.MaxValue, Fixed64.Zero));
+        using var host = new Host(context, settings: NavigationMotorSettings2D.SideView(Fixed64.Zero));
+        host.Locomotion.Forces.GravityForce = Fixed64.MaxValue;
+        host.Locomotion.Forces.TerminalVelocity = null;
+        // Accept every step so gravity accumulates through the last representable downward speed.
         for (int i = 0; i < 16; i++)
         {
             context.Simulate();
             host.PrepareFrameMotion(Vector2d.Zero);
-            host.Accept(Vector2d.Zero, null);
+            host.Accept(host.Request.Target.Center, null);
             host.CommitFrameMotion();
             context.LateSimulate();
         }
+        var last = host.Pose;
+        host.Velocity.Y.Should().Be(Fixed64.MinValue);
         context.Simulate();
         host.Invoking(h => h.PrepareFrameMotion(Vector2d.Zero)).Should().Throw<OverflowException>();
-        host.Pose.Center.Should().Be(Vector2d.Zero);
+        host.Pose.Should().Be(last);
+        host.Velocity.Y.Should().Be(Fixed64.MinValue);
         host.Dispose();
         using var below = new Host(context, pose: new NavigationPose2D(new Vector2d(Fixed64.Zero, Fixed64.MinValue), Fixed64.Zero));
         below.Invoking(h => h.PrepareFrameMotion(Vector2d.Zero)).Should().Throw<OverflowException>();

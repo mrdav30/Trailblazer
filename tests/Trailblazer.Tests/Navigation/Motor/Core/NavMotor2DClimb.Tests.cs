@@ -18,7 +18,11 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     private int _calls;
     private Action? _onSample;
 
-    public NavMotor2DClimbTests() => _context.SetFrameRate(16);
+    public NavMotor2DClimbTests()
+    {
+        _context.SetFrameRate(16);
+        _context.Forces.GravityForce = (Fixed64)16;
+    }
     public void Dispose() => _context.Dispose();
 
     bool IClimbAffordanceResolver2D.TryResolveClimbAffordance(NavigationPose2D pose, out ClimbAffordanceSnapshot2D snapshot)
@@ -32,7 +36,7 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     private NavMotor2D Motor(Vector2d center = default, TraversalCapability capabilities = All,
         ClimbLocomotion2D? climb = null, JumpLocomotion2D? jump = null)
     {
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)4, default, (Fixed64)16, (Fixed64)4))
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4))
             .WithJump(jump).WithFly().WithWater().WithClimb(climb ?? new ClimbLocomotion2D((Fixed64)4, (Fixed64)64));
         profile.Climb!.ClimbResolver = this;
         return new NavMotor2D(_context, NavigationMode2D.SideView,
@@ -276,7 +280,8 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     [InlineData(true)]
     public void DetachOnlySpendsTheImpulseThatFitsInTheStep(bool roundsAway)
     {
-        var settings = new NavigationMotorSettings2D(default, default, Fixed64.One,
+        _context.Forces.GravityForce = Fixed64.One;
+        var settings = NavigationMotorSettings2D.SideView(default,
             roundsAway ? Fixed64.MinIncrement : Fixed64.MinIncrement * (Fixed64)16);
         var jump = new JumpLocomotion2D(default, Fixed64.One, roundsAway ? Fixed64.One : Fixed64.FromFraction(3, 4));
         var profile = new LocomotionProfile2D(settings).WithJump(jump).WithClimb();

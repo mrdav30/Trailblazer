@@ -21,7 +21,8 @@ public partial class NavMotor
     /// <remarks>
     /// Pass authoritative positions after host movement and collision resolution, not requested or rendered positions.
     /// Frame velocity starts from accepted displacement divided by the context's fixed timestep;
-    /// platform-transfer and ceiling adjustments may then change the motor's working velocity.
+    /// an uninterrupted fall retains its integrated speed on full acceptance. Platform transfer
+    /// and ceiling adjustments may also change the motor's working velocity.
     /// Report Gas on an airborne departure. Start notifications follow accepted motion.
     /// If a start observer throws, the launch is committed and the traversal is closed.
     /// </remarks>
@@ -31,7 +32,7 @@ public partial class NavMotor
     /// <param name="conditonRefresh">The host's refreshed traversal and contact snapshot.</param>
     /// <param name="newFootPosition">The accepted foot position for platform tracking, or newPosition when omitted.</param>
     /// <param name="acceptedExternalDisplacement">Accepted displacement from the carrier or other host motion
-    /// included in the positions. Excluded only when deciding whether the jump added travel.</param>
+    /// included in the positions. Excluded from the jump test. Vertical pushes keep accepted world velocity.</param>
     /// <exception cref="System.InvalidOperationException">The pending frame is stale or a traversal callback is still executing.</exception>
     public void FinalizeTraversal(
         Vector3d newPosition,
@@ -51,7 +52,7 @@ public partial class NavMotor
         {
             Vector3d displacement = newPosition - lastPosition;
             Launch launch = CommitJump(displacement, acceptedExternalDisplacement, conditonRefresh.Medium);
-            RefreshTraversalState(newPosition, displacement, conditonRefresh);
+            RefreshTraversalState(newPosition, displacement, conditonRefresh, acceptedExternalDisplacement.Y);
             HandleTraversalTransitions();
             HandleClimbState(newPosition);
             HandleSwimState(newPosition);
@@ -93,11 +94,23 @@ public partial class NavMotor
     private void RefreshTraversalState(
         Vector3d newPosition,
         Vector3d displacement,
-        TrekCondition conditonRefresh)
+        in TrekCondition conditonRefresh,
+        Fixed64 externalY)
     {
-        Handler.Move.FrameVelocity = displacement * InvDeltaTime;
+        Vector3d velocity = displacement * InvDeltaTime;
+        // Preserve a fully accepted fall even if displacement rounded to zero. A host push,
+        // new support or medium change supplies its own authoritative velocity.
+        if (_applyingFall && _forceOutput.Y < Fixed64.Zero && velocity.Y <= Fixed64.Zero
+            && conditonRefresh.Medium == TraversalMedium.Gas && externalY == Fixed64.Zero)
+        {
+            velocity.Y = FallSpeed.Accept(_forceOutput.Y, velocity.Y, displacement.Y == _requestedVerticalTravel);
+            _forceOutput.Y = velocity.Y;
+            if (velocity.Y == Fixed64.Zero)
+                Handler.Fall.IsControlledDescending = false;
+        }
+        Handler.Move.FrameVelocity = velocity;
 
-        CurrentState.Update(conditonRefresh, CurrentState.ToTrekCondition());
+        CurrentState.Advance(conditonRefresh);
 
         PlatformModule.HandlePlatformChange(CurrentState.GroundState);
         HandlePlatformTransitions();

@@ -23,7 +23,12 @@ public partial class NavMotor
         TrekCondition currentCondition = CurrentState?.ToTrekCondition() ?? new TrekCondition();
         TrekCondition? previousCondition = CurrentState?.PreviousState;
 
+        // A partial Navigator may omit Motor, but a present motor must restore its own handler.
+        if (chronicler.Mode == SerializationMode.Loading)
+            Handler.HasLoadedRecord = false;
         RecordDeep.Look(chronicler, ref _handler, "Handler");
+        ChronicleGuard.ThrowIfTrue(chronicler.Mode == SerializationMode.Loading && !Handler.HasLoadedRecord,
+            message: "Missing spatial motor handler.");
         RecordValues.Look(chronicler, ref currentCondition, "CurrentCondition");
         RecordValues.Look(chronicler, ref previousCondition, "PreviousCondition");
         RecordValues.Look(chronicler, ref _isInitialized, "IsInitialized", false);

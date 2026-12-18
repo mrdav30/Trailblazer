@@ -58,7 +58,6 @@ public class FallLocomotionTests : IDisposable
     [Theory]
     [InlineData(2, -2)]
     [InlineData(0, 0)]
-    [InlineData(-1, 0)]
     public void LoweringTheTerminalSpeedCannotReverseAnExistingFall(int limit, int expectedSpeed)
     {
         var agent = MockMotorAgentTestFactory.CreateFallingAgent(

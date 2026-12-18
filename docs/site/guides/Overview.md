@@ -10,14 +10,16 @@ be replayed exactly.
 
 ## One world, one context
 
-Each `TrailblazerWorldContext` owns one active `GridWorld` binding, three public
-context-local services, and its deterministic clock/lifecycle state:
+Each `TrailblazerWorldContext` owns one active `GridWorld` binding, a
+deterministic clock and the following services.
 
 - `Pathing` admits maps, removals, overlays, and area policies and maintains the
   immutable navigation graph;
 - `Guides` acquires A* and Flow leases synchronously or through a bounded,
   deterministic frame-spread queue;
 - `Heightmaps` stores deterministic optional ground-height layers;
+- [`Forces`](Gravity.md) publishes gravity and the ordinary fall speed limit for
+  spatial and side-view actors at the start of each fixed frame.
 - Navigators bind directly to the context while their registration coordination
   remains internal.
 
@@ -122,9 +124,10 @@ lease-specific `NavigationTransitionInstruction2D`.
 
 `Navigator2D` also coordinates host-resolved manual and guided side-view capsule
 motion. Its native profile owns geometry and traversal permissions, motor
-settings own speed and gravity, and the host owns physical support witnesses and
-accepted motion. Side-view gravity and support act in the native X/Z plane. Both
-modes share frame validation and accepted-cell occupancy publication.
+settings own speed, and the host supplies support witnesses and accepted motion.
+Actors inherit the world's forces unless the host overrides them. Side-view
+gravity and support act in the native X/Z plane. Both modes share frame
+validation and accepted-cell occupancy publication.
 [Guided swimmers and flyers](Navigator.md#guide-a-swimmer-or-flyer) change
 medium through authored actions. The host supplies water contact or flight
 permission separately from the map's route permissions.

@@ -131,7 +131,7 @@ public sealed class GravitasNavigator2DGuidanceTests
         var body = CreateKinematic(physics, center, HostY, new LSCircleCollider2D(radius));
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, radius, Fixed64.Zero,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
-        var settings = new NavigationMotorSettings2D((Fixed64)4, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero);
+        var settings = NavigationMotorSettings2D.TopDown((Fixed64)4);
         return new GravitasNavigator2D(navigation, body, MapId, id, profile, settings);
     }
 

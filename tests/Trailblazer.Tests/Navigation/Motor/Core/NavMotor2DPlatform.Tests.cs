@@ -9,7 +9,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 
 public sealed class NavMotor2DPlatformTests
 {
-    private static readonly NavigationMotorSettings2D Settings = new(Fixed64.Two, default, (Fixed64)16, (Fixed64)4, 2);
+    private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView(Fixed64.Two, (Fixed64)4, 2);
     private static readonly NavigationInput2D Launch = new(null, true);
     private static readonly Vector2d Carry = Vector2d.Right * Fixed64.Quarter;
 
@@ -276,6 +276,7 @@ public sealed class NavMotor2DPlatformTests
     {
         var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         return context;
     }
 

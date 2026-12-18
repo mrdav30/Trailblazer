@@ -15,7 +15,7 @@ public sealed class NavMotor2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)8, default, default, default))
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown((Fixed64)8))
             .WithMove(new MoveLocomotion2D((Fixed64)32, Fixed64.One, maxGroundBraking: (Fixed64)16));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
         Step(Vector2d.Right, 2);
@@ -49,7 +49,7 @@ public sealed class NavMotor2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(4);
-        var settings = new NavigationMotorSettings2D((Fixed64)10, Fixed64.One, default, default);
+        var settings = NavigationMotorSettings2D.TopDown((Fixed64)10, Fixed64.One);
         var profile = new LocomotionProfile2D(settings).WithMove(new MoveLocomotion2D((Fixed64)20, Fixed64.One));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
         var diagonal = new NavigationInput2D(new Vector2d(Fixed64.FromFraction(3, 8), Fixed64.Half), false);
@@ -83,7 +83,7 @@ public sealed class NavMotor2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(1);
-        var settings = new NavigationMotorSettings2D(Fixed64.MaxValue, default, default, default);
+        var settings = NavigationMotorSettings2D.TopDown(Fixed64.MaxValue);
         var profile = new LocomotionProfile2D(settings).WithMove(new MoveLocomotion2D(Fixed64.MaxValue, Fixed64.One));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
         context.Simulate();
@@ -104,7 +104,7 @@ public sealed class NavMotor2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.One, default, default, default))
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One))
             .WithMove();
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
         Step(Vector2d.Right);
@@ -131,7 +131,7 @@ public sealed class NavMotor2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(4);
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.Two, Fixed64.Two, default, default));
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.Two, Fixed64.Two));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
         var input = new NavigationInput2D(Vector2d.Forward, false);
         Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(input));
@@ -152,7 +152,7 @@ public sealed class NavMotor2DTests
         Assert.Throws<InvalidOperationException>(() => motor.SetLocomotionProfile(profile));
         context.LateSimulate();
 
-        var faster = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)4, Fixed64.Two, default, default));
+        var faster = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown((Fixed64)4, Fixed64.Two));
         motor.SetLocomotionProfile(faster);
         context.Simulate();
         var next = motor.PrepareFrameMotion(input);
@@ -265,7 +265,8 @@ public sealed class NavMotor2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(2);
-        var settings = new NavigationMotorSettings2D(Fixed64.FromRaw(3), default, Fixed64.Two, default);
+        context.Forces.GravityForce = Fixed64.Two;
+        var settings = NavigationMotorSettings2D.SideView(Fixed64.FromRaw(3));
         var profile = new LocomotionProfile2D(settings)
             .WithControlledDescent(Fixed64.One, Fixed64.One, Fixed64.FromFraction(3, 4));
         var start = new NavigationPose2D(new Vector2d(Fixed64.MaxValue - Fixed64.MinIncrement, default), default);
@@ -298,10 +299,11 @@ public sealed class NavMotor2DTests
     public void WarmStandaloneStepAllocatesNothing(bool descending, bool gradual)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = Fixed64.One;
         var status = descending ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable;
         var motor = descending
             ? new NavMotor2D(context, NavigationMode2D.SideView, new NavigationMotionResult2D(default, status),
-                new LocomotionProfile2D(new NavigationMotorSettings2D(Fixed64.One, default, Fixed64.One, default))
+                new LocomotionProfile2D(NavigationMotorSettings2D.SideView(Fixed64.One))
                     .WithControlledDescent(Fixed64.One, Fixed64.One, Fixed64.Half))
             : new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default));
         var walk = new NavigationInput2D(Vector2d.Right, false);

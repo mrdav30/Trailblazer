@@ -1,69 +1,99 @@
 # Gravity, Jumping, and Vertical Motion
 
-Trailblazer's vertical model is deterministic and gameplay oriented. Grounded
-bodies receive a small downward stick bias, airborne bodies accelerate toward a
-terminal fall speed, Liquid bodies use buoyancy, and jumps combine an initial
-impulse with an optional held-jump extension.
+To make a moon jump last longer, lower gravity for that world. To slow a single
+actor's fall, give it a lower speed limit. Both motors use the same settings.
+Your host resolves collisions and tells the motor how far the body actually
+moved.
 
-The host still owns collision detection and the authoritative body. `NavMotor`
-computes motion from the exact `TrekCondition` and fixed timestep supplied for
-the frame.
+<a id="configure-global-defaults"></a>
 
-## Configure global defaults
+## Run two worlds side by side
 
-`LocomotionForces.GlobalForces` holds the simulation-wide gravity and terminal
-velocity used by motors without local overrides:
+Gravity sets how quickly a fall speeds up. Terminal velocity limits how fast the
+actor can fall. A new world starts at about 9.8 units/s² and 53 units/s.
+Side-view and spatial motors inherit both. Top-down movement stays in its plane.
+
+Try a scout and a diver in one world and a second scout in lighter gravity. Here
+is the setup for two independent 16 Hz simulations. The fragment uses
+`FixedMathSharp`, `Trailblazer`, `Trailblazer.Navigation.Motor` and
+`Trailblazer.Pathing`.
 
 ```csharp
-LocomotionForces.GlobalForces.GravityForce = Fixed64.FromDecimal(1.6m);
-LocomotionForces.GlobalForces.TerminalVelocity = new Fixed64(20);
+using var coast =
+    TrailblazerWorldContext.CreateOwned();
+using var moon =
+    TrailblazerWorldContext.CreateOwned();
+coast.SetFrameRate(16);
+moon.SetFrameRate(16);
 
-// Restore the built-in values.
-LocomotionForces.GlobalForces.Reset();
+coast.Forces.GravityForce = (Fixed64)16;
+coast.Forces.TerminalVelocity = (Fixed64)3;
+moon.Forces.GravityForce = (Fixed64)8;
+moon.Forces.TerminalVelocity = null;
+
+var air = new TrekCondition
+{
+    Medium = TraversalMedium.Gas
+};
+var scout = new NavMotor(coast, air);
+var diver = new NavMotor(coast, air);
+var explorer = new NavMotor(moon, air);
+diver.Handler.Forces.TerminalVelocity = null;
 ```
 
-The built-in defaults are:
+Each world's `Simulate()` publishes its queued settings together before actors
+move. Until then, reads show the current values. Even a change made between two
+actors' turns waits until the next frame.
 
-- gravity magnitude: `9.8`;
-- terminal fall speed: `53`;
-- base jump height: `1`;
-- extra held-jump height: `2`;
-- neutral buoyancy factor: `1`;
-- passive water drag factor: `0.0625`.
+Start at rest, accept every requested step and stay airborne. Here is the
+downward speed in units/s after each commit. You get the same numbers with
+[side-view motors](NavMotor.md).
 
-Changing a global value affects every motor that is still following the global
-on its next fixed frame.
+| Actor         | First four frames | Frame 5 |
+| ------------- | ----------------- | ------- |
+| Coast scout   | 1, 2, 3, 3        | 2       |
+| Coast diver   | 1, 2, 3, 4        | 2       |
+| Moon explorer | ½, 1, 1½, 2       | 2½      |
+
+What changed on frame five? After frame four, lower the coast limit and let the
+diver follow it again.
+
+```csharp
+coast.Forces.TerminalVelocity = Fixed64.Two;
+var forces = diver.Handler.Forces;
+forces.ClearTerminalVelocityOverride();
+```
 
 ## Override one motor
 
-Each motor can pin its own gravity or terminal velocity:
+Use `motor.Handler.Forces` in 3D and `motor.Locomotion.Forces` in side-view. For
+a Navigator, use `navigator.Motor!.Handler.Forces` or
+`navigator2D.Locomotion.Forces`. Edit the actor between steps. A prepared motion
+locks its choices until you commit or abort.
 
-```csharp
-motor.Handler.Forces.GravityForce = new Fixed64(20);
-motor.Handler.Forces.TerminalVelocity = new Fixed64(10);
-
-motor.Handler.Forces.ClearGravityForceOverride();
-motor.Handler.Forces.ClearTerminalVelocityOverride();
-```
-
-An override wins over the global setting until it is cleared. This makes it
-possible to model local gravity wells, lightweight actors, or special movement
-profiles without changing every Navigator.
+- Set `GravityForce` to a nonnegative acceleration. Zero removes acceleration
+  and leaves existing momentum alone.
+- Set `TerminalVelocity` to a nonnegative speed. Zero stops ordinary descent.
+  Set it to `null` to keep accelerating without a speed limit. Stay within the
+  fixed-point range. An unrepresentable uncapped fall raises
+  `OverflowException`.
+- Call `ClearGravityForceOverride()` or `ClearTerminalVelocityOverride()` to
+  follow the world's current value again. Each choice survives profile swaps
+  independently. Setting a value equal to today's world value still pins it.
 
 ## Fixed-step timing
 
 The owning `TrailblazerWorldContext` supplies `DeltaTime`, `InvDeltaTime`, and
-wide `ElapsedTime`. Gravity and cooldowns integrate the Fixed64 step; jump
-extension compares the elapsed duration since its wide `JumpStartTime`.
+wide `ElapsedTime`. Gravity and cooldowns integrate the fixed step. Jump
+extension compares the elapsed duration since its wide start time.
 
 Call `context.Simulate()` exactly once for each authoritative fixed frame. Do
 not derive motor time from wall-clock time or a rendering frame.
 
 ## Grounded motion
 
-Grounded does not mean gravity is disabled. The motor suppresses upward output
-and applies a small downward bias so the body stays attached across uneven
-surfaces.
+A spatial motor on ordinary ground suppresses upward output and applies a small
+downward bias to stay attached across uneven surfaces.
 
 The host's refreshed ground contact is what keeps the next frame classified as
 Solid. If ground probing is stale or missing, the motor cannot invent that
@@ -71,18 +101,18 @@ contact.
 
 ## Airborne motion
 
-While the current medium is Gas, gravity reduces vertical velocity until the
-configured terminal fall speed is reached.
+In Gas, gravity reduces vertical velocity each step. The ordinary fall limit
+applies after held jump compensation, even with Fall disabled.
+[Controlled descent](Navigator.md#prepare-and-commit-side-view-motion) uses its
+own braking target. Flight and climbing can compensate for gravity.
 
-Jumping, falling, controlled flight, and climbing are separate locomotion states
-that can change this behavior:
-
-- an active jump may temporarily offset gravity while input is held;
-- a fall records start, stop, landing, and maximum-height lifecycle;
-- controlled flight can compensate for gravity;
-- climbing owns its attachment motion while active.
-
-Gas is the traversal medium; those are controller states within it.
+When the host accepts a whole fall step, both motors keep the integrated speed
+even if the distance rounds to zero. If a collision cuts downward travel in half
+without providing support, the next fall starts from that slower speed. Blocking
+it completely stops braking. The actor needs downward motion again before
+braking can resume. Report vertical pushes separately when
+[finalizing spatial motion](NavMotor.md) so the motor can keep the world
+velocity the host actually accepted.
 
 ## Jump height and held input
 
@@ -93,21 +123,20 @@ without spending another jump. The
 [side-view example](Navigator.md#tune-side-view-jumps) shows the same check with
 a speed reset.
 
-Base jump speed is derived from configured gravity and
-`JumpLocomotion.BaseJumpHeight`. Before applying the jump, the motor clears
-existing downward output so a valid jump is not weakened by leftover descent in
-the same frame.
+A spatial motor derives launch speed from the actor's effective gravity and
+`JumpLocomotion.BaseJumpHeight`. A side-view motor uses the configured
+`JumpSpeed` directly. Lowering gravity can therefore change the spatial launch
+speed while giving a side-view actor more time in the air.
 
 While jump input remains held and the extra-height window is active, the motor
 partially offsets gravity along the latched jump direction. Releasing input
 earlier lets gravity take over sooner.
 
-`CanJump` governs admission of a new jump, not continuation of the current one.
-Exhausting the jump count or starting cooldown does not cancel a held extension.
-Releasing input ends that hold; pressing again cannot revive it unless a new
-jump is admitted. Input remains level-triggered: with multiple jumps available,
-requesting and affording a jump on successive frames can consume successive
-jumps.
+In 3D, `CanJump` controls new launches. Starting cooldown or spending the last
+jump leaves an existing hold intact. Releasing input ends that hold. When
+multiple launches are available, requesting and affording a jump on successive
+frames can spend successive jumps. In side-view, send `JumpRequested` on the
+press and `WithJumpHeld()` on subsequent held frames.
 
 The time window is `ExtraJumpHeight / jumpSpeed`, compared with
 `ElapsedTime - JumpStartTime`. It does not depend on how long the world has
@@ -159,30 +188,11 @@ from the complete prior frame state, not always from rest.
 
 ## Serialization
 
-Per-motor gravity and terminal-velocity override state is serialized. A motor
-that followed the global before saving continues to follow the current runtime
-global after loading; the global value itself is not copied into each Navigator
-record.
-
-## Common mistakes
-
-### Looking for gravity on `TrailblazerWorldContext`
-
-The context owns deterministic time. Gravity settings live on
-`LocomotionForces.GlobalForces` and each motor's `Handler.Forces`.
-
-### Treating grounded gravity as physically canceled
-
-Trailblazer uses a ground-stick model. Grounded frames still bias motion
-downward intentionally.
-
-### Treating Liquid as “gravity off”
-
-Liquid uses gravity-relative buoyancy plus drag and swim input.
-
-### Changing global settings for one actor
-
-Use a per-motor override when only one controller should differ.
+Save `context.Forces` alongside the clock between frames. Restore both before
+loading actors. The world record includes queued changes. Each motor remembers
+which values to inherit, pin or leave uncapped. `context.Reset()` restores the
+built-in environment and discards queued changes for that world. See
+[Serialization](Serialization.md).
 
 ## Related guides
 

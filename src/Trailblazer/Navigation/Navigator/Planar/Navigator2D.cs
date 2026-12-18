@@ -48,7 +48,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         : this(context, initialMapId, globalId, initialPose,
             new NavigationAgentProfile2D(NavigationMode2D.TopDown, radius, Fixed64.Zero, Fixed64.Zero,
                 Fixed64.Zero, Fixed64.Zero, NavigationCell.ToMedia(medium), capabilities),
-            new NavigationMotorSettings2D(moveSpeed, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero), medium) { }
+            NavigationMotorSettings2D.TopDown(moveSpeed), medium) { }
 
     /// <summary>Binds native body geometry and motor tuning to a published layer of the same mode.</summary>
     /// <remarks>The explicit medium identifies navigation intent independently of physical grounding.</remarks>
@@ -218,7 +218,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             NavigationMotionResult2D result = ReadAcceptedMotion(request);
             _motor.ValidatePreparedFrame();
             NavigationPose2D accepted = result.Accepted;
-            Vector2d velocity = _motor.Reconcile(result, _actionFrame, out Fixed64 motorVertical);
+            Vector2d velocity = _motor.Reconcile(result, request.Target.Center.Y, _actionFrame, out Fixed64 motorVertical);
             bool acceptedTarget = accepted.Center == request.Target.Center;
             string? actionMap = GetAcceptedActionMap(accepted.Center);
             bool? acceptedGuidedSegment = _volumePrepared || _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue

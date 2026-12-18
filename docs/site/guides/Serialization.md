@@ -200,17 +200,29 @@ The recorded Navigator branch includes:
 - heightmap-grounding settings;
 - occupancy group identity.
 
-Context-owned world data is separate.
+### Restore the environment before actors
+
+Save `context.Forces` as a separate Chronicler record alongside the clock, after
+`LateSimulate()`. Populate both before loading actors. A limit queued just
+before saving still takes effect at the next `Simulate()`. Restore each world
+independently.
+
+Each motor saves [its override choices](Gravity.md#override-one-motor). The
+spatial record requires `Handler.Forces` and the planar record requires
+`Forces`. If a scout inherits a limit of 3 and a diver pins 3, lowering the
+world limit after restore affects only the scout. An explicitly uncapped actor
+stays uncapped. Missing choices, negative magnitudes and contradictory uncapped
+values fail validation before installation.
 
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 11 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 12 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
-checks the Fall limit, controlled descent, Move rates, optional air speed cap,
-Jump tuning, Platform transfer policy, and optional Slide, Fly, Water and Climb
-tuning before applying any state. It rejects motor schemas 1 through 10.
+checks controlled descent, Move rates, optional air speed cap, Jump tuning,
+Platform transfer policy, and optional Slide, Fly, Water and Climb tuning before
+applying any state. It rejects motor schemas 1 through 11.
 
 `InstalledKinds` must match the shell, including the presence or absence of
 [side-view Slide](Navigator.md#slide-down-a-steep-ramp). Its `Slide` child
@@ -246,11 +258,11 @@ speed requires enabled transfer, one spent jump, and no attached carrier.
 Airborne replay resumes that speed without a live platform. Grounded replay
 still needs a fresh carrier sample.
 
-The side-view `Fall` child stores ordinary and controlled tuning, enablement,
-and the last committed controlled descent flag. The required motor
-`VerticalVelocity` preserves downward speed independently of body travel. A new
-speed limit can be lower than the captured speed until the next ordinary step.
-Resume held descent by sending the input again.
+The side-view `Fall` child stores controlled descent tuning, enablement, and the
+last committed braking flag. The required motor `VerticalVelocity` preserves
+downward speed independently of body travel. A new speed limit can be lower than
+the captured speed until the next ordinary step. Resume held descent by sending
+the input again.
 
 Each installed module's child record restores enablement and continuation into
 the existing instance. The motor retains the spent launch count even when Jump
@@ -283,7 +295,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 5 for
-every profile. Its required `Motor` record uses the same schema 11
+every profile. Its required `Motor` record uses the same schema 12
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The optional `Trek` uses schema 3 and records the destination, its
 `DestinationMedium` and the optional arrival radius. The reader rejects older

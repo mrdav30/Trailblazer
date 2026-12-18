@@ -10,7 +10,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotor2DClimbProfileTests
 {
     private const TraversalCapability Capabilities = TraversalCapability.Climb | TraversalCapability.Fly;
-    private static readonly NavigationMotorSettings2D Settings = new((Fixed64)4, default, (Fixed64)16, (Fixed64)4);
+    private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4);
     private static readonly NavigationMotionResult2D Initial = new(default, NavigationSupportStatus.NoSupport);
     private static readonly NavigationInput2D Ascend = default(NavigationInput2D).WithClimb(Fixed64.One);
 
@@ -45,6 +45,7 @@ public sealed class NavMotor2DClimbProfileTests
     public void RetuneKeepsOnlyTheActorsOwnAttachmentUntilDisabledOrRemoved()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = (Fixed64)16;
         var profile = new LocomotionProfile2D(Settings).WithClimb().WithMove().WithJump().WithFall()
             .WithPlatform().WithSlide().WithWater().WithFly();
         var actor = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile, Capabilities);
@@ -95,6 +96,7 @@ public sealed class NavMotor2DClimbProfileTests
     public void TransientAttachmentCannotOverrideCompetingMotionOrBodyPolicy()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = (Fixed64)16;
         var profile = new LocomotionProfile2D(Settings).WithMove().WithClimb().WithFly().WithWater();
         var actor = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile, Capabilities);
         var other = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile.CreateForActor(), Capabilities);
@@ -132,6 +134,7 @@ public sealed class NavMotor2DClimbProfileTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         var profile = new LocomotionProfile2D(Settings).WithMove().WithClimb();
         var source = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile, Capabilities);
         source.Locomotion.Climb!.ClimbResolver = new Ladder();

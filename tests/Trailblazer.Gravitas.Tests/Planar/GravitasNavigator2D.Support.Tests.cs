@@ -38,7 +38,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         AddBox(physics, new Vector2d(Fixed64.Two, Fixed64.FromFraction(7, 2)), new Vector2d(1, 1));
         var body = new NavigationAgentProfile2D(Standing.Mode, Standing.Radius, Standing.AxisLength,
             default, default, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Fly);
-        var tuning = new LocomotionProfile2D(new NavigationMotorSettings2D(default, default, (Fixed64)16, default))
+        var tuning = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default))
             .WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)256, (Fixed64)16, (Fixed64)8));
         var floor = Fixed64.FromFraction(3, 2);
         using var free = Create(-Fixed64.Two, new Guid("aa30c518-5509-4915-a46f-92fe2159bb1e"));
@@ -92,7 +92,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         AddBox(physics, new Vector2d(Fixed64.Two, Fixed64.FromFraction(7, 2)), new Vector2d(1, 1));
         var body = new NavigationAgentProfile2D(Standing.Mode, Standing.Radius, Standing.AxisLength,
             default, default, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Swim);
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(default, default, (Fixed64)16, default))
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default))
             .WithWater(new WaterLocomotion2D((Fixed64)16, (Fixed64)256, waterDragFactor: Fixed64.Zero));
         var surface = Fixed64.FromFraction(9, 4);
         using var free = Create(-Fixed64.Two, new Guid("c95b7407-892e-4fbd-9bce-aab443c619ae"));
@@ -143,7 +143,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var physics = GravitasWorldContext.Attach(world);
         PublishFloorMap(world, navigation, physics);
         AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
-        var settings = new NavigationMotorSettings2D((Fixed64)8, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var settings = NavigationMotorSettings2D.SideView((Fixed64)8);
         var profile = new LocomotionProfile2D(settings)
             .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.FromFraction(controlEighths, 8));
         var startHeight = Fixed64.FromFraction(5, 2);
@@ -210,15 +210,15 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var physics = GravitasWorldContext.Attach(world);
         PublishFloorMap(world, navigation, physics);
         AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
-        var settings = new NavigationMotorSettings2D((Fixed64)5, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var settings = NavigationMotorSettings2D.SideView((Fixed64)5);
         var profile = new LocomotionProfile2D(settings)
             .WithMove(new MoveLocomotion2D((Fixed64)32, (Fixed64)16, maxAirSpeed: Fixed64.Two))
-            .WithFall((Fixed64)3)
             .WithControlledDescent(Fixed64.One, (Fixed64)32);
         var start = new Vector2d(Fixed64.Zero, Fixed64.FromFraction(42, 16));
         using var actor = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, start, Standing),
             MapId, new Guid("d94ffc3a-c535-4665-9089-999efcc48063"), Standing,
             supportProbeDistance: Fixed64.FromFraction(1, 64));
+        actor.Locomotion.Forces.TerminalVelocity = (Fixed64)3;
         var move = new NavigationInput2D(Vector2d.Right, false);
         var brake = default(NavigationInput2D).WithControlledDescent();
 
@@ -263,7 +263,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var physics = GravitasWorldContext.Attach(world);
         PublishFloorMap(world, navigation, physics);
         AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
-        var settings = new NavigationMotorSettings2D((Fixed64)5, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var settings = NavigationMotorSettings2D.SideView((Fixed64)5);
         var profile = new LocomotionProfile2D(settings).WithMove(
             new MoveLocomotion2D((Fixed64)32, (Fixed64)16, (Fixed64)48, (Fixed64)32));
         var left = new Vector2d(-Fixed64.Two, Fixed64.FromFraction(3, 2));
@@ -319,7 +319,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         AddBox(physics, new Vector2d(Fixed64.Two, Fixed64.FromFraction(7, 2)), new Vector2d(1, 1));
         var body = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
             Fixed64.Zero, Fixed64.Zero, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Jump);
-        var settings = new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+        var settings = NavigationMotorSettings2D.SideView(Fixed64.Zero, (Fixed64)4);
         var profile = new LocomotionProfile2D(settings)
             .WithJump(new JumpLocomotion2D(Fixed64.One, Fixed64.Half, Fixed64.Zero));
         var floor = Fixed64.FromFraction(3, 2);
@@ -387,7 +387,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
         var bodyProfile = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
             Fixed64.Zero, Fixed64.Zero, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Jump);
-        var speed = new NavigationMotorSettings2D((Fixed64)16, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+        var speed = NavigationMotorSettings2D.SideView((Fixed64)16, (Fixed64)4);
         var jumperProfile = new LocomotionProfile2D(speed);
         var walkerProfile = jumperProfile.CreateForActor();
         var left = new Vector2d(-(Fixed64)2, Fixed64.One + Fixed64.Half);
@@ -447,7 +447,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         SolidBody2D body = CreateCapsule(physics, start, Compact);
         using var navigator = new GravitasNavigator2D(navigation, body, MapId,
             new Guid("3040c3be-0b7c-4600-91d2-f63c25bc189f"), Compact,
-            new NavigationMotorSettings2D((Fixed64)16, Fixed64.Zero, (Fixed64)16, Fixed64.Zero),
+            NavigationMotorSettings2D.SideView((Fixed64)16),
             supportProbeDistance: Fixed64.MaxValue);
 
         navigator.RefreshSupport();
@@ -504,7 +504,8 @@ public sealed partial class GravitasNavigator2DSupportTests
         slope.InitializeWithNoBody(CreateAgent(physics, Vector2d.Zero));
         Vector2d start = Vector2d.Forward * Fixed64.Two;
         SolidBody2D body = CreateCapsule(physics, start, Standing);
-        using var navigator = CreateNavigator(navigation, body, Standing, gravity: (Fixed64)256);
+        using var navigator = CreateNavigator(navigation, body, Standing);
+        navigator.Locomotion.Forces.GravityForce = (Fixed64)256;
 
         navigator.RefreshSupport();
         navigator.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
@@ -543,7 +544,8 @@ public sealed partial class GravitasNavigator2DSupportTests
         AddBox(physics, new Vector2d((Fixed64)2 + Fixed64.Half, lowerTop - Fixed64.Half), new Vector2d(4, 1));
         var start = new Vector2d(Fixed64.Zero, Fixed64.One + Fixed64.Half);
         SolidBody2D body = CreateCapsule(physics, start, Standing);
-        using var navigator = CreateNavigator(navigation, body, Standing, gravity: (Fixed64)128);
+        using var navigator = CreateNavigator(navigation, body, Standing);
+        navigator.Locomotion.Forces.GravityForce = (Fixed64)128;
 
         navigator.RefreshSupport();
         navigator.IsGrounded.Should().BeTrue();
@@ -587,7 +589,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         var start = new Vector2d(Fixed64.Zero, Fixed64.One + Fixed64.Half);
         var body = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
             Fixed64.Zero, Fixed64.Zero, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Jump);
-        var settings = new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+        var settings = NavigationMotorSettings2D.SideView(Fixed64.Zero, (Fixed64)4);
         var profile = new LocomotionProfile2D(settings);
         using var rider = new GravitasNavigator2D(transfer ? profile.WithPlatform() : profile, navigation,
             CreateCapsule(physics, start, body), MapId, new Guid("b49464bb-7929-41d7-beda-92c559436f8a"), body,
@@ -876,7 +878,7 @@ public sealed partial class GravitasNavigator2DSupportTests
             new Guid("3040c3be-0b7c-4600-91d2-f63c25bc189f"),
             new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Half,
                 Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None),
-            new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero));
+            NavigationMotorSettings2D.TopDown(Fixed64.One));
         bindCircle.Should().Throw<ArgumentException>().WithParameterName("body");
         using var navigator = CreateNavigator(navigation, body, Compact);
         LSCollider2D originalCollider = body.Collider;
@@ -964,11 +966,10 @@ public sealed partial class GravitasNavigator2DSupportTests
     }
 
     private static GravitasNavigator2D CreateNavigator(TrailblazerWorldContext context, SolidBody2D body,
-        NavigationAgentProfile2D profile, Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null,
-        Fixed64? gravity = null) =>
+        NavigationAgentProfile2D profile, Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null) =>
         new(context, body, MapId,
             new Guid("3040c3be-0b7c-4600-91d2-f63c25bc189f"), profile,
-            new NavigationMotorSettings2D((Fixed64)16, Fixed64.Zero, gravity ?? (Fixed64)16, Fixed64.Zero),
+            NavigationMotorSettings2D.SideView((Fixed64)16),
             supportLayers: PhysicsLayerMask.All, supportProbeDistance: Fixed64.Quarter, carrierIdentity: carrierIdentity);
 
     private static NavigationAgentProfile2D CreateProfile(Fixed64 axisLength) => new(NavigationMode2D.SideView,

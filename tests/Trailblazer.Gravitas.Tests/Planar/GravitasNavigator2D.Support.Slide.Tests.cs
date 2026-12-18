@@ -217,7 +217,7 @@ public sealed partial class GravitasNavigator2DSupportTests
     {
         var body = new NavigationAgentProfile2D(NavigationMode2D.SideView, Standing.Radius, Standing.AxisLength,
             Fixed64.Zero, Fixed64.Zero, threshold ?? Fixed64.FromFraction(3, 4), TraversalMedia.Solid, TraversalCapability.None);
-        var settings = new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, (Fixed64)16, Fixed64.Zero);
+        var settings = NavigationMotorSettings2D.SideView(Fixed64.One);
         var profile = new LocomotionProfile2D(settings).WithSlide(new SlideLocomotion2D(Fixed64.Two));
         return new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, start, body), MapId,
             new Guid("96014b7f-9248-4e58-af0f-350e7e5e8279"), body, supportProbeDistance: distance);

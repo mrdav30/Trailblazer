@@ -9,8 +9,8 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DSupportTests
 {
-    private static NavigationMotorSettings2D ExtraJumpSettings => new(Settings.MoveSpeed,
-        Settings.TurnRateRadians, Settings.Gravity, Settings.JumpSpeed, maxJumpCount: 2);
+    private static NavigationMotorSettings2D ExtraJumpSettings =>
+        NavigationMotorSettings2D.SideView(Settings.MoveSpeed, Settings.JumpSpeed, maxJumpCount: 2);
 
     [Fact]
     public void ExtraJumpConsumesItsAllowanceDuringAscentAndLandingReplenishesIt()
@@ -115,15 +115,13 @@ public sealed partial class Navigator2DSupportTests
     [Fact]
     public void ExtraJumpLimitMustBePositiveAndIsSpecificToSideView()
     {
-        Action create = () => new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, Fixed64.One,
-            Fixed64.One, maxJumpCount: 0);
+        Action create = () => NavigationMotorSettings2D.SideView(Fixed64.Zero, Fixed64.One, maxJumpCount: 0);
         create.Should().Throw<ArgumentException>();
 
         using var context = Scene(NavigationMode2D.TopDown);
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter, Fixed64.Zero,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
-        create = () => new Host(context, profile, new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero,
-            Fixed64.Zero, Fixed64.Zero, maxJumpCount: 2));
+        create = () => new Host(context, profile, NavigationMotorSettings2D.SideView(Fixed64.Zero, maxJumpCount: 2));
         create.Should().Throw<ArgumentException>();
     }
 }

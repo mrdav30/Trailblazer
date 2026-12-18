@@ -136,11 +136,16 @@ public sealed partial class NavMotor2D
             return PrepareImpulse(center, input, tuning, controlled, deltaTime);
 
         if (!_preparedJump)
-            _preparedVertical = LimitFall(StepVertical(controlled, Locomotion.Profile.Settings.Gravity, deltaTime));
+        {
+            var limit = Locomotion.Forces.Limit;
+            _preparedVertical = StepVertical(controlled, Locomotion.Forces.Gravity, deltaTime, limit);
+            if (!controlled)
+                _preparedVertical = FallSpeed.Clamp(_preparedVertical, limit);
+        }
         return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
     }
 
-    private Fixed64 StepVertical(bool controlled, Fixed64 gravity, Fixed64 deltaTime)
+    private Fixed64 StepVertical(bool controlled, Fixed64 gravity, Fixed64 deltaTime, Fixed64? limit)
     {
         if (controlled)
         {
@@ -150,16 +155,12 @@ public sealed partial class NavMotor2D
         }
 
         // A configured floor bounds even an unrepresentable downward result. Preserve fused rounding.
-        if (Locomotion.Fall!.TerminalSpeed.HasValue)
+        if (limit.HasValue)
             return Fixed64.MultiplyAdd(-gravity, deltaTime, _preparedVertical);
         if (!Fixed64.TryMultiplyAdd(-gravity, deltaTime, _preparedVertical, out Fixed64 velocity))
             throw new OverflowException("The vertical motor speed is outside the representable plane.");
         return velocity;
     }
-
-    private Fixed64 LimitFall(Fixed64 velocity) =>
-        !_preparedControlled && Locomotion.Fall!.TerminalSpeed is Fixed64 limit
-            ? FallSpeed.Clamp(velocity, limit) : velocity;
 
     internal Vector2d ApplyPreparedCarry(Vector2d center)
     {
@@ -186,7 +187,7 @@ public sealed partial class NavMotor2D
             : AcceptedComponent(_preparedTransfer, target - Pose.Center.X, accepted - Pose.Center.X);
     }
 
-    private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, Fixed64 acceptedSpeed, bool actionFrame)
+    private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, Fixed64 acceptedSpeed, bool actionFrame, bool acceptedTargetY)
     {
         if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame || _preparedFlight || _preparedWater)
             return Fixed64.Zero;
@@ -205,7 +206,7 @@ public sealed partial class NavMotor2D
         // A clipped ceiling must stop ascent; host slope corrections must not become jump energy.
         if (_preparedVertical > Fixed64.Zero)
             return FixedMath.Clamp(acceptedSpeed, Fixed64.Zero, _preparedVertical);
-        return _preparedVertical;
+        return FallSpeed.Accept(_preparedVertical, acceptedSpeed, acceptedTargetY);
     }
 
     internal static Vector2d GetCarrierDisplacement(in NavigationCarrier2D carrier, in NavigationPose2D current)
@@ -218,7 +219,7 @@ public sealed partial class NavMotor2D
         return carry;
     }
 
-    private Vector2d Reconcile(Vector2d previousCenter, Vector2d acceptedCenter, bool actionFrame,
+    private Vector2d Reconcile(Vector2d previousCenter, Vector2d acceptedCenter, bool actionFrame, bool acceptedTargetY,
         out Fixed64 motorVertical)
     {
         if (!Vector2d.TrySubtract(acceptedCenter, previousCenter, out Vector2d displacement)
@@ -226,7 +227,7 @@ public sealed partial class NavMotor2D
             || !Fixed64.TryMultiplyAdd(displacement.Y, _preparedInvDelta, Fixed64.Zero, out Fixed64 y))
             throw new OverflowException("The accepted displacement or velocity is outside the representable plane.");
 
-        motorVertical = ResolveVertical(displacement.Y, y, actionFrame);
+        motorVertical = ResolveVertical(displacement.Y, y, actionFrame, acceptedTargetY);
         return new Vector2d(x, y);
     }
 

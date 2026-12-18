@@ -9,7 +9,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 
 public sealed partial class NavMotor2DFlightTests
 {
-    private static readonly NavigationMotorSettings2D Settings = new(Fixed64.One, default, (Fixed64)8, Fixed64.Two, 2);
+    private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView(Fixed64.One, Fixed64.Two, 2);
     private static readonly NavigationInput2D Ascend = Fly(Vector2d.Forward);
 
     [Fact]
@@ -33,7 +33,7 @@ public sealed partial class NavMotor2DFlightTests
     [Fact]
     public void FlyBelongsToOneActorAndOnlyCompatibleStateCanBeTransferred()
     {
-        using var context = CreateContext();
+        using var context = CreateContext(gravity: 8);
         var profile = new LocomotionProfile2D(Settings).WithFly().WithMove().WithPlatform().WithJump()
             .WithFall().WithSlide().WithoutSlide().WithoutJump();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile, Capabilities);
@@ -85,7 +85,7 @@ public sealed partial class NavMotor2DFlightTests
 #endif
     public void ClippedFlightSurvivesRetuneAndTransactionalRestore(NavigationMode2D mode, bool memoryPack)
     {
-        using var context = CreateContext();
+        using var context = CreateContext(gravity: 8);
         bool side = mode == NavigationMode2D.SideView;
         var status = side ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable;
         var initial = new NavigationMotionResult2D(default, status);
@@ -146,7 +146,7 @@ public sealed partial class NavMotor2DFlightTests
 #endif
     public void RemovingFlyPreservesAscentWithoutGrantingAnAirJump(bool memoryPack)
     {
-        using var context = CreateContext();
+        using var context = CreateContext(gravity: 8);
         var profile = new LocomotionProfile2D(Settings).WithFly(new FlyLocomotion2D(Fixed64.One, (Fixed64)64, (Fixed64)4));
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile, Capabilities);
         Step(context, motor, Ascend);
@@ -165,7 +165,7 @@ public sealed partial class NavMotor2DFlightTests
     [InlineData(true)]
     public void DescendingFlightStartsSpentJumpCooldownBeforeDisableOrGrantLoss(bool disable)
     {
-        using var context = CreateContext();
+        using var context = CreateContext(gravity: 8);
         var floor = new NavigationMotionResult2D(default, NavigationSupportStatus.Found,
             new NavigationSupport2D(default, Vector2d.Forward, default));
         var profile = new LocomotionProfile2D(Settings).WithJump(new JumpLocomotion2D(default, Fixed64.One, default))
@@ -189,7 +189,7 @@ public sealed partial class NavMotor2DFlightTests
     [Fact]
     public void ActiveFlightRejectsCompetingMotionAndCannotOverwriteRestoredAttachment()
     {
-        using var context = CreateContext();
+        using var context = CreateContext(gravity: 8);
         var floor = new NavigationMotionResult2D(default, NavigationSupportStatus.Found,
             new NavigationSupport2D(default, Vector2d.Forward, default, new NavigationCarrier2D(1, 1, default, default)));
         var profile = new LocomotionProfile2D(Settings).WithMove().WithPlatform()

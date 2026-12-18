@@ -11,30 +11,22 @@ using Trailblazer.Support;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <summary>Configures ordinary fall speed and optional controlled descent for one side-view actor.</summary>
+/// <summary>Tracks falling and configures optional controlled descent for one side-view actor.</summary>
 /// <remarks>Gravity and the ordinary speed limit still apply when Fall is disabled. Move owns air steering.</remarks>
 public sealed class FallLocomotion2D : Locomotion2D
 {
-    /// <summary>Creates a module with the spatial default terminal speed.</summary>
-    public static FallLocomotion2D Default => new(GlobalEnvironmentForces.DefaultTerminalVelocity);
+    /// <summary>Creates a fresh Fall module without controlled descent.</summary>
+    public static FallLocomotion2D Default => new();
 
-    /// <summary>Creates ordinary fall tuning. Omit the speed for uncapped gravity.</summary>
-    public FallLocomotion2D(Fixed64? terminalSpeed = null)
-    {
-        ChronicleGuard.ThrowIfArgument(terminalSpeed <= Fixed64.Zero, nameof(terminalSpeed));
-        TerminalSpeed = terminalSpeed;
-    }
+    /// <summary>Creates an ordinary fall with no controlled braking.</summary>
+    public FallLocomotion2D() { }
 
-    private FallLocomotion2D(Fixed64? limit, Fixed64 speed, Fixed64 deceleration, Fixed64 multiplier)
-        : this(limit)
+    private FallLocomotion2D(Fixed64 speed, Fixed64 deceleration, Fixed64 multiplier)
     {
         ControlledDescentTerminalSpeed = speed;
         ControlledDescentDeceleration = deceleration;
         ControlledDescentControlMultiplier = multiplier;
     }
-
-    /// <summary>Gets the maximum ordinary downward speed in units per second, or null for uncapped gravity.</summary>
-    public Fixed64? TerminalSpeed { get; }
 
     /// <summary>Gets whether this module has controlled descent tuning.</summary>
     public bool CanControlDescent => ControlledDescentTerminalSpeed > Fixed64.Zero;
@@ -71,14 +63,11 @@ public sealed class FallLocomotion2D : Locomotion2D
 
     internal override void ClearState() => Controlled = false;
 
-    internal FallLocomotion2D CreateForActor() => WithLimit(TerminalSpeed);
-
-    internal FallLocomotion2D WithLimit(Fixed64? speed) =>
-        new(speed, ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier)
-        { IsEnabled = IsEnabled };
+    internal FallLocomotion2D CreateForActor() =>
+        WithControl(ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier);
 
     internal FallLocomotion2D WithControl(Fixed64 speed, Fixed64 deceleration, Fixed64 multiplier) =>
-        new(TerminalSpeed, speed, deceleration, multiplier) { IsEnabled = IsEnabled };
+        new(speed, deceleration, multiplier) { IsEnabled = IsEnabled };
 
     internal void Restore(FallLocomotion2D loaded)
     {
@@ -96,17 +85,15 @@ public sealed class FallLocomotion2D : Locomotion2D
 
     private protected override void RecordState(IChronicler chronicler, bool enabled)
     {
-        // Zero denotes uncapped gravity or absent descent tuning. A missing field must fail in either case.
-        var expected = (TerminalSpeed.GetValueOrDefault(), ControlledDescentTerminalSpeed,
+        var expected = (ControlledDescentTerminalSpeed,
             ControlledDescentDeceleration, ControlledDescentControlMultiplier);
-        var (limit, speed, braking, multiplier) = expected;
+        var (speed, braking, multiplier) = expected;
         bool? controlled = Controlled;
-        RecordValues.Look(chronicler, ref limit, "TerminalSpeed", -Fixed64.One);
         RecordValues.Look(chronicler, ref speed, "ControlledDescentTerminalSpeed", -Fixed64.One);
         RecordValues.Look(chronicler, ref braking, "ControlledDescentDeceleration", -Fixed64.One);
         RecordValues.Look(chronicler, ref multiplier, "ControlledDescentControlMultiplier", -Fixed64.One);
         RecordValues.Look(chronicler, ref controlled, "IsControlledDescending", null);
-        ChronicleGuard.ThrowIfTrue(!controlled.HasValue | !expected.Equals((limit, speed, braking, multiplier)),
+        ChronicleGuard.ThrowIfTrue(!controlled.HasValue | !expected.Equals((speed, braking, multiplier)),
             message: "Serialized planar Fall must match the installed tuning and include its descent state.");
         ValidateControl(controlled.GetValueOrDefault(), enabled);
         if (chronicler.Mode == SerializationMode.Loading)

@@ -29,9 +29,10 @@ Spatial Navigator adapters that put the entire resolved movement in
 [committed motion](site/guides/Navigator.md#committed-motion-and-locomotion-state).
 
 A rejected jump no longer spends a spatial launch. Settings-only side-view jumps
-now also require ascent beyond the previous arc. Record shapes are unchanged. No
-save conversion is needed. Update all lockstep peers together and regenerate
-replays that rely on the previous launch decisions.
+now also require ascent beyond the previous arc. The
+[force changes](#check-falling-speed-and-replay) below require new snapshots.
+Update all lockstep peers together and regenerate replays that rely on the
+previous launch decisions.
 
 ### Give each motor its own locomotion modules
 
@@ -68,17 +69,48 @@ this guard.
 
 ### Check falling speed and replay
 
-Spatial `NavMotor` now limits ordinary downward velocity directly after gravity
-and jump hold compensation. Previously a fall could exceed
-`LocomotionForces.TerminalVelocity` or reverse when the limit dropped. Use a
-positive speed. Nonpositive spatial limits allow no downward speed in ordinary
-free fall. The spatial save format is unchanged, but falling trajectories can
-differ. Upgrade all peers together and regenerate affected replay baselines.
+Rebuild the host and adapters and update all lockstep peers together. Move each
+write to `LocomotionForces.GlobalForces` onto the intended world's
+`context.Forces`. Writes publish together on the next `context.Simulate()`. Use
+[actor overrides](site/guides/Gravity.md#override-one-motor) for exceptions.
 
-Side-view profiles now include `LocomotionKind.Fall` even with Jump removed.
-Existing settings retain uncapped gravity. Use
-[`WithFall(speed)`](site/guides/Navigator.md#limit-side-view-fall-speed) to opt
-into a positive limit. Top-down profiles cannot install Fall.
+Replace `new NavigationMotorSettings2D(...)` with the factory for the actor's
+plane. For example, migrate a side-view actor with speed 2, gravity 10, jump
+speed 4 and no fall limit as follows (host fragment).
+
+```csharp
+// Previously
+var oldSettings = new NavigationMotorSettings2D(
+    moveSpeed: (Fixed64)2, turnRateRadians: Fixed64.Zero,
+    gravity: (Fixed64)10, jumpSpeed: (Fixed64)4);
+
+// Now, pass these settings to the motor or Navigator.
+var settings = NavigationMotorSettings2D.SideView(
+    moveSpeed: (Fixed64)2, jumpSpeed: (Fixed64)4);
+
+// After construction
+navigator.Locomotion.Forces.GravityForce = (Fixed64)10;
+navigator.Locomotion.Forces.TerminalVelocity = null;
+```
+
+- Use `NavigationMotorSettings2D.TopDown(moveSpeed, turnRateRadians)` for
+  top-down actors. They have no vertical gravity.
+- Omit both overrides to inherit the world defaults of about 9.8 units/s² and 53
+  units/s. Replace `WithFall(speed)` or `new FallLocomotion2D(speed)` with
+  assignment to `TerminalVelocity`. Fall now owns braking and reporting.
+- Spatial actors still use `motor.Handler.Forces`. `TerminalVelocity` is now
+  nullable. Zero stops ordinary descent, `null` removes the limit, and negative
+  gravity or limits now throw. Clear an override to resume inheritance.
+- Recheck falls and regenerate affected replay baselines. Lowering the cap now
+  limits speed after jump hold compensation. Clipping a downward step reduces
+  the next step's starting speed in both dimensions.
+
+Recreate earlier motor and controller snapshots. Save
+[`context.Forces` alongside the clock](site/guides/Serialization.md#restore-the-environment-before-actors).
+Spatial motors require `Handler.Forces` with explicit override choices. A
+partial spatial Navigator payload can still omit the entire motor. Planar motor
+schema 12 replaces the old gravity and Fall limit fields with `Forces`,
+including in nested records.
 
 ### Check side-view platform settings
 
@@ -196,19 +228,19 @@ requested medium under `Trek.DestinationMedium`. For a converted single-medium
 trek, set the destination medium to the recorded current medium. Restore fresh
 support, water contact or flight permission before resuming guidance.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 11.
-Recreate development snapshots that used motor schemas 1 through 10. Restore the
+Both standalone and nested `NavMotor2D` records now require motor schema 12.
+Recreate development snapshots that used motor schemas 1 through 11. Restore the
 same `InstalledKinds` and matching Move, Jump, Fall, Platform, and optional
 Slide, Fly, Water and Climb tuning. The side-view `Platform` child stores the
 transfer policy, enablement, and inherited speed. Save inspectors should read
 controlled descent under the side-view `Fall` child. The motor requires
 `Center`, `Velocity` and `VerticalVelocity` even at rest.
 
-Settings-only jumps retain their original arc. Opt into
-[tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps) with
-`LocomotionProfile2D.WithJump()`. These apply the impulse after gravity. Send
-`JumpRequested` on each new press and use `WithJumpHeld()` for subsequent held
-frames. Restore the captured simulation clock before resuming a hold.
+For the previous settings-only jump arc, preserve gravity and the fall limit.
+Opt into [tuned side-view jumps](site/guides/Navigator.md#tune-side-view-jumps)
+with `LocomotionProfile2D.WithJump()`. These apply the impulse after gravity.
+Send `JumpRequested` on each new press and use `WithJumpHeld()` for subsequent
+held frames. Restore the captured simulation clock before resuming a hold.
 
 Existing motor settings keep immediate movement. Opt into
 [gradual movement](site/guides/Navigator.md#tune-planar-movement) with

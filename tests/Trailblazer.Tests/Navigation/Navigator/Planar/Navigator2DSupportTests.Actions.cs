@@ -72,6 +72,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         var grid = new GridConfiguration(new Vector3d(0, 0, -1), new Vector3d(4, 1, 2));
         context.World.TryAddGrid(grid, out _).Should().BeTrue();
         var policy = new NavigationAreaPolicy(SideViewPolicy, new[] { new NavigationAreaRule(true, Fixed64.Zero) });

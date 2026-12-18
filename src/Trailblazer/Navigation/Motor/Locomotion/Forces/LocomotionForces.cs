@@ -1,7 +1,7 @@
 //=======================================================================
 // LocomotionForces.cs
 //=======================================================================
-// MIT License, Copyright (c) 2024-present David Oravsky (mrdav30)
+// MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
@@ -10,108 +10,119 @@ using FixedMathSharp;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <summary>
-/// Holds the gravity and terminal velocity forces applied to a object, with support for per-instance overrides and global defaults.
-/// </summary>
+/// <summary>Resolves an actor's independent overrides against its world's published forces.</summary>
+/// <remarks>Unbound handlers use the built-in defaults. Edit overrides outside prepared motion.
+/// Replacing a locomotion module preserves both choices.</remarks>
 public sealed class LocomotionForces : IRecordable
 {
-    /// <summary>
-    /// Simulation-wide gravity defaults applied to all <see cref="MoveLocomotion"/> instances
-    /// that do not carry a per-instance override.
-    /// </summary>
-    /// <remarks>
-    /// Assign fields on this instance to shift gravity for every unoverridden object at once.
-    /// Call <see cref="GlobalEnvironmentForces.Reset"/> to restore the defaults.
-    /// </remarks>
-    public static readonly GlobalEnvironmentForces GlobalForces = new();
+    private readonly LocomotionHandlerBase? _owner;
+    private Fixed64? _gravity;
+    private Fixed64? _limit;
 
-    #region Configurable Parameters
+    /// <summary>Creates unbound overrides that inherit the built-in defaults.</summary>
+    public LocomotionForces() { }
 
-    /// <summary>
-    /// The gravity force applied to this object.
-    /// Returns the per-instance override when one is set;
-    /// otherwise delegates to <see cref="GlobalEnvironmentForces"/> so a single global change takes effect for all unoverridden navigators simultaneously.
-    /// Assigning this property sets the per-instance override.
-    /// Call <see cref="ClearGravityForceOverride"/> to remove the override and restore global tracking.
-    /// </summary>
+    internal LocomotionForces(LocomotionHandlerBase owner) => _owner = owner;
+
+    internal Fixed64 Gravity => _gravity ?? _owner?.Environment?.Current.Gravity ?? WorldForces.DefaultGravityForce;
+
+    internal Fixed64? Limit => HasTerminalVelocityOverride ? _limit
+        : _owner?.Environment is WorldForces world ? world.Current.Limit : WorldForces.DefaultTerminalVelocity;
+
+    /// <summary>Gets the effective downward acceleration or overrides its nonnegative magnitude.</summary>
     public Fixed64 GravityForce
     {
-        get => _gravityForceOverride ?? GlobalForces.GravityForce;
-        set => _gravityForceOverride = value;
-    }
-
-    private Fixed64? _gravityForceOverride;
-
-    /// <summary>
-    /// Returns true when this instance carries a per-instance gravity override.
-    /// When false, <see cref="GravityForce"/> follows <see cref="GlobalEnvironmentForces"/>.
-    /// </summary>
-    public bool HasGravityForceOverride => _gravityForceOverride.HasValue;
-
-
-    /// <summary>
-    /// Maximum ordinary downward speed in world units per second for this spatial motor.
-    /// Nonpositive values limit downward speed to zero. Controlled descent has its own speed limit.
-    /// Returns the per-instance override when one is set; otherwise delegates to
-    /// <see cref="GlobalEnvironmentForces"/>.
-    /// Assigning this property sets the per-instance override.
-    /// Call <see cref="ClearTerminalVelocityOverride"/> to remove the override and restore global tracking.
-    /// </summary>
-    public Fixed64 TerminalVelocity
-    {
-        get => _terminalVelocityOverride ?? GlobalForces.TerminalVelocity;
-        set => _terminalVelocityOverride = value;
-    }
-
-    private Fixed64? _terminalVelocityOverride;
-
-    /// <summary>
-    /// Returns true when this instance carries a per-instance terminal velocity override.
-    /// When false, <see cref="TerminalVelocity"/> follows <see cref="GlobalEnvironmentForces"/>.
-    /// </summary>
-    public bool HasTerminalVelocityOverride => _terminalVelocityOverride.HasValue;
-
-    #endregion
-
-    #region Overrides
-
-    /// <summary>
-    /// Removes the per-instance gravity override so this object tracks
-    /// <see cref="GlobalEnvironmentForces"/>.
-    /// </summary>
-    public void ClearGravityForceOverride() => _gravityForceOverride = null;
-
-    /// <summary>
-    /// Removes the per-instance terminal velocity override so this object tracks
-    /// <see cref="GlobalEnvironmentForces"/>.
-    /// </summary>
-    public void ClearTerminalVelocityOverride() => _terminalVelocityOverride = null;
-
-    #endregion
-
-    #region Serialization
-
-    /// <inheritdoc />
-    public void RecordData(IChronicler chronicler)
-    {
-        // Gravity and terminal velocity are stored as per-instance overrides.
-        // Serialize the presence flag first so loading knows whether to restore an override or clear it.
-        bool hasGravityOverride = _gravityForceOverride.HasValue;
-        Fixed64 gravityForce = _gravityForceOverride ?? GlobalForces.GravityForce;
-        RecordValues.Look(chronicler, ref hasGravityOverride, "HasGravityOverride", false);
-        RecordValues.Look(chronicler, ref gravityForce, "GravityForce", GlobalForces.GravityForce);
-
-        bool hasTerminalVelocityOverride = _terminalVelocityOverride.HasValue;
-        Fixed64 terminalVelocity = _terminalVelocityOverride ?? GlobalForces.TerminalVelocity;
-        RecordValues.Look(chronicler, ref hasTerminalVelocityOverride, "HasTerminalVelocityOverride", false);
-        RecordValues.Look(chronicler, ref terminalVelocity, "TerminalVelocity", GlobalForces.TerminalVelocity);
-
-        if (chronicler.Mode == SerializationMode.Loading)
+        get
         {
-            _gravityForceOverride = hasGravityOverride ? gravityForce : null;
-            _terminalVelocityOverride = hasTerminalVelocityOverride ? terminalVelocity : null;
+            _owner?.Environment?.EnsureAvailable();
+            return Gravity;
+        }
+        set
+        {
+            _owner?.RequireForceChange();
+            ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero, nameof(value));
+            _gravity = value;
         }
     }
 
-    #endregion
+    /// <summary>Gets whether the actor overrides gravity.</summary>
+    public bool HasGravityForceOverride => _gravity.HasValue;
+
+    /// <summary>Gets or overrides ordinary downward speed in units per second. Zero stops descent.
+    /// Set null for explicitly uncapped fall. Call <see cref="ClearTerminalVelocityOverride"/> to inherit.</summary>
+    public Fixed64? TerminalVelocity
+    {
+        get
+        {
+            _owner?.Environment?.EnsureAvailable();
+            return Limit;
+        }
+        set
+        {
+            _owner?.RequireForceChange();
+            ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero, nameof(value));
+            _limit = value;
+            HasTerminalVelocityOverride = true;
+        }
+    }
+
+    /// <summary>Gets whether the actor has a fixed limit or explicitly uncapped fall.</summary>
+    public bool HasTerminalVelocityOverride { get; private set; }
+
+    /// <summary>Resumes tracking the world's gravity without changing the speed limit.</summary>
+    public void ClearGravityForceOverride()
+    {
+        _owner?.RequireForceChange();
+        _gravity = null;
+    }
+
+    /// <summary>Resumes tracking the world's speed limit without changing gravity.</summary>
+    public void ClearTerminalVelocityOverride()
+    {
+        _owner?.RequireForceChange();
+        HasTerminalVelocityOverride = false;
+        _limit = null;
+    }
+
+    internal void Restore(LocomotionForces loaded)
+    {
+        _gravity = loaded._gravity;
+        _limit = loaded._limit;
+        HasTerminalVelocityOverride = loaded.HasTerminalVelocityOverride;
+    }
+
+    // Populate a separate record so missing deep entries cannot silently inherit the target's overrides.
+    internal LocomotionForces RecordOverrides(IChronicler chronicler)
+    {
+        var forces = chronicler.Mode == SerializationMode.Loading ? new LocomotionForces() : this;
+        RecordDeep.Look(chronicler, ref forces, "Forces");
+        ChronicleGuard.ThrowIfTrue(!forces._recorded, message: "Missing actor forces.");
+        return forces;
+    }
+
+    private bool _recorded;
+
+    /// <summary>Records explicit override choices independently of the active world's values.</summary>
+    public void RecordData(IChronicler chronicler)
+    {
+        int schema = 1;
+        bool? gravity = HasGravityForceOverride;
+        bool? limit = HasTerminalVelocityOverride;
+        var pair = (Gravity: _gravity.GetValueOrDefault(), Limit: HasTerminalVelocityOverride ? _limit : Fixed64.Zero);
+        RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
+        RecordValues.Look(chronicler, ref gravity, "HasGravityOverride", null);
+        RecordValues.Look(chronicler, ref limit, "HasTerminalVelocityOverride", null);
+        WorldForces.RecordPair(chronicler, ref pair, "GravityForce", "TerminalVelocity", "Uncapped");
+        if (chronicler.Mode == SerializationMode.Loading)
+        {
+            _owner?.RequireForceChange();
+            ChronicleGuard.ThrowIfTrue(schema != 1 | !gravity.HasValue | !limit.HasValue
+                | (!gravity.GetValueOrDefault() & pair.Gravity != Fixed64.Zero)
+                | (!limit.GetValueOrDefault() & pair.Limit != Fixed64.Zero), message: "Invalid force overrides.");
+            _gravity = gravity.GetValueOrDefault() ? pair.Gravity : null;
+            HasTerminalVelocityOverride = limit.GetValueOrDefault();
+            _limit = pair.Limit;
+        }
+        _recorded = true;
+    }
 }

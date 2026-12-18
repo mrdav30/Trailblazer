@@ -160,8 +160,10 @@ Physical support loss does not change this navigation intent.
 owns each actor's locomotion profile and committed motor state. `Navigator2D`
 stages each frame's target and reconciles accepted motion through the same
 [planar motor](NavMotor.md#drive-a-planar-motor-directly) that hosts can drive
-directly. For top-down or side-view setup, pass `NavigationMotorSettings2D` to
-the constructor, or pass a
+directly. Choose `NavigationMotorSettings2D.TopDown(moveSpeed)` or
+`NavigationMotorSettings2D.SideView(moveSpeed, jumpSpeed)` to match the body.
+Zero gravity still allows side-view support, jumping and platforms. Pass the
+settings to the constructor, or pass a
 [`LocomotionProfile2D`](xref:Trailblazer.Navigation.Motor.LocomotionProfile2D)
 as the first argument. To
 [share tuning across actors](NavMotor.md#share-tuning-across-actors), pass
@@ -417,12 +419,12 @@ during an open frame or while motion is prepared throw
 planar mode throws `ArgumentException`.
 
 The accepted pose, velocity, facing, support, carrier, and current route or
-authored action carry forward. In side-view, new gravity applies on the next
-step. Lowering jump speed or disabling jump input leaves accepted ascent in
-progress, and changing the launch limit counts the launches already spent in
-that airtime. A grip, liquid entry or walkable landing replenishes the
-allowance. A compatible Climb replacement keeps the grip. Bind its resolver
-before the next step. For body geometry and clearance changes, use
+authored action carry forward. Actor force overrides survive the swap. Lowering
+jump speed or disabling jump input leaves accepted ascent in progress, and
+changing the launch limit counts the launches already spent in that airtime. A
+grip, liquid entry or walkable landing replenishes the allowance. A compatible
+Climb replacement keeps the grip. Bind its resolver before the next step. For
+body geometry and clearance changes, use
 [planar body profile replacement](#replacing-a-planar-profile).
 
 ### Tune side-view jumps
@@ -434,11 +436,11 @@ like the one below, use zero surface influence. Both `NavMotor2D` and
 
 ```csharp
 // Between frames on a side-view Navigator
-var settings = new NavigationMotorSettings2D(
-    moveSpeed: (Fixed64)2,
-    turnRateRadians: Fixed64.Zero,
-    gravity: (Fixed64)8,
-    jumpSpeed: (Fixed64)4);
+var forces = navigator.Locomotion.Forces;
+forces.GravityForce = (Fixed64)8;
+var settings = NavigationMotorSettings2D
+    .SideView(moveSpeed: (Fixed64)2,
+        jumpSpeed: (Fixed64)4);
 var jump = new JumpLocomotion2D(
     extraJumpHeight: Fixed64.One,
     cooldownTime: Fixed64.Half,
@@ -492,36 +494,35 @@ cooldown while preserving accepted vertical motion and spent launches.
 
 ### Limit side-view fall speed
 
-Side-view motors install
-[`FallLocomotion2D`](xref:Trailblazer.Navigation.Motor.FallLocomotion2D)
-automatically. Top-down motors omit it. Existing settings leave ordinary fall
-speed uncapped. Call `WithFall()` for the spatial default of 53 units/s or
-supply a positive speed. This fragment configures an existing side-view
-Navigator between frames.
+Side-view motors inherit [gravity and the ordinary fall speed limit](Gravity.md)
+from the world. For a parachutist, set a safe maximum speed on the actor and
+tune the slower, controlled descent on Fall. This fragment assumes an existing
+side-view Navigator between frames.
 
 ```csharp
-var profile = navigator.Locomotion.Profile
-    .WithFall((Fixed64)3)
+var actor = navigator.Locomotion;
+actor.Forces.TerminalVelocity = (Fixed64)3;
+var profile = actor.Profile
     .WithControlledDescent(
         Fixed64.One, (Fixed64)32);
 navigator.SetLocomotionProfile(profile);
 ```
 
-At 16 Hz with gravity 16, an unsupported actor accelerates down from rest at 1,
-2, then 3 units/s and stays at 3. Requesting controlled descent brakes it to 1
-in one step. Releasing the request returns it to 2, then 3. Move still owns
-[air acceleration and steering](#tune-planar-movement).
+At 16 Hz with gravity 16, the actor falls from rest at 1, 2, then 3 units/s and
+stays at 3. Requesting controlled descent brakes it to 1 in one step. Releasing
+the request returns it to 2, then 3. To remove the ordinary limit, set
+`TerminalVelocity` to `null`. To follow the world again, call
+`ClearTerminalVelocityOverride()` on `actor.Forces`.
 
-- `WithFall(speed)` and `WithControlledDescent(...)` preserve each other's
-  tuning in either order. Passing a module replaces the entire Fall setup.
-  `WithFall(null)` restores uncapped gravity and removes descent control.
-- The ordinary cap applies after gravity and held jump compensation. Active
-  controlled descent uses its own target instead. Disabling Fall clears
-  controlled descent and fall reporting while preserving gravity and the cap.
-- Read `navigator.Locomotion.Fall!.IsFalling` and `IsControlledDescending` after
-  commit. A walkable landing clears both even if the last step moved down.
-  `Velocity` reports accepted body motion. While unsupported, the motor keeps
-  its own downward speed across clipped or rounded steps.
+Side-view installs [Fall](xref:Trailblazer.Navigation.Motor.FallLocomotion2D)
+automatically. Top-down omits it. `WithFall(null)` resets descent control.
+Disabling Fall stops braking and fall reporting. Gravity and the ordinary limit
+still apply in both cases.
+
+Read `navigator.Locomotion.Fall!.IsFalling` and `IsControlledDescending` after
+commit. A walkable landing clears both. `Velocity` reports accepted body motion.
+A clipped step reduces downward motor speed, while a fully accepted step retains
+it even if the distance rounded to zero.
 
 ### Prepare and commit side-view motion
 

@@ -32,8 +32,8 @@ public sealed partial class Navigator2DSupportTests
             context.Pathing.ResolveSideViewAnchor(to, profile, SideViewPolicy, SideViewBudget, out var end)
                 .Should().Be(NavigationGuideStatus.Success);
             var corner = new Vector2d(Fixed64.FromFraction(27, 64), Fixed64.FromFraction(15, 64));
-            using var host = new Host(context, profile, new NavigationMotorSettings2D(Fixed64.Two, Fixed64.Zero,
-                (Fixed64)16, Fixed64.Zero), new NavigationPose2D(start, Fixed64.Zero));
+            using var host = new Host(context, profile, NavigationMotorSettings2D.SideView(Fixed64.Two),
+                new NavigationPose2D(start, Fixed64.Zero));
             host.Sample(Ground);
             host.RefreshSupport();
             host.ConfigureAcquisitionMode(mode);

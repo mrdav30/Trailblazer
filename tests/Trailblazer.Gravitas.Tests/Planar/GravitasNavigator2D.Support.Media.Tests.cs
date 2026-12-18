@@ -76,7 +76,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         {
             var body = new NavigationAgentProfile2D(NavigationMode2D.SideView, Fixed64.Quarter, Fixed64.Half,
                 default, default, Fixed64.Half, TraversalMedia.AnyVolume, TraversalCapability.Fly | TraversalCapability.Swim);
-            var profile = new LocomotionProfile2D(new NavigationMotorSettings2D((Fixed64)16, default, (Fixed64)16, default))
+            var profile = new LocomotionProfile2D(NavigationMotorSettings2D.SideView((Fixed64)16))
                 .WithFly(new FlyLocomotion2D((Fixed64)16, (Fixed64)256, (Fixed64)16))
                 .WithWater(new WaterLocomotion2D((Fixed64)16, (Fixed64)256, Fixed64.Zero, Fixed64.One));
             var capsule = CreateCapsule(physics, new Vector2d(x, 0), body);

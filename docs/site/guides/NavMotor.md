@@ -58,6 +58,10 @@ to one context frame and can be consumed once.
 Discard pending motion after a context or world reset. Refresh side-view support
 at the accepted pose before preparing the first step after reset.
 
+A side-view motor inherits [world gravity and fall speed](Gravity.md). Override
+one actor through `motor.Locomotion.Forces`. A top-down motor never applies
+vertical forces.
+
 For side-view, supply a fresh `Found` witness at the accepted pose, `NoSupport`
 for a completed miss, or `Unavailable` when the host could not sample support.
 The motor compares the upward component of the sample's normal with its
@@ -429,15 +433,16 @@ the accepted displacement.
 Gas is the physical airborne medium. Jumping and falling are separate locomotion
 states within Gas. Flight and climbing have their own force rules.
 
-For ordinary free fall, set `motor.Handler.Forces.TerminalVelocity` to a
-positive downward speed in units per second. The spatial default is 53.
-Nonpositive limits stop downward motion. Gravity and held-jump compensation
-apply before the limit, so lowering it can stop a fall without lifting the
-actor. The limit applies even when Fall is disabled. Controlled descent uses its
-own target and braking rate while active.
+For ordinary free fall, the motor inherits [world forces](Gravity.md). Set
+`motor.Handler.Forces.TerminalVelocity` to a speed in units/s to pin a limit,
+zero to stop descent or `null` to remove the limit. Negative values throw. Call
+`ClearTerminalVelocityOverride()` to follow the world again.
 
-[Side-view Fall](Navigator.md#limit-side-view-fall-speed) uses the same speed
-limit calculation with its own profile and support samples.
+Gravity and held-jump compensation apply before the limit, even with Fall
+disabled. Controlled descent uses its own target and braking rate. As in
+[side-view](Navigator.md#limit-side-view-fall-speed), a fully accepted step
+keeps the integrated fall speed. Clipped travel reduces that speed. Include any
+host push in `acceptedExternalDisplacement` when finalizing traversal.
 
 ### Controlled flight
 

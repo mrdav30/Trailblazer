@@ -615,9 +615,7 @@ public sealed partial class Navigator2DSupportTests
     public void ReplacementPreservesAscentAndAppliesJumpCapabilityChanges()
     {
         using var context = GuidedStepScene(flat: true);
-        var tuning = new NavigationMotorSettings2D(Settings.MoveSpeed, Fixed64.Zero, Settings.Gravity,
-            Settings.JumpSpeed, 2);
-        using var host = new PostureHost(context, tuning: tuning);
+        using var host = new PostureHost(context, tuning: ExtraJumpSettings);
         host.RefreshSupport();
         JumpFrame();
         var velocity = host.Velocity;

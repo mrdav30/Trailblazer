@@ -62,7 +62,7 @@ public sealed partial class NavMotor2D
 
         var settings = Locomotion.Profile.Settings;
         var velocity = Accelerate(current, desired, water.MaxSwimAcceleration, delta);
-        var buoyancy = WaterControl.BuoyancyStep(Multiply(settings.Gravity, delta), water.BuoyancyFactor);
+        var buoyancy = WaterControl.BuoyancyStep(Multiply(Locomotion.Forces.Gravity, delta), water.BuoyancyFactor);
         _preparedMove = Add(velocity, new Vector2d(default, buoyancy));
 
         if (CanBreach(input, water, contact))

@@ -36,15 +36,15 @@ public sealed partial class NavMotor2D
         ChronicleGuard.ThrowIfArgument(mode == NavigationMode2D.SideView
             ? threshold <= Fixed64.Zero || threshold > Fixed64.One : threshold != Fixed64.Zero, nameof(minimumSupportNormalDot));
         var tuning = profile ?? new LocomotionProfile2D(mode == NavigationMode2D.TopDown
-            ? new NavigationMotorSettings2D(Fixed64.One, Fixed64.One, Fixed64.Zero, Fixed64.Zero)
-            : new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, (Fixed64)10, (Fixed64)4));
+            ? NavigationMotorSettings2D.TopDown(Fixed64.One, Fixed64.One)
+            : NavigationMotorSettings2D.SideView(Fixed64.One, (Fixed64)4));
 
         _context = context;
         _capabilities = capabilities;
         _minimumSupportNormalDot = threshold;
         _stateLifetime = CaptureLifetime();
         ValidateMotionResult(initialState, mode);
-        Locomotion = new LocomotionHandler2D(this, mode, tuning);
+        Locomotion = new LocomotionHandler2D(this, mode, tuning, context.Forces);
         Pose = initialState.Accepted;
         SampleWater(initialState, default, advance: false);
         _waterFrame = _context.FrameCount;
@@ -106,7 +106,7 @@ public sealed partial class NavMotor2D
         EnsureAvailable();
         var request = ConsumeRequest();
         ValidatePreparedFrame();
-        var velocity = Reconcile(result, actionFrame: false, out var motorVertical);
+        var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
         PublishMotion(request.Target.Center, result, velocity, motorVertical);
     }
 
@@ -122,6 +122,12 @@ public sealed partial class NavMotor2D
     {
         RequireClosedFrame();
         Locomotion.ApplyProfile(profile);
+    }
+
+    internal void RequireIdleActor()
+    {
+        EnsureIdle();
+        LocomotionProfileLifecycle.RequireClosedFrame(NavigatorBusy);
     }
 
     internal void RequireClosedFrame()
@@ -220,10 +226,10 @@ public sealed partial class NavMotor2D
             : new NavigationPose2D(PrepareSideViewCenter(center, input, deltaTime, guidedStagePrepared, controlled), Fixed64.Zero);
     }
 
-    internal Vector2d Reconcile(in NavigationMotionResult2D result, bool actionFrame, out Fixed64 motorVertical)
+    internal Vector2d Reconcile(in NavigationMotionResult2D result, Fixed64 targetY, bool actionFrame, out Fixed64 motorVertical)
     {
         ValidateMotionResult(result, Mode);
-        return Reconcile(Pose.Center, result.Accepted.Center, actionFrame, out motorVertical);
+        return Reconcile(Pose.Center, result.Accepted.Center, actionFrame, result.Accepted.Center.Y == targetY, out motorVertical);
     }
 
     internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity, Fixed64 motorVertical)

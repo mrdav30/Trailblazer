@@ -31,7 +31,7 @@ public partial class NavMotor
     /// <param name="locomotionDisplacement">The world-space locomotion displacement, in world units, for this fixed frame.</param>
     /// <param name="platformDisplacement">The additional world-space platform displacement, in world units.</param>
     /// <param name="platformRotationDelta">The platform rotation delta to apply to the object.</param>
-    /// <exception cref="OverflowException">An unrepresentable slide speed aborts the pending traversal.</exception>
+    /// <exception cref="OverflowException">An unrepresentable slide or uncapped fall speed aborts the pending traversal.</exception>
     public bool TryTraversal(
         TrekRequest request,
         out Vector3d locomotionDisplacement,
@@ -56,7 +56,9 @@ public partial class NavMotor
             PrepareTraversalState(request);
             Vector3d approachCorrection = ResolveTraversalForces(request, approachTarget);
 
-            locomotionDisplacement = ResolveLocomotionDisplacement() + approachCorrection;
+            locomotionDisplacement = ResolveLocomotionDisplacement();
+            _requestedVerticalTravel = locomotionDisplacement.Y;
+            locomotionDisplacement += approachCorrection;
             ResolvePlatformTraversal(request, ref platformDisplacement, ref platformRotationDelta);
             return true;
         }
@@ -76,6 +78,9 @@ public partial class NavMotor
         platformDisplacement = Vector3d.Zero;
         platformRotationDelta = FixedQuaternion.Identity;
     }
+
+    private Fixed64 _requestedVerticalTravel;
+    private bool _applyingFall;
 
     private bool TryBeginTraversalFrame()
     {
@@ -109,6 +114,17 @@ public partial class NavMotor
         // Store the current velocity for manipulation.
         _forceOutput = Handler.Move.FrameVelocity;
 
+        // If a grip is lost, an uncapped fall may start this frame. Validate it before
+        // releasing the grip or publishing control, platform or descent changes.
+        var release = UpdateClimbState(request);
+        var control = ResolveAirControl(request, IsClimbing && !release.HasValue);
+        if (release.HasValue)
+        {
+            StopClimb(release.GetValueOrDefault());
+            // The host can revoke flight during the release callback.
+            control = ResolveAirControl(request, IsClimbing);
+        }
+
         // Update platform velocity prior to applying jump force.
         PlatformModule.UpdatePlatformVelocity();
 
@@ -118,10 +134,9 @@ public partial class NavMotor
         if (JumpModule is { IsCoolingDown: true } jump)
             _nextCooldown = JumpTiming.AdvanceCooldown(jump.CooldownTimer, DeltaTime, jump.CooldownTime);
 
-        UpdateClimbState(request);
-        UpdateFlightState(request);
+        UpdateFlightState(control.Flying);
         UpdateSwimState(request);
-        UpdateControlledDescentState(request);
+        Handler.Fall.IsControlledDescending = control.Braking;
     }
 
     #region Traversal Force Resolution
@@ -632,7 +647,8 @@ public partial class NavMotor
 
     private void ApplyEnvironmentalForces()
     {
-        Fixed64 gravityStep = Handler.Forces.GravityForce * DeltaTime;
+        _applyingFall = false;
+        Fixed64 gravityStep = Handler.Forces.Gravity * DeltaTime;
 
         if (IsFlying)
         {
@@ -680,6 +696,7 @@ public partial class NavMotor
 
         if (!IsInGas) return;
 
+        _applyingFall = true;
         if (Handler.Fall.IsControlledDescending)
         {
             ApplyControlledDescentForces(gravityStep);
@@ -700,7 +717,7 @@ public partial class NavMotor
         }
 
         // Limiting the gravity step before hold compensation would add energy to a held jump.
-        _forceOutput.Y = FallSpeed.Clamp(_forceOutput.Y, Handler.Forces.TerminalVelocity);
+        _forceOutput.Y = FallSpeed.Clamp(_forceOutput.Y, Handler.Forces.Limit);
     }
 
     private void ApplyControlledDescentForces(Fixed64 gravityStep)
@@ -727,58 +744,57 @@ public partial class NavMotor
         return JumpModule.HasRemainingLaunch && !_nextCooldown.HasValue;
     }
 
-    private void UpdateClimbState(in TrekRequest request)
+    private (bool Flying, bool Braking) ResolveAirControl(in TrekRequest request, bool climbing)
     {
-        if (ClimbModule?.IsEnabled != true)
+        bool flying = CanFly(request) && !climbing;
+        bool braking = CanControlDescent(request) && IsInGas && !flying && !climbing;
+        if (_forceOutput.Y < Fixed64.Zero && IsInGas && !Handler.Forces.Limit.HasValue)
+            ValidateUncappedFall(climbing, flying, braking);
+        return (flying, braking);
+    }
+
+    private void ValidateUncappedFall(bool climbing, bool flying, bool braking)
+    {
+        if ((climbing | flying | braking) || Fixed64.TrySubtract(_forceOutput.Y, Handler.Forces.Gravity * DeltaTime, out _))
             return;
 
-        if (ClimbModule.IsMantling)
-            return;
+        ClearTraversalFrame();
+        throw new OverflowException("Uncapped fall speed exceeds the representable range.");
+    }
+
+    // Null leaves the grip intact. A release distinguishes an intentional stop from a forced slip.
+    private bool? UpdateClimbState(in TrekRequest request)
+    {
+        if (ClimbModule?.IsEnabled != true || ClimbModule.IsMantling)
+            return null;
 
         bool canAttemptClimb = request.IsRequestingClimb
             && ClimbModule.CanClimb
             && !IsInLiquid
             && CurrentState.Medium != TraversalMedium.Unknown;
         if (!canAttemptClimb)
-        {
-            if (ClimbModule.IsClimbing)
-                StopClimb(wasForced: false);
-
-            return;
-        }
+            return ClimbModule.IsClimbing ? false : null;
 
         if (ClimbModule.ClimbResolver == null
             || !ClimbModule.ClimbResolver.TryResolveClimbAffordance(request, CurrentState, out ClimbAffordanceSnapshot snapshot))
-        {
-            if (ClimbModule.IsClimbing)
-                StopClimb(wasForced: true);
-
-            return;
-        }
+            return ClimbModule.IsClimbing ? true : null;
 
         if (ClimbModule.IsClimbing)
         {
             bool canContinue = snapshot.CanContinueClimb
                 && IsCompatibleClimbAffordance(snapshot);
             if (!canContinue)
-            {
-                StopClimb(wasForced: true);
-                return;
-            }
+                return true;
 
             ClimbModule.ApplyClimbSnapshot(snapshot);
 
             if (ShouldStartMantle(request, snapshot))
                 StartMantle(snapshot);
-
-            return;
         }
+        else if (snapshot.CanStartClimb)
+            StartClimb(snapshot);
 
-        bool canStart = snapshot.CanStartClimb;
-        if (!canStart)
-            return;
-
-        StartClimb(snapshot);
+        return null;
     }
 
     private bool IsCompatibleClimbAffordance(ClimbAffordanceSnapshot snapshot)
@@ -874,16 +890,14 @@ public partial class NavMotor
         Events.OnStartMantle?.Invoke();
     }
 
-    private void UpdateFlightState(in TrekRequest request)
+    private bool CanFly(in TrekRequest request) =>
+        request.IsRequestingFlight && FlyModule is { IsEnabled: true, CanFly: true }
+            && !IsInLiquid && CurrentState.Medium != TraversalMedium.Unknown;
+
+    private void UpdateFlightState(bool shouldFly)
     {
         if (FlyModule?.IsEnabled != true)
             return;
-
-        bool shouldFly = request.IsRequestingFlight
-            && FlyModule.CanFly
-            && !IsClimbing
-            && !IsInLiquid
-            && CurrentState.Medium != TraversalMedium.Unknown;
 
         if (!shouldFly)
         {
@@ -915,16 +929,12 @@ public partial class NavMotor
             && request.IsRequestingSwim;
     }
 
-    private void UpdateControlledDescentState(in TrekRequest request)
+    private bool CanControlDescent(in TrekRequest request)
     {
         FallLocomotion fall = Handler.Fall;
-        fall.IsControlledDescending = fall.IsEnabled
-            && fall.CanControlDescent
-            && request.IsRequestingControlledDescent
-            && IsInGas
-            && IsFalling
-            && !IsFlying
-            && !IsClimbing
+        // A blocked fall can remain airborne at rest. Require motion before braking again.
+        return request.IsRequestingControlledDescent && fall.IsEnabled && fall.CanControlDescent
+            && IsFalling && Handler.Move.FrameVelocity.Y != Fixed64.Zero
             && fall.ControlledDescentTerminalSpeed > Fixed64.Zero
             && fall.ControlledDescentDeceleration > Fixed64.Zero;
     }

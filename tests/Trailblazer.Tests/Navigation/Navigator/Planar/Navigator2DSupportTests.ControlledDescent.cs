@@ -64,10 +64,11 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         using var restoredContext = Scene();
-        var profile = new LocomotionProfile2D(Settings).WithFall(Fixed64.Two)
+        var profile = new LocomotionProfile2D(Settings)
             .WithControlledDescent(Fixed64.One, (Fixed64)8).WithMove();
         using var host = new Host(profile.CreateForActor(), context);
         using var restored = new Host(profile.CreateForActor(), restoredContext);
+        host.Locomotion.Forces.TerminalVelocity = Fixed64.Two;
         Step(context, host, default);
         Step(context, host, default);
         Step(context, host, default(NavigationInput2D).WithControlledDescent());
@@ -140,7 +141,8 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         context.SetFrameRate(2);
-        var settings = new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, Fixed64.FromRaw(6), Fixed64.Zero);
+        context.Forces.GravityForce = Fixed64.FromRaw(6);
+        var settings = NavigationMotorSettings2D.SideView(Fixed64.Zero);
         var profile = new LocomotionProfile2D(settings).WithControlledDescent(Fixed64.MinIncrement, Fixed64.MinIncrement);
         using var host = new Host(profile, context);
         var deploy = default(NavigationInput2D).WithControlledDescent();

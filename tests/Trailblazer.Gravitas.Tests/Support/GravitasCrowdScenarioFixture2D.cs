@@ -23,6 +23,7 @@ internal sealed class GravitasCrowdScenarioFixture2D : IDisposable
         Navigation = TrailblazerWorldContext.Attach(_world);
         Physics = GravitasWorldContext.Attach(_world);
         GravitasPlanarPhysicsFixture.Configure(Navigation, Physics);
+        Navigation.Forces.GravityForce = Fixed64.One;
         var configuration = new GridConfiguration(new Vector3d(-2, 0, -2), new Vector3d(actorCount * 2 + 2, 0, 4));
         if (!_world.TryAddGrid(configuration, out _))
             throw new InvalidOperationException("Crowd grid registration failed.");
@@ -53,7 +54,7 @@ internal sealed class GravitasCrowdScenarioFixture2D : IDisposable
         Navigators = new GravitasNavigator2D[actorCount];
         var profile = new NavigationAgentProfile2D(NavigationMode2D.SideView, Fixed64.Half,
             Fixed64.One, Fixed64.Zero, Fixed64.Zero, Fixed64.Half, TraversalMedia.Solid, TraversalCapability.None);
-        var settings = new NavigationMotorSettings2D((Fixed64)16, Fixed64.Zero, Fixed64.One, Fixed64.Zero);
+        var settings = NavigationMotorSettings2D.SideView((Fixed64)16);
         for (int i = 0; i < actorCount; i++)
         {
             var center = new Vector2d((Fixed64)(i * 2), Fixed64.One + Fixed64.Half);

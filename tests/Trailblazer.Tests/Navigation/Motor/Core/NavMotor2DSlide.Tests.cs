@@ -9,7 +9,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 
 public sealed class NavMotor2DSlideTests
 {
-    private static readonly NavigationMotorSettings2D Settings = new(Fixed64.Two, default, (Fixed64)16, (Fixed64)4);
+    private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView(Fixed64.Two, (Fixed64)4);
     private static readonly Fixed64 Threshold = Fixed64.FromFraction(3, 4);
     private static readonly NavigationSupport2D Floor = new(default, Vector2d.Forward, default);
 
@@ -282,6 +282,7 @@ public sealed class NavMotor2DSlideTests
     {
         var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         return context;
     }
 

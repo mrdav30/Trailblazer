@@ -15,7 +15,14 @@ namespace Trailblazer.Navigation.Motor;
 /// <summary>Provides the same module discovery and transient reset operations in both dimensions.</summary>
 public abstract class LocomotionHandlerBase
 {
-    private protected LocomotionHandlerBase() { }
+    private protected LocomotionHandlerBase() => Forces = new LocomotionForces(this);
+
+    /// <summary>Gets this actor's gravity and ordinary fall speed overrides.</summary>
+    public LocomotionForces Forces { get; private protected set; }
+
+    internal WorldForces? Environment { get; private protected set; }
+
+    internal abstract void RequireForceChange();
 
     /// <summary>
     /// Gets the currently installed locomotion kinds.

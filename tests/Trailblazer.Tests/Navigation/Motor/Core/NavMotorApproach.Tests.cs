@@ -68,8 +68,7 @@ public sealed class NavMotorApproachTests : IDisposable
         var move = spatial.Motor.Handler.Move;
         move.MaxGroundAcceleration = MoveLocomotion.DefaultMaxGroundAcceleration;
         var context = TestWorld.Context;
-        var profile = new LocomotionProfile2D(new NavigationMotorSettings2D(
-            move.MaxSidewaysSpeed, default, default, default)).WithMove();
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(move.MaxSidewaysSpeed)).WithMove();
         var planar = new NavMotor2D(context, NavigationMode2D.TopDown,
             new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable), profile);
         foreach (int sign in new[] { 1, 1, -1, -1, -1, 0 })

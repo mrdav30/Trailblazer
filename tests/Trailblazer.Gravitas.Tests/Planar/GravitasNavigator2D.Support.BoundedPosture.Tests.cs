@@ -210,7 +210,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         SolidBody2D body = CreateKinematic(physics, Vector2d.Zero, HostY, new LSCircleCollider2D(Fixed64.Half));
         using var navigator = new GravitasNavigator2D(navigation, body, MapId,
             new Guid("3040c3be-0b7c-4600-91d2-f63c25bc189f"), profile,
-            new NavigationMotorSettings2D(Fixed64.One, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero));
+            NavigationMotorSettings2D.TopDown(Fixed64.One));
         AdvanceRider(navigation, physics, navigator, Vector2d.Zero);
         var replacement = new NavigationAgentProfile2D(profile.Mode, Fixed64.Quarter, Fixed64.Zero,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, profile.AllowedMedia, profile.Capabilities);

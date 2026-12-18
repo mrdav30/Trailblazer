@@ -203,8 +203,8 @@ public partial class NavMotor : IRecordable
     public void BindContext(TrailblazerWorldContext context)
     {
         TrailblazerWorldContext.ThrowIfUnusable(context);
-        _context = context;
         _handler.BindContext(context);
+        _context = context;
     }
 
     private TrailblazerWorldContext RequireContext() => _context!;

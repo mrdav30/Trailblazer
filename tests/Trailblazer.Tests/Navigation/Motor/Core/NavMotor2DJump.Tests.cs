@@ -13,12 +13,13 @@ public sealed class NavMotor2DJumpTests
 {
     private static readonly NavigationInput2D Launch = new(null, true);
     private static readonly NavigationInput2D Hold = default(NavigationInput2D).WithJumpHeld();
-    private static readonly NavigationMotorSettings2D Settings = new(Fixed64.Two, default, (Fixed64)8, (Fixed64)4);
+    private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView(Fixed64.Two, (Fixed64)4);
 
     [Fact]
     public void PlanarModulesHonorDisableThroughTheSameContractAsSpatialModules()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = (Fixed64)8;
         var profile = new LocomotionProfile2D(Settings).WithMove().WithJump();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
         var move = Assert.IsAssignableFrom<ILocomotion>(profile.Move);
@@ -35,8 +36,7 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void SharedConfigurationCreatesIndependentLiveModulesAndProtectsFrameOwnership()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
+        using var context = CreateContext(8);
         var profile = new LocomotionProfile2D(Settings).WithJump().WithMove();
         var first = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
         Step(context, first, new NavigationInput2D(Vector2d.Right, true));
@@ -87,8 +87,7 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void DisabledModulesDoNotRefillLaunchesOrRestoreTransientMotion()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
+        using var context = CreateContext(8);
         var profile = new LocomotionProfile2D(Settings).WithMove().WithJump();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
         Step(context, motor, Launch);
@@ -124,6 +123,7 @@ public sealed class NavMotor2DJumpTests
     public void ModuleRecordsPopulateDetachedInstancesAndRejectPartialMotorRestore(bool memoryPack)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = (Fixed64)8;
         var profile = new LocomotionProfile2D(Settings).WithMove().WithJump();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
         Step(context, motor, new NavigationInput2D(Vector2d.Right, true));
@@ -153,6 +153,7 @@ public sealed class NavMotor2DJumpTests
     public void TunedJumpMatchesTheSpatialArc(bool held, int peakSixteenths)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = (Fixed64)8;
         context.SetFrameRate(32);
         var motor = Create(context, new JumpLocomotion2D(Fixed64.One, Fixed64.Zero, Fixed64.Zero));
         Step(context, motor, Launch);
@@ -175,9 +176,8 @@ public sealed class NavMotor2DJumpTests
     public void RejectingOnlyTheExtraImpulseDoesNotSpendTheSecondLaunch(
         bool tuned, int firstHeight, int requestedHeight, int acceptedHeight, int retrySpeed)
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
-        var settings = new NavigationMotorSettings2D(default, default, (Fixed64)16, (Fixed64)4, 2);
+        using var context = CreateContext(16);
+        var settings = NavigationMotorSettings2D.SideView(default, (Fixed64)4, 2);
         var profile = new LocomotionProfile2D(settings);
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), tuned ? profile.WithJump() : profile);
         Step(context, motor, Launch);
@@ -204,13 +204,12 @@ public sealed class NavMotor2DJumpTests
 #endif
     public void SwitchingFromImpulseToASlowerSpeedResetPreservesUnassistedAscentAndRetry(bool memoryPack)
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
-        var settings = new NavigationMotorSettings2D(default, default, (Fixed64)16, (Fixed64)4, 2);
+        using var context = CreateContext(16);
+        var settings = NavigationMotorSettings2D.SideView(default, (Fixed64)4, 2);
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default),
             new LocomotionProfile2D(settings).WithJump());
         Step(context, motor, Launch);
-        var slower = new NavigationMotorSettings2D(default, default, (Fixed64)16, (Fixed64)3, 2);
+        var slower = NavigationMotorSettings2D.SideView(default, (Fixed64)3, 2);
         motor.SetLocomotionProfile(new LocomotionProfile2D(slower));
         Step(context, motor, Launch);
         Assert.Equal((Fixed64)3, motor.Velocity.Y);
@@ -233,12 +232,11 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void RetuningDuringAscentCannotStretchTheLaunchedHoldWindow()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
+        using var context = CreateContext(8);
         var jump = new JumpLocomotion2D(Fixed64.One, Fixed64.Half, default);
         var motor = Create(context, jump);
         Step(context, motor, Launch);
-        var slower = new NavigationMotorSettings2D(default, default, (Fixed64)8, Fixed64.One);
+        var slower = NavigationMotorSettings2D.SideView(default, Fixed64.One);
         motor.SetLocomotionProfile(new LocomotionProfile2D(slower).WithJump(jump));
         for (int i = 0; i < 4; i++)
             Step(context, motor, Hold);
@@ -267,8 +265,7 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void RemovingJumpBeforeTheApexPreservesAscentWithoutStartingCooldown()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
+        using var context = CreateContext(8);
         var profile = new LocomotionProfile2D(Settings).WithJump();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
         Step(context, motor, Launch);
@@ -286,8 +283,9 @@ public sealed class NavMotor2DJumpTests
     public void LaunchBelowOnePositionIncrementCannotSpendAnAllowance(bool tuned)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = Fixed64.One;
         var speed = tuned ? Fixed64.MinIncrement : context.DeltaTime + Fixed64.MinIncrement;
-        var tiny = new NavigationMotorSettings2D(default, default, Fixed64.One, speed);
+        var tiny = NavigationMotorSettings2D.SideView(default, speed);
         var profile = new LocomotionProfile2D(tiny);
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), tuned ? profile.WithJump() : profile);
         Step(context, motor, Launch);
@@ -299,9 +297,8 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void EnablingImpulseTuningInAirUsesUpForTheUnspentLaunch()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
-        var settings = new NavigationMotorSettings2D(default, default, (Fixed64)16, (Fixed64)4, 2);
+        using var context = CreateContext(16);
+        var settings = NavigationMotorSettings2D.SideView(default, (Fixed64)4, 2);
         var profile = new LocomotionProfile2D(settings);
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
         Step(context, motor, Launch);
@@ -313,9 +310,8 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void DirectedLaunchAndSecondImpulseKeepTheirAxisAndRespectHorizontalClipping()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
-        var settings = new NavigationMotorSettings2D((Fixed64)4, default, (Fixed64)16, (Fixed64)5, 2);
+        using var context = CreateContext(16);
+        var settings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)5, 2);
         var profile = new LocomotionProfile2D(settings).WithMove()
             .WithJump(new JumpLocomotion2D(default, Fixed64.Half, Fixed64.One));
         var normal = new Vector2d(Fixed64.FromFraction(-3, 5), Fixed64.FromFraction(4, 5));
@@ -338,9 +334,8 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void CooldownStartsOnFirstFallAfterAJumperLeavesAnUnusedLaunch()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
-        var settings = new NavigationMotorSettings2D(default, default, (Fixed64)16, (Fixed64)4, 2);
+        using var context = CreateContext(16);
+        var settings = NavigationMotorSettings2D.SideView(default, (Fixed64)4, 2);
         var profile = new LocomotionProfile2D(settings).WithJump(new JumpLocomotion2D(default, Fixed64.Half, default));
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
         Step(context, motor, Launch);
@@ -364,8 +359,7 @@ public sealed class NavMotor2DJumpTests
 #endif
     public void WideClockSlopeHoldRestoresOnlyAfterCompleteValidation(bool memoryPack, int sign)
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
+        using var context = CreateContext(8);
         TimingTestUtility.SetTime(context, int.MaxValue, new ChronicleTimestamp(3155760000L, 0x80000000u));
         var normal = new Vector2d(Fixed64.FromFraction(sign * 3, 5), Fixed64.FromFraction(4, 5));
         var start = new NavigationMotionResult2D(default, NavigationSupportStatus.Found,
@@ -413,8 +407,7 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void UnrepresentableExtraImpulseKeepsTheGravityStep()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
+        using var context = CreateContext(16);
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), Profile(Fixed64.Half));
         Step(context, motor, Launch);
         motor.SetLocomotionProfile(Profile(Fixed64.MinIncrement));
@@ -423,13 +416,14 @@ public sealed class NavMotor2DJumpTests
         motor.Locomotion.IsGrounded.Should().BeTrue();
 
         static LocomotionProfile2D Profile(Fixed64 speed) =>
-            new LocomotionProfile2D(new NavigationMotorSettings2D(default, default, (Fixed64)16, speed, 2)).WithJump();
+            new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default, speed, 2)).WithJump();
     }
 
     [Fact]
     public void IdleAndAbortedJumpsDoNotPublishCooldownOrLaunchVelocity()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
+        context.Forces.GravityForce = (Fixed64)8;
         var motor = Create(context, JumpLocomotion2D.Default);
         context.Simulate();
         motor.PrepareFrameMotion(Launch);
@@ -453,8 +447,7 @@ public sealed class NavMotor2DJumpTests
     [Fact]
     public void RepeatedLaunchAndHoldStepsAllocateNothingAfterWarmup()
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
-        context.SetFrameRate(16);
+        using var context = CreateContext(8);
         var motor = Create(context, new JumpLocomotion2D(Fixed64.One, Fixed64.Zero, Fixed64.Half));
         Action arc = () =>
         {
@@ -466,6 +459,14 @@ public sealed class NavMotor2DJumpTests
             arc();
         AllocationTestUtility.MeasureAllocatedBytes(arc).Should().Be(0);
         motor.Locomotion.IsGrounded.Should().BeTrue();
+    }
+
+    private static TrailblazerWorldContext CreateContext(int gravity)
+    {
+        var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)gravity;
+        return context;
     }
 
     private static NavMotor2D Create(TrailblazerWorldContext context, JumpLocomotion2D jump) =>

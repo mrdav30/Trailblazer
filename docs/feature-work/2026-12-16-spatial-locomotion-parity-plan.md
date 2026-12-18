@@ -6,7 +6,7 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Phase 1 is complete. Next up is Phase 2, shared environmental forces.**
+**Phases 1 and 2 are complete. Next up is Phase 3, jump lifetime.**
 This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger contract from either dimension and keep differences that
@@ -106,94 +106,78 @@ retained their traces. Their small timing differences varied across runs.
 
 ## Phase 2 — Share environmental forces
 
-Run a low-gravity world alongside an ordinary one. A side-view and a spatial
-actor in the same world inherit its gravity and ordinary terminal speed.
-Changing one actor's limit leaves its gravity alone. Clearing that override
-makes the actor follow the world's **current** limit again.
+**Complete.** Each context publishes its own
+[gravity and ordinary fall speed](../site/guides/Gravity.md) at the start of
+`Simulate()`. The [world record](../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/WorldForces.cs)
+keeps current and queued settings. Reset restores about 9.8 units/s² and
+53 units/s in that world. Top-down never integrates vertical gravity.
 
-Today [LocomotionForces](../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/LocomotionForces.cs)
-uses process-wide mutable defaults. Side-view takes gravity from settings,
-starts uncapped and copies the constant 53 when `WithFall()` is called.
-Both motors already share [FallSpeed.Clamp](../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs).
-The gap is who supplies its inputs.
+### What the actor inherits
 
-### Give each world its own defaults
+Both handlers use [LocomotionForces](../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/LocomotionForces.cs).
+An actor can pin gravity and fall speed independently. A null limit means
+uncapped, zero stops ordinary descent and negative values throw. Clear an
+override to inherit again. Changing the profile keeps the overrides.
+Prepared motion locks actor edits through commit or abort.
 
-1. Move mutable defaults onto [TrailblazerWorldContext](../../src/Trailblazer/Runtime/TrailblazerWorldContext.cs).
-   Start each world at the built-in gravity magnitude (about 9.8 units/s²)
-   and terminal speed (53 units/s). Keep constants shared. Retire the static
-   mutable source and avoid storing live state on shared context settings.
-2. Reuse `LocomotionForces` on both handlers. Resolve each property from
-   the actor's explicit override or its bound world. Make inheritance the
-   default for new side-view and spatial actors. Migrate explicit planar
-   gravity and fall limits to actor overrides. Remove competing force fields
-   from settings and Fall once their callers use the shared owner. Give
-   ordinary fall speed three distinct choices.
+The [two-world test](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/Forces/LocomotionForces.Tests.cs)
+reverses actor order at 16 Hz. At gravity 16 and limit 3, both motors give
+the scout speeds 1, 2, 3, 3 and the uncapped diver 1, 2, 3, 4. The other
+world's scout reaches 2 under gravity 8. Lowering the first limit to 2 and
+clearing the diver's override gives 2, 2 and 2½ on step five.
 
-   | Actor choice | When the world's limit changes |
-   | --- | --- |
-   | Inherit | Follow the new cap or the world's uncapped setting. |
-   | Fixed limit | Keep the chosen downward speed limit. |
-   | Uncapped | Keep applying gravity without a terminal speed clamp. |
+### Accepted motion and replay
 
-   Support uncapped fall at world and actor level. Clearing either local
-   override resumes inheritance independently. Preserve the spatial meaning
-   of a zero cap, which stops downward speed. Test negative inputs against
-   today's spatial clamp and planar validation before aligning them. Never
-   use zero, a missing field or a very large number to mean uncapped.
-3. Publish world changes at a deterministic fixed-frame boundary. All actors
-   in a tick must see the same world values, regardless of preparation order.
-   An edit between prepare and commit cannot change prepared motion. Check
-   direct handler edits, profile replacement, actor reuse, reset, disposal
-   and binding to a different world. Preserve overrides on ordinary module
-   swaps. A new actor must never inherit another actor's overrides.
-4. Separate planar mode selection from gravity. [Settings validation](../../src/Trailblazer/Navigation/Navigator/Planar/NavigationMotorSettings2D.cs)
-   and [profile construction](../../src/Trailblazer/Navigation/Motor/Locomotion/Profiles/LocomotionProfile2D.cs)
-   currently use its magnitude to distinguish modes or install Fall and
-   Platform. Resolve eligibility from the mode even when gravity is inherited.
-   Top-down must gain no vertical motion or side-view modules.
+- Both motors use [FallSpeed](../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
+  after held input. Keep planar fused rounding and spatial step rounding.
+  Full acceptance retains integrated speed even when travel rounds to zero.
+  Halving a 1/16 fall without support yields speed 1½ on the next step,
+  including after restore. A blocked descent clears braking. Grounding,
+  carrier motion and explicit host pushes retain their own evidence.
+- Fall controls braking and reporting. Gravity and its ordinary cap still
+  apply when Fall is disabled. An unrepresentable uncapped fall rejects
+  preparation. A climb release rechecks flight after host callbacks.
+- Restore the clock and environment before actors. JSON and MemoryPack
+  preserve inherited, pinned and uncapped choices. The
+  [Gravitas tests](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Forces.Tests.cs)
+  check gravity once per actor across restore in separate physics worlds.
+  See [migration](../MIGRATION.md#check-falling-speed-and-replay) for
+  settings factories, changed defaults and snapshot requirements.
 
-### Prove the motion and restore it
+### Phase 2 verification
 
-Start airborne at rest at 16 Hz. Read downward speed in units/s after each
-accepted step. Run the same example through both motors.
+On both Windows and Linux (WSL), 4,420 Release and 4,253 ReleaseLean tests
+passed per OS with local LSF sources. Both assemblies met the 100% line,
+branch and executable-method gates. All four planar frame scenarios passed
+a dry run in each Windows profile. The guide example reproduced all 15
+steps in both profiles. DocFX built without warnings and the assembled
+Pages check passed for 509 pages and 36 required files.
 
-| Actor | World gravity (units/s²) | World limit (units/s) | Actor choice | First four speeds |
-| --- | ---: | ---: | --- | --- |
-| Scout | 16 | 3 | Inherit | 1, 2, 3, 3 |
-| Diver | 16 | 3 | Uncapped | 1, 2, 3, 4 |
-| Scout in a second world | 8 | Uncapped | Inherit | ½, 1, 1½, 2 |
+### Full-frame comparison
 
-Lower the first world's limit to 2 and clear the diver's override. On step
-five both actors there fall at 2. The other scout reaches 2½. Interleave
-both contexts, reverse actor order and reset just one world.
+Compared with `3233abf` on WSL Linux, .NET 10 Release, local LSF sources,
+tiering off. Each pinned CPU ran eight processes per revision, alternating
+order. Timing included simulation through late simulation after warmup. Each
+fall run used 4,096 cycles of 32 accepted steps and one stationary landing
+at 16 Hz, gravity 16, limit 3. Each cycle descended 93/16 units. The Phase 1
+controls used 131,072 frames. All traces matched and allocated **0 B** in
+the measured loops.
 
-- Leave falling state and controlled descent tuning on Fall. Disabling Fall
-  must not suspend ordinary gravity or its limit. Check controlled braking
-  and release, a tighter limit mid-fall, the last representable uncapped step
-  and overflow before mutation. Preserve planar fused rounding and spatial
-  step rounding. Compare [existing fall traces](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFall.Tests.cs).
-- Clip a downward step by half without support. Planar retains motor speed
-  while spatial resumes from accepted velocity. Compare the following step
-  and replay against full acceptance, landing and sub-step travel that rounds
-  to zero. Choose a shared rule that respects clipping without losing small
-  accelerations. Record any necessary difference.
-- Trace the resolved forces through Jump, Fly, Water and Climb where applicable.
-  Protect height-derived spatial impulses and speed-driven planar jumps.
-  Gravitas continues to resolve the requested motion with gravity applied once.
-- Restore the world environment alongside the host clock before populating
-  actors. Persist each actor's override choices independently of the effective
-  value. Save an inherited and a pinned actor with identical limits, plus an
-  uncapped actor. Change the world after load to prove the three stay distinct.
-  Validate malformed records before mutation.
+| Workload | Baseline CPU 2 / 3 (ns per frame) | Phase 2 CPU 2 / 3 |
+| --- | ---: | ---: |
+| Side-view fall | 859 / 866 | 837 / 839 |
+| Spatial fall | 950 / 958 | 954 / 952 |
+| Spatial walk | 1,502 / 1,507 | 1,483 / 1,487 |
+| Spatial tap | 1,023 / 1,028 | 1,025 / 1,026 |
+| Spatial hold | 999 / 1,005 | 1,001 / 1,002 |
+| Side-view settings | 859 / 855 | 864 / 854 |
+| Side-view matched impulse | 878 / 884 | 895 / 882 |
+| Side-view tuned hold | 988 / 952 | 993 / 990 |
 
-Teach the two-world example in [Gravity](../site/guides/Gravity.md). Replace
-the advice about process-wide settings and explain the difference between
-acceleration and maximum speed. Update [Overview](../site/guides/Overview.md#one-world-one-context),
-both motor entry points, [side-view Fall](../site/guides/Navigator.md#limit-side-view-fall-speed)
-and [Serialization](../site/guides/Serialization.md). Show how callers move
-from `GlobalForces`, explicit planar gravity and `WithFall` to the new model,
-including how to retain previously uncapped motion.
+The initial spatial fall cost prompted reuse of the validated world and
+passing traversal conditions by reference. Final spatial fall differences
+were under 1%. [TRB-Benchmark-021](benchmark-signal-hardening-backlog.md#trb-benchmark-021---isolate-tuned-side-view-jump-time)
+tracks the smaller, variable tuned Jump signal.
 
 ## Phase 3 — Separate jump input from actor state
 

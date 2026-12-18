@@ -25,7 +25,7 @@ public readonly struct LocomotionProfile2D
         Settings = settings;
         Move = move ?? new MoveLocomotion2D();
         Jump = jump ?? (settings.JumpSpeed > Fixed64.Zero ? new JumpLocomotion2D() : null);
-        if (settings.Gravity > Fixed64.Zero)
+        if (settings.Mode == NavigationMode2D.SideView)
         {
             platform ??= new PlatformLocomotion2D(transferOnJump: false);
             fall ??= new FallLocomotion2D();
@@ -96,14 +96,10 @@ public readonly struct LocomotionProfile2D
     /// <summary>Gets the required side-view Fall module, or null for top-down motion.</summary>
     public FallLocomotion2D? Fall { get; }
 
-    /// <summary>Applies the spatial default terminal speed without changing controlled descent.</summary>
-    public LocomotionProfile2D WithFall() => WithFall(GlobalEnvironmentForces.DefaultTerminalVelocity);
+    /// <summary>Installs a fresh Fall module with the current controlled descent tuning.</summary>
+    public LocomotionProfile2D WithFall() => WithFall(Fall?.CreateForActor() ?? FallLocomotion2D.Default);
 
-    /// <summary>Sets a positive ordinary downward speed limit without changing controlled descent.</summary>
-    public LocomotionProfile2D WithFall(Fixed64 terminalSpeed) =>
-        WithFall(Fall?.WithLimit(terminalSpeed) ?? new FallLocomotion2D(terminalSpeed));
-
-    /// <summary>Replaces all Fall tuning. Pass null to restore uncapped gravity without descent control.</summary>
+    /// <summary>Replaces Fall tuning. Pass null to restore ordinary descent without control.</summary>
     public LocomotionProfile2D WithFall(FallLocomotion2D? fall) => new(Settings, Move, Jump, fall, Platform, Slide, Fly, Water, Climb);
 
     /// <summary>Gets optional steep-slope locomotion for side-view actors.</summary>
@@ -177,20 +173,19 @@ public readonly struct LocomotionProfile2D
 
     /// <summary>Returns a profile with ordinary fall behavior and the same movement and jump tuning.</summary>
     public LocomotionProfile2D WithoutControlledDescent() =>
-        WithFall(Settings.Gravity == Fixed64.Zero && Fall?.TerminalSpeed == null
+        WithFall(Settings.Mode == NavigationMode2D.TopDown
             ? null : Fall!.WithControl(Fixed64.Zero, Fixed64.Zero, Fixed64.Zero));
 
     /// <summary>Returns a profile that disables native jump input and keeps all other tuning.</summary>
     public LocomotionProfile2D WithoutJump() => Jump != null
-        ? new LocomotionProfile2D(new NavigationMotorSettings2D(
-            Settings.MoveSpeed, Settings.TurnRateRadians, Settings.Gravity, Fixed64.Zero, Settings.MaxJumpCount),
+        ? new LocomotionProfile2D(NavigationMotorSettings2D.SideView(Settings.MoveSpeed, maxJumpCount: Settings.MaxJumpCount),
             Move, null, Fall, Platform, Slide, Fly, Water, Climb)
         : this;
 
     internal void Validate(NavigationMode2D mode)
     {
         ChronicleGuard.ThrowIfNull(Move, nameof(Move));
-        Settings.Validate(mode);
+        ChronicleGuard.ThrowIfArgument(Settings.Mode != mode, nameof(mode));
         ChronicleGuard.ThrowIfArgument((mode == NavigationMode2D.TopDown) & (Fall != null | Platform != null | Slide != null | Climb != null),
             nameof(mode), "Fall, Platform, Slide and Climb require side-view locomotion.");
     }

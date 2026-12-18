@@ -16,8 +16,7 @@ public sealed partial class Navigator2DSupportTests
     public void ScheduledSideViewReturnsToTheExactFirstAnchorAfterCarrierMotion(PathAlgorithm algorithm)
     {
         using var context = GuidedStepScene(flat: true);
-        using var host = new Host(context, settings: new NavigationMotorSettings2D(Fixed64.Two,
-            Fixed64.Zero, (Fixed64)16, Fixed64.Zero));
+        using var host = new Host(context, settings: NavigationMotorSettings2D.SideView(Fixed64.Two));
         var carrier = new NavigationCarrier2D(7, 11, default, Vector2d.Zero);
         host.Sample(new NavigationSupport2D(Ground.Point, Vector2d.Forward, Fixed64.One, carrier));
         host.RefreshSupport();
@@ -87,7 +86,7 @@ public sealed partial class Navigator2DSupportTests
             .Should().Be(NavigationGuideStatus.Success);
         var moved = anchor + new Vector2d(Fixed64.Quarter, Fixed64.FromFraction(1, 16));
         using var host = new Host(context, pose: new NavigationPose2D(anchor, Fixed64.Zero),
-            settings: new NavigationMotorSettings2D(Fixed64.Two, Fixed64.Zero, (Fixed64)16, Fixed64.Zero));
+            settings: NavigationMotorSettings2D.SideView(Fixed64.Two));
         StartMovedSideViewConnector(context, host, anchor, moved);
         var leases = new NavigationWorldGraphLease?[context.Settings.MaxConcurrentSnapshotLeases];
         void ExhaustCapacity()

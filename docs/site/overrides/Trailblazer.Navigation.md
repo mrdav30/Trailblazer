@@ -18,7 +18,9 @@ physical motion.
 
 Use [navigation motors](../guides/NavMotor.md) directly when the host supplies
 movement input and resolves each fixed frame. `NavMotor2D` supports top-down and
-side-view movement, and `NavMotor` handles spatial movement.
+side-view movement, and `NavMotor` handles spatial movement. Side-view and
+spatial actors inherit [gravity and fall speed](../guides/Gravity.md) from their
+world. Override either value on the actor when needed.
 
 The optional `Trailblazer.Gravitas` assembly adds `GravitasNavigator2D` and
 `GravitasNavigator3D`. Read the

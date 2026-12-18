@@ -347,7 +347,7 @@ public sealed partial class Navigator2DSupportTests
         TraversalCapability capabilities = TraversalCapability.Fly | TraversalCapability.Swim)
     {
         var speed = (Fixed64)4;
-        var settings = mode == NavigationMode2D.SideView ? Settings : new NavigationMotorSettings2D(speed, default, default, default);
+        var settings = mode == NavigationMode2D.SideView ? Settings : NavigationMotorSettings2D.TopDown(speed);
         var body = new NavigationAgentProfile2D(mode, Fixed64.Quarter, default, default, default,
             mode == NavigationMode2D.SideView ? Fixed64.Half : default, TraversalMedia.Solid | TraversalMedia.AnyVolume,
             capabilities);

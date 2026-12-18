@@ -15,7 +15,7 @@ public sealed partial class Navigator2DSupportTests
     private static readonly NavigationAgentProfile2D Profile = new(NavigationMode2D.SideView, Fixed64.Quarter,
         Fixed64.Half, Fixed64.Quarter, Fixed64.Half, Fixed64.Half,
         TraversalMedia.Solid, TraversalCapability.Jump);
-    private static readonly NavigationMotorSettings2D Settings = new((Fixed64)4, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+    private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4);
     private static readonly NavigationSupport2D Ground = new(Vector2d.Zero, Vector2d.Forward, Fixed64.One);
 
     [Fact]
@@ -271,6 +271,7 @@ public sealed partial class Navigator2DSupportTests
     {
         var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         var grid = new GridConfiguration(new Vector3d(-4, 0, -4), new Vector3d(4, 1, 4));
         context.World.TryAddGrid(grid, out _).Should().BeTrue();
         var builder = new NavigationMapBuilder("side", grid).SetPlanarLayer(mode, 1, Fixed64.One);

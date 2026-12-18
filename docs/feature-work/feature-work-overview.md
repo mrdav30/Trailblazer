@@ -23,9 +23,9 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
-  - Spatial and side-view actors now keep rejected jumps. Next, give each
-    world its own gravity and fall speed defaults. Follow with actor state,
-    movement and guided actions across dimensions.
+  - Spatial and side-view actors keep rejected jumps and inherit gravity
+    and fall limits from their world. Next, separate jump input from each
+    actor's hold, cooldown and spent launches.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

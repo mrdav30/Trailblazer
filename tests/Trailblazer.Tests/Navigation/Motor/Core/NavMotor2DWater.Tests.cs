@@ -13,7 +13,7 @@ public sealed class NavMotor2DWaterTests
     private static readonly NavigationWaterContact2D Surface = NavigationWaterContact2D.SideView(default);
     private static readonly NavigationWaterContact2D Deep = NavigationWaterContact2D.SideView((Fixed64)10);
     private static readonly NavigationWaterContact2D Dry = NavigationWaterContact2D.Dry;
-    private static readonly NavigationMotorSettings2D Settings = new((Fixed64)4, default, (Fixed64)16, (Fixed64)4);
+    private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4);
 
     [Fact]
     public void SwimSharesSpatialDragBuoyancyAndAcceptedExposure()
@@ -34,7 +34,6 @@ public sealed class NavMotor2DWaterTests
         module.BuoyancyFactor = water.BuoyancyFactor;
         module.HoldBreathTime = water.HoldBreathTime;
         spatial.Handler.Move.WaterDragFactor = water.WaterDragFactor;
-        spatial.Handler.Forces.GravityForce = Settings.Gravity;
         var request = new TrekRequest { IsRequestingSwim = true, Rate = TrekRate.Fast, Direction = Vector3d.Up };
         context.Simulate();
         Assert.True(spatial.TryTraversal(request, out var motion, out _, out _));
@@ -95,9 +94,12 @@ public sealed class NavMotor2DWaterTests
         context.SetFrameRate(1);
         var water = WaterLocomotion2D.Default;
         var motor = Side(context, water, Dry);
-        var far = new NavigationPose2D(new Vector2d(Fixed64.MaxValue, Fixed64.MaxValue), default);
         context.Simulate();
-        motor.PrepareFrameMotion(default);
+        var fall = motor.PrepareFrameMotion(default).Target.Center.Y;
+        Assert.Equal((Fixed64)(-16), fall);
+        // Accept the downward step. Together with the maximum horizontal correction,
+        // its velocity exceeds the replayable vector length on both entry and refresh.
+        var far = new NavigationPose2D(new Vector2d(Fixed64.MaxValue, fall), default);
         Assert.Throws<OverflowException>(() => motor.CommitFrameMotion(Result(far, Deep)));
         Assert.Equal(Vector2d.Zero, motor.Pose.Center);
         context.LateSimulate();
@@ -105,6 +107,7 @@ public sealed class NavMotor2DWaterTests
         motor.PrepareFrameMotion(default);
         motor.CommitFrameMotion(Result(far, Dry));
         context.LateSimulate();
+        Assert.Equal(fall, motor.Velocity.Y);
         Assert.Throws<OverflowException>(() => motor.RefreshSupport(Result(far, Deep)));
         Assert.Equal(Dry, motor.Locomotion.WaterContact);
         Assert.False(water.IsInLiquid);
@@ -258,6 +261,7 @@ public sealed class NavMotor2DWaterTests
     {
         var world = TrailblazerWorldContext.CreateOwned();
         world.SetFrameRate(16);
+        world.Forces.GravityForce = (Fixed64)16;
         return world;
     }
 

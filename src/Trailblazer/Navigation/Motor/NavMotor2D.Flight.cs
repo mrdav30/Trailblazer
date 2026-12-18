@@ -57,7 +57,7 @@ public sealed partial class NavMotor2D
         var target = new Vector2d(direction.X * fly.MaxFlySpeed,
             FlightControl.VerticalSpeed(direction.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed));
         var velocity = Accelerate(current, target, fly.MaxFlyAcceleration, delta);
-        var gravity = FlightControl.ResidualGravity(Locomotion.Profile.Settings.Gravity * delta, fly.GravityCompensation);
+        var gravity = FlightControl.ResidualGravity(Locomotion.Forces.Gravity * delta, fly.GravityCompensation);
         return Add(velocity, new Vector2d(Fixed64.Zero, -gravity));
     }
 }

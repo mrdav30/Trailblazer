@@ -213,6 +213,7 @@ public sealed partial class Navigator2DSupportTests
         var grid = new GridConfiguration(GuidedGrid.BoundsMin, new Vector3d(2, 1, 1));
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         context.World.TryAddGrid(grid, out _).Should().BeTrue();
         var policy = new NavigationAreaPolicy(SideViewPolicy, new[] { new NavigationAreaRule(true, Fixed64.Zero) });
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(policy, 1, 1)).Should().BeTrue();
@@ -272,7 +273,7 @@ public sealed partial class Navigator2DSupportTests
         using var context = GuidedStepScene();
         var start = descending ? HighAnchor : Vector2d.Zero;
         var end = descending ? Vector2d.Zero : HighAnchor;
-        var settings = new NavigationMotorSettings2D(Fixed64.Two, Fixed64.Zero, (Fixed64)16, (Fixed64)4);
+        var settings = NavigationMotorSettings2D.SideView(Fixed64.Two, (Fixed64)4);
         using var host = new Host(context, settings: settings, pose: new NavigationPose2D(start, Fixed64.Zero));
         host.Sample(SupportAt(start));
         host.RefreshSupport();
@@ -406,7 +407,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene();
         var speed = timing == "partial" ? Fixed64.Two : (Fixed64)4;
-        using var host = new Host(context, settings: new NavigationMotorSettings2D(speed, Fixed64.Zero, (Fixed64)16, (Fixed64)4));
+        using var host = new Host(context, settings: NavigationMotorSettings2D.SideView(speed, (Fixed64)4));
         host.Sample(SupportAt(Vector2d.Zero));
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
@@ -462,7 +463,7 @@ public sealed partial class Navigator2DSupportTests
             .Should().Be(NavigationGuideStatus.Success);
         var speed = tiny ? Fixed64.FromRaw(16) : (Fixed64)32;
         using var host = new Host(context, pose: new NavigationPose2D(start, Fixed64.Zero),
-            settings: new NavigationMotorSettings2D(speed, Fixed64.Zero, (Fixed64)16, (Fixed64)4));
+            settings: NavigationMotorSettings2D.SideView(speed, (Fixed64)4));
         host.Sample(Ground);
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
@@ -489,7 +490,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene();
         using var host = new Host(context,
-            settings: new NavigationMotorSettings2D(Fixed64.Zero, Fixed64.Zero, (Fixed64)16, Fixed64.Zero));
+            settings: NavigationMotorSettings2D.SideView(Fixed64.Zero));
         host.Sample(Ground);
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
@@ -543,9 +544,8 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
 
-        // Pause the crossing and clip gravity at the bend. The guide survives with a falling motor.
-        host.SetLocomotionProfile(new LocomotionProfile2D(new NavigationMotorSettings2D(
-            Fixed64.Zero, Fixed64.Zero, Settings.Gravity, Settings.JumpSpeed)));
+        // Block the entire descent at the bend. The guide survives, but the motor gains no falling speed.
+        host.SetLocomotionProfile(new LocomotionProfile2D(NavigationMotorSettings2D.SideView(Fixed64.Zero, Settings.JumpSpeed)));
         context.Simulate();
         host.PrepareFrameMotion();
         var fallingTarget = Bend - Vector2d.Forward * Fixed64.FromFraction(1, 16);
@@ -554,17 +554,25 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
+        host.Locomotion.Fall!.IsFalling.Should().BeFalse();
 
         host.SetLocomotionProfile(new LocomotionProfile2D(Settings)
             .WithMove(gradual ? new MoveLocomotion2D((Fixed64)64, Fixed64.One, maxAirSpeed: Fixed64.Zero) : null)
             .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
-        Step(context, host, new NavigationInput2D(manual ? -Vector2d.Right : null, false).WithControlledDescent());
-        var expected = manual ? fallingTarget : Bend + Vector2d.Right * Fixed64.Quarter;
+        var input = new NavigationInput2D(manual ? -Vector2d.Right : null, false).WithControlledDescent();
+        Step(context, host, input);
+        var expected = manual ? fallingTarget - Vector2d.Right * Fixed64.Quarter : Bend + Vector2d.Right * Fixed64.Quarter;
         host.Request.Target.Center.Should().Be(expected);
         host.Pose.Center.Should().Be(expected);
         host.Facing.Should().Be(manual ? -Vector2d.Right : Vector2d.Right);
         if (manual)
+        {
             host.GuidanceStatus.Should().BeNull();
+            // After one accepted fall, controlled descent suppresses horizontal input.
+            Step(context, host, input);
+            host.Locomotion.Fall!.IsControlledDescending.Should().BeTrue();
+            host.Pose.Center.Should().Be(expected - Vector2d.Forward * Fixed64.FromFraction(1, 16));
+        }
         else
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(manual ? 0 : 1);
@@ -802,6 +810,7 @@ public sealed partial class Navigator2DSupportTests
     {
         var context = TrailblazerWorldContext.CreateOwned(settings: PlanarSchedulingTestSettings.Create());
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         context.World.TryAddGrid(GuidedGrid, out _).Should().BeTrue();
         var policy = new NavigationAreaPolicy(SideViewPolicy, new[] { new NavigationAreaRule(true, Fixed64.Zero) });
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(policy, 1, 1)).Should().BeTrue();

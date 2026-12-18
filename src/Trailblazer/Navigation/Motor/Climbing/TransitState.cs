@@ -84,6 +84,19 @@ public class TransitState
     public void Update(TrekCondition condition, TrekCondition? previous)
     {
         PreviousState = previous;
+        Apply(condition);
+    }
+
+    // The motor already has the prior contact. Avoid round-tripping two large
+    // contact snapshots through the public load/update entry point per step.
+    internal void Advance(in TrekCondition condition)
+    {
+        PreviousState = ToTrekCondition();
+        Apply(condition);
+    }
+
+    private void Apply(in TrekCondition condition)
+    {
         Medium = condition.Medium;
         SurfaceLevel = condition.SurfaceLevel;
         GroundState = condition.GroundState;

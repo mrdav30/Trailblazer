@@ -34,7 +34,7 @@ public sealed partial class Navigator2DSupportTests
             // Choose an even rounded displacement with a nonzero line residual for the exact midpoint clip.
             Fixed64 speed = Fixed64.FromRaw(((Fixed64)3).m_rawValue + (steep == descending ? -16 : 64));
             using var host = new Host(context, profile,
-                new NavigationMotorSettings2D(speed, Fixed64.Zero, (Fixed64)16, Fixed64.Zero),
+                NavigationMotorSettings2D.SideView(speed),
                 new NavigationPose2D(start, Fixed64.Zero));
             host.Sample(Ground);
             host.RefreshSupport();
@@ -99,7 +99,7 @@ public sealed partial class Navigator2DSupportTests
                 profile.Radius).Should().Be(NavigationVolumeAnchorStatus.Unavailable);
         }
         using var host = new Host(context, profile,
-            new NavigationMotorSettings2D(Fixed64.FromRaw(16), Fixed64.Zero, (Fixed64)16, Fixed64.Zero),
+            NavigationMotorSettings2D.SideView(Fixed64.FromRaw(16)),
             new NavigationPose2D(start, Fixed64.Zero));
         host.Sample(Ground);
         host.RefreshSupport();
@@ -124,7 +124,7 @@ public sealed partial class Navigator2DSupportTests
         context.Pathing.ResolveSideViewAnchor(source, profile, SideViewPolicy, SideViewBudget, out var start)
             .Should().Be(NavigationGuideStatus.Success);
         using var host = new Host(context, profile,
-            new NavigationMotorSettings2D(Fixed64.FromRaw(16), Fixed64.Zero, (Fixed64)16, Fixed64.Zero),
+            NavigationMotorSettings2D.SideView(Fixed64.FromRaw(16)),
             new NavigationPose2D(start, Fixed64.Zero));
         host.Sample(Ground);
         host.RefreshSupport();
@@ -190,6 +190,7 @@ public sealed partial class Navigator2DSupportTests
         Fixed64 rise = steep ? Fixed64.One : Fixed64.FromFraction(3, 4);
         var context = TrailblazerWorldContext.CreateOwned(settings: PlanarSchedulingTestSettings.Create());
         context.SetFrameRate(16);
+        context.Forces.GravityForce = (Fixed64)16;
         var metrics = GridTopologyMetrics.Rectangular(width, Fixed64.One, Fixed64.Two);
         var grid = new GridConfiguration(Vector3d.Zero,
             new Vector3d(width, Fixed64.One, split ? Fixed64.Zero : Fixed64.Two), topologyMetrics: metrics);

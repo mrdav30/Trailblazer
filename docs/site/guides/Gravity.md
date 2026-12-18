@@ -86,6 +86,13 @@ Gas is the traversal medium; those are controller states within it.
 
 ## Jump height and held input
 
+For a spatial actor,
+[resolve the requested launch](NavMotor.md#retry-a-blocked-jump) before counting
+it. A rising platform or the tail of the previous jump can move the actor upward
+without spending another jump. The
+[side-view example](Navigator.md#tune-side-view-jumps) shows the same check with
+a speed reset.
+
 Base jump speed is derived from configured gravity and
 `JumpLocomotion.BaseJumpHeight`. Before applying the jump, the motor clears
 existing downward output so a valid jump is not weakened by leftover descent in

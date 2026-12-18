@@ -718,6 +718,79 @@ public sealed class ClimbLocomotionTests : IDisposable
         slipCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DetachRequiresAcceptedTravelAlongTheLaunchAxis(bool horizontal)
+    {
+        var agent = CreateClimbingAgent();
+        var motor = agent.Motor;
+        motor.Handler.Climb!.ClimbResolver = new MutableClimbResolver { Snapshot = CreateLadderSnapshot() };
+        var jump = TestRequire.NotNull(motor.Handler.Jump);
+        jump.PerpendicularJumpAmount = horizontal ? Fixed64.One : Fixed64.Zero;
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Fast);
+        TestWorld.Context.LateSimulate();
+        int stops = 0, starts = 0;
+        motor.Events.OnStopClimb = () =>
+        {
+            Assert.False(motor.IsClimbing);
+            Assert.Equal(1, jump.JumpCount);
+            stops++;
+        };
+        motor.Events.OnStartJump = _ =>
+        {
+            Assert.Equal(1, stops);
+            starts++;
+        };
+        var request = new TrekRequest { IsRequestingClimb = true, IsRequestingJump = true };
+
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(horizontal ? step.Z < Fixed64.Zero : step.Y > Fixed64.Zero);
+        Assert.True(motor.IsClimbing);
+        Assert.Equal((0, 0), (stops, starts));
+        // A host correction upward does not move a horizontal jumper away from the ladder.
+        var clipped = horizontal ? Vector3d.Up * Fixed64.MinIncrement : Vector3d.Zero;
+        motor.FinalizeTraversal(clipped, Vector3d.Zero, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        Assert.True(motor.IsClimbing);
+        Assert.Equal(0, jump.JumpCount);
+        Assert.Equal((0, 0), (stops, starts));
+
+        TestWorld.Context.Simulate();
+        request.Origin = clipped;
+        Assert.True(motor.TryTraversal(request, out step, out _, out _));
+        motor.FinalizeTraversal(clipped + step, clipped, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        Assert.False(motor.IsClimbing);
+        Assert.Equal(1, jump.JumpCount);
+        Assert.Equal(!horizontal, jump.IsHoldingJump);
+        Assert.Equal((1, 1), (stops, starts));
+    }
+
+    [Fact]
+    public void RejectedDetachStillLosesGripWhenTheActorEntersWater()
+    {
+        var agent = CreateClimbingAgent();
+        var motor = agent.Motor;
+        motor.Handler.Climb!.ClimbResolver = new MutableClimbResolver { Snapshot = CreateLadderSnapshot() };
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Fast);
+        TestWorld.Context.LateSimulate();
+        int stops = 0, starts = 0;
+        motor.Events.OnStopClimb = () => stops++;
+        motor.Events.OnStartJump = _ => starts++;
+
+        TestWorld.Context.Simulate();
+        var request = new TrekRequest { IsRequestingClimb = true, IsRequestingJump = true };
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(step.Y > Fixed64.Zero);
+        motor.FinalizeTraversal(default, default, agent.Rotation, new TrekCondition { Medium = TraversalMedium.Liquid });
+        TestWorld.Context.LateSimulate();
+        Assert.False(motor.IsClimbing);
+        Assert.Equal((1, 0), (stops, starts));
+        Assert.True(motor.Handler.Jump!.CanJump);
+    }
+
     [Fact]
     public void Given_LedgeAffordance_When_JumpRequested_Then_DetachesWithJumpImpulse()
     {

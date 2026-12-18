@@ -22,6 +22,8 @@ public partial class NavMotor
     /// <remarks>
     /// This method opens a traversal phase for the current frame so duplicate motion accumulation is rejected
     /// until the host calls <see cref="FinalizeTraversal"/> or <see cref="AbortTraversalFrame"/>.
+    /// A proposed jump affects the requested displacement only. Finalization spends an accepted launch
+    /// and notifies observers after the host resolves the frame.
     /// The locomotion displacement already includes the fixed timestep.
     /// Neither displacement output is a physical force or impulse; do not apply another timestep or inverse-mass conversion.
     /// </remarks>
@@ -96,7 +98,7 @@ public partial class NavMotor
         return true;
     }
 
-    private void PrepareTraversalState(TrekRequest request)
+    private void PrepareTraversalState(in TrekRequest request)
     {
         TrailblazerLogger.DebugChannel.Info(
             $"NavMotor State: Grounded={IsOnSolid}, InAir={IsInGas}, InWater={IsInLiquid}, Flying={IsFlying}, InLimbo={InLimbo}, Velocity={Handler.Move.FrameVelocity}");
@@ -113,8 +115,8 @@ public partial class NavMotor
         if (InLimbo)
             Handler.IsInControl = false;
 
-        if (JumpModule?.IsCoolingDown == true)
-            JumpModule.UpdateCooldown();
+        if (JumpModule is { IsCoolingDown: true } jump)
+            _nextCooldown = JumpTiming.AdvanceCooldown(jump.CooldownTimer, DeltaTime, jump.CooldownTime);
 
         UpdateClimbState(request);
         UpdateFlightState(request);
@@ -124,21 +126,19 @@ public partial class NavMotor
 
     #region Traversal Force Resolution
 
-    private Vector3d ResolveTraversalForces(TrekRequest request, Vector3d? approachTarget)
+    private Vector3d ResolveTraversalForces(in TrekRequest request, Vector3d? approachTarget)
     {
         ComputeMovementForces(request);
         Vector3d approachCorrection = ResolveApproachCorrection(request, approachTarget);
 
-        // Releasing ends the current hold. Admission limits only govern new jumps.
-        if (JumpModule != null && !request.IsRequestingJump)
-            JumpModule.IsHoldingJump = false;
-
+        _releaseHold = !request.IsRequestingJump && JumpModule?.IsHoldingJump == true;
         ApplyEnvironmentalForces();
-        ApplyJumpForce(request);
+        if (request.IsRequestingJump && request.CanAffordJump && CanApplyJumpForce())
+            PrepareLaunch(approachCorrection);
         return approachCorrection;
     }
 
-    private Vector3d ResolveApproachCorrection(TrekRequest request, Vector3d? approachTarget)
+    private Vector3d ResolveApproachCorrection(in TrekRequest request, Vector3d? approachTarget)
     {
         if (!approachTarget.HasValue || !Handler.IsInControl)
             return Vector3d.Zero;
@@ -181,7 +181,7 @@ public partial class NavMotor
     /// This method determines whether the object is in control, calculates velocity adjustments,
     /// and applies constraints such as slope resistance and airborne drag.
     /// </remarks>
-    private void ComputeMovementForces(TrekRequest frameRequest)
+    private void ComputeMovementForces(in TrekRequest frameRequest)
     {
         bool steep = HasUncontrolledSlope;
         UpdateSlideState(steep);
@@ -234,7 +234,7 @@ public partial class NavMotor
     /// Determines the desired velocity based on input direction, movement constraints, and traversal state.
     /// </summary>
     /// <returns>The computed velocity vector that the object should move toward.</returns>
-    private Vector3d GetDesiredVelocity(TrekRequest frameRequest)
+    private Vector3d GetDesiredVelocity(in TrekRequest frameRequest)
     {
         if (IsFlying)
             return GetFlightVelocity(frameRequest);
@@ -285,7 +285,7 @@ public partial class NavMotor
         return Fixed3x3.TransformDirection(transposedMatrix, desiredLocalVelocity);
     }
 
-    private Vector3d GetClimbVelocity(TrekRequest frameRequest)
+    private Vector3d GetClimbVelocity(in TrekRequest frameRequest)
     {
         if (frameRequest.Rate == TrekRate.Stationary)
             return Vector3d.Zero;
@@ -337,7 +337,7 @@ public partial class NavMotor
         return toTarget.Normalized * climbModule.MaxClimbSpeed;
     }
 
-    private Vector3d GetSlidingVelocity(TrekRequest request, SlideLocomotion slide)
+    private Vector3d GetSlidingVelocity(in TrekRequest request, SlideLocomotion slide)
     {
         Vector3d normal = CurrentState.SurfaceNormal;
         Vector3d downhill = new Vector3d(normal.X, Fixed64.Zero, normal.Z).Normalized;
@@ -691,7 +691,7 @@ public partial class NavMotor
         // When jumping up we don't apply gravity for some time when the user is holding the jump button.
         // This allows for more control over jump height by pressing the button longer.
         JumpLocomotion? jumpModule = JumpModule;
-        if (IsJumping && jumpModule!.IsHoldingJump)
+        if (!_releaseHold && IsJumping && jumpModule!.IsHoldingJump)
         {
             Fixed64 jumpSpeed = GetVerticalJumpSpeed();
             if (jumpSpeed > Fixed64.Zero && jumpModule.ExtraJumpHeight > Fixed64.Zero
@@ -710,27 +710,10 @@ public partial class NavMotor
             fall.ControlledDescentDeceleration, DeltaTime, gravityStep);
     }
 
-    private void ApplyJumpForce(TrekRequest request)
+    private bool CanApplyJumpForce()
     {
-        if (!CanApplyJumpForce(request))
-            return;
-
-        Vector3d jumpForce = IsInLiquid
-            ? GetWaterBreachJumpForce()
-            : IsClimbing
-                ? GetClimbDetachJumpForce()
-                : GetGroundJumpForce();
-        CommitJumpForce(jumpForce);
-    }
-
-    private bool CanApplyJumpForce(TrekRequest request)
-    {
-        if (!(JumpModule?.IsEnabled == true
-            && Handler.IsInControl
-            && request.IsRequestingJump))
-        {
+        if (JumpModule?.IsEnabled != true || !Handler.IsInControl)
             return false;
-        }
 
         if (IsFlying || IsFalling)
             return false;
@@ -741,73 +724,10 @@ public partial class NavMotor
         if (IsInLiquid && !(WaterModule?.CanBreachWater ?? false))
             return false;
 
-        if (!JumpModule.CanJump)
-            return false;
-
-        return request.CanAffordJump;
+        return JumpModule.HasRemainingLaunch && !_nextCooldown.HasValue;
     }
 
-    private Vector3d GetWaterBreachJumpForce()
-    {
-        JumpLocomotion jumpModule = JumpModule!;
-        WaterLocomotion waterModule = WaterModule!;
-
-        jumpModule.FrameJumpDirection = Vector3d.Up;
-        Events.OnStartWaterBreach?.Invoke();
-        return jumpModule.FrameJumpDirection * (GetVerticalJumpSpeed() * waterModule.BreachJumpMultiplier);
-    }
-
-    private Vector3d GetGroundJumpForce()
-    {
-        JumpLocomotion jumpModule = JumpModule!;
-
-        EnsureJumpDirectionInitialized();
-        Events.OnStartJump?.Invoke(jumpModule.AvoidGroundingTimer);
-        return jumpModule.FrameJumpDirection * GetVerticalJumpSpeed();
-    }
-
-    private Vector3d GetClimbDetachJumpForce()
-    {
-        JumpLocomotion jumpModule = JumpModule!;
-        ClimbLocomotion climbModule = ClimbModule!;
-
-        jumpModule.FrameJumpDirection = ClimbControl.DetachDirection(climbModule.AttachedUpDirection,
-            climbModule.AttachedSurfaceNormal, jumpModule.PerpendicularJumpAmount);
-        Events.OnStartJump?.Invoke(jumpModule.AvoidGroundingTimer);
-        return jumpModule.FrameJumpDirection * GetVerticalJumpSpeed();
-    }
-
-    private void EnsureJumpDirectionInitialized()
-    {
-        JumpLocomotion jumpModule = JumpModule!;
-        if (jumpModule.IsJumping)
-            return;
-
-        System.Diagnostics.Debug.Assert(
-            !IsTooSteep(FrameSlopeAngle),
-            "Ground-jump admission requires control, which rejects surfaces above the slope limit.");
-
-        jumpModule.FrameJumpDirection = Vector3d.Slerp(
-            Vector3d.Up,
-            CurrentState.SurfaceNormal,
-            jumpModule.PerpendicularJumpAmount);
-    }
-
-    private void CommitJumpForce(Vector3d jumpForce)
-    {
-        if (IsClimbing)
-            StopClimb(wasForced: false);
-
-        JumpLocomotion jumpModule = JumpModule!;
-
-        jumpModule.RegisterJump();
-
-        // Remove any existing downward force before the jump impulse is applied.
-        _forceOutput.Y = FixedMath.Max(Fixed64.Zero, _forceOutput.Y);
-        _forceOutput += jumpForce;
-    }
-
-    private void UpdateClimbState(TrekRequest request)
+    private void UpdateClimbState(in TrekRequest request)
     {
         if (ClimbModule?.IsEnabled != true)
             return;
@@ -933,7 +853,7 @@ public partial class NavMotor
         Events.OnStartClimb?.Invoke(snapshot);
     }
 
-    private bool ShouldStartMantle(TrekRequest request, ClimbAffordanceSnapshot snapshot)
+    private bool ShouldStartMantle(in TrekRequest request, ClimbAffordanceSnapshot snapshot)
     {
         ClimbLocomotion climbModule = ClimbModule!;
         if (!ClimbControl.CanMantle(snapshot.Kind, climbModule.ActiveAllowMantle) || request.Rate == TrekRate.Stationary)
@@ -954,7 +874,7 @@ public partial class NavMotor
         Events.OnStartMantle?.Invoke();
     }
 
-    private void UpdateFlightState(TrekRequest request)
+    private void UpdateFlightState(in TrekRequest request)
     {
         if (FlyModule?.IsEnabled != true)
             return;
@@ -983,7 +903,7 @@ public partial class NavMotor
         }
     }
 
-    private void UpdateSwimState(TrekRequest request)
+    private void UpdateSwimState(in TrekRequest request)
     {
         WaterLocomotion? waterModule = WaterModule;
         if (waterModule?.IsEnabled != true)
@@ -995,7 +915,7 @@ public partial class NavMotor
             && request.IsRequestingSwim;
     }
 
-    private void UpdateControlledDescentState(TrekRequest request)
+    private void UpdateControlledDescentState(in TrekRequest request)
     {
         FallLocomotion fall = Handler.Fall;
         fall.IsControlledDescending = fall.IsEnabled
@@ -1020,7 +940,7 @@ public partial class NavMotor
     }
 
     private void ResolvePlatformTraversal(
-        TrekRequest request,
+        in TrekRequest request,
         ref Vector3d platformDisplacement,
         ref FixedQuaternion platformRotationDelta)
     {
@@ -1031,7 +951,7 @@ public partial class NavMotor
             && !IsFlying
             && !IsClimbing
             && (IsOnSolid || platformModule.IsLockedToPlatform);
-        if (!isMovingWithPlatform || IsJumping)
+        if (!isMovingWithPlatform || IsJumping || HasPendingLaunch)
             return;
 
         platformModule.GetPlatformInfluence(

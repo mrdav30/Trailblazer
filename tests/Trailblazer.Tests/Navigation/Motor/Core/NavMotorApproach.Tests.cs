@@ -182,6 +182,20 @@ public sealed class NavMotorApproachTests : IDisposable
     }
 
     [Fact]
+    public void DownhillApproachCorrectionCannotCreateAZeroHeightLaunch()
+    {
+        var normal = new Vector3d(Fixed64.FromFraction(3, 5), Fixed64.FromFraction(4, 5), Fixed64.Zero);
+        var walker = CreateGroundAgent(normal);
+        var jumper = CreateGroundAgent(normal);
+        jumper.Motor.Handler.Jump!.BaseJumpHeight = Fixed64.Zero;
+        var request = CreateRequest(walker, Vector3d.Right);
+        var target = request.FootPosition!.Value + Vector3d.Right * Fixed64.FromFraction(1, 64);
+        var walk = Traverse(walker, request, target);
+        request.IsRequestingJump = true;
+        Assert.Equal(walk, Traverse(jumper, request, target));
+    }
+
+    [Fact]
     public void Approach_ShouldPreserveHorizontalAndVerticalJumpImpulseAfterBoundingWalking()
     {
         Vector3d normal = new(Fixed64.FromFraction(3, 5), Fixed64.FromFraction(4, 5), Fixed64.Zero);
@@ -203,8 +217,11 @@ public sealed class NavMotorApproachTests : IDisposable
 
         walk.X.Should().BeGreaterThan(remaining);
         boundedWalk.X.Should().Be(remaining);
-        jumping.Motor.IsJumping.Should().BeTrue();
-        boundedJumping.Motor.IsJumping.Should().BeTrue();
+        // Traverse inspects the request and aborts it. Neither proposed impulse was accepted.
+        jumping.Motor.IsJumping.Should().BeFalse();
+        boundedJumping.Motor.IsJumping.Should().BeFalse();
+        jumping.Motor.Handler.Jump!.CanJump.Should().BeTrue();
+        boundedJumping.Motor.Handler.Jump!.CanJump.Should().BeTrue();
         (jump - walk).X.Should().BeGreaterThan(Fixed64.Zero);
         boundedJump.Y.Should().BeGreaterThan(Fixed64.Zero);
         (boundedJump - boundedWalk).Should().Be(jump - walk,

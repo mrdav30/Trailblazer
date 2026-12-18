@@ -98,6 +98,7 @@ public sealed partial class NavMotor2D
     /// <summary>Consumes the prepared request and publishes the host's accepted result for that frame.</summary>
     /// <remarks>
     /// Supply the accepted result for this motor's exact pending request. A rejected result consumes the request.
+    /// Ordinary jumps spend an allowance only for accepted ascent beyond the motion remaining after gravity and carry.
     /// Advance the context before preparing another step.
     /// </remarks>
     public void CommitFrameMotion(in NavigationMotionResult2D result)
@@ -240,6 +241,9 @@ public sealed partial class NavMotor2D
             Locomotion.Move.Velocity = steering ? default : AcceptedMove(target, result.Accepted.Center);
         if (steering && Mode == NavigationMode2D.SideView)
             motorVertical = retained.Y;
+        if (_preparedJump && !_horizontalDetach && !_preparedWater)
+            _preparedJump = JumpAllowance.AcceptsAscent(result.Accepted.Center.Y - Pose.Center.Y - PreparedCarry.Y,
+                _launch.BaseTravel);
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true })
             CommitImpulse(target, result.Accepted.Center, motorVertical);
         bool launched = _preparedJump && (motorVertical > Fixed64.Zero || _horizontalDetach);

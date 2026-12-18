@@ -95,6 +95,10 @@ Spatial Move stores accepted velocity in `FrameVelocity` when enabled and
 `DisabledMoveVelocity` when disabled. Gravity can continue changing velocity
 while voluntary movement is disabled. Older disabled records resume from zero.
 
+Save after finalization. A spatial jump proposal is local to one open traversal
+and is never restored. An accepted launch resumes with its spent allowance and
+hold timing. A blocked launch leaves the allowance available.
+
 `JumpLocomotion` has its own required version-1 schema. `JumpStartTime` is a
 wide timestamp recorded through Chronicler's versioned time-value schema;
 cooldown durations remain Fixed64. Missing or retired jump timing records and

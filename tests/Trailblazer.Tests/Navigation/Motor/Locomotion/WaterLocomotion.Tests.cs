@@ -367,6 +367,50 @@ public class WaterLocomotionTests : IDisposable
         swim.IsDrowning.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BlockedBreachRetainsTheLaunchUntilTheHostAcceptsAnExit(bool partialAscent)
+    {
+        var agent = MockMotorAgentTestFactory.CreateWaterAgent();
+        var motor = agent.Motor;
+        motor.Handler.Water!.CanBreachWater = true;
+        var jump = TestRequire.NotNull(motor.Handler.Jump);
+        int breaches = 0;
+        motor.Events.OnStartWaterBreach = () =>
+        {
+            Assert.True(motor.IsInGas);
+            Assert.Equal(1, jump.JumpCount);
+            breaches++;
+        };
+        var request = new TrekRequest { IsRequestingSwim = true, IsRequestingJump = true };
+
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(step.Y > Fixed64.Zero);
+        Assert.Equal(0, breaches);
+        var accepted = partialAscent ? step * Fixed64.Half : Vector3d.Zero;
+        // The water rose with the actor. A positive step alone does not establish a breach.
+        agent.FrameCondition.SurfaceLevel = accepted.Y;
+        motor.FinalizeTraversal(accepted, agent.Position, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        Assert.True(motor.IsInLiquid);
+        Assert.True(jump.CanJump);
+        Assert.Equal(0, jump.JumpCount);
+        Assert.Equal(0, breaches);
+
+        TestWorld.Context.Simulate();
+        request.Origin = accepted;
+        Assert.True(motor.TryTraversal(request, out step, out _, out _));
+        Assert.Equal(0, breaches);
+        agent.FrameCondition.Medium = TraversalMedium.Gas;
+        motor.FinalizeTraversal(accepted + step, accepted, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        Assert.True(motor.IsInGas);
+        Assert.Equal(1, jump.JumpCount);
+        Assert.Equal(1, breaches);
+    }
+
     [Fact]
     public void Given_SwimmingScout_When_JumpRequested_Then_ShouldBreachWater()
     {

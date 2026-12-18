@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Commit jumps after resolving motion
+
+Rebuild hosts and adapters together. Spatial `OnStartJump` and
+`OnStartWaterBreach` now run in `FinalizeTraversal`. Move takeoff effects to
+those notifications. If you used the event to skip grounding during resolution,
+check `motor.HasPendingLaunch` and test actual separation instead. A nearby
+floor can still support a blocked actor.
+
+`NavMotor.FinalizeTraversal` adds an optional final argument. Existing
+five-argument calls assume all accepted travel came from the motor. When a lift
+also moves the actor, change the call as follows (host fragment).
+
+```csharp
+// Previously
+motor.FinalizeTraversal(position, previous, rotation, contact, foot);
+
+// Supply the accepted part of the lift movement.
+motor.FinalizeTraversal(position, previous, rotation, contact, foot,
+    acceptedExternalDisplacement: liftTravel);
+```
+
+Spatial Navigator adapters that put the entire resolved movement in
+`_positionDelta` should instead call
+`CommitResolvedMotion(position, liftTravel)` in their commit override. See
+[committed motion](site/guides/Navigator.md#committed-motion-and-locomotion-state).
+
+A rejected jump no longer spends a spatial launch. Settings-only side-view jumps
+now also require ascent beyond the previous arc. Record shapes are unchanged. No
+save conversion is needed. Update all lockstep peers together and regenerate
+replays that rely on the previous launch decisions.
+
 ### Give each motor its own locomotion modules
 
 Rebuild hosts and adapters together. Use

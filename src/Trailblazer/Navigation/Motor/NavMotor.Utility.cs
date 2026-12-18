@@ -73,7 +73,8 @@ public partial class NavMotor
     /// </summary>
     /// <remarks>
     /// This is an explicit recovery escape hatch for hosts that must discard an in-progress traversal.
-    /// It clears traversal bookkeeping only and does not roll back locomotion state changes that already occurred.
+    /// Discards the proposed launch, input release and cooldown step. Other locomotion changes
+    /// already made during preparation are not rolled back.
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal callback is still executing.</exception>
     public void AbortTraversalFrame()
@@ -93,6 +94,8 @@ public partial class NavMotor
         _pendingTraversalLifetime = null;
         FrameSlopeAngle = Fixed64.Zero;
         _forceOutput = Vector3d.Zero;
+        _launch = Launch.None;
+        _nextCooldown = null;
     }
 
     #endregion

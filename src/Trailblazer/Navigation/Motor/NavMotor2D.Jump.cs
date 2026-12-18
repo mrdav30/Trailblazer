@@ -10,7 +10,7 @@ using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <content>Stages tuned side-view impulses without spending a launch before host acceptance.</content>
+/// <content>Stages side-view speed resets and tuned impulses until the host accepts a launch.</content>
 public sealed partial class NavMotor2D
 {
     private JumpState2D _jump;
@@ -22,6 +22,25 @@ public sealed partial class NavMotor2D
     private bool AllowsLaunch(in NavigationInput2D input) =>
         input.JumpRequested && !input.BlockJump && !_jump.Cooldown.HasValue && Locomotion.Profile.JumpEnabled
         && (_capabilities & TraversalCapability.Jump) != 0;
+
+    private bool TryStageLaunch(Fixed64 deltaTime)
+    {
+        // Tuned jumps add their impulse after gravity and any held extension.
+        if (Locomotion.Jump!.UsesImpulse)
+            return true;
+
+        // A settings-only jump replaces speed before gravity. After a profile swap it can
+        // request less travel than the actor already has. Keep ordinary motion in that case.
+        var settings = Locomotion.Profile.Settings;
+        Fixed64 speed = Fixed64.MultiplyAdd(-settings.Gravity, deltaTime, settings.JumpSpeed);
+        _launch.BaseTravel = _preparedVertical == Fixed64.Zero
+            ? Fixed64.Zero
+            : Multiply(StepVertical(false, settings.Gravity, deltaTime), deltaTime);
+        if (!JumpAllowance.AcceptsAscent(Multiply(speed, deltaTime), _launch.BaseTravel))
+            return false;
+        _preparedVertical = speed;
+        return true;
+    }
 
     private Vector2d PrepareImpulse(Vector2d center, in NavigationInput2D input, JumpLocomotion2D tuning,
         bool controlled, Fixed64 deltaTime)
@@ -56,7 +75,7 @@ public sealed partial class NavMotor2D
         var baseline = new Vector2d(velocity.X, FixedMath.Max(Fixed64.Zero, velocity.Y));
         var launched = Add(baseline, direction * speed);
         Fixed64 baseTravel = Multiply(baseline.Y, deltaTime);
-        _preparedJump = Multiply(launched.Y, deltaTime) > baseTravel;
+        _preparedJump = JumpAllowance.AcceptsAscent(Multiply(launched.Y, deltaTime), baseTravel);
         _launch = (direction, launched.X, baseTravel);
         return _preparedJump ? launched : velocity;
     }
@@ -76,9 +95,6 @@ public sealed partial class NavMotor2D
 
     private void CommitImpulse(Vector2d target, Vector2d accepted, Fixed64 vertical)
     {
-        // Upward motion left over from a previous jump doesn't spend another launch.
-        Vector2d resolved = accepted - Pose.Center - PreparedCarry;
-        _preparedJump = _preparedJump && (_horizontalDetach || resolved.Y > _launch.BaseTravel);
         if (_preparedJump)
         {
             var profile = Locomotion.Profile;
@@ -87,7 +103,8 @@ public sealed partial class NavMotor2D
             _jump.HoldDuration = profile.Jump!.ExtraJumpHeight / profile.Settings.JumpSpeed;
             _jump.Start = _context.ElapsedTime;
         }
-        _jump.Horizontal = AcceptedComponent(_jump.Horizontal, target.X - PreparedCarry.X - Pose.Center.X, resolved.X);
+        _jump.Horizontal = AcceptedComponent(_jump.Horizontal, target.X - PreparedCarry.X - Pose.Center.X,
+            accepted.X - Pose.Center.X - PreparedCarry.X);
         if (vertical <= Fixed64.Zero)
             _jump.HoldDuration = default;
         if (_jump.HoldDuration == Fixed64.Zero)

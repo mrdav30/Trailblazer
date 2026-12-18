@@ -169,8 +169,40 @@ public sealed class NavMotor2DJumpTests
         motor.Locomotion.JumpCount.Should().Be(0);
     }
 
-    [Fact]
-    public void RejectingOnlyTheExtraImpulseDoesNotSpendTheSecondLaunch()
+    [Theory]
+    [InlineData(false, 3, 6, 5, 3)]
+    [InlineData(true, 4, 11, 7, 6)]
+    public void RejectingOnlyTheExtraImpulseDoesNotSpendTheSecondLaunch(
+        bool tuned, int firstHeight, int requestedHeight, int acceptedHeight, int retrySpeed)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var settings = new NavigationMotorSettings2D(default, default, (Fixed64)16, (Fixed64)4, 2);
+        var profile = new LocomotionProfile2D(settings);
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), tuned ? profile.WithJump() : profile);
+        Step(context, motor, Launch);
+        motor.Pose.Center.Y.Should().Be(Fixed64.FromFraction(firstHeight, 16));
+        context.Simulate();
+        var step = motor.PrepareFrameMotion(Launch);
+        step.Target.Center.Y.Should().Be(Fixed64.FromFraction(requestedHeight, 16));
+        // The host accepts exactly the remaining upward motion after gravity.
+        var pose = new NavigationPose2D(Vector2d.Forward * Fixed64.FromFraction(acceptedHeight, 16), default);
+        motor.CommitFrameMotion(new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
+        context.LateSimulate();
+        motor.Locomotion.JumpCount.Should().Be(1);
+        motor.Locomotion.IsCoolingDown.Should().BeFalse();
+        motor.Locomotion.IsHoldingJump.Should().BeFalse();
+        Step(context, motor, Launch);
+        motor.Velocity.Y.Should().Be((Fixed64)retrySpeed);
+        motor.Locomotion.JumpCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void SwitchingFromImpulseToASlowerSpeedResetPreservesUnassistedAscentAndRetry(bool memoryPack)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
@@ -178,19 +210,24 @@ public sealed class NavMotor2DJumpTests
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default),
             new LocomotionProfile2D(settings).WithJump());
         Step(context, motor, Launch);
-        context.Simulate();
-        var step = motor.PrepareFrameMotion(Launch);
-        step.Target.Center.Y.Should().Be(Fixed64.FromFraction(11, 16));
-        // The host accepts exactly the remaining upward motion after gravity.
-        var pose = new NavigationPose2D(Vector2d.Forward * Fixed64.FromFraction(7, 16), default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
-        context.LateSimulate();
-        motor.Locomotion.JumpCount.Should().Be(1);
-        motor.Locomotion.IsCoolingDown.Should().BeFalse();
-        motor.Locomotion.IsHoldingJump.Should().BeFalse();
+        var slower = new NavigationMotorSettings2D(default, default, (Fixed64)16, (Fixed64)3, 2);
+        motor.SetLocomotionProfile(new LocomotionProfile2D(slower));
         Step(context, motor, Launch);
-        motor.Velocity.Y.Should().Be((Fixed64)6);
-        motor.Locomotion.JumpCount.Should().Be(2);
+        Assert.Equal((Fixed64)3, motor.Velocity.Y);
+        Assert.Equal(1, motor.Locomotion.JumpCount);
+        Step(context, motor, Launch);
+        Assert.Equal(Fixed64.Two, motor.Velocity.Y);
+        Assert.Equal(1, motor.Locomotion.JumpCount);
+        var snapshot = SerializationUtility.SerializeRecord(motor, memoryPack);
+        Step(context, motor, Launch);
+        Assert.Equal(Fixed64.Two, motor.Velocity.Y);
+        Assert.Equal(2, motor.Locomotion.JumpCount);
+        var accepted = motor.Pose;
+        SerializationUtility.PopulateRecord(motor, snapshot, memoryPack);
+        Assert.Equal(1, motor.Locomotion.JumpCount);
+        Step(context, motor, Launch);
+        Assert.Equal(accepted, motor.Pose);
+        Assert.Equal(2, motor.Locomotion.JumpCount);
     }
 
     [Fact]
@@ -243,12 +280,16 @@ public sealed class NavMotor2DJumpTests
         Assert.False(motor.Locomotion.IsCoolingDown);
     }
 
-    [Fact]
-    public void LaunchBelowOnePositionIncrementCannotSpendAnAllowance()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LaunchBelowOnePositionIncrementCannotSpendAnAllowance(bool tuned)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
-        var tiny = new NavigationMotorSettings2D(default, default, Fixed64.One, Fixed64.MinIncrement);
-        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), new LocomotionProfile2D(tiny).WithJump());
+        var speed = tuned ? Fixed64.MinIncrement : context.DeltaTime + Fixed64.MinIncrement;
+        var tiny = new NavigationMotorSettings2D(default, default, Fixed64.One, speed);
+        var profile = new LocomotionProfile2D(tiny);
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), tuned ? profile.WithJump() : profile);
         Step(context, motor, Launch);
         motor.Pose.Center.Should().Be(Vector2d.Zero);
         motor.Locomotion.JumpCount.Should().Be(0);

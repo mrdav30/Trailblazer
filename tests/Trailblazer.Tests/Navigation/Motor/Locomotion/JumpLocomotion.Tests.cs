@@ -13,6 +13,216 @@ namespace Trailblazer.Tests.Navigation.Motor;
 [Collection("TrailblazerCollection")]
 public class JumpLocomotionTests : IDisposable
 {
+    [Fact]
+    public void BlockedJumpPublishesNothingUntilAnAcceptedRetry()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var motor = agent.Motor;
+        var jump = motor.Handler.Jump!;
+        int starts = 0;
+        motor.Events.OnStartJump += _ => starts++;
+        TestWorld.Context.Simulate();
+        agent.FrameRequest.IsRequestingJump = true;
+        Assert.True(motor.TryTraversal(agent.FrameRequest, out var request, out _, out _));
+        Assert.True(request.Y > Fixed64.Zero);
+        Assert.Equal(0, starts);
+        Assert.Equal(0, jump.JumpCount);
+        motor.FinalizeTraversal(Vector3d.Right, default, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+
+        Assert.Equal(0, starts);
+        Assert.True(jump.CanJump);
+        Assert.False(jump.IsHoldingJump);
+        Assert.Equal(Vector3d.Right * 32, motor.Handler.Move.FrameVelocity);
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+        motor.FinalizeTraversal(Vector3d.Right + Vector3d.Up * Fixed64.MinIncrement, Vector3d.Right,
+            agent.Rotation, new TrekCondition { Medium = TraversalMedium.Gas });
+        TestWorld.Context.LateSimulate();
+
+        Assert.Equal(1, starts);
+        Assert.Equal(1, jump.JumpCount);
+        Assert.True(jump.IsCoolingDown);
+    }
+
+    [Fact]
+    public void CeilingEndsTheHoldButLandingStillReplenishesTheLaunch()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var motor = agent.Motor;
+        var jump = motor.Handler.Jump!;
+        TestWorld.Context.Simulate();
+        agent.FrameRequest.IsRequestingJump = true;
+        Assert.True(motor.TryTraversal(agent.FrameRequest, out var launch, out _, out _));
+        motor.FinalizeTraversal(launch, default, agent.Rotation,
+            new TrekCondition { Medium = TraversalMedium.Gas, CeilingLevel = launch.Y / 2 });
+        TestWorld.Context.LateSimulate();
+        Assert.Equal(1, jump.JumpCount);
+        Assert.False(jump.IsJumping);
+        Assert.False(jump.IsHoldingJump);
+
+        TestWorld.Context.Simulate();
+        agent.FrameRequest.IsRequestingJump = false;
+        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+        motor.FinalizeTraversal(default, launch, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        Assert.Equal(0, jump.JumpCount);
+        Assert.True(jump.IsCoolingDown);
+        for (int frame = 0; frame < 8 && jump.IsCoolingDown; frame++)
+        {
+            TestWorld.Context.Simulate();
+            agent.Simulate();
+            TestWorld.Context.LateSimulate();
+        }
+
+        Assert.True(jump.CanJump);
+        TestWorld.Context.Simulate();
+        agent.FrameRequest.IsRequestingJump = true;
+        agent.Simulate();
+        TestWorld.Context.LateSimulate();
+        Assert.Equal(1, jump.JumpCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void ExtraJumpMustBeatUnassistedAscentEvenAfterRestore(bool memoryPack)
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var context = TestWorld.Context;
+        var motor = agent.Motor;
+        motor.Handler.Forces.GravityForce = (Fixed64)8;
+        motor.Handler.Jump!.MaxJumpCount = 2;
+        motor.Handler.Jump.BaseJumpHeight = Fixed64.One;
+        motor.Handler.Jump.ExtraJumpHeight = Fixed64.Zero;
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        var request = new TrekRequest { IsRequestingJump = true };
+        context.Simulate();
+        Assert.True(motor.TryTraversal(request, out var first, out _, out _));
+        Assert.True(motor.HasPendingLaunch);
+        motor.FinalizeTraversal(first, default, agent.Rotation, air);
+        context.LateSimulate();
+
+        // At 32 Hz gravity removes 1/4 unit/s from the accepted 4 units/s.
+        Assert.Equal(Vector3d.Up / 8, first);
+        var start = motor.Handler.Jump.JumpStartTime;
+        var remaining = Vector3d.Up * Fixed64.FromFraction(15, 128);
+        context.Simulate();
+        Assert.True(motor.TryTraversal(request, out var proposed, out _, out _));
+        Assert.Equal(remaining + first, proposed);
+        var position = first + remaining;
+        motor.FinalizeTraversal(position, first, agent.Rotation, air);
+        context.LateSimulate();
+        Assert.Equal(1, motor.Handler.Jump.JumpCount);
+        Assert.Equal(start, motor.Handler.Jump.JumpStartTime);
+        Assert.False(motor.Handler.Jump.IsCoolingDown);
+
+        var record = SerializationUtility.SerializeRecord(motor, memoryPack);
+        var restored = new NavMotor(context, air);
+        SerializationUtility.PopulateRecord(restored, record, memoryPack);
+        context.Simulate();
+        int starts = 0;
+        foreach (var actor in new[] { motor, restored })
+        {
+            actor.Events.OnStartJump = _ => starts++;
+            Assert.False(actor.HasPendingLaunch);
+            Assert.True(actor.TryTraversal(request, out proposed, out _, out _));
+            var baseline = Vector3d.Up * Fixed64.FromFraction(14, 128);
+            Assert.Equal(first + baseline, proposed);
+            var accepted = baseline + Vector3d.Up * Fixed64.MinIncrement;
+            actor.FinalizeTraversal(position + accepted, position, agent.Rotation, air);
+            Assert.Equal(2, actor.Handler.Jump!.JumpCount);
+            Assert.True(actor.Handler.Jump.IsCoolingDown);
+            Assert.Equal(context.ElapsedTime, actor.Handler.Jump.JumpStartTime);
+        }
+        context.LateSimulate();
+        Assert.Equal(2, starts);
+    }
+
+    [Fact]
+    public void AbortAndStaleFinalizationDiscardTheProposalHoldReleaseAndCooldownStep()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var context = TestWorld.Context;
+        var motor = agent.Motor;
+        var jump = motor.Handler.Jump!;
+        var request = new TrekRequest { IsRequestingJump = true };
+        context.Simulate();
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.HasPendingLaunch);
+        motor.AbortTraversalFrame();
+        Assert.False(motor.HasPendingLaunch);
+        Assert.Equal(default, jump.FrameJumpDirection);
+        Assert.True(jump.CanJump);
+        Assert.True(motor.TryTraversal(request, out _, out _, out _));
+        context.LateSimulate();
+        context.Simulate();
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(step, default, agent.Rotation, air));
+        motor.AbortTraversalFrame();
+        Assert.Equal(0, jump.JumpCount);
+        Assert.True(motor.TryTraversal(request, out _, out _, out _));
+        motor.FinalizeTraversal(step, default, agent.Rotation, air);
+        context.LateSimulate();
+
+        context.Simulate();
+        request.IsRequestingJump = false;
+        Assert.True(motor.TryTraversal(request, out _, out _, out _));
+        motor.AbortTraversalFrame();
+        Assert.True(jump.IsHoldingJump);
+        Assert.True(jump.IsCoolingDown);
+        Assert.Equal(Fixed64.Zero, jump.CooldownTimer);
+        Assert.True(motor.TryTraversal(request, out var next, out _, out _));
+        motor.FinalizeTraversal(step + next, step, agent.Rotation, air);
+        context.LateSimulate();
+        Assert.False(jump.IsHoldingJump);
+        Assert.Equal(context.DeltaTime, jump.CooldownTimer);
+    }
+
+    [Fact]
+    public void UnrepresentableLaunchLeavesOrdinaryGroundMotion()
+    {
+        var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
+        var motor = agent.Motor;
+        var jump = motor.Handler.Jump!;
+        jump.BaseJumpHeight = Fixed64.Zero;
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(new TrekRequest(), out var ordinary, out _, out _));
+        motor.AbortTraversalFrame();
+        Assert.True(motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var step, out _, out _));
+        Assert.Equal(ordinary, step);
+        Assert.False(motor.HasPendingLaunch);
+        motor.FinalizeTraversal(default, default, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        Assert.True(jump.CanJump);
+    }
+
+    [Fact]
+    public void ResetCannotCommitAProposalFromTheSameFrameInAnEarlierLifetime()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var ground = new TrekCondition
+        {
+            Medium = TraversalMedium.Solid,
+            GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
+        };
+        var motor = new NavMotor(context, ground);
+        var request = new TrekRequest { IsRequestingJump = true };
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.HasPendingLaunch);
+        context.Reset();
+
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        Assert.Throws<InvalidOperationException>(() =>
+            motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, air));
+        motor.AbortTraversalFrame();
+        Assert.False(motor.HasPendingLaunch);
+        Assert.True(motor.Handler.Jump!.CanJump);
+        Assert.Equal(0, motor.Handler.Jump.JumpCount);
+    }
+
     [Theory]
     [InlineData(1, true)]
     [InlineData(1, false)]
@@ -641,13 +851,29 @@ public class JumpLocomotionTests : IDisposable
         TestWorld.Context.Simulate();
         scout.Simulate();
 
-        // Let one frame pass so UpdateCooldown runs, but timer < CooldownTime
+        // Committing the next motor frame advances the timer by one step.
         TestWorld.Context.Simulate();
         scout.Simulate();
 
-        // IsCoolingDown should still be true (the false branch of CooldownTimer >= CooldownTime)
         jump.IsCoolingDown.Should().BeTrue();
         jump.CooldownTimer.Should().BeGreaterThan(Fixed64.Zero);
+    }
+
+    [Fact]
+    public void UpdateCooldownUsesTheBoundClockAndExpiresOnTheExactStep()
+    {
+        var jump = MockMotorAgentTestFactory.CreateJumpReadyAgent().Motor.Handler.Jump!;
+        var step = TestWorld.Context.DeltaTime;
+        jump.CooldownTime = step * 2;
+        jump.StartCooldown();
+
+        jump.UpdateCooldown();
+        Assert.Equal(step, jump.CooldownTimer);
+        Assert.False(jump.CanJump);
+
+        jump.UpdateCooldown();
+        Assert.Equal(Fixed64.Zero, jump.CooldownTimer);
+        Assert.True(jump.CanJump);
     }
 
     [Fact]

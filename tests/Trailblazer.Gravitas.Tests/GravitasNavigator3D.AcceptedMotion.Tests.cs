@@ -12,6 +12,208 @@ namespace Trailblazer.Gravitas.Tests;
 public sealed class GravitasNavigator3DAcceptedMotionTests
 {
     [Fact]
+    public void AcceptedAscentShouldLeaveNearbyFloorInsideProbeRange()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        var profile = new NavigationAgentProfile(fixture.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Jump);
+        using var actor = fixture.CreateActor(profile: profile);
+        var motor = actor.Navigator.Motor!;
+        motor.Handler.Forces.GravityForce = (Fixed64)8;
+        motor.Handler.Jump!.BaseJumpHeight = Fixed64.One;
+        actor.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+
+        fixture.Step(actor);
+        Assert.Equal(fixture.StartRoot + Vector3d.Up / 8, actor.Navigator.Position);
+        Assert.Equal(TraversalMedium.Gas, motor.CurrentState.Medium);
+        Assert.Equal(1, motor.Handler.Jump.JumpCount);
+        fixture.Step(actor);
+        Assert.Equal(TraversalMedium.Gas, motor.CurrentState.Medium);
+        Assert.Equal(1, motor.Handler.Jump.JumpCount);
+    }
+
+    [Fact]
+    public void RisingPlatformMatchingTheProposedJumpKeepsTheRiderGrounded()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        var profile = new NavigationAgentProfile(fixture.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Jump);
+        using var actor = fixture.CreateActor(profile: profile, carrierIdResolver: _ => 71);
+        var motor = actor.Navigator.Motor!;
+        motor.Handler.Forces.GravityForce = (Fixed64)8;
+        motor.Handler.Jump!.BaseJumpHeight = Fixed64.One;
+        fixture.SupportTransform!.LocalPosition += Vector3d.Up / 8;
+        actor.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        fixture.Step(actor);
+        Assert.Equal(fixture.StartRoot + Vector3d.Up / 8, actor.Navigator.Position);
+        Assert.Equal(actor.Navigator.FootPosition.Y, motor.CurrentState.SurfaceLevel);
+        Assert.Equal(TraversalMedium.Solid, motor.CurrentState.Medium);
+        Assert.Equal(71, motor.Handler.Platform.ActivePlatform!.Value.Id);
+        Assert.Equal(0, motor.Handler.Jump.JumpCount);
+    }
+
+    [Fact]
+    public void WallClippingRetainsOpposingVerticalMotionOfAnAcceptedLaunch()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(wallCenterX: Fixed64.FromFraction(5, 8));
+        var profile = new NavigationAgentProfile(fixture.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Jump);
+        using var actor = fixture.CreateActor(profile: profile);
+        var motor = actor.Navigator.Motor!;
+        motor.Handler.Forces.GravityForce = (Fixed64)8;
+        motor.Handler.Jump!.BaseJumpHeight = Fixed64.One;
+        actor.Navigator.AddPositionDelta(Vector3d.Right / 8 + Vector3d.Down / 8);
+        actor.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        fixture.Step(actor);
+        Assert.Equal(fixture.StartRoot + Vector3d.Right / 8, actor.NavigatorRequestedPosition);
+        Assert.Equal(fixture.StartRoot, actor.Body.Position3d);
+        Assert.Equal(TraversalMedium.Gas, motor.CurrentState.Medium);
+        Assert.Equal(1, motor.Handler.Jump.JumpCount);
+    }
+
+    [Fact]
+    public void FailureBeforeFinalizationStillRequiresResetOfThePreparedAdapter()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = fixture.CreateActor();
+        var navigator = actor.Navigator;
+        navigator.SetAirborne(surfaceLevel: Fixed64.Zero, updateMotorState: true);
+        navigator.Motor!.Handler.Forces.GravityForce = (Fixed64)8;
+        var failure = new InvalidOperationException("Fall subscriber failed.");
+        navigator.Motor.Events.OnStartFall = () => throw failure;
+        fixture.Prepare(actor);
+        fixture.Gravitas.LateSimulate();
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+        Assert.True(navigator.Motor.TraversalInProgress);
+        Assert.Throws<InvalidOperationException>(navigator.Simulate);
+    }
+
+    [Fact]
+    public void ThrowingJumpCallbackCannotRecommitOrLeaveTheAdapterPrepared()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
+        var profile = new NavigationAgentProfile(fixture.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Jump);
+        using var actor = fixture.CreateActor(profile: profile);
+        var navigator = actor.Navigator;
+        var motor = navigator.Motor!;
+        motor.Handler.Forces.GravityForce = (Fixed64)8;
+        motor.Handler.Jump!.BaseJumpHeight = Fixed64.One;
+        motor.Handler.Jump.MaxJumpCount = 2;
+        int starts = 0;
+        var failure = new InvalidOperationException("Jump subscriber failed.");
+        motor.Events.OnStartJump = _ =>
+        {
+            starts++;
+            Assert.Equal(1, motor.Handler.Jump.JumpCount);
+            Assert.Equal(actor.Body.Position3d, navigator.Position);
+            Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            throw failure;
+        };
+
+        navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        fixture.Prepare(actor);
+        fixture.Gravitas.LateSimulate();
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+        fixture.Trailblazer.LateSimulate();
+        Assert.Equal(fixture.StartRoot + Vector3d.Up / 8, navigator.Position);
+        Assert.Equal(fixture.Trailblazer.FrameCount, navigator.LastCommittedCell!.Value.SimulationFrame);
+        Assert.False(motor.TraversalInProgress);
+        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+
+        // A stale manual request would spend the second launch on this step.
+        fixture.Step(actor);
+        Assert.Equal(1, starts);
+        Assert.Equal(1, motor.Handler.Jump.JumpCount);
+        Assert.False(motor.Handler.Jump.IsHoldingJump);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void SharedJumpBatchSpendsOnlyTheFreeLaunchAndRetriesAfterCeilingRemoval(bool memoryPack)
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        Assert.Equal(-Fixed64.Half, fixture.StartFoot.Y);
+        var profile = new NavigationAgentProfile(fixture.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Jump);
+        using var blocked = fixture.CreateActor(profile: profile);
+        using var free = fixture.CreateActor(fixture.EndRoot, profile: profile);
+        var ceiling = fixture.AddBox(fixture.StartRoot + Vector3d.Up, Vector3d.One);
+        var blockedMotor = blocked.Navigator.Motor!;
+        var freeMotor = free.Navigator.Motor!;
+        blockedMotor.Handler.Forces.GravityForce = freeMotor.Handler.Forces.GravityForce = (Fixed64)32;
+        blockedMotor.Handler.Jump!.BaseJumpHeight = freeMotor.Handler.Jump!.BaseJumpHeight = Fixed64.FromFraction(25, 4);
+        int blockedStarts = 0, freeStarts = 0;
+        blockedMotor.Events.OnStartJump = _ => blockedStarts++;
+        freeMotor.Events.OnStartJump = _ => freeStarts++;
+        // This opposing host correction is also blocked. Subtracting the unaccepted
+        // correction from a stationary body would manufacture an upward launch.
+        var correction = Vector3d.Down / 8;
+        blocked.Navigator.AddPositionDelta(correction);
+        blocked.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        free.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        fixture.Prepare(blocked, free);
+        var rise = Vector3d.Up * Fixed64.FromFraction(5, 8);
+        Assert.Equal(fixture.StartRoot + rise + correction, blocked.NavigatorRequestedPosition);
+        Assert.Equal(fixture.EndRoot + rise, free.NavigatorRequestedPosition);
+        Assert.Equal(0, blockedStarts + freeStarts);
+
+        fixture.Resolve(blocked, free);
+        Assert.Equal(fixture.StartRoot, blocked.Body.Position3d);
+        Assert.Equal(blocked.Body.Position3d, blocked.Navigator.Position);
+        Assert.Equal(new VoxelIndex(4, 4, 4), blocked.Navigator.LastCommittedCell!.Value.Address.Index);
+        Assert.Equal(0, blockedMotor.Handler.Jump.JumpCount);
+        Assert.Equal(0, blockedStarts);
+        Assert.Equal(fixture.EndRoot + rise, free.Body.Position3d);
+        Assert.Equal(free.Body.Position3d, free.Navigator.Position);
+        Assert.Equal(NavigationSupportStatus.NoSupport, free.Navigator.SupportStatus);
+        Assert.Null(free.Navigator.LastCommittedCell);
+        Assert.Equal(1, freeMotor.Handler.Jump.JumpCount);
+        Assert.Equal(1, freeStarts);
+
+        // Resume at the same clock step with the ceiling gone. Only the blocked actor presses again.
+        using var replay = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        replay.Step();
+        using var retry = replay.CreateActor(profile: profile);
+        using var rising = replay.CreateActor(free.Body.Position3d, profile: profile);
+        Restore(blocked, retry);
+        Restore(free, rising);
+        retry.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        replay.Step(retry, rising);
+
+        ceiling.Deactivate();
+        blocked.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        fixture.Step(blocked, free);
+        Assert.Equal(fixture.StartRoot + rise, blocked.Body.Position3d);
+        Assert.Equal(blocked.Body.Position3d, blocked.Navigator.Position);
+        Assert.Null(blocked.Navigator.LastCommittedCell);
+        Assert.Equal(1, blockedMotor.Handler.Jump.JumpCount);
+        Assert.Equal(1, blockedStarts);
+        Assert.Equal(1, freeStarts);
+        AssertSameMotion(blocked, retry);
+        AssertSameMotion(free, rising);
+
+        void Restore(GravitasNavigatorActor source, GravitasNavigatorActor target)
+        {
+            GravitasRecordSnapshot.Load(target.Body, GravitasRecordSnapshot.Save(source.Body, memoryPack));
+            GravitasRecordSnapshot.Load(target.Navigator, GravitasRecordSnapshot.Save(source.Navigator, memoryPack));
+        }
+
+        static void AssertSameMotion(GravitasNavigatorActor source, GravitasNavigatorActor target)
+        {
+            Assert.Equal(source.NavigatorRequestedPosition, target.NavigatorRequestedPosition);
+            Assert.Equal(source.Body.Position3d, target.Body.Position3d);
+            Assert.Equal(source.Navigator.Position, target.Navigator.Position);
+            Assert.Equal(source.Navigator.Velocity, target.Navigator.Velocity);
+            Assert.Equal(source.Navigator.LastCommittedCell, target.Navigator.LastCommittedCell);
+            Assert.Equal(source.Navigator.Motor!.Handler.Jump!.JumpCount, target.Navigator.Motor!.Handler.Jump!.JumpCount);
+        }
+    }
+
+    [Fact]
     public void UnrepresentableRotationComposition_ShouldRejectBeforePublishingHostPose()
     {
         using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);

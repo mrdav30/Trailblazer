@@ -83,6 +83,24 @@ resolution before calling commit. A failed/discarded physics frame invalidates
 that authoritative frame. Reset is not rollback; restore a complete host
 checkpoint or rebuild the affected simulation before continuing.
 
+### Jump under a low ceiling
+
+Prepare two spatial actors together, one under a ceiling and one in the open.
+Resolve once, then commit both. Only the actor that gained height from the jump
+spends it. The blocked actor can retry when the ceiling clears. Even a short
+rise can leave the floor while the support probe still reaches it. The adapter
+checks foot separation and motion away from that surface.
+
+When a collision clips one axis, the adapter credits queued external travel on
+that axis up to the accepted movement in the same direction. A wall that clips
+sideways motion leaves the vertical contribution unchanged. Queue known host
+movement before preparation. A final pose alone cannot identify an unreported
+push.
+
+If a jump start observer throws, that actor's motion is already committed. Do
+not commit it again. Finish the other actors in order before handling the
+notification failure.
+
 ## Native planar bodies
 
 Attach a `GravitasNavigator2D` to an active kinematic `SolidBody2D` in a

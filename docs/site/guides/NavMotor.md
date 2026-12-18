@@ -246,8 +246,8 @@ displacement, not from an unfulfilled requested destination. See
 [Navigator's committed motion](Navigator.md#committed-motion-and-locomotion-state)
 for the distinction between observed controller motion and locomotion state.
 
-Calling `TryTraversal(...)` twice in the same frame returns `false` the second
-time so motion is not accumulated twice. Leaving a traversal open across a frame
+Calling `TryTraversal(...)` again while the traversal is open returns `false` so
+motion is not accumulated twice. Leaving a traversal open across a frame
 boundary is an error: finalize it in the opening frame or call
 `AbortTraversalFrame()` when the host intentionally discards that frame.
 
@@ -262,6 +262,27 @@ context.LateSimulate();
 
 Navigator owns the motor ordering and feeds its own committed snapshots back
 into finalization.
+
+### Retry a blocked jump
+
+Imagine a scout under a low ceiling. After `TryTraversal`, the scout can have
+`HasPendingLaunch` set and a positive requested step. Resolve the step first. If
+the scout moves sideways but stays on the floor, report the accepted pose and
+Solid contact. The scout keeps its jump. Clear the obstruction and press again
+on the next eligible frame. Once the host accepts the ascent into Gas,
+`FinalizeTraversal` spends one jump and raises `OnStartJump`.
+
+Use `HasPendingLaunch` when checking whether the foot actually left support. A
+probe may still reach a floor below the foot. A blocked actor standing on a
+lift, on the other hand, can rise without jumping. Pass the **accepted** part of
+lift or other host motion as `acceptedExternalDisplacement` when it contributes
+to the final position. The motor includes it in world velocity and excludes it
+from the launch check.
+
+An extra jump must add upward travel beyond the ascent already in progress. A
+horizontal climb detach must add outward travel instead. It grants no upward
+hold. A breach needs an accepted exit from Liquid into Gas.
+[Gravitas](Gravitas.md#one-fixed-frame) resolves all actors together.
 
 ## Share tuning across actors
 
@@ -336,11 +357,13 @@ a required or absent module still returns `false`.
 For example, if a jump should disable future jumps, record that intent in
 `OnStartJump` and call `motor.Handler.Remove<JumpLocomotion>()` after
 finalization or after `Navigator.CommitFrameMotion()` returns. A callback cannot
-finalize or abort its own traversal.
+simulate, finalize or abort its own traversal.
 
-If a standalone motor callback throws, the host can call `AbortTraversalFrame()`
-after it unwinds. Abort releases the frame without undoing state changes already
-made. For a failed physics frame, follow the
+After a callback throws, check `TraversalInProgress`. If still open, use
+`AbortTraversalFrame()` to discard the jump proposal, hold release and cooldown
+step. Other changes already made in preparation remain in effect. A throwing
+jump or breach start observer leaves the accepted frame closed. For a failed
+physics frame, follow the
 [Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
 
 Public modules are available through `Handler`, for example:
@@ -510,9 +533,14 @@ another platform displacement; that would count the same carry twice. Navigator
 already combines the two displacement outputs during its commit.
 
 Grounded carry requires an enabled platform module and an active snapshot with
-`SupportsKinematicMotion`. Jumping, controlled flight, and climbing suppress
-this carry. Supply authoritative fixed-frame platform snapshots, not smoothed
-render transforms.
+`SupportsKinematicMotion`. Use authoritative fixed-frame snapshots. Controlled
+flight, climbing and jumping suppress this carry.
+
+For a spatial [jump proposal](#retry-a-blocked-jump), `TryTraversal` already
+omits platform displacement and rotation. If a ceiling keeps the rider on the
+platform, the host must include any actual carry once when resolving the pose.
+Pass the accepted translation as `acceptedExternalDisplacement`. Finalization
+cannot add the missing carry after collision resolution.
 
 ### Leaving the platform
 
@@ -575,8 +603,11 @@ look like a slope normal; doing so corrupts attachment and carry calculations.
 - drowning;
 - climb, mantle, and slip lifecycle.
 
-Treat these as deterministic state notifications. The host decides what audio,
-animation, damage, or gameplay response follows.
+Play takeoff effects in `OnStartJump` or `OnStartWaterBreach`. These fire during
+finalization, after the motor has committed the launch. A successful detach
+reports `OnStopClimb` first. The grounding delay passed to `OnStartJump` applies
+to subsequent checks. Use the [pending launch](#retry-a-blocked-jump) for the
+current support probe.
 
 ## Serialization
 

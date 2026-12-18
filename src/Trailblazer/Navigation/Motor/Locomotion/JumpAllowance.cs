@@ -5,11 +5,17 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using FixedMathSharp;
+
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>Accounts for launches between jump resets in either dimension.</summary>
 internal struct JumpAllowance
 {
+    // Compare travel after fixed-step rounding. Gravity or an existing ascent can explain part of the step.
+    internal static bool AcceptsAscent(Fixed64 acceptedTravel, Fixed64 baseTravel) =>
+        acceptedTravel > FixedMath.Max(Fixed64.Zero, baseTravel);
+
     internal int Count { get; set; }
 
     internal readonly bool HasRemaining(int maximum) => Count < maximum;

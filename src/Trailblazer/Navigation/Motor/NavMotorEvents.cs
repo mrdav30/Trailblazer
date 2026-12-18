@@ -17,7 +17,7 @@ namespace Trailblazer.Navigation.Motor;
 public class NavMotorEvents
 {
     /// <summary>
-    /// Event triggered when the scout breaches the water surface.
+    /// Raised during finalization when the host accepts a breach into Gas.
     /// </summary>
     public Action? OnStartWaterBreach { get; set; } = null;
 
@@ -27,8 +27,9 @@ public class NavMotorEvents
     public Action? OnStopWaterBreach { get; set; } = null;
 
     /// <summary>
-    /// Event triggered when the scout initiates a jump.
-    /// The provided value indicates how long ground checks should be ignored after jumping.
+    /// Raised during finalization after a ground jump, extra launch or climb detach is accepted.
+    /// The duration applies to subsequent ground checks. Use <see cref="NavMotor.HasPendingLaunch"/>
+    /// to evaluate separation during the current probe.
     /// </summary>
     public Action<Fixed64>? OnStartJump { get; set; } = null;
 

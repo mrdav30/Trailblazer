@@ -65,6 +65,83 @@ public class NavigatorTests : IDisposable
     }
 
     [Fact]
+    public void ExternalLiftDoesNotSpendAClippedJumpAndNotificationFailureCannotRepeatTheRetry()
+    {
+        var context = TestWorld.Context;
+        context.SetFrameRate(32);
+        var navigator = CreateNavigator(Vector3d.Zero);
+        try
+        {
+            navigator.SetGroundContact(navigator.FootPosition.Y, Vector3d.Up, updateMotorState: true);
+            var motor = navigator.Motor!;
+            motor.Handler.Forces.GravityForce = (Fixed64)8;
+            motor.Handler.Jump!.BaseJumpHeight = Fixed64.One;
+            int starts = 0;
+            var failure = new InvalidOperationException("Jump subscriber failed.");
+            motor.Events.OnStartJump = _ =>
+            {
+                starts++;
+                Assert.Throws<InvalidOperationException>(navigator.Simulate);
+                Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+                throw failure;
+            };
+
+            context.Simulate();
+            navigator.ApplyInputTrekRequest(isRequestingJump: true);
+            navigator.Simulate();
+            var step = Vector3d.Up / 8;
+            Assert.Equal(step, navigator.RequestedFramePosition);
+            // Reject the launch while an independent lift travels the same distance.
+            navigator.AddLocomotionDisplacement(-step);
+            navigator.AddPositionDelta(step);
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(step, navigator.Position);
+            Assert.Equal(0, motor.Handler.Jump.JumpCount);
+            Assert.Equal(0, starts);
+
+            context.Simulate();
+            navigator.ApplyInputTrekRequest(isRequestingJump: true);
+            navigator.Simulate();
+            navigator.SetAirborne(surfaceLevel: navigator.FootPosition.Y);
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+            context.LateSimulate();
+            Assert.Equal(step * 2, navigator.Position);
+            Assert.Equal(1, starts);
+            Assert.Equal(1, motor.Handler.Jump.JumpCount);
+            Assert.False(navigator.FrameRequest.IsRequestingJump);
+            Assert.False(motor.TraversalInProgress);
+
+            context.Simulate();
+            navigator.Simulate();
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(1, starts);
+            Assert.False(motor.Handler.Jump.IsHoldingJump);
+        }
+        finally { navigator.Reset(); }
+    }
+
+    [Fact]
+    public void FailureBeforeFinalizationLeavesTheNavigatorRequestOpenForAbort()
+    {
+        var navigator = CreateNavigator(Vector3d.Up);
+        try
+        {
+            navigator.SetAirborne(surfaceLevel: Fixed64.Zero, updateMotorState: true);
+            var failure = new InvalidOperationException("Fall subscriber failed.");
+            navigator.Motor!.Events.OnStartFall = () => throw failure;
+            TestWorld.Context.Simulate();
+            navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+            navigator.Simulate();
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+            Assert.True(navigator.Motor.TraversalInProgress);
+            Assert.Equal(TrekRate.Fast, navigator.FrameRequest.Rate);
+        }
+        finally { navigator.Reset(); }
+    }
+
+    [Fact]
     public void AirborneNavigatorLimitsRequestedFallAndResumesFromTheHostAcceptedSpeed()
     {
         var context = TestWorld.Context;

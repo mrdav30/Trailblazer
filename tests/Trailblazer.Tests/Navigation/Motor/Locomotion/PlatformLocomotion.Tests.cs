@@ -254,6 +254,89 @@ public class PlatformLocomotionTests : IDisposable
     }
 
     [Fact]
+    public void LockedPlatformDoesNotApplyCarryAgainWhileJumping()
+    {
+        var actor = MockMotorAgentTestFactory.CreatePlatformAgent(motionTransfer: MotionTransfer.PermaLocked);
+        var motor = actor.Motor;
+        TestWorld.Context.Simulate();
+        actor.FrameRequest.IsRequestingJump = true;
+        actor.Simulate();
+        TestWorld.Context.LateSimulate();
+        Assert.True(motor.IsJumping);
+        var platform = motor.Handler.Platform;
+        platform.ActivePlatform = new(1, MockMotorAgentTestFactory.CreatePlatformTransform(Vector3d.Right));
+        Assert.True(platform.IsLockedToPlatform);
+        Assert.True(platform.IsActive);
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(actor.FrameRequest, out var step, out var carry, out _));
+        Assert.Equal(Vector3d.Zero, carry);
+        motor.FinalizeTraversal(actor.Position + step, actor.Position, actor.Rotation, actor.FrameCondition);
+        TestWorld.Context.LateSimulate();
+    }
+
+    [Fact]
+    public void RisingSupportAloneCannotSpendABlockedJump()
+    {
+        var agent = MockMotorAgentTestFactory.CreatePlatformAgent();
+        var motor = agent.Motor;
+        var platform = motor.Handler.Platform;
+        TestWorld.Context.Simulate();
+        agent.Simulate();
+        TestWorld.Context.LateSimulate();
+        var lift = Vector3d.Up * Fixed64.FromFraction(1, 16);
+        var ground = agent.FrameCondition.GroundState!.Value;
+        ground.Platform = new(1, MockMotorAgentTestFactory.CreatePlatformTransform(lift));
+        platform.ActivePlatform = ground.Platform;
+        agent.FrameCondition.GroundState = ground;
+        agent.FrameCondition.SurfaceLevel = lift.Y;
+        var request = new TrekRequest { FootPosition = agent.GetFootPosition(), IsRequestingJump = true };
+
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(step.Y > lift.Y);
+        // The carrier lifts the actor, but the ceiling blocks the launch.
+        motor.FinalizeTraversal(lift, agent.Position, agent.Rotation, agent.FrameCondition, agent.GetFootPosition() + lift);
+        TestWorld.Context.LateSimulate();
+        Assert.True(motor.IsOnSolid);
+        Assert.Equal(0, motor.Handler.Jump!.JumpCount);
+        Assert.Equal(lift * TestWorld.Context.InvDeltaTime, motor.Handler.Move.FrameVelocity);
+
+        TestWorld.Context.Simulate();
+        request.Origin = lift;
+        request.FootPosition += lift;
+        Assert.True(motor.TryTraversal(request, out step, out var carry, out _));
+        Assert.Equal(Vector3d.Zero, carry);
+        agent.FrameCondition.Medium = TraversalMedium.Gas;
+        motor.FinalizeTraversal(lift + step, lift, agent.Rotation, agent.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        Assert.Equal(1, motor.Handler.Jump.JumpCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AirborneLaunchUsesMotionRelativeToAcceptedCarrierTravel(bool descending)
+    {
+        var agent = MockMotorAgentTestFactory.CreatePlatformAgent();
+        var motor = agent.Motor;
+        TestWorld.Context.Simulate();
+        var request = new TrekRequest { IsRequestingJump = true };
+        Assert.True(motor.TryTraversal(request, out var step, out var carry, out _));
+        Assert.True(step.Y > Fixed64.Zero);
+        Assert.Equal(Vector3d.Zero, carry);
+        // A descending carrier can hide a full jump. A rising one can mimic a jump by itself.
+        var external = descending ? -step : step;
+        var accepted = descending ? Vector3d.Zero : step;
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        motor.FinalizeTraversal(accepted, agent.Position, agent.Rotation, air, acceptedExternalDisplacement: external);
+        TestWorld.Context.LateSimulate();
+
+        Assert.Equal(descending ? 1 : 0, motor.Handler.Jump!.JumpCount);
+        Assert.Equal(descending, motor.IsJumping);
+        Assert.Equal(accepted * TestWorld.Context.InvDeltaTime, motor.Handler.Move.FrameVelocity);
+    }
+
+    [Fact]
     public void Given_ScoutJumpsBeforePlatformMoves_When_Simulated_Then_ShouldNotInheritFutureVelocity()
     {
         // Arrange

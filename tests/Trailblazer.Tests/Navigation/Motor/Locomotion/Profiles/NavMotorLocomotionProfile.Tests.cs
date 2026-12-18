@@ -17,7 +17,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
     }
 
     [Fact]
-    public void JumpCallback_CannotRemoveTheModuleThatWillRegisterTheLaunch()
+    public void JumpCallback_CannotRemoveTheModuleThatCommittedTheLaunch()
     {
         var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
         var motor = agent.Motor;

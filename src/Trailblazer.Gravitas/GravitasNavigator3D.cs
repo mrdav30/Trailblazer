@@ -195,18 +195,56 @@ public sealed class GravitasNavigator3D : Navigator
             out var supportStatus);
         SupportStatus = supportStatus;
 
-        _positionDelta = acceptedPosition - Position;
-        _locomotionDisplacement = Vector3d.Zero;
+        bool clipped = acceptedPosition != _requestedPosition;
+        var external = clipped ? ResolveExternalTravel(acceptedPosition) : _positionDelta;
+        if (LeavingSupport(acceptedPosition, external))
+        {
+            _contact = default;
+            SupportStatus = NavigationSupportStatus.NoSupport;
+        }
         _rotation = acceptedRotation;
         _rotationDelta = FixedQuaternion.Identity;
 
-        if (acceptedPosition != _requestedPosition || acceptedRotation != _requestedRotation)
+        if (clipped || acceptedRotation != _requestedRotation)
             NotifyCollision();
 
-        base.CommitFrameMotion();
-        _hasPreparedFrame = false;
-        _preparedFrame = -1;
+        try
+        {
+            CommitResolvedMotion(acceptedPosition, external);
+        }
+        finally
+        {
+            if (!Motor!.TraversalInProgress)
+            {
+                _hasPreparedFrame = false;
+                _preparedFrame = -1;
+            }
+        }
     }
+
+    private Vector3d ResolveExternalTravel(Vector3d accepted)
+    {
+        if (_positionDelta == Vector3d.Zero)
+            return Vector3d.Zero;
+
+        // A wall can clip X without changing Y. Credit queued carry first on clipped axes,
+        // bounded by actual travel so a blocked downward correction cannot create ascent.
+        var travel = accepted - Position;
+        return new Vector3d(
+            Resolve(_positionDelta.X, travel.X, accepted.X == _requestedPosition.X),
+            Resolve(_positionDelta.Y, travel.Y, accepted.Y == _requestedPosition.Y),
+            Resolve(_positionDelta.Z, travel.Z, accepted.Z == _requestedPosition.Z));
+
+        static Fixed64 Resolve(Fixed64 external, Fixed64 travel, bool unchanged) => unchanged
+            ? external
+            : FixedMath.Clamp(external, FixedMath.Min(Fixed64.Zero, travel), FixedMath.Max(Fixed64.Zero, travel));
+    }
+
+    private bool LeavingSupport(Vector3d accepted, Vector3d external) =>
+        // A downward probe can still reach the floor during the first few steps of ascent.
+        _contact.HasSupport && (Motor!.HasPendingLaunch || Motor.IsJumping)
+        && accepted.Y - BodyShape.RootToFootOffsetY > _contact.SurfaceLevel
+        && Vector3d.CompareProjection(accepted - Position, external, _contact.SurfaceNormal) > 0;
 
     /// <inheritdoc/>
     public override void CheckTrekCondition()

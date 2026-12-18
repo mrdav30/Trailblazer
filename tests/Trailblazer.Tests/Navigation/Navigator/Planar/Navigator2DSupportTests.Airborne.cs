@@ -64,6 +64,32 @@ public sealed partial class Navigator2DSupportTests
         host.Velocity.Y.Should().Be((Fixed64)3);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyAcceptedTravelBeyondRemainingAscentSpendsASettingsJump(bool acceptIncrement)
+    {
+        using var context = Scene();
+        using var host = new Host(context, settings: ExtraJumpSettings);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        var jump = new NavigationInput2D(null, true);
+        Step(context, host, jump);
+
+        context.Simulate();
+        host.PrepareFrameMotion(jump);
+        Assert.Equal(Fixed64.FromFraction(6, 16), host.Request.Target.Center.Y);
+        var height = Fixed64.FromFraction(5, 16) + (acceptIncrement ? Fixed64.MinIncrement : Fixed64.Zero);
+        host.Accept(Vector2d.Forward * height, null);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        Assert.Equal(acceptIncrement ? 2 : 1, host.Locomotion.JumpCount);
+
+        Step(context, host, jump);
+        Assert.Equal(acceptIncrement ? Fixed64.One + Fixed64.MinIncrement * 16 : (Fixed64)3, host.Velocity.Y);
+        Assert.Equal(2, host.Locomotion.JumpCount);
+    }
+
     [Fact]
     public void UnspentExtraJumpCannotRestartAscentAtTheApexOrWhileFalling()
     {

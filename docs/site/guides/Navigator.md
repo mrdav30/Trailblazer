@@ -463,9 +463,13 @@ through that step raises the peak to 33/16 units.
 
 - **Ground and extra launches.** A tuned impulse adds to upward speed remaining
   after gravity. Settings-only jumps set vertical speed before gravity. Only
-  accepted ascent beyond what the actor already had spends a tuned launch. Read
-  `Locomotion.JumpCount` after commit for the actor's spent launches. Replacing
-  the Jump module does not refill that allowance.
+  accepted ascent beyond what the actor already had spends a launch in either
+  mode. For example, at 16 Hz with gravity 16 and jump speed 4, the first
+  settings-only step rises 3/16. If a second press requests another 3/16 but the
+  host accepts just the 2/16 left after gravity, the actor keeps the second
+  jump. If a new profile sets a lower jump speed than the current ascent, the
+  actor continues the original arc. Read `Locomotion.JumpCount` after commit.
+  Replacing the Jump module does not refill that allowance.
   [Detaching from a grip](#climb-a-side-view-ladder) skips that gravity step and
   can launch horizontally.
 - **Direction.** A surface influence of one launches along the walkable normal.
@@ -935,6 +939,13 @@ motion, not the requested steering heading or desired speed.
 working locomotion velocity. Finalization starts it from the accepted
 displacement, then can adjust it for platform velocity transfer or a ceiling
 hit. It is therefore not an interchangeable alias for `Navigator.Velocity`.
+
+For a spatial actor, queue a lift or push with `AddPositionDelta`. Use
+`AddLocomotionDisplacement` for the motor contribution. If a custom adapter
+resolves both together, call `CommitResolvedMotion` from its commit override
+with the accepted root position and accepted external displacement. This lets a
+rider keep a [blocked jump](NavMotor.md#retry-a-blocked-jump) even when the
+platform moves up.
 
 Measuring velocity this way is compatible with lockstep when every peer uses the
 same authoritative positions, fixed timestep, and deterministic collision

@@ -168,7 +168,9 @@ public class JumpLocomotion : LocomotionModule
     /// Returns true when the count and cooldown permit a new jump.
     /// This does not control the held-input extension of an already admitted jump.
     /// </summary>
-    public bool CanJump => _allowance.HasRemaining(MaxJumpCount) && !IsCoolingDown;
+    public bool CanJump => HasRemainingLaunch && !IsCoolingDown;
+
+    internal bool HasRemainingLaunch => _allowance.HasRemaining(MaxJumpCount);
 
     private TrailblazerWorldContext RequireContext() =>
         _context ?? throw new InvalidOperationException("JumpLocomotion requires an explicit TrailblazerWorldContext.");
@@ -213,7 +215,11 @@ public class JumpLocomotion : LocomotionModule
     {
         if (!IsCoolingDown)
             return;
-        Fixed64? elapsed = JumpTiming.AdvanceCooldown(CooldownTimer, DeltaTime, CooldownTime);
+        SetCooldown(JumpTiming.AdvanceCooldown(CooldownTimer, DeltaTime, CooldownTime));
+    }
+
+    internal void SetCooldown(Fixed64? elapsed)
+    {
         CooldownTimer = elapsed.GetValueOrDefault();
         IsCoolingDown = elapsed.HasValue;
     }

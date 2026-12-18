@@ -736,6 +736,9 @@ public abstract partial class Navigator : INavigate, IRecordable
             !IsActive,
             message: "Navigator must be Setup and Initialized before Simulate().");
 
+        // A motor callback must not advance guidance or turning a second time during commit.
+        ValidatePendingFrameMotion();
+
         Vector3d heading = Vector3d.Zero;
         if (IsGuided)
         {
@@ -804,8 +807,20 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// The queued locomotion and platform values are displacements with the timestep already applied.
     /// After traversal-state corrections, velocity and acceleration are derived from committed motion
     /// using the context's fixed timestep. This method does not resolve engine physics or semantic actions.
+    /// Hosts resolving collisions can pass the accepted pose and external contribution to
+    /// <see cref="CommitResolvedMotion"/> from their override.
     /// </remarks>
-    public virtual void CommitFrameMotion()
+    public virtual void CommitFrameMotion() =>
+        CommitResolvedMotion(_position + (_positionDelta + _locomotionDisplacement), _positionDelta);
+
+    /// <summary>Commits an accepted world position and identifies how much travel came from outside the motor.</summary>
+    /// <param name="acceptedPosition">Authoritative root position after host resolution.</param>
+    /// <param name="acceptedExternalDisplacement">
+    /// The accepted portion of platform carry and other host displacement. It contributes to world velocity
+    /// but cannot establish that a jump succeeded.
+    /// </param>
+    /// <remarks>Call once in place of the base commit. A jump notification failure propagates after commitment.</remarks>
+    protected void CommitResolvedMotion(Vector3d acceptedPosition, Vector3d acceptedExternalDisplacement)
     {
         ChronicleGuard.ThrowIfTrue(
             !IsActive,
@@ -816,7 +831,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         FixedQuaternion rotation = GetPendingFrameRotation();
 
         _lastPosition = _position;
-        _position += _positionDelta + _locomotionDisplacement;
+        _position = acceptedPosition;
         _rotation = rotation;
         _rotationDelta = FixedQuaternion.Identity;
 
@@ -843,8 +858,22 @@ public abstract partial class Navigator : INavigate, IRecordable
         _positionDelta = Vector3d.Zero;
         _locomotionDisplacement = Vector3d.Zero;
 
-        Motor!.FinalizeTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: FootPosition);
+        var motor = Motor!;
+        try
+        {
+            motor.FinalizeTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: FootPosition,
+                acceptedExternalDisplacement: acceptedExternalDisplacement);
+        }
+        finally
+        {
+            // A jump subscriber can throw after the motor has committed. Earlier failures remain abortable.
+            if (!motor.TraversalInProgress)
+                FinishCommittedFrame();
+        }
+    }
 
+    private void FinishCommittedFrame()
+    {
         // If the object is currently following a guided path,
         // reset only the transient request state to preserve path-following values.
         if (IsGuided)
@@ -1041,7 +1070,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Queues an additional world-space displacement for the next <see cref="CommitFrameMotion"/>.
     /// </summary>
     /// <remarks>
-    /// The base commit implementation includes this displacement when deriving velocity from the resulting position.
+    /// The base commit includes this external displacement in velocity but excludes it when confirming a jump.
     /// The supplied value is already a displacement; no timestep or inverse-mass conversion is applied here.
     /// </remarks>
     /// <param name="delta">

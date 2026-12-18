@@ -112,7 +112,7 @@ public sealed partial class NavMotor2D
             return center;
         }
 
-        _preparedJump = CanStartJump(input);
+        _preparedJump = CanStartJump(input) && TryStageLaunch(deltaTime);
         if (!Locomotion.IsGrounded || _preparedJump)
             return PrepareAirborneCenter(center, input, controlled, deltaTime);
 
@@ -135,10 +135,8 @@ public sealed partial class NavMotor2D
         if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true } tuning)
             return PrepareImpulse(center, input, tuning, controlled, deltaTime);
 
-        var settings = Locomotion.Profile.Settings;
-        if (_preparedJump)
-            _preparedVertical = settings.JumpSpeed;
-        _preparedVertical = LimitFall(StepVertical(controlled, settings.Gravity, deltaTime));
+        if (!_preparedJump)
+            _preparedVertical = LimitFall(StepVertical(controlled, Locomotion.Profile.Settings.Gravity, deltaTime));
         return Add(center, new Vector2d(Fixed64.Zero, Multiply(_preparedVertical, deltaTime)));
     }
 

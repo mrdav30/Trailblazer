@@ -6,10 +6,11 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Start with Phase 1.** This is the implementation plan following
+**Phase 1 is complete. Next up is Phase 2, shared environmental forces.**
+This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
-The target behaviors below describe planned work. Use the stronger contract
-from either dimension and keep differences that physical evidence warrants.
+Use the stronger contract from either dimension and keep differences that
+physical evidence warrants.
 
 <a id="further-parity-findings"></a>
 
@@ -31,73 +32,77 @@ from either dimension and keep differences that physical evidence warrants.
 
 ## Phase 1 — Commit only accepted jumps
 
-**A rejected launch spends no jump.** Today [spatial traversal](../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
-can announce a jump, detach a climber, call `RegisterJump()` and suppress
-platform motion before the host resolves collisions. Start by pressing against
-a low ceiling, accepting no movement, then trying again on the next eligible
-frame.
+**Complete.** A blocked jump leaves the actor free to retry. At `959052e`
+the spatial motor spent a jump and fired its start event before the host
+accepted any travel. A settings-only side-view actor could spend a second
+jump on the upward motion left from the first.
 
-### Prove the rule on a standalone motor
+### What counts as a launch
 
-Add failing cases through `NavMotor.TryTraversal` and
-[`FinalizeTraversal`](../../src/Trailblazer/Navigation/Motor/NavMotor.Finalization.cs).
-Check the allowance, callbacks and retry with one launch available. Pair
-each rejection with a successful control and the equivalent
-[tuned planar cases](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DJump.Tests.cs).
-At 32 Hz with gravity 8, launch speed 4 and extra height 1, preserve peaks
-of 17/16 units for a tap and 33/16 for eight held steps.
+[Spatial Jump](../../src/Trailblazer/Navigation/Motor/NavMotor.Jump.cs)
+stages the proposal on the motor. Use `HasPendingLaunch` to check separation
+from support. Finalization excludes accepted host travel, requires an airborne
+result (Gas) and commits the launch before notifying observers. A rejected
+proposal still advances an existing cooldown. Aborting discards the timer
+step and proposal. A stale frame or clock lifetime cannot commit either.
 
-Include the [settings-only planar arc](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs).
-At 16 Hz with gravity 16, jump speed 4 and two launches, accept the first
-3/16 step. Request another 3/16 but accept only the 2/16 that gravity alone
-would leave. Today any positive ascent can spend the second launch. Check
-`Locomotion.JumpCount` and a third press against the tuned path. Preserve
-the settings-only speed reset on successful jumps.
+- Both motors use [JumpAllowance](../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs)
+  to require positive travel beyond the unassisted ascent. One fixed-point
+  increment suffices. Carrier lift, slope correction and lateral motion alone
+  do not. A horizontal climb detach requires extra outward travel and grants
+  no hold. A rejected detach preserves a valid grip.
+- [Side-view speed resets](../site/guides/Navigator.md#tune-side-view-jumps)
+  still precede gravity. At 16 Hz, gravity 16 and speed 4, accepting only
+  2/16 of the requested second 3/16 step preserves the second launch. Tuned
+  impulses retain their own timing. Top-down has no vertical jump.
+- [Spatial hosts](../site/guides/NavMotor.md#retry-a-blocked-jump) supply the
+  accepted part of any external displacement. A proposal suppresses platform
+  carry during preparation. If blocked, include actual carry once at resolution.
+  Phase 4 covers automatic carry and departure momentum.
+- [Gravitas](../site/guides/Gravitas.md#jump-under-a-low-ceiling) checks foot
+  separation even within probe range. On clipped axes it credits known
+  external motion first, bounded by actual travel. An unreported push cannot
+  be identified from the pose alone.
 
-| Host result | Required outcome |
-| --- | --- |
-| Ordinary upward jump blocked, only lateral travel accepted, or impulse rounded away | Preserve ordinary motion. No new launch, hold, launch cooldown or start event. |
-| Extra jump clipped to the prior ascent after gravity | Keep the original launch and remaining allowance. |
-| One representable increment of extra upward travel, even with lateral clipping | Spend once, start cooldown on exhaustion and allow a hold only on an accepted jump. |
-| [Horizontal climb detach](../../src/Trailblazer/Navigation/Motor/NavMotor2D.Climb.cs) | Require outward travel along the proposed detach direction. An upward correction alone cannot spend it. Do not grant an upward hold. |
-| Abort, stale frame or changed clock lifetime | Reject stale finalization before publication. Discard the proposal on abort without advancing Jump timers. |
-| Accepted jump, ceiling interruption, then landing | Replenish once even if the ceiling cleared `IsJumping`. Preserve active cooldown and prove the next eligible press succeeds. |
+### Verification
 
-### Stage the launch and publish it once
+The [motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/JumpLocomotion.Tests.cs)
+cover retry, abort, cooldown, ceiling interruption, landing and restore.
+At 32 Hz with gravity 8, speed 4 and extra height 1, tap and eight held steps
+still peak at 17/16 and 33/16. The [shared physics batch](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs)
+restores a blocked actor and an airborne one, clears the ceiling and compares
+the retry against uninterrupted motion. A start callback cannot simulate or
+commit again. A throwing observer leaves the accepted frame closed.
+See [migration](../MIGRATION.md#commit-jumps-after-resolving-motion) for
+rebuild and replay guidance.
 
-Keep the proposed direction, hold timing, cooldown progression and no-launch
-travel on the motor. Compare accepted motor travel with that baseline using
-identical fixed-point rounding before platform inertia or ceiling clamps
-change the derived velocity. Exclude carrier motion and unrelated host
-corrections. Test a rising carrier under a blocked jumper. If the pose alone
-is ambiguous, prove what additional host evidence is necessary before
-expanding the API.
+Windows and Linux passed Release and ReleaseLean with local LSF sources.
+Per OS, 4,411 Release and 4,248 Lean tests passed. Both assemblies met the
+100% line, branch and executable-method gates. DocFX built without warnings
+and the assembled site passed link and anchor checks.
 
-Use the proposal for same-frame decisions that read `IsJumping`. Commit
-normal gravity, landing and existing cooldown progress even on a rejected
-launch. Keep proposals out of snapshots. Reuse `JumpAllowance` and
-`JumpTiming`. Compare [planar impulse staging](../../src/Trailblazer/Navigation/Motor/NavMotor2D.Jump.cs)
-and `JumpState2D` before adding state. Share acceptance and timing where
-possible, keeping axes, normals and contact evidence native.
+The first pass slowed walking. Passing the 152-byte `TrekRequest` by
+read-only reference and skipping admission when no jump was requested
+removed that cost.
 
-### Follow the result through the host
+Standalone motor timings include context simulation, preparation, commit
+and late simulation. The table shows the range of two CPU medians in
+**ns per frame** against `959052e` on WSL Linux (.NET 10 Release, tiering
+off). Each pinned CPU ran eight processes per revision, alternating revision
+and scenario order, with 131,072 measured frames per run after warmup.
+All measured loops allocated **0 B**.
 
-- Exercise ground and extra jumps, climb detach and water breach. Preserve a
-  valid grip on rejection, respect independent contact loss and apply carrier
-  motion once. Phase 5 covers surface admission.
-- Publish `OnStartJump` or `OnStartWaterBreach` only on acceptance. Verify
-  ordering with detach, ceiling and landing. Audit hosts that consume the
-  grounding delay before resolution. Preserve the
-  [handler guard](issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal).
-- Throw or attempt reentry from a start callback. Keep the committed result
-  observable, close motor and adapter frames, clear the
-  [Navigator request](../../src/Trailblazer/Navigation/Navigator/Navigator.cs)
-  and finish committed-cell bookkeeping. A retry must never republish it.
-- Resolve a blocked actor and a free actor in one
-  [Gravitas batch](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
-  Compare body pose, occupancy, remaining jumps, replay and the next press.
-  Show the retry and event timing in [NavMotor](../site/guides/NavMotor.md#events)
-  and [Gravitas](../site/guides/Gravitas.md#one-fixed-frame).
+| Workload | Baseline | Phase 1 |
+| --- | ---: | ---: |
+| Spatial walk at 8 units/s | 1,622–1,637 | 1,521–1,539 |
+| Spatial tap every 64 frames | 1,148–1,159 | 1,037–1,053 |
+| Spatial hold every 64 frames | 1,148–1,150 | 1,021–1,052 |
+| Side-view settings | 876–888 | 877–880 |
+| Side-view matched impulse | 914 | 906–907 |
+| Side-view tuned hold | 1,006–1,018 | 1,001–1,005 |
+
+The [planar controls](done/benchmark-signal-evidence.md#trb-benchmark-017---settings-only-jump-cost)
+retained their traces. Their small timing differences varied across runs.
 
 ## Phase 2 — Share environmental forces
 

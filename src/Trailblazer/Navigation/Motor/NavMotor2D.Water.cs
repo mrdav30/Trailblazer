@@ -87,7 +87,7 @@ public sealed partial class NavMotor2D
     private void ReconcileBreach(in NavigationMotionResult2D result, ref Vector2d retained)
     {
         _preparedJump = result.Water is { IsWet: false }
-            && result.Accepted.Center.Y - Pose.Center.Y > _launch.BaseTravel;
+            && JumpAllowance.AcceptsAscent(result.Accepted.Center.Y - Pose.Center.Y, _launch.BaseTravel);
         // An accepted pose can still touch the pool. Keep the swim component only,
         // or repeated unconfirmed breaches would accumulate free launch speed.
         if (!_preparedJump)

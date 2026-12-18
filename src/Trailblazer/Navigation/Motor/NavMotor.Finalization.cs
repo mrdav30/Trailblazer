@@ -22,28 +22,36 @@ public partial class NavMotor
     /// Pass authoritative positions after host movement and collision resolution, not requested or rendered positions.
     /// Frame velocity starts from accepted displacement divided by the context's fixed timestep;
     /// platform-transfer and ceiling adjustments may then change the motor's working velocity.
+    /// Report Gas on an airborne departure. Start notifications follow accepted motion.
+    /// If a start observer throws, the launch is committed and the traversal is closed.
     /// </remarks>
     /// <param name="newPosition">The accepted world position at the end of this fixed step.</param>
     /// <param name="lastPosition">The authoritative world position at the start of the same fixed step.</param>
     /// <param name="newRotation">The accepted world rotation, without presentation interpolation.</param>
     /// <param name="conditonRefresh">The host's refreshed traversal and contact snapshot.</param>
     /// <param name="newFootPosition">The accepted foot position for platform tracking, or newPosition when omitted.</param>
+    /// <param name="acceptedExternalDisplacement">Accepted displacement from the carrier or other host motion
+    /// included in the positions. Excluded only when deciding whether the jump added travel.</param>
     /// <exception cref="System.InvalidOperationException">The pending frame is stale or a traversal callback is still executing.</exception>
     public void FinalizeTraversal(
         Vector3d newPosition,
         Vector3d lastPosition,
         FixedQuaternion newRotation,
         TrekCondition conditonRefresh,
-        Vector3d? newFootPosition = null)
+        Vector3d? newFootPosition = null,
+        Vector3d acceptedExternalDisplacement = default)
     {
         if (!ShouldFinalizeTraversal())
             return;
 
         ValidatePendingTraversalFrame();
+        bool committed = false;
         _executingTraversal = true;
         try
         {
-            RefreshTraversalState(newPosition, lastPosition, conditonRefresh);
+            Vector3d displacement = newPosition - lastPosition;
+            Launch launch = CommitJump(displacement, acceptedExternalDisplacement, conditonRefresh.Medium);
+            RefreshTraversalState(newPosition, displacement, conditonRefresh);
             HandleTraversalTransitions();
             HandleClimbState(newPosition);
             HandleSwimState(newPosition);
@@ -53,12 +61,18 @@ public partial class NavMotor
             UpdateSlideState(steep);
             HandleFallState(newPosition, IsInGas || steep);
             FinalizePlatformMovement(newFootPosition ?? newPosition, newRotation);
+
+            // Keep the traversal guard through notification. A failing observer cannot reopen a committed launch.
+            committed = true;
+            if (launch != Launch.None)
+                NotifyLaunch(launch);
         }
         finally
         {
             _executingTraversal = false;
+            if (committed)
+                ClearTraversalFrame();
         }
-        ClearTraversalFrame();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -78,10 +92,10 @@ public partial class NavMotor
 
     private void RefreshTraversalState(
         Vector3d newPosition,
-        Vector3d lastPosition,
+        Vector3d displacement,
         TrekCondition conditonRefresh)
     {
-        Handler.Move.FrameVelocity = (newPosition - lastPosition) * InvDeltaTime;
+        Handler.Move.FrameVelocity = displacement * InvDeltaTime;
 
         CurrentState.Update(conditonRefresh, CurrentState.ToTrekCondition());
 
@@ -139,7 +153,8 @@ public partial class NavMotor
 
     private void HandleGasExitTransition()
     {
-        if (IsJumping)
+        // A ceiling can end the hold before the actor lands with spent jumps.
+        if (IsJumping || JumpModule is { JumpCount: > 0 })
         {
             JumpLocomotion jumpModule = JumpModule!;
 

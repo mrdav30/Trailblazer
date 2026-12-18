@@ -246,6 +246,22 @@ a moving platform; zero means inert support, and negative values reject. Do not
 use context-local collider IDs as persistent platform identity. Publish platform
 motion through the same fixed frame order and let Trailblazer apply carry once.
 
+To keep horizontal speed after leaving the deck, set the following policy before
+the first support sample on a `GravitasNavigator3D` with a carrier ID resolver.
+
+```csharp
+navigator.PlatformTransfer =
+    MotionTransfer.PermaTransfer;
+```
+
+The default is `MotionTransfer.None`. The adapter samples the platform at
+commit. Its changed pose drives the next prepared target, including a jump. Let
+Gravitas resolve that whole target once. A ceiling can clip horizontal travel as
+well as ascent. If the rider stays on deck, no jump is spent. Once airborne, the
+[motor](NavMotor.md#leaving-the-platform) supplies the drift. Do not queue a
+second carrier delta. Restore the host policy on a new adapter before sampling
+fresh support.
+
 Requested/accepted pose divergence is the adapter's obstruction signal. Generic
 collider callbacks are not treated as obstructions because they cannot
 distinguish a supporting floor from a blocking wall.

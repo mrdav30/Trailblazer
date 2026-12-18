@@ -6,7 +6,7 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Phases 1–3 are complete. Next up is Phase 4, moving platforms.**
+**Phases 1–4 are complete. Next up is Phase 5, water entry and breach.**
 This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger contract from either dimension and keep differences that
@@ -56,9 +56,8 @@ step and proposal. A stale frame or clock lifetime cannot commit either.
   2/16 of the requested second 3/16 step preserves the second launch. Tuned
   impulses retain their own timing. Top-down has no vertical jump.
 - [Spatial hosts](../site/guides/NavMotor.md#retry-a-blocked-jump) supply the
-  accepted part of any external displacement. A proposal suppresses platform
-  carry during preparation. If blocked, include actual carry once at resolution.
-  Phase 4 covers automatic carry and departure momentum.
+  accepted part of any external displacement. Since [Phase 4](#phase-4--carry-momentum-through-takeoff)
+  the motor includes the last attached step even on a proposed jump.
 - [Gravitas](../site/guides/Gravitas.md#jump-under-a-low-ceiling) checks foot
   separation even within probe range. On clipped axes it credits known
   external motion first, bounded by actual travel. An unreported push cannot
@@ -240,15 +239,76 @@ against Phase 1 remains open under TRB-Benchmark-021.
 
 ## Phase 4 — Carry momentum through takeoff
 
-Jump from a translating platform and remove the contact. Side-view keeps
-inherited X separate from Move. Spatial `PermaTransfer` adds to Move and
-`HandlePlatformChange` clears the captured contribution on refresh.
+**Complete.** At `1573432` a jump proposal skipped the last attached step.
+Clearing the contact then discarded the sampled velocity before transfer.
+At 32 Hz on a platform moving at 4 units/s, that lost 33 steps of ⅛ unit
+from takeoff through landing.
 
-Compare neutral drift, opposing input, partial wall clipping, landing and
-replay. Determine how long inherited speed survives detachment. Check a
-rotating anchor and a rejected jump for lost or doubled carry. Show which
-component the host supplies on the first airborne step in
-[NavMotor](../site/guides/NavMotor.md#leaving-the-platform) and [Gravitas](../site/guides/Gravitas.md#contacts-and-moving-platforms).
+- The [spatial motor](../site/guides/NavMotor.md#leaving-the-platform)
+  carries the rider once on the launch step. A blocked rider stays on
+  the deck without spending a jump. Aborting preserves the anchor history.
+  The previous carrier's hold and speed cannot follow a new ID.
+- `InitTransfer` gives Move the initial speed. `PermaTransfer` keeps
+  horizontal speed on Platform. The motor includes it in locomotion
+  until landing, water, flight, climbing or another accepted launch.
+  Keep Platform installed to preserve drift through retuning. Replacement,
+  disablement or a velocity override clears it.
+- Both dimensions use [MotionAcceptance](../../src/Trailblazer/Navigation/Motor/Locomotion/MotionAcceptance.cs)
+  to scale independent velocity contributions on clipped axes. Spatial
+  riders also inherit speed on a walk off the edge and can take accepted
+  vertical lift into the first airborne step. Side-view transfers X on
+  a native jump. Top-down has no vertical departure.
+- [Gravitas](../site/guides/Gravitas.md#contacts-and-moving-platforms)
+  accepts an explicit rider policy. The [shared batch](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.PlatformReplay.Tests.cs)
+  resolves a blocked and a free rider together, then replays the airborne
+  trace without a carrier. The [motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
+  cover steering, clipping, rotation, carrier replacement, rate changes,
+  missing records and coincident targets. See [migration](../MIGRATION.md#carry-platform-motion-through-takeoff)
+  for host input and save changes.
+
+### Phase 4 verification
+
+Windows and Linux (WSL) each passed 4,473 Release and 4,300 ReleaseLean
+tests using local LSF sources. Both assemblies met the 100% line, branch
+and executable-method gates. The ferry example reproduced both steps in
+both profiles. DocFX built without warnings and Pages validation checked
+510 rendered pages and 36 required files.
+
+Compared with `1573432` on WSL Linux, .NET 10 Release with local sources
+and tiering off. Eight processes per pinned CPU and revision alternated
+revision and case order. Each measured 131,072 frames from simulation
+through late simulation after warmup. The Phase 3 controls keep their
+original inputs. The rider tests use 32 Hz, gravity 8 and a carrier moving
+at 4 units/s. In each 64-frame departure cycle the actor jumps at frame 0,
+lands at 32 and reattaches at 37. Carry resumes at 39. The attached control
+rides continuously. The probe checks every step of a cycle and compares
+vertical motion, contact and the unaffected traces with the baseline.
+
+For a repeat, use a disposable .NET 10 driver with the inputs above.
+Run `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 2048 ride depart`
+and repeat on CPU 3. Warm up 64 cycles. Count one launch per departure
+cycle and require 58 horizontal steps of ⅛ unit, up from 25. Each ride
+cycle has 64. All eight measured loops allocated **0 B**.
+
+| Workload | Baseline CPU 2 / 3 (ns per frame) | Phase 4 CPU 2 / 3 |
+| --- | ---: | ---: |
+| Continuous ride | 2,243 / 2,239 | 2,174 / 2,181 |
+| Departure cycle | 1,540 / 1,546 | 1,550 / 1,548 |
+| Spatial walk | 1,584 / 1,540 | 1,499 / 1,495 |
+| Spatial tap | 1,068 / 1,080 | 1,014 / 1,024 |
+| Spatial hold | 1,058 / 1,050 | 1,014 / 986 |
+| Side-view settings | 882 / 883 | 884 / 886 |
+| Side-view matched impulse | 917 / 913 | 914 / 914 |
+| Side-view tuned hold | 1,021 / 1,014 | 1,022 / 1,026 |
+
+Earlier comparisons ranged from about 2% to 10% slower on departures.
+Reusing the transformed attachment point and skipping contact refresh
+during detached drift brought median differences to +0.65% and +0.14%
+(paired changes −0.22% and +0.52%). The corrected cycle does more travel.
+Continuous riding improved by 3.1% and 2.6%. Recheck with separately
+timed attached and detached steps if repeated runs slow on both CPUs.
+The planar controls varied across runs. [TRB-Benchmark-021](benchmark-signal-hardening-backlog.md#trb-benchmark-021---isolate-tuned-side-view-jump-time)
+still tracks the earlier tuned jump signal.
 
 ## Phase 5 — Enter water and breach the surface
 

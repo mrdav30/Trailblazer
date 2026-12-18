@@ -13,6 +13,7 @@ using Gravitas;
 using Gravitas.Colliders;
 using Gravitas.Queries;
 using Gravitas.Support;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -98,6 +99,20 @@ public sealed class GravitasNavigator3D : Navigator
 
     /// <summary>Gets the physical layers sampled for support after resolution.</summary>
     public PhysicsLayerMask SupportLayers { get; }
+
+    private MotionTransfer _platformTransfer;
+
+    /// <summary>Gets or sets the transfer policy for the next carrier contact sampled by this adapter.</summary>
+    /// <remarks>Defaults to <see cref="MotionTransfer.None"/>. Configure before the first support sample.</remarks>
+    public MotionTransfer PlatformTransfer
+    {
+        get => _platformTransfer;
+        set
+        {
+            EnsureSupportQueryPolicyMutable();
+            _platformTransfer = value;
+        }
+    }
 
     /// <summary>Gets the physical support sample from the last accepted motion commit.</summary>
     public NavigationSupportStatus SupportStatus { get; private set; }
@@ -256,6 +271,7 @@ public sealed class GravitasNavigator3D : Navigator
                 _contact.SurfaceNormal,
                 _contact.Platform,
                 _contact.SurfaceFriction,
+                motionTransfer: PlatformTransfer,
                 updateMotorState: false);
             return;
         }

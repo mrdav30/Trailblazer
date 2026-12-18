@@ -135,22 +135,8 @@ public sealed partial class NavMotor2D
 
         Vector2d travel = target - PreparedCarry - Pose.Center;
         Vector2d resolved = accepted - Pose.Center - PreparedCarry;
-        return new Vector2d(AcceptedComponent(_preparedMove.X, travel.X, resolved.X),
-            AcceptedComponent(_preparedMove.Y, travel.Y, resolved.Y));
-    }
-
-    private static Fixed64 AcceptedComponent(Fixed64 speed, Fixed64 requested, Fixed64 accepted)
-    {
-        // Preserve velocity below one unit of representable travel. A clipped slope scales tangent speed
-        // by accepted X, so vertical host corrections cannot become horizontal momentum.
-        if (requested == accepted)
-            return speed;
-        if (requested == Fixed64.Zero || (requested < Fixed64.Zero) != (accepted < Fixed64.Zero))
-            return Fixed64.Zero;
-        if (accepted.Abs() >= requested.Abs())
-            return speed;
-        Fixed64.TryMultiplyDivide(speed, accepted, requested, out var clipped);
-        return clipped;
+        return new Vector2d(MotionAcceptance.Component(_preparedMove.X, travel.X, resolved.X),
+            MotionAcceptance.Component(_preparedMove.Y, travel.Y, resolved.Y));
     }
 
     private static Vector2d LimitVelocity(Vector2d velocity, Fixed64 limit)

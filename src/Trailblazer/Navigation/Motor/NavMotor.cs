@@ -247,7 +247,7 @@ public partial class NavMotor : IRecordable
     {
         Handler.ApplyProfile(profile);
 
-        if (CurrentState?.GroundState.HasValue == true)
+        if (CurrentState?.GroundState.HasValue == true && (!IsInGas || PlatformModule.IsLockedToPlatform))
             PlatformModule.HandlePlatformChange(CurrentState.GroundState);
     }
 

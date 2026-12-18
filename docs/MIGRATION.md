@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Carry platform motion through takeoff
+
+Rebuild hosts and adapters, recreate spatial motor and Navigator snapshots, and
+regenerate movement replays. Spatial records require the Platform child and its
+horizontal `FramePlatformVelocity`, including zero.
+
+- Apply both outputs of `NavMotor.TryTraversal` once, including on a jump
+  proposal. Remove any manual carry you added for blocked jumps.
+- Set `GroundCondition.MotionTransferState` on the grounded sample. An airborne
+  refresh can clear the carrier. A retained launch contact is no longer needed
+  to transfer speed.
+- For `PermaTransfer`, remove any repeated host impulse. Read
+  `Handler.Platform.FramePlatformVelocity` for inherited horizontal speed and
+  `Navigator.Velocity` for accepted world velocity. Move now excludes attached
+  carry and persistent drift.
+- [Gravitas riders](site/guides/Gravitas.md#contacts-and-moving-platforms) can
+  opt in with `navigator.PlatformTransfer = MotionTransfer.PermaTransfer;`
+  before sampling the carrier. The default remains `None`.
+
+See [the ferry example](site/guides/NavMotor.md#leaving-the-platform) for
+takeoff, clipping and landing.
+
 ### Separate spatial jump presses from holds
 
 Rebuild hosts and adapters together. Code that sends a jump request every frame
@@ -41,9 +63,12 @@ those notifications. If you used the event to skip grounding during resolution,
 check `motor.HasPendingLaunch` and test actual separation instead. A nearby
 floor can still support a blocked actor.
 
-`NavMotor.FinalizeTraversal` adds an optional final argument. Existing
-five-argument calls assume all accepted travel came from the motor. When a lift
-also moves the actor, change the call as follows (host fragment).
+The optional final argument of `NavMotor.FinalizeTraversal` is now
+`Vector3d? acceptedExternalDisplacement`. Omitting it lets the motor infer
+carrier travel when the full step succeeds. Pass `Vector3d.Zero` when the host
+blocked all external motion. A descending lift and a jump can cancel out at the
+same position, so the final pose alone cannot tell the two cases apart. Here is
+the change for a lift (host fragment).
 
 ```csharp
 // Previously

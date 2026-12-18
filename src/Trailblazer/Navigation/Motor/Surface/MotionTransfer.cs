@@ -11,39 +11,28 @@ namespace Trailblazer.Navigation.Motor;
 /// Selects departure-velocity transfer or extended attachment to a moving platform.
 /// </summary>
 /// <remarks>
-/// Ordinary grounded platform carry is independent of departure-velocity transfer.
-/// Carry requires an enabled platform module and an active kinematic platform;
-/// jumping, controlled flight, and climbing suppress it in every mode.
-/// Departure transfer is evaluated after platform-state refresh. The refreshed ground condition
-/// must retain the eligible launch-platform snapshot and transfer mode for that frame;
-/// clearing the platform or making it ineligible selects <see cref="None"/> and skips transfer.
+/// Supply this policy on the grounded contact. An attached rider receives the current
+/// step's carry even on a proposed jump. The host may drop contact on departure.
+/// Flight, climbing and an ongoing jump suppress attachment motion.
 /// </remarks>
 public enum MotionTransfer : byte
 {
-    /// <summary>
-    /// Does not add departure velocity. Ordinary grounded platform displacement and rotation still apply.
-    /// </summary>
+    /// <summary>Carry the attached rider without transferring speed on departure.</summary>
     None = 0,
 
-    /// <summary>
-    /// Adds the sampled platform velocity on a solid-to-gas transition.
-    /// Subsequent locomotion can change that velocity.
-    /// </summary>
+    /// <summary>Give Move the initial speed when leaving Solid for Gas. Steering can change it.</summary>
     InitTransfer = 1,
 
     /// <summary>
-    /// Performs the initial velocity transfer and adds the captured horizontal contribution
-    /// to ordinary desired locomotion velocity while that contribution is retained.
+    /// Keep horizontal anchor speed separate from Move after leaving Solid for Gas.
+    /// Accepted lift contributes to initial vertical speed once.
     /// </summary>
     /// <remarks>
-    /// Platform-state refresh clears the captured contribution. This mode does not guarantee
-    /// an unchanged total velocity until landing.
+    /// A clipped departure loses transfer on the clipped horizontal axis. Subsequent clipping
+    /// scales each axis independently. Landing, a new jump, flight, climbing or water ends drift.
     /// </remarks>
     PermaTransfer = 2,
 
-    /// <summary>
-    /// Allows platform carry beyond grounded movement while an eligible active platform remains.
-    /// Does not select departure-velocity transfer or override jump, flight, or climb exclusions.
-    /// </summary>
+    /// <summary>Continue following an eligible anchor after walking off the edge without transferring speed.</summary>
     PermaLocked = 3
 }

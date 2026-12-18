@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System;
-using System.Runtime.CompilerServices;
 using Chronicler;
 using FixedMathSharp;
 using Trailblazer.Support;
@@ -50,6 +49,12 @@ public class PlatformLocomotion : LocomotionModule
     #endregion
 
     #region Transient State
+
+    private protected override void SetEnabled(bool enabled)
+    {
+        ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
+        base.SetEnabled(enabled);
+    }
 
     internal override void ClearState()
     {
@@ -145,16 +150,25 @@ public class PlatformLocomotion : LocomotionModule
     [Transient]
     public Vector3d PlatformVelocity { get; set; }
 
+    internal bool HasMotion => IsEnabled && (_activePlatform.HasValue || FramePlatformVelocity != Vector3d.Zero);
+
+    internal bool HasLoadedRecord { get; private set; }
+
     /// <summary>
-    /// The platform velocity captured for departure transfer on a solid-to-gas transition.
+    /// Horizontal velocity retained after an accepted departure with <see cref="MotionTransfer.PermaTransfer"/>.
     /// </summary>
     /// <remarks>
-    /// <see cref="MotionTransfer.PermaTransfer"/> adds its horizontal contribution to ordinary
-    /// desired locomotion velocity. Platform-state refresh clears this value; it is not the
-    /// scout's total airborne velocity.
+    /// The motor adds this to airborne displacement independently of steering. Clipping can
+    /// reduce either axis. Landing, a new jump or changing movement mode ends the transfer.
     /// </remarks>
     [Transient]
-    public Vector3d FramePlatformVelocity { get; set; }
+    public Vector3d FramePlatformVelocity
+    {
+        get => _transfer;
+        set => _transfer = new Vector3d(value.X, Fixed64.Zero, value.Z);
+    }
+
+    private Vector3d _transfer;
 
     private TrailblazerWorldContext RequireContext() =>
         _context ?? throw new InvalidOperationException("PlatformLocomotion requires an explicit TrailblazerWorldContext.");
@@ -170,7 +184,7 @@ public class PlatformLocomotion : LocomotionModule
     /// <summary>
     /// Gets a value indicating whether the component is currently active and supports kinematic motion.
     /// </summary>
-    public bool IsActive => IsEnabled && ActivePlatform?.SupportsKinematicMotion == true;
+    public bool IsActive => IsEnabled && _activePlatform?.SupportsKinematicMotion == true;
 
     /// <summary>
     /// Gets whether extended platform attachment is selected by <see cref="MotionTransfer.PermaLocked"/>.
@@ -207,24 +221,40 @@ public class PlatformLocomotion : LocomotionModule
     /// </remarks>
     public void UpdatePlatformVelocity()
     {
-        if (!IsEnabled) return;
+        SampleVelocity();
+        CommitSample();
+    }
 
-        if (ActivePlatform?.SupportsKinematicMotion != true)
+    internal Vector3d SampleVelocity()
+    {
+        if (!IsEnabled) return default;
+
+        if (_activePlatform?.SupportsKinematicMotion != true)
         {
             PlatformVelocity = Vector3d.Zero;
             _preservePreviousTransformForAttachment = false;
-            return;
+            return default;
         }
 
-        if (!IsNewPlatform)
+        if (!AwaitingFirstPose)
         {
-            Vector3d currentPoint = ActivePlatform.Value.Transform.TransformPoint(ScoutLocalPoint);
+            Vector3d currentPoint = _activePlatform.Value.Transform.TransformPoint(ScoutLocalPoint);
             Vector3d previousPoint = PreviousPlatform?.Transform.TransformPoint(ScoutLocalPoint) ?? Vector3d.Zero;
 
             // Sample attachment-point velocity for departure and landing transfer accounting.
             PlatformVelocity = (currentPoint - previousPoint) * InvDeltaTime;
+            return currentPoint;
         }
+        return default;
+    }
 
+    // A host can publish a new transform after attaching but before the first motor step.
+    internal bool AwaitingFirstPose => IsNewPlatform
+        && PreviousPlatform?.Transform.Equals(_activePlatform!.Value.Transform) != false;
+
+    internal void CommitSample()
+    {
+        if (!IsActive) return;
         PreviousPlatform = ActivePlatform;
         IsNewPlatform = false;
         _preservePreviousTransformForAttachment = false;
@@ -260,19 +290,19 @@ public class PlatformLocomotion : LocomotionModule
         out Vector3d positionDelta,
         out FixedQuaternion rotationDelta)
     {
-        // Apply platform rotation first THEN apply platform movement
-        FixedQuaternion targetRotation = ActivePlatform?.Transform.Rotation * ScoutLocalRotation ?? FixedQuaternion.Identity;
-        if (targetRotation != FixedQuaternion.Identity)
-        {
-            FixedQuaternion rotDelta = targetRotation * rotation.Inverse();
-            rotationDelta = rotDelta;
-        }
-        else
-            rotationDelta = FixedQuaternion.Identity;
+        var anchor = _activePlatform?.Transform.TransformPoint(ScoutLocalPoint) ?? Vector3d.Zero;
+        ResolveInfluence(position, rotation, anchor, out positionDelta, out rotationDelta);
+    }
 
-        Vector3d newGlobalPoint = StationaryAttachmentPoint
-            ?? ActivePlatform?.Transform.TransformPoint(ScoutLocalPoint)
-            ?? Vector3d.Zero;
+    // The motor already transformed this point to sample the departure velocity.
+    internal void ResolveInfluence(Vector3d position, FixedQuaternion rotation, Vector3d anchor,
+        out Vector3d positionDelta, out FixedQuaternion rotationDelta)
+    {
+        // Navigator post-multiplies the delta. A target of identity can still require a turn.
+        FixedQuaternion target = ActivePlatform?.Transform.Rotation * ScoutLocalRotation ?? rotation;
+        rotationDelta = target == rotation ? FixedQuaternion.Identity : rotation.Inverse() * target;
+
+        Vector3d newGlobalPoint = StationaryAttachmentPoint ?? anchor;
         position.Y += HeightAdjust;
         positionDelta = newGlobalPoint - position;
     }
@@ -301,7 +331,10 @@ public class PlatformLocomotion : LocomotionModule
         {
             HoldPlatformFrames = 0;
             if (!ActivePlatform.HasValue || HoldPlatform!.Value != ActivePlatform.Value)
+            {
+                HoldPlatform = null;
                 return true;
+            }
         }
 
         return false;
@@ -318,85 +351,47 @@ public class PlatformLocomotion : LocomotionModule
     /// <param name="condition">The ground condition representing the current platform state. May be null if there is no platform contact.</param>
     public void HandlePlatformChange(GroundCondition? condition)
     {
-        // If we hit a new platform, reset platform state
         if (!IsEnabled)
             return;
 
-        // Clear it to avoid double-applying next frame
-        FramePlatformVelocity = Vector3d.Zero;
-        PlatformSnapshot? refreshedPlatform = NormalizeKinematicPlatform(condition?.Platform);
-        MovementTransfer = ResolveMovementTransfer(refreshedPlatform, condition);
-        ClearHoldPlatformIfInactive(refreshedPlatform);
-
-        if (TryRefreshExistingPlatform(refreshedPlatform))
-            return;
-
-        SwapActivePlatform(refreshedPlatform);
-    }
-
-    /// <summary>
-    /// Determines if the object has transitioned onto a different platform.
-    /// </summary>
-    /// <param name="newPlatform"></param>
-    /// <returns>True if the object is on a new platform; otherwise, false.</returns>
-    private bool DidPlatformChange(PlatformSnapshot? newPlatform) => ActivePlatform != newPlatform;
-
-    private static PlatformSnapshot? NormalizeKinematicPlatform(PlatformSnapshot? platform)
-    {
-        return platform?.SupportsKinematicMotion == true
-            ? platform
-            : null;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static MotionTransfer ResolveMovementTransfer(PlatformSnapshot? refreshedPlatform, GroundCondition? condition)
-    {
-        return refreshedPlatform?.SupportsKinematicMotion == true
-            // refreshedPlatform comes from condition.Platform, so a kinematic snapshot implies condition exists.
-            ? condition!.Value.MotionTransferState
-            : MotionTransfer.None;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void ClearHoldPlatformIfInactive(PlatformSnapshot? refreshedPlatform)
-    {
-        if (refreshedPlatform?.SupportsKinematicMotion == true)
-            return;
-
-        HoldPlatform = null;
-        HoldPlatformFrames = 0;
-    }
-
-    private bool TryRefreshExistingPlatform(PlatformSnapshot? refreshedPlatform)
-    {
-        if (DidPlatformChange(refreshedPlatform))
-            return false;
-
-        bool hasTransformRefresh = ActivePlatform?.SupportsKinematicMotion == true
-            && !ActivePlatform.Value.Transform.Equals(refreshedPlatform!.Value.Transform);
-
-        if (hasTransformRefresh)
+        FramePlatformVelocity = default;
+        _preservePreviousTransformForAttachment = false;
+        if (condition?.Platform.SupportsKinematicMotion != true)
         {
-            PreviousPlatform = ActivePlatform;
+            MovementTransfer = MotionTransfer.None;
+            HoldPlatform = null;
+            HoldPlatformFrames = 0;
+            IsNewPlatform = false;
+            _activePlatform = null;
+            PreviousPlatform = null;
+            StationaryAttachmentPoint = null;
+            return;
+        }
+
+        var contact = condition.Value.Platform;
+        MovementTransfer = condition.Value.MotionTransferState;
+        if (_activePlatform?.Id != contact.Id)
+        {
+            // A replacement carrier has no history in common with the departed one.
+            PreviousPlatform = contact;
+            SetHoldPlatform(null);
+            PlatformVelocity = default;
+            IsNewPlatform = true;
+            StationaryAttachmentPoint = null;
+        }
+        else if (!_activePlatform.Value.Transform.Equals(contact.Transform))
+        {
+            // The accepted foot belongs to the previous pose. Consume this delta on the next step.
+            PreviousPlatform = _activePlatform;
+            _preservePreviousTransformForAttachment = true;
             StationaryAttachmentPoint = null;
         }
 
-        // Same platform id, newer transform: refresh the snapshot without marking a platform swap.
-        _activePlatform = refreshedPlatform;
-        _preservePreviousTransformForAttachment = hasTransformRefresh;
-        return true;
+        _activePlatform = contact;
     }
 
-    private void SwapActivePlatform(PlatformSnapshot? refreshedPlatform)
-    {
-        PreviousPlatform = ActivePlatform?.SupportsKinematicMotion != true
-            ? refreshedPlatform
-            : ActivePlatform;
-        ActivePlatform = refreshedPlatform;
-
-        IsNewPlatform = refreshedPlatform?.SupportsKinematicMotion == true;
-        _preservePreviousTransformForAttachment = false;
-    }
+    private static PlatformSnapshot? NormalizeKinematicPlatform(PlatformSnapshot? platform) =>
+        platform?.SupportsKinematicMotion == true ? platform : null;
 
     /// <summary>
     /// Updates the platform-local attachment point and rotation from the scout's accepted world pose.
@@ -449,7 +444,7 @@ public class PlatformLocomotion : LocomotionModule
         Vector3d? stationaryAttachmentPoint = StationaryAttachmentPoint;
         FixedQuaternion scoutLocalRotation = ScoutLocalRotation;
         Vector3d platformVelocity = PlatformVelocity;
-        Vector3d framePlatformVelocity = FramePlatformVelocity;
+        Vector3d? framePlatformVelocity = FramePlatformVelocity;
         int holdPlatformFrames = HoldPlatformFrames;
 
         RecordValues.Look(chronicler, ref isNewPlatform, "IsNewPlatform", false);
@@ -461,11 +456,13 @@ public class PlatformLocomotion : LocomotionModule
         RecordValues.Look(chronicler, ref stationaryAttachmentPoint, "StationaryAttachmentPoint", null);
         RecordValues.Look(chronicler, ref scoutLocalRotation, "ScoutLocalRotation", FixedQuaternion.Identity);
         RecordValues.Look(chronicler, ref platformVelocity, "PlatformVelocity", Vector3d.Zero);
-        RecordValues.Look(chronicler, ref framePlatformVelocity, "FramePlatformVelocity", Vector3d.Zero);
+        RecordValues.Look(chronicler, ref framePlatformVelocity, "FramePlatformVelocity", null);
         RecordValues.Look(chronicler, ref holdPlatformFrames, "HoldPlatformFrames", 0);
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            ChronicleGuard.ThrowIfTrue(!framePlatformVelocity.HasValue | framePlatformVelocity.GetValueOrDefault().Y != Fixed64.Zero,
+                message: "Platform records require a horizontal transfer velocity.");
             if (stationaryAttachmentPoint.HasValue)
             {
                 ChronicleGuard.ThrowIfTrue(
@@ -489,9 +486,8 @@ public class PlatformLocomotion : LocomotionModule
             PlatformVelocity = ActivePlatform?.SupportsKinematicMotion == true
                 ? platformVelocity
                 : Vector3d.Zero;
-            FramePlatformVelocity = ActivePlatform?.SupportsKinematicMotion == true
-                ? framePlatformVelocity
-                : Vector3d.Zero;
+            FramePlatformVelocity = framePlatformVelocity.GetValueOrDefault();
+            HasLoadedRecord = true;
             HoldPlatformFrames = HoldPlatform?.SupportsKinematicMotion == true
                 ? holdPlatformFrames
                 : 0;

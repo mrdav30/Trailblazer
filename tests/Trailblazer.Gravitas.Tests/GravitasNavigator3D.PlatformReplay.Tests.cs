@@ -1,9 +1,11 @@
+using System;
 using FixedMathSharp;
 using FluentAssertions;
 using Gravitas.Queries;
 using Gravitas.Support;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -14,6 +16,76 @@ public sealed class GravitasNavigator3DPlatformReplayTests
     private readonly ITestOutputHelper _output;
 
     public GravitasNavigator3DPlatformReplayTests(ITestOutputHelper output) => _output = output;
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void SharedTakeoffRequestsCarryOnceAndOnlyTheAirborneRiderKeepsMomentum(bool memoryPack)
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        var profile = new NavigationAgentProfile(world.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Jump);
+        using var blocked = world.CreateActor(profile: profile, carrierIdResolver: _ => 71);
+        using var free = world.CreateActor(world.EndRoot, profile: profile, carrierIdResolver: _ => 71);
+        blocked.Body.Collider.IgnoredCollisionLayers = PhysicsLayerMask.None;
+        free.Body.Collider.IgnoredCollisionLayers = PhysicsLayerMask.None;
+        world.AddBox(world.StartRoot + Vector3d.Up, Vector3d.One);
+        blocked.Navigator.PlatformTransfer = free.Navigator.PlatformTransfer = MotionTransfer.PermaTransfer;
+        var grounded = blocked.Navigator.Motor!.Handler;
+        var rising = free.Navigator.Motor!.Handler;
+
+        // Gravitas publishes the shifted anchor at commit. It drives the next prepared target.
+        world.Step(blocked, free);
+        var carry = Vector3d.Right / 32;
+        world.SupportTransform!.LocalPosition += carry;
+        world.Step(blocked, free);
+        grounded.Forces.GravityForce = rising.Forces.GravityForce = (Fixed64)8;
+        grounded.Jump!.BaseJumpHeight = rising.Jump!.BaseJumpHeight = Fixed64.One;
+        blocked.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        free.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        world.Prepare(blocked, free);
+        var takeoff = carry + Vector3d.Up / 8;
+        Assert.Equal(world.StartRoot + takeoff, blocked.NavigatorRequestedPosition);
+        Assert.Equal(world.EndRoot + takeoff, free.NavigatorRequestedPosition);
+        Assert.Throws<InvalidOperationException>(() => free.Navigator.PlatformTransfer = MotionTransfer.None);
+        Assert.Equal(MotionTransfer.PermaTransfer, free.Navigator.PlatformTransfer);
+        world.Resolve(blocked, free);
+
+        // The ceiling touches the rider at the start of the sweep. CCD clips the entire segment.
+        Assert.Equal(world.StartRoot, blocked.Body.Position3d);
+        Assert.Equal(blocked.Body.Position3d, blocked.Navigator.Position);
+        Assert.Equal(0, grounded.JumpCount);
+        Assert.Equal(Vector3d.Zero, grounded.Platform.FramePlatformVelocity);
+        Assert.Equal(71, grounded.Platform.ActivePlatform!.Value.Id);
+        Assert.Equal(world.EndRoot + takeoff, free.Body.Position3d);
+        Assert.Equal(1, rising.JumpCount);
+        Assert.Null(rising.Platform.ActivePlatform);
+        Assert.Equal(Vector3d.Right, rising.Platform.FramePlatformVelocity);
+
+        // Resume a detached actor in a world without the original collider.
+        using var replay = new GravitasNavigatorScenarioFixture(addWall: false);
+        for (int frame = 0; frame < 3; frame++)
+            replay.Step();
+        using var restored = replay.CreateActor(free.Body.Position3d, profile: profile);
+        restored.Navigator.PlatformTransfer = MotionTransfer.PermaTransfer;
+        GravitasRecordSnapshot.Load(restored.Body, GravitasRecordSnapshot.Save(free.Body, memoryPack));
+        GravitasRecordSnapshot.Load(restored.Navigator, GravitasRecordSnapshot.Save(free.Navigator, memoryPack));
+        for (int frame = 1; frame <= 4; frame++)
+        {
+            world.Step(blocked, free);
+            replay.Step(restored);
+            Assert.Equal(world.StartRoot.X, blocked.NavigatorRequestedPosition.X);
+            Assert.Equal(world.StartRoot, blocked.Navigator.Position);
+            Assert.Equal(world.EndRoot.X + (frame + 1) * carry.X, free.Navigator.Position.X);
+            Assert.Equal(free.NavigatorRequestedPosition, restored.NavigatorRequestedPosition);
+            Assert.Equal(free.Navigator.Position, restored.Navigator.Position);
+            Assert.Equal(free.Body.Position3d, restored.Body.Position3d);
+            Assert.Equal(free.Navigator.Velocity, restored.Navigator.Velocity);
+            Assert.Equal(Vector3d.Zero, grounded.Platform.FramePlatformVelocity);
+        }
+    }
 
     [Theory]
     [InlineData(false, false)]

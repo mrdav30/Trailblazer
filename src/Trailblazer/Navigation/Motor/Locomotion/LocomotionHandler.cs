@@ -566,6 +566,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
         var loaded = new LocomotionHandler(BuildProfile((LocomotionKind)installedKinds));
         loaded.RecordModules(chronicler);
+        ChronicleGuard.ThrowIfTrue(!loaded.Platform.HasLoadedRecord, message: "Missing platform record.");
         if (loaded.Jump is { } jump)
         {
             ChronicleGuard.ThrowIfTrue(!jump.HasLoadedRecord, message: "Missing jump record.");

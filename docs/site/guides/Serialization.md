@@ -91,6 +91,12 @@ match the active carrier and the local attachment. A current record that omits
 this optional point uses the local attachment until the next accepted sample
 establishes the exact point.
 
+Spatial records require the Platform child and its horizontal
+`FramePlatformVelocity`. After a [transfer](NavMotor.md#leaving-the-platform),
+this value resumes airborne drift without a live platform. Keep it separate from
+Move when inspecting a save. The previous surface may remain in the Navigator's
+contact history.
+
 Spatial Move stores accepted velocity in `FrameVelocity` when enabled and
 `DisabledMoveVelocity` when disabled. Gravity can continue changing velocity
 while voluntary movement is disabled. Older disabled records resume from zero.

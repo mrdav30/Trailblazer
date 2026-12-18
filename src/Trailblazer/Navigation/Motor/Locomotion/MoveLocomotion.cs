@@ -182,7 +182,8 @@ public class MoveLocomotion : LocomotionModule
     #region Transient State
 
     /// <summary>
-    /// The motor's working locomotion velocity in world units per second.
+    /// The motor's working locomotion velocity in world units per second, excluding attached
+    /// carry and separately retained <see cref="MotionTransfer.PermaTransfer"/> drift.
     /// </summary>
     /// <remarks>
     /// Finalization derives this from accepted displacement, then applies platform-transfer and ceiling adjustments.

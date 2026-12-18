@@ -236,13 +236,18 @@ if (motor.TryTraversal(
         lastPosition,
         newRotation,
         refreshed,
-        newFootPosition);
+        newFootPosition,
+        acceptedExternalDisplacement: acceptedCarry);
 }
 context.LateSimulate();
 ```
 
 `ApplyMotion(...)` and `ProbeTraversalState()` are host placeholders. They are
-where an engine adapter or simulation body performs its own work.
+where an engine adapter or simulation body performs its own work. Here
+`acceptedCarry` is the part of the returned platform travel that survived
+collision resolution. Include any other accepted host displacement too. Pass
+`Vector3d.Zero` when none was accepted. If omitted, the motor assumes the full
+carrier motion when the pose matches the target and zero otherwise.
 
 Pass the actual accepted positions to `FinalizeTraversal(...)`, after the host
 has resolved movement and collisions. The motor derives frame velocity from that
@@ -553,45 +558,63 @@ The host applies the returned platform displacement once, alongside
 another platform displacement; that would count the same carry twice. Navigator
 already combines the two displacement outputs during its commit.
 
-Grounded carry requires an enabled platform module and an active snapshot with
-`SupportsKinematicMotion`. Use authoritative fixed-frame snapshots. Controlled
-flight, climbing and jumping suppress this carry.
-
-For a spatial [jump proposal](#retry-a-blocked-jump), `TryTraversal` already
-omits platform displacement and rotation. If a ceiling keeps the rider on the
-platform, the host must include any actual carry once when resolving the pose.
-Pass the accepted translation as `acceptedExternalDisplacement`. Finalization
-cannot add the missing carry after collision resolution.
+A rider needs an enabled Platform module and a kinematic snapshot with a stable
+ID. Supply the new transform in the contact at finalization. The next step uses
+the change at the rider's feet. A new ID establishes a new attachment. Flight
+and climbing suppress carry.
 
 ### Leaving the platform
 
-`GroundCondition.MotionTransferState` selects the transfer mode. Finalization
-refreshes the platform state before applying departure transfer. For
-`InitTransfer` or `PermaTransfer` inheritance, keep the eligible launch-platform
-snapshot and transfer mode in the refreshed `GroundState` for the departure
-frame, even though `Medium` has changed to Gas. Clearing that state or marking
-the platform inactive or non-kinematic first selects `None` and skips transfer.
-`Navigator.SetAirborne()` preserves the last ground condition by default.
+Imagine a ferry moving right by ¼ unit per step at 16 Hz. Your rider jumps.
+Should they keep moving with the ferry? Choose a policy on the **grounded**
+contact before takeoff. This fragment assumes the host has sampled the ferry.
 
-| Mode            | Effect                                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `None`          | Does not add departure velocity. Ordinary grounded platform carry still applies.                                                                              |
-| `InitTransfer`  | Adds the sampled platform velocity on a solid-to-gas transition. Subsequent locomotion can change that velocity.                                              |
-| `PermaTransfer` | Performs the initial transfer and also adds the captured horizontal contribution to ordinary desired locomotion velocity while that contribution is retained. |
-| `PermaLocked`   | Allows platform carry beyond grounded movement while an eligible active platform remains. It does not select departure-velocity transfer.                     |
+```csharp
+var deck = new GroundCondition
+{
+    SurfaceNormal = Vector3d.Up,
+    Platform = new PlatformSnapshot(
+        7, ferryTransform),
+    MotionTransferState =
+        MotionTransfer.PermaTransfer
+};
+```
 
-`PermaLocked` does not override the jump, flight, or climb exclusions above.
-`FramePlatformVelocity` holds the captured transfer contribution, not a promise
-of unchanging airborne velocity: platform-state refresh clears it, and later
-locomotion can alter the scout's velocity. Landing also has transfer accounting
-to avoid counting inherited platform motion again.
+1. On the launch step, apply the returned platform translation and rotation once
+   alongside the jump. The rider moves ¼ unit right. If a ceiling keeps them on
+   deck, report Solid and the accepted carry. The rider keeps the jump and
+   acquires no airborne drift.
+2. On a successful launch, report Gas. The contact can disappear immediately.
+   With full travel, `Handler.Platform.FramePlatformVelocity.X` is now 4.
+3. On the next step, supply ordinary intent. With neutral input the motor
+   includes ¼ unit right in `locomotionDisplacement`. The separate
+   `platformDisplacement` is zero. The ferry can stop or turn without changing
+   the airborne rider's course.
 
-An abrupt platform stop does not imply that every scout must keep moving. An
-attached scout can stop with the platform; a detached scout may retain velocity
-already transferred from it. The result also depends on locomotion settings and
-the host's contact, collision, and friction rules. Inertia means motion persists
-without a change to velocity; acceleration changes that motion. These are
-controller rules, not a rigid-body momentum-conservation simulation.
+| Mode            | After leaving support                                                                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| `None`          | No inherited speed. The last attached step still carries the rider.                                       |
+| `InitTransfer`  | Move inherits the initial speed. Ordinary air steering can slow the rider.                                |
+| `PermaTransfer` | Horizontal speed stays separate from Move. Air steering adds to it.                                       |
+| `PermaLocked`   | An active anchor can keep carrying a rider who walks off the edge. An ongoing jump suppresses that carry. |
+
+Both transfer modes apply on a jump or a walk off the edge. Accepted vertical
+lift contributes to initial speed once. Gravity takes over from there.
+[Side-view transfer](Navigator.md#jump-from-a-moving-carrier) starts only on an
+accepted jump and inherits horizontal speed only.
+
+For `PermaTransfer`, clipping the launch on one horizontal axis prevents
+inheritance on that axis. A wall encountered later scales both steering and
+drift by the accepted fraction. For example, steer left at 2 while drifting
+right at 4. If a wall allows half of the net travel, the next step starts with
+steering at −1 and drift at 2. Read `Navigator.Velocity` for the actual world
+speed.
+
+Landing, entering water, flight, climbing or another accepted jump ends the
+drift. Aborting a frame preserves drift. Rejecting an extra jump still lets the
+actor drift as far as the host allows. Keep the same Platform module when
+retuning to retain drift. Disabling or replacing it clears drift, as does
+overriding speed with `SetVelocity`.
 
 ## Host-authored traversal state
 

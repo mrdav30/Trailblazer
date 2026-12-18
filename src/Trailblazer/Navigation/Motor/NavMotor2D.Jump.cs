@@ -107,7 +107,7 @@ public sealed partial class NavMotor2D
             _jump.HoldDuration = profile.Jump!.ExtraJumpHeight / profile.Settings.JumpSpeed;
             _jump.Start = _context.ElapsedTime;
         }
-        _jump.Horizontal = AcceptedComponent(_jump.Horizontal, target.X - PreparedCarry.X - Pose.Center.X,
+        _jump.Horizontal = MotionAcceptance.Component(_jump.Horizontal, target.X - PreparedCarry.X - Pose.Center.X,
             accepted.X - Pose.Center.X - PreparedCarry.X);
         if (vertical <= Fixed64.Zero)
             _jump.HoldDuration = default;

@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-023`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-024`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -39,6 +39,17 @@ to isolate checked uncapped integration. Preserve the tuned 26/16 peak.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-023 - Spatial platform departure cost
+
+**Resolved 2026-12-17.** Early [Phase 4 runs](2026-12-16-spatial-locomotion-parity-plan.md#phase-4-verification)
+against `1573432` took 2–10% longer to jump from a translating carrier
+and return to the deck. The motor now reuses the transformed anchor and
+skips contact refresh during detached drift. The final comparison restored
+33 missing steps per cycle at 0 B, with departure medians within 0.7% of
+baseline and continuous riding 2.6–3.1% faster. Repeat the linked workload
+if the transfer path changes. Reopen if a slowdown repeats on both CPUs
+and measure attached and airborne steps separately.
 
 ### TRB-Benchmark-022 - Spatial tap timing
 

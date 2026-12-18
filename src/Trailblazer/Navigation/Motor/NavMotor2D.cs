@@ -184,7 +184,7 @@ public sealed partial class NavMotor2D
         if (Locomotion.IsGrounded)
             return launched && accepted == target ? _preparedTransfer : Fixed64.Zero;
         return launched ? Fixed64.Zero
-            : AcceptedComponent(_preparedTransfer, target - Pose.Center.X, accepted - Pose.Center.X);
+            : MotionAcceptance.Component(_preparedTransfer, target - Pose.Center.X, accepted - Pose.Center.X);
     }
 
     private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, Fixed64 acceptedSpeed, bool actionFrame, bool acceptedTargetY)

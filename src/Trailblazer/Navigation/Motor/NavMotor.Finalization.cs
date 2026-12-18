@@ -32,7 +32,8 @@ public partial class NavMotor
     /// <param name="conditonRefresh">The host's refreshed traversal and contact snapshot.</param>
     /// <param name="newFootPosition">The accepted foot position for platform tracking, or newPosition when omitted.</param>
     /// <param name="acceptedExternalDisplacement">Accepted displacement from the carrier or other host motion
-    /// included in the positions. Excluded from the jump test. Vertical pushes keep accepted world velocity.</param>
+    /// included in the positions. Excluded from the jump test. If the entire target was accepted,
+    /// omitting this argument infers the returned carrier travel. Report clipped carry explicitly, including zero.</param>
     /// <exception cref="System.InvalidOperationException">The pending frame is stale or a traversal callback is still executing.</exception>
     public void FinalizeTraversal(
         Vector3d newPosition,
@@ -40,7 +41,7 @@ public partial class NavMotor
         FixedQuaternion newRotation,
         TrekCondition conditonRefresh,
         Vector3d? newFootPosition = null,
-        Vector3d acceptedExternalDisplacement = default)
+        Vector3d? acceptedExternalDisplacement = null)
     {
         if (!ShouldFinalizeTraversal())
             return;
@@ -51,8 +52,11 @@ public partial class NavMotor
         try
         {
             Vector3d displacement = newPosition - lastPosition;
-            Launch launch = CommitJump(displacement, acceptedExternalDisplacement, conditonRefresh.Medium);
-            RefreshTraversalState(newPosition, displacement, conditonRefresh, acceptedExternalDisplacement.Y);
+            // A descending deck and an upward jump can cancel. Respect an explicit zero
+            // even if the final position happens to match the complete target.
+            var external = acceptedExternalDisplacement ?? (displacement == _requestedTravel ? _carry : default);
+            Launch launch = CommitJump(displacement, external, conditonRefresh.Medium);
+            RefreshTraversalState(newPosition, displacement, conditonRefresh, external, launch);
             HandleTraversalTransitions();
             HandleClimbState(newPosition);
             HandleSwimState(newPosition);
@@ -95,13 +99,13 @@ public partial class NavMotor
         Vector3d newPosition,
         Vector3d displacement,
         in TrekCondition conditonRefresh,
-        Fixed64 externalY)
+        Vector3d external, Launch launch)
     {
         Vector3d velocity = displacement * InvDeltaTime;
         // Preserve a fully accepted fall even if displacement rounded to zero. A host push,
         // new support or medium change supplies its own authoritative velocity.
         if (_applyingFall && _forceOutput.Y < Fixed64.Zero && velocity.Y <= Fixed64.Zero
-            && conditonRefresh.Medium == TraversalMedium.Gas && externalY == Fixed64.Zero)
+            && conditonRefresh.Medium == TraversalMedium.Gas && external.Y == Fixed64.Zero)
         {
             velocity.Y = FallSpeed.Accept(_forceOutput.Y, velocity.Y, displacement.Y == _requestedVerticalTravel);
             _forceOutput.Y = velocity.Y;
@@ -110,12 +114,11 @@ public partial class NavMotor
         }
         if (Handler.JumpCount > 0 && conditonRefresh.Medium == TraversalMedium.Gas)
             CommitAirborneJump(velocity.Y);
-        Handler.Move.FrameVelocity = velocity;
-
         CurrentState.Advance(conditonRefresh);
-
-        PlatformModule.HandlePlatformChange(CurrentState.GroundState);
-        HandlePlatformTransitions();
+        var platform = PlatformModule;
+        if (platform.HasMotion || platform.HoldPlatform.HasValue || conditonRefresh.GroundState?.Platform.SupportsKinematicMotion == true)
+            CommitPlatformMotion(displacement, external, launch, ref velocity);
+        Handler.Move.FrameVelocity = velocity;
 
         // Ceiling check runs last so platform inertia inherited this frame cannot bypass the clamp.
         CheckJumpStatus(newPosition);
@@ -215,7 +218,83 @@ public partial class NavMotor
         }
     }
 
-    private void HandlePlatformTransitions()
+    private void CommitPlatformMotion(Vector3d travel, Vector3d external, Launch launch, ref Vector3d velocity)
+    {
+        var platform = PlatformModule;
+        Vector3d next = default;
+        if (_drift != Vector3d.Zero)
+        {
+            Vector3d accepted = travel - external;
+            next.X = ResolveDrift(_drift.X, _requestedTravel.X, accepted.X, travel.X, ref velocity.X);
+            next.Z = ResolveDrift(_drift.Z, _requestedTravel.Z, accepted.Z, travel.Z, ref velocity.Z);
+            if (IsInGas)
+            {
+                // Detached drift has no live contact to refresh between airborne steps.
+                platform.FramePlatformVelocity = launch == Launch.None ? next : default;
+                return;
+            }
+            next = default;
+        }
+        else if (platform.IsActive)
+        {
+            // Advance attachment history only on commit. An aborted proposal can be tried again.
+            platform.CommitSample();
+            next = ResolveAttachedMotion(platform, travel, external, ref velocity);
+        }
+
+        // Navigator may retain the last surface as launch evidence after physical contact ends.
+        platform.HandlePlatformChange(IsInGas && !platform.IsLockedToPlatform ? null : CurrentState.GroundState);
+        platform.FramePlatformVelocity = next;
+        HandlePlatformTransitions(ref velocity);
+    }
+
+    private static Fixed64 AcceptedCarry(Fixed64 carry, Fixed64 external) =>
+        FixedMath.Clamp(external, FixedMath.Min(Fixed64.Zero, carry), FixedMath.Max(Fixed64.Zero, carry));
+
+    private Fixed64 ResolveDrift(Fixed64 speed, Fixed64 target, Fixed64 accepted, Fixed64 world, ref Fixed64 move)
+    {
+        if (speed == Fixed64.Zero)
+            return default;
+        // Subtract travel before converting to speed. A short step may round to zero travel.
+        var inherited = MotionAcceptance.Component(speed * DeltaTime, target, accepted);
+        move = (world - inherited) * InvDeltaTime;
+        return MotionAcceptance.Component(speed, target, accepted);
+    }
+
+    private Vector3d ResolveAttachedMotion(PlatformLocomotion platform, Vector3d travel, Vector3d external, ref Vector3d velocity)
+    {
+        bool depart = WasOnSolid && IsInGas && platform.InertiaApplied && !IsClimbing && !IsFlying;
+        Vector3d carried = default;
+        if (_carry != Vector3d.Zero)
+        {
+            // Leave unrelated pushes in Move. On departure the accepted lift already contributes
+            // to vertical speed, including when a ceiling clipped part of the lift.
+            carried = external == _carry ? _carry : new Vector3d(
+                AcceptedCarry(_carry.X, external.X),
+                AcceptedCarry(_carry.Y, external.Y),
+                AcceptedCarry(_carry.Z, external.Z));
+            if (depart)
+                carried.Y = Fixed64.Zero;
+            velocity = (travel - carried) * InvDeltaTime;
+        }
+        if (!depart)
+            return default;
+
+        // Clipped axes cannot establish the full horizontal speed of the anchor.
+        Vector3d accepted = travel - external;
+        Vector3d requested = _requestedTravel - _carry;
+        Vector3d sampled = new(
+            carried.X == _carry.X && accepted.X == requested.X ? platform.PlatformVelocity.X : Fixed64.Zero,
+            Fixed64.Zero,
+            carried.Z == _carry.Z && accepted.Z == requested.Z ? platform.PlatformVelocity.Z : Fixed64.Zero);
+        if (platform.MovementTransfer == MotionTransfer.PermaTransfer)
+            return sampled;
+
+        velocity += sampled;
+        return default;
+    }
+
+    private void HandlePlatformTransitions(ref Vector3d velocity)
     {
         // Don't process platform state when in water
         PlatformLocomotion platformModule = PlatformModule;
@@ -228,21 +307,11 @@ public partial class NavMotor
 
         if (isReleasing)
         {
-            Handler.Move.FrameVelocity -= platformModule.PlatformVelocity;
+            velocity -= platformModule.PlatformVelocity;
             return;
         }
 
-        if (!platformModule.InertiaApplied) return;
-
-        if (WasOnSolid && IsInGas)
-        {
-            // Scout just left the ground, so it inherits platform inertia into its new velocity.
-            platformModule.FramePlatformVelocity = platformModule.PlatformVelocity;
-            Handler.Move.FrameVelocity += platformModule.PlatformVelocity;
-            return;
-        }
-
-        if (WasInGas && IsOnSolid)
+        if (WasInGas && IsOnSolid && platformModule.InertiaApplied)
         {
             if (platformModule.IsNewPlatform)
                 // If object landed on a new platform, we have to wait for two frames
@@ -251,7 +320,7 @@ public partial class NavMotor
             else
                 // If the platform isn’t new, we assume the object landed back on the same platform
                 // and subtract platform velocity to prevent doubling the effect.
-                Handler.Move.FrameVelocity -= platformModule.PlatformVelocity;
+                velocity -= platformModule.PlatformVelocity;
         }
     }
 

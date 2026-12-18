@@ -24,7 +24,8 @@ public partial class NavMotor
     /// until the host calls <see cref="FinalizeTraversal"/> or <see cref="AbortTraversalFrame"/>.
     /// A proposed jump affects the requested displacement only. Finalization spends an accepted launch
     /// and notifies observers after the host resolves the frame.
-    /// The locomotion displacement already includes the fixed timestep.
+    /// The locomotion displacement includes the fixed timestep and any inherited airborne drift.
+    /// Apply the separate attachment displacement once, including on the proposed jump step.
     /// Neither displacement output is a physical force or impulse; do not apply another timestep or inverse-mass conversion.
     /// </remarks>
     /// <param name="request">The movement intent and transform snapshots for this fixed frame.</param>
@@ -59,7 +60,16 @@ public partial class NavMotor
             locomotionDisplacement = ResolveLocomotionDisplacement();
             _requestedVerticalTravel = locomotionDisplacement.Y;
             locomotionDisplacement += approachCorrection;
-            ResolvePlatformTraversal(request, ref platformDisplacement, ref platformRotationDelta);
+            var platform = PlatformModule;
+            var anchor = platform.SampleVelocity();
+            if (platform.HasMotion)
+            {
+                ResolvePlatformTraversal(request, anchor, ref platformDisplacement, ref platformRotationDelta);
+                if (_drift != Vector3d.Zero)
+                    locomotionDisplacement += _drift * DeltaTime;
+                _carry = platformDisplacement;
+                _requestedTravel = locomotionDisplacement + platformDisplacement;
+            }
             return true;
         }
         finally
@@ -79,6 +89,9 @@ public partial class NavMotor
         platformRotationDelta = FixedQuaternion.Identity;
     }
 
+    private Vector3d _drift;
+    private Vector3d _requestedTravel;
+    private Vector3d _carry;
     private Fixed64 _requestedVerticalTravel;
     private bool _applyingFall;
 
@@ -124,9 +137,6 @@ public partial class NavMotor
             // The host can revoke flight during the release callback.
             control = ResolveAirControl(request, IsClimbing);
         }
-
-        // Update platform velocity prior to applying jump force.
-        PlatformModule.UpdatePlatformVelocity();
 
         if (JumpModule is { IsCoolingDown: true } jump)
             _nextCooldown = JumpTiming.AdvanceCooldown(jump.CooldownTimer, DeltaTime, jump.CooldownTime);
@@ -208,9 +218,7 @@ public partial class NavMotor
 
         if (SlideModule is { IsSliding: true } slide)
         {
-            // Add only horizontal transfer. Projecting the whole slide again would erase its descent.
-            Vector3d target = GetSlidingVelocity(frameRequest, slide);
-            ApplyDesiredVelocity(target + ApplyPlatformTransferVelocity(Vector3d.Zero));
+            ApplyDesiredVelocity(WithGroundTransfer(GetSlidingVelocity(frameRequest, slide)));
             return;
         }
 
@@ -265,8 +273,7 @@ public partial class NavMotor
         if (IsInLiquid)
             return ResolveLiquidVelocity(frameRequest, result);
 
-        result = ApplyPlatformTransferVelocity(result);
-        return ApplyGroundVelocityConstraints(result);
+        return ApplyGroundVelocityConstraints(WithGroundTransfer(result));
     }
 
     /// <summary>
@@ -544,16 +551,16 @@ public partial class NavMotor
         return desiredVelocity;
     }
 
-    private Vector3d ApplyPlatformTransferVelocity(Vector3d desiredVelocity)
+    private Vector3d WithGroundTransfer(Vector3d target)
     {
-        PlatformLocomotion platformModule = PlatformModule;
-        if (platformModule.MovementTransfer == MotionTransfer.PermaTransfer)
+        // An explicit ground contribution follows the slope. Detached momentum bypasses steering.
+        if (IsOnSolid && PlatformModule.MovementTransfer == MotionTransfer.PermaTransfer)
         {
-            desiredVelocity += platformModule.FramePlatformVelocity;
-            desiredVelocity.Y = Fixed64.Zero;
+            var transfer = PlatformModule.FramePlatformVelocity;
+            target.X += transfer.X;
+            target.Z += transfer.Z;
         }
-
-        return desiredVelocity;
+        return target;
     }
 
     private Vector3d ApplyGroundVelocityConstraints(Vector3d desiredVelocity)
@@ -948,23 +955,30 @@ public partial class NavMotor
     }
 
     private void ResolvePlatformTraversal(
-        in TrekRequest request,
+        in TrekRequest request, Vector3d anchor,
         ref Vector3d platformDisplacement,
         ref FixedQuaternion platformRotationDelta)
     {
         PlatformLocomotion platformModule = PlatformModule;
 
-        // Do not apply platform movement if we just jumped or if the platform is not actively driving us.
-        bool isMovingWithPlatform = platformModule.IsActive
-            && !IsFlying
-            && !IsClimbing
-            && (IsOnSolid || platformModule.IsLockedToPlatform);
-        if (!isMovingWithPlatform || IsJumping || HasPendingLaunch)
+        if (IsFlying || IsClimbing)
             return;
 
-        platformModule.GetPlatformInfluence(
+        if (!platformModule.IsActive)
+        {
+            if (IsInGas)
+                _drift = platformModule.FramePlatformVelocity;
+            return;
+        }
+
+        // The rider is still attached at the start of a launch. A ceiling may keep it there.
+        if (!(IsOnSolid || platformModule.IsLockedToPlatform)
+            || IsJumping || platformModule.AwaitingFirstPose)
+            return;
+
+        platformModule.ResolveInfluence(
             request.FootPosition ?? request.Origin,
-            request.Rotation,
+            request.Rotation, anchor,
             out platformDisplacement,
             out platformRotationDelta);
     }

@@ -47,12 +47,13 @@ public partial class NavMotor
     }
 
     /// <summary>
-    /// Manually sets the object’s velocity, overriding the computed velocity for the next frame.
+    /// Overrides the working velocity for the next frame and clears inherited platform drift.
     /// </summary>
     /// <param name="velocity">The new velocity to assign to the object.</param>
     public void SetVelocity(Vector3d velocity)
     {
         Handler.Move.FrameVelocity = velocity;
+        PlatformModule.FramePlatformVelocity = default;
     }
 
     /// <summary>
@@ -64,6 +65,8 @@ public partial class NavMotor
     /// </remarks>
     public void SyncTraversalState(TrekCondition newCondition, bool isInitializing = false)
     {
+        if (newCondition.Medium != TraversalMedium.Gas)
+            PlatformModule.HandlePlatformChange(newCondition.GroundState);
         if (IsInGas && newCondition.Medium is TraversalMedium.Solid or TraversalMedium.Liquid)
             Handler.ResetJumpCounter();
         CurrentState.Update(newCondition, isInitializing ? newCondition : CurrentState.ToTrekCondition());
@@ -98,6 +101,7 @@ public partial class NavMotor
         _forceOutput = Vector3d.Zero;
         _launch = Launch.None;
         _nextCooldown = null;
+        _drift = _carry = default;
     }
 
     #endregion

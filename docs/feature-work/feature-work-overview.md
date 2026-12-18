@@ -23,9 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
-  - Both motors distinguish presses from holds and keep spent launches on
-    the actor across profile changes. Next, check momentum on departure
-    from moving platforms.
+  - Riders can carry speed into the air and steer independently of it.
+    Next, check water entry and retries when a breach is blocked.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

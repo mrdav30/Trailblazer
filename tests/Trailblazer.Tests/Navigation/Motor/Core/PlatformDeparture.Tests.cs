@@ -48,6 +48,52 @@ public sealed class PlatformDepartureTests
     }
 
     [Fact]
+    public void APlatformSampleCannotOverrideAnAcceptedLiquidContact()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var pool = new TrekCondition { Medium = TraversalMedium.Liquid, SurfaceLevel = Fixed64.One };
+        var motor = new NavMotor(world, pool);
+        var platform = motor.Handler.Platform;
+        platform.HandlePlatformChange(Floor(mode: MotionTransfer.PermaLocked).GroundState);
+        platform.HandlePlatformChange(Floor(Shift, MotionTransfer.PermaLocked).GroundState);
+
+        world.Simulate();
+        Assert.True(motor.TryTraversal(default, out _, out var carry, out _));
+        Assert.Equal(Vector3d.Zero, carry);
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+        world.LateSimulate();
+        Assert.False(platform.IsActive);
+    }
+
+    [Fact]
+    public void SubmergedDeckRemainsEvidenceWithoutCarryingTheSwimmer()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var pool = Floor(mode: MotionTransfer.PermaLocked);
+        pool.Medium = TraversalMedium.Liquid;
+        pool.SurfaceLevel = Fixed64.One;
+        var motor = new NavMotor(world, pool);
+        Assert.False(motor.Handler.Platform.IsActive);
+        for (int i = 1; i <= 3; i++)
+        {
+            world.Simulate();
+            Assert.True(motor.TryTraversal(default, out _, out var carry, out var turn));
+            Assert.Equal(Vector3d.Zero, carry);
+            Assert.Equal(FixedQuaternion.Identity, turn);
+            pool.GroundState = Floor(Shift * i, MotionTransfer.PermaLocked).GroundState;
+            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+            world.LateSimulate();
+            Assert.Equal(pool.GroundState, motor.CurrentState.GroundState);
+        }
+
+        Assert.False(motor.Handler.Platform.IsActive);
+        motor.SyncTraversalState(pool);
+        Assert.False(motor.Handler.Platform.IsActive);
+        motor.SetLocomotionProfile(LocomotionProfile.CreateCoreOnly());
+        Assert.False(motor.Handler.Platform.IsActive);
+    }
+
+    [Fact]
     public void LosingContactOnTakeoffKeepsMomentumOutsideMove()
     {
         using var world = TrailblazerWorldContext.CreateOwned();

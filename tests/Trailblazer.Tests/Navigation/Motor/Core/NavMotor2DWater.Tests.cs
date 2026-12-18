@@ -109,7 +109,7 @@ public sealed class NavMotor2DWaterTests
         context.LateSimulate();
         Assert.Equal(fall, motor.Velocity.Y);
         Assert.Throws<OverflowException>(() => motor.RefreshSupport(Result(far, Deep)));
-        Assert.Equal(Dry, motor.Handler.WaterContact);
+        Assert.Equal(Dry, motor.CurrentState.WaterContact);
         Assert.False(water.IsInLiquid);
     }
 
@@ -199,7 +199,7 @@ public sealed class NavMotor2DWaterTests
         Assert.False(motor.Handler.Slide!.IsSliding);
         Assert.False(motor.Handler.Fall!.IsFalling);
         Assert.False(motor.Handler.Fly!.IsFlying);
-        Assert.False(motor.Handler.IsGrounded);
+        Assert.False(motor.IsGrounded);
 
         var floating = new WaterLocomotion2D(Fixed64.Two, (Fixed64)128, buoyancyFactor: Fixed64.Two, canSwim: false);
         motor.SetLocomotionProfile(motor.Handler.Profile.WithWater(floating));

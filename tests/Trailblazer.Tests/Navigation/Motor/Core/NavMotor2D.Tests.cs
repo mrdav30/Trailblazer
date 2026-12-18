@@ -169,7 +169,7 @@ public sealed class NavMotor2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, OnCarrier(default));
-        motor.Handler.IsGrounded.Should().BeTrue();
+        motor.IsGrounded.Should().BeTrue();
         var carry = new Vector2d(Fixed64.Quarter, Fixed64.Half);
         context.Simulate();
         var request = motor.PrepareFrameMotion(default, carry);
@@ -191,8 +191,8 @@ public sealed class NavMotor2DTests
 
         var missing = new NavigationMotionResult2D(motor.Pose, NavigationSupportStatus.NoSupport);
         motor.RefreshSupport(missing);
-        motor.Handler.IsGrounded.Should().BeFalse();
-        motor.Handler.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
+        motor.IsGrounded.Should().BeFalse();
+        motor.CurrentState.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
         Assert.Throws<ArgumentException>(() => motor.RefreshSupport(OnCarrier(default)));
         context.Simulate();
         Assert.Throws<ArgumentException>(() => motor.PrepareFrameMotion(default, carry));

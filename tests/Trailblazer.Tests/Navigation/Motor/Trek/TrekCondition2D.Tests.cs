@@ -20,9 +20,9 @@ public sealed class TrekCondition2DTests
         var motor = new NavMotor2D(context, NavigationMode2D.SideView,
             new NavigationMotionResult2D(default, wetFloor), profile, TraversalCapability.Swim);
         var handler = motor.Handler;
-        Assert.Equal(floor, handler.Support);
-        Assert.Equal(water, handler.WaterContact);
-        Assert.False(handler.IsGrounded);
+        Assert.Equal(floor, motor.CurrentState.Support);
+        Assert.Equal(water, motor.CurrentState.WaterContact);
+        Assert.False(motor.CurrentState.IsGrounded);
 
         context.Simulate();
         motor.PrepareFrameMotion(default);
@@ -33,14 +33,14 @@ public sealed class TrekCondition2DTests
         // Losing the probe gives no evidence that the actor surfaced.
         var missing = new TrekCondition2D(NavigationSupportStatus.Unavailable);
         motor.RefreshSupport(new NavigationMotionResult2D(motor.Pose, missing));
-        Assert.Equal(NavigationSupportStatus.Unavailable, handler.SupportStatus);
-        Assert.Null(handler.Support);
-        Assert.Null(handler.WaterContact);
+        Assert.Equal(NavigationSupportStatus.Unavailable, motor.CurrentState.SupportStatus);
+        Assert.Null(motor.CurrentState.Support);
+        Assert.Null(motor.CurrentState.WaterContact);
         Assert.Equal(context.DeltaTime, handler.Water.UnderwaterTimer);
 
         var dryFloor = new TrekCondition2D(NavigationSupportStatus.Found, floor, NavigationWaterContact2D.Dry);
         motor.RefreshSupport(new NavigationMotionResult2D(motor.Pose, dryFloor));
-        Assert.True(handler.IsGrounded);
+        Assert.True(motor.CurrentState.IsGrounded);
         Assert.Equal(Fixed64.Zero, handler.Water.UnderwaterTimer);
     }
 
@@ -57,7 +57,7 @@ public sealed class TrekCondition2DTests
         Assert.Throws<ArgumentException>(() => new TrekCondition2D(NavigationSupportStatus.Found));
         var side = new TrekCondition2D(NavigationSupportStatus.NoSupport);
         Assert.Throws<ArgumentException>(() => motor.RefreshSupport(new NavigationMotionResult2D(motor.Pose, side)));
-        Assert.Equal(NavigationSupportStatus.NotApplicable, motor.Handler.SupportStatus);
-        Assert.Equal(pool, motor.Handler.WaterContact);
+        Assert.Equal(NavigationSupportStatus.NotApplicable, motor.CurrentState.SupportStatus);
+        Assert.Equal(pool, motor.CurrentState.WaterContact);
     }
 }

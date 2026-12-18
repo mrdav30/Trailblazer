@@ -129,7 +129,7 @@ public partial class NavMotor
     private void PrepareTraversalState(in TrekRequest request)
     {
         TrailblazerLogger.DebugChannel.Info(
-            $"NavMotor State: Grounded={IsOnSolid}, InAir={IsInGas}, InWater={IsInLiquid}, Flying={IsFlying}, InLimbo={InLimbo}, Velocity={Handler.Move.FrameVelocity}");
+            $"NavMotor State: Grounded={IsGrounded}, InAir={IsInGas}, InWater={IsInLiquid}, Flying={IsFlying}, InLimbo={InLimbo}, Velocity={Handler.Move.FrameVelocity}");
 
         // Calculate the slope angle for the current frame based on the movement direction and surface normal.
         FrameSlopeAngle = CurrentState.GetSignedSlopeAngle(request.Direction);
@@ -602,7 +602,7 @@ public partial class NavMotor
     private Fixed64 GetMaxAcceleration(bool flying, bool climbing)
     {
         ChronicleGuard.ThrowIfTrue(
-            CurrentState == null,
+            !IsInitialized,
             message: "NavMotor must be initialized before querying max acceleration.");
 
         if (IsInLiquid)
@@ -771,7 +771,8 @@ public partial class NavMotor
     {
         PlatformLocomotion platformModule = PlatformModule;
 
-        if (HasPendingFlight || HasPendingClimb)
+        // Even a directly supplied PermaLocked platform sample cannot carry a swimmer.
+        if (HasPendingFlight || HasPendingClimb || IsInLiquid)
             return;
 
         if (!platformModule.IsActive)

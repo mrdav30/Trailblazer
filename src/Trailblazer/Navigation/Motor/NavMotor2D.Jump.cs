@@ -52,7 +52,7 @@ public sealed partial class NavMotor2D
         var prior = tuning.State;
         _jump.Direction = prior.Direction;
         var velocity = new Vector2d(prior.Horizontal,
-            Handler.IsGrounded ? Fixed64.Zero : StepVertical(controlled, gravity, deltaTime, limit));
+            IsGrounded ? Fixed64.Zero : StepVertical(controlled, gravity, deltaTime, limit));
         if (input.JumpHeld && Handler.IsHoldingJump
             && JumpTiming.CanExtend(_context.ElapsedTime, prior.Start, prior.HoldDuration))
         {
@@ -87,9 +87,9 @@ public sealed partial class NavMotor2D
     private Vector2d LaunchDirection(Fixed64 amount)
     {
         // An extra launch keeps the first launch axis even if support has since disappeared.
-        if (!Handler.IsGrounded)
+        if (!IsGrounded)
             return _jump.Direction == default ? Vector2d.Forward : _jump.Direction;
-        var normal = Handler.Support!.Value.Normal;
+        var normal = CurrentState.Support!.Value.Normal;
         if (amount == Fixed64.One)
             return normal;
         // Embed the side-view plane in spatial XY for the same angular interpolation about Up.

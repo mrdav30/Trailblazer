@@ -77,14 +77,14 @@ public sealed partial class NavMotor2D
         return new NavigationPose2D(center, rotation);
     }
 
-    internal bool HasSlideSupport => Handler.Support is NavigationSupport2D support
+    internal bool HasSlideSupport => CurrentState.Support is NavigationSupport2D support
         && Handler.VerticalVelocity <= Fixed64.Zero && support.Normal.Y > Fixed64.Zero
         && support.Normal.Y < _minimumSupportNormalDot && support.Normal.X != Fixed64.Zero;
 
     private NavigationPose2D PrepareSlide(in TrekRequest2D input, SlideLocomotion2D slide)
     {
         PrepareSideViewFacing(FacingIntent(input, Pose.Center, Pose.Center));
-        var support = Handler.Support!.Value;
+        var support = CurrentState.Support!.Value;
         var normal = support.Normal;
         Fixed64 direction = (Fixed64)normal.X.Sign();
         Fixed64 inputX = Handler.Move.IsEnabled && input.Rate != TrekRate.Stationary ? input.Move.GetValueOrDefault().X : Fixed64.Zero;
@@ -117,10 +117,10 @@ public sealed partial class NavMotor2D
         }
 
         _preparedJump = CanStartJump(input) && TryStageLaunch(deltaTime);
-        if (!Handler.IsGrounded || _preparedJump)
+        if (!IsGrounded || _preparedJump)
             return PrepareAirborneCenter(center, input, controlled, deltaTime);
 
-        NavigationSupport2D support = Handler.Support!.Value;
+        NavigationSupport2D support = CurrentState.Support!.Value;
         // A flat floor already has the requested tangent, including on the step out of water.
         if (support.Normal == Vector2d.Forward)
             return new Vector2d(center.X, previousCenter.Y);
@@ -185,7 +185,7 @@ public sealed partial class NavMotor2D
 
         // A clipped launch cannot establish the anchor's full speed. A later jump
         // has no grounded anchor and ends the old contribution once accepted.
-        if (Handler.IsGrounded)
+        if (IsGrounded)
             return launched && accepted == target ? _preparedTransfer : Fixed64.Zero;
         return launched ? Fixed64.Zero
             : MotionAcceptance.Component(_preparedTransfer, target - Pose.Center.X, accepted - Pose.Center.X);

@@ -95,7 +95,7 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
         motor.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
-        motor.Handler.IsGrounded.Should().BeTrue();
+        motor.IsGrounded.Should().BeTrue();
         motor.HasPreparedMotion.Should().BeFalse();
     }
 }

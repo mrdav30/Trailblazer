@@ -18,7 +18,7 @@ public sealed partial class NavMotor2D
         var direction = delta == Vector2d.Zero ? default : ScaleVelocity(delta, Fixed64.One);
         _preparedWater = _swimRequested = swimming;
         var target = swimming
-            ? PrepareWater(input.WithSwim(direction), Handler.Water!, Handler.WaterContact!.Value)
+            ? PrepareWater(input.WithSwim(direction), Handler.Water!, CurrentState.WaterContact!.Value)
             : PrepareFlight(input, direction, Handler.Fly!);
 
         // Hold a reached anchor for acceptance. En route cap only overshoot toward

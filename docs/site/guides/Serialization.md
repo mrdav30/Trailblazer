@@ -410,6 +410,22 @@ modules throws `InvalidOperationException`. A planar frame request and its
 contact sample are transient. Refresh physical evidence at the restored pose
 before resuming motion.
 
+## Restore contact history
+
+A spatial motor saves the current and previous `TrekCondition`. Restore them
+together. An ordinary contact refresh preserves that history. Use
+`SyncTraversalState(condition, isInitializing: true)` only when seeding a new
+standalone lifetime. It clears the prior observation.
+
+Planar support and water belong to the live host. After loading a motor or
+Navigator, `PreviousState` is null. Rebuild the carrier binding and sample
+support and water at the loaded pose. Call `RefreshSupport` before the next
+step. A saved breath timer can resume even though the pool needs sampling again.
+On the next commit the refreshed sample becomes `PreviousState`, just as it
+would during uninterrupted movement.
+
+See [reading contact history](NavMotor.md#read-the-last-accepted-contact).
+
 ## Pending Actions
 
 Pending transition instructions are deliberately transient and lease-specific.

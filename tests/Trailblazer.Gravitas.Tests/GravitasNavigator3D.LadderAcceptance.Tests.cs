@@ -50,6 +50,8 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         climbStarts.Should().Be(1);
         actor.Navigator.FootPosition.Should().Be(new Vector3d((Fixed64)2, Fixed64.FromFraction(3, 2), Fixed64.Zero));
         actor.Navigator.Motor.IsOnSolid.Should().BeTrue();
+        actor.Navigator.Motor.IsClimbing.Should().BeTrue();
+        actor.Navigator.Motor.IsGrounded.Should().BeFalse();
         actor.Navigator.CompletePendingTransition(instruction).Should().Be(NavigationGuideStatus.Success);
         actor.Navigator.CompletePendingTransition(instruction).Should().Be(NavigationGuideStatus.Stale);
         for (int frame = 0; frame < 512 && !actor.Navigator.Steering!.IsAtDestination; frame++)

@@ -25,7 +25,10 @@ public sealed class NavMotor2DSlideTests
         var downhill = Vector2d.Right * (Fixed64)direction;
         var input = new TrekRequest2D(downhill, true).WithControlledDescent();
         Assert.True(profile.Slide!.IsSliding);
-        Assert.False(motor.Handler.IsGrounded);
+        Assert.False(motor.IsGrounded);
+        Assert.Equal(TraversalMedium.Solid, motor.CurrentState.Medium);
+        Assert.Equal(ramp, motor.CurrentState.Support);
+        Assert.InRange(motor.CurrentState.SlopeAngle.m_rawValue, ((Fixed64)53).m_rawValue, ((Fixed64)54).m_rawValue);
         Step(context, motor, ramp);
         AssertVelocity(motor, new Vector2d(3 * direction, -4));
         Step(context, motor, ramp, input.WithRate(TrekRate.Stationary));
@@ -59,13 +62,13 @@ public sealed class NavMotor2DSlideTests
         {
             motor.RefreshSupport(Result(motor.Pose, new NavigationSupport2D(default, normal, default)));
             Assert.False(slide.IsSliding);
-            Assert.False(motor.Handler.IsGrounded);
+            Assert.False(motor.IsGrounded);
         }
         var almostFlat = new NavigationSupport2D(default, Vector2d.Forward * (Fixed64.One - Fixed64.MinIncrement), default);
         var flat = Create(context, profile.CreateForActor(), almostFlat, Fixed64.One);
         Assert.False(flat.Handler.Slide!.IsSliding);
         var boundary = Create(context, profile.CreateForActor(), ramp, ramp.Normal.Y);
-        Assert.True(boundary.Handler.IsGrounded);
+        Assert.True(boundary.IsGrounded);
         Assert.False(boundary.Handler.Slide!.IsSliding);
         motor.RefreshSupport(Result(motor.Pose, ramp));
         Assert.True(slide.IsSliding);
@@ -100,7 +103,7 @@ public sealed class NavMotor2DSlideTests
         Step(context, motor, null);
         AssertVelocity(motor, new Vector2d(0, -3));
         Step(context, motor, Floor);
-        Assert.True(motor.Handler.IsGrounded);
+        Assert.True(motor.IsGrounded);
         Step(context, motor, Floor);
         Assert.Equal(Vector2d.Zero, motor.Velocity);
     }
@@ -138,7 +141,7 @@ public sealed class NavMotor2DSlideTests
         for (int i = 0; i < 3; i++)
             Step(context, motor, ramp);
         Assert.True(slide.IsSliding);
-        Assert.False(motor.Handler.IsGrounded);
+        Assert.False(motor.IsGrounded);
         context.Simulate();
         Assert.Throws<ArgumentException>(() => motor.PrepareFrameMotion(default, Vector2d.Right));
         var request = motor.PrepareFrameMotion(jump);
@@ -243,7 +246,7 @@ public sealed class NavMotor2DSlideTests
         {
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, invalid, memoryPack));
             Assert.Equal(Vector2d.Zero, target.Pose.Center);
-            Assert.True(target.Handler.IsGrounded);
+            Assert.True(target.IsGrounded);
             Assert.False(slide.IsEnabled);
         }
         SerializationUtility.PopulateRecord(target, payload, memoryPack);

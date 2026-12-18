@@ -6,8 +6,8 @@ host-resolved motion, or let a Navigator compose both with occupancy.
 Use the stronger contract from either dimension. Keep differences grounded
 in physical evidence. A top-down swimmer can drown without a vertical fall.
 
-**Phases 1–9 are complete.** Start with [Phase 10](#phase-10--publish-committed-transit-state).
-Phases 10–14 describe planned work. Proposed names become public contracts
+**Phases 1–10 are complete.** Start with [Phase 11](#phase-11--notify-hosts-of-committed-movement).
+Phases 11–14 describe planned work. Proposed names become public contracts
 as each phase lands. This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 
@@ -737,35 +737,88 @@ Ranges overlapped. Track the effect of workload order in [TRB-Benchmark-025](ben
 
 ## Phase 10 — Publish committed transit state
 
-**Question.** A scout enters water over a floor while the guide still holds
-a Solid action. Can the host read the current contact, the prior contact
-and the outstanding action without guessing which one controls movement?
+**Complete.** Inspect the [accepted contact](../site/guides/NavMotor.md#read-the-last-accepted-contact)
+through either motor's `CurrentState`. A scout can touch a submerged floor
+while swimming and still have a Solid action pending. The contact, the
+active module and the guide each answer a different question.
 
-1. Introduce a public, motor-owned `TransitState2D` accessible through
-   `CurrentState`. Move spatial `TransitState` out of `Motor/Climbing`
-   beside its planar counterpart. Keep the public read path independent
-   of installed modules. Review spatial mutation through `TransitState.Update`.
-2. Derive current and previous physical conditions, medium, support,
-   grounding, slope and water evidence from accepted motion. Keep one
-   authoritative copy. Move general contact bookkeeping out of
-   `LocomotionHandler2D` as consumers migrate. Leave jump allowance, grip
-   identity, exposure and other module continuation with their owners.
-   Share interpretation where evidence agrees. Top-down has no vertical
-   fall. A missing support sample does not prove flight.
-3. Define initialization, explicit contact refresh and history advancement
-   in both dimensions. Advance previous-frame history once per accepted
-   step. A refresh between steps must not manufacture a second transition.
-   A proposal, rejected result or abort leaves committed history intact.
-   Keep physical medium separate from the guide cursor and the planar
-   source medium held until [completion](#phase-8--complete-guided-actions).
+- Both transit views live under Motor/Trek. The motor owns publication.
+  Retain the view across steps or take a value snapshot with
+  `ToTrekCondition()`. Only acceptance advances `PreviousState`. An explicit
+  refresh corrects the current sample while preserving the prior one.
+  A repeated spatial refresh at `e61ab2c9` previously erased the dry floor.
+- Planar support, grounding, slope, immersion and carrier rebinding moved
+  out of the handler. Modules still own grip, water exposure and jump
+  continuation. Wet contact takes precedence even without Water. A dry
+  top-down observation or unavailable support cannot establish Gas.
+  [The adapter comparison](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
+  follows a rising pool through a standalone motor and Gravitas.
+- A spatial actor can hold a grip above a shelf without being grounded.
+  Requiring released grips for the exit itself stalled both A* and Flow
+  ladder tests. Keep the walkable landing check independent of the grip
+  until completion releases the hint.
+- Gravitas now preserves the spatial floor witness under water. A submerged
+  `PermaLocked` deck previously carried a swimmer 1/4 unit after repeated
+  sampling. [The deck regression](../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
+  checks zero carry. A failed observer cannot advance published contact
+  twice, even when the host must abort an open step.
+- [Restore](../site/guides/Serialization.md#restore-contact-history) preserves
+  the spatial pair. Planar hosts sample fresh support and water after load.
+  A matching next step reconstructs the same history. No schema change.
+  See [migration](../MIGRATION.md#read-contact-history-through-the-motor).
 
-**Acceptance.** Trace dry ground → wet support → submerged → dry across
-a direct motor, Navigator and Gravitas. Include a steep slope, unavailable
-support, a clipped takeoff and a top-down swimmer. Inspect state before
-prepare, before and after commit, on refresh and after profile replacement.
-Restore midway and compare the next frame with uninterrupted play. Persist
-only evidence required for continuation. Document reconstruction and any
-schema change in [Serialization](../site/guides/Serialization.md).
+### Phase 10 verification
+
+[Grip tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+cover a ladder over a moving deck. The actor remains grounded during the
+proposal, receives no deck carry and retains the deck as the prior contact
+once the grip commits.
+
+Windows and Linux (WSL) with local sibling sources each passed 4,380 core
+and 204 Gravitas tests in Release, 4,210 and 186 in ReleaseLean. Both
+assemblies reported full line, branch and executable-method coverage in
+each run. DocFX built without warnings. The assembled site passed 517
+rendered page and 36 required file checks. Reviewed the guides and transit
+API pages at 390 and 1,280 pixels.
+
+### Phase 10 timing
+
+Compared with `e61ab2c9` on WSL .NET 10 Release with local siblings.
+All 360 sampled frames matched. Warm movement allocated **0 B per frame**.
+Acquisition stayed at 1,840 B for A* and 1,808 B for Flow. Each planar
+motor retains a live state object with one extra contact for history.
+
+The first implementation slowed side-view movement about 10% on both
+CPUs. The JIT emitted three bulk copies when publishing a sample.
+Using Found for support presence, keeping a distinct water presence bit
+and wrapping history only when read removed all three calls. On x64 the
+contact now occupies 128 bytes, the result fell from 168 to 152 bytes
+and the request stayed at 136 bytes.
+
+Repeat the [Phase 9 controls](#phase-9-timing) with six alternating pairs
+per CPU. Add `Shore` before AStar. Use the same half input and reversal,
+accept X and hold Y at zero. For each four steps report surface water
+over a floor, submerged without a floor, then two dry landings. Steer
+with Swim on steps two and three. Median ns per frame on CPUs 2 / 3
+follow. Ranges overlap throughout.
+
+| Workload | Baseline CPU 2 / 3 | Phase 10 CPU 2 / 3 |
+| --- | --- | --- |
+| Side-view ground | 1,052 / 1,023 | 1,033 / 993 |
+| Top-down ground | 1,030 / 1,046 | 1,031 / 1,001 |
+| Side-view flight | 1,136 / 1,079 | 1,084 / 1,018 |
+| Top-down swim | 1,207 / 1,175 | 1,164 / 1,118 |
+| Shore | 1,195 / 1,170 | 1,161 / 1,131 |
+| Side-view A* | 5,129 / 5,356 | 5,642 / 5,530 |
+| Side-view Flow | 5,326 / 5,735 | 5,560 / 5,614 |
+| Spatial flight | 1,034 / 1,002 | 1,052 / 1,018 |
+| Tuned flight | 1,044 / 996 | 1,028 / 980 |
+| Spatial swim | 1,101 / 1,060 | 1,092 / 1,105 |
+| Tuned swim | 1,040 / 1,059 | 1,069 / 1,079 |
+
+The A* increase reversed in [longer guide-only runs](benchmark-signal-hardening-backlog.md#trb-benchmark-026---guided-contact-publication).
+Keep the [swim controls](benchmark-signal-hardening-backlog.md#trb-benchmark-025---isolate-default-swim-frame-time)
+when comparing workload order. These timings establish no consistent speedup.
 
 ## Phase 11 — Notify hosts of committed movement
 
@@ -782,6 +835,10 @@ same state through the standalone motor and its Navigator.
   spatial fall and water callbacks that run during finalization. Specify
   trigger, payload, ordering and frequency for each signal. Distinguish
   one-time transitions from repeated exposure or threshold warnings.
+  Include a landing observer that throws on a moving deck. Today contact
+  can already be published while the traversal still requires abort.
+  Verify attachment and the next frame's carry before moving notification
+  after finalization.
 
 | Notification | Where it applies |
 | --- | --- |

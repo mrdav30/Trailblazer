@@ -239,7 +239,7 @@ least one fixed-point increment per step.
   voluntary movement. Gravity and carry still apply. Authored actions keep their
   host targets.
 
-`Velocity` reports accepted motion. `Locomotion.MoveVelocity` carries the
+`Velocity` reports accepted motion. `Motor.Handler.MoveVelocity` carries the
 gradual response into the next frame. A wall removes blocked speed, and carrier
 motion and gravity contribute no extra speed. Replacing gradual tuning keeps
 that state and applies new limits on the next step. Use `WithMove(null)` to
@@ -282,7 +282,7 @@ fast entry slows toward the swim target over successive steps in both modes.
 - **Side-view** uses independent inputs from −1 to 1. Forward swims up. Buoyancy
   of one balances gravity. Lower values sink and higher values lift. Below the
   surface, the actor dives. At or above it, breath recovers.
-  `Locomotion.WaterContact` exposes the last sample, including
+  `Motor.CurrentState.WaterContact` exposes the last sample, including
   `DepthAt(center)`.
 - **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
   crosses the pool. Report `NavigationWaterContact2D.TopDown()` for surface
@@ -411,11 +411,11 @@ retires a held action without completing it. It never changes the route medium
 or proves a guided Gas leg. To resume guidance, request a route from the new
 pose.
 
-Read `Locomotion.Fly.IsFlying` and `FrameVelocity` on the installed module after
-commit. A blocked axis loses its flight speed. An accepted walkable landing ends
-side-view flight. Otherwise, releasing flight resumes ordinary vertical motion
-from the accepted speed. Removing Fly or revoking the body capability also ends
-flight. Ascent alone cannot grant a first jump in midair.
+Read `Motor.Handler.Fly.IsFlying` and `FrameVelocity` on the installed module
+after commit. A blocked axis loses its flight speed. An accepted walkable
+landing ends side-view flight. Otherwise, releasing flight resumes ordinary
+vertical motion from the accepted speed. Removing Fly or revoking the body
+capability also ends flight. Ascent alone cannot grant a first jump in midair.
 
 ### Replace planar locomotion between fixed frames
 
@@ -478,7 +478,7 @@ through that step raises the peak to 33/16 units.
   settings-only step rises 3/16. If a second press requests another 3/16 but the
   host accepts just the 2/16 left after gravity, the actor keeps the second
   jump. If a new profile sets a lower jump speed than the current ascent, the
-  actor continues the original arc. Read `Locomotion.JumpCount` after commit.
+  actor continues the original arc. Read `Motor.Handler.JumpCount` after commit.
   Replacing the Jump module does not refill that allowance.
   [Detaching from a grip](#climb-a-side-view-ladder) skips that gravity step and
   can launch horizontally.
@@ -494,11 +494,11 @@ through that step raises the peak to 33/16 units.
   the allowance while an active timer continues. On the step that reaches the
   duration, a new launch is eligible.
 
-Read `Locomotion.IsHoldingJump` and `Locomotion.IsCoolingDown` after commit.
-Replacing tuned profiles keeps the original hold window and applies the new
-cooldown limit on the next step. `WithJump(null)` restores settings-only jumps.
-`WithoutJump()` disables launches. Both clear hold, horizontal impulse, and
-cooldown while preserving accepted vertical motion and spent launches.
+Read `Motor.Handler.IsHoldingJump` and `Motor.Handler.IsCoolingDown` after
+commit. Replacing tuned profiles keeps the original hold window and applies the
+new cooldown limit on the next step. `WithJump(null)` restores settings-only
+jumps. `WithoutJump()` disables launches. Both clear hold, horizontal impulse,
+and cooldown while preserving accepted vertical motion and spent launches.
 
 ### Limit side-view fall speed
 
@@ -892,6 +892,13 @@ corresponding standalone motor operations directly throws
 `InvalidOperationException`. Edit spatial module settings between frames.
 Individual tuning fields are mutable and the motor can still read them while
 committing the prepared step.
+
+Read [accepted contact](NavMotor.md#read-the-last-accepted-contact) through
+`Motor.CurrentState`. A planar actor can reach a pool while `CurrentMedium`
+still names the source of a held action. Check `PendingTransition` and complete
+that exact instruction after arrival. On a spatial ladder, the actor can reach
+walkable support while the grip still holds. The guide accepts the supported
+exit before the climb hint releases the grip.
 
 To slow a guided planar actor for one frame without taking manual control, pass
 a rate with no Move command.

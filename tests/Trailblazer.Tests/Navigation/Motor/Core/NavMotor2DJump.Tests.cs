@@ -159,14 +159,14 @@ public sealed class NavMotor2DJumpTests
         Step(context, motor, Launch);
         motor.Velocity.Y.Should().Be((Fixed64)4);
         Fixed64 peak = motor.Pose.Center.Y;
-        for (int frame = 0; frame < 64 && !motor.Handler.IsGrounded; frame++)
+        for (int frame = 0; frame < 64 && !motor.IsGrounded; frame++)
         {
             Step(context, motor, held ? Hold : default);
             peak = FixedMath.Max(peak, motor.Pose.Center.Y);
         }
 
         peak.Should().Be(Fixed64.FromFraction(peakSixteenths, 16));
-        motor.Handler.IsGrounded.Should().BeTrue();
+        motor.IsGrounded.Should().BeTrue();
         motor.Handler.JumpCount.Should().Be(0);
     }
 
@@ -400,7 +400,7 @@ public sealed class NavMotor2DJumpTests
         {
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, damaged, memoryPack));
             target.Pose.Should().Be(default(NavigationPose2D));
-            target.Handler.IsGrounded.Should().BeTrue();
+            target.IsGrounded.Should().BeTrue();
         }
     }
 
@@ -413,7 +413,7 @@ public sealed class NavMotor2DJumpTests
         motor.SetLocomotionProfile(Profile(Fixed64.MinIncrement));
         Step(context, motor, Launch);
         motor.Velocity.Y.Should().Be(-Fixed64.Half);
-        motor.Handler.IsGrounded.Should().BeTrue();
+        motor.IsGrounded.Should().BeTrue();
 
         static LocomotionProfile2D Profile(Fixed64 speed) =>
             new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default, speed, 2)).WithJump();
@@ -452,13 +452,13 @@ public sealed class NavMotor2DJumpTests
         Action arc = () =>
         {
             Step(context, motor, Launch);
-            for (int frame = 0; frame < 24 && !motor.Handler.IsGrounded; frame++)
+            for (int frame = 0; frame < 24 && !motor.IsGrounded; frame++)
                 Step(context, motor, Hold);
         };
         for (int i = 0; i < 8; i++)
             arc();
         AllocationTestUtility.MeasureAllocatedBytes(arc).Should().Be(0);
-        motor.Handler.IsGrounded.Should().BeTrue();
+        motor.IsGrounded.Should().BeTrue();
     }
 
     private static TrailblazerWorldContext CreateContext(int gravity)

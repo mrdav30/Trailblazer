@@ -96,7 +96,7 @@ public sealed class NavMotor2DPlatformTests
         rider.PrepareFrameMotion(Launch, lift);
         rider.CommitFrameMotion(Floor(new NavigationPose2D(lift, default)));
         context.LateSimulate();
-        Assert.True(rider.Handler.IsGrounded);
+        Assert.True(rider.IsGrounded);
         Assert.Equal(0, rider.Handler.JumpCount);
         Assert.Equal(Fixed64.Zero, rider.Handler.Platform!.FramePlatformVelocity);
         Step(context, rider, Launch, -lift);
@@ -267,7 +267,7 @@ public sealed class NavMotor2DPlatformTests
         for (int i = 0; i < 8; i++)
             arc();
         Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(arc));
-        Assert.True(rider.Handler.IsGrounded);
+        Assert.True(rider.IsGrounded);
         Assert.Equal(Fixed64.Zero, rider.Handler.Platform!.FramePlatformVelocity);
         Assert.Equal(new Vector2d(Carry.X * 63, Fixed64.Zero), rider.Pose.Center);
     }

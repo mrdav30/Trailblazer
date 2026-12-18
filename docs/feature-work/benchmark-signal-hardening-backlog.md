@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-026`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-027`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -61,6 +61,10 @@ CPU, spatial medians fell 1.6–1.9% and top-down fell 1.0–3.6%. Ranges
 overlapped, traces matched and movement allocated 0 B. The cost of rate
 selection is inconclusive. This case needs no turn or guide.
 
+[Phase 10](2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
+against `e61ab2c9` split the default spatial result across CPUs. Tuned
+swimming took 29 and 20 ns more. Include `PoolTuned` as a control.
+
 Use the linked WSL .NET 10 Release drivers with local siblings. Compare
 `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 Pool`
 and `dotnet Probe.dll 32768 Swim` under the same settings on both CPUs.
@@ -70,6 +74,21 @@ then sideways speed, before attributing a difference to rate selection.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-026 - Guided contact publication
+
+**Resolved 2026-12-18.** The [Phase 10 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
+against `e61ab2c9` showed 10.0% and 3.3% higher side-view A* frame times
+on CPUs 2 and 3. With guides alone, medians fell from 5,149 / 5,203 to
+4,772 / 5,115 ns for A* and from 5,194 / 5,164 to 4,921 / 5,108 ns for
+Flow. Ranges overlapped. Arrival, cell and 0 B movement checks held.
+
+Repeat the linked WSL .NET 10 Release comparison with local siblings.
+Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 65536 AStar FlowField`
+and repeat on CPU 3. Alternate six pairs per CPU, warming 64 then timing
+2,048 six-step legs per algorithm. Exclude acquisition. Reopen if both
+CPUs reproduce a slowdown with guides alone. Separate the blocked step
+from ordinary advancement before changing contact publication.
 
 ### TRB-Benchmark-023 - Spatial platform departure cost
 

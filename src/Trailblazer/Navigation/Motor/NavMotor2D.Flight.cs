@@ -54,7 +54,7 @@ public sealed partial class NavMotor2D
     {
         // As in 3D, horizontal and vertical targets share an acceleration budget.
         // A floor correction on the previous step must not become a launch.
-        if (Handler.IsGrounded)
+        if (IsGrounded)
             current.Y = Fixed64.Zero;
         var target = new Vector2d(direction.X * fly.MaxFlySpeed,
             FlightControl.VerticalSpeed(direction.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed));

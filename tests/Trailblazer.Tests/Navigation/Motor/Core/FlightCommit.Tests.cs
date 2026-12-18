@@ -219,7 +219,11 @@ public sealed class FlightCommitTests
         Assert.True(motor.IsFalling);
         var support = steep ? Ramp : Floor;
         Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(down, down, FixedQuaternion.Identity, support));
+        Assert.True(motor.TraversalInProgress);
+        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(down, down, FixedQuaternion.Identity, Air));
         motor.AbortTraversalFrame();
+        Assert.Equal(support, motor.CurrentState.ToTrekCondition());
+        Assert.Equal(Air, motor.CurrentState.PreviousState);
         Assert.False(motor.IsFlying);
         Assert.Equal(steep, motor.IsFalling);
         world.LateSimulate();

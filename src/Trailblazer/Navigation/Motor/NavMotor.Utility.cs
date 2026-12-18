@@ -34,6 +34,10 @@ public partial class NavMotor
         return absAngle > Handler.Move.SlopeLimit - Fixed64.Epsilon;
     }
 
+    /// <summary>Gets whether the actor is using walkable solid support under the active Move slope limit.</summary>
+    /// <remarks>A floor beneath water or a held grip can supply ground evidence without grounding the actor.</remarks>
+    public bool IsGrounded => !IsClimbing && HasWalkableSupport;
+
     internal bool HasWalkableSupport =>
         IsOnSolid && CurrentState.SurfaceNormal.Y > Fixed64.Zero && !IsTooSteep(CurrentState.SlopeAngle);
 
@@ -69,8 +73,8 @@ public partial class NavMotor
     /// Pushes a traversal snapshot into the motor before the next traversal phase begins.
     /// </summary>
     /// <remarks>
-    /// This is the explicit pre-traversal sync seam for hosts that learn about medium or surface
-    /// changes before the next call to <see cref="TryTraversal(TrekRequest, out Vector3d, out Vector3d, out FixedQuaternion)"/>.
+    /// Refresh replaces the contact at the current pose without advancing history.
+    /// Set <paramref name="isInitializing"/> to clear previous contact when seeding a new lifetime.
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal is open. Supply its result to <see cref="FinalizeTraversal"/> instead.</exception>
     public void SyncTraversalState(TrekCondition newCondition, bool isInitializing = false)
@@ -82,21 +86,26 @@ public partial class NavMotor
     internal void SyncCondition(TrekCondition newCondition, bool isInitializing = false)
     {
         Handler.RequireClosedTraversal();
-        if (newCondition.Medium != TraversalMedium.Gas)
+        var prior = CurrentState.Medium;
+        if (isInitializing)
+            CurrentState.Restore(newCondition, null);
+        else
+            CurrentState.Refresh(newCondition);
+
+        if (!IsInGas)
         {
-            PlatformModule.HandlePlatformChange(IsClimbing ? null : newCondition.GroundState);
+            PlatformModule.HandlePlatformChange(PlatformContact);
             FlyModule?.ClearState();
         }
-        if (IsInGas && newCondition.Medium is TraversalMedium.Solid or TraversalMedium.Liquid)
+        if (prior == TraversalMedium.Gas && (IsOnSolid || IsInLiquid))
             Handler.ResetJumpCounter();
-        if (newCondition.Medium == TraversalMedium.Liquid && !IsInLiquid)
+        if (IsInLiquid && prior != TraversalMedium.Liquid)
         {
             EnterWater();
             ClimbModule?.ClearState();
         }
-        else if (newCondition.Medium != TraversalMedium.Liquid && IsInLiquid)
+        else if (!IsInLiquid && prior == TraversalMedium.Liquid)
             WaterModule?.ClearState();
-        CurrentState.Update(newCondition, isInitializing ? newCondition : CurrentState.ToTrekCondition());
         UpdateSlideState(HasUncontrolledSlope);
     }
 

@@ -62,11 +62,11 @@ public sealed partial class Navigator2DSupportTests
         host.AcceptReplacement = false;
         Assert.Equal(NavigationProfileReplacementStatus.PhysicalFitRejected, host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)));
         Assert.True(water.IsDiving);
-        Assert.Equal(host.Water, host.Motor.Handler.WaterContact);
+        Assert.Equal(host.Water, host.Motor.CurrentState.WaterContact);
         host.AcceptReplacement = true;
         Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)));
         Assert.False(water.IsInLiquid);
-        Assert.Null(host.Motor.Handler.WaterContact);
+        Assert.Null(host.Motor.CurrentState.WaterContact);
         Assert.Equal(context.DeltaTime, water.UnderwaterTimer);
     }
 

@@ -398,6 +398,10 @@ public sealed class WaterEntryTests
         Assert.True(motor.TryTraversal(new TrekRequest { IsRequestingSwim = true }, out _, out _, out _));
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
             motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool)));
+        Assert.True(motor.TraversalInProgress);
+        motor.Events.OnDrowning = null;
+        Assert.Throws<InvalidOperationException>(() =>
+            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool));
         motor.AbortTraversalFrame();
         world.LateSimulate();
         Assert.True(water.IsSwimming);

@@ -38,7 +38,9 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(Vector2d.Zero, target.Pose.Center);
 
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
-        Assert.Null(target.Motor.Handler.WaterContact);
+        Assert.Null(target.Motor.CurrentState.WaterContact);
+        Assert.Null(target.Motor.CurrentState.PreviousState);
+        Assert.Equal(TraversalMedium.Unknown, target.Motor.CurrentState.Medium);
         targetContext.Simulate();
         target.PrepareFrameMotion(input);
         Assert.Equal(target.Pose.Center.X, target.Request.Target.Center.X);
@@ -65,6 +67,9 @@ public sealed partial class Navigator2DSupportTests
         target.RefreshSupport();
         SwimStep(sourceContext, source);
         SwimStep(targetContext, target);
+        Assert.Equal(source.Motor.CurrentState.ToTrekCondition(), target.Motor.CurrentState.ToTrekCondition());
+        Assert.Equal(source.Motor.CurrentState.PreviousState, target.Motor.CurrentState.PreviousState);
+        Assert.True(target.Motor.CurrentState.WasSubmerged);
         Assert.Equal(source.Pose, target.Pose);
         Assert.Equal(source.Velocity, target.Velocity);
         Assert.Equal(Vector2d.Right * Fixed64.Two, water.FrameVelocity);

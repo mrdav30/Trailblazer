@@ -82,6 +82,69 @@ public sealed partial class GravitasNavigator2DSupportTests
     }
 
     [Fact]
+    public void RisingWaterPublishesTheSameHistoryThroughTheAdapterAndStandaloneMotor()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        var center = new Vector2d(default, Fixed64.FromFraction(3, 2));
+        var water = NavigationWaterContact2D.Dry;
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default)).WithWater();
+        using var actor = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, center, Standing),
+            MapId, new Guid("43324722-d06d-4622-b70f-952f8ffa1000"), Standing, supportProbeDistance: Fixed64.Quarter,
+            waterContact: _ => water);
+        actor.RefreshSupport();
+        var state = actor.Motor.CurrentState;
+        Assert.True(state.IsGrounded);
+        Assert.Null(state.PreviousState);
+        var standalone = new NavMotor2D(navigation, NavigationMode2D.SideView,
+            new NavigationMotionResult2D(actor.Pose, state.ToTrekCondition()),
+            profile.CreateForActor(), Standing.Capabilities, Standing.MinimumSupportNormalDot);
+
+        Step(NavigationWaterContact2D.SideView(center.Y));
+        Assert.Equal(TraversalMedium.Liquid, state.Medium);
+        Assert.Equal(TraversalMedium.Solid, state.PreviousMedium);
+        Assert.True(state.WasGrounded);
+        Assert.False(state.IsGrounded);
+        Assert.False(state.IsSubmerged);
+        Assert.True(actor.Motor.StateChanged);
+        actor.RefreshSupport();
+        Assert.True(state.WasGrounded);
+        Assert.Equal(TraversalMedium.Solid, state.PreviousMedium);
+        Step(NavigationWaterContact2D.SideView(center.Y + Fixed64.One));
+        Assert.True(state.IsSubmerged);
+        Assert.False(state.WasSubmerged);
+        Assert.False(actor.Motor.StateChanged);
+        Step(NavigationWaterContact2D.Dry);
+        Assert.True(state.WasSubmerged);
+        Assert.True(state.IsGrounded);
+        Assert.Equal(TraversalMedium.Solid, state.Medium);
+
+        void Step(NavigationWaterContact2D sample)
+        {
+            var before = state.ToTrekCondition();
+            water = sample;
+            navigation.Simulate();
+            physics.Simulate();
+            standalone.PrepareFrameMotion(default);
+            actor.PrepareFrameMotion();
+            physics.LateSimulate();
+            Assert.Equal(before, state.ToTrekCondition());
+            actor.CommitFrameMotion();
+            Assert.Equal(NavigationSupportStatus.Found, state.SupportStatus);
+            Assert.Equal(before, state.PreviousState);
+            standalone.CommitFrameMotion(new NavigationMotionResult2D(actor.Pose, actor.SupportStatus, actor.Support, sample));
+            navigation.LateSimulate();
+            Assert.Equal(state.ToTrekCondition(), standalone.CurrentState.ToTrekCondition());
+            Assert.Equal(state.PreviousState, standalone.CurrentState.PreviousState);
+            Assert.Equal(state.IsGrounded, standalone.IsGrounded);
+            Assert.Equal(state.IsSubmerged, standalone.CurrentState.IsSubmerged);
+        }
+    }
+
+    [Fact]
     public void SideViewSwim_OnlyTheUnobstructedSwimmerLeavesWaterAfterOneSharedResolve()
     {
         using var world = new GridWorld();
@@ -197,7 +260,7 @@ public sealed partial class GravitasNavigator2DSupportTests
             standalone.CommitFrameMotion(new NavigationMotionResult2D(controlled.Pose, controlled.SupportStatus, controlled.Support));
             standalone.Pose.Should().Be(controlled.Pose);
             standalone.Velocity.Should().Be(controlled.Velocity);
-            standalone.Handler.IsGrounded.Should().Be(controlled.IsGrounded);
+            standalone.IsGrounded.Should().Be(controlled.IsGrounded);
             navigation.LateSimulate();
         }
     }

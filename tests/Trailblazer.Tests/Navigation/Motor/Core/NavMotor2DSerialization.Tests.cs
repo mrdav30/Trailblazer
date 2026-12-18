@@ -82,8 +82,8 @@ public sealed class NavMotor2DSerializationTests
         target.Velocity.Should().Be(source.Velocity);
         target.Handler.JumpCount.Should().Be(1);
         target.Handler.Facing.Should().Be(-Vector2d.Right);
-        target.Handler.SupportStatus.Should().Be(NavigationSupportStatus.Unavailable);
-        target.Handler.Support.Should().BeNull();
+        target.CurrentState.SupportStatus.Should().Be(NavigationSupportStatus.Unavailable);
+        target.CurrentState.Support.Should().BeNull();
 
         for (int i = 0; i < 5; i++)
         {
@@ -141,7 +141,7 @@ public sealed class NavMotor2DSerializationTests
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
         target.Pose.Should().Be(source.Pose);
         target.Velocity.Should().Be(source.Velocity);
-        target.Handler.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
+        target.CurrentState.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
         Assert.Throws<InvalidOperationException>(() => target.PrepareFrameMotion(input));
         context.LateSimulate();
     }
@@ -186,16 +186,16 @@ public sealed class NavMotor2DSerializationTests
         {
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, memoryPack));
             target.Pose.Should().Be(targetPose);
-            target.Handler.IsGrounded.Should().BeTrue();
+            target.IsGrounded.Should().BeTrue();
         }
 
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
-        target.Handler.IsGrounded.Should().BeFalse();
-        target.Handler.Support.Should().BeNull();
+        target.IsGrounded.Should().BeFalse();
+        target.CurrentState.Support.Should().BeNull();
         var freshCarrier = new NavigationCarrier2D(3, 5, carrierPose, Vector2d.Zero);
         target.RefreshSupport(OnGround(target.Pose, freshCarrier));
-        target.Handler.IsGrounded.Should().BeTrue();
-        var rebound = target.Handler.Support!.Value.Carrier!.Value;
+        target.IsGrounded.Should().BeTrue();
+        var rebound = target.CurrentState.Support!.Value.Carrier!.Value;
         rebound.Lifetime.Should().Be(freshCarrier.Lifetime);
         rebound.LocalAnchor.Should().Be(savedCarrier.LocalAnchor);
     }
@@ -244,7 +244,7 @@ public sealed class NavMotor2DSerializationTests
 
         Assert.Same(failedTransport, Assert.Throws<InvalidOperationException>(() => record.RecordData(failing)));
         target.Pose.Should().Be(accepted);
-        target.Handler.IsGrounded.Should().BeTrue();
+        target.IsGrounded.Should().BeTrue();
         target.Handler.Profile.JumpEnabled.Should().BeTrue();
         target.SetLocomotionProfile(SideViewProfile);
 
@@ -275,13 +275,13 @@ public sealed class NavMotor2DSerializationTests
         var resetting = new LeafRecord(mode, leaves, context.Reset);
         Assert.Throws<InvalidOperationException>(() => record.RecordData(resetting));
         target.Pose.Should().Be(previouslyAccepted);
-        target.Handler.IsGrounded.Should().BeTrue();
+        target.IsGrounded.Should().BeTrue();
         target.HasPreparedMotion.Should().BeFalse();
 
         ((IRecordable)source).RecordData(new LeafRecord(SerializationMode.Saving, leaves));
         record.RecordData(new LeafRecord(SerializationMode.Loading, leaves));
         target.Pose.Should().Be(source.Pose);
-        target.Handler.IsGrounded.Should().BeFalse();
+        target.IsGrounded.Should().BeFalse();
     }
 
     private static TrailblazerWorldContext CreateContext()

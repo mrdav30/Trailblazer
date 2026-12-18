@@ -29,7 +29,7 @@ public sealed partial class NavMotor2D : IRecordable
     {
         Handler.Forces.Restore(loaded.Handler.Forces);
         RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Handler.Profile, loaded.Handler.Facing,
-            loaded.Handler.VerticalVelocity, loaded.Handler.JumpCount, loaded.Handler.CaptureCarrier());
+            loaded.Handler.VerticalVelocity, loaded.Handler.JumpCount, loaded.CurrentState.CaptureCarrier());
     }
 
     void IRecordable.RecordData(IChronicler chronicler)
@@ -81,7 +81,7 @@ public sealed partial class NavMotor2D : IRecordable
         Vector2d facing = Handler.Facing;
         Fixed64? recordedVertical = Handler.VerticalVelocity;
         int jumpCount = Handler.JumpCount;
-        var carrier = Handler.CaptureCarrier();
+        var carrier = CurrentState.CaptureCarrier();
         int carrierId = carrier?.Id ?? 0;
         Vector2d carrierCenter = carrier?.Pose.Center ?? default;
         Fixed64 carrierRotation = carrier?.Pose.RotationRadians ?? default;
@@ -129,7 +129,6 @@ public sealed partial class NavMotor2D : IRecordable
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
         Handler.Forces.Restore(forces);
-        Handler.InvalidateSupport();
         RestoreMotion(new NavigationPose2D(center.GetValueOrDefault(), rotation), velocity.GetValueOrDefault(),
             modules, facing, verticalVelocity, jumpCount,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));

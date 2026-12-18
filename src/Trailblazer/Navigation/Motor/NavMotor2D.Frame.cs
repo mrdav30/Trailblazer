@@ -49,7 +49,7 @@ public sealed partial class NavMotor2D
         Pose = initialState.Accepted;
         SampleWater(initialState, default, advance: false);
         _waterFrame = _context.FrameCount;
-        Handler.RefreshSupport(initialState, threshold);
+        RefreshGrounding(initialState);
     }
 
     /// <summary>Gets the planar mode selected at construction.</summary>
@@ -64,6 +64,33 @@ public sealed partial class NavMotor2D
     /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
     public Vector2d Facing => Mode == NavigationMode2D.SideView ? Handler.Facing
         : Vector2d.Rotate(Vector2d.Right, Pose.RotationRadians);
+
+    /// <summary>Gets this motor's current and previous physical observations, independent of route progress.</summary>
+    public TransitState2D CurrentState { get; } = new();
+
+    /// <summary>Gets whether the actor is grounded on usable side-view support.</summary>
+    public bool IsGrounded => CurrentState.IsGrounded;
+
+    /// <summary>Gets whether the current and previous physical media are both known and differ.</summary>
+    public bool StateChanged => TransitMedium.Changed(CurrentState.Medium, CurrentState.PreviousMedium);
+
+    /// <summary>Gets whether the actor has a support witness outside liquid.</summary>
+    public bool IsOnSolid => CurrentState.Medium == TraversalMedium.Solid;
+
+    /// <summary>Gets whether the last accepted step started with a support witness outside liquid.</summary>
+    public bool WasOnSolid => CurrentState.PreviousMedium == TraversalMedium.Solid;
+
+    /// <summary>Gets whether the actor has a completed side-view support miss outside liquid.</summary>
+    public bool IsInGas => CurrentState.Medium == TraversalMedium.Gas;
+
+    /// <summary>Gets whether the last accepted step started with a completed side-view support miss outside liquid.</summary>
+    public bool WasInGas => CurrentState.PreviousMedium == TraversalMedium.Gas;
+
+    /// <summary>Gets whether the actor has wet contact even without Water installed.</summary>
+    public bool IsInLiquid => CurrentState.Medium == TraversalMedium.Liquid;
+
+    /// <summary>Gets whether the last accepted step started with wet contact even without Water installed.</summary>
+    public bool WasInLiquid => CurrentState.PreviousMedium == TraversalMedium.Liquid;
 
     /// <summary>Gets this actor's profile and committed locomotion state.</summary>
     public LocomotionHandler2D Handler { get; }
@@ -84,7 +111,7 @@ public sealed partial class NavMotor2D
         ValidateInput(input);
         var epoch = CaptureUnpreparedFrame();
         ChronicleGuard.ThrowIfArgument(carrierDisplacement != Vector2d.Zero
-            && (!Handler.IsGrounded || Handler.Support!.Value.Carrier == null), nameof(carrierDisplacement));
+            && (!IsGrounded || CurrentState.Support!.Value.Carrier == null), nameof(carrierDisplacement));
         BeginFrame(epoch);
         if (!TryPrepareManualMotion(input, out var target))
         {
@@ -163,8 +190,17 @@ public sealed partial class NavMotor2D
         ResetIfLifetimeChanged(CaptureLifetime());
         SampleWater(result, Velocity, advance: false);
         _waterFrame = _context.FrameCount;
-        Handler.RefreshSupport(result, _minimumSupportNormalDot);
+        RefreshGrounding(result);
     }
+
+    private void RefreshGrounding(in NavigationMotionResult2D result)
+    {
+        bool grounded = CanGround(result, Handler.VerticalVelocity);
+        CurrentState.Refresh(result, Handler.RefreshSupport(grounded));
+    }
+
+    private bool CanGround(in NavigationMotionResult2D result, Fixed64 verticalVelocity) =>
+        result.Condition.HasWalkableSupport(_minimumSupportNormalDot) && verticalVelocity <= Fixed64.Zero;
 
     internal (object Clock, long Frame, long Spawn, ulong WorldReset) CaptureFrame() =>
         (_context.ClockLifetime, _context.FrameCount, _context.World.SpawnToken, _context.WorldResetCount);
@@ -277,7 +313,8 @@ public sealed partial class NavMotor2D
         Pose = result.Accepted;
         Velocity = velocity;
         _waterFrame = _preparedEpoch.Frame;
-        Handler.Commit(result, motorVertical, _minimumSupportNormalDot, _preparedFacing, launched);
+        bool grounded = Handler.Commit(motorVertical, CanGround(result, motorVertical), _preparedFacing, launched);
+        CurrentState.Advance(result, grounded);
     }
 
     internal void ReplaceBodyPolicy(NavigationPose2D pose, TraversalCapability capabilities, Fixed64 minimumSupportNormalDot)
@@ -307,7 +344,8 @@ public sealed partial class NavMotor2D
         Handler.Fly?.Restore(modules.Fly!);
         Handler.Water?.Restore(modules.Water!);
         Handler.Climb?.Restore(modules.Climb!);
-        Handler.RestoreMotion(facing, verticalVelocity, jumpCount, carrier);
+        Handler.RestoreMotion(facing, verticalVelocity, jumpCount);
+        CurrentState.Reset(Mode, carrier);
     }
 
     internal void ResetState()
@@ -315,7 +353,7 @@ public sealed partial class NavMotor2D
         _pending = null;
         Velocity = default;
         Handler.ResetMotion();
-        Handler.InvalidateSupport();
+        CurrentState.Reset(Mode);
     }
 
     private (object Clock, long Spawn, ulong WorldReset) CaptureLifetime() =>

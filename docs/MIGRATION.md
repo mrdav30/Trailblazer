@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Read contact history through the motor
+
+Rebuild hosts and adapters together. Move planar reads of `SupportStatus`,
+`Support`, `IsGrounded` and `WaterContact` from `motor.Handler` to
+`motor.CurrentState`. Keep using the handler to inspect installed modules.
+
+Replace spatial `motor.CurrentState.Update(...)` with
+`motor.SyncTraversalState(condition)` on a standalone motor. On a Navigator use
+`SetTrekCondition(..., updateMotorState: true)` before preparation. To compare
+two detached samples use `new TransitState(current, previous)`. Refresh
+preserves the previous observation. Only accepted steps advance it. See
+[contact history](site/guides/NavMotor.md#read-the-last-accepted-contact).
+
+Spatial swimmers no longer attach to submerged decks, including `PermaLocked`
+platforms. Regenerate replays that relied on submerged carry. The record format
+is unchanged.
+[Resample planar contacts after loading](site/guides/Serialization.md#restore-contact-history).
+
 ### Update motor calls and swimming rates
 
 Rebuild hosts, subclasses and adapters together. Both motor families now expose

@@ -16,7 +16,7 @@ public sealed partial class NavMotor2D
 {
     private Vector2d _preparedMove;
 
-    private bool UsesGroundRates => Mode == NavigationMode2D.TopDown || Handler.IsGrounded;
+    private bool UsesGroundRates => Mode == NavigationMode2D.TopDown || IsGrounded;
 
     private Fixed64 SpeedLimit(MoveLocomotion2D tuning, TrekRate rate)
     {

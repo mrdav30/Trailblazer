@@ -128,7 +128,7 @@ public sealed partial class NavMotor2D
         else
         {
             bool exited = _preparedClimb.MantleTargetPosition == accepted
-                && LocomotionHandler2D.IsSupported(result, _minimumSupportNormalDot);
+                && result.Condition.HasWalkableSupport(_minimumSupportNormalDot);
             climb.State = !exited && IsOnSegment(Pose.Center, target, accepted) ? _preparedClimb : default;
         }
     }

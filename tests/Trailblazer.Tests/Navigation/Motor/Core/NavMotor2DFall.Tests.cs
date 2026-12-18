@@ -135,7 +135,7 @@ public sealed class NavMotor2DFallTests
         Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(cycle));
         Step(context, motor, Deploy);
         motor.RefreshSupport(Floor(motor.Pose));
-        Assert.True(motor.Handler.IsGrounded);
+        Assert.True(motor.IsGrounded);
         Assert.False(fall.IsFalling);
         Assert.False(fall.IsControlledDescending);
     }

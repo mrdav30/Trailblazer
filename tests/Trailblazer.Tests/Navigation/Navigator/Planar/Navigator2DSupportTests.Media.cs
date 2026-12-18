@@ -135,8 +135,16 @@ public sealed partial class Navigator2DSupportTests
         host.PendingTransition!.Value.Should().Be(enter);
         cells.Should().NotContain(cell => cell.Medium == medium);
 
+        var prior = host.Motor.CurrentState.PreviousState;
         host.Result = Sample(host.Pose, contact);
         host.RefreshSupport();
+        if (!flying)
+        {
+            Assert.Equal(TraversalMedium.Liquid, host.Motor.CurrentState.Medium);
+            Assert.Equal(prior, host.Motor.CurrentState.PreviousState);
+            Assert.Equal(TraversalMedium.Solid, host.CurrentMedium);
+            Assert.Equal(enter, host.PendingTransition);
+        }
         host.CompletePendingTransition(enter, canFly: flying).Should().Be(NavigationGuideStatus.Success);
         host.CurrentMedium.Should().Be(medium);
         host.CompletePendingTransition(enter, canFly: flying).Should().Be(NavigationGuideStatus.Stale);

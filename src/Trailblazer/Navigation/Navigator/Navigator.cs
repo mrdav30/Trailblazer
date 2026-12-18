@@ -458,6 +458,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         DiscardPreparedMotion();
         _frameCondition.Reset();
+        _motor?.CurrentState.Restore(_frameCondition, null);
         _frameRequest.Reset();
         _isGuided = false;
         _pendingTransition = null;
@@ -929,6 +930,8 @@ public abstract partial class Navigator : INavigate, IRecordable
             _frameRequest.Reset();
 
         // Compare the exact foot since action points may be off-center or on a shared face.
+        // A ladder hint can hold the grip until completion. The landing needs walkable
+        // support even while the grip still prevents ordinary grounding.
         if (_pendingTransition is NavigationTransitionInstruction held)
             _acceptedTransitionLanding = foot == held.DestinationPosition
                 && medium == held.DestinationMedium

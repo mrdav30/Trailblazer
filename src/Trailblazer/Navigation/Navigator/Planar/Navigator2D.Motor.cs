@@ -18,11 +18,11 @@ public abstract partial class Navigator2D
     /// <summary>Gets the bound body geometry and navigation permissions.</summary>
     public NavigationAgentProfile2D NavigationProfile { get; private set; }
     /// <summary>Gets the status of the most recently committed physical support sample.</summary>
-    public NavigationSupportStatus SupportStatus => _motor.Handler.SupportStatus;
+    public NavigationSupportStatus SupportStatus => _motor.CurrentState.SupportStatus;
     /// <summary>Gets the fresh physical witness, if available.</summary>
-    public NavigationSupport2D? Support => _motor.Handler.Support;
+    public NavigationSupport2D? Support => _motor.CurrentState.Support;
     /// <summary>Gets whether the fresh support meets slope policy and the motor is not departing upward.</summary>
-    public bool IsGrounded => _motor.Handler.IsGrounded;
+    public bool IsGrounded => _motor.IsGrounded;
 
     /// <summary>Replaces the tuning used by this actor's native locomotion on subsequent frames.</summary>
     /// <remarks>
@@ -66,7 +66,7 @@ public abstract partial class Navigator2D
 
     private void InvalidateSupport()
     {
-        _motor.Handler.InvalidateSupport();
+        _motor.CurrentState.Reset(_motor.Mode);
         ClearHostSupport();
     }
 

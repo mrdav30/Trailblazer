@@ -180,6 +180,65 @@ and swimming use the actor's slow or moderate Move speed relative to its fast
 speed, including vertical steering. Set Fast for full thrust. The medium and
 installed modules determine which controls apply.
 
+## Read the last accepted contact
+
+Imagine a scout walking into a pool. The floor is still within reach, the scout
+is swimming and the guide is waiting for the host to finish a transition. Each
+answer comes from a different part of the actor.
+
+```csharp
+// After navigator2D.CommitFrameMotion()
+var motor = navigator2D.Motor;
+var state = motor.CurrentState;
+var floor = state.Support;
+bool wet = motor.IsInLiquid;
+bool swimming =
+    motor.Handler.Water?.IsSwimming == true;
+var action = navigator2D.PendingTransition;
+```
+
+The [planar state](xref:Trailblazer.Navigation.Motor.TransitState2D) and
+[spatial state](xref:Trailblazer.Navigation.Motor.TransitState) stay live. Keep
+`state.ToTrekCondition()` if you need a snapshot. Installing or removing modules
+doesn't erase a contact. Use the same reads on a standalone motor.
+
+### Follow one step
+
+1. At initialization, `PreviousState` is null. Preparing motion leaves both
+   observations alone. A discarded proposal or invalid result can't create a
+   landing.
+2. Commit the accepted motion. On entering the pool, `PreviousMedium` can still
+   be Solid while `Medium` is Liquid. Check `motor.IsGrounded` to see whether
+   walkable ground supports movement. A steep ramp, held grip or swimmer above a
+   floor can have a support witness without being grounded.
+3. Refresh contact at the accepted pose if the water rises between steps.
+   `RefreshSupport` in 2D and `SyncTraversalState` on a standalone spatial motor
+   update the current sample only. The next commit uses that corrected sample as
+   its starting point.
+
+`motor.StateChanged` compares two known media. It can stay true across
+refreshes, so don't count it as a new event on every read.
+[Route progress](Navigator.md#inspect-a-controller-owned-motor) follows the
+action contract. The host can still owe the guide a Solid departure after the
+body has entered Liquid.
+
+### Interpret the evidence
+
+- **Planar.** Wet contact wins even without Water installed. Check
+  `state.IsSubmerged` and `state.WasSubmerged` for immersion, and
+  `state.WaterContact` to distinguish an unsampled surface from dry. Otherwise a
+  side-view floor indicates Solid and a completed support miss indicates Gas.
+  Unavailable support and a dry top-down sample give Unknown. Neither
+  establishes flight. `SlopeAngle` measures the support normal's inclination in
+  degrees. Check `SupportStatus` before interpreting zero.
+- **Spatial.** The host supplies the medium. A Liquid sample can include a floor
+  in `state.GroundState`. The floor cannot attach a swimmer to a deck. Check
+  `state.IsSubmerged(root.Y)` with the accepted root. A Gas sample can retain
+  the launch surface, so use `motor.IsGrounded` for current grounding.
+
+See [restoring contact history](Serialization.md#restore-contact-history) before
+replaying a saved step.
+
 ## What the motor owns
 
 `NavMotor` owns:
@@ -440,11 +499,14 @@ simulate, finalize or abort its own traversal.
 
 After a callback throws, check `TraversalInProgress`. A throwing jump or breach
 start observer leaves the accepted frame closed. If it is still open, recover
-through the frame owner.
+through the frame owner. If a landing observer failed after the motor published
+contact, you cannot finalize that step again. Aborting leaves the published
+contact and its history in place.
 
-- On a standalone motor, `AbortTraversalFrame()` discards the jump proposal,
-  hold release, cooldown step and proposed flight changes. It restores the prior
-  swim mode. Other changes made in preparation remain in effect.
+- On a standalone motor, call `AbortTraversalFrame()`. Before publication this
+  discards the jump proposal, hold release, cooldown step and proposed flight
+  changes and restores the prior swim mode. Other changes made in preparation
+  remain in effect. After publication the accepted swim mode stays in effect.
 - For a Navigator, restore a valid checkpoint or reset and initialize the
   controller again. If physics failed, follow the
   [Gravitas recovery procedure](Gravitas.md#one-fixed-frame).

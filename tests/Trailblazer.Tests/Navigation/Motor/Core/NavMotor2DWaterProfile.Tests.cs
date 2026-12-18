@@ -167,7 +167,7 @@ public sealed class NavMotor2DWaterProfileTests
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
         Assert.Same(water, target.Handler.Water);
         Assert.True(water.IsEnabled && water.IsDiving && water.IsSwimming);
-        Assert.Null(target.Handler.WaterContact);
+        Assert.Null(target.CurrentState.WaterContact);
         Assert.Equal(profile.Water.FrameVelocity, water.FrameVelocity);
         Assert.Equal(context.DeltaTime, water.UnderwaterTimer);
         target.RefreshSupport(new NavigationMotionResult2D(target.Pose, status, water: contact));
@@ -190,7 +190,7 @@ public sealed class NavMotor2DWaterProfileTests
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, memoryPack));
             Assert.False(water.IsEnabled);
             Assert.Equal(Vector2d.Zero, target.Pose.Center);
-            Assert.Equal(initial.Condition.Water, target.Handler.WaterContact);
+            Assert.Equal(initial.Condition.Water, target.CurrentState.WaterContact);
         }
     }
 

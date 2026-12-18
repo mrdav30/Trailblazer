@@ -14,7 +14,6 @@ namespace Trailblazer.Navigation.Motor;
 /// <summary>Owns the native planar profile and committed locomotion state for one motor.</summary>
 public sealed class LocomotionHandler2D : LocomotionHandlerBase
 {
-    private (int Id, NavigationPose2D Pose, Vector2d Anchor)? _restoredCarrier;
     internal NavMotor2D Motor { get; }
 
     internal override void RequireForceChange() => Motor.RequireIdleActor();
@@ -73,7 +72,6 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Motor = motor;
         Mode = mode;
         ApplyProfile(profile);
-        SupportStatus = InitialSupportStatus;
     }
 
     /// <summary>Gets the active profile bound to this handler.</summary>
@@ -147,30 +145,16 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
     internal Fixed64 VerticalVelocity { get; private set; }
-    /// <summary>Gets the status of the last committed physical support sample.</summary>
-    public NavigationSupportStatus SupportStatus { get; private set; }
-    /// <summary>Gets the last committed support witness when available.</summary>
-    public NavigationSupport2D? Support { get; private set; }
-    /// <summary>Gets whether the last support sample grounded the motor.</summary>
-    public bool IsGrounded { get; private set; }
-    /// <summary>Gets the last host liquid sample, or null after invalidation or unavailable evidence.</summary>
-    public NavigationWaterContact2D? WaterContact { get; private set; }
-
     internal NavigationMode2D Mode { get; }
-
-    private NavigationSupportStatus InitialSupportStatus => Mode == NavigationMode2D.TopDown
-        ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
 
     // Flight or swim ascent alone never grants a first launch in midair.
     private bool CanJumpAgain => Jumps.IsAscent(VerticalVelocity)
         && Jumps.HasRemaining(_profile.Settings.MaxJumpCount);
 
-    internal bool HasJumpSupport => IsGrounded || CanJumpAgain;
+    internal bool HasJumpSupport => Motor.CurrentState.IsGrounded || CanJumpAgain;
 
-    internal void Commit(in NavigationMotionResult2D result, Fixed64 motorVertical, Fixed64 minimumSupportNormalDot,
-        Vector2d facing, bool launched)
+    internal bool Commit(Fixed64 motorVertical, bool grounded, Vector2d facing, bool launched)
     {
-        bool grounded = IsSupported(result, minimumSupportNormalDot) && motorVertical <= Fixed64.Zero;
         if (Mode == NavigationMode2D.SideView)
         {
             Facing = facing;
@@ -178,7 +162,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
                 CommitJump(motorVertical, launched, grounded);
             VerticalVelocity = grounded ? Fixed64.Zero : motorVertical;
         }
-        PublishSupport(result, grounded);
+        return ReconcileSupport(grounded);
     }
 
     private void CommitJump(Fixed64 vertical, bool launched, bool grounded)
@@ -194,21 +178,11 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     private bool StartsJumpFall(Fixed64 vertical, bool grounded) =>
         !grounded && Jumps.StartsFall(VerticalVelocity, vertical) && !IsCoolingDown;
 
-    internal void RefreshSupport(in NavigationMotionResult2D result, Fixed64 minimumSupportNormalDot)
+    internal bool RefreshSupport(bool grounded)
     {
-        bool grounded = IsSupported(result, minimumSupportNormalDot) && VerticalVelocity <= Fixed64.Zero;
         if (grounded)
             VerticalVelocity = Fixed64.Zero;
-        PublishSupport(RebindRestoredCarrier(result, grounded), grounded);
-    }
-
-    internal void InvalidateSupport()
-    {
-        _restoredCarrier = null;
-        SupportStatus = InitialSupportStatus;
-        Support = null;
-        WaterContact = null;
-        IsGrounded = false;
+        return ReconcileSupport(grounded);
     }
 
     internal void ResetMotion()
@@ -224,47 +198,31 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Jumps.Reset();
     }
 
-    internal (int Id, NavigationPose2D Pose, Vector2d Anchor)? CaptureCarrier()
-    {
-        if (IsGrounded && Support!.Value.Carrier is NavigationCarrier2D sampled)
-            return (sampled.StableId, sampled.Pose, sampled.LocalAnchor);
-        return _restoredCarrier;
-    }
-
-    internal void RestoreMotion(Vector2d facing, Fixed64 verticalVelocity, int jumpCount,
-        (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
+    internal void RestoreMotion(Vector2d facing, Fixed64 verticalVelocity, int jumpCount)
     {
         Facing = facing;
         VerticalVelocity = verticalVelocity;
         Jumps.Count = jumpCount;
-        _restoredCarrier = carrier;
     }
 
-    internal static bool IsSupported(in NavigationMotionResult2D result, Fixed64 minimumSupportNormalDot) =>
-        result.Condition.Support is NavigationSupport2D support && support.Normal.Y >= minimumSupportNormalDot;
-
-    private void PublishSupport(in NavigationMotionResult2D result, bool grounded)
+    // Modules can suppress grounding without discarding a physical floor witness.
+    private bool ReconcileSupport(bool grounded)
     {
-        _restoredCarrier = null;
-        WaterContact = result.Condition.Water;
-        SupportStatus = result.Condition.SupportStatus;
-        Support = result.Condition.Support;
-        IsGrounded = grounded;
         if (Water is { IsInLiquid: true } water)
         {
             Climb?.ClearState();
-            IsGrounded = false;
+            grounded = false;
             Move.ClearState();
             VerticalVelocity = Mode == NavigationMode2D.SideView ? water.FrameVelocity.Y : Fixed64.Zero;
         }
         else if (Climb?.IsClimbing == true)
         {
             // Support remains observable, but only a completed exit can attach a carrier.
-            IsGrounded = false;
+            grounded = false;
             Move.ClearState();
         }
         else if (!grounded)
-            return;
+            return false;
 
         Fall?.ClearState();
         Platform?.ClearState();
@@ -272,18 +230,6 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Jumps.Reset();
         if (Jump is { UsesImpulse: true } jump)
             jump.State = new JumpState2D { Cooldown = jump.State.Cooldown };
-    }
-
-    private NavigationMotionResult2D RebindRestoredCarrier(in NavigationMotionResult2D result, bool grounded)
-    {
-        if (!grounded || _restoredCarrier is not { } prior)
-            return result;
-        var sample = result.Condition.Support!.Value;
-        if (sample.Carrier is not NavigationCarrier2D fresh || (fresh.StableId != prior.Id
-                | fresh.Pose.Center != prior.Pose.Center | fresh.Pose.RotationRadians != prior.Pose.RotationRadians))
-            return result;
-        var rebound = new NavigationCarrier2D(fresh.StableId, fresh.Lifetime, fresh.Pose, prior.Anchor);
-        return new NavigationMotionResult2D(result.Accepted, result.Condition.SupportStatus,
-            new NavigationSupport2D(sample.Point, sample.Normal, sample.Friction, rebound), result.Condition.Water);
+        return grounded;
     }
 }

@@ -52,6 +52,9 @@ public sealed class GravitasNavigator3DWaterTests
         Assert.Equal(world.StartRoot + Vector3d.Forward / 32, actor.Body.Position3d);
         Assert.True(motor.IsInLiquid);
         Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
+        Assert.Equal(Vector3d.Up, motor.CurrentState.GroundState?.SurfaceNormal);
+        Assert.False(motor.IsGrounded);
+        Assert.True(motor.CurrentState.IsSubmerged(navigator.Position.Y));
         Assert.True(motor.Handler.Water.IsDiving);
         Assert.Equal(Vector3d.Forward, motor.Handler.Move.FrameVelocity);
 
@@ -59,6 +62,7 @@ public sealed class GravitasNavigator3DWaterTests
         navigator.ApplyInputTrekRequest(isRequestingSwim: true);
         world.Step(actor);
         Assert.Equal(Vector3d.Forward * Fixed64.FromFraction(7, 8), navigator.Velocity);
+        Assert.Equal(Vector3d.Up, motor.CurrentState.PreviousState?.GroundState?.SurfaceNormal);
     }
 
     [Theory]

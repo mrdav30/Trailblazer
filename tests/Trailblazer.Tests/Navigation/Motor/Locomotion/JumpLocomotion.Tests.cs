@@ -324,7 +324,7 @@ public class JumpLocomotionTests : IDisposable
             ? new ChronicleDuration(3155760000L, 0)
             : FixedChronicleTime.FromFixed64((Fixed64)elapsedFrames / 32);
         TimingTestUtility.SetTime(TestWorld.Context, int.MaxValue + 1L, jump.JumpStartTime + elapsed);
-        motor.CurrentState.Update(new TrekCondition { Medium = TraversalMedium.Gas }, null);
+        motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
         motor.Handler.Move.FrameVelocity = Vector3d.Up * (Fixed64)4;
         scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
@@ -385,7 +385,7 @@ public class JumpLocomotionTests : IDisposable
         motor.Handler.Forces.GravityForce = (Fixed64)8;
         jump.RegisterJump();
         jump.FrameJumpDirection = Vector3d.Up;
-        motor.CurrentState.Update(new TrekCondition { Medium = TraversalMedium.Gas }, null);
+        motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
         motor.Handler.Move.FrameVelocity = Vector3d.Up * (Fixed64)4;
         scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;

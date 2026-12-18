@@ -69,29 +69,59 @@ public sealed class NavMotorLifecycleTests : IDisposable
     }
 
     [Fact]
-    public void SyncTraversalState_ShouldUpdateCurrentAndPreviousMediumState()
+    public void RefreshAndAbortPreserveThePreStepContactUntilTheNextCommit()
     {
-        var agent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Unknown);
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var floor = new TrekCondition { Medium = TraversalMedium.Solid, GroundState = new GroundCondition() };
+        var pool = new TrekCondition { Medium = TraversalMedium.Liquid };
+        var motor = new NavMotor(context, floor);
+        var state = motor.CurrentState;
+        Assert.Null(state.PreviousState);
+        context.Simulate();
+        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+        context.LateSimulate();
+        Assert.Equal(floor, state.PreviousState);
+        var snapshot = new TransitState(state.ToTrekCondition(), state.PreviousState);
+        pool.SurfaceLevel = Fixed64.One;
+        motor.SyncTraversalState(pool);
+        motor.SyncTraversalState(pool);
+        Assert.Equal(pool, state.ToTrekCondition());
+        Assert.Equal(floor, state.PreviousState);
+        context.Simulate();
+        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        motor.AbortTraversalFrame();
+        context.LateSimulate();
+        Assert.Equal(floor, state.PreviousState);
+        Assert.Equal(pool, state.ToTrekCondition());
+        context.Simulate();
+        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, floor);
+        context.LateSimulate();
+        Assert.Equal(Fixed64.Zero, snapshot.SurfaceLevel);
+        Assert.Equal(floor, snapshot.PreviousState);
+        Assert.Equal(pool, state.PreviousState);
+        Assert.Equal(floor, state.ToTrekCondition());
+    }
 
-        agent.Motor.SyncTraversalState(new TrekCondition
-        {
-            Medium = TraversalMedium.Gas,
-            SurfaceLevel = (Fixed64)3,
-            CeilingLevel = (Fixed64)8
-        }, isInitializing: true);
-
-        agent.Motor.CurrentState.Medium.Should().Be(TraversalMedium.Gas);
-        agent.Motor.CurrentState.PreviousMedium.Should().Be(TraversalMedium.Gas);
-
-        agent.Motor.SyncTraversalState(new TrekCondition
-        {
-            Medium = TraversalMedium.Liquid,
-            SurfaceLevel = Fixed64.One
-        });
-
-        agent.Motor.CurrentState.Medium.Should().Be(TraversalMedium.Liquid);
-        agent.Motor.CurrentState.PreviousMedium.Should().Be(TraversalMedium.Gas);
-        agent.Motor.StateChanged.Should().BeTrue();
+    [Fact]
+    public void SeedingContactAfterACommitClearsHistory()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        var pool = new TrekCondition { Medium = TraversalMedium.Liquid, SurfaceLevel = Fixed64.One };
+        var motor = new NavMotor(context, air);
+        context.Simulate();
+        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+        context.LateSimulate();
+        Assert.True(motor.WasInGas);
+        Assert.True(motor.StateChanged);
+        motor.SyncTraversalState(pool, isInitializing: true);
+        Assert.Equal(pool, motor.CurrentState.ToTrekCondition());
+        Assert.Null(motor.CurrentState.PreviousState);
+        Assert.Equal(TraversalMedium.Unknown, motor.CurrentState.PreviousMedium);
+        Assert.False(motor.StateChanged);
     }
 
     [Fact]
@@ -120,10 +150,10 @@ public sealed class NavMotorLifecycleTests : IDisposable
                 Platform = new PlatformSnapshot(1, Fixed4x4.Identity)
             }
         });
-        agent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Liquid });
+        CommitContact(agent.Motor, TraversalMedium.Liquid);
         agent.Motor.WasOnSolid.Should().BeTrue();
 
-        agent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
+        CommitContact(agent.Motor, TraversalMedium.Gas);
         agent.Motor.WasInLiquid.Should().BeTrue();
     }
 
@@ -644,7 +674,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         });
         unknownAgent.Motor.StateChanged.Should().BeFalse();
 
-        unknownAgent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
+        CommitContact(unknownAgent.Motor, TraversalMedium.Gas);
         unknownAgent.Motor.StateChanged.Should().BeTrue();
 
         var disabledFlightAgent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Gas);
@@ -918,7 +948,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
     }
 
     [Fact]
-    public void JsonRoundTrip_ShouldHydrateMissingCurrentState_ForUninitializedMotors()
+    public void JsonRoundTrip_ShouldPreserveUnknownContact_ForUninitializedMotors()
     {
         var source = NavMotor.CreateUninitialized(TestWorld.Context, new LocomotionHandler(LocomotionProfile.CreateCoreOnly()));
 
@@ -931,6 +961,14 @@ public sealed class NavMotorLifecycleTests : IDisposable
         Assert.NotNull(target.CurrentState);
         target.CurrentState.Medium.Should().Be(TraversalMedium.Unknown);
         target.TraversalInProgress.Should().BeFalse();
+    }
+
+    private static void CommitContact(NavMotor motor, TraversalMedium medium)
+    {
+        TestWorld.Context.Simulate();
+        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, new TrekCondition { Medium = medium });
+        TestWorld.Context.LateSimulate();
     }
 
     private static void OpenTraversal(MockMotorAgent agent)

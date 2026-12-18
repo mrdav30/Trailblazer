@@ -273,25 +273,26 @@ public sealed class GravitasNavigator3D : Navigator
     /// <inheritdoc/>
     public override void CheckTrekCondition()
     {
-        if (_acceptedSurface.HasValue)
-        {
-            SetWaterContact(_acceptedSurface.Value);
-            return;
-        }
-
         if (_contact.HasSupport)
         {
-            SetGroundContact(
-                _contact.SurfaceLevel,
-                _contact.SurfaceNormal,
-                _contact.Platform,
-                _contact.SurfaceFriction,
-                motionTransfer: PlatformTransfer,
-                updateMotorState: false);
+            // The floor remains observable beneath a pool. Only Solid can attach the swimmer to it.
+            SetTrekCondition(
+                _acceptedSurface.HasValue ? TraversalMedium.Liquid : TraversalMedium.Solid,
+                _acceptedSurface ?? _contact.SurfaceLevel,
+                new GroundCondition
+                {
+                    SurfaceNormal = _contact.SurfaceNormal,
+                    Platform = _contact.Platform,
+                    SurfaceFriction = _contact.SurfaceFriction,
+                    MotionTransferState = PlatformTransfer
+                });
             return;
         }
 
-        if (SupportStatus == NavigationSupportStatus.Unavailable)
+        if (_acceptedSurface.HasValue)
+            SetWaterContact(_acceptedSurface.Value);
+        // A submerged floor is never the launch platform for a breach.
+        else if (SupportStatus == NavigationSupportStatus.Unavailable || _frameCondition.Medium == TraversalMedium.Liquid)
             SetTrekCondition(medium: TraversalMedium.Gas, surfaceLevel: FootPosition.Y);
         else
             SetAirborne(surfaceLevel: FootPosition.Y, updateMotorState: false);

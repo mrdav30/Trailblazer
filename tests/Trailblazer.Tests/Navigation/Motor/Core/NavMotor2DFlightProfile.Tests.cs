@@ -215,7 +215,7 @@ public sealed partial class NavMotor2DFlightTests
         var attached = new NavMotor2D(context, NavigationMode2D.SideView, floor, profile.CreateForActor(), Capabilities);
         var saved = SerializationUtility.SerializeRecord(attached, false);
         SerializationUtility.PopulateRecord(attached, saved, false);
-        Assert.False(attached.Handler.IsGrounded);
+        Assert.False(attached.IsGrounded);
         Reject(attached.Handler.Fly!, flight.Fly);
 
         var falling = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile.CreateForActor(), Capabilities);

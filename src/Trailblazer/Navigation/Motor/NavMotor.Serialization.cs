@@ -19,7 +19,7 @@ public partial class NavMotor
     internal void RestoreValidatedMotor(NavMotor staged)
     {
         Handler.RestoreValidatedProfile(staged.Handler);
-        CurrentState.Update(staged.CurrentState.ToTrekCondition(), staged.CurrentState.PreviousState);
+        CurrentState.Restore(staged.CurrentState.ToTrekCondition(), staged.CurrentState.PreviousState);
         _isInitialized = staged.IsInitialized;
     }
 
@@ -32,8 +32,8 @@ public partial class NavMotor
             Handler.RequireClosedTraversal();
         }
 
-        TrekCondition currentCondition = CurrentState?.ToTrekCondition() ?? new TrekCondition();
-        TrekCondition? previousCondition = CurrentState?.PreviousState;
+        TrekCondition currentCondition = CurrentState.ToTrekCondition();
+        TrekCondition? previousCondition = CurrentState.PreviousState;
 
         // A partial Navigator may omit Motor, but a present motor must restore its own handler.
         if (chronicler.Mode == SerializationMode.Loading)
@@ -47,8 +47,9 @@ public partial class NavMotor
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
-            CurrentState ??= new(currentCondition, previousCondition);
-            CurrentState.Update(currentCondition, previousCondition);
+            CurrentState.Restore(currentCondition, previousCondition);
+            if (IsInLiquid)
+                PlatformModule.ClearState();
             if (Handler.Fall.IsControlledDescending
                 && (CurrentState.Medium != TraversalMedium.Gas
                     || Handler.Fly?.IsFlying == true

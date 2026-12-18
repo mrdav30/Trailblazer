@@ -121,6 +121,15 @@ another frame after removing the wall or adding support. The
 [two-actor example](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
 also resumes the blocked actor from a save.
 
+### Read a floor beneath water
+
+When both queries succeed, a wet actor can still have a floor witness. Read
+`navigator.Motor!.CurrentState.GroundState` in 3D or
+`navigator2D.Motor.CurrentState.Support` in 2D. The active water surface and the
+floor are separate observations. Check the adapter's `SupportStatus` to
+distinguish an unavailable probe from a completed miss. See
+[contact history](NavMotor.md#read-the-last-accepted-contact).
+
 ### Resolve a swimmer under a ceiling
 
 Pass a read-only `waterSurface` lookup to `GravitasNavigator3D`. Return the

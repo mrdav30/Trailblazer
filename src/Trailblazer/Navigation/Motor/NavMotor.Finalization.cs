@@ -26,6 +26,7 @@ public partial class NavMotor
     /// A rejected breach retains at most the accepted unassisted ascent, plus reported host travel.
     /// Report Gas on an airborne departure. Start notifications follow accepted motion.
     /// If a start observer throws, the launch is committed and the traversal is closed.
+    /// If another observer leaves the traversal open after contact publication, abort it before continuing.
     /// </remarks>
     /// <param name="newPosition">The accepted world position at the end of this fixed step.</param>
     /// <param name="lastPosition">The authoritative world position at the start of the same fixed step.</param>
@@ -106,7 +107,7 @@ public partial class NavMotor
         ChronicleGuard.ThrowIfTrue(
             FrameCount != _pendingTraversalFrame
                 || !ReferenceEquals(_pendingTraversalLifetime, RequireContext().ClockLifetime),
-            message: $"NavMotor traversal opened on frame {_pendingTraversalFrame} cannot be finalized on frame {FrameCount} or in another clock lifetime. Reset the owning Navigator or call AbortTraversalFrame() on a standalone motor.");
+            message: $"NavMotor traversal opened on frame {_pendingTraversalFrame} cannot be finalized on frame {FrameCount} after a clock change or contact publication. Reset the owning Navigator or call AbortTraversalFrame() on a standalone motor.");
     }
 
     private void RefreshTraversalState(
@@ -130,6 +131,9 @@ public partial class NavMotor
             CommitAirborneJump(velocity.Y);
         // Recovery after a later callback failure must not restore the old swim mode.
         _previousSwim = null;
+        // Consume the prepared frame stamp at publication. If a later observer fails, the
+        // host can still abort the open traversal, but cannot advance the same contact twice.
+        _pendingTraversalLifetime = null;
         CurrentState.Advance(conditonRefresh);
         Handler.IsInControl = _preparedControl;
         CommitFlight();
@@ -224,7 +228,7 @@ public partial class NavMotor
         }
 
         // Navigator may retain the last surface as launch evidence after physical contact ends.
-        platform.HandlePlatformChange(IsInGas && !platform.IsLockedToPlatform ? null : CurrentState.GroundState);
+        platform.HandlePlatformChange(IsInGas && !platform.IsLockedToPlatform ? null : PlatformContact);
         platform.FramePlatformVelocity = next;
         HandlePlatformTransitions(ref velocity);
     }
@@ -324,7 +328,7 @@ public partial class NavMotor
             if (WaterModule is { IsEnabled: true } water)
             {
                 water.IsSwimming = water.CanSwim && water.RequestedSwimThisTraversal;
-                water.IsDiving = position.Y < CurrentState.SurfaceLevel;
+                water.IsDiving = CurrentState.IsSubmerged(position.Y);
                 water.UpdateDiveTime();
             }
         }

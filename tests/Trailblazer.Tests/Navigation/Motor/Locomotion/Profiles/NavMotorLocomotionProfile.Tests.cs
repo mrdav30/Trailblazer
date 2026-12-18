@@ -228,11 +228,15 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
 
         agent.Motor.StateChanged.Should().BeFalse();
 
-        agent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        TestWorld.Context.Simulate();
+        Assert.True(agent.Motor.TryTraversal(default, out _, out _, out _));
+        agent.Motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, air);
+        TestWorld.Context.LateSimulate();
         agent.Motor.StateChanged.Should().BeTrue();
 
-        agent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
-        agent.Motor.StateChanged.Should().BeFalse();
+        agent.Motor.SyncTraversalState(air);
+        agent.Motor.StateChanged.Should().BeTrue();
 
         agent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Unknown });
         agent.Motor.StateChanged.Should().BeFalse();

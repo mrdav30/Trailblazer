@@ -45,14 +45,14 @@ public partial class NavMotor : IRecordable
     public NavMotorEvents Events = new();
 
     /// <summary>
-    /// This stores the current <see cref="Navigator._frameCondition"/> for the frame.
+    /// Gets this motor's live view of accepted physical contact and its history.
     /// </summary>
     /// <remarks>
     /// This is set on <see cref="OnInitialize"/>, can be explicitly synchronized before traversal
     /// through <see cref="SyncTraversalState(TrekCondition, bool)"/>, and is refreshed at the end of
     /// the frame in <see cref="FinalizeTraversal"/>.
     /// </remarks>
-    public TransitState CurrentState { get; private set; } = null!;
+    public TransitState CurrentState { get; } = new();
 
     /// <summary>
     /// Indicates whether a traversal has started for the current frame and still requires finalization or abort.
@@ -115,9 +115,7 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Indicates if the traversal medium has changed since the last frame.
     /// </summary>
-    public bool StateChanged => CurrentState.Medium != CurrentState.PreviousMedium
-        && CurrentState.Medium != TraversalMedium.Unknown
-        && CurrentState.PreviousMedium != TraversalMedium.Unknown;
+    public bool StateChanged => TransitMedium.Changed(CurrentState.Medium, CurrentState.PreviousMedium);
 
     /// <summary>
     /// Determines if the object is currently on the ground.
@@ -252,11 +250,14 @@ public partial class NavMotor : IRecordable
         InitializeState(condition);
     }
 
+    // An underwater floor or a shelf beneath a grip remains observable without carrying the actor.
+    private GroundCondition? PlatformContact => IsInLiquid || IsClimbing ? null : CurrentState.GroundState;
+
     private void InitializeState(TrekCondition condition)
     {
-        CurrentState = new TransitState(condition);
-        if (CurrentState.GroundState.HasValue)
-            PlatformModule.HandlePlatformChange(CurrentState.GroundState); // set the initial platform
+        CurrentState.Restore(condition, null);
+        if (PlatformContact is { } support)
+            PlatformModule.HandlePlatformChange(support);
 
         _isInitialized = true;
     }
@@ -269,8 +270,8 @@ public partial class NavMotor : IRecordable
     {
         Handler.ApplyProfile(profile);
 
-        if (CurrentState?.GroundState.HasValue == true && (!IsInGas || PlatformModule.IsLockedToPlatform))
-            PlatformModule.HandlePlatformChange(CurrentState.GroundState);
+        if (PlatformContact is { } support && (!IsInGas || PlatformModule.IsLockedToPlatform))
+            PlatformModule.HandlePlatformChange(support);
     }
 
     /// <summary>

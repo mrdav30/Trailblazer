@@ -46,6 +46,12 @@ public class NavigatorTests : IDisposable
             actor.CommitFrameMotion();
             TestWorld.Context.LateSimulate();
             Assert.False(motor.TraversalInProgress);
+            var state = motor.CurrentState;
+            Assert.NotNull(state.PreviousState);
+            actor.Reset();
+            Assert.Equal(TraversalMedium.Unknown, state.Medium);
+            Assert.Null(state.PreviousState);
+            Assert.Null(state.GroundState);
         }
         finally { actor.Reset(); }
     }
@@ -199,6 +205,9 @@ public class NavigatorTests : IDisposable
             navigator.Simulate();
             Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
             Assert.True(navigator.Motor.TraversalInProgress);
+            var accepted = navigator.Position;
+            Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            Assert.Equal(accepted, navigator.Position);
             Assert.Equal(TrekRate.Fast, navigator.FrameRequest.Rate);
         }
         finally { navigator.Reset(); }
@@ -3064,6 +3073,75 @@ public class NavigatorTests : IDisposable
         navigator.FrameRequest.IsRequestingSwim.Should().BeTrue();
         navigator.FrameRequest.IsRequestingClimb.Should().BeTrue();
         navigator.FrameRequest.Rate.Should().Be(TrekRate.Moderate);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void WetFloorHistorySurvivesProfileChangeAndRestore(bool memoryPack)
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        var motor = actor.Motor!;
+        var state = motor.CurrentState;
+        var floor = new TrekCondition
+        {
+            Medium = TraversalMedium.Solid,
+            GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up },
+            SurfaceLevel = actor.FootPosition.Y
+        };
+        var wet = floor;
+        wet.Medium = TraversalMedium.Liquid;
+        wet.SurfaceLevel = actor.Position.Y;
+        var deep = new TrekCondition { Medium = TraversalMedium.Liquid, SurfaceLevel = Fixed64.One };
+
+        void Accept(TrekCondition contact)
+        {
+            var origin = state.ToTrekCondition();
+            TestWorld.Context.Simulate();
+            actor.Simulate();
+            // A floor blocks downward travel. With no floor, accept the motor's full descent.
+            if (contact.GroundState.HasValue)
+                actor.ResolveAcceptedFramePosition(Vector3d.Zero);
+            actor.ReplaceTrekCondition(contact, updateMotorState: false);
+            Assert.Equal(origin, state.ToTrekCondition());
+            actor.CommitFrameMotion();
+            TestWorld.Context.LateSimulate();
+            Assert.Equal(origin, state.PreviousState);
+            Assert.Equal(contact, state.ToTrekCondition());
+        }
+
+        try
+        {
+            actor.ReplaceTrekCondition(floor, updateMotorState: true);
+            Assert.Null(state.PreviousState);
+            Assert.True(motor.IsGrounded);
+            Assert.False(state.IsSubmerged(-Fixed64.One));
+            Accept(wet);
+            Assert.False(state.IsSubmerged(actor.Position.Y));
+            Assert.False(motor.IsGrounded);
+            Assert.Equal(floor.GroundState, state.GroundState);
+            actor.SyncCurrentTrekConditionToMotor();
+            motor.SetLocomotionProfile(LocomotionProfile.CreateCoreOnly());
+            Assert.Null(motor.Handler.Water);
+            Assert.True(motor.IsInLiquid);
+            Assert.Equal(floor, state.PreviousState);
+            var record = SerializationUtility.SerializeRecord(actor, memoryPack);
+            Accept(deep);
+            var submerged = actor.Position;
+            Assert.True(state.IsSubmerged(submerged.Y));
+            Accept(floor);
+            Assert.True(motor.IsGrounded);
+
+            SerializationUtility.PopulateRecord(actor, record, memoryPack);
+            Assert.Same(state, motor.CurrentState);
+            Assert.Equal(wet, state.ToTrekCondition());
+            Assert.Equal(floor, state.PreviousState);
+            Accept(deep);
+            Assert.Equal(submerged, actor.Position);
+        }
+        finally { actor.Reset(); }
     }
 
     [Fact]

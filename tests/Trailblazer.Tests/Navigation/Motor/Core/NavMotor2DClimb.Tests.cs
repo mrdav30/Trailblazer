@@ -196,7 +196,7 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         var motor = Motor();
         Step(motor, input, support: Floor);
         Assert.True(motor.Handler.Climb!.IsClimbing);
-        Assert.False(motor.Handler.IsGrounded);
+        Assert.False(motor.IsGrounded);
         Assert.False(motor.Handler.Fly!.IsFlying);
         var wet = NavigationWaterContact2D.SideView(Up.Y);
         Step(motor, input, water: wet);
@@ -372,11 +372,11 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default, mantleTargetPosition: exit);
         Assert.Equal(exit, Step(motor, Ascend, Vector2d.Zero, Floor));
         Assert.True(motor.Handler.Climb.IsMantling);
-        Assert.False(motor.Handler.IsGrounded);
+        Assert.False(motor.IsGrounded);
         Assert.Equal(exit, Step(motor, Grip));
         Assert.True(motor.Handler.Climb.IsMantling);
         Assert.Equal(exit, Step(motor, Grip, support: Floor));
         Assert.False(motor.Handler.Climb.IsClimbing);
-        Assert.True(motor.Handler.IsGrounded);
+        Assert.True(motor.IsGrounded);
     }
 }

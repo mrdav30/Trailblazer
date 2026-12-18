@@ -59,6 +59,36 @@ public sealed class GripCommitTests
     }
 
     [Fact]
+    public void TakingALadderGripSuppressesDeckCarryBeforeReleasingSupport()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = Create(world, new Resolver { Anchor = Vector3d.Up });
+        var deck = Floor;
+        foreach (var offset in new[] { Vector3d.Zero, Vector3d.Right * Fixed64.Quarter })
+        {
+            deck.GroundState = new GroundCondition
+            {
+                SurfaceNormal = Vector3d.Up,
+                Platform = new PlatformSnapshot(8, MockMotorAgentTestFactory.CreatePlatformTransform(offset, FixedQuaternion.Identity)),
+                MotionTransferState = MotionTransfer.PermaLocked
+            };
+            motor.SyncTraversalState(deck);
+        }
+
+        world.Simulate();
+        Assert.True(motor.TryTraversal(Grip, out var step, out var carry, out _));
+        Assert.True(motor.HasPendingClimb);
+        Assert.True(motor.IsGrounded);
+        Assert.Equal(Vector3d.Zero, carry);
+        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+        Assert.True(motor.IsClimbing);
+        Assert.False(motor.IsGrounded);
+        Assert.False(motor.Handler.Platform.IsActive);
+        Assert.Equal(deck, motor.CurrentState.PreviousState);
+    }
+
+    [Fact]
     public void AbortedGripLeavesFlightUntouched()
     {
         using var world = TrailblazerWorldContext.CreateOwned();
@@ -259,6 +289,7 @@ public sealed class GripCommitTests
             at = accepted;
             bool completed = at == target && support.GroundState?.SurfaceNormal == Vector3d.Up;
             Assert.Equal(completed, motor.Handler.Platform.IsActive);
+            Assert.Equal(completed, motor.IsGrounded);
             Assert.Equal(!completed, motor.IsClimbing);
             if (support.GroundState?.SurfaceNormal == steep.GroundState?.SurfaceNormal)
             {

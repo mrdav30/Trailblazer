@@ -24,7 +24,7 @@ public sealed partial class Navigator2DSupportTests
             new WaterLocomotion2D(Fixed64.Two, (Fixed64)16, Fixed64.Zero, holdBreathTime: Fixed64.Quarter));
         using var source = new Host(profile, sourceContext, body);
         using var target = new Host(profile.CreateForActor(), targetContext, body);
-        var input = default(NavigationInput2D).WithSwim(Vector2d.Right);
+        var input = default(TrekRequest2D).WithSwim(Vector2d.Right);
         source.Result = InPool(source.Pose);
         source.RefreshSupport();
         SwimStep(sourceContext, source);
@@ -38,7 +38,7 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(Vector2d.Zero, target.Pose.Center);
 
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
-        Assert.Null(target.Locomotion.WaterContact);
+        Assert.Null(target.Motor.Handler.WaterContact);
         targetContext.Simulate();
         target.PrepareFrameMotion(input);
         Assert.Equal(target.Pose.Center.X, target.Request.Target.Center.X);
@@ -46,7 +46,7 @@ public sealed partial class Navigator2DSupportTests
         target.Result = new NavigationMotionResult2D(target.Request.Target, NavigationSupportStatus.NoSupport);
         target.CommitFrameMotion();
         targetContext.LateSimulate();
-        var water = target.Locomotion.Water!;
+        var water = target.Motor.Handler.Water!;
         Assert.False(water.IsSwimming);
         Assert.Equal(sourceContext.DeltaTime, water.UnderwaterTimer);
 
@@ -69,7 +69,7 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(source.Velocity, target.Velocity);
         Assert.Equal(Vector2d.Right * Fixed64.Two, water.FrameVelocity);
         Assert.Equal(Fixed64.FromFraction(1, 8), water.UnderwaterTimer);
-        Assert.Equal(source.Locomotion.Water!.UnderwaterTimer, water.UnderwaterTimer);
+        Assert.Equal(source.Motor.Handler.Water!.UnderwaterTimer, water.UnderwaterTimer);
 
         void SwimStep(TrailblazerWorldContext context, Host host)
         {

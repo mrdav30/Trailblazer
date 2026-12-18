@@ -64,6 +64,7 @@ public struct TrekRequest : IRecordable
     /// <summary>
     /// The speed at which the scout wants to move.
     /// </summary>
+    /// <remarks>Choose Fast for full swim or flight speed. Stationary suppresses voluntary steering.</remarks>
     public TrekRate Rate;
 
     /// <summary>Requests a new launch on this frame. Set once per press.</summary>

@@ -86,8 +86,8 @@ public sealed class ClimbLocomotion2D : Locomotion2D
             RequireMutable();
             RequireCompatible(value, IsEnabled);
             if (Motor != null && value.Kind != ClimbAffordanceKind.None)
-                Motor.ValidateClimb(Motor.Locomotion.Profile, Motor.Locomotion.VerticalVelocity, Motor.Locomotion.JumpCount,
-                    Motor.Locomotion.IsGrounded | Motor.Locomotion.CaptureCarrier().HasValue);
+                Motor.ValidateClimb(Motor.Handler.Profile, Motor.Handler.VerticalVelocity, Motor.Handler.JumpCount,
+                    Motor.Handler.IsGrounded | Motor.Handler.CaptureCarrier().HasValue);
             State = value;
         }
     }

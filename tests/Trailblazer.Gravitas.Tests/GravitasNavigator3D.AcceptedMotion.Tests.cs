@@ -225,6 +225,9 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         actor.Navigator.ApplyRotationDelta(tiny);
 
         Assert.Throws<InvalidOperationException>(() => actor.Navigator.Simulate());
+        // The motor prepared, but the adapter could not submit the rotation.
+        Assert.True(actor.Navigator.Motor!.TraversalInProgress);
+        Assert.Throws<InvalidOperationException>(actor.Navigator.ClearSupportQueryBudget);
         actor.Body.PositionTransform.WorldPosition.Should().Be(position);
         actor.Body.PositionTransform.WorldRotation.Should().Be(rotation);
     }

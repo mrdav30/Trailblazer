@@ -369,7 +369,7 @@ the cursor.
 Gas and Liquid routes reacquire from the cell containing the restored center in
 either planar mode. For swimming, call `RefreshSupport` with fresh water contact
 at that pose. For guided flight, supply
-`NavigationInput2D.WithFlightPermission(true)` on each eligible frame. The guide
+`TrekRequest2D.WithFlightPermission(true)` on each eligible frame. The guide
 supplies the direction.
 
 Successful population silently rebuilds occupancy and the committed-cell sample.
@@ -400,6 +400,15 @@ Reproduce the registration and removal order when that tie affects the saved
 route. Assign distinct priorities when the same layer should win under different
 streaming orders. Acquire fresh guidance against the restored grid generations.
 [Binding named registrations](NavigationMaps.md#binding-named-registrations)
+
+## Restore the frame owner
+
+Populate a standalone motor directly. For a composed actor, load the Navigator
+record into the initialized controller so the motor, guide intent and occupancy
+are validated together. Directly loading that motor or its installed spatial
+modules throws `InvalidOperationException`. A planar frame request and its
+contact sample are transient. Refresh physical evidence at the restored pose
+before resuming motion.
 
 ## Pending Actions
 

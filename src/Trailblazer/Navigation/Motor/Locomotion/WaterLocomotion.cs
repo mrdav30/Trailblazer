@@ -222,7 +222,7 @@ public class WaterLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireClosedSpatialTraversal();
+            RequireSpatialLoad();
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref CanSwim, "CanSwim", true);
         RecordValues.Look(chronicler, ref CanBreachWater, "CanBreachWater", true);

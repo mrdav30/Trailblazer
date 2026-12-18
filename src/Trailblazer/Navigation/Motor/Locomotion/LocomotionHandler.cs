@@ -531,6 +531,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     public void SyncTransientState(LocomotionHandler other)
     {
         if (other == null) return;
+        RequireClosedTraversal();
 
         IsInControl = other.IsInControl;
         Jumps = other.Jumps;
@@ -556,7 +557,10 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     public void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
+        {
+            Motor?.RequireStandalone();
             RequireClosedTraversal();
+        }
 
         int spent = JumpCount;
         RecordValues.Look(chronicler, ref spent, "JumpCount", -1);
@@ -587,10 +591,18 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
                 message: "The jump started after the restore clock.");
         }
         ChronicleGuard.ThrowIfTrue(loaded.Climb is { HasLoadedRecord: false }, message: "Missing climb record.");
+        loaded.Jumps.Count = spent;
+        loaded.IsInControl = control;
+        loaded.Forces.Restore(forces);
+        RestoreValidatedProfile(loaded);
+    }
+
+    internal void RestoreValidatedProfile(LocomotionHandler loaded)
+    {
         InstallProfile(loaded.ToProfile());
-        Jumps.Count = spent;
-        IsInControl = control;
-        Forces.Restore(forces);
+        Jumps = loaded.Jumps;
+        IsInControl = loaded.IsInControl;
+        Forces.Restore(loaded.Forces);
         HasLoadedRecord = true;
     }
 

@@ -263,6 +263,17 @@ public class LocomotionCompositionTests : IDisposable
     }
 
     [Fact]
+    public void DetachedHandlerCanStillReceiveItsOwnProfileRecord()
+    {
+        var source = new LocomotionHandler(LocomotionProfile.CreateCoreOnly());
+        var target = new LocomotionHandler();
+        var payload = SerializationUtility.SerializeRecord(source, false);
+        SerializationUtility.PopulateRecord(target, payload, false);
+        Assert.Equal(LocomotionKind.Core, target.InstalledKinds);
+        Assert.NotSame(source.Move, target.Move);
+    }
+
+    [Fact]
     public void RetainedProfileSurvivesNavigatorValidationAndReuse()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
@@ -283,7 +294,8 @@ public class LocomotionCompositionTests : IDisposable
         Assert.False(retained.IsFalling);
         var move = motor.Handler.Move;
         motor.Handler.IsInControl = false;
-        motor.OnInitialize(condition, motor.Handler.ToProfile());
+        navigator.Reset();
+        navigator.Activate(context, condition, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
         Assert.Same(move, motor.Handler.Move);
         Assert.True(motor.Handler.IsInControl);
         navigator.Reset();

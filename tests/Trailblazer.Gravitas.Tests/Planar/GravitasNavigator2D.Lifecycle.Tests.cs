@@ -8,6 +8,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 using static Trailblazer.Gravitas.Tests.Support.GravitasPlanarPhysicsFixture;
@@ -97,7 +98,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         body.Initialize(Vector2d.Zero, yaw, PhysicsMobilityType.Kinematic);
         using var navigator = CreateNavigator(navigation, body, LifecycleActorId, (Fixed64)16);
 
-        var idle = new NavigationInput2D(null, false);
+        var idle = new TrekRequest2D(null, false);
         Step(idle, Vector2d.Zero, Vector2d.Zero, yaw);
         object bodyRecord = GravitasRecordSnapshot.Save(body, memoryPack);
         object navigatorRecord = GravitasRecordSnapshot.Save(navigator, memoryPack);
@@ -117,16 +118,16 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         {
             for (int i = 0; i < 4; i++)
                 Step(idle, Vector2d.Zero, Vector2d.Zero, yaw);
-            var right = new NavigationInput2D(Vector2d.Right, false, facing);
+            var right = new TrekRequest2D(Vector2d.Right, false, facing);
             Step(right, Vector2d.Right, Vector2d.Right * (Fixed64)16, yaw);
             Step(right, Vector2d.Right, Vector2d.Zero, yaw);
             Step(idle, Vector2d.Right, Vector2d.Zero, yaw);
-            Step(new NavigationInput2D(-Vector2d.Right, false, facing), Vector2d.Zero, -Vector2d.Right * (Fixed64)16, yaw);
-            Step(new NavigationInput2D(null, false, Vector2d.Right), Vector2d.Zero, Vector2d.Zero, Fixed64.Zero);
+            Step(new TrekRequest2D(-Vector2d.Right, false, facing), Vector2d.Zero, -Vector2d.Right * (Fixed64)16, yaw);
+            Step(new TrekRequest2D(null, false, Vector2d.Right), Vector2d.Zero, Vector2d.Zero, Fixed64.Zero);
             Step(idle, Vector2d.Zero, Vector2d.Zero, Fixed64.Zero);
         }
 
-        void Step(NavigationInput2D input, Vector2d center, Vector2d velocity, Fixed64 rotation)
+        void Step(TrekRequest2D input, Vector2d center, Vector2d velocity, Fixed64 rotation)
         {
             navigation.Simulate();
             physics.Simulate();

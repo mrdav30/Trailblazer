@@ -284,7 +284,7 @@ public class JumpLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireClosedSpatialTraversal();
+            RequireSpatialLoad();
         int schemaVersion = 2;
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
         ChronicleGuard.ThrowIfTrue(

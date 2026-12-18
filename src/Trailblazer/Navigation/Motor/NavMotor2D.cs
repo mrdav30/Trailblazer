@@ -12,7 +12,11 @@ using Trailblazer.Pathing;
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>Prepares native planar locomotion and commits host-accepted motion.</summary>
-/// <remarks>Use one motor per actor. The host owns collision resolution and supplies fresh physical evidence.</remarks>
+/// <remarks>
+/// Use one motor per actor. The host resolves collisions and supplies fresh physical evidence.
+/// When owned by a Navigator2D, inspect modules through <see cref="Handler"/> and use the controller
+/// for frame operations, support refresh, profile replacement and restore.
+/// </remarks>
 public sealed partial class NavMotor2D
 {
     private Fixed64 _preparedInvDelta;
@@ -28,10 +32,10 @@ public sealed partial class NavMotor2D
     private void BeginMotorStep(Fixed64 invDeltaTime)
     {
         _preparedInvDelta = invDeltaTime;
-        _preparedFacing = Locomotion.Facing;
+        _preparedFacing = Handler.Facing;
         PreparedCarry = Vector2d.Zero;
         _preparedTransfer = default;
-        _preparedVertical = Locomotion.VerticalVelocity;
+        _preparedVertical = Handler.VerticalVelocity;
         _preparedJump = false;
         _preparedControlled = false;
         _preparedSlide = false;
@@ -43,26 +47,26 @@ public sealed partial class NavMotor2D
         _preparedMove = default;
         // Cooldown advances before admission, even on certified steps and authored actions.
         _jump = default;
-        if (Locomotion.Jump?.State.Cooldown is Fixed64 elapsed)
-            _jump.Cooldown = JumpTiming.AdvanceCooldown(elapsed, _context.DeltaTime, Locomotion.Jump.CooldownTime);
+        if (Handler.Jump?.State.Cooldown is Fixed64 elapsed)
+            _jump.Cooldown = JumpTiming.AdvanceCooldown(elapsed, _context.DeltaTime, Handler.Jump.CooldownTime);
     }
 
-    private Fixed64 MoveDistance(Fixed64 deltaTime, bool controlled = false)
+    private Fixed64 MoveDistance(Fixed64 deltaTime, TrekRate rate, bool controlled = false)
     {
-        var profile = Locomotion.Profile;
-        Fixed64 speed = profile.Settings.MoveSpeed;
+        var profile = Handler.Profile;
+        Fixed64 speed = TrekSpeed.Scale(profile.Settings.MoveSpeed, rate);
         if (controlled)
             speed *= profile.ControlledDescentControlMultiplier;
         return Multiply(speed, deltaTime);
     }
 
-    private static Vector2d FacingIntent(in NavigationInput2D input, Vector2d target, Vector2d origin) =>
+    private static Vector2d FacingIntent(in TrekRequest2D input, Vector2d target, Vector2d origin) =>
         input.Facing ?? input.Move ?? (target - origin);
 
     private NavigationPose2D PrepareTopDownTarget(Vector2d center, Vector2d intent, Fixed64 deltaTime)
     {
         Fixed64 rotation = Pose.RotationRadians;
-        Fixed64 turnRate = Locomotion.Profile.Settings.TurnRateRadians;
+        Fixed64 turnRate = Handler.Profile.Settings.TurnRateRadians;
         if (intent != Vector2d.Zero && turnRate > Fixed64.Zero)
         {
             Fixed64 angle = FixedMath.Atan2(intent.Y, intent.X);
@@ -73,17 +77,17 @@ public sealed partial class NavMotor2D
         return new NavigationPose2D(center, rotation);
     }
 
-    internal bool HasSlideSupport => Locomotion.Support is NavigationSupport2D support
-        && Locomotion.VerticalVelocity <= Fixed64.Zero && support.Normal.Y > Fixed64.Zero
+    internal bool HasSlideSupport => Handler.Support is NavigationSupport2D support
+        && Handler.VerticalVelocity <= Fixed64.Zero && support.Normal.Y > Fixed64.Zero
         && support.Normal.Y < _minimumSupportNormalDot && support.Normal.X != Fixed64.Zero;
 
-    private NavigationPose2D PrepareSlide(in NavigationInput2D input, SlideLocomotion2D slide)
+    private NavigationPose2D PrepareSlide(in TrekRequest2D input, SlideLocomotion2D slide)
     {
         PrepareSideViewFacing(FacingIntent(input, Pose.Center, Pose.Center));
-        var support = Locomotion.Support!.Value;
+        var support = Handler.Support!.Value;
         var normal = support.Normal;
         Fixed64 direction = (Fixed64)normal.X.Sign();
-        Fixed64 inputX = Locomotion.Move.IsEnabled ? input.Move.GetValueOrDefault().X : Fixed64.Zero;
+        Fixed64 inputX = Handler.Move.IsEnabled && input.Rate != TrekRate.Stationary ? input.Move.GetValueOrDefault().X : Fixed64.Zero;
         Fixed64 speed = SlideSpeed.Downhill(slide.SlidingSpeed, slide.SpeedControl, direction * inputX, support.Friction);
 
         // A guide may have computed acceleration before its stage failed validation.
@@ -101,7 +105,7 @@ public sealed partial class NavMotor2D
             _preparedFacing = intent.X < Fixed64.Zero ? -Vector2d.Right : Vector2d.Right;
     }
 
-    private Vector2d PrepareSideViewCenter(Vector2d center, in NavigationInput2D input,
+    private Vector2d PrepareSideViewCenter(Vector2d center, in TrekRequest2D input,
         Fixed64 deltaTime, bool guidedStagePrepared, bool controlled)
     {
         Vector2d previousCenter = Pose.Center;
@@ -113,10 +117,10 @@ public sealed partial class NavMotor2D
         }
 
         _preparedJump = CanStartJump(input) && TryStageLaunch(deltaTime);
-        if (!Locomotion.IsGrounded || _preparedJump)
+        if (!Handler.IsGrounded || _preparedJump)
             return PrepareAirborneCenter(center, input, controlled, deltaTime);
 
-        NavigationSupport2D support = Locomotion.Support!.Value;
+        NavigationSupport2D support = Handler.Support!.Value;
         // A flat floor already has the requested tangent, including on the step out of water.
         if (support.Normal == Vector2d.Forward)
             return new Vector2d(center.X, previousCenter.Y);
@@ -126,19 +130,19 @@ public sealed partial class NavMotor2D
         return Add(previousCenter, new Vector2d(Multiply(travel, support.Normal.Y), Multiply(travel, -support.Normal.X)));
     }
 
-    private Vector2d PrepareAirborneCenter(Vector2d center, in NavigationInput2D input, bool controlled, Fixed64 deltaTime)
+    private Vector2d PrepareAirborneCenter(Vector2d center, in TrekRequest2D input, bool controlled, Fixed64 deltaTime)
     {
         // Air input and the jump impulse have their own caps and continuation.
-        _preparedTransfer = Locomotion.Platform!.FramePlatformVelocity;
+        _preparedTransfer = Handler.Platform!.FramePlatformVelocity;
         if (_preparedTransfer != Fixed64.Zero)
             center = Add(center, new Vector2d(Multiply(_preparedTransfer, deltaTime), Fixed64.Zero));
-        if (Locomotion.Jump is { UsesImpulse: true, IsEnabled: true } tuning)
+        if (Handler.Jump is { UsesImpulse: true, IsEnabled: true } tuning)
             return PrepareImpulse(center, input, tuning, controlled, deltaTime);
 
         if (!_preparedJump)
         {
-            var limit = Locomotion.Forces.Limit;
-            _preparedVertical = StepVertical(controlled, Locomotion.Forces.Gravity, deltaTime, limit);
+            var limit = Handler.Forces.Limit;
+            _preparedVertical = StepVertical(controlled, Handler.Forces.Gravity, deltaTime, limit);
             if (!controlled)
                 _preparedVertical = FallSpeed.Clamp(_preparedVertical, limit);
         }
@@ -149,7 +153,7 @@ public sealed partial class NavMotor2D
     {
         if (controlled)
         {
-            var profile = Locomotion.Profile;
+            var profile = Handler.Profile;
             return ControlledDescent.Step(_preparedVertical, profile.ControlledDescentTerminalSpeed,
                 profile.ControlledDescentDeceleration, deltaTime, gravity * deltaTime);
         }
@@ -169,7 +173,7 @@ public sealed partial class NavMotor2D
 
         // As in spatial Platform, use the sampled anchor and the prepared inverse step.
         // Check representability before submission. Carry already covers this frame.
-        if (_preparedJump && Locomotion.Platform!.TransferOnJump)
+        if (_preparedJump && Handler.Platform!.TransferOnJump)
             _preparedTransfer = Multiply(PreparedCarry.X, _preparedInvDelta);
         return Add(center, PreparedCarry);
     }
@@ -181,7 +185,7 @@ public sealed partial class NavMotor2D
 
         // A clipped launch cannot establish the anchor's full speed. A later jump
         // has no grounded anchor and ends the old contribution once accepted.
-        if (Locomotion.IsGrounded)
+        if (Handler.IsGrounded)
             return launched && accepted == target ? _preparedTransfer : Fixed64.Zero;
         return launched ? Fixed64.Zero
             : MotionAcceptance.Component(_preparedTransfer, target - Pose.Center.X, accepted - Pose.Center.X);
@@ -189,7 +193,7 @@ public sealed partial class NavMotor2D
 
     private Fixed64 ResolveVertical(Fixed64 acceptedVerticalDisplacement, Fixed64 acceptedSpeed, bool actionFrame, bool acceptedTargetY)
     {
-        if (Locomotion.Mode == NavigationMode2D.TopDown || actionFrame || _preparedFlight || _preparedWater)
+        if (Handler.Mode == NavigationMode2D.TopDown || actionFrame || _preparedFlight || _preparedWater)
             return Fixed64.Zero;
 
         // Without vertical carry the checked world speed is also the motor speed.

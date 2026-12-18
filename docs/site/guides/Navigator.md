@@ -126,7 +126,7 @@ requires a map action, even when both states occupy the same cell.
    a rejected landing with the same stamp. Only successful completion changes
    `CurrentMedium` and publishes the new medium on the occupied cell.
 4. **Continue.** For swimming, return water contact with each accepted pose. For
-   flight, pass `default(NavigationInput2D).WithFlightPermission(canFly)` to
+   flight, pass `default(TrekRequest2D).WithFlightPermission(canFly)` to
    `PrepareFrameMotion` every frame. The guide supplies direction. Missing
    admission or a removed module pauses cursor progress. Passive water or
    gravity can still move the body. Refresh evidence after restoring a
@@ -183,7 +183,7 @@ Omit `.WithoutJump()` to use the configured jump speed. Disabling native jump
 input keeps movement, gravity, support, and carrier motion active. The body
 profile still controls navigation capabilities, including admission for authored
 traversal actions. The handler exposes the installed tuning through
-`navigator.Locomotion.Profile`.
+`navigator.Motor.Handler.Profile`.
 
 All planar modules implement `ILocomotion`. Both modes can add
 [Water](#swim-in-either-planar-mode) and [Fly](#fly-in-either-planar-mode).
@@ -195,7 +195,7 @@ installs Jump. Add [Slide](#slide-down-a-steep-ramp) for steep ramps and
 `WithMove(null)` for immediate movement or `WithJump(null)` for settings-only
 launches.
 
-Between frames, set `navigator.Locomotion.Move.IsEnabled = false` to pause
+Between frames, set `navigator.Motor.Handler.Move.IsEnabled = false` to pause
 ordinary manual and guided travel. Fly, Water and Climb still accept their own
 commands. Valid guidance remains active until a manual override. Free motion
 still applies gravity, carrier displacement or neutral sliding. Disabling Jump
@@ -217,7 +217,7 @@ var move = new MoveLocomotion2D(
     maxAirAcceleration: (Fixed64)12,
     maxGroundBraking: (Fixed64)16,
     maxAirSpeed: (Fixed64)3);
-var profile = navigator.Locomotion.Profile;
+var profile = navigator.Motor.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithMove(move));
 ```
@@ -259,7 +259,7 @@ example, see [Gravitas](Gravitas.md#native-planar-bodies).
 
 ```csharp
 // Between fixed frames
-var profile = navigator.Locomotion.Profile;
+var profile = navigator.Motor.Handler.Profile;
 var water = new WaterLocomotion2D(
     maxSwimSpeed: (Fixed64)4,
     maxSwimAcceleration: (Fixed64)16,
@@ -269,7 +269,7 @@ navigator.SetLocomotionProfile(
 navigator.RefreshSupport();
 
 // After context.Simulate()
-var input = default(NavigationInput2D)
+var input = default(TrekRequest2D)
     .WithSwim(Vector2d.Forward);
 navigator.PrepareFrameMotion(input);
 ```
@@ -325,12 +325,12 @@ assumes a side-view Navigator and a host
 ```csharp
 var climb = ClimbLocomotion2D.Default;
 climb.ClimbResolver = ladder;
-var profile = navigator.Locomotion.Profile;
+var profile = navigator.Motor.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithClimb(climb));
 
 // After context.Simulate()
-var input = default(NavigationInput2D)
+var input = default(TrekRequest2D)
     .WithClimb(Fixed64.One);
 navigator.PrepareFrameMotion(input);
 ```
@@ -381,12 +381,12 @@ var fly = new FlyLocomotion2D(
     maxFlyAcceleration: (Fixed64)32,
     maxAscendSpeed: (Fixed64)4,
     maxDescendSpeed: (Fixed64)3);
-var profile = navigator.Locomotion.Profile;
+var profile = navigator.Motor.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithFly(fly));
 
 // After context.Simulate()
-var input = default(NavigationInput2D)
+var input = default(TrekRequest2D)
     .WithFlight(Vector2d.Forward, canFly);
 navigator.PrepareFrameMotion(input);
 ```
@@ -444,7 +444,7 @@ like the one below, use zero surface influence. Both `NavMotor2D` and
 
 ```csharp
 // Between frames on a side-view Navigator
-var forces = navigator.Locomotion.Forces;
+var forces = navigator.Motor.Handler.Forces;
 forces.GravityForce = (Fixed64)8;
 var settings = NavigationMotorSettings2D
     .SideView(moveSpeed: (Fixed64)2,
@@ -458,11 +458,11 @@ var profile = new LocomotionProfile2D(
 navigator.SetLocomotionProfile(profile);
 
 // Pick one input per fixed frame
-var press = new NavigationInput2D(
+var press = new TrekRequest2D(
     null, jumpRequested: true);
-var hold = default(NavigationInput2D)
+var hold = default(TrekRequest2D)
     .WithJumpHeld();
-var release = default(NavigationInput2D);
+var release = default(TrekRequest2D);
 ```
 
 Send `press` once, then `hold` on each subsequent frame while the button stays
@@ -508,7 +508,7 @@ tune the slower, controlled descent on Fall. This fragment assumes an existing
 side-view Navigator between frames.
 
 ```csharp
-var actor = navigator.Locomotion;
+var actor = navigator.Motor.Handler;
 actor.Forces.TerminalVelocity = (Fixed64)3;
 var profile = actor.Profile
     .WithControlledDescent(
@@ -527,14 +527,14 @@ automatically. Top-down omits it. `WithFall(null)` resets descent control.
 Disabling Fall stops braking and fall reporting. Gravity and the ordinary limit
 still apply in both cases.
 
-Read `navigator.Locomotion.Fall!.IsFalling` and `IsControlledDescending` after
-commit. A walkable landing clears both. `Velocity` reports accepted body motion.
-A clipped step reduces downward motor speed, while a fully accepted step retains
-it even if the distance rounded to zero.
+Read `navigator.Motor.Handler.Fall!.IsFalling` and `IsControlledDescending`
+after commit. A walkable landing clears both. `Velocity` reports accepted body
+motion. A clipped step reduces downward motor speed, while a fully accepted step
+retains it even if the distance rounded to zero.
 
 ### Prepare and commit side-view motion
 
-Use `NavigationInput2D` to supply horizontal analog movement, a jump input edge,
+Use `TrekRequest2D` to supply horizontal analog movement, a jump input edge,
 optional horizontal facing, and host jump permission. Null movement follows the
 guide if present. Otherwise it requests a stop. Side-view logical facing is Left
 or Right while physical rotation stays zero. Prepare keeps the last accepted
@@ -555,7 +555,7 @@ that needs braking.
 
 ```csharp
 // Between fixed frames
-var profile = navigator.Locomotion.Profile;
+var profile = navigator.Motor.Handler.Profile;
 var chute = profile.WithControlledDescent(
     terminalSpeed: Fixed64.One,
     deceleration: (Fixed64)4,
@@ -564,7 +564,7 @@ var chute = profile.WithControlledDescent(
 navigator.SetLocomotionProfile(chute);
 
 // Each frame while deployed
-var input = new NavigationInput2D(
+var input = new TrekRequest2D(
     Vector2d.Right, jumpRequested: false)
     .WithControlledDescent();
 navigator.PrepareFrameMotion(input);
@@ -622,7 +622,7 @@ between frames. This example assumes an existing side-view Navigator.
 ```csharp
 var slide = new SlideLocomotion2D(
     (Fixed64)5, Fixed64.Half);
-var profile = navigator.Locomotion.Profile;
+var profile = navigator.Motor.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithSlide(slide));
 navigator.RefreshSupport();
@@ -658,7 +658,7 @@ on the rider's profile. This example assumes an existing side-view Navigator
 between frames.
 
 ```csharp
-var profile = navigator.Locomotion.Profile;
+var profile = navigator.Motor.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithPlatform());
 ```
@@ -881,6 +881,31 @@ and stop if the host changes traversal medium outside a pending action. The host
 owns any mining range, line-of-sight, or spot reservation rules beyond the
 navigation request. `NavSteering.WaypointTolerance` applies to ordinary
 intermediate 3D steps. Authored actions retain exact source and landing checks.
+
+## Inspect a controller-owned motor
+
+Read `navigator.Motor!.Handler` after spatial initialization or
+`navigator2D.Motor.Handler` for a planar actor. Use the controller to advance
+motion, refresh contacts and restore a checkpoint. For planar retuning call
+`navigator2D.SetLocomotionProfile(...)` between frames. Calling the
+corresponding standalone motor operations directly throws
+`InvalidOperationException`. Edit spatial module settings between frames.
+Individual tuning fields are mutable and the motor can still read them while
+committing the prepared step.
+
+To slow a guided planar actor for one frame without taking manual control, pass
+a rate with no Move command.
+
+```csharp
+var slower = default(TrekRequest2D)
+    .WithRate(TrekRate.Moderate);
+navigator2D.PrepareFrameMotion(slower);
+```
+
+Resolve and commit normally. On the next frame, omit the override to resume full
+steering. Use Stationary to pause voluntary movement while keeping the route. An
+explicit zero Move is a manual command and can cancel guidance. See
+[motor rates](NavMotor.md#drive-a-planar-motor-directly).
 
 ## Fixed-Step Lifecycle
 

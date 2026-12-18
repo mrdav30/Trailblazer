@@ -155,6 +155,13 @@ public sealed class NavMotorLifecycleTests : IDisposable
         groundedAgent.Motor.Handler.Move.MaxSidewaysSpeed = Fixed64.One;
         groundedAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Stationary)
             .Should().Be(Fixed64.Zero);
+        groundedAgent.Motor.Handler.Move.MaxBackwardsSpeed = Fixed64.One;
+        groundedAgent.Motor.MaxHoritzontalSpeedInDirection(-Vector3d.Forward, TrekRate.Stationary)
+            .Should().Be(Fixed64.Zero);
+        groundedAgent.Motor.MaxHoritzontalSpeedInDirection(-Vector3d.Forward, (TrekRate)byte.MaxValue)
+            .Should().Be(Fixed64.Zero);
+        groundedAgent.Motor.MaxHoritzontalSpeedInDirection(-Vector3d.Forward, TrekRate.Slow)
+            .Should().Be(Fixed64.One);
 
         var airborneAgent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Gas);
         airborneAgent.Motor.Handler.Move.MaxSidewaysSpeed = (Fixed64)2;

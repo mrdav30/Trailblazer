@@ -40,13 +40,13 @@ public sealed partial class Navigator2DSupportTests
         for (int frame = 0; frame < 16; frame++)
         {
             context.Simulate();
-            host.PrepareFrameMotion(deniedFlight ? default(NavigationInput2D).WithFlight(Vector2d.Right, false) : default);
+            host.PrepareFrameMotion(deniedFlight ? default(TrekRequest2D).WithFlight(Vector2d.Right, false) : default);
             host.Request.Target.Center.Should().Be(host.Pose.Center);
             host.CommitFrameMotion();
             context.LateSimulate();
             host.GuidanceStatus.Should().Be(status);
         }
-        host.Locomotion.Water!.UnderwaterTimer.Should().Be(Fixed64.One);
+        host.Motor.Handler.Water!.UnderwaterTimer.Should().Be(Fixed64.One);
         if (scheduled)
             context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
 
@@ -58,9 +58,11 @@ public sealed partial class Navigator2DSupportTests
     }
 
     [Theory]
-    [InlineData(TraversalMedium.Gas)]
-    [InlineData(TraversalMedium.Liquid)]
-    public void HorizontalVolumeLeg_PreservesMotorGravityAndBuoyancy(TraversalMedium medium)
+    [InlineData(TraversalMedium.Gas, TrekRate.Fast)]
+    [InlineData(TraversalMedium.Liquid, TrekRate.Fast)]
+    [InlineData(TraversalMedium.Gas, TrekRate.Moderate)]
+    [InlineData(TraversalMedium.Liquid, TrekRate.Moderate)]
+    public void HorizontalVolumeLeg_PreservesMotorGravityAndBuoyancy(TraversalMedium medium, TrekRate rate)
     {
         bool flying = medium == TraversalMedium.Gas;
         var cell = new NavigationCell(TraversalMedia.AnyVolume, TraversalCapability.None,
@@ -79,7 +81,7 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(0), GuidedAddress(1), SideViewPolicy,
             PathAlgorithm.AStar, MediaBudget).Should().Be(NavigationGuideStatus.Success);
-        var grant = default(NavigationInput2D).WithFlightPermission(flying);
+        var grant = default(TrekRequest2D).WithRate(rate).WithFlightPermission(flying);
         context.Simulate();
         host.PrepareFrameMotion(grant);
         host.Request.Target.Center.Should().Be(Vector2d.Zero);
@@ -90,17 +92,21 @@ public sealed partial class Navigator2DSupportTests
             profile.CreateForActor(), host.NavigationProfile.Capabilities);
         context.Simulate();
         var expected = direct.PrepareFrameMotion(flying
-            ? default(NavigationInput2D).WithFlight(Vector2d.Right, true)
-            : default(NavigationInput2D).WithSwim(Vector2d.Right));
+            ? default(TrekRequest2D).WithFlight(Vector2d.Right, true).WithRate(rate)
+            : default(TrekRequest2D).WithSwim(Vector2d.Right).WithRate(rate));
         host.PrepareFrameMotion(grant);
         host.Result = Sample(host.Request.Target);
         direct.CommitFrameMotion(Sample(expected.Target));
         host.CommitFrameMotion();
         context.LateSimulate();
-        expected.Target.Center.Should().Be(new Vector2d(Fixed64.Quarter, flying ? -context.DeltaTime : context.DeltaTime));
+        var travel = rate == TrekRate.Fast ? Fixed64.Quarter : Fixed64.FromFraction(1, 8);
+        expected.Target.Center.Should().Be(new Vector2d(travel, flying ? -context.DeltaTime : context.DeltaTime));
         host.Pose.Center.Should().Be(expected.Target.Center);
         host.Velocity.Should().Be(direct.Velocity);
 
+        // The default ascent limit at half speed cannot overcome uncompensated gravity here.
+        // Restore full steering on the same guide for the correction back to the anchor.
+        grant = grant.WithRate(TrekRate.Fast);
         for (int frame = 0; frame < 16 && !host.HasArrived; frame++)
         {
             context.Simulate();
@@ -123,11 +129,11 @@ public sealed partial class Navigator2DSupportTests
         var profile = new LocomotionProfile2D(Settings).WithFly()
             .WithWater(new WaterLocomotion2D((Fixed64)4, (Fixed64)256, Fixed64.Zero));
         using var host = new Host(profile, context, body);
-        var water = host.Locomotion.Water!;
+        var water = host.Motor.Handler.Water!;
         host.Result = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.Found, Ground, NavigationWaterContact2D.Dry);
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
-        var swim = default(NavigationInput2D).WithSwim(Vector2d.Forward);
+        var swim = default(TrekRequest2D).WithSwim(Vector2d.Forward);
         Step(context, host, swim);
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
         water.IsInLiquid.Should().BeFalse();
@@ -150,15 +156,15 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
         host.GuidanceStatus.Should().BeNull();
-        host.Locomotion.Fly!.IsFlying.Should().BeFalse();
+        host.Motor.Handler.Fly!.IsFlying.Should().BeFalse();
         host.Velocity.Should().Be(Vector2d.Forward * (Fixed64)4);
         water.UnderwaterTimer.Should().Be(context.DeltaTime * Fixed64.Two);
 
         // One skipped frame invalidates contact. Only a fresh grant admits flight.
         context.Simulate();
         context.LateSimulate();
-        Step(context, host, default(NavigationInput2D).WithFlight(Vector2d.Right, true).WithSwim(Vector2d.Forward));
-        host.Locomotion.Fly.IsFlying.Should().BeTrue();
+        Step(context, host, default(TrekRequest2D).WithFlight(Vector2d.Right, true).WithSwim(Vector2d.Forward));
+        host.Motor.Handler.Fly.IsFlying.Should().BeTrue();
         water.IsInLiquid.Should().BeFalse();
         water.UnderwaterTimer.Should().Be(context.DeltaTime * Fixed64.Two);
     }
@@ -179,25 +185,25 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
         Step(context, host, default);
-        Step(context, host, default(NavigationInput2D).WithFlight(Vector2d.Forward, grant));
+        Step(context, host, default(TrekRequest2D).WithFlight(Vector2d.Forward, grant));
         host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
-        host.Locomotion.Fly!.IsFlying.Should().BeFalse();
+        host.Motor.Handler.Fly!.IsFlying.Should().BeFalse();
 
         host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
             new NavigationCarrier2D(7, 11, default, default)));
         host.RefreshSupport();
         host.OnCarrier = () => Assert.Fail("Takeoff must not sample carrier motion.");
-        host.Locomotion.Move.IsEnabled = false;
+        host.Motor.Handler.Move.IsEnabled = false;
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(null, true).WithFlight(Vector2d.Forward, true));
+        host.PrepareFrameMotion(new TrekRequest2D(null, true).WithFlight(Vector2d.Forward, true));
         host.Request.Target.Center.Should().Be(host.Pose.Center + Vector2d.Forward * Fixed64.Half);
-        host.Locomotion.Fly.IsFlying.Should().BeFalse();
+        host.Motor.Handler.Fly.IsFlying.Should().BeFalse();
         host.Accept(host.Pose.Center + Vector2d.Forward * Fixed64.Quarter, null);
         host.CommitFrameMotion();
         context.LateSimulate();
         host.GuidanceStatus.Should().BeNull();
-        host.Locomotion.Fly.IsFlying.Should().BeTrue();
+        host.Motor.Handler.Fly.IsFlying.Should().BeTrue();
         host.Velocity.Should().Be(Vector2d.Forward * (Fixed64)4);
         host.IsGrounded.Should().BeFalse();
     }
@@ -516,7 +522,7 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(null, true));
+        host.PrepareFrameMotion(new TrekRequest2D(null, true));
         host.Request.Target.Center.Y.Should().Be(Fixed64.FromFraction(3, 16));
         host.Accept(host.Request.Target.Center, null);
         host.CommitFrameMotion();
@@ -554,12 +560,12 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
-        host.Locomotion.Fall!.IsFalling.Should().BeFalse();
+        host.Motor.Handler.Fall!.IsFalling.Should().BeFalse();
 
         host.SetLocomotionProfile(new LocomotionProfile2D(Settings)
             .WithMove(gradual ? new MoveLocomotion2D((Fixed64)64, Fixed64.One, maxAirSpeed: Fixed64.Zero) : null)
             .WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
-        var input = new NavigationInput2D(manual ? -Vector2d.Right : null, false).WithControlledDescent();
+        var input = new TrekRequest2D(manual ? -Vector2d.Right : null, false).WithControlledDescent();
         Step(context, host, input);
         var expected = manual ? fallingTarget - Vector2d.Right * Fixed64.Quarter : Bend + Vector2d.Right * Fixed64.Quarter;
         host.Request.Target.Center.Should().Be(expected);
@@ -570,7 +576,7 @@ public sealed partial class Navigator2DSupportTests
             host.GuidanceStatus.Should().BeNull();
             // After one accepted fall, controlled descent suppresses horizontal input.
             Step(context, host, input);
-            host.Locomotion.Fall!.IsControlledDescending.Should().BeTrue();
+            host.Motor.Handler.Fall!.IsControlledDescending.Should().BeTrue();
             host.Pose.Center.Should().Be(expected - Vector2d.Forward * Fixed64.FromFraction(1, 16));
         }
         else
@@ -596,7 +602,7 @@ public sealed partial class Navigator2DSupportTests
             0, Fixed64.Zero).Build(), 3);
         host.ApplySideViewGuidedTrekRequest(new NavigationCellAddress("other", default), GuidedAddress(1),
             SideViewPolicy, PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.InvalidStart);
-        Step(context, host, new NavigationInput2D(Vector2d.Right, false));
+        Step(context, host, new TrekRequest2D(Vector2d.Right, false));
         ApplySideView(host).Should().Be(NavigationGuideStatus.InvalidStart);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
     }
@@ -680,7 +686,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = new Host(profile, context, pose: start);
         host.Sample(new NavigationSupport2D(-Vector2d.Forward * Fixed64.Half, Vector2d.Forward, Fixed64.Zero));
         host.RefreshSupport();
-        Step(context, host, new NavigationInput2D(Vector2d.Right, false));
+        Step(context, host, new TrekRequest2D(Vector2d.Right, false));
         host.Pose.Center.Should().Be(Vector2d.Zero);
         host.Velocity.Should().Be(Vector2d.Right);
 

@@ -51,6 +51,7 @@ public sealed class GravitasNavigator3DWaterTests
         world.Step(actor);
         Assert.Equal(world.StartRoot + Vector3d.Forward / 32, actor.Body.Position3d);
         Assert.True(motor.IsInLiquid);
+        Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
         Assert.True(motor.Handler.Water.IsDiving);
         Assert.Equal(Vector3d.Forward, motor.Handler.Move.FrameVelocity);
 

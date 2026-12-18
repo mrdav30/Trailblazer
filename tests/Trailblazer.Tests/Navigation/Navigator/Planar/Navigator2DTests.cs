@@ -28,12 +28,12 @@ public sealed partial class Navigator2DTests
         using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown,
             new NavigationMotionResult2D(navigator.Pose, NavigationSupportStatus.NotApplicable),
-            navigator.Locomotion.Profile.CreateForActor());
+            navigator.Motor.Handler.Profile.CreateForActor());
 
         foreach (var move in new[] { Vector2d.Right, Vector2d.Zero, -Vector2d.Right })
         {
             context.Simulate();
-            var input = new NavigationInput2D(move, false);
+            var input = new TrekRequest2D(move, false);
             var request = motor.PrepareFrameMotion(input);
             navigator.PrepareFrameMotion(input);
             navigator.Request.Target.Should().Be(request.Target);
@@ -54,7 +54,7 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         var move = new MoveLocomotion2D((Fixed64)16, (Fixed64)8);
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(move));
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithMove(move));
         host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Success);
         Step(context, host); // Consume the source anchor.
@@ -71,7 +71,7 @@ public sealed partial class Navigator2DTests
         host.Velocity.Should().Be(Vector2d.Zero);
         host.HasArrived.Should().BeFalse();
 
-        host.Locomotion.Move.IsEnabled = true;
+        host.Motor.Handler.Move.IsEnabled = true;
         Step(context, host);
         host.Velocity.Should().Be(Vector2d.Right);
         host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.FromFraction(2, 16));
@@ -82,7 +82,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithMove(
             new MoveLocomotion2D(Fixed64.FromRaw(16), Fixed64.One)));
         host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Success);
@@ -100,7 +100,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, new Vector2d(Fixed64.Quarter, Fixed64.Quarter), Fixed64.Quarter);
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithMove(
             new MoveLocomotion2D(Fixed64.FromRaw(16), Fixed64.One)));
         host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Success);
@@ -115,7 +115,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithMove(
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithMove(
             new MoveLocomotion2D((Fixed64)16, (Fixed64)8, (Fixed64)8, (Fixed64)4)));
         host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Success);

@@ -431,7 +431,7 @@ public class PlatformLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireClosedSpatialTraversal();
+            RequireSpatialLoad();
         bool isEnabled = _isEnabled;
         Fixed64 heightAdjust = HeightAdjust;
         RecordValues.Look(chronicler, ref isEnabled, "IsEnabled", true);

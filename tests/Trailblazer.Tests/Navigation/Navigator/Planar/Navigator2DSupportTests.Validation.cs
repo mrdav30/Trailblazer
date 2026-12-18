@@ -2,6 +2,7 @@ using System;
 using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -143,7 +144,7 @@ public sealed partial class Navigator2DSupportTests
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
         using var host = new Host(context, profile, NavigationMotorSettings2D.TopDown((Fixed64)4, (Fixed64)4));
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Right, false, Vector2d.Forward));
+        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right, false, Vector2d.Forward));
         host.Request.Target.RotationRadians.Should().Be(Fixed64.Quarter);
         host.Pose.RotationRadians.Should().Be(Fixed64.Zero);
         host.Result = new NavigationMotionResult2D(new NavigationPose2D(host.Request.Target.Center, Fixed64.FromFraction(1, 8)),
@@ -202,7 +203,7 @@ public sealed partial class Navigator2DSupportTests
         create.Should().Throw<ArgumentException>();
         using var host = new Host(context);
         context.Simulate();
-        host.Invoking(h => h.PrepareFrameMotion(new NavigationInput2D(null, false, Vector2d.Zero)))
+        host.Invoking(h => h.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Zero)))
             .Should().Throw<ArgumentException>();
         host.Invoking(h => h.PrepareFrameMotion(new Vector2d(2, 0))).Should().Throw<ArgumentException>();
     }

@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Dimensional Locomotion Parity](2026-12-16-dimensional-locomotion-parity-plan.md)
-  - Phases 1–8 are complete. Next, align motor inputs and physical
-    conditions, then transit state, events, mantle validation and occupancy.
+  - Phases 1–9 are complete. Next, publish committed transit state,
+    then align events, mantle validation and occupancy.
     Phase 14 verifies the full journey across integrations.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a

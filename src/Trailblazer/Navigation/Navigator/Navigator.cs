@@ -74,10 +74,8 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     protected NavTurning? _turning;
 
-    /// <summary>
-    /// The controller responsible for managing the object's movement and physics interactions.
-    /// </summary>
-    protected NavMotor? _motor;
+    // A derived host must not inject a standalone motor or share another controller's actor state.
+    private protected NavMotor? _motor;
 
     private Fixed64 _stuckThresholdSpeed;
 
@@ -191,8 +189,10 @@ public abstract partial class Navigator : INavigate, IRecordable
     public NavTurning? Turning => _turning;
 
     /// <summary>
-    /// The controller responsible for managing the object's movement and physics interactions.
+    /// Gets the controller-owned motor for inspecting state, subscribing to events and configuring locomotion.
     /// </summary>
+    /// <remarks>Use the Navigator for frame motion, contact updates, reset and restore.
+    /// Override <see cref="CreateLocomotionProfile"/> to select modules at initialization.</remarks>
     public NavMotor? Motor => _motor;
 
     /// <summary>
@@ -282,7 +282,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
         _context = context;
         _steering?.BindContext(context);
-        _motor?.BindContext(context);
+        _motor?.BindMotorContext(context);
         _turning?.BindContext(context);
     }
 
@@ -417,14 +417,14 @@ public abstract partial class Navigator : INavigate, IRecordable
         _steering.BindPendingTransitionOwner(this);
 
         if (_motor == null)
-            _motor = new NavMotor(context, _frameCondition, CreateLocomotionProfile());
+            _motor = new NavMotor(context, _frameCondition, CreateLocomotionProfile()) { NavigatorOwned = true };
         else
         {
             // A pooled actor may retain its own modules across activations.
-            _motor.OnInitialize(_frameCondition, CreateLocomotionProfile());
+            _motor.Reinitialize(_frameCondition, CreateLocomotionProfile());
             _motor.Events = new NavMotorEvents();
         }
-        _motor.SetVelocity(Velocity);
+        _motor.InitializeVelocity(Velocity);
 
         _turning = new NavTurning(context, Radius);
 
@@ -477,7 +477,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private void DiscardPreparedMotion()
     {
-        _motor?.AbortTraversalFrame();
+        _motor?.DiscardTraversal();
         _positionDelta = Vector3d.Zero;
         _locomotionDisplacement = Vector3d.Zero;
         _rotationDelta = FixedQuaternion.Identity;
@@ -908,7 +908,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         var medium = _frameCondition.Medium;
         try
         {
-            motor.FinalizeTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: foot,
+            motor.CommitTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: foot,
                 acceptedExternalDisplacement: acceptedExternalDisplacement);
         }
         finally
@@ -1093,7 +1093,7 @@ public abstract partial class Navigator : INavigate, IRecordable
             !IsActive,
             message: "Navigator must be Setup and Initialized before syncing traversal state to the motor.");
 
-        Motor!.SyncTraversalState(_frameCondition);
+        Motor!.SyncCondition(_frameCondition);
     }
 
     /// <summary>

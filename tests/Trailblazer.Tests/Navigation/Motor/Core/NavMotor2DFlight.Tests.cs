@@ -37,11 +37,11 @@ public sealed partial class NavMotor2DFlightTests
         if (gradual)
             profile = profile.WithMove(new MoveLocomotion2D((Fixed64)64, Fixed64.One));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Top, profile, Capabilities);
-        Step(context, motor, new NavigationInput2D(Vector2d.Right, false));
+        Step(context, motor, new TrekRequest2D(Vector2d.Right, false));
         Assert.Equal((Fixed64)4, motor.Velocity.X);
         Step(context, motor, Fly(default));
         Assert.Equal((Fixed64)3, motor.Velocity.X);
-        Assert.Equal(Vector2d.Zero, motor.Locomotion.MoveVelocity);
+        Assert.Equal(Vector2d.Zero, motor.Handler.MoveVelocity);
         context.Reset();
         Step(context, motor, Fly(default));
         Assert.Equal(Vector2d.Zero, motor.Velocity);
@@ -60,13 +60,13 @@ public sealed partial class NavMotor2DFlightTests
         var planar = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile, Capabilities);
         profile.Move.IsEnabled = false;
         var direction = new Vector2d(-1, input);
-        var command = new NavigationInput2D(Vector2d.Right, true).WithFlight(direction, true).WithJumpHeld().WithControlledDescent();
+        var command = new TrekRequest2D(Vector2d.Right, true).WithFlight(direction, true).WithJumpHeld().WithControlledDescent();
         Step(context, planar, command);
         Assert.Equal(new Vector2d((Fixed64)(-4), Fixed64.FromFraction(expectedHalves, 2)), planar.Velocity);
         Assert.Equal(-Vector2d.Right, planar.Facing);
         Assert.False(profile.Fall!.IsFalling);
         Assert.False(profile.Fall.IsControlledDescending);
-        Assert.Equal(0, planar.Locomotion.JumpCount);
+        Assert.Equal(0, planar.Handler.JumpCount);
 
         var gas = new TrekCondition { Medium = TraversalMedium.Gas };
         var spatial = new NavMotor(context, gas);
@@ -100,10 +100,10 @@ public sealed partial class NavMotor2DFlightTests
         Assert.Throws<ArgumentException>(() => top.PrepareFrameMotion(Fly(new Vector2d(1, 1))));
         Assert.Throws<ArgumentException>(() => denied.PrepareFrameMotion(Fly(new Vector2d(2, 0))));
         Assert.Throws<ArgumentException>(() => denied.PrepareFrameMotion(Fly(new Vector2d(0, -2))));
-        Assert.Throws<ArgumentException>(() => denied.PrepareFrameMotion(new NavigationInput2D(Vector2d.Forward, false)
+        Assert.Throws<ArgumentException>(() => denied.PrepareFrameMotion(new TrekRequest2D(Vector2d.Forward, false)
             .WithFlight(default, true)));
         context.LateSimulate();
-        var input = new NavigationInput2D(Vector2d.Right, false).WithFlight(Vector2d.Forward, true);
+        var input = new TrekRequest2D(Vector2d.Right, false).WithFlight(Vector2d.Forward, true);
         Step(context, denied, input);
         Step(context, absent, input);
         Assert.Equal(new Vector2d(4, -1), denied.Velocity);
@@ -131,7 +131,7 @@ public sealed partial class NavMotor2DFlightTests
         context.LateSimulate();
         Assert.True(profile.Fly.IsFlying);
         Assert.Equal(new Vector2d(0, -2), profile.Fly.FrameVelocity);
-        Step(context, motor, default(NavigationInput2D).WithFlight(Vector2d.Forward, null));
+        Step(context, motor, default(TrekRequest2D).WithFlight(Vector2d.Forward, null));
         Assert.False(profile.Fly.IsFlying);
         Assert.True(profile.Fall!.IsFalling);
         Assert.Equal(new Vector2d(0, -3), motor.Velocity);
@@ -172,7 +172,7 @@ public sealed partial class NavMotor2DFlightTests
         context.LateSimulate();
     }
 
-    private static NavigationInput2D Fly(Vector2d direction) => default(NavigationInput2D).WithFlight(direction, true);
+    private static TrekRequest2D Fly(Vector2d direction) => default(TrekRequest2D).WithFlight(direction, true);
 
     private static TrailblazerWorldContext CreateContext(int gravity = 16)
     {
@@ -182,7 +182,7 @@ public sealed partial class NavMotor2DFlightTests
         return context;
     }
 
-    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, NavigationInput2D input)
+    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input)
     {
         context.Simulate();
         var target = motor.PrepareFrameMotion(input).Target;

@@ -10,7 +10,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotor2DFallTests
 {
     private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView(Fixed64.Two, (Fixed64)4);
-    private static readonly NavigationInput2D Deploy = default(NavigationInput2D).WithControlledDescent();
+    private static readonly TrekRequest2D Deploy = default(TrekRequest2D).WithControlledDescent();
 
     [Fact]
     public void TopDownOmitsFallAndRejectsEvenDisabledTuning()
@@ -19,10 +19,10 @@ public sealed class NavMotor2DFallTests
         var profile = new LocomotionProfile2D(default);
         var top = new NavMotor2D(context, NavigationMode2D.TopDown,
             new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable), profile);
-        Assert.Null(top.Locomotion.Fall);
-        Assert.False(top.Locomotion.Has<FallLocomotion2D>());
-        Assert.Equal(LocomotionKind.Move, top.Locomotion.InstalledKinds);
-        Assert.Single(top.Locomotion.GetLocomotions());
+        Assert.Null(top.Handler.Fall);
+        Assert.False(top.Handler.Has<FallLocomotion2D>());
+        Assert.Equal(LocomotionKind.Move, top.Handler.InstalledKinds);
+        Assert.Single(top.Handler.GetLocomotions());
         Assert.Equal(Fixed64.Zero, profile.ControlledDescentTerminalSpeed);
         Assert.Equal(Fixed64.Zero, profile.ControlledDescentDeceleration);
         Assert.Equal(Fixed64.Zero, profile.ControlledDescentControlMultiplier);
@@ -40,13 +40,13 @@ public sealed class NavMotor2DFallTests
         using var context = CreateContext();
         var template = new LocomotionProfile2D(Settings).WithControlledDescent(Fixed64.Half, (Fixed64)8).WithFall();
         var motor = Create(context, template.WithoutJump());
-        var forces = motor.Locomotion.Forces;
+        var forces = motor.Handler.Forces;
         Assert.False(forces.HasTerminalVelocityOverride);
         forces.TerminalVelocity = Fixed64.One;
         Assert.Throws<ArgumentException>(() => forces.TerminalVelocity = -Fixed64.MinIncrement);
         Assert.Equal(Fixed64.One, forces.TerminalVelocity);
-        var fall = motor.Locomotion.Require<FallLocomotion2D>();
-        Assert.Equal(LocomotionKind.Core, motor.Locomotion.InstalledKinds);
+        var fall = motor.Handler.Require<FallLocomotion2D>();
+        Assert.Equal(LocomotionKind.Core, motor.Handler.InstalledKinds);
         Assert.True(fall.CanControlDescent);
         Assert.False(fall.IsFalling);
         Step(context, motor);
@@ -55,15 +55,15 @@ public sealed class NavMotor2DFallTests
         Assert.True(fall.IsFalling);
         Assert.True(fall.IsControlledDescending);
 
-        var copy = motor.Locomotion.Profile.CreateForActor();
+        var copy = motor.Handler.Profile.CreateForActor();
         var other = Create(context, copy);
-        Assert.False(other.Locomotion.Forces.HasTerminalVelocityOverride);
-        var original = other.Locomotion.Fall!;
+        Assert.False(other.Handler.Forces.HasTerminalVelocityOverride);
+        var original = other.Handler.Fall!;
         Assert.False(original.IsFalling);
         Assert.False(original.IsControlledDescending);
         Assert.Throws<InvalidOperationException>(() => other.SetLocomotionProfile(copy.WithMove().WithFall(fall)));
-        Assert.Same(copy.Move, other.Locomotion.Move);
-        Assert.Same(original, other.Locomotion.Fall);
+        Assert.Same(copy.Move, other.Handler.Move);
+        Assert.Same(original, other.Handler.Fall);
         ILocomotion state = original;
         Assert.Throws<InvalidOperationException>(() => state.SyncTransientState(fall));
         Step(context, other);
@@ -85,25 +85,25 @@ public sealed class NavMotor2DFallTests
         context.LateSimulate();
         Assert.True(fall.IsControlledDescending);
         forces.TerminalVelocity = Fixed64.Two;
-        motor.SetLocomotionProfile(motor.Locomotion.Profile.WithControlledDescent(Fixed64.Half, (Fixed64)8));
-        Assert.Equal(Fixed64.Two, motor.Locomotion.Forces.TerminalVelocity);
+        motor.SetLocomotionProfile(motor.Handler.Profile.WithControlledDescent(Fixed64.Half, (Fixed64)8));
+        Assert.Equal(Fixed64.Two, motor.Handler.Forces.TerminalVelocity);
         Assert.False(fall.IsControlledDescending);
-        var replacement = motor.Locomotion.Fall!;
+        var replacement = motor.Handler.Fall!;
         Assert.True(replacement.IsControlledDescending);
         replacement.IsEnabled = false;
         Assert.False(replacement.IsFalling);
         Assert.False(replacement.IsControlledDescending);
-        Assert.False(motor.Locomotion.Profile.ControlledDescentEnabled);
+        Assert.False(motor.Handler.Profile.ControlledDescentEnabled);
         for (int i = 0; i < 4; i++)
             Step(context, motor, Deploy);
         Assert.Equal(-Fixed64.Two, motor.Velocity.Y);
         replacement.IsEnabled = true;
         Assert.True(replacement.IsFalling);
-        motor.SetLocomotionProfile(motor.Locomotion.Profile.WithFall(null));
-        Assert.Equal(Fixed64.Two, motor.Locomotion.Forces.TerminalVelocity);
+        motor.SetLocomotionProfile(motor.Handler.Profile.WithFall(null));
+        Assert.Equal(Fixed64.Two, motor.Handler.Forces.TerminalVelocity);
         forces.TerminalVelocity = null;
         Assert.True(forces.HasTerminalVelocityOverride);
-        Assert.False(motor.Locomotion.Profile.ControlledDescentEnabled);
+        Assert.False(motor.Handler.Profile.ControlledDescentEnabled);
         Step(context, motor);
         Assert.Equal(Fixed64.FromFraction(-5, 2), motor.Velocity.Y);
     }
@@ -114,7 +114,7 @@ public sealed class NavMotor2DFallTests
         using var context = CreateContext();
         var profile = new LocomotionProfile2D(Settings).WithControlledDescent(Fixed64.Half, (Fixed64)8);
         var motor = Create(context, profile);
-        motor.Locomotion.Forces.TerminalVelocity = Fixed64.FromFraction(5, 4);
+        motor.Handler.Forces.TerminalVelocity = Fixed64.FromFraction(5, 4);
         var fall = profile.Fall!;
         foreach (var (controlled, quarters) in new[]
             { (false, 2), (false, 4), (false, 5), (false, 5), (true, 3), (true, 2), (false, 4), (false, 5) })
@@ -135,7 +135,7 @@ public sealed class NavMotor2DFallTests
         Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(cycle));
         Step(context, motor, Deploy);
         motor.RefreshSupport(Floor(motor.Pose));
-        Assert.True(motor.Locomotion.IsGrounded);
+        Assert.True(motor.Handler.IsGrounded);
         Assert.False(fall.IsFalling);
         Assert.False(fall.IsControlledDescending);
     }
@@ -149,7 +149,7 @@ public sealed class NavMotor2DFallTests
         var motor = Create(context, new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default)));
         Step(context, motor);
         Assert.Equal(Fixed64.Zero, motor.Velocity.Y);
-        Assert.True(motor.Locomotion.Fall!.IsFalling);
+        Assert.True(motor.Handler.Fall!.IsFalling);
 
         // Raw speed -1 minus half an increment rounds to -2, so the next step travels one increment.
         context.Forces.GravityForce = Fixed64.MinIncrement;
@@ -183,9 +183,9 @@ public sealed class NavMotor2DFallTests
         context.Forces.TerminalVelocity = Fixed64.Two;
         var profile = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default, Fixed64.One)).WithJump();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
-        Step(context, motor, new NavigationInput2D(null, true));
+        Step(context, motor, new TrekRequest2D(null, true));
         Assert.Equal(Fixed64.One, motor.Velocity.Y);
-        Step(context, motor, default(NavigationInput2D).WithJumpHeld());
+        Step(context, motor, default(TrekRequest2D).WithJumpHeld());
         Assert.Equal(Fixed64.One, motor.Velocity.Y);
         Step(context, motor);
         Assert.Equal(-Fixed64.Two, motor.Velocity.Y);
@@ -204,11 +204,11 @@ public sealed class NavMotor2DFallTests
         var motor = Create(context, profile);
         Step(context, motor);
         Step(context, motor);
-        motor.Locomotion.Forces.TerminalVelocity = Fixed64.Half;
+        motor.Handler.Forces.TerminalVelocity = Fixed64.Half;
         object payload = SerializationUtility.SerializeRecord(motor, memoryPack);
         var other = Create(context, profile.CreateForActor());
-        other.Locomotion.Forces.TerminalVelocity = null;
-        var fall = other.Locomotion.Fall!;
+        other.Handler.Forces.TerminalVelocity = null;
+        var fall = other.Handler.Fall!;
         fall.IsEnabled = false;
         foreach (var malformed in new[]
         {
@@ -234,12 +234,12 @@ public sealed class NavMotor2DFallTests
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(other, malformed, memoryPack));
             Assert.Equal(Vector2d.Zero, other.Pose.Center);
             Assert.False(fall.IsEnabled);
-            Assert.True(other.Locomotion.Forces.HasTerminalVelocityOverride);
-            Assert.Null(other.Locomotion.Forces.TerminalVelocity);
+            Assert.True(other.Handler.Forces.HasTerminalVelocityOverride);
+            Assert.Null(other.Handler.Forces.TerminalVelocity);
         }
         SerializationUtility.PopulateRecord(other, payload, memoryPack);
-        Assert.Equal(Fixed64.Half, other.Locomotion.Forces.TerminalVelocity);
-        Assert.Same(fall, other.Locomotion.Fall);
+        Assert.Equal(Fixed64.Half, other.Handler.Forces.TerminalVelocity);
+        Assert.Same(fall, other.Handler.Fall);
         Assert.True(fall.IsFalling);
         Assert.Equal(-Fixed64.One, other.Velocity.Y);
         Step(context, other);
@@ -260,7 +260,7 @@ public sealed class NavMotor2DFallTests
     private static NavigationMotionResult2D Floor(NavigationPose2D pose) =>
         new(pose, NavigationSupportStatus.Found, new NavigationSupport2D(pose.Center, Vector2d.Forward, default));
 
-    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, NavigationInput2D input = default)
+    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input = default)
     {
         context.Simulate();
         var target = motor.PrepareFrameMotion(input).Target;

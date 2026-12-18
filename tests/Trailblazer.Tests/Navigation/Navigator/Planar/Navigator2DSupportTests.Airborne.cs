@@ -2,6 +2,7 @@ using System;
 using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -20,24 +21,24 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(Ground);
         host.RefreshSupport();
 
-        var jump = new NavigationInput2D(null, true);
+        var jump = new TrekRequest2D(null, true);
         Step(context, host, jump);
         host.Velocity.Y.Should().Be((Fixed64)3);
         host.IsGrounded.Should().BeFalse();
-        Step(context, host, new NavigationInput2D(null, true, blockJump: true));
+        Step(context, host, new TrekRequest2D(null, true, blockJump: true));
         host.Velocity.Y.Should().Be(Fixed64.Two);
-        host.Locomotion.JumpCount.Should().Be(1);
+        host.Motor.Handler.JumpCount.Should().Be(1);
 
         context.Simulate();
         host.PrepareFrameMotion(jump);
-        host.Locomotion.JumpCount.Should().Be(1);
+        host.Motor.Handler.JumpCount.Should().Be(1);
         Vector2d launch = host.Request.Target.Center - host.Pose.Center;
         launch.Y.Should().Be(Fixed64.FromFraction(3, 16));
         host.Accept(host.Pose.Center + launch * Fixed64.Half, Ground);
         host.CommitFrameMotion();
         context.LateSimulate();
         host.Velocity.Y.Should().Be(Fixed64.FromFraction(3, 2));
-        host.Locomotion.JumpCount.Should().Be(2);
+        host.Motor.Handler.JumpCount.Should().Be(2);
         Step(context, host, jump);
         host.Velocity.Y.Should().Be(Fixed64.Half);
 
@@ -57,7 +58,7 @@ public sealed partial class Navigator2DSupportTests
         }
 
         host.IsGrounded.Should().BeTrue();
-        host.Locomotion.JumpCount.Should().Be(0);
+        host.Motor.Handler.JumpCount.Should().Be(0);
         Step(context, host, jump);
         Step(context, host, jump);
         host.Pose.Center.Y.Should().Be(Fixed64.FromFraction(3, 8));
@@ -73,7 +74,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = new Host(context, settings: ExtraJumpSettings);
         host.Sample(Ground);
         host.RefreshSupport();
-        var jump = new NavigationInput2D(null, true);
+        var jump = new TrekRequest2D(null, true);
         Step(context, host, jump);
 
         context.Simulate();
@@ -83,11 +84,11 @@ public sealed partial class Navigator2DSupportTests
         host.Accept(Vector2d.Forward * height, null);
         host.CommitFrameMotion();
         context.LateSimulate();
-        Assert.Equal(acceptIncrement ? 2 : 1, host.Locomotion.JumpCount);
+        Assert.Equal(acceptIncrement ? 2 : 1, host.Motor.Handler.JumpCount);
 
         Step(context, host, jump);
         Assert.Equal(acceptIncrement ? Fixed64.One + Fixed64.MinIncrement * 16 : (Fixed64)3, host.Velocity.Y);
-        Assert.Equal(2, host.Locomotion.JumpCount);
+        Assert.Equal(2, host.Motor.Handler.JumpCount);
     }
 
     [Fact]
@@ -97,7 +98,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = new Host(context, settings: ExtraJumpSettings);
         host.Sample(Ground);
         host.RefreshSupport();
-        var jump = new NavigationInput2D(null, true);
+        var jump = new TrekRequest2D(null, true);
         Step(context, host, jump);
         host.Sample(null);
         host.RefreshSupport();

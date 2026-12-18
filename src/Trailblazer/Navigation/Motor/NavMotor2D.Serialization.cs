@@ -23,13 +23,13 @@ public sealed partial class NavMotor2D : IRecordable
     internal NavMotor2D CreateRecordLoadTarget() => new(_context, Mode,
         new NavigationMotionResult2D(Pose, Mode == NavigationMode2D.TopDown
             ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable),
-        Locomotion.Profile.CreateForActor(), _capabilities, _minimumSupportNormalDot);
+        Handler.Profile.CreateForActor(), _capabilities, _minimumSupportNormalDot);
 
     internal void RestoreRecordedState(NavMotor2D loaded)
     {
-        Locomotion.Forces.Restore(loaded.Locomotion.Forces);
-        RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Locomotion.Profile, loaded.Locomotion.Facing,
-            loaded.Locomotion.VerticalVelocity, loaded.Locomotion.JumpCount, loaded.Locomotion.CaptureCarrier());
+        Handler.Forces.Restore(loaded.Handler.Forces);
+        RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Handler.Profile, loaded.Handler.Facing,
+            loaded.Handler.VerticalVelocity, loaded.Handler.JumpCount, loaded.Handler.CaptureCarrier());
     }
 
     void IRecordable.RecordData(IChronicler chronicler)
@@ -50,12 +50,15 @@ public sealed partial class NavMotor2D : IRecordable
     private void RecordMotor(IChronicler chronicler, (object Clock, long Frame, long Spawn, ulong WorldReset) epoch)
     {
         bool loading = chronicler.Mode == SerializationMode.Loading;
-        if (!loading)
+        // Navigator loads into a detached staging motor before publishing the accepted pose and occupancy.
+        if (loading)
+            RequireStandalone();
+        else
             ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         RecordShell(chronicler, loading);
-        var forces = Locomotion.Forces.RecordOverrides(chronicler);
+        var forces = Handler.Forces.RecordOverrides(chronicler);
         // Deep records populate existing instances. Stage into fresh modules until every field passes.
-        var modules = loading ? Locomotion.Profile.CreateForActor() : Locomotion.Profile;
+        var modules = loading ? Handler.Profile.CreateForActor() : Handler.Profile;
         RecordModule(chronicler, modules.Move, "Move");
         if (modules.Platform != null)
             RecordModule(chronicler, modules.Platform, "Platform");
@@ -75,10 +78,10 @@ public sealed partial class NavMotor2D : IRecordable
         Vector2d? center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
         Vector2d? velocity = Velocity;
-        Vector2d facing = Locomotion.Facing;
-        Fixed64? recordedVertical = Locomotion.VerticalVelocity;
-        int jumpCount = Locomotion.JumpCount;
-        var carrier = Locomotion.CaptureCarrier();
+        Vector2d facing = Handler.Facing;
+        Fixed64? recordedVertical = Handler.VerticalVelocity;
+        int jumpCount = Handler.JumpCount;
+        var carrier = Handler.CaptureCarrier();
         int carrierId = carrier?.Id ?? 0;
         Vector2d carrierCenter = carrier?.Pose.Center ?? default;
         Fixed64 carrierRotation = carrier?.Pose.RotationRadians ?? default;
@@ -125,8 +128,8 @@ public sealed partial class NavMotor2D : IRecordable
                 | carrierRotation != Fixed64.Zero)), message: "Serialized planar carrier continuation is invalid.");
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
-        Locomotion.Forces.Restore(forces);
-        Locomotion.InvalidateSupport();
+        Handler.Forces.Restore(forces);
+        Handler.InvalidateSupport();
         RestoreMotion(new NavigationPose2D(center.GetValueOrDefault(), rotation), velocity.GetValueOrDefault(),
             modules, facing, verticalVelocity, jumpCount,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));
@@ -173,8 +176,8 @@ public sealed partial class NavMotor2D : IRecordable
     {
         string? kind = loading ? null : RecordKind;
         int schema = loading ? 0 : RecordSchemaVersion;
-        var settings = Locomotion.Profile.Settings;
-        int kinds = (int)Locomotion.InstalledKinds;
+        var settings = Handler.Profile.Settings;
+        int kinds = (int)Handler.InstalledKinds;
         var (mode, capabilities, normal) = (Mode, _capabilities, _minimumSupportNormalDot);
         var (speed, turn, jump, jumps) = (settings.MoveSpeed, settings.TurnRateRadians, settings.JumpSpeed, settings.MaxJumpCount);
         RecordValues.Look(chronicler, ref kind, "Kind", null);
@@ -192,7 +195,7 @@ public sealed partial class NavMotor2D : IRecordable
         {
             ChronicleGuard.ThrowIfTrue(kind != RecordKind | schema != RecordSchemaVersion,
                 message: "Serialized NavMotor2D kind or schema is unsupported.");
-            ChronicleGuard.ThrowIfTrue(kinds != (int)Locomotion.InstalledKinds
+            ChronicleGuard.ThrowIfTrue(kinds != (int)Handler.InstalledKinds
                 | !(mode, capabilities, normal).Equals((Mode, _capabilities, _minimumSupportNormalDot))
                 | !(speed, turn, jump, jumps).Equals((settings.MoveSpeed, settings.TurnRateRadians,
                     settings.JumpSpeed, settings.MaxJumpCount)),

@@ -68,8 +68,8 @@ public sealed class FlyLocomotion2D : Locomotion2D
             RequireMutable();
             ChronicleGuard.ThrowIfTrue(value.HasValue && !IsEnabled, message: "Disabled Fly cannot retain flight.");
             if (Motor != null && value.HasValue)
-                Motor.ValidateFlight(value.Value, Motor.Locomotion.Profile, Motor.Locomotion.VerticalVelocity,
-                    Motor.Locomotion.IsGrounded | Motor.Locomotion.CaptureCarrier().HasValue);
+                Motor.ValidateFlight(value.Value, Motor.Handler.Profile, Motor.Handler.VerticalVelocity,
+                    Motor.Handler.IsGrounded | Motor.Handler.CaptureCarrier().HasValue);
             Velocity = value;
         }
     }

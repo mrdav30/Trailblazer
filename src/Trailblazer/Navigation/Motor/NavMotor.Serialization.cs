@@ -14,11 +14,23 @@ public partial class NavMotor
 {
     #region Serialization
 
+    // Navigator has already validated this detached record and discarded its open frame.
+    // Keep the live motor, handler and event subscriptions. Transfer only the recorded state.
+    internal void RestoreValidatedMotor(NavMotor staged)
+    {
+        Handler.RestoreValidatedProfile(staged.Handler);
+        CurrentState.Update(staged.CurrentState.ToTrekCondition(), staged.CurrentState.PreviousState);
+        _isInitialized = staged.IsInitialized;
+    }
+
     /// <inheritdoc />
     public void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
+        {
+            RequireStandalone();
             Handler.RequireClosedTraversal();
+        }
 
         TrekCondition currentCondition = CurrentState?.ToTrekCondition() ?? new TrekCondition();
         TrekCondition? previousCondition = CurrentState?.PreviousState;
@@ -45,7 +57,7 @@ public partial class NavMotor
             {
                 Handler.Fall.IsControlledDescending = false;
             }
-            AbortTraversalFrame();
+            DiscardTraversal();
         }
     }
 

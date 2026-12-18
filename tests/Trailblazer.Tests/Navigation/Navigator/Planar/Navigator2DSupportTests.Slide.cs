@@ -24,7 +24,7 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(ramp);
         host.RefreshSupport();
         host.IsGrounded.Should().BeFalse();
-        host.Locomotion.Slide!.IsSliding.Should().BeTrue();
+        host.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
         context.Simulate();
         host.PrepareFrameMotion();
         var expected = new Vector2d(5 * direction, -12) * Fixed64.FromFraction(1, 16);
@@ -34,8 +34,8 @@ public sealed partial class Navigator2DSupportTests
         context.LateSimulate();
         host.Pose.Center.Should().Be(expected * Fixed64.Half);
         host.IsGrounded.Should().BeTrue();
-        host.Locomotion.Slide.IsSliding.Should().BeFalse();
-        Step(context, host, new NavigationInput2D(null, true));
+        host.Motor.Handler.Slide.IsSliding.Should().BeFalse();
+        Step(context, host, new TrekRequest2D(null, true));
         host.Velocity.Should().Be(new Vector2d(0, 3));
     }
 
@@ -57,7 +57,7 @@ public sealed partial class Navigator2DSupportTests
         other.Simulate();
         other.LateSimulate();
         var payload = SerializationUtility.SerializeRecord(source, memoryPack);
-        var slide = restored.Locomotion.Slide!;
+        var slide = restored.Motor.Handler.Slide!;
         slide.IsEnabled = false;
         SerializationUtility.PopulateRecord(restored, payload, memoryPack);
         slide.IsEnabled.Should().BeTrue();
@@ -66,7 +66,7 @@ public sealed partial class Navigator2DSupportTests
         restored.Sample(Steep(1));
         restored.RefreshSupport();
         slide.IsSliding.Should().BeTrue();
-        var brake = new NavigationInput2D(-Vector2d.Right, false);
+        var brake = new TrekRequest2D(-Vector2d.Right, false);
         Step(context, source, brake);
         Step(other, restored, brake);
         restored.Pose.Should().Be(source.Pose);
@@ -88,7 +88,7 @@ public sealed partial class Navigator2DSupportTests
         host.Accept(Bend, Steep(-1));
         host.CommitFrameMotion();
         context.LateSimulate();
-        host.Locomotion.Slide!.IsSliding.Should().BeTrue();
+        host.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
         Step(context, host, default);
         host.Request.Target.Center.Should().Be(Bend + Vector2d.Right * Fixed64.Quarter);
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);

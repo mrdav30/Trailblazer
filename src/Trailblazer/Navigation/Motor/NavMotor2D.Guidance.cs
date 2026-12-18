@@ -12,14 +12,14 @@ namespace Trailblazer.Navigation.Motor;
 /// <content>Uses the same acceleration, buoyancy and steering for manual and guided swim and flight.</content>
 public sealed partial class NavMotor2D
 {
-    internal NavigationPose2D PrepareVolumeTarget(in NavigationInput2D input, Vector2d waypoint, bool swimming)
+    internal NavigationPose2D PrepareVolumeTarget(in TrekRequest2D input, Vector2d waypoint, bool swimming)
     {
         var delta = waypoint - Pose.Center;
         var direction = delta == Vector2d.Zero ? default : ScaleVelocity(delta, Fixed64.One);
         _preparedWater = _swimRequested = swimming;
         var target = swimming
-            ? PrepareWater(input.WithSwim(direction), Locomotion.Water!, Locomotion.WaterContact!.Value)
-            : PrepareFlight(input, direction, Locomotion.Fly!);
+            ? PrepareWater(input.WithSwim(direction), Handler.Water!, Handler.WaterContact!.Value)
+            : PrepareFlight(input, direction, Handler.Fly!);
 
         // Hold a reached anchor for acceptance. En route cap only overshoot toward
         // the target, leaving transverse momentum, gravity and buoyancy to the sweep.

@@ -12,6 +12,28 @@ public sealed class WaterEntryTests
     private static TrekCondition Pool(Fixed64 level = default) =>
         new() { Medium = TraversalMedium.Liquid, SurfaceLevel = level };
 
+    [Theory]
+    [InlineData(TrekRate.Stationary, 0)]
+    [InlineData(TrekRate.Moderate, 1)]
+    [InlineData(TrekRate.Fast, 2)]
+    public void SwimRateControlsHorizontalAndVerticalTravel(TrekRate rate, int speed)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(16);
+        var motor = new NavMotor(world, Pool());
+        var water = motor.Handler.Water!;
+        water.MaxSwimSpeed = water.MaxSwimSidewaysSpeed = Fixed64.Two;
+        water.MaxWaterAcceleration = (Fixed64)64;
+        motor.Handler.Move.WaterDragFactor = default;
+        world.Simulate();
+        var request = new TrekRequest { IsRequestingSwim = true, Rate = rate, Direction = Vector3d.Up };
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.Equal(Vector3d.Up * (Fixed64)speed * world.DeltaTime, step);
+        Assert.Equal((Fixed64)speed, motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, rate));
+        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Pool(step.Y));
+        world.LateSimulate();
+    }
+
     private static TrekCondition Air => new() { Medium = TraversalMedium.Gas };
 
     [Theory]
@@ -244,17 +266,17 @@ public sealed class WaterEntryTests
         var wet = new NavigationMotionResult2D(entry, status, water: pool);
         source.CommitFrameMotion(wet);
         world.LateSimulate();
-        Assert.Equal(Vector2d.Right * (Fixed64)4, source.Locomotion.Water!.FrameVelocity);
+        Assert.Equal(Vector2d.Right * (Fixed64)4, source.Handler.Water!.FrameVelocity);
         SerializationUtility.PopulateRecord(replay, SerializationUtility.SerializeRecord(source, memoryPack), memoryPack);
         replay.RefreshSupport(wet);
 
         world.Simulate();
         foreach (var motor in new[] { source, replay })
         {
-            var target = motor.PrepareFrameMotion(default(NavigationInput2D).WithSwim(Vector2d.Zero)).Target;
+            var target = motor.PrepareFrameMotion(default(TrekRequest2D).WithSwim(Vector2d.Zero)).Target;
             Assert.Equal(entry.Center + Vector2d.Right * (Fixed64)3 * world.DeltaTime, target.Center);
             motor.CommitFrameMotion(new NavigationMotionResult2D(target, status, water: pool));
-            Assert.Equal(Vector2d.Right * (Fixed64)3, motor.Locomotion.Water!.FrameVelocity);
+            Assert.Equal(Vector2d.Right * (Fixed64)3, motor.Handler.Water!.FrameVelocity);
         }
         world.LateSimulate();
     }
@@ -272,7 +294,10 @@ public sealed class WaterEntryTests
         motor.Handler.Water.MaxWaterAcceleration = (Fixed64)32;
         motor.Handler.Move.WaterDragFactor = default;
         world.Simulate();
-        var press = new TrekRequest { IsRequestingJump = true, IsRequestingSwim = true, Direction = Vector3d.Up };
+        var press = new TrekRequest
+        {
+            IsRequestingJump = true, IsRequestingSwim = true, Direction = Vector3d.Up, Rate = TrekRate.Fast
+        };
         Assert.True(motor.TryTraversal(press, out var target, out _, out _));
         var push = Vector3d.Up * world.DeltaTime;
         var travel = push + Vector3d.Up * acceptedSpeed * world.DeltaTime;
@@ -349,10 +374,10 @@ public sealed class WaterEntryTests
         var far = new NavigationPose2D(new Vector2d(Fixed64.MaxValue, Fixed64.One), default);
         motor.CommitFrameMotion(new NavigationMotionResult2D(far, NavigationSupportStatus.NotApplicable, water: wet));
         world.LateSimulate();
-        motor.SetLocomotionProfile(motor.Locomotion.Profile.WithWater(
+        motor.SetLocomotionProfile(motor.Handler.Profile.WithWater(
             new WaterLocomotion2D((Fixed64)4, (Fixed64)8, waterDragFactor: default(Fixed64))));
         world.Simulate();
-        var input = default(NavigationInput2D).WithSwim(Vector2d.Right);
+        var input = default(TrekRequest2D).WithSwim(Vector2d.Right);
         Assert.Throws<OverflowException>(() => motor.PrepareFrameMotion(input));
         Assert.False(motor.HasPreparedMotion);
         Assert.Equal(far, motor.Pose);

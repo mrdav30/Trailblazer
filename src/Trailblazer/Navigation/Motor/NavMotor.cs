@@ -18,6 +18,8 @@ namespace Trailblazer.Navigation.Motor;
 /// <remarks>
 /// This controller processes movement requests, applies forces such as gravity and platform adjustments,
 /// and finalizes traversal states for consistent movement across frames.
+/// When owned by a Navigator, use that controller for frame motion, contact changes and restore.
+/// Profiles and modules can still be configured outside traversal.
 /// </remarks>
 [Serializable]
 public partial class NavMotor : IRecordable
@@ -30,6 +32,11 @@ public partial class NavMotor : IRecordable
     private LocomotionHandler _handler;
 
     private bool _isInitialized;
+
+    internal bool NavigatorOwned { get; set; }
+
+    internal void RequireStandalone() =>
+        ChronicleGuard.ThrowIfTrue(NavigatorOwned, message: "Use the owning Navigator to drive this motor.");
 
     private TrailblazerWorldContext? _context;
 
@@ -205,6 +212,12 @@ public partial class NavMotor : IRecordable
     /// </summary>
     public void BindContext(TrailblazerWorldContext context)
     {
+        RequireStandalone();
+        BindMotorContext(context);
+    }
+
+    internal void BindMotorContext(TrailblazerWorldContext context)
+    {
         TrailblazerWorldContext.ThrowIfUnusable(context);
         _handler.BindContext(context);
         _handler.Motor = this;
@@ -228,8 +241,14 @@ public partial class NavMotor : IRecordable
     /// <param name="profile">Optional locomotion composition profile. When omitted, the default profile is used.</param>
     public void OnInitialize(TrekCondition condition, LocomotionProfile? profile = null)
     {
+        RequireStandalone();
+        Reinitialize(condition, profile);
+    }
+
+    internal void Reinitialize(TrekCondition condition, LocomotionProfile? profile)
+    {
         _handler.Reinitialize(profile ?? LocomotionProfile.CreateDefault());
-        AbortTraversalFrame();
+        DiscardTraversal();
         InitializeState(condition);
     }
 

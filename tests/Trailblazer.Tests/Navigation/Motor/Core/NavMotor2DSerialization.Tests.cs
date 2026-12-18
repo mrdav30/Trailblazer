@@ -30,9 +30,9 @@ public sealed class NavMotor2DSerializationTests
         var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
         var source = new NavMotor2D(sourceContext, NavigationMode2D.TopDown, initial, profile);
         var target = new NavMotor2D(targetContext, NavigationMode2D.TopDown, initial, profile.CreateForActor());
-        var forward = new NavigationInput2D(Vector2d.Forward, false);
-        Step(sourceContext, source, forward, initial.SupportStatus);
-        Step(targetContext, target, new NavigationInput2D(-Vector2d.Right, false), initial.SupportStatus);
+        var forward = new TrekRequest2D(Vector2d.Forward, false);
+        Step(sourceContext, source, forward, initial.Condition.SupportStatus);
+        Step(targetContext, target, new TrekRequest2D(-Vector2d.Right, false), initial.Condition.SupportStatus);
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
         var before = target.Pose;
         foreach (string field in new[] { "MaxGroundAcceleration", "MaxAirAcceleration", "MaxGroundBraking", "MaxAirBraking" })
@@ -43,9 +43,9 @@ public sealed class NavMotor2DSerializationTests
             new Vector2d(Fixed64.MaxValue, Fixed64.MaxValue), "Move", "MoveVelocity"));
 
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
-        target.Locomotion.MoveVelocity.Should().Be(Vector2d.Forward);
-        Step(sourceContext, source, forward, initial.SupportStatus);
-        Step(targetContext, target, forward, initial.SupportStatus);
+        target.Handler.MoveVelocity.Should().Be(Vector2d.Forward);
+        Step(sourceContext, source, forward, initial.Condition.SupportStatus);
+        Step(targetContext, target, forward, initial.Condition.SupportStatus);
         target.Pose.Should().Be(source.Pose);
         target.Velocity.Should().Be(Vector2d.Forward * Fixed64.Two);
 
@@ -54,7 +54,7 @@ public sealed class NavMotor2DSerializationTests
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, memoryPack));
             target.Pose.Should().Be(before);
             target.Velocity.Should().Be(-Vector2d.Right);
-            target.Locomotion.MoveVelocity.Should().Be(-Vector2d.Right);
+            target.Handler.MoveVelocity.Should().Be(-Vector2d.Right);
         }
     }
 
@@ -69,21 +69,21 @@ public sealed class NavMotor2DSerializationTests
         using var targetContext = CreateContext();
         var source = new NavMotor2D(sourceContext, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
         var target = new NavMotor2D(targetContext, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
-        var input = new NavigationInput2D(-Vector2d.Right, true).WithControlledDescent();
+        var input = new TrekRequest2D(-Vector2d.Right, true).WithControlledDescent();
 
         Step(sourceContext, source, input, NavigationSupportStatus.Unavailable);
-        source.Locomotion.JumpCount.Should().Be(1);
-        source.Locomotion.Facing.Should().Be(-Vector2d.Right);
-        source.Locomotion.VerticalVelocity.Should().Be(Fixed64.Two);
+        source.Handler.JumpCount.Should().Be(1);
+        source.Handler.Facing.Should().Be(-Vector2d.Right);
+        source.Handler.VerticalVelocity.Should().Be(Fixed64.Two);
 
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
         target.Pose.Should().Be(source.Pose);
         target.Velocity.Should().Be(source.Velocity);
-        target.Locomotion.JumpCount.Should().Be(1);
-        target.Locomotion.Facing.Should().Be(-Vector2d.Right);
-        target.Locomotion.SupportStatus.Should().Be(NavigationSupportStatus.Unavailable);
-        target.Locomotion.Support.Should().BeNull();
+        target.Handler.JumpCount.Should().Be(1);
+        target.Handler.Facing.Should().Be(-Vector2d.Right);
+        target.Handler.SupportStatus.Should().Be(NavigationSupportStatus.Unavailable);
+        target.Handler.Support.Should().BeNull();
 
         for (int i = 0; i < 5; i++)
         {
@@ -91,11 +91,11 @@ public sealed class NavMotor2DSerializationTests
             Step(targetContext, target, input, NavigationSupportStatus.Unavailable);
             target.Pose.Should().Be(source.Pose);
             target.Velocity.Should().Be(source.Velocity);
-            target.Locomotion.VerticalVelocity.Should().Be(source.Locomotion.VerticalVelocity);
+            target.Handler.VerticalVelocity.Should().Be(source.Handler.VerticalVelocity);
         }
 
-        target.Locomotion.JumpCount.Should().Be(1);
-        target.Locomotion.VerticalVelocity.Should().Be(-Fixed64.One);
+        target.Handler.JumpCount.Should().Be(1);
+        target.Handler.VerticalVelocity.Should().Be(-Fixed64.One);
         target.Velocity.X.Should().Be(-Fixed64.Quarter);
 
         object falling = SerializationUtility.SerializeRecord(source, memoryPack);
@@ -126,7 +126,7 @@ public sealed class NavMotor2DSerializationTests
         var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
         var source = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile);
         var target = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile.CreateForActor());
-        var input = new NavigationInput2D(Vector2d.Forward, false);
+        var input = new TrekRequest2D(Vector2d.Forward, false);
 
         context.Simulate();
         var sourceStep = source.PrepareFrameMotion(input);
@@ -141,7 +141,7 @@ public sealed class NavMotor2DSerializationTests
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
         target.Pose.Should().Be(source.Pose);
         target.Velocity.Should().Be(source.Velocity);
-        target.Locomotion.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
+        target.Handler.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
         Assert.Throws<InvalidOperationException>(() => target.PrepareFrameMotion(input));
         context.LateSimulate();
     }
@@ -186,16 +186,16 @@ public sealed class NavMotor2DSerializationTests
         {
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, memoryPack));
             target.Pose.Should().Be(targetPose);
-            target.Locomotion.IsGrounded.Should().BeTrue();
+            target.Handler.IsGrounded.Should().BeTrue();
         }
 
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
-        target.Locomotion.IsGrounded.Should().BeFalse();
-        target.Locomotion.Support.Should().BeNull();
+        target.Handler.IsGrounded.Should().BeFalse();
+        target.Handler.Support.Should().BeNull();
         var freshCarrier = new NavigationCarrier2D(3, 5, carrierPose, Vector2d.Zero);
         target.RefreshSupport(OnGround(target.Pose, freshCarrier));
-        target.Locomotion.IsGrounded.Should().BeTrue();
-        var rebound = target.Locomotion.Support!.Value.Carrier!.Value;
+        target.Handler.IsGrounded.Should().BeTrue();
+        var rebound = target.Handler.Support!.Value.Carrier!.Value;
         rebound.Lifetime.Should().Be(freshCarrier.Lifetime);
         rebound.LocalAnchor.Should().Be(savedCarrier.LocalAnchor);
     }
@@ -205,7 +205,7 @@ public sealed class NavMotor2DSerializationTests
     {
         using var context = CreateContext();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
-        var before = motor.Locomotion.Jump;
+        var before = motor.Handler.Jump;
         var profile = SideViewProfile.WithJump();
         var jump = profile.Jump!;
         var leaves = new Dictionary<string, object?>();
@@ -213,9 +213,9 @@ public sealed class NavMotor2DSerializationTests
         var load = new LeafRecord(SerializationMode.Loading, leaves,
             () => motor.SetLocomotionProfile(profile), callbackAt: "JumpHorizontalSpeed");
         Assert.Throws<InvalidOperationException>(() => jump.RecordData(load));
-        Assert.Same(before, motor.Locomotion.Jump);
+        Assert.Same(before, motor.Handler.Jump);
         motor.SetLocomotionProfile(profile);
-        Assert.Same(jump, motor.Locomotion.Jump);
+        Assert.Same(jump, motor.Handler.Jump);
     }
 
     [Theory]
@@ -235,7 +235,7 @@ public sealed class NavMotor2DSerializationTests
         {
             Assert.Throws<InvalidOperationException>(() => target.SetLocomotionProfile(SideViewProfile.WithoutJump()));
             Assert.Throws<InvalidOperationException>(target.AbortFrameMotion);
-            Assert.Throws<InvalidOperationException>(() => target.Locomotion.Move.IsEnabled = false);
+            Assert.Throws<InvalidOperationException>(() => target.Handler.Move.IsEnabled = false);
             Assert.Throws<InvalidOperationException>(() => target.RefreshSupport(new NavigationMotionResult2D(
                 accepted, NavigationSupportStatus.Unavailable)));
             Assert.Throws<InvalidOperationException>(() => record.RecordData(new LeafRecord(mode, leaves)));
@@ -244,8 +244,8 @@ public sealed class NavMotor2DSerializationTests
 
         Assert.Same(failedTransport, Assert.Throws<InvalidOperationException>(() => record.RecordData(failing)));
         target.Pose.Should().Be(accepted);
-        target.Locomotion.IsGrounded.Should().BeTrue();
-        target.Locomotion.Profile.JumpEnabled.Should().BeTrue();
+        target.Handler.IsGrounded.Should().BeTrue();
+        target.Handler.Profile.JumpEnabled.Should().BeTrue();
         target.SetLocomotionProfile(SideViewProfile);
 
         context.Simulate();
@@ -275,13 +275,13 @@ public sealed class NavMotor2DSerializationTests
         var resetting = new LeafRecord(mode, leaves, context.Reset);
         Assert.Throws<InvalidOperationException>(() => record.RecordData(resetting));
         target.Pose.Should().Be(previouslyAccepted);
-        target.Locomotion.IsGrounded.Should().BeTrue();
+        target.Handler.IsGrounded.Should().BeTrue();
         target.HasPreparedMotion.Should().BeFalse();
 
         ((IRecordable)source).RecordData(new LeafRecord(SerializationMode.Saving, leaves));
         record.RecordData(new LeafRecord(SerializationMode.Loading, leaves));
         target.Pose.Should().Be(source.Pose);
-        target.Locomotion.IsGrounded.Should().BeFalse();
+        target.Handler.IsGrounded.Should().BeFalse();
     }
 
     private static TrailblazerWorldContext CreateContext()
@@ -296,7 +296,7 @@ public sealed class NavMotor2DSerializationTests
         new(pose, NavigationSupportStatus.Found,
             new NavigationSupport2D(pose.Center, Vector2d.Forward, Fixed64.Zero, carrier));
 
-    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, NavigationInput2D input,
+    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input,
         NavigationSupportStatus supportStatus)
     {
         context.Simulate();

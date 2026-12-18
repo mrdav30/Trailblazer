@@ -24,6 +24,69 @@ namespace Trailblazer.Tests.Navigation;
 [Collection("PathingCollection")]
 public class NavigatorTests : IDisposable
 {
+    [Fact]
+    public void ComposedMotorLeavesTraversalWithTheNavigator()
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        var motor = actor.Motor!;
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => motor.BindContext(TestWorld.Context));
+            Assert.Throws<InvalidOperationException>(() => motor.OnInitialize(new TrekCondition()));
+            Assert.Throws<InvalidOperationException>(() => motor.SetVelocity(Vector3d.Up));
+            Assert.Throws<InvalidOperationException>(() => motor.SyncTraversalState(new TrekCondition()));
+            Assert.Throws<InvalidOperationException>(() => motor.TryTraversal(new TrekRequest(), out _, out _, out _));
+            TestWorld.Context.Simulate();
+            actor.Simulate();
+            Assert.Throws<InvalidOperationException>(() => motor.Handler.SyncTransientState(new LocomotionHandler()));
+            Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
+            Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(
+                actor.Position, actor.Position, actor.Rotation, new TrekCondition()));
+            Assert.True(motor.TraversalInProgress);
+            actor.CommitFrameMotion();
+            TestWorld.Context.LateSimulate();
+            Assert.False(motor.TraversalInProgress);
+        }
+        finally { actor.Reset(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void ComposedMotorAndHandlerCanOnlyRestoreThroughTheNavigator(bool memoryPack)
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        var motor = actor.Motor!;
+        try
+        {
+            var handler = motor.Handler;
+            var events = motor.Events;
+            var state = motor.CurrentState;
+            var record = SerializationUtility.SerializeRecord(actor, memoryPack);
+            var motorRecord = SerializationUtility.SerializeRecord(motor, memoryPack);
+            var handlerRecord = SerializationUtility.SerializeRecord(motor.Handler, memoryPack);
+            foreach (var module in handler.GetLocomotions())
+            {
+                var moduleRecord = SerializationUtility.SerializeRecord(module, memoryPack);
+                Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(module, moduleRecord, memoryPack));
+            }
+            motor.SetLocomotionProfile(LocomotionProfile.CreateCoreOnly());
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, motorRecord, memoryPack));
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor.Handler, handlerRecord, memoryPack));
+            Assert.Null(motor.Handler.Jump);
+            SerializationUtility.PopulateRecord(actor, record, memoryPack);
+            Assert.Same(motor, actor.Motor);
+            Assert.Same(handler, motor.Handler);
+            Assert.Same(events, motor.Events);
+            Assert.Same(state, motor.CurrentState);
+            Assert.NotNull(motor.Handler.Jump);
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, motorRecord, memoryPack));
+        }
+        finally { actor.Reset(); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -857,7 +920,7 @@ public class NavigatorTests : IDisposable
         void AwaitScheduled()
         {
             if (!scheduled) return;
-            if (navigator.Motor!.TraversalInProgress) navigator.Motor.AbortTraversalFrame();
+            Assert.False(navigator.Motor!.TraversalInProgress);
             for (int frame = 0; frame < 256; frame++)
             {
                 TestWorld.Context.Simulate();

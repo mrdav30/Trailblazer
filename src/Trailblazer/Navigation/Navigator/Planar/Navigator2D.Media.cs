@@ -6,6 +6,7 @@
 //=======================================================================
 
 using FixedMathSharp;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -44,13 +45,13 @@ public abstract partial class Navigator2D
 
     private bool AdmitsVolume(TraversalMedium medium, bool? canFly) =>
         medium == TraversalMedium.Liquid
-            ? _motor.HasFreshWater && Locomotion.Water is { IsEnabled: true, CanSwim: true }
-            : canFly == true && Locomotion.Fly is { IsEnabled: true } && !(_motor.HasFreshWater && Locomotion.Water is { IsEnabled: true });
+            ? _motor.HasFreshWater && _motor.Handler.Water is { IsEnabled: true, CanSwim: true }
+            : canFly == true && _motor.Handler.Fly is { IsEnabled: true } && !(_motor.HasFreshWater && _motor.Handler.Water is { IsEnabled: true });
 
     private bool HasVolumeIntent =>
         _hasIntent && !HasArrived && (_medium != TraversalMedium.Solid || _heldTransition.HasValue);
 
-    private NavigationPose2D PrepareVolumeFrame(in NavigationInput2D input)
+    private NavigationPose2D PrepareVolumeFrame(in TrekRequest2D input)
     {
         AdvanceAcquisition();
         // Gravity or buoyancy can displace a waiting actor. Re-approach the
@@ -62,12 +63,12 @@ public abstract partial class Navigator2D
             return target;
 
         // A waiting actor still experiences water or gravity. Only an admitted flyer can brake in place.
-        var idle = default(NavigationInput2D).WithFlight(default, _medium == TraversalMedium.Gas && input.FlightGranted == true);
+        var idle = default(TrekRequest2D).WithFlight(default, _medium == TraversalMedium.Gas && input.FlightGranted == true);
         return _motor.TryPrepareManualMotion(idle, out var passive)
             ? passive : PrepareMotorTarget(Pose.Center, input, carrierSampled: false);
     }
 
-    private bool TryPrepareVolumeStep(NavigationGuideLease guide, in NavigationInput2D input, out NavigationPose2D target)
+    private bool TryPrepareVolumeStep(NavigationGuideLease guide, in TrekRequest2D input, out NavigationPose2D target)
     {
         target = default;
         var status = guide.TryGetCurrentStep(out var step);

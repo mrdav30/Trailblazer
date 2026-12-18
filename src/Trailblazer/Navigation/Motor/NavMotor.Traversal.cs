@@ -40,7 +40,10 @@ public partial class NavMotor
         out Vector3d locomotionDisplacement,
         out Vector3d platformDisplacement,
         out FixedQuaternion platformRotationDelta)
-        => TryTraversal(request, null, out locomotionDisplacement, out platformDisplacement, out platformRotationDelta);
+    {
+        RequireStandalone();
+        return TryTraversal(request, null, out locomotionDisplacement, out platformDisplacement, out platformRotationDelta);
+    }
 
     internal bool TryTraversal(
         TrekRequest request,
@@ -112,7 +115,7 @@ public partial class NavMotor
             ChronicleGuard.ThrowIfTrue(
                 FrameCount != _pendingTraversalFrame
                     || !ReferenceEquals(_pendingTraversalLifetime, RequireContext().ClockLifetime),
-                message: $"NavMotor traversal from frame {_pendingTraversalFrame} was never finalized or aborted before frame {FrameCount}. Call FinalizeTraversal(...) or AbortTraversalFrame() in the same frame that opened traversal.");
+                message: $"NavMotor traversal from frame {_pendingTraversalFrame} was never finalized or aborted before frame {FrameCount}. Finish the frame that opened traversal through its owning Navigator or standalone motor.");
 
             return false;
         }
@@ -296,7 +299,7 @@ public partial class NavMotor
             return Vector3d.Zero;
 
         FlyLocomotion flyModule = FlyModule!;
-        Fixed64 speedMultiplier = GetFlightSpeedMultiplier(frameRequest.Rate);
+        Fixed64 speedMultiplier = GetVolumeSpeedMultiplier(frameRequest.Rate);
         if (speedMultiplier <= Fixed64.Zero)
             return Vector3d.Zero;
 
@@ -394,7 +397,7 @@ public partial class NavMotor
             return GetFlightHorizontalSpeed(desiredMovementDirection, rate);
 
         if (IsInLiquid)
-            return GetLiquidHorizontalSpeed(desiredMovementDirection);
+            return GetLiquidHorizontalSpeed(desiredMovementDirection, rate);
 
         return Handler.Move.IsEnabled ? GetGroundHorizontalSpeed(desiredMovementDirection, rate) : Fixed64.Zero;
     }
@@ -409,22 +412,26 @@ public partial class NavMotor
             desiredMovementDirection.X,
             Fixed64.Zero,
             desiredMovementDirection.Z).Magnitude);
-        return horizontalMagnitude * flyModule.MaxFlySpeed * GetFlightSpeedMultiplier(rate);
+        return horizontalMagnitude * flyModule.MaxFlySpeed * GetVolumeSpeedMultiplier(rate);
     }
 
-    private Fixed64 GetFlightSpeedMultiplier(TrekRate rate)
+    private Fixed64 GetVolumeSpeedMultiplier(TrekRate rate) =>
+        rate == TrekRate.Fast ? Fixed64.One : GetReducedVolumeMultiplier(rate);
+
+    private Fixed64 GetReducedVolumeMultiplier(TrekRate rate)
     {
         if (rate == TrekRate.Stationary)
             return Fixed64.Zero;
 
-        Fixed64 maxFastSpeed = Handler.Move.MaxFastSpeed;
-        if (rate == TrekRate.Fast || maxFastSpeed <= Fixed64.Zero)
+        var move = Handler.Move;
+        if (move.MaxFastSpeed <= Fixed64.Zero)
             return Fixed64.One;
 
-        return FixedMath.Clamp(GetScaledFlightSpeedMultiplier(rate, maxFastSpeed), Fixed64.Zero, Fixed64.One);
+        var speed = TrekSpeed.Select(rate, move.MaxSlowSpeed, move.MaxModerateSpeed, move.MaxFastSpeed);
+        return FixedMath.Clamp01(speed / move.MaxFastSpeed);
     }
 
-    private Fixed64 GetLiquidHorizontalSpeed(Vector3d desiredMovementDirection)
+    private Fixed64 GetLiquidHorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate)
     {
         if (WaterModule?.IsEnabled != true
             || !WaterModule.CanSwim
@@ -441,7 +448,7 @@ public partial class NavMotor
             desiredMovementDirection,
             ellipseMultiplier,
             WaterModule.MaxSwimSidewaysSpeed,
-            Fixed64.One);
+            GetVolumeSpeedMultiplier(rate));
     }
 
     private Fixed64 GetGroundHorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate)
@@ -501,15 +508,10 @@ public partial class NavMotor
     private Fixed64 GetGroundDirectionalMaxSpeed(Vector3d desiredMovementDirection, TrekRate rate)
     {
         if (desiredMovementDirection.Z < Fixed64.Zero)
-            return Handler.Move.MaxBackwardsSpeed;
+            return rate is >= TrekRate.Slow and <= TrekRate.Fast ? Handler.Move.MaxBackwardsSpeed : Fixed64.Zero;
 
-        return rate switch
-        {
-            TrekRate.Slow => Handler.Move.MaxSlowSpeed,
-            TrekRate.Moderate => Handler.Move.MaxModerateSpeed,
-            TrekRate.Fast => Handler.Move.MaxFastSpeed,
-            _ => Fixed64.Zero
-        };
+        var move = Handler.Move;
+        return TrekSpeed.Select(rate, move.MaxSlowSpeed, move.MaxModerateSpeed, move.MaxFastSpeed);
     }
 
     private Vector3d ResolveLiquidVelocity(in TrekRequest frameRequest, Vector3d desiredVelocity)
@@ -519,7 +521,7 @@ public partial class NavMotor
             return Vector3d.Zero;
 
         if (frameRequest.Direction.Y != Fixed64.Zero)
-            desiredVelocity.Y = frameRequest.Direction.Y * water.MaxSwimSpeed;
+            desiredVelocity.Y = frameRequest.Direction.Y * water.MaxSwimSpeed * GetVolumeSpeedMultiplier(frameRequest.Rate);
 
         if (desiredVelocity != Vector3d.Zero)
             desiredVelocity *= WaterControl.RetainedSpeed(Handler.Move.WaterDragFactor);

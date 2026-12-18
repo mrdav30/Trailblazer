@@ -86,7 +86,7 @@ public sealed class GravitasNavigator2DTraversalTests
             NavigationMotorSettings2D.SideView((Fixed64)4),
             supportProbeDistance: Fixed64.Quarter);
         if (manual)
-            navigator.SetLocomotionProfile(navigator.Locomotion.Profile.WithClimb(new ClimbLocomotion2D((Fixed64)4, (Fixed64)128)));
+            navigator.SetLocomotionProfile(navigator.Motor.Handler.Profile.WithClimb(new ClimbLocomotion2D((Fixed64)4, (Fixed64)128)));
 
         var frames = new List<(NavigationPose2D, Vector2d, NavigationSupportStatus, bool, bool, NavigationCellAddress?)>();
         var entries = new List<(int Frame, NavigationCellAddress? Address, TraversalMedium? Medium)>();
@@ -127,8 +127,8 @@ public sealed class GravitasNavigator2DTraversalTests
             new Vector2d(Fixed64.Half, Fixed64.Half), HostY);
         if (manual)
         {
-            var input = default(NavigationInput2D).WithClimb(Fixed64.One);
-            var module = navigator.Locomotion.Climb!;
+            var input = default(TrekRequest2D).WithClimb(Fixed64.One);
+            var module = navigator.Motor.Handler.Climb!;
             module.ClimbResolver = new Ledge(sourceCenter, landingCenter);
             Step(input: input);
             navigator.Pose.Center.Should().Be(sourceCenter);
@@ -224,7 +224,7 @@ public sealed class GravitasNavigator2DTraversalTests
         }
 
         void Step(NavigationTransitionInstruction2D? instruction = null, Vector2d target = default,
-            NavigationInput2D input = default)
+            TrekRequest2D input = default)
         {
             navigation.Simulate();
             physics.Simulate();

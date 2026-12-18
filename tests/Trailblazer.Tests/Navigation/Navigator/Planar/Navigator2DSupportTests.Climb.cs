@@ -13,7 +13,7 @@ public sealed partial class Navigator2DSupportTests
     [Fact]
     public void ClimbInputRequiresASignedUnitAxis()
     {
-        var input = default(NavigationInput2D);
+        var input = default(TrekRequest2D);
         Assert.Throws<ArgumentException>(() => input.WithClimb(-Fixed64.One - Fixed64.MinIncrement));
         Assert.Throws<ArgumentException>(() => input.WithClimb(Fixed64.One + Fixed64.MinIncrement));
     }
@@ -30,12 +30,12 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
         var ladder = new Ladder();
-        host.Locomotion.Climb!.ClimbResolver = ladder;
-        var input = default(NavigationInput2D).WithClimb(Fixed64.Half)
+        host.Motor.Handler.Climb!.ClimbResolver = ladder;
+        var input = default(TrekRequest2D).WithClimb(Fixed64.Half)
             .WithFlight(Vector2d.Right, false).WithJumpHeld().WithSwim(Vector2d.Right).WithControlledDescent();
         Step(context, host, input);
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
-        var climb = host.Locomotion.Climb!;
+        var climb = host.Motor.Handler.Climb!;
         climb.IsClimbing.Should().BeFalse();
 
         host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
@@ -65,14 +65,14 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene(flat: true);
         using var host = new PostureHost(context, initial: Posture(Profile.AxisLength, TraversalCapability.Climb));
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithClimb());
-        host.Locomotion.Climb!.ClimbResolver = new Ladder { Available = true };
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithClimb());
+        host.Motor.Handler.Climb!.ClimbResolver = new Ladder { Available = true };
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion(default(NavigationInput2D).WithClimb(Fixed64.Zero));
+        host.PrepareFrameMotion(default(TrekRequest2D).WithClimb(Fixed64.Zero));
         host.CommitFrameMotion();
         context.LateSimulate();
-        var climb = host.Locomotion.Climb!;
+        var climb = host.Motor.Handler.Climb!;
         climb.IsClimbing.Should().BeTrue();
 
         var compact = Posture(Fixed64.Zero, TraversalCapability.Climb);

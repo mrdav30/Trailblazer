@@ -66,10 +66,10 @@ forces.ClearTerminalVelocityOverride();
 
 ## Override one motor
 
-Use `motor.Handler.Forces` in 3D and `motor.Locomotion.Forces` in side-view. For
-a Navigator, use `navigator.Motor!.Handler.Forces` or
-`navigator2D.Locomotion.Forces`. Edit the actor between steps. A prepared motion
-locks its choices until you commit or abort.
+Use `motor.Handler.Forces` in either dimension. For a Navigator, use
+`navigator.Motor!.Handler.Forces` or `navigator2D.Motor.Handler.Forces`. Edit
+the actor between steps. A prepared motion locks its choices until you commit or
+abort.
 
 - Set `GravityForce` to a nonnegative acceleration. Zero removes acceleration
   and leaves existing momentum alone.

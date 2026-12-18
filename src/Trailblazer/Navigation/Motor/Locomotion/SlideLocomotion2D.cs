@@ -33,8 +33,8 @@ public sealed class SlideLocomotion2D : Locomotion2D
 
     /// <summary>Gets whether the latest committed support selects Slide for free motion.</summary>
     /// <remarks>Requires a fresh steep witness after loading. Water, flight, climbing, certified steps and authored actions take priority.</remarks>
-    public bool IsSliding => IsEnabled && Motor?.HasSlideSupport == true && Motor.Locomotion.Fly?.IsFlying != true
-        && Motor.Locomotion.Water?.IsInLiquid != true && Motor.Locomotion.Climb?.IsClimbing != true;
+    public bool IsSliding => IsEnabled && Motor?.HasSlideSupport == true && Motor.Handler.Fly?.IsFlying != true
+        && Motor.Handler.Water?.IsInLiquid != true && Motor.Handler.Climb?.IsClimbing != true;
 
     internal SlideLocomotion2D CreateForActor() => new(SlidingSpeed, SpeedControl) { IsEnabled = IsEnabled };
 

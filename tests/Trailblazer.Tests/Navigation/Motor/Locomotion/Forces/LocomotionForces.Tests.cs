@@ -28,16 +28,16 @@ public class LocomotionForcesTests
         var scout = (Side(first), new NavMotor(first, Air));
         var diver = (Side(first), new NavMotor(first, Air));
         var distant = (Side(second), new NavMotor(second, Air));
-        diver.Item1.Locomotion.Forces.TerminalVelocity = null;
+        diver.Item1.Handler.Forces.TerminalVelocity = null;
         diver.Item2.Handler.Forces.TerminalVelocity = null;
-        scout.Item1.Locomotion.Fall!.IsEnabled = false;
+        scout.Item1.Handler.Fall!.IsEnabled = false;
         scout.Item2.Handler.Fall.IsEnabled = false;
         Assert.Equal(WorldForces.DefaultGravityForce, scout.Item2.Handler.Forces.GravityForce);
         for (int frame = 1; frame <= 5; frame++)
         {
             if (frame == 5)
             {
-                diver.Item1.Locomotion.Forces.ClearTerminalVelocityOverride();
+                diver.Item1.Handler.Forces.ClearTerminalVelocityOverride();
                 diver.Item2.Handler.Forces.ClearTerminalVelocityOverride();
             }
             first.Simulate();
@@ -58,8 +58,8 @@ public class LocomotionForcesTests
         first.Reset();
         first.Simulate();
         Assert.Equal(WorldForces.DefaultGravityForce, scout.Item2.Handler.Forces.GravityForce);
-        Assert.Equal(WorldForces.DefaultTerminalVelocity, scout.Item1.Locomotion.Forces.TerminalVelocity);
-        Assert.Equal((Fixed64)8, distant.Item1.Locomotion.Forces.GravityForce);
+        Assert.Equal(WorldForces.DefaultTerminalVelocity, scout.Item1.Handler.Forces.TerminalVelocity);
+        Assert.Equal((Fixed64)8, distant.Item1.Handler.Forces.GravityForce);
         Assert.Null(distant.Item2.Handler.Forces.TerminalVelocity);
         first.LateSimulate();
     }
@@ -80,7 +80,7 @@ public class LocomotionForcesTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var spatial = new NavMotor(world, Air);
         var planar = Side(world);
-        var actors = new[] { spatial.Handler.Forces, planar.Locomotion.Forces };
+        var actors = new[] { spatial.Handler.Forces, planar.Handler.Forces };
         foreach (var actor in actors)
         {
             Assert.False(actor.HasGravityForceOverride);
@@ -89,7 +89,7 @@ public class LocomotionForcesTests
             actor.TerminalVelocity = Fixed64.Zero;
         }
         spatial.SetLocomotionProfile(LocomotionProfile.CreateDefault());
-        planar.SetLocomotionProfile(planar.Locomotion.Profile.WithMove());
+        planar.SetLocomotionProfile(planar.Handler.Profile.WithMove());
         world.Forces.GravityForce = Fixed64.Two;
         world.Forces.TerminalVelocity = null;
         world.Simulate();
@@ -138,17 +138,17 @@ public class LocomotionForcesTests
             var side = Side(world);
             if (i != 0)
             {
-                source.Handler.Forces.GravityForce = side.Locomotion.Forces.GravityForce = (Fixed64)8;
-                source.Handler.Forces.TerminalVelocity = side.Locomotion.Forces.TerminalVelocity =
+                source.Handler.Forces.GravityForce = side.Handler.Forces.GravityForce = (Fixed64)8;
+                source.Handler.Forces.TerminalVelocity = side.Handler.Forces.TerminalVelocity =
                     i == 1 ? (Fixed64)3 : null;
             }
             var target = new NavMotor(restored, Air);
             var planar = Side(restored);
-            target.Handler.Forces.TerminalVelocity = planar.Locomotion.Forces.TerminalVelocity = Fixed64.One;
+            target.Handler.Forces.TerminalVelocity = planar.Handler.Forces.TerminalVelocity = Fixed64.One;
             SerializationUtility.PopulateRecord(target, SerializationUtility.SerializeRecord(source, memoryPack), memoryPack);
             SerializationUtility.PopulateRecord(planar, SerializationUtility.SerializeRecord(side, memoryPack), memoryPack);
             actors[i] = target.Handler.Forces;
-            actors[i + 3] = planar.Locomotion.Forces;
+            actors[i + 3] = planar.Handler.Forces;
         }
         restored.Forces.GravityForce = Fixed64.One;
         restored.Simulate();
@@ -292,14 +292,14 @@ public class LocomotionForcesTests
         var spatial = new NavMotor(world, Air);
         var side = Side(world);
         world.Simulate();
-        side.Locomotion.Forces.ClearGravityForceOverride();
+        side.Handler.Forces.ClearGravityForceOverride();
         spatial.Handler.Forces.ClearGravityForceOverride();
         spatial.TryTraversal(default, out var travel, out _, out _);
         world.Forces.GravityForce = (Fixed64)8;
         world.Forces.TerminalVelocity = Fixed64.Zero;
         var target = side.PrepareFrameMotion(default).Target;
         Assert.Throws<InvalidOperationException>(() => spatial.Handler.Forces.GravityForce = Fixed64.Zero);
-        Assert.Throws<InvalidOperationException>(() => side.Locomotion.Forces.ClearTerminalVelocityOverride());
+        Assert.Throws<InvalidOperationException>(() => side.Handler.Forces.ClearTerminalVelocityOverride());
         Assert.Throws<InvalidOperationException>(() => spatial.BindContext(other));
         Assert.Equal((Fixed64)16, spatial.Handler.Forces.GravityForce);
         Assert.Equal(travel.Y, target.Center.Y);
@@ -310,7 +310,7 @@ public class LocomotionForcesTests
         world.Simulate();
         Step((side, spatial), Fixed64.Zero);
         world.LateSimulate();
-        Assert.Equal((Fixed64)8, side.Locomotion.Forces.GravityForce);
+        Assert.Equal((Fixed64)8, side.Handler.Forces.GravityForce);
     }
 
     [Fact]
@@ -361,23 +361,23 @@ public class LocomotionForcesTests
         fall.CanControlDescent = true;
         fall.ControlledDescentTerminalSpeed = Fixed64.Half;
         fall.ControlledDescentDeceleration = (Fixed64)16;
-        side.SetLocomotionProfile(side.Locomotion.Profile.WithControlledDescent(Fixed64.Half, (Fixed64)16));
+        side.SetLocomotionProfile(side.Handler.Profile.WithControlledDescent(Fixed64.Half, (Fixed64)16));
         world.Simulate();
         Step((side, spatial), Fixed64.One);
         world.LateSimulate();
         world.Simulate();
-        side.PrepareFrameMotion(default(NavigationInput2D).WithControlledDescent());
+        side.PrepareFrameMotion(default(TrekRequest2D).WithControlledDescent());
         spatial.TryTraversal(new TrekRequest { IsRequestingControlledDescent = true }, out _, out _, out _);
         spatial.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
         side.CommitFrameMotion(new NavigationMotionResult2D(side.Pose, NavigationSupportStatus.NoSupport));
-        Assert.False(side.Locomotion.Fall!.IsControlledDescending);
+        Assert.False(side.Handler.Fall!.IsControlledDescending);
         Assert.False(fall.IsControlledDescending);
         world.LateSimulate();
 
         foreach (var speed in new[] { Fixed64.One, Fixed64.Half })
         {
             world.Simulate();
-            var target = side.PrepareFrameMotion(default(NavigationInput2D).WithControlledDescent()).Target;
+            var target = side.PrepareFrameMotion(default(TrekRequest2D).WithControlledDescent()).Target;
             spatial.TryTraversal(new TrekRequest { IsRequestingControlledDescent = true }, out var travel, out _, out _);
             Assert.Equal(-speed / 16, travel.Y);
             Assert.Equal(travel.Y, target.Center.Y - side.Pose.Center.Y);

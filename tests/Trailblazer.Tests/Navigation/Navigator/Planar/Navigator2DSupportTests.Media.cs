@@ -31,9 +31,9 @@ public sealed partial class Navigator2DSupportTests
         Advance(default);
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
         host.Pose.Center.Should().Be(Vector2d.Right);
-        host.Locomotion.Fly!.IsFlying.Should().BeFalse();
+        host.Motor.Handler.Fly!.IsFlying.Should().BeFalse();
 
-        var grant = default(NavigationInput2D).WithFlightPermission(true);
+        var grant = default(TrekRequest2D).WithFlightPermission(true);
         for (int frame = 0; frame < 8 && host.Pose.Center.Y < Fixed64.Half; frame++)
             Advance(grant);
         host.Pose.Center.Y.Should().Be(Fixed64.Half);
@@ -47,7 +47,7 @@ public sealed partial class Navigator2DSupportTests
         host.GuidanceStatus.Should().Be(deflect ? NavigationGuideStatus.InvalidStart : NavigationGuideStatus.Success);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
 
-        void Advance(NavigationInput2D input, Vector2d? acceptedCenter = null)
+        void Advance(TrekRequest2D input, Vector2d? acceptedCenter = null)
         {
             context.Simulate();
             host.PrepareFrameMotion(input);
@@ -73,7 +73,7 @@ public sealed partial class Navigator2DSupportTests
         {
             context.Simulate();
             // A rejected manual flight request cannot retire a guided swim as passive water.
-            host.PrepareFrameMotion(default(NavigationInput2D).WithFlight(Vector2d.Right, false));
+            host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Right, false));
             host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport,
                 water: host.Request.Target.Center == end ? NavigationWaterContact2D.Dry : wet);
             host.CommitFrameMotion();
@@ -83,7 +83,7 @@ public sealed partial class Navigator2DSupportTests
         host.HasArrived.Should().BeFalse();
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
         host.CurrentMedium.Should().Be(TraversalMedium.Liquid);
-        host.Locomotion.Water!.IsSwimming.Should().BeFalse();
+        host.Motor.Handler.Water!.IsSwimming.Should().BeFalse();
 
         host.Result = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NoSupport, water: wet);
         host.RefreshSupport();
@@ -111,7 +111,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = MediaHost(context, mode);
         var cells = new List<(NavigationCellAddress? Address, TraversalMedium? Medium)>();
         host.CommittedCellChanged += cell => cells.Add((cell?.Address, cell?.Medium));
-        var permission = default(NavigationInput2D).WithFlightPermission(flying);
+        var permission = default(TrekRequest2D).WithFlightPermission(flying);
         var wet = side ? NavigationWaterContact2D.SideView(Fixed64.Two) : NavigationWaterContact2D.TopDown(true);
         var contact = flying ? NavigationWaterContact2D.Dry : wet;
         host.Result = Sample(host.Pose, NavigationWaterContact2D.Dry, supported: true);
@@ -146,8 +146,8 @@ public sealed partial class Navigator2DSupportTests
         for (int i = 0; i < 32 && host.Pose.Center == Vector2d.Right; i++)
             Advance(clip: true);
         host.Pose.Center.Should().Be(Vector2d.Right + Vector2d.Forward * Fixed64.FromFraction(1, 8));
-        host.Locomotion.Fly!.IsFlying.Should().Be(flying);
-        host.Locomotion.Water!.IsSwimming.Should().Be(!flying);
+        host.Motor.Handler.Fly!.IsFlying.Should().Be(flying);
+        host.Motor.Handler.Water!.IsSwimming.Should().Be(!flying);
         host.HasArrived.Should().BeFalse();
         for (int i = 0; i < 32 && !host.HasArrived; i++)
             Advance();
@@ -204,7 +204,7 @@ public sealed partial class Navigator2DSupportTests
         {
             context.Simulate();
             bool onFloor = host.CurrentMedium == TraversalMedium.Solid;
-            host.PrepareFrameMotion(onFloor ? default(NavigationInput2D) : permission);
+            host.PrepareFrameMotion(onFloor ? default(TrekRequest2D) : permission);
             var target = host.Request.Target;
             if (clip)
                 target = new NavigationPose2D((host.Pose.Center + target.Center) * Fixed64.Half, target.RotationRadians);
@@ -223,7 +223,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
         RequestMediaRoute(host, GuidedAddress(1), GuidedAddress(0), TraversalMedium.Solid, algorithm)
             .Should().Be(NavigationGuideStatus.Success);
-        var grant = default(NavigationInput2D).WithFlightPermission(true);
+        var grant = default(TrekRequest2D).WithFlightPermission(true);
         Step(context, host, grant);
         var landing = host.PendingTransition!.Value;
 
@@ -292,9 +292,9 @@ public sealed partial class Navigator2DSupportTests
         Assert.NotEqual(before.Generation, after.Generation);
         Assert.Equal(0, bytes);
 
-        NavigationInput2D Input(Vector2d direction) => flying
-            ? default(NavigationInput2D).WithFlight(direction, true)
-            : default(NavigationInput2D).WithSwim(direction);
+        TrekRequest2D Input(Vector2d direction) => flying
+            ? default(TrekRequest2D).WithFlight(direction, true)
+            : default(TrekRequest2D).WithSwim(direction);
 
         void RoundTrips()
         {

@@ -241,14 +241,14 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     }
 
     internal static bool IsSupported(in NavigationMotionResult2D result, Fixed64 minimumSupportNormalDot) =>
-        result.Support is NavigationSupport2D support && support.Normal.Y >= minimumSupportNormalDot;
+        result.Condition.Support is NavigationSupport2D support && support.Normal.Y >= minimumSupportNormalDot;
 
     private void PublishSupport(in NavigationMotionResult2D result, bool grounded)
     {
         _restoredCarrier = null;
-        WaterContact = result.Water;
-        SupportStatus = result.SupportStatus;
-        Support = result.Support;
+        WaterContact = result.Condition.Water;
+        SupportStatus = result.Condition.SupportStatus;
+        Support = result.Condition.Support;
         IsGrounded = grounded;
         if (Water is { IsInLiquid: true } water)
         {
@@ -278,12 +278,12 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     {
         if (!grounded || _restoredCarrier is not { } prior)
             return result;
-        var sample = result.Support!.Value;
+        var sample = result.Condition.Support!.Value;
         if (sample.Carrier is not NavigationCarrier2D fresh || (fresh.StableId != prior.Id
                 | fresh.Pose.Center != prior.Pose.Center | fresh.Pose.RotationRadians != prior.Pose.RotationRadians))
             return result;
         var rebound = new NavigationCarrier2D(fresh.StableId, fresh.Lifetime, fresh.Pose, prior.Anchor);
-        return new NavigationMotionResult2D(result.Accepted, result.SupportStatus,
-            new NavigationSupport2D(sample.Point, sample.Normal, sample.Friction, rebound), result.Water);
+        return new NavigationMotionResult2D(result.Accepted, result.Condition.SupportStatus,
+            new NavigationSupport2D(sample.Point, sample.Normal, sample.Friction, rebound), result.Condition.Water);
     }
 }

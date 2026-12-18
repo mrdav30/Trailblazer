@@ -7,6 +7,7 @@ using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -26,12 +27,12 @@ public sealed partial class Navigator2DSupportTests
         PublishGuidedMap(context, map, 1);
         using var host = new PostureHost(context, initial: Body(TraversalCapability.Fly | TraversalCapability.Jump),
             tuning: default(NavigationMotorSettings2D));
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithFly());
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithFly());
         context.Simulate();
-        host.PrepareFrameMotion(default(NavigationInput2D).WithFlight(Vector2d.Zero, true));
+        host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
         host.CommitFrameMotion();
         context.LateSimulate();
-        var fly = host.Locomotion.Fly!;
+        var fly = host.Motor.Handler.Fly!;
         Assert.True(fly.IsFlying);
         Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Body(TraversalCapability.Fly)));
         Assert.True(fly.IsFlying);
@@ -51,21 +52,21 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene(flat: true);
         using var host = new PostureHost(context) { Water = NavigationWaterContact2D.SideView(Fixed64.One) };
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithWater());
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithWater());
         host.RefreshSupport();
         context.Simulate();
         host.PrepareFrameMotion();
         host.CommitFrameMotion();
         context.LateSimulate();
-        var water = host.Locomotion.Water!;
+        var water = host.Motor.Handler.Water!;
         host.AcceptReplacement = false;
         Assert.Equal(NavigationProfileReplacementStatus.PhysicalFitRejected, host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)));
         Assert.True(water.IsDiving);
-        Assert.Equal(host.Water, host.Locomotion.WaterContact);
+        Assert.Equal(host.Water, host.Motor.Handler.WaterContact);
         host.AcceptReplacement = true;
         Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)));
         Assert.False(water.IsInLiquid);
-        Assert.Null(host.Locomotion.WaterContact);
+        Assert.Null(host.Motor.Handler.WaterContact);
         Assert.Equal(context.DeltaTime, water.UnderwaterTimer);
     }
 
@@ -633,7 +634,7 @@ public sealed partial class Navigator2DSupportTests
         void JumpFrame()
         {
             context.Simulate();
-            host.PrepareFrameMotion(new NavigationInput2D(null, true));
+            host.PrepareFrameMotion(new TrekRequest2D(null, true));
             host.CommitFrameMotion();
             context.LateSimulate();
         }

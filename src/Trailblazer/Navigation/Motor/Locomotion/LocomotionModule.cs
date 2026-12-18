@@ -37,6 +37,14 @@ public abstract class LocomotionModule : ILocomotion
     private protected void RequireClosedSpatialTraversal() =>
         ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
 
+    // Nested loads use fresh slots, so a live controller's modules never need direct population.
+    private protected void RequireSpatialLoad()
+    {
+        var handler = (LocomotionHandler?)Owner;
+        handler?.Motor?.RequireStandalone();
+        handler?.RequireClosedTraversal();
+    }
+
     internal virtual void ClearState() => this.ClearTransientState();
 
     internal virtual void Detach()

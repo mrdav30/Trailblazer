@@ -18,11 +18,11 @@ public abstract partial class Navigator2D
     /// <summary>Gets the bound body geometry and navigation permissions.</summary>
     public NavigationAgentProfile2D NavigationProfile { get; private set; }
     /// <summary>Gets the status of the most recently committed physical support sample.</summary>
-    public NavigationSupportStatus SupportStatus => Locomotion.SupportStatus;
+    public NavigationSupportStatus SupportStatus => _motor.Handler.SupportStatus;
     /// <summary>Gets the fresh physical witness, if available.</summary>
-    public NavigationSupport2D? Support => Locomotion.Support;
+    public NavigationSupport2D? Support => _motor.Handler.Support;
     /// <summary>Gets whether the fresh support meets slope policy and the motor is not departing upward.</summary>
-    public bool IsGrounded => Locomotion.IsGrounded;
+    public bool IsGrounded => _motor.Handler.IsGrounded;
 
     /// <summary>Replaces the tuning used by this actor's native locomotion on subsequent frames.</summary>
     /// <remarks>
@@ -34,7 +34,7 @@ public abstract partial class Navigator2D
     public void SetLocomotionProfile(LocomotionProfile2D profile)
     {
         EnsureAvailable();
-        _motor.SetLocomotionProfile(profile);
+        _motor.ReplaceProfile(profile);
     }
 
     /// <summary>Samples support and water at the current pose without advancing breath time or publishing occupancy.</summary>
@@ -48,7 +48,7 @@ public abstract partial class Navigator2D
             NavigationMotionResult2D result = ReadAcceptedMotion(null);
             ChronicleGuard.ThrowIfTrue(!_motor.IsCurrentFrame(epoch),
                 message: "The support sample belongs to a different frame or lifetime.");
-            _motor.RefreshSupport(result);
+            _motor.RefreshContact(result);
         }
         finally { _motor.NavigatorBusy = false; }
     }
@@ -66,14 +66,14 @@ public abstract partial class Navigator2D
 
     private void InvalidateSupport()
     {
-        Locomotion.InvalidateSupport();
+        _motor.Handler.InvalidateSupport();
         ClearHostSupport();
     }
 
-    private NavigationPose2D PrepareMotorTarget(Vector2d center, in NavigationInput2D input, bool carrierSampled)
+    private NavigationPose2D PrepareMotorTarget(Vector2d center, in TrekRequest2D input, bool carrierSampled)
     {
         var target = _motor.PrepareTarget(center, input, _sideViewStagePrepared, _hasIntent);
-        if (input.Move.HasValue && Locomotion.Move.IsEnabled)
+        if (input.Move.HasValue && _motor.Handler.Move.IsEnabled)
             ResetGuidance();
         if (NavigationProfile.Mode == NavigationMode2D.TopDown || _sideViewStagePrepared)
             return target;
@@ -86,7 +86,7 @@ public abstract partial class Navigator2D
 
     private Vector2d ReadCarrierDisplacement()
     {
-        if (!IsGrounded || !Locomotion.Platform!.IsEnabled || Support!.Value.Carrier is not NavigationCarrier2D carrier
+        if (!IsGrounded || !_motor.Handler.Platform!.IsEnabled || Support!.Value.Carrier is not NavigationCarrier2D carrier
             || !TryReadCarrierPose(carrier.StableId, carrier.Lifetime, out NavigationPose2D current))
             return Vector2d.Zero;
         return NavMotor2D.GetCarrierDisplacement(carrier, current);

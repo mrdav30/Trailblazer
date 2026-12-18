@@ -10,7 +10,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotor2DWaterProfileTests
 {
     private const TraversalCapability Capabilities = TraversalCapability.Swim | TraversalCapability.Fly;
-    private static readonly NavigationInput2D Swim = default(NavigationInput2D).WithSwim(Vector2d.Right);
+    private static readonly TrekRequest2D Swim = default(TrekRequest2D).WithSwim(Vector2d.Right);
     private static readonly NavigationMotionResult2D Pool = new(default, NavigationSupportStatus.NotApplicable,
         water: NavigationWaterContact2D.TopDown(submerged: true));
 
@@ -45,10 +45,10 @@ public sealed class NavMotor2DWaterProfileTests
         context.SetFrameRate(16);
         var profile = new LocomotionProfile2D(default).WithWater().WithMove().WithFly();
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Pool, profile, Capabilities);
-        var water = motor.Locomotion.Require<WaterLocomotion2D>();
-        Assert.Equal(LocomotionKind.Move | LocomotionKind.Water | LocomotionKind.Fly, motor.Locomotion.InstalledKinds);
-        Assert.Equal(new ILocomotion[] { profile.Move, water, profile.Fly! }, motor.Locomotion.GetLocomotions());
-        Step(context, motor, Swim, Pool.Water);
+        var water = motor.Handler.Require<WaterLocomotion2D>();
+        Assert.Equal(LocomotionKind.Move | LocomotionKind.Water | LocomotionKind.Fly, motor.Handler.InstalledKinds);
+        Assert.Equal(new ILocomotion[] { profile.Move, water, profile.Fly! }, motor.Handler.GetLocomotions());
+        Step(context, motor, Swim, Pool.Condition.Water);
         Assert.True(water.IsSwimming);
         var speed = water.FrameVelocity;
         Assert.True(speed.X > Fixed64.Zero);
@@ -57,7 +57,7 @@ public sealed class NavMotor2DWaterProfileTests
         var other = new NavMotor2D(context, NavigationMode2D.TopDown, Pool, copy, Capabilities);
         Assert.Equal(Fixed64.Zero, copy.Water!.UnderwaterTimer);
         Assert.Throws<InvalidOperationException>(() => other.SetLocomotionProfile(copy.WithMove().WithWater(water)));
-        Assert.Same(copy.Move, other.Locomotion.Move);
+        Assert.Same(copy.Move, other.Handler.Move);
 
         var passive = new WaterLocomotion2D(Fixed64.One, Fixed64.One,
             holdBreathTime: context.DeltaTime, canSwim: false, canBreachWater: false, canDrown: false);
@@ -71,10 +71,10 @@ public sealed class NavMotor2DWaterProfileTests
         var disabled = WaterLocomotion2D.Default;
         disabled.IsEnabled = false;
         motor.SetLocomotionProfile(profile.WithWater(disabled));
-        Assert.False(motor.Locomotion.Profile.CreateForActor().Water!.IsEnabled);
+        Assert.False(motor.Handler.Profile.CreateForActor().Water!.IsEnabled);
         Assert.Equal(Fixed64.Zero, disabled.UnderwaterTimer);
         motor.SetLocomotionProfile(profile.WithoutWater());
-        Assert.False(motor.Locomotion.Has<WaterLocomotion2D>());
+        Assert.False(motor.Handler.Has<WaterLocomotion2D>());
     }
 
     [Fact]
@@ -88,18 +88,18 @@ public sealed class NavMotor2DWaterProfileTests
         var swimmer = new NavMotor2D(context, NavigationMode2D.TopDown, Pool, profile, Capabilities);
         var flyer = new NavMotor2D(context, NavigationMode2D.TopDown, dry, profile.CreateForActor(), Capabilities);
         var passive = new NavMotor2D(context, NavigationMode2D.TopDown, Pool, profile.CreateForActor());
-        Step(context, swimmer, Swim, Pool.Water);
-        Step(context, flyer, new NavigationInput2D(Vector2d.Right, false), dry.Water);
+        Step(context, swimmer, Swim, Pool.Condition.Water);
+        Step(context, flyer, new TrekRequest2D(Vector2d.Right, false), dry.Condition.Water);
         ILocomotion water = profile.Water!;
-        ILocomotion flyWater = flyer.Locomotion.Water!;
+        ILocomotion flyWater = flyer.Handler.Water!;
         ILocomotion move = profile.Move;
-        Assert.Throws<InvalidOperationException>(() => move.SyncTransientState(flyer.Locomotion.Move));
+        Assert.Throws<InvalidOperationException>(() => move.SyncTransientState(flyer.Handler.Move));
         Assert.Throws<InvalidOperationException>(() => flyWater.SyncTransientState(water));
-        Step(context, flyer, default(NavigationInput2D).WithFlight(Vector2d.Zero, true), dry.Water);
-        Assert.True(flyer.Locomotion.Fly!.IsFlying);
+        Step(context, flyer, default(TrekRequest2D).WithFlight(Vector2d.Zero, true), dry.Condition.Water);
+        Assert.True(flyer.Handler.Fly!.IsFlying);
         Assert.Throws<InvalidOperationException>(() => flyWater.SyncTransientState(water));
-        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Fly!).SyncTransientState(flyer.Locomotion.Fly));
-        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)passive.Locomotion.Water!).SyncTransientState(water));
+        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Fly!).SyncTransientState(flyer.Handler.Fly));
+        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)passive.Handler.Water!).SyncTransientState(water));
 
         var detached = WaterLocomotion2D.Default;
         ((ILocomotion)detached).SyncTransientState(water);
@@ -128,7 +128,7 @@ public sealed class NavMotor2DWaterProfileTests
         context.Forces.GravityForce = (Fixed64)8;
         bool side = mode == NavigationMode2D.SideView;
         var status = side ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable;
-        var contact = side ? NavigationWaterContact2D.SideView(Fixed64.One) : Pool.Water;
+        var contact = side ? NavigationWaterContact2D.SideView(Fixed64.One) : Pool.Condition.Water;
         var initial = new NavigationMotionResult2D(default, status, water: contact);
         var profile = new LocomotionProfile2D(side
             ? NavigationMotorSettings2D.SideView(Fixed64.One, Fixed64.Two) : default)
@@ -145,7 +145,7 @@ public sealed class NavMotor2DWaterProfileTests
 
         var saved = SerializationUtility.SerializeRecord(source, memoryPack);
         var target = new NavMotor2D(context, mode, initial, profile.CreateForActor(), Capabilities);
-        var water = target.Locomotion.Water!;
+        var water = target.Handler.Water!;
         water.IsEnabled = false;
         foreach (string field in new[] { "MaxSwimSpeed", "MaxSwimAcceleration", "WaterDragFactor", "BuoyancyFactor",
             "BreachJumpMultiplier", "HoldBreathTime", "BreathRegenerateIncrement", "CanSwim", "CanBreachWater",
@@ -165,9 +165,9 @@ public sealed class NavMotor2DWaterProfileTests
         }
 
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
-        Assert.Same(water, target.Locomotion.Water);
+        Assert.Same(water, target.Handler.Water);
         Assert.True(water.IsEnabled && water.IsDiving && water.IsSwimming);
-        Assert.Null(target.Locomotion.WaterContact);
+        Assert.Null(target.Handler.WaterContact);
         Assert.Equal(profile.Water.FrameVelocity, water.FrameVelocity);
         Assert.Equal(context.DeltaTime, water.UnderwaterTimer);
         target.RefreshSupport(new NavigationMotionResult2D(target.Pose, status, water: contact));
@@ -190,11 +190,11 @@ public sealed class NavMotor2DWaterProfileTests
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, memoryPack));
             Assert.False(water.IsEnabled);
             Assert.Equal(Vector2d.Zero, target.Pose.Center);
-            Assert.Equal(initial.Water, target.Locomotion.WaterContact);
+            Assert.Equal(initial.Condition.Water, target.Handler.WaterContact);
         }
     }
 
-    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, NavigationInput2D input,
+    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input,
         NavigationWaterContact2D? water)
     {
         context.Simulate();

@@ -132,7 +132,7 @@ public abstract partial class Navigator2D
         return AdoptPlanarGuide(guide.RouteLease);
     }
 
-    private bool TryPrepareSideViewStage(NavigationGuideLease guide, out Vector2d center)
+    private bool TryPrepareSideViewStage(NavigationGuideLease guide, TrekRate rate, out Vector2d center)
     {
         center = Pose.Center;
         _motor.PreparedCarry = ReadCarrierDisplacement();
@@ -150,7 +150,7 @@ public abstract partial class Navigator2D
         bool exactOrigin = NavMotor2D.IsOnSegment(start, end, Pose.Center);
         if ((requiresSupport && !IsGrounded) || (!exactOrigin && !_sideViewContinuesStage))
             return RejectPlanarStage(NavigationGuideStatus.InvalidStart);
-        if (!TryGetStepTarget(end, out var bounded, out var distance))
+        if (!TryGetStepTarget(end, rate, out var bounded, out var distance))
             return RejectPlanarStage(NavigationGuideStatus.CostOverflow);
         if (bounded == Pose.Center && bounded != end)
         {

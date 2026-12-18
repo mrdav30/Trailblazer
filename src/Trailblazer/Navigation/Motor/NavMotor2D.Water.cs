@@ -21,24 +21,24 @@ public sealed partial class NavMotor2D
     internal bool PreparedPassiveWater => _preparedWater && !_swimRequested && !_preparedJump;
 
     internal bool HasFreshWater =>
-        Locomotion.WaterContact is { IsWet: true } && _context.FrameCount - _waterFrame <= 1;
+        Handler.WaterContact is { IsWet: true } && _context.FrameCount - _waterFrame <= 1;
 
-    internal bool TryPrepareManualMotion(in NavigationInput2D input, out NavigationPose2D target, bool deferPassiveWater = false)
+    internal bool TryPrepareManualMotion(in TrekRequest2D input, out NavigationPose2D target, bool deferPassiveWater = false)
     {
         // Contact is evidence for the next step only. A saved velocity alone never admits swimming.
-        if (Locomotion.Water is { IsEnabled: true } water)
+        if (Handler.Water is { IsEnabled: true } water)
         {
             _swimRequested = input.SwimDirection.HasValue && water.CanSwim
                 && (_capabilities & TraversalCapability.Swim) != 0;
             if (HasFreshWater)
             {
-                if (deferPassiveWater && !_swimRequested && !CanBreach(input, water, Locomotion.WaterContact!.Value))
+                if (deferPassiveWater && !_swimRequested && !CanBreach(input, water, Handler.WaterContact!.Value))
                 {
                     target = default;
                     return false;
                 }
                 _preparedWater = true;
-                target = PrepareWater(input, water, Locomotion.WaterContact!.Value);
+                target = PrepareWater(input, water, Handler.WaterContact!.Value);
                 return true;
             }
         }
@@ -46,23 +46,23 @@ public sealed partial class NavMotor2D
             || TryPrepareFlight(input, out target);
     }
 
-    private bool CanBreach(in NavigationInput2D input, WaterLocomotion2D water, NavigationWaterContact2D contact) =>
+    private bool CanBreach(in TrekRequest2D input, WaterLocomotion2D water, NavigationWaterContact2D contact) =>
         AllowsLaunch(input) && water.CanBreachWater && !contact.IsSubmerged(Pose.Center);
 
-    private NavigationPose2D PrepareWater(in NavigationInput2D input, WaterLocomotion2D water,
+    private NavigationPose2D PrepareWater(in TrekRequest2D input, WaterLocomotion2D water,
         NavigationWaterContact2D contact)
     {
         var delta = _context.DeltaTime;
         var direction = _swimRequested ? input.SwimDirection.GetValueOrDefault() : default;
         var facing = input.Facing ?? direction;
         var current = CurrentWaterVelocity(water);
-        var desired = direction * water.MaxSwimSpeed * WaterControl.RetainedSpeed(water.WaterDragFactor);
+        var desired = direction * TrekSpeed.Scale(water.MaxSwimSpeed, input.Rate) * WaterControl.RetainedSpeed(water.WaterDragFactor);
         if (Mode == NavigationMode2D.TopDown)
             return SteerTopDown(current, desired, facing, water.MaxSwimSpeed, water.MaxSwimAcceleration, delta);
 
-        var settings = Locomotion.Profile.Settings;
+        var settings = Handler.Profile.Settings;
         var velocity = Accelerate(current, desired, water.MaxSwimAcceleration, delta);
-        var buoyancy = WaterControl.BuoyancyStep(Multiply(Locomotion.Forces.Gravity, delta), water.BuoyancyFactor);
+        var buoyancy = WaterControl.BuoyancyStep(Multiply(Handler.Forces.Gravity, delta), water.BuoyancyFactor);
         _preparedMove = Add(velocity, new Vector2d(default, buoyancy));
 
         if (CanBreach(input, water, contact))
@@ -81,12 +81,12 @@ public sealed partial class NavMotor2D
             return water.FrameVelocity;
         // Body displacement may include an unconfirmed breach or a floor correction.
         // Refresh and late module installation must resume the same reconciled vertical speed.
-        return Mode == NavigationMode2D.SideView ? new Vector2d(Velocity.X, Locomotion.VerticalVelocity) : Velocity;
+        return Mode == NavigationMode2D.SideView ? new Vector2d(Velocity.X, Handler.VerticalVelocity) : Velocity;
     }
 
     private void ReconcileBreach(in NavigationMotionResult2D result, ref Vector2d retained)
     {
-        _preparedJump = result.Water is { IsWet: false }
+        _preparedJump = result.Condition.Water is { IsWet: false }
             && JumpAllowance.AcceptsAscent(result.Accepted.Center.Y - Pose.Center.Y, _launch.BaseTravel);
         // An accepted pose can still touch the pool. Keep the swim component only,
         // or repeated unconfirmed breaches would accumulate free launch speed.
@@ -96,14 +96,14 @@ public sealed partial class NavMotor2D
 
     private void SampleWater(in NavigationMotionResult2D result, Vector2d velocity, bool advance)
     {
-        if (Locomotion.Water is not { IsEnabled: true } water)
+        if (Handler.Water is not { IsEnabled: true } water)
             return;
 
         var timer = water.UnderwaterTimer;
-        if (result.Water is not { IsWet: true } contact)
+        if (result.Condition.Water is not { IsWet: true } contact)
         {
             // Missing evidence cannot grant a breath refill or keep an actor swimming.
-            water.State = new WaterState2D { Timer = result.Water.HasValue ? default : timer };
+            water.State = new WaterState2D { Timer = result.Condition.Water.HasValue ? default : timer };
             return;
         }
 

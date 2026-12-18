@@ -55,6 +55,12 @@ public partial class NavMotor
     /// <param name="velocity">The new velocity to assign to the object.</param>
     public void SetVelocity(Vector3d velocity)
     {
+        RequireStandalone();
+        InitializeVelocity(velocity);
+    }
+
+    internal void InitializeVelocity(Vector3d velocity)
+    {
         Handler.Move.FrameVelocity = velocity;
         PlatformModule.FramePlatformVelocity = default;
     }
@@ -68,6 +74,12 @@ public partial class NavMotor
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal is open. Supply its result to <see cref="FinalizeTraversal"/> instead.</exception>
     public void SyncTraversalState(TrekCondition newCondition, bool isInitializing = false)
+    {
+        RequireStandalone();
+        SyncCondition(newCondition, isInitializing);
+    }
+
+    internal void SyncCondition(TrekCondition newCondition, bool isInitializing = false)
     {
         Handler.RequireClosedTraversal();
         if (newCondition.Medium != TraversalMedium.Gas)
@@ -98,6 +110,12 @@ public partial class NavMotor
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal callback is still executing.</exception>
     public void AbortTraversalFrame()
+    {
+        RequireStandalone();
+        DiscardTraversal();
+    }
+
+    internal void DiscardTraversal()
     {
         RequireOutsideTraversalCallback();
         if (_previousSwim.HasValue)

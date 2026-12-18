@@ -10,7 +10,7 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed partial class NavMotor2DFlightTests
 {
     private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView(Fixed64.One, Fixed64.Two, 2);
-    private static readonly NavigationInput2D Ascend = Fly(Vector2d.Forward);
+    private static readonly TrekRequest2D Ascend = Fly(Vector2d.Forward);
 
     [Fact]
     public void FlyUsesSpatialDefaultsAndRejectsInvalidTuning()
@@ -37,9 +37,9 @@ public sealed partial class NavMotor2DFlightTests
         var profile = new LocomotionProfile2D(Settings).WithFly().WithMove().WithPlatform().WithJump()
             .WithFall().WithSlide().WithoutSlide().WithoutJump();
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile, Capabilities);
-        var fly = motor.Locomotion.Require<FlyLocomotion2D>();
-        Assert.Equal(LocomotionKind.Core | LocomotionKind.Fly, motor.Locomotion.InstalledKinds);
-        Assert.Equal(new ILocomotion[] { profile.Move, profile.Platform!, profile.Fall!, fly }, motor.Locomotion.GetLocomotions());
+        var fly = motor.Handler.Require<FlyLocomotion2D>();
+        Assert.Equal(LocomotionKind.Core | LocomotionKind.Fly, motor.Handler.InstalledKinds);
+        Assert.Equal(new ILocomotion[] { profile.Move, profile.Platform!, profile.Fall!, fly }, motor.Handler.GetLocomotions());
         Step(context, motor, Ascend);
         Assert.True(fly.IsFlying);
 
@@ -48,7 +48,7 @@ public sealed partial class NavMotor2DFlightTests
         ILocomotion state = copy.Fly!;
         Assert.False(copy.Fly!.IsFlying);
         Assert.Throws<InvalidOperationException>(() => other.SetLocomotionProfile(copy.WithMove().WithFly(fly)));
-        Assert.Same(copy.Move, other.Locomotion.Move);
+        Assert.Same(copy.Move, other.Handler.Move);
         Assert.Throws<InvalidOperationException>(() => state.SyncTransientState(fly));
         Step(context, other, Ascend);
         state.ClearTransientState();
@@ -73,7 +73,7 @@ public sealed partial class NavMotor2DFlightTests
         Assert.False(fly.IsFlying);
         Assert.False(detached.IsFlying);
         Assert.Equal(Vector2d.Zero, detached.FrameVelocity);
-        Assert.False(motor.Locomotion.Profile.CreateForActor().Fly!.IsEnabled);
+        Assert.False(motor.Handler.Profile.CreateForActor().Fly!.IsEnabled);
     }
 
     [Theory]
@@ -106,7 +106,7 @@ public sealed partial class NavMotor2DFlightTests
         Assert.Equal(Vector2d.Forward * Fixed64.Half, tuning.Fly.FrameVelocity);
         var saved = SerializationUtility.SerializeRecord(source, memoryPack);
         var target = new NavMotor2D(context, mode, initial, tuning.CreateForActor(), Capabilities);
-        var fly = target.Locomotion.Fly!;
+        var fly = target.Handler.Fly!;
         fly.IsEnabled = false;
         foreach (string field in new[] { "MaxFlySpeed", "MaxFlyAcceleration", "MaxAscendSpeed", "MaxDescendSpeed",
             "GravityCompensation", "IsFlying", "FrameVelocity" })
@@ -120,7 +120,7 @@ public sealed partial class NavMotor2DFlightTests
             Reject(SerializationUtility.SetPayloadValue<Fixed64?>(saved, memoryPack, Fixed64.Zero, "VerticalVelocity"));
 
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
-        Assert.Same(fly, target.Locomotion.Fly);
+        Assert.Same(fly, target.Handler.Fly);
         Assert.True(fly.IsEnabled);
         Assert.True(fly.IsFlying);
         Assert.Equal(tuning.Fly.FrameVelocity, fly.FrameVelocity);
@@ -151,12 +151,12 @@ public sealed partial class NavMotor2DFlightTests
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile, Capabilities);
         Step(context, motor, Ascend);
         motor.SetLocomotionProfile(profile.WithoutFly());
-        Assert.False(motor.Locomotion.Has<FlyLocomotion2D>());
+        Assert.False(motor.Handler.Has<FlyLocomotion2D>());
         var saved = SerializationUtility.SerializeRecord(motor, memoryPack);
         var restored = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile.WithoutFly().CreateForActor(), Capabilities);
         SerializationUtility.PopulateRecord(restored, saved, memoryPack);
-        Step(context, restored, new NavigationInput2D(null, true));
-        Assert.Equal(0, restored.Locomotion.JumpCount);
+        Step(context, restored, new TrekRequest2D(null, true));
+        Assert.Equal(0, restored.Handler.JumpCount);
         Assert.Equal(Fixed64.FromFraction(7, 2), restored.Velocity.Y);
     }
 
@@ -171,16 +171,16 @@ public sealed partial class NavMotor2DFlightTests
         var profile = new LocomotionProfile2D(Settings).WithJump(new JumpLocomotion2D(default, Fixed64.One, default))
             .WithFly(new FlyLocomotion2D(Fixed64.One, (Fixed64)128));
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, floor, profile, Capabilities);
-        Step(context, motor, new NavigationInput2D(null, true));
-        Assert.Equal(1, motor.Locomotion.JumpCount);
+        Step(context, motor, new TrekRequest2D(null, true));
+        Assert.Equal(1, motor.Handler.JumpCount);
         Step(context, motor, Fly(-Vector2d.Forward));
         Assert.True(motor.Velocity.Y < Fixed64.Zero);
         Assert.True(profile.Fly!.IsFlying);
         Assert.False(profile.Fall!.IsFalling);
-        Assert.True(motor.Locomotion.IsCoolingDown);
+        Assert.True(motor.Handler.IsCoolingDown);
         if (disable)
             profile.Fly.IsEnabled = false;
-        Step(context, motor, default(NavigationInput2D).WithFlight(-Vector2d.Forward, disable ? true : null));
+        Step(context, motor, default(TrekRequest2D).WithFlight(-Vector2d.Forward, disable ? true : null));
         Assert.False(profile.Fly.IsFlying);
         Assert.True(profile.Fall.IsFalling);
         Assert.Equal(Fixed64.FromFraction(1, 16), profile.Jump!.CooldownTimer);
@@ -197,8 +197,8 @@ public sealed partial class NavMotor2DFlightTests
             .WithControlledDescent(Fixed64.One, Fixed64.Two).WithFly(new FlyLocomotion2D(Fixed64.One, (Fixed64)128));
         var jumper = new NavMotor2D(context, NavigationMode2D.SideView, floor, profile, Capabilities);
         var rider = new NavMotor2D(context, NavigationMode2D.SideView, floor, profile.CreateForActor(), Capabilities);
-        var flight = rider.Locomotion;
-        var launch = new NavigationInput2D(Vector2d.Right, true);
+        var flight = rider.Handler;
+        var launch = new TrekRequest2D(Vector2d.Right, true);
         context.Simulate();
         var jump = jumper.PrepareFrameMotion(launch, Vector2d.Right * Fixed64.Quarter);
         jumper.CommitFrameMotion(new NavigationMotionResult2D(jump.Target, NavigationSupportStatus.NoSupport));
@@ -215,16 +215,16 @@ public sealed partial class NavMotor2DFlightTests
         var attached = new NavMotor2D(context, NavigationMode2D.SideView, floor, profile.CreateForActor(), Capabilities);
         var saved = SerializationUtility.SerializeRecord(attached, false);
         SerializationUtility.PopulateRecord(attached, saved, false);
-        Assert.False(attached.Locomotion.IsGrounded);
-        Reject(attached.Locomotion.Fly!, flight.Fly);
+        Assert.False(attached.Handler.IsGrounded);
+        Reject(attached.Handler.Fly!, flight.Fly);
 
         var falling = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile.CreateForActor(), Capabilities);
-        var deploy = default(NavigationInput2D).WithControlledDescent();
+        var deploy = default(TrekRequest2D).WithControlledDescent();
         Step(context, falling, default);
         Step(context, falling, deploy);
         Step(context, rider, Fly(-Vector2d.Forward));
-        Assert.True(falling.Locomotion.Fall!.IsControlledDescending);
-        Reject(flight.Fall!, falling.Locomotion.Fall);
+        Assert.True(falling.Handler.Fall!.IsControlledDescending);
+        Reject(flight.Fall!, falling.Handler.Fall);
         Assert.False(flight.Fall!.IsControlledDescending);
         SerializationUtility.SerializeRecord(rider, false);
 

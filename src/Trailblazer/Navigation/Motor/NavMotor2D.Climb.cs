@@ -19,11 +19,11 @@ public sealed partial class NavMotor2D
     private bool _horizontalDetach;
     private bool _resolvingClimb;
 
-    private bool TryPrepareClimb(in NavigationInput2D input, out NavigationPose2D target)
+    private bool TryPrepareClimb(in TrekRequest2D input, out NavigationPose2D target)
     {
         target = default;
         if ((_capabilities & TraversalCapability.Climb) == 0
-            || Locomotion.Climb is not { IsEnabled: true, CanClimb: true, ClimbResolver: { } resolver } climb)
+            || Handler.Climb is not { IsEnabled: true, CanClimb: true, ClimbResolver: { } resolver } climb)
             return false;
 
         if (!TrySampleClimb(resolver, out var sample) || !sample.Admits(climb, Pose.Center))
@@ -41,7 +41,8 @@ public sealed partial class NavMotor2D
         if (climb.IsClimbing && !climb.IsMantling && sample.AllowDetachJump && AllowsLaunch(input))
             target = PrepareDetach();
         else
-            target = PrepareClimbTravel(climb, sample, input.ClimbDirection.GetValueOrDefault());
+            target = PrepareClimbTravel(climb, sample,
+                input.Rate == TrekRate.Stationary ? default : input.ClimbDirection.GetValueOrDefault());
         return true;
     }
 
@@ -94,11 +95,11 @@ public sealed partial class NavMotor2D
 
     private NavigationPose2D PrepareDetach()
     {
-        var jump = Locomotion.Jump!;
+        var jump = Handler.Jump!;
         var normal = new Vector3d(-_preparedFacing.X, default, default);
         var axis = ClimbControl.DetachDirection(Vector3d.Up, normal, jump.PerpendicularJumpAmount);
         var direction = new Vector2d(axis.X, axis.Y);
-        var velocity = direction * Locomotion.Profile.Settings.JumpSpeed;
+        var velocity = direction * Handler.Profile.Settings.JumpSpeed;
         // Classify the representable step. An impulse can round to horizontal or disappear entirely.
         var step = velocity * _context.DeltaTime;
         if (step == Vector2d.Zero)

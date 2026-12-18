@@ -22,7 +22,7 @@ public readonly struct NavigationWaterContact2D
         SurfaceLevel = surfaceLevel;
     }
 
-    /// <summary>A confirmed absence of liquid in either mode. Use null on the result when no sample is available.</summary>
+    /// <summary>A confirmed absence of liquid in either mode. Use null on the condition when no sample is available.</summary>
     public static NavigationWaterContact2D Dry => default;
 
     /// <summary>Reports top-down liquid contact with host-supplied underwater exposure.</summary>

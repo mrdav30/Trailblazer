@@ -38,14 +38,14 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         using var actor = new GravitasNavigator2D(profile, navigation, body, MapId,
             new Guid("47e86613-079a-4664-ae5b-741d81006ad7"), WithCapabilities(TraversalCapability.Fly));
 
-        var flight = default(NavigationInput2D).WithFlight(Vector2d.Right, true);
+        var flight = default(TrekRequest2D).WithFlight(Vector2d.Right, true);
         AssertWallRestart(navigation, physics, actor, wall, flight);
         actor.LastSupportQueryWork.Should().BeNull();
         actor.TryReplaceNavigationProfile(WithCapabilities(TraversalCapability.Fly | TraversalCapability.Jump))
             .Should().Be(NavigationProfileReplacementStatus.Applied);
-        actor.Locomotion.Fly!.IsFlying.Should().BeTrue();
+        actor.Motor.Handler.Fly!.IsFlying.Should().BeTrue();
         actor.TryReplaceNavigationProfile(CircleProfile).Should().Be(NavigationProfileReplacementStatus.Applied);
-        actor.Locomotion.Fly.IsFlying.Should().BeFalse();
+        actor.Motor.Handler.Fly.IsFlying.Should().BeFalse();
         AssertHorizontalStep(navigation, physics, actor, flight, requested: 0, accepted: 0);
     }
 
@@ -72,9 +72,9 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
                 return NavigationWaterContact2D.TopDown(submerged: true);
             });
         var water = new WaterLocomotion2D((Fixed64)12, (Fixed64)64, waterDragFactor: Fixed64.Zero);
-        actor.SetLocomotionProfile(actor.Locomotion.Profile.WithWater(water));
+        actor.SetLocomotionProfile(actor.Motor.Handler.Profile.WithWater(water));
         actor.RefreshSupport();
-        var swim = default(NavigationInput2D).WithSwim(Vector2d.Right);
+        var swim = default(TrekRequest2D).WithSwim(Vector2d.Right);
         AssertWallRestart(navigation, physics, actor, wall, swim);
         samples.Should().Be(5);
         water.IsSwimming.Should().BeTrue();
@@ -138,17 +138,17 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         var body = CreateCircle(physics, -Vector2d.Right * Fixed64.FromFraction(3, 2));
         using var navigator = CreateNavigator(navigation, body,
             new Guid("bc88e928-c4e5-41ae-b1c1-183dd90b24a6"), (Fixed64)12);
-        navigator.SetLocomotionProfile(navigator.Locomotion.Profile.WithMove(
+        navigator.SetLocomotionProfile(navigator.Motor.Handler.Profile.WithMove(
             new MoveLocomotion2D((Fixed64)64, (Fixed64)16, (Fixed64)32, (Fixed64)8)));
 
-        AssertWallRestart(navigation, physics, navigator, wall, new NavigationInput2D(Vector2d.Right, false));
-        AssertHorizontalStep(navigation, physics, navigator, new NavigationInput2D(Vector2d.Zero, false),
+        AssertWallRestart(navigation, physics, navigator, wall, new TrekRequest2D(Vector2d.Right, false));
+        AssertHorizontalStep(navigation, physics, navigator, new TrekRequest2D(Vector2d.Zero, false),
             requested: 2, accepted: 2);
         AssertHorizontalStep(navigation, physics, navigator, default, requested: 0, accepted: 0);
     }
 
     private static void AssertWallRestart(TrailblazerWorldContext navigation, GravitasWorldContext physics,
-        GravitasNavigator2D navigator, LSAABBoxCollider2D wall, NavigationInput2D input)
+        GravitasNavigator2D navigator, LSAABBoxCollider2D wall, TrekRequest2D input)
     {
         // Each motor gains 4 units/s per frame. Only accepted travel can carry over.
         AssertHorizontalStep(navigation, physics, navigator, input, requested: 4, accepted: 4);
@@ -160,7 +160,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
     }
 
     private static void AssertHorizontalStep(TrailblazerWorldContext navigation, GravitasWorldContext physics,
-        GravitasNavigator2D navigator, NavigationInput2D input, int requested, int accepted)
+        GravitasNavigator2D navigator, TrekRequest2D input, int requested, int accepted)
     {
         var previous = navigator.Pose.Center;
         navigation.Simulate();

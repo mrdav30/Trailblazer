@@ -1,0 +1,101 @@
+using System;
+using FixedMathSharp;
+using FluentAssertions;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
+using Xunit;
+
+namespace Trailblazer.Tests.Navigation;
+
+public sealed partial class Navigator2DSupportTests
+{
+    [Theory]
+    [InlineData(NavigationMode2D.TopDown, false)]
+    [InlineData(NavigationMode2D.SideView, true)]
+    public void ManualTravelPreservesAnalogInputAndAppliesRateOnce(NavigationMode2D mode, bool gradual)
+    {
+        using var context = Scene(mode);
+        bool side = mode == NavigationMode2D.SideView;
+        var condition = side ? new TrekCondition2D(NavigationSupportStatus.Found, Ground)
+            : new TrekCondition2D(NavigationSupportStatus.NotApplicable);
+        var settings = side ? Settings : NavigationMotorSettings2D.TopDown((Fixed64)4);
+        var profile = new LocomotionProfile2D(settings);
+        if (gradual)
+            profile = profile.WithMove(new MoveLocomotion2D((Fixed64)128, (Fixed64)128));
+        var motor = new NavMotor2D(context, mode, new NavigationMotionResult2D(default, condition), profile);
+        var input = new TrekRequest2D(Vector2d.Right * Fixed64.Half, false);
+        Assert.Throws<ArgumentException>(() => input.WithRate((TrekRate)255));
+        var slower = input.WithRate(TrekRate.Moderate);
+        input.Rate.Should().Be(TrekRate.Fast);
+        slower.WithJumpHeld().WithControlledDescent().WithClimb(default)
+            .WithFlightPermission(false).WithFlight(Vector2d.Zero, false).WithSwim(default)
+            .Rate.Should().Be(TrekRate.Moderate);
+        Travel(input, Fixed64.Two);
+        Travel(slower, Fixed64.One);
+        Travel(input.WithRate(TrekRate.Stationary), Fixed64.Zero);
+        Travel(input.WithRate(TrekRate.Slow), Fixed64.FromFraction(1, 10) * (Fixed64)4);
+
+        void Travel(TrekRequest2D request, Fixed64 speed)
+        {
+            context.Simulate();
+            var next = motor.PrepareFrameMotion(request);
+            var distance = next.Target.Center.X - motor.Pose.Center.X;
+            distance.Should().Be(speed * context.DeltaTime);
+            motor.CommitFrameMotion(new NavigationMotionResult2D(next.Target, condition));
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void RateChangesPreserveGuidanceUntilAnExplicitStop(PathAlgorithm algorithm, bool gradual)
+    {
+        using var context = GuidedStepScene(flat: true);
+        var profile = new LocomotionProfile2D(Settings);
+        if (gradual)
+            profile = profile.WithMove(new MoveLocomotion2D((Fixed64)128, (Fixed64)128));
+        using var host = new Host(profile, context);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        ApplySideView(host, algorithm: algorithm).Should().Be(NavigationGuideStatus.Success);
+        Step(context, host, default);
+        Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        host.Pose.Center.Should().Be(Vector2d.Zero);
+        Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Moderate));
+        var first = Vector2d.Right * Fixed64.FromFraction(1, 8);
+        host.Pose.Center.Should().Be(first);
+        Step(context, host, default);
+        host.Pose.Center.Should().Be(first + Vector2d.Right * Fixed64.Quarter);
+        Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
+        host.GuidanceStatus.Should().BeNull();
+    }
+
+    [Fact]
+    public void ComposedMotorCannotBypassTheNavigatorFrame()
+    {
+        using var context = Scene();
+        using var host = new Host(context);
+        var motor = host.Motor;
+        var floor = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.Found, Ground);
+        var saved = SerializationUtility.SerializeRecord(motor, false);
+        Assert.Throws<InvalidOperationException>(() => motor.SetLocomotionProfile(new LocomotionProfile2D(Settings)));
+        Assert.Throws<InvalidOperationException>(() => motor.RefreshSupport(floor));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, saved, false));
+        host.Sample(Ground);
+        host.RefreshSupport();
+        context.Simulate();
+        Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(default));
+        host.PrepareFrameMotion(Vector2d.Right);
+        Assert.Throws<InvalidOperationException>(motor.AbortFrameMotion);
+        Assert.Throws<InvalidOperationException>(() => motor.CommitFrameMotion(floor));
+        motor.HasPreparedMotion.Should().BeTrue();
+        host.Accept(host.Request.Target.Center, Ground);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        motor.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
+        motor.Handler.IsGrounded.Should().BeTrue();
+        motor.HasPreparedMotion.Should().BeFalse();
+    }
+}

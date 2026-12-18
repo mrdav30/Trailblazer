@@ -3,6 +3,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -54,7 +55,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedScene(MediaMap(NavigationMode2D.SideView, TraversalMedium.Gas));
         using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
-        var input = default(NavigationInput2D).WithFlightPermission(true);
+        var input = default(TrekRequest2D).WithFlightPermission(true);
         host.ApplySideViewGuidedTrekRequest(UpperVolume, UpperVolume, SideViewPolicy, algorithm, MediaBudget)
             .Should().Be(NavigationGuideStatus.InvalidStart);
         WithNoSnapshots(context, () => host.ApplySideViewGuidedTrekRequest(GuidedAddress(1), UpperVolume,
@@ -107,7 +108,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(1), UpperVolume, SideViewPolicy, PathAlgorithm.AStar,
             MediaBudget).Should().Be(NavigationGuideStatus.Success);
-        var grant = new NavigationInput2D(null, true, blockJump: true).WithFlightPermission(true);
+        var grant = new TrekRequest2D(null, true, blockJump: true).WithFlightPermission(true);
         Step(context, host, grant);
         if (displaced)
         {
@@ -153,8 +154,8 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
         host.GuidanceStatus.Should().BeNull();
-        host.Locomotion.Water!.IsInLiquid.Should().BeTrue();
-        host.Locomotion.Water.IsSwimming.Should().BeFalse();
+        host.Motor.Handler.Water!.IsInLiquid.Should().BeTrue();
+        host.Motor.Handler.Water.IsSwimming.Should().BeFalse();
     }
 
     [Theory]
@@ -165,7 +166,7 @@ public sealed partial class Navigator2DSupportTests
         using var context = GuidedScene(MediaMap(NavigationMode2D.SideView, TraversalMedium.Gas));
         using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
         if (!waterEnabled)
-            host.SetLocomotionProfile(host.Locomotion.Profile.WithoutWater());
+            host.SetLocomotionProfile(host.Motor.Handler.Profile.WithoutWater());
         var wet = NavigationWaterContact2D.SideView(Fixed64.Two);
         host.Result = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NoSupport, water: wet);
         host.RefreshSupport();
@@ -174,14 +175,14 @@ public sealed partial class Navigator2DSupportTests
         for (int frame = 0; frame < 2; frame++)
         {
             context.Simulate();
-            host.PrepareFrameMotion(default(NavigationInput2D).WithFlightPermission(true));
+            host.PrepareFrameMotion(default(TrekRequest2D).WithFlightPermission(true));
             host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport, water: wet);
             host.CommitFrameMotion();
             context.LateSimulate();
         }
         host.GuidanceStatus.Should().Be(waterEnabled ? NavigationGuideStatus.Pending : NavigationGuideStatus.Success);
         host.Pose.Center.Y.Should().Be(waterEnabled ? Fixed64.Zero : Fixed64.Quarter);
-        host.Locomotion.Fly!.IsFlying.Should().Be(!waterEnabled);
+        host.Motor.Handler.Fly!.IsFlying.Should().Be(!waterEnabled);
     }
 
     private static void WithNoSnapshots(TrailblazerWorldContext context, Action action)

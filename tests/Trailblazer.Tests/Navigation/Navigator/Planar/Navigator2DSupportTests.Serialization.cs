@@ -34,7 +34,7 @@ public sealed partial class Navigator2DSupportTests
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
         host.LastCommittedCell!.Value.Address.Should().Be(GuidedAddress(1));
         for (int i = 0; i < 12 && !host.HasArrived; i++)
-            Step(context, host, default(NavigationInput2D).WithFlightPermission(true));
+            Step(context, host, default(TrekRequest2D).WithFlightPermission(true));
         host.HasArrived.Should().BeTrue();
         host.LastCommittedCell!.Value.Address.Should().Be(UpperVolume);
     }
@@ -59,7 +59,7 @@ public sealed partial class Navigator2DSupportTests
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(1), destination, SideViewPolicy, PathAlgorithm.AStar,
             MediaBudget).Should().Be(NavigationGuideStatus.Success);
         for (int i = 0; i < 16 && !host.HasArrived; i++)
-            Step(context, host, default(NavigationInput2D).WithFlightPermission(true));
+            Step(context, host, default(TrekRequest2D).WithFlightPermission(true));
         host.HasArrived.Should().BeTrue();
         host.LastCommittedCell!.Value.Address.Should().Be(destination);
 
@@ -92,7 +92,7 @@ public sealed partial class Navigator2DSupportTests
         var home = GuidedAddress(0);
         var entry = GuidedAddress(1);
         var contact = medium == TraversalMedium.Liquid ? NavigationWaterContact2D.SideView(Fixed64.Two) : NavigationWaterContact2D.Dry;
-        var permission = default(NavigationInput2D).WithFlightPermission(medium == TraversalMedium.Gas);
+        var permission = default(TrekRequest2D).WithFlightPermission(medium == TraversalMedium.Gas);
         using var sourceContext = GuidedScene(MediaMap(mode, medium));
         using var source = MediaHost(sourceContext, mode, medium, Vector2d.Right + Vector2d.Forward);
         source.Result = Sample(source.Pose);
@@ -184,10 +184,10 @@ public sealed partial class Navigator2DSupportTests
         using var restored = new Host(targetProfile.WithJump(), restoredContext);
         source.Sample(Ground);
         source.RefreshSupport();
-        Step(context, source, new NavigationInput2D(null, true));
+        Step(context, source, new TrekRequest2D(null, true));
         source.Sample(null);
         source.RefreshSupport();
-        var hold = default(NavigationInput2D).WithJumpHeld().WithControlledDescent();
+        var hold = default(TrekRequest2D).WithJumpHeld().WithControlledDescent();
         Step(context, source, hold);
         Step(restoredContext, restored, default);
         Step(restoredContext, restored, default);
@@ -199,20 +199,20 @@ public sealed partial class Navigator2DSupportTests
         var damaged = SerializationUtility.RemovePayloadEntry(snapshot, memoryPack, "Motor", "Jump", "JumpStartTime");
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(restored, damaged, memoryPack));
         restored.Pose.Should().Be(before);
-        restored.Locomotion.IsHoldingJump.Should().BeFalse();
-        restored.Locomotion.IsCoolingDown.Should().BeFalse();
+        restored.Motor.Handler.IsHoldingJump.Should().BeFalse();
+        restored.Motor.Handler.IsCoolingDown.Should().BeFalse();
         SerializationUtility.PopulateRecord(restored, snapshot, memoryPack);
-        restored.Locomotion.Move.Should().BeSameAs(targetProfile.Move);
-        restored.Locomotion.Jump.Should().BeSameAs(targetProfile.Jump);
-        restored.Locomotion.IsHoldingJump.Should().BeTrue();
-        restored.Locomotion.IsCoolingDown.Should().BeTrue();
+        restored.Motor.Handler.Move.Should().BeSameAs(targetProfile.Move);
+        restored.Motor.Handler.Jump.Should().BeSameAs(targetProfile.Jump);
+        restored.Motor.Handler.IsHoldingJump.Should().BeTrue();
+        restored.Motor.Handler.IsCoolingDown.Should().BeTrue();
         for (int i = 2; i <= 9; i++)
         {
             Step(context, source, hold);
             Step(restoredContext, restored, hold);
             restored.Pose.Should().Be(source.Pose);
             restored.Velocity.Y.Should().Be(i <= 4 ? (Fixed64)4 : (Fixed64)(8 - i));
-            restored.Locomotion.IsCoolingDown.Should().Be(i < 8 || i == 9);
+            restored.Motor.Handler.IsCoolingDown.Should().Be(i < 8 || i == 9);
         }
     }
 
@@ -228,7 +228,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = new Host(profile, context);
         host.Sample(Ground);
         host.RefreshSupport();
-        Step(context, host, new NavigationInput2D(-Vector2d.Right, true));
+        Step(context, host, new TrekRequest2D(-Vector2d.Right, true));
 
         using var document = JsonDocument.Parse((string)SerializationUtility.SerializeRecord(host, useMemoryPack: false));
         var root = document.RootElement;
@@ -256,14 +256,14 @@ public sealed partial class Navigator2DSupportTests
         source.Sample(new NavigationSupport2D(default, Vector2d.Forward, default, carrier));
         source.RefreshSupport();
         source.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, default);
-        var left = new NavigationInput2D(-Vector2d.Right, false);
+        var left = new TrekRequest2D(-Vector2d.Right, false);
         sourceContext.Simulate();
         source.PrepareFrameMotion(left);
         source.Accept(source.Request.Target.Center, Ground);
         source.CommitFrameMotion();
         sourceContext.LateSimulate();
         source.Velocity.Should().Be(Vector2d.Right * (Fixed64)3);
-        source.Locomotion.MoveVelocity.Should().Be(-Vector2d.Right);
+        source.Motor.Handler.MoveVelocity.Should().Be(-Vector2d.Right);
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
 
         // The absent air cap and an explicit zero are different even while the saved actor is grounded.
@@ -272,12 +272,12 @@ public sealed partial class Navigator2DSupportTests
         target.RefreshSupport();
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, payload, memoryPack));
         target.Pose.Center.Should().Be(Vector2d.Zero);
-        target.Locomotion.MoveVelocity.Should().Be(Vector2d.Zero);
+        target.Motor.Handler.MoveVelocity.Should().Be(Vector2d.Zero);
         target.IsGrounded.Should().BeTrue();
         target.SetLocomotionProfile(ProfileFor(Fixed64.Zero));
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
         target.Velocity.Should().Be(source.Velocity);
-        target.Locomotion.MoveVelocity.Should().Be(-Vector2d.Right);
+        target.Motor.Handler.MoveVelocity.Should().Be(-Vector2d.Right);
         target.Sample(Ground);
         target.RefreshSupport();
         Step(sourceContext, source, left);
@@ -332,7 +332,7 @@ public sealed partial class Navigator2DSupportTests
         static void Turn(TrailblazerWorldContext context, Host host)
         {
             context.Simulate();
-            host.PrepareFrameMotion(new NavigationInput2D(null, false, Vector2d.Forward));
+            host.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Forward));
             host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NotApplicable);
             host.CommitFrameMotion();
             context.LateSimulate();
@@ -470,7 +470,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Fall", "ControlledDescentControlMultiplier"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack,
-                host.Locomotion.Profile.Settings.MoveSpeed + Fixed64.One, "Motor", "MoveSpeed"),
+                host.Motor.Handler.Profile.Settings.MoveSpeed + Fixed64.One, "Motor", "MoveSpeed"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, Fixed64.One, "Motor", "Rotation"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, -1, "Motor", "CarrierId"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, (NavigationAcquisitionMode)127, "AcquisitionMode"),
@@ -491,7 +491,7 @@ public sealed partial class Navigator2DSupportTests
         var before = host.Pose;
         var beforeVelocity = host.Velocity;
         var beforeFacing = host.Facing;
-        var locomotion = host.Locomotion;
+        var locomotion = host.Motor.Handler;
         var beforeProfile = locomotion.Profile;
         var priorCell = host.LastCommittedCell;
         var priorCost = host.GuideCost;
@@ -501,7 +501,7 @@ public sealed partial class Navigator2DSupportTests
             host.Pose.Should().Be(before);
             host.Velocity.Should().Be(beforeVelocity);
             host.Facing.Should().Be(beforeFacing);
-            host.Locomotion.Profile.Should().Be(beforeProfile);
+            host.Motor.Handler.Profile.Should().Be(beforeProfile);
             host.LastCommittedCell.Should().Be(priorCell);
             host.GuideCost.Should().Be(priorCost);
             context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(1);
@@ -523,7 +523,7 @@ public sealed partial class Navigator2DSupportTests
         context.Simulate();
         host.PrepareFrameMotion();
         SerializationUtility.PopulateRecord(host, payload, memoryPack);
-        host.Locomotion.Should().BeSameAs(locomotion);
+        host.Motor.Handler.Should().BeSameAs(locomotion);
         host.Pose.Should().Be(before);
         host.Support.Should().BeNull();
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);
@@ -577,7 +577,7 @@ public sealed partial class Navigator2DSupportTests
         static void TryJump(TrailblazerWorldContext context, PostureHost host)
         {
             context.Simulate();
-            host.PrepareFrameMotion(new NavigationInput2D(null, true, -Vector2d.Right));
+            host.PrepareFrameMotion(new TrekRequest2D(null, true, -Vector2d.Right));
             host.CommitFrameMotion();
             context.LateSimulate();
         }
@@ -604,23 +604,23 @@ public sealed partial class Navigator2DSupportTests
 
         // At 16 Hz a quarter turn moves the anchor (+2, -2) units/s. Add (+4, +3) from Move and Jump.
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Right, true));
+        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right, true));
         host.Request.Target.Center.Should().Be(new Vector2d(Fixed64.FromFraction(6, 16), Fixed64.FromFraction(1, 16)));
-        host.Locomotion.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Zero);
+        host.Motor.Handler.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Zero);
         host.Accept(host.Request.Target.Center, null);
         host.CommitFrameMotion();
         context.LateSimulate();
         host.Velocity.Should().Be(new Vector2d(6, 1));
-        host.Locomotion.Platform.FramePlatformVelocity.Should().Be(Fixed64.Two);
+        host.Motor.Handler.Platform.FramePlatformVelocity.Should().Be(Fixed64.Two);
         var snapshot = SerializationUtility.SerializeRecord(host, memoryPack);
 
         restoredContext.Simulate();
         restoredContext.LateSimulate();
         SerializationUtility.PopulateRecord(restored, snapshot, memoryPack);
-        restored.Locomotion.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Two);
+        restored.Motor.Handler.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Two);
         restored.Sample(null);
         restored.RefreshSupport();
-        var left = new NavigationInput2D(-Vector2d.Right, false);
+        var left = new TrekRequest2D(-Vector2d.Right, false);
         Step(context, host, left);
         Step(restoredContext, restored, left);
         restored.Pose.Should().Be(host.Pose);
@@ -657,7 +657,7 @@ public sealed partial class Navigator2DSupportTests
         host.CarrierPose = next;
         Vector2d.TryGetRelativeOffset(next.Center, anchor, next.RotationRadians,
             prior.Center, anchor, prior.RotationRadians, out var expected).Should().BeTrue();
-        Step(context, host, new NavigationInput2D(Vector2d.Zero, false));
+        Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
         host.Pose.Center.Should().Be(expected);
 
         SerializationUtility.PopulateRecord(host, payload, memoryPack);
@@ -665,7 +665,7 @@ public sealed partial class Navigator2DSupportTests
             new NavigationCarrier2D(7, 11, next, Vector2d.Zero)));
         host.RefreshSupport();
         host.Support!.Value.Carrier!.Value.LocalAnchor.Should().Be(Vector2d.Zero);
-        Step(context, host, new NavigationInput2D(Vector2d.Zero, false));
+        Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
         host.Pose.Center.Should().Be(Vector2d.Zero);
 
         SerializationUtility.PopulateRecord(host, payload, memoryPack);
@@ -698,7 +698,7 @@ public sealed partial class Navigator2DSupportTests
         using var target = new Host(targetContext);
         target.Sample(Ground);
         target.RefreshSupport();
-        Step(targetContext, target, new NavigationInput2D(Vector2d.Zero, false));
+        Step(targetContext, target, new TrekRequest2D(Vector2d.Zero, false));
         var previous = GridOccupantManager.GetOccupiedIndices(targetContext.World, target);
         previous.Should().ContainSingle();
         var destination = new Vector3d(Fixed64.One, Fixed64.One, Fixed64.Zero);
@@ -725,7 +725,7 @@ public sealed partial class Navigator2DSupportTests
         using var target = new Host(targetContext);
         target.Sample(Ground);
         target.RefreshSupport();
-        Step(targetContext, target, new NavigationInput2D(Vector2d.Zero, false));
+        Step(targetContext, target, new TrekRequest2D(Vector2d.Zero, false));
         GridOccupantManager.GetOccupiedIndices(targetContext.World, target).Should().ContainSingle();
         var payload = SerializationUtility.SerializeRecord(source, false);
         SerializationUtility.PopulateRecord(target, payload, false);

@@ -79,7 +79,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         var initialSupport = profile.Mode == NavigationMode2D.TopDown
             ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
         _motor = new NavMotor2D(context, profile.Mode, new NavigationMotionResult2D(initialPose, initialSupport),
-            locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot);
+            locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot) { NavigatorOwned = true };
         _medium = medium;
         GlobalId = globalId;
         try
@@ -88,7 +88,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         catch
         {
-            Locomotion.Detach();
+            _motor.Handler.Detach();
             throw;
         }
         context.World.OnReset += ResetNavigation;
@@ -110,8 +110,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     /// <summary>Gets velocity derived from accepted displacement and the prepared timestep.</summary>
     public Vector2d Velocity => _motor.Velocity;
 
-    /// <summary>Gets this actor's native planar locomotion handler.</summary>
-    public LocomotionHandler2D Locomotion => _motor.Locomotion;
+    /// <summary>Gets the controller-owned motor. Use the Navigator for frame operations and profile replacement.</summary>
+    public NavMotor2D Motor => _motor;
 
     /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
     public Vector2d Facing => _motor.Facing;
@@ -144,11 +144,11 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     /// The host resolves manual motion. Guided targets also pass the navigation sweep.
     /// </remarks>
     public void PrepareFrameMotion(Vector2d? move = null)
-        => PrepareFrameMotion(new NavigationInput2D(move, false));
+        => PrepareFrameMotion(new TrekRequest2D(move, false));
 
     /// <summary>Stages native movement, facing, jump, flight, climbing or swimming without publishing accepted state.</summary>
     /// <remarks>Manual water, climb and flight commands take priority in that order. Use WithFlightPermission for a guided Gas leg.</remarks>
-    public void PrepareFrameMotion(in NavigationInput2D input)
+    public void PrepareFrameMotion(in TrekRequest2D input)
     {
         EnsureIdle();
         _motor.ValidateInput(input);
@@ -156,7 +156,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         try
         {
             // Defer passive water until we know whether the guide supplies a swim command.
-            bool manualMove = input.Move.HasValue && Locomotion.Move.IsEnabled;
+            bool manualMove = input.Move.HasValue && _motor.Handler.Move.IsEnabled;
             bool volume = !manualMove && HasVolumeIntent;
             if (_motor.TryPrepareManualMotion(input, out var manual, deferPassiveWater: volume))
             {
@@ -189,10 +189,10 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                         if (_binding.Mode == NavigationMode2D.SideView)
                         {
                             carrierSampled = true;
-                            _sideViewStagePrepared = TryPrepareSideViewStage(guide, out center);
+                            _sideViewStagePrepared = TryPrepareSideViewStage(guide, input.Rate, out center);
                         }
                         else
-                            center = PrepareGuidedCenter(new NavigationTopDownGuideLease(guide), out _mayAdvance);
+                            center = PrepareGuidedCenter(new NavigationTopDownGuideLease(guide), input.Rate, out _mayAdvance);
                     }
                 }
             }
@@ -284,10 +284,10 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _context.World.OnReset -= ResetNavigation;
         _resetHook.Dispose();
         ResetNavigation();
-        Locomotion.Detach();
+        _motor.Handler.Detach();
     }
 
-    private Vector2d PrepareGuidedCenter(NavigationTopDownGuideLease guide, out bool mayAdvance)
+    private Vector2d PrepareGuidedCenter(NavigationTopDownGuideLease guide, TrekRate rate, out bool mayAdvance)
     {
         mayAdvance = false;
         var status = guide.TryGetCurrentStep(out var address, out Vector2d waypoint);
@@ -318,7 +318,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 return waypoint;
             }
         }
-        if (!TryGetStepTarget(waypoint, out Vector2d target, out _))
+        if (!TryGetStepTarget(waypoint, rate, out Vector2d target, out _))
         {
             GuidanceStatus = NavigationGuideStatus.CostOverflow;
             return Pose.Center;
@@ -351,14 +351,14 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         return target;
     }
 
-    private bool TryGetStepTarget(Vector2d waypoint, out Vector2d target, out Fixed64 distance)
+    private bool TryGetStepTarget(Vector2d waypoint, TrekRate rate, out Vector2d target, out Fixed64 distance)
     {
         target = Pose.Center;
         distance = default;
         if (!Vector2d.TrySubtract(waypoint, Pose.Center, out Vector2d delta)
             || !delta.TryGetMagnitudeCeiling(out Fixed64 length))
             return false;
-        distance = _motor.PrepareGuideDistance(delta, length, _context.DeltaTime);
+        distance = _motor.PrepareGuideDistance(delta, length, _context.DeltaTime, rate);
         target = Pose.Center + NavMotor2D.LimitStep(delta, length, distance);
         return true;
     }

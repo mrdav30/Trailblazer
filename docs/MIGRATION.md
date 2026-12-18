@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+### Update motor calls and swimming rates
+
+Rebuild hosts, subclasses and adapters together. Both motor families now expose
+their modules through `Handler`. Import `Trailblazer.Navigation.Motor` for
+`TrekRequest2D` and `TrekCondition2D`. Update planar calls before running the
+next fixed step.
+
+| Previous                                                 | Current                                                                                |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `new NavigationInput2D(move, false)`                     | `new TrekRequest2D(move, false)`                                                       |
+| `motor.Locomotion`                                       | `motor.Handler`                                                                        |
+| `navigator2D.Locomotion`                                 | `navigator2D.Motor.Handler`                                                            |
+| `result.SupportStatus`, `result.Support`, `result.Water` | `result.Condition.SupportStatus`, `result.Condition.Support`, `result.Condition.Water` |
+
+The existing `NavigationMotionResult2D(pose, status, support, water)`
+constructor still works. You can also pass a `TrekCondition2D` sampled at that
+pose. Use a named status such as `NavigationSupportStatus.NotApplicable` in
+place of an untyped `default` second argument.
+
+- **Planar speed.** Existing movement keeps full speed. Use
+  `request.WithRate(TrekRate.Moderate)` for half speed. Leave Move absent to
+  retain guidance. See
+  [motor inputs](site/guides/NavMotor.md#drive-a-planar-motor-directly).
+- **Spatial swimming.** Set `request.Rate = TrekRate.Fast` if you relied on full
+  swim speed. Stationary now stops voluntary ascent and descent too. Slow and
+  Moderate scale all axes using the same ratios as flight. Check breach timing
+  and regenerate replays that depend on the old behavior. The spatial
+  `MaxHoritzontalSpeedInDirection` query also returns zero for stationary or
+  unknown rates when facing backwards.
+- **Controller ownership.** Read `navigator.Motor` in spatial subclasses and
+  override `CreateLocomotionProfile()` for initial tuning. The backing field is
+  no longer available to external subclasses. Drive, refresh and restore a
+  composed actor through its Navigator. Use
+  `navigator2D.SetLocomotionProfile(profile)` between frames for planar
+  replacement. Direct lifecycle calls and loading into the owned motor throw
+  `InvalidOperationException`. Recover a failed spatial frame through controller
+  reset and initialization or a valid host checkpoint. Standalone motors retain
+  their abort operations.
+
+This change requires no saved-record conversion. Restore the complete
+controller, including its nested motor, to preserve frame ownership.
+
 ### Commit a guided landing before completing the action
 
 Rebuild hosts and adapters together. Move spatial
@@ -228,8 +270,8 @@ var settings = NavigationMotorSettings2D.SideView(
     moveSpeed: (Fixed64)2, jumpSpeed: (Fixed64)4);
 
 // After construction
-navigator.Locomotion.Forces.GravityForce = (Fixed64)10;
-navigator.Locomotion.Forces.TerminalVelocity = null;
+navigator.Motor.Handler.Forces.GravityForce = (Fixed64)10;
+navigator.Motor.Handler.Forces.TerminalVelocity = null;
 ```
 
 - Use `NavigationMotorSettings2D.TopDown(moveSpeed, turnRateRadians)` for
@@ -291,15 +333,15 @@ Refresh support after loading.
 
 Install [`WithFly()`](site/guides/Navigator.md#fly-in-either-planar-mode), give
 the body `TraversalCapability.Fly`, and send direction and a fresh host grant
-with `NavigationInput2D.WithFlight` each manual step. Existing profiles keep
+with `TrekRequest2D.WithFlight` each manual step. Existing profiles keep
 ordinary movement. Admitted manual flight replaces the current guide without
 completing a held action.
 
 ### Supply physical water contact for swimming
 
 Install [`WithWater()`](site/guides/Navigator.md#swim-in-either-planar-mode),
-grant `TraversalCapability.Swim` and send `NavigationInput2D.WithSwim` for
-active control. Return a `NavigationWaterContact2D` on each accepted
+grant `TraversalCapability.Swim` and send `TrekRequest2D.WithSwim` for active
+control. Return a `NavigationWaterContact2D` on each accepted
 `NavigationMotionResult2D`, or supply the `waterContact` lookup when
 constructing `GravitasNavigator2D`. A missing sample suspends exposure. Return
 `Dry` to confirm an exit. Refresh contact after loading.
@@ -313,9 +355,9 @@ calls can omit the optional arguments.
 For [manual climbing](site/guides/Navigator.md#climb-a-side-view-ladder),
 install `WithClimb()`, grant `TraversalCapability.Climb`, and bind
 `ClimbLocomotion2D.ClimbResolver` on each actor. Rebuild consumers of
-`NavigationInput2D` for its new signed axis. Existing authored ladder actions
-keep their completion workflow. Sending `WithClimb` and successfully grabbing
-the ladder cancels that action.
+`TrekRequest2D` for its new signed axis. Existing authored ladder actions keep
+their completion workflow. Sending `WithClimb` and successfully grabbing the
+ladder cancels that action.
 
 ### Guide planar actors across media
 

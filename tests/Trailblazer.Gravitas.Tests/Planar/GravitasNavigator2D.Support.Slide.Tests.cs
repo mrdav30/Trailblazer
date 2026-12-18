@@ -41,7 +41,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.Support!.Value.Normal.Should().Be(new Vector2d(Diagonal * downhill, Diagonal));
         actor.Support.Value.Friction.Should().Be(material.DynamicFriction);
         actor.IsGrounded.Should().BeFalse();
-        actor.Locomotion.Slide!.IsSliding.Should().BeTrue();
+        actor.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
 
         AdvanceRider(navigation, physics, actor);
 
@@ -53,13 +53,13 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.Velocity.Should().Be(travel * (Fixed64)16);
         AssertAcceptedPose(actor, start + travel);
         actor.IsGrounded.Should().BeFalse();
-        actor.Locomotion.Slide.IsSliding.Should().BeTrue();
+        actor.Motor.Handler.Slide.IsSliding.Should().BeTrue();
 
         ramp.Deactivate();
         actor.RefreshSupport();
         actor.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
         actor.Support.Should().BeNull();
-        actor.Locomotion.Slide.IsSliding.Should().BeFalse();
+        actor.Motor.Handler.Slide.IsSliding.Should().BeFalse();
         AdvanceRider(navigation, physics, actor);
         actor.Velocity.Y.Should().BeLessThan(Fixed64.Zero);
     }
@@ -77,7 +77,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         AddBox(physics, start - Vector2d.Forward * (Fixed64.One + Fixed64.Half + floorDrop), new Vector2d(9, 1));
         using var actor = CreateSlider(navigation, physics, start, Fixed64.FromFraction(1, 64));
         actor.RefreshSupport();
-        actor.Locomotion.Slide!.IsSliding.Should().BeTrue();
+        actor.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
 
         navigation.Simulate();
         physics.Simulate();
@@ -93,7 +93,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.Velocity.Y.Should().Be(-Fixed64.One);
         actor.Support!.Value.Normal.Should().Be(Vector2d.Forward);
         actor.IsGrounded.Should().BeTrue();
-        actor.Locomotion.Slide.IsSliding.Should().BeFalse();
+        actor.Motor.Handler.Slide.IsSliding.Should().BeFalse();
         AdvanceRider(navigation, physics, actor);
         actor.Velocity.Should().Be(Vector2d.Zero);
     }
@@ -110,17 +110,17 @@ public sealed partial class GravitasNavigator2DSupportTests
         var start = Vector2d.Forward * (RampContactHeight + Fixed64.FromFraction(1, 64));
         using var actor = CreateSlider(navigation, physics, start, Fixed64.Quarter);
         actor.ConfigureSupportQueryBudget(SupportBudget, new PhysicsQueryScratch(128, 16));
-        actor.Locomotion.Slide!.IsEnabled = false;
+        actor.Motor.Handler.Slide!.IsEnabled = false;
         actor.RefreshSupport();
         var firstPass = actor.LastSupportQueryWork!.Value;
 
-        actor.Locomotion.Slide.IsEnabled = true;
+        actor.Motor.Handler.Slide.IsEnabled = true;
         actor.RefreshSupport();
         actor.LastSupportQueryWork.Should().Be(firstPass);
         actor.Support!.Value.Normal.Should().Be(Vector2d.Forward);
         actor.Support.Value.Point.Y.Should().Be(Fixed64.Zero);
         actor.IsGrounded.Should().BeTrue();
-        actor.Locomotion.Slide.IsSliding.Should().BeFalse();
+        actor.Motor.Handler.Slide.IsSliding.Should().BeFalse();
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var actor = CreateSlider(navigation, physics, start, Fixed64.Quarter);
         var scratch = new PhysicsQueryScratch(128, 16);
         actor.ConfigureSupportQueryBudget(SupportBudget, scratch);
-        actor.Locomotion.Slide!.IsEnabled = false;
+        actor.Motor.Handler.Slide!.IsEnabled = false;
         actor.RefreshSupport();
         actor.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
         var firstPass = actor.LastSupportQueryWork!.Value;
@@ -143,7 +143,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         firstPass.Candidates.Should().BeGreaterThan(0);
         firstPass.Geometry.Should().BeGreaterThan(0);
 
-        var profile = actor.Locomotion.Profile;
+        var profile = actor.Motor.Handler.Profile;
         actor.SetLocomotionProfile(new LocomotionProfile2D(profile.Settings));
         actor.RefreshSupport();
         actor.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
@@ -151,7 +151,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.SetLocomotionProfile(profile);
 
         // The same geometry must now yield a steep hit within the walkable miss's budget.
-        actor.Locomotion.Slide.IsEnabled = true;
+        actor.Motor.Handler.Slide.IsEnabled = true;
         var exact = new PhysicsQueryBudget(firstPass.Discovery, firstPass.Candidates, firstPass.Geometry);
         foreach (var budget in new[]
         {
@@ -164,13 +164,13 @@ public sealed partial class GravitasNavigator2DSupportTests
             actor.RefreshSupport();
             actor.LastSupportQueryExecutionStatus.Should().Be(PhysicsQueryExecutionStatus.Completed);
             actor.LastSupportQueryWork.Should().Be(firstPass);
-            actor.Locomotion.Slide.IsSliding.Should().BeTrue();
+            actor.Motor.Handler.Slide.IsSliding.Should().BeTrue();
 
             actor.ConfigureSupportQueryBudget(budget, scratch);
             actor.RefreshSupport();
             actor.SupportStatus.Should().Be(NavigationSupportStatus.Unavailable);
             actor.Support.Should().BeNull();
-            actor.Locomotion.Slide.IsSliding.Should().BeFalse();
+            actor.Motor.Handler.Slide.IsSliding.Should().BeFalse();
             actor.LastSupportQueryExecutionStatus.Should().Be(PhysicsQueryExecutionStatus.WorkBudgetExceeded);
             var work = actor.LastSupportQueryWork!.Value;
             work.Discovery.Should().BeLessThanOrEqualTo(budget.DiscoveryLimit);
@@ -192,13 +192,13 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var actor = CreateSlider(navigation, physics, Vector2d.Forward, Fixed64.Quarter,
             minimumThreshold ? Fixed64.MinIncrement : Fixed64.Half);
         actor.ConfigureSupportQueryBudget(SupportBudget, new PhysicsQueryScratch(128, 16));
-        actor.Locomotion.Slide!.IsEnabled = false;
+        actor.Motor.Handler.Slide!.IsEnabled = false;
         actor.RefreshSupport();
         var firstPass = actor.LastSupportQueryWork!.Value;
-        actor.Locomotion.Slide.IsEnabled = true;
+        actor.Motor.Handler.Slide.IsEnabled = true;
         actor.RefreshSupport();
         actor.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
-        actor.Locomotion.Slide.IsSliding.Should().BeFalse();
+        actor.Motor.Handler.Slide.IsSliding.Should().BeFalse();
         actor.LastSupportQueryWork.Should().Be(firstPass);
     }
 

@@ -2,6 +2,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -46,7 +47,7 @@ public sealed partial class Navigator2DSupportTests
         Accept(enter, supported: false);
 
         // The acquired route remains valid. The missing locomotion blocks the physical handoff.
-        var profile = host.Locomotion.Profile;
+        var profile = host.Motor.Handler.Profile;
         host.SetLocomotionProfile(flying ? profile.WithoutFly() : profile.WithoutWater());
         host.CompletePendingTransition(enter, canFly: flying).Should().Be(NavigationGuideStatus.InvalidEnd);
         host.CurrentMedium.Should().Be(TraversalMedium.Solid);
@@ -82,7 +83,7 @@ public sealed partial class Navigator2DSupportTests
 
         void AwaitAction(bool supported)
         {
-            var input = default(NavigationInput2D).WithFlightPermission(!supported && flying);
+            var input = default(TrekRequest2D).WithFlightPermission(!supported && flying);
             for (int frame = 0; frame < 128 && !host.PendingTransition.HasValue; frame++)
             {
                 context.Simulate();

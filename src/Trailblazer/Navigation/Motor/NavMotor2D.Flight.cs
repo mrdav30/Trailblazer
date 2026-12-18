@@ -23,23 +23,25 @@ public sealed partial class NavMotor2D
             ? OutsideUnitDisk(direction)
             : direction.X.Abs() > Fixed64.One || direction.Y.Abs() > Fixed64.One, nameof(direction));
 
-    private bool TryPrepareFlight(in NavigationInput2D input, out NavigationPose2D target)
+    private bool TryPrepareFlight(in TrekRequest2D input, out NavigationPose2D target)
     {
         target = default;
         if (input.FlightDirection is not Vector2d direction || input.FlightGranted != true
-            || (_capabilities & TraversalCapability.Fly) == 0 || Locomotion.Fly is not { IsEnabled: true } fly)
+            || (_capabilities & TraversalCapability.Fly) == 0 || Handler.Fly is not { IsEnabled: true } fly)
             return false;
 
         target = PrepareFlight(input, direction, fly);
         return true;
     }
 
-    private NavigationPose2D PrepareFlight(in NavigationInput2D input, Vector2d direction, FlyLocomotion2D fly)
+    private NavigationPose2D PrepareFlight(in TrekRequest2D input, Vector2d direction, FlyLocomotion2D fly)
     {
         // Move and Fly are mutually exclusive. Reuse the same clipped-component reconciliation.
         _preparedFlight = true;
         var delta = _context.DeltaTime;
         var facing = input.Facing ?? direction;
+        if (input.Rate != TrekRate.Fast)
+            direction *= TrekSpeed.Scale(Fixed64.One, input.Rate);
         var current = fly.IsFlying ? fly.FrameVelocity : Velocity;
         if (Mode == NavigationMode2D.TopDown)
             return SteerTopDown(current, direction * fly.MaxFlySpeed, facing, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
@@ -52,12 +54,12 @@ public sealed partial class NavMotor2D
     {
         // As in 3D, horizontal and vertical targets share an acceleration budget.
         // A floor correction on the previous step must not become a launch.
-        if (Locomotion.IsGrounded)
+        if (Handler.IsGrounded)
             current.Y = Fixed64.Zero;
         var target = new Vector2d(direction.X * fly.MaxFlySpeed,
             FlightControl.VerticalSpeed(direction.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed));
         var velocity = Accelerate(current, target, fly.MaxFlyAcceleration, delta);
-        var gravity = FlightControl.ResidualGravity(Locomotion.Forces.Gravity * delta, fly.GravityCompensation);
+        var gravity = FlightControl.ResidualGravity(Handler.Forces.Gravity * delta, fly.GravityCompensation);
         return Add(velocity, new Vector2d(Fixed64.Zero, -gravity));
     }
 }

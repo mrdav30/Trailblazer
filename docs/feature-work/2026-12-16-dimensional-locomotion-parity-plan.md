@@ -6,8 +6,8 @@ host-resolved motion, or let a Navigator compose both with occupancy.
 Use the stronger contract from either dimension. Keep differences grounded
 in physical evidence. A top-down swimmer can drown without a vertical fall.
 
-**Phases 1–8 are complete.** Start with [Phase 9](#phase-9--align-motor-inputs-and-physical-conditions).
-Phases 9–14 describe planned work. Proposed names become public contracts
+**Phases 1–9 are complete.** Start with [Phase 10](#phase-10--publish-committed-transit-state).
+Phases 10–14 describe planned work. Proposed names become public contracts
 as each phase lands. This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 
@@ -637,54 +637,103 @@ acquisition if the host sees a frame-budget issue.
 
 ## Phase 9 — Align motor inputs and physical conditions
 
-**Start here.** Drive a side-view scout directly for one frame, then give
-the same intent and accepted contacts to a guided scout. A host should be
-able to identify the following values in either loop.
+**Complete.** Start with [the two host loops](../site/guides/NavMotor.md#choose-a-frame-owner)
+and [the migration steps](../MIGRATION.md#update-motor-calls-and-swimming-rates).
+Both entry points use the same motor implementation. Choose one frame owner per actor.
 
-| Question | Planar owner | Spatial comparison |
+| Host task | Planar | Spatial |
 | --- | --- | --- |
-| What does the actor want this frame? | `TrekRequest2D` | `TrekRequest` |
-| What target should the host resolve? | `NavigationMotionRequest2D` | Traversal displacement and rotation |
-| What physical evidence did the host observe? | `TrekCondition2D` | `TrekCondition` |
-| What did the body accept? | `NavigationMotionResult2D` with pose and condition | Accepted root, external displacement and condition |
-| What does the motor conclude? | `TransitState2D` in Phase 10 | `TransitState` |
+| Describe intent | Immutable `TrekRequest2D` for this step | `TrekRequest` retains rate, facing and held permissions across guided steps |
+| Resolve motion | Absolute `NavigationMotionRequest2D.Target` | Displacements and rotation from `TryTraversal` |
+| Commit evidence | `NavigationMotionResult2D` pairs accepted pose with `TrekCondition2D` | Accepted transform, external travel and `TrekCondition` |
+| Inspect the motor | `Navigator2D.Motor.Handler` | `Navigator.Motor!.Handler` after initialization |
 
-### Implementation order
+- The two Trek pairs live under Motor. Existing pose, settings and contact
+  types retain their imports. Planar input carries no duplicate origin.
+  Omit Move to follow a guide, send zero to take manual control. Spatial
+  input stays mutable because the controller updates its origin and clears
+  transient edges separately from persistent intent.
+- `TrekRate` scales requested speed once, before acceleration. Planar Fast
+  preserves the previous default. A half stick at Moderate requests a
+  quarter of maximum. Passive buoyancy, platform carry and gravity remain.
+  A stationary grip can hold while an active mantle keeps its exit.
+- A [wet floor](../../tests/Trailblazer.Tests/Navigation/Motor/Trek/TrekCondition2D.Tests.cs)
+  can coexist with liquid control. Unsampled water differs from dry.
+  Unavailable support differs from an observed miss. Top-down has no vertical
+  probe. Spatial Gravitas already reports probe status separately from its
+  active medium. Keep its native ceiling and platform evidence.
+- A [controller-owned motor](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Contracts.cs)
+  rejects direct preparation, commit, abort, refresh and population.
+  Replace planar profiles through the controller between frames. Spatial
+  profile changes require closed traversal. Restore the validated spatial
+  record into the same motor, preserving handler, state and subscriptions.
+  No record shape changed.
 
-1. Capture current direct and guided traces with `NavigationInput2D`.
-   Evolve it into the single public `TrekRequest2D` under `Motor/Trek`.
-   Preserve immutable frame input, analog magnitude, facing, jump edge
-   versus hold, and explicit permission. Absent Move lets guidance drive
-   the actor. Explicit zero remains a manual command. A standalone motor
-   already owns its pose.
-2. Compare `TrekRate` with planar speed limits. Reuse it for matching
-   speed choices, keeping existing analog travel at the default. Test
-   stationary input, half deflection and a guided speed change. Apply the
-   speed limit once. Check both ground and volume movement. In spatial
-   code separate persistent trek intent from transient input before
-   changing mutability. Preserve held controls across a guided frame.
-3. Compose support status, optional support and water contact in
-   `TrekCondition2D`. Use it for initialization, refresh and accepted
-   results. Keep one copy of each fact. Distinguish dry from unsampled
-   water, unavailable from absent support and top-down `NotApplicable`.
-   Check whether spatial hosts lose these distinctions when reporting
-   a wet floor or a failed probe. Preserve native ceiling and carrier data.
-4. Move standalone contracts out of `Navigator/Planar` into the motor's
-   folders. Keep route requests, bindings and occupancy with Navigator.
-   Standardize on `motor.Handler`. Expose the composed motor through
-   `Navigator2D.Motor` and audit spatial access too. A caller must be able
-   to inspect state and configure permitted modules without independently
-   preparing, committing, aborting, loading or retuning a controller-owned
-   motor around its guards. Prefer a restricted view if necessary.
+### Phase 9 verification
 
-**Acceptance.** Migrate both planar modes, direct callers, Navigators,
-Gravitas, tests and benchmarks together. Compare the first frame, a
-blocked step and the next neutral frame against the baseline. Exercise
-wrong-mode evidence, duplicate preparation and a profile change during
-resolution. Confirm no additional hot-path copies or allocations from
-grouping contacts. Show the same host loop in both
-[motor examples](../site/guides/NavMotor.md#drive-a-planar-motor-directly).
-Document source changes and remove superseded input and handler paths.
+At `83fadd76` direct calls could bypass controller ownership. Regression
+tests also caught a spatial swimmer rising 1/8 unit at 16 Hz at both
+Stationary and Moderate. The [rate test](../../tests/Trailblazer.Tests/Navigation/Motor/Core/WaterEntry.Tests.cs)
+now expects zero and 1/16. The backward speed query returned one for a
+stationary actor with a reverse limit of one. It now reports zero for a
+stationary or unknown rate.
+
+Windows and Linux (WSL) with local sibling sources each passed 4,372 core
+and 203 Gravitas tests in Release, 4,203 and 185 in ReleaseLean. Both
+assemblies reported full line, branch and executable-method coverage in
+all four runs. DocFX built without warnings. The assembled site passed
+514 rendered page and 36 required file checks. Reviewed the guides and
+new API pages at 390 and 1,280 pixels.
+
+### Phase 9 timing
+
+Compared with `83fadd76` on WSL .NET 10 Release with local siblings.
+All 344 sampled frames matched at default planar rate and spatial Fast,
+including proposed and accepted motion. Request and result stayed at 136
+and 168 bytes on x64. Warm movement allocated **0 B per frame**.
+Measure acquisition separately. A* still used 1,840 B and Flow 1,808 B
+per alternating solid request. See [the acquisition breakdown](done/benchmark-signal-evidence.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations).
+
+Recreate with temporary console drivers using
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll` and the arguments
+below. Repeat on CPU 3. Alternate build and case order. Time complete
+steps from context simulation through late simulation. The table shows
+median ns per frame on CPU 2 / 3 with overlapping ranges in each pair.
+
+- Planar, six process pairs per CPU. Run `8192 Side Top Swim Fly AStar FlowField`.
+  Warm 512 eight-frame cycles at 16 Hz with gravity 16 and speed 4.
+  Reverse half input every four frames. Reject the second step of each
+  four and release on the third for ground. Use acceleration 256 for
+  side-view flight and top-down swimming, zero drag and unit buoyancy.
+  For each guide warm 64 then measure 256 alternating six-step legs on two
+  level adjacent cells. Accept the anchor, block the next step, then take
+  four quarter steps. Check arrival and committed cell.
+- Spatial, eight process pairs per CPU. Run `131072 Air AirTuned Pool PoolTuned`.
+  Warm 4,096 frames at 32 Hz with gravity 8. Steer right at identity
+  rotation, allow flight and hold swimmers at surface Y zero. Compare
+  defaults with Move fast and sideways speeds 8, zero drag, flight and
+  swim speeds 2 including sideways swim, acceleration 8.
+
+| Workload | Baseline CPU 2 / 3 | Phase 9 CPU 2 / 3 |
+| --- | --- | --- |
+| Side-view ground | 1,033 / 992 | 1,034 / 936 |
+| Top-down ground | 998 / 966 | 1,003 / 921 |
+| Side-view flight | 1,022 / 1,021 | 1,034 / 959 |
+| Top-down swim | 1,078 / 1,065 | 1,141 / 1,056 |
+| Side-view A* | 4,522 / 4,523 | 4,483 / 4,392 |
+| Side-view Flow | 4,668 / 4,510 | 4,452 / 4,381 |
+| Spatial flight | 997 / 983 | 1,008 / 983 |
+| Tuned flight | 1,005 / 996 | 1,000 / 1,002 |
+| Spatial swim | 1,032 / 1,055 | 1,087 / 1,084 |
+| Tuned swim | 1,012 / 1,018 | 1,001 / 1,019 |
+
+A first pass showed a 4–7% top-down swim difference in mixed runs.
+Keeping Fast separate from the reduced-rate calculation avoided a profile
+lookup. Default spatial swimming still varied more than tuned swimming.
+Isolating each workload for 12 process pairs per CPU reversed the signal.
+With `131072 Pool`, spatial medians went from 1,080 / 1,077 to 1,063 / 1,057 ns.
+With `32768 Swim`, top-down went from 1,109 / 1,122 to 1,070 / 1,111 ns.
+Ranges overlapped. Track the effect of workload order in [TRB-Benchmark-025](benchmark-signal-hardening-backlog.md#trb-benchmark-025---isolate-default-swim-frame-time).
 
 ## Phase 10 — Publish committed transit state
 

@@ -46,23 +46,23 @@ public sealed partial class Navigator2DSupportTests
             TraversalCapability.Swim | TraversalCapability.Fly);
         using var host = new Host(new LocomotionProfile2D(Settings).WithFly(), context, body);
         context.Simulate();
-        host.PrepareFrameMotion(default(NavigationInput2D).WithFlight(Vector2d.Zero, true));
+        host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
         host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport,
             water: NavigationWaterContact2D.SideView(Fixed64.Zero));
         host.CommitFrameMotion();
         context.LateSimulate();
-        host.Locomotion.Fly!.IsFlying.Should().BeTrue();
+        host.Motor.Handler.Fly!.IsFlying.Should().BeTrue();
 
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithWater(new WaterLocomotion2D((Fixed64)4, (Fixed64)64, Fixed64.Zero)));
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithWater(new WaterLocomotion2D((Fixed64)4, (Fixed64)64, Fixed64.Zero)));
         context.Simulate();
-        host.PrepareFrameMotion(default(NavigationInput2D).WithSwim(Vector2d.Forward));
+        host.PrepareFrameMotion(default(TrekRequest2D).WithSwim(Vector2d.Forward));
         host.Request.Target.Center.Should().Be(Vector2d.Forward * Fixed64.Quarter);
         host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport,
             water: NavigationWaterContact2D.Dry);
         host.CommitFrameMotion();
         context.LateSimulate();
-        host.Locomotion.Fly.IsFlying.Should().BeFalse();
-        host.Locomotion.Water!.IsInLiquid.Should().BeFalse();
+        host.Motor.Handler.Fly.IsFlying.Should().BeFalse();
+        host.Motor.Handler.Water!.IsInLiquid.Should().BeFalse();
         host.Velocity.Should().Be(Vector2d.Forward * (Fixed64)4);
     }
 
@@ -81,7 +81,7 @@ public sealed partial class Navigator2DSupportTests
         host.LastCommittedCell.Should().BeNull();
 
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(-Vector2d.Right, false));
+        host.PrepareFrameMotion(new TrekRequest2D(-Vector2d.Right, false));
         host.Pose.Center.Should().Be(Vector2d.Zero);
         host.Facing.Should().Be(Vector2d.Right);
         host.Request.Target.Center.Should().Be(new Vector2d(-Fixed64.Quarter, Fixed64.Zero));
@@ -92,7 +92,7 @@ public sealed partial class Navigator2DSupportTests
         host.Velocity.Should().Be(new Vector2d(-Fixed64.Two, Fixed64.Zero));
         host.IsGrounded.Should().BeTrue();
         host.LastCommittedCell!.Value.Medium.Should().Be(TraversalMedium.Solid);
-        Step(context, host, new NavigationInput2D(Vector2d.Zero, false));
+        Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
         host.Velocity.Should().Be(Vector2d.Zero);
         host.Facing.Should().Be(-Vector2d.Right);
     }
@@ -111,7 +111,7 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(Ground);
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Zero, true, blockJump: blocked));
+        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, true, blockJump: blocked));
         host.Request.Target.Center.Y.Should().Be(admitted ? Fixed64.FromFraction(3, 16) : Fixed64.Zero);
         host.Accept(host.Request.Target.Center, Ground);
         host.CommitFrameMotion();
@@ -120,7 +120,7 @@ public sealed partial class Navigator2DSupportTests
         if (admitted)
         {
             // A witness still visible under an ascending capsule cannot admit another jump.
-            Step(context, host, new NavigationInput2D(Vector2d.Zero, true));
+            Step(context, host, new TrekRequest2D(Vector2d.Zero, true));
             host.Velocity.Y.Should().Be(Fixed64.Two);
         }
     }
@@ -133,20 +133,20 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(Ground);
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Zero, true));
+        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, true));
         host.Accept(Vector2d.Zero, null);
         host.CommitFrameMotion();
         context.LateSimulate();
         host.IsGrounded.Should().BeFalse();
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Zero, false));
+        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, false));
         host.Request.Target.Center.Y.Should().Be(-Fixed64.FromFraction(1, 16));
         host.Accept(Vector2d.Zero, Ground);
         host.CommitFrameMotion();
         context.LateSimulate();
         host.IsGrounded.Should().BeTrue();
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Zero, true));
+        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, true));
         host.Request.Target.Center.Y.Should().Be(Fixed64.FromFraction(3, 16));
     }
 
@@ -167,7 +167,7 @@ public sealed partial class Navigator2DSupportTests
         host.Support.Should().BeNull();
         host.IsGrounded.Should().BeFalse();
         context.Simulate();
-        host.PrepareFrameMotion(new NavigationInput2D(Vector2d.Zero, true));
+        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, true));
         host.Request.Target.Center.Y.Should().Be(-Fixed64.FromFraction(1, 16));
     }
 
@@ -205,7 +205,7 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         for (int i = 0; i < 8; i++)
         {
-            Step(context, host, new NavigationInput2D(Vector2d.Zero, false));
+            Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
             host.Pose.Center.Should().Be(Vector2d.Zero);
             host.Velocity.Should().Be(Vector2d.Zero);
         }
@@ -218,11 +218,11 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
         host.Velocity.Should().Be(new Vector2d(16, 0));
-        Step(context, host, new NavigationInput2D(Vector2d.Zero, false));
+        Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
         host.Pose.Center.Should().Be(Vector2d.Right);
         host.Velocity.Should().Be(Vector2d.Zero);
         host.CarrierPose = null;
-        Step(context, host, new NavigationInput2D(Vector2d.Zero, false));
+        Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
         host.Pose.Center.Should().Be(Vector2d.Right);
     }
 
@@ -250,7 +250,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = new Host(context);
         context.Simulate();
         host.Invoking(h => h.PrepareFrameMotion(Vector2d.Forward)).Should().Throw<ArgumentException>();
-        host.Invoking(h => h.PrepareFrameMotion(new NavigationInput2D(null, false, Vector2d.Forward)))
+        host.Invoking(h => h.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Forward)))
             .Should().Throw<ArgumentException>();
         host.PrepareFrameMotion(Vector2d.Zero);
         host.Result = new NavigationMotionResult2D(new NavigationPose2D(Vector2d.Zero, Fixed64.One), NavigationSupportStatus.NoSupport);
@@ -258,7 +258,7 @@ public sealed partial class Navigator2DSupportTests
         host.Pose.RotationRadians.Should().Be(Fixed64.Zero);
     }
 
-    private static void Step(TrailblazerWorldContext context, Host host, NavigationInput2D input)
+    private static void Step(TrailblazerWorldContext context, Host host, TrekRequest2D input)
     {
         context.Simulate();
         host.PrepareFrameMotion(input);

@@ -16,44 +16,44 @@ public sealed partial class NavMotor2D
     private JumpState2D _jump;
     private (Vector2d Direction, Fixed64 Horizontal, Fixed64 BaseTravel) _launch;
 
-    internal bool CanStartJump(in NavigationInput2D input) =>
-        Locomotion.HasJumpSupport && AllowsLaunch(input);
+    internal bool CanStartJump(in TrekRequest2D input) =>
+        Handler.HasJumpSupport && AllowsLaunch(input);
 
-    private bool AllowsLaunch(in NavigationInput2D input) =>
-        input.JumpRequested && !input.BlockJump && !_jump.Cooldown.HasValue && Locomotion.Profile.JumpEnabled
+    private bool AllowsLaunch(in TrekRequest2D input) =>
+        input.JumpRequested && !input.BlockJump && !_jump.Cooldown.HasValue && Handler.Profile.JumpEnabled
         && (_capabilities & TraversalCapability.Jump) != 0;
 
     private bool TryStageLaunch(Fixed64 deltaTime)
     {
         // Tuned jumps add their impulse after gravity and any held extension.
-        if (Locomotion.Jump!.UsesImpulse)
+        if (Handler.Jump!.UsesImpulse)
             return true;
 
         // A settings-only jump replaces speed before gravity. After a profile swap it can
         // request less travel than the actor already has. Keep ordinary motion in that case.
-        var settings = Locomotion.Profile.Settings;
-        var gravity = Locomotion.Forces.Gravity;
+        var settings = Handler.Profile.Settings;
+        var gravity = Handler.Forces.Gravity;
         Fixed64 speed = Fixed64.MultiplyAdd(-gravity, deltaTime, settings.JumpSpeed);
         _launch.BaseTravel = _preparedVertical == Fixed64.Zero
             ? Fixed64.Zero
-            : Multiply(StepVertical(false, gravity, deltaTime, Locomotion.Forces.Limit), deltaTime);
+            : Multiply(StepVertical(false, gravity, deltaTime, Handler.Forces.Limit), deltaTime);
         if (!JumpAllowance.AcceptsAscent(Multiply(speed, deltaTime), _launch.BaseTravel))
             return false;
         _preparedVertical = speed;
         return true;
     }
 
-    private Vector2d PrepareImpulse(Vector2d center, in NavigationInput2D input, JumpLocomotion2D tuning,
+    private Vector2d PrepareImpulse(Vector2d center, in TrekRequest2D input, JumpLocomotion2D tuning,
         bool controlled, Fixed64 deltaTime)
     {
-        var settings = Locomotion.Profile.Settings;
-        var gravity = Locomotion.Forces.Gravity;
-        var limit = Locomotion.Forces.Limit;
+        var settings = Handler.Profile.Settings;
+        var gravity = Handler.Forces.Gravity;
+        var limit = Handler.Forces.Limit;
         var prior = tuning.State;
         _jump.Direction = prior.Direction;
         var velocity = new Vector2d(prior.Horizontal,
-            Locomotion.IsGrounded ? Fixed64.Zero : StepVertical(controlled, gravity, deltaTime, limit));
-        if (input.JumpHeld && Locomotion.IsHoldingJump
+            Handler.IsGrounded ? Fixed64.Zero : StepVertical(controlled, gravity, deltaTime, limit));
+        if (input.JumpHeld && Handler.IsHoldingJump
             && JumpTiming.CanExtend(_context.ElapsedTime, prior.Start, prior.HoldDuration))
         {
             _jump.HoldDuration = prior.HoldDuration;
@@ -87,9 +87,9 @@ public sealed partial class NavMotor2D
     private Vector2d LaunchDirection(Fixed64 amount)
     {
         // An extra launch keeps the first launch axis even if support has since disappeared.
-        if (!Locomotion.IsGrounded)
+        if (!Handler.IsGrounded)
             return _jump.Direction == default ? Vector2d.Forward : _jump.Direction;
-        var normal = Locomotion.Support!.Value.Normal;
+        var normal = Handler.Support!.Value.Normal;
         if (amount == Fixed64.One)
             return normal;
         // Embed the side-view plane in spatial XY for the same angular interpolation about Up.
@@ -101,7 +101,7 @@ public sealed partial class NavMotor2D
     {
         if (_preparedJump)
         {
-            var profile = Locomotion.Profile;
+            var profile = Handler.Profile;
             _jump.Direction = _launch.Direction;
             _jump.Horizontal = _launch.Horizontal;
             _jump.HoldDuration = profile.Jump!.ExtraJumpHeight / profile.Settings.JumpSpeed;
@@ -113,6 +113,6 @@ public sealed partial class NavMotor2D
             _jump.HoldDuration = default;
         if (_jump.HoldDuration == Fixed64.Zero)
             _jump.Start = default;
-        Locomotion.Jump!.State = _jump;
+        Handler.Jump!.State = _jump;
     }
 }

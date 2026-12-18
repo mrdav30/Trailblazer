@@ -26,9 +26,7 @@ public sealed class GravitasNavigator3DSupportBudgetTests
         Assert.Throws<ArgumentNullException>(() => navigator.ConfigureSupportQueryBudget(Ample, null!));
         navigator.ConfigureSupportQueryBudget(Ample, scratch);
         other.Navigator.ConfigureSupportQueryBudget(Ample, scratch);
-        Assert.True(navigator.Motor!.TryTraversal(new TrekRequest(), out _, out _, out _));
-        Assert.Throws<InvalidOperationException>(() => navigator.ConfigureSupportQueryBudget(default, scratch));
-        navigator.Motor.AbortTraversalFrame();
+        Assert.Throws<InvalidOperationException>(() => navigator.Motor!.TryTraversal(new TrekRequest(), out _, out _, out _));
         fixture.Prepare(actor, other);
         Assert.Throws<InvalidOperationException>(() => navigator.ConfigureSupportQueryBudget(default, scratch));
         Assert.Throws<InvalidOperationException>(navigator.ClearSupportQueryBudget);

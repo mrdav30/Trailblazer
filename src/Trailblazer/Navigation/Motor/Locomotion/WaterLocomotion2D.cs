@@ -101,8 +101,8 @@ public sealed class WaterLocomotion2D : Locomotion2D
             RequireMutable();
             RequireCompatible(value, IsEnabled);
             if (Motor != null && value.InLiquid)
-                Motor.ValidateWater(value, Motor.Locomotion.Profile, Motor.Locomotion.VerticalVelocity, Motor.Locomotion.JumpCount,
-                    Motor.Locomotion.IsGrounded | Motor.Locomotion.CaptureCarrier().HasValue);
+                Motor.ValidateWater(value, Motor.Handler.Profile, Motor.Handler.VerticalVelocity, Motor.Handler.JumpCount,
+                    Motor.Handler.IsGrounded | Motor.Handler.CaptureCarrier().HasValue);
             State = value;
         }
     }

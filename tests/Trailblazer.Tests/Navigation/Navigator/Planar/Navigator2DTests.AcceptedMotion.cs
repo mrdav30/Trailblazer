@@ -30,21 +30,21 @@ public sealed partial class Navigator2DTests
             .Build(), 2);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter,
             capabilities: TraversalCapability.Jump | TraversalCapability.Fly);
-        host.SetLocomotionProfile(host.Locomotion.Profile.WithFly(new FlyLocomotion2D((Fixed64)32, (Fixed64)512)));
+        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithFly(new FlyLocomotion2D((Fixed64)32, (Fixed64)512)));
         host.ApplyGuidedTrekRequest(goal, Policy.Key, PathAlgorithm.AStar, Budget, allowTransitions: true)
             .Should().Be(NavigationGuideStatus.Success);
         Step(context, host);
         var action = host.PendingTransition!.Value;
 
         context.Simulate();
-        host.PrepareFrameMotion(default(NavigationInput2D).WithFlight(Vector2d.Right, true));
+        host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Right, true));
         host.Request.Target.Center.Should().Be(action.DestinationPosition);
         host.LastCommittedCell!.Value.Address.Should().Be(start);
         host.Accept(host.Request.Target.Center);
         host.CommitFrameMotion();
         context.LateSimulate();
 
-        host.Locomotion.Fly!.IsFlying.Should().BeTrue();
+        host.Motor.Handler.Fly!.IsFlying.Should().BeTrue();
         host.LastCommittedCell!.Value.Address.Should().Be(goal);
         host.LastCommittedCell.Value.Medium.Should().Be(TraversalMedium.Solid);
         host.HasArrived.Should().BeFalse();

@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-025`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-026`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -50,6 +50,22 @@ Run `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 8192 steady turned
 and repeat on CPU 3. Compare fixed yaw (quaternion 0, 1, 0, 1) with a
 changing heading, keeping input and traces matched across revisions.
 Isolate local speed selection if the slowdown repeats on both CPUs.
+
+### TRB-Benchmark-025 - Isolate default swim frame time
+
+**Low priority.** In the [Phase 9 mixed runs](2026-12-16-dimensional-locomotion-parity-plan.md#phase-9-timing)
+against `83fadd76`, default spatial swimming at identity rotation took
+55 and 29 ns more per frame on CPUs 2 and 3. Tuned swimming stayed within
+1.2%. Top-down swimming varied by CPU. In isolation across 12 pairs per
+CPU, spatial medians fell 1.6–1.9% and top-down fell 1.0–3.6%. Ranges
+overlapped, traces matched and movement allocated 0 B. The cost of rate
+selection is inconclusive. This case needs no turn or guide.
+
+Use the linked WSL .NET 10 Release drivers with local siblings. Compare
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 Pool`
+and `dotnet Probe.dll 32768 Swim` under the same settings on both CPUs.
+Alternate builds. Repeat after warming flight first. Vary drag alone,
+then sideways speed, before attributing a difference to rate selection.
 
 ## Resolved Signals
 

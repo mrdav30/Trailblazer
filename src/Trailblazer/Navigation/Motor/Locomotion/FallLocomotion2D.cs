@@ -41,8 +41,8 @@ public sealed class FallLocomotion2D : Locomotion2D
     public Fixed64 ControlledDescentControlMultiplier { get; }
 
     /// <summary>Gets whether the actor is descending outside flight and liquid motion.</summary>
-    public bool IsFalling => IsEnabled && Motor?.Locomotion.VerticalVelocity < Fixed64.Zero
-        && Motor.Locomotion.Fly?.IsFlying != true && Motor.Locomotion.Water?.IsInLiquid != true;
+    public bool IsFalling => IsEnabled && Motor?.Handler.VerticalVelocity < Fixed64.Zero
+        && Motor.Handler.Fly?.IsFlying != true && Motor.Handler.Water?.IsInLiquid != true;
 
     internal bool Controlled;
 
@@ -56,7 +56,7 @@ public sealed class FallLocomotion2D : Locomotion2D
             RequireMutable(ordinaryMotion: value);
             ValidateControl(value, IsEnabled);
             if (Motor != null)
-                ValidateMotion(value, Motor.Locomotion.VerticalVelocity);
+                ValidateMotion(value, Motor.Handler.VerticalVelocity);
             Controlled = value;
         }
     }

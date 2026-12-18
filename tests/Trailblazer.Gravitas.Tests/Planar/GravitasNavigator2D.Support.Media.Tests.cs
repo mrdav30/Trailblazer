@@ -43,7 +43,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         var other = blocked == TraversalMedium.Gas ? TraversalMedium.Liquid : TraversalMedium.Gas;
         using var free = Create(0, other, new Guid("daa713c5-11b5-4c70-b320-8a22a50bab6c"));
         using var clipped = Create(2, blocked, new Guid("1130ac72-1efe-4490-af67-e3fe37f26d31"));
-        var input = default(NavigationInput2D).WithFlightPermission(true);
+        var input = default(TrekRequest2D).WithFlightPermission(true);
         for (int frame = 0; frame < 8 && !free.HasArrived; frame++)
             StepPair(navigation, physics, free, clipped, input);
         free.HasArrived.Should().BeTrue();

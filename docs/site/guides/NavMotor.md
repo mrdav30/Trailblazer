@@ -10,6 +10,20 @@ jumping, falling, sliding, water, flight, climbing, and moving platforms.
 Use [Navigator or Navigator2D](Navigator.md) to add guide following, authored
 actions, and cell occupancy. The motors also work without a navigation map.
 
+## Choose a frame owner
+
+If you created the motor, drive it directly. If you created a Navigator, let it
+drive the motor. Both expose the actor's modules through `motor.Handler`. A
+composed motor rejects direct frame operations and population. Use the
+[controller loop](Navigator.md#fixed-step-lifecycle) for that actor.
+
+- **Planar.** Pass a `TrekRequest2D` to `PrepareFrameMotion`. Resolve the
+  absolute target. Pair the accepted pose with a `TrekCondition2D` in a
+  `NavigationMotionResult2D` and call `CommitFrameMotion`.
+- **Spatial.** Pass a `TrekRequest` to `TryTraversal`. Resolve the displacements
+  and rotation. Call `FinalizeTraversal` with the accepted transform and a
+  `TrekCondition`.
+
 ## Drive a planar motor directly
 
 Create one motor per body. Begin with the body's accepted pose and physical
@@ -28,21 +42,32 @@ using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 var pose = new NavigationPose2D(Vector2d.Zero, Fixed64.Zero);
+var condition = new TrekCondition2D(
+    NavigationSupportStatus.NotApplicable);
 var initial = new NavigationMotionResult2D(
-    pose, NavigationSupportStatus.NotApplicable);
+    pose, condition);
 var motor = new NavMotor2D(
     context, NavigationMode2D.TopDown, initial);
 
 // Each fixed frame:
 context.Simulate();
-var input = new NavigationInput2D(Vector2d.Right,
-    jumpRequested: false);
+var input = new TrekRequest2D(Vector2d.Right,
+    jumpRequested: false).WithRate(TrekRate.Moderate);
 var request = motor.PrepareFrameMotion(input);
 var accepted = ResolveBodyTarget(request.Target);
 motor.CommitFrameMotion(new NavigationMotionResult2D(
     accepted, NavigationSupportStatus.NotApplicable));
 context.LateSimulate();
 ```
+
+Here the actor requests half speed. Apply `WithRate` to a fresh request each
+frame. With no rate override, even `default(TrekRequest2D)` uses Fast. Slow
+selects one fifth of the configured maximum, Moderate half and Fast the full
+speed. Half stick at Moderate requests one quarter of the maximum. Stationary
+asks the actor to stop steering. A moving swimmer can still coast or rise under
+buoyancy. A side-view flyer may need more thrust to offset gravity. A stationary
+climber holds the grip and a mantle already underway continues toward its
+cleared exit.
 
 `request.Target` contains an absolute center in world units and a rotation in
 radians. `motor.Pose` and `motor.Velocity` describe committed motion. Velocity
@@ -59,8 +84,14 @@ Discard pending motion after a context or world reset. Refresh side-view support
 at the accepted pose before preparing the first step after reset.
 
 A side-view motor inherits [world gravity and fall speed](Gravity.md). Override
-one actor through `motor.Locomotion.Forces`. A top-down motor never applies
+one actor through `motor.Handler.Forces`. A top-down motor never applies
 vertical forces.
+
+The commit above uses the compact result constructor. If the host samples
+contacts separately, pass `new NavigationMotionResult2D(accepted, condition)`
+with fresh evidence at the accepted pose. Inspect it through `result.Condition`.
+A wet floor can supply support and water together. A missing water sample leaves
+contact unknown. `NavigationWaterContact2D.Dry` confirms an exit.
 
 For side-view, supply a fresh `Found` witness at the accepted pose, `NoSupport`
 for a completed miss, or `Unavailable` when the host could not sample support.
@@ -81,7 +112,7 @@ and controlled descent. Side-view target rotation is zero.
 For [swimming](Navigator.md#swim-in-either-planar-mode), pass a profile with
 `WithWater()` and add `TraversalCapability.Swim` to the motor's capabilities.
 Supply `water` on the initial `NavigationMotionResult2D` and each accepted
-result. Pass `NavigationInput2D.WithSwim` to `PrepareFrameMotion`. If contact
+result. Pass `TrekRequest2D.WithSwim` to `PrepareFrameMotion`. If contact
 changes between steps, use `RefreshSupport` to replace both physical samples.
 The
 [standalone pool tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
@@ -89,8 +120,8 @@ show surface crossing, breath recovery and clipped breaches.
 
 For a [side-view ladder or ledge](Navigator.md#climb-a-side-view-ladder),
 install `WithClimb()`, include `TraversalCapability.Climb` and bind
-`motor.Locomotion.Climb!.ClimbResolver` between frames. Pass
-`default(NavigationInput2D).WithClimb(Fixed64.One)` to `PrepareFrameMotion` to
+`motor.Handler.Climb!.ClimbResolver` between frames. Pass
+`default(TrekRequest2D).WithClimb(Fixed64.One)` to `PrepareFrameMotion` to
 ascend. Return the actual accepted pose and support to `CommitFrameMotion`. The
 [standalone climb tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
 cover inclined ladders, clipped jumps and blocked exits without a map.
@@ -101,10 +132,10 @@ step against the published map.
 
 For [manual flight](Navigator.md#fly-in-either-planar-mode), pass a profile with
 `WithFly()` and include `TraversalCapability.Fly` in the motor's `capabilities`.
-Send the same `NavigationInput2D.WithFlight` command to
-`motor.PrepareFrameMotion` as a Navigator would receive. The host grants flight
-each frame and resolves collisions. Both modes enter flight from accepted motion
-and retain the unblocked components on commit. See the
+Send the same `TrekRequest2D.WithFlight` command to `motor.PrepareFrameMotion`
+as a Navigator would receive. The host grants flight each frame and resolves
+collisions. Both modes enter flight from accepted motion and retain the
+unblocked components on commit. See the
 [standalone flight tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlight.Tests.cs)
 for hover, clipping and the first step after permission loss.
 
@@ -117,7 +148,7 @@ show how clipping affects the first airborne step.
 
 Pass a `LocomotionProfile2D` when constructing the motor or call
 `SetLocomotionProfile` after `LateSimulate()` and before the next `Simulate()`.
-Read the installed profile through `motor.Locomotion.Profile`.
+Read the installed profile through `motor.Handler.Profile`.
 
 The
 [direct planar motor tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2D.Tests.cs)
@@ -129,7 +160,25 @@ cover launch, air input, clipping, landing, and replay.
 ## Drive a spatial motor directly
 
 Start with the host's current `TrekCondition`, then resolve and finalize each
-frame using the [two-phase frame contract](#the-two-phase-frame-contract).
+frame using the [two-phase frame contract](#the-two-phase-frame-contract). For
+example, this fragment requests forward swimming at the actor's moderate rate.
+Supply the current root and rotation from the host.
+
+```csharp
+var frameRequest = new TrekRequest
+{
+    Origin = root,
+    Rotation = rotation,
+    Direction = Vector3d.Forward,
+    Rate = TrekRate.Moderate,
+    IsRequestingSwim = true
+};
+```
+
+Choose the rate explicitly. A new spatial request defaults to Stationary. Flight
+and swimming use the actor's slow or moderate Move speed relative to its fast
+speed, including vertical steering. Set Fast for full thrust. The medium and
+installed modules determine which controls apply.
 
 ## What the motor owns
 
@@ -334,7 +383,7 @@ changing its own state. For a spatial Navigator, return a fresh actor profile
 from `CreateLocomotionProfile()` or retain one per actor. Reinitializing a
 pooled spatial motor clears transient state even on retained modules.
 
-Use `motor.Handler` in 3D and `motor.Locomotion` in 2D. Both expose `Has<T>()`,
+In either dimension, `motor.Handler` exposes `Has<T>()`,
 `TryGet<T>(out var module)`, `Require<T>()` and `GetLocomotions()`. A disabled
 module remains installed. Check `IsEnabled` to tell whether it can run.
 Disabling a module clears its transient state. Make changes between frames. Use
@@ -389,13 +438,16 @@ For example, if a jump should disable future jumps, record that intent in
 finalization or after `Navigator.CommitFrameMotion()` returns. A callback cannot
 simulate, finalize or abort its own traversal.
 
-After a callback throws, check `TraversalInProgress`. If still open, use
-`AbortTraversalFrame()` to discard the jump proposal, hold release and cooldown
-step. Aborting before acceptance also discards proposed flight changes and
-restores the prior swim mode. Other changes made in preparation remain in
-effect. A throwing jump or breach start observer leaves the accepted frame
-closed. For a failed physics frame, follow the
-[Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
+After a callback throws, check `TraversalInProgress`. A throwing jump or breach
+start observer leaves the accepted frame closed. If it is still open, recover
+through the frame owner.
+
+- On a standalone motor, `AbortTraversalFrame()` discards the jump proposal,
+  hold release, cooldown step and proposed flight changes. It restores the prior
+  swim mode. Other changes made in preparation remain in effect.
+- For a Navigator, restore a valid checkpoint or reset and initialize the
+  controller again. If physics failed, follow the
+  [Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
 
 Public modules are available through `Handler`, for example:
 
@@ -494,7 +546,7 @@ still describes the last accepted frame.
   next frame, keep requesting flight to stay in control.
 - Report Solid if the actor stays on the floor, or Liquid if it enters water. A
   previous floor correction cannot launch a hovering actor.
-- If you discard this step, call `AbortTraversalFrame()`. The previous fall,
+- To discard a standalone step, call `AbortTraversalFrame()`. The previous fall,
   jump hold or flight can continue. To withdraw permission after preparing the
   step, abort and retry with `CanFly` off. Once you commit an exit, gravity acts
   on the accepted velocity.
@@ -548,7 +600,7 @@ toward the swim target even without active input. Spatial Move supplies drag and
 Water sets forward and sideways speeds. Planar Water owns drag and uses one
 speed for both input axes.
 
-If the host learns of immersion before preparation, call `SyncTraversalState`
+If a standalone motor enters water before preparation, call `SyncTraversalState`
 with the Liquid condition. This ends a fall immediately. Repeated wet samples
 leave the breath timer alone until commit. Supply the current root in each
 request so the motor can check for a breach.
@@ -670,7 +722,7 @@ Landing, entering water, flight, climbing or another accepted jump ends the
 drift. Aborting a frame preserves drift. Rejecting an extra jump still lets the
 actor drift as far as the host allows. Keep the same Platform module when
 retuning to retain drift. Disabling or replacing it clears drift, as does
-overriding speed with `SetVelocity`.
+overriding standalone motor speed with `SetVelocity`.
 
 ## Host-authored traversal state
 
@@ -684,7 +736,7 @@ Keep these facts current when they apply:
 - moving-platform identity and transform;
 - climb affordance state supplied through the resolver.
 
-Use `SyncTraversalState(...)` when the host must push a state change before the
+Use `SyncTraversalState(...)` on a standalone motor to report changes before the
 next traversal. Navigator helpers such as `SetGroundContact(...)` and
 `SetTrekCondition(...)` can route through the same seam when `updateMotorState`
 is true.
@@ -751,8 +803,8 @@ See [Serialization](Serialization.md) for the complete load order.
 ### Forgetting finalization
 
 An opened traversal belongs to its exact frame. Always finalize after applying
-movement and refreshing contact state. Use `AbortTraversalFrame()` only for a
-deliberately discarded frame.
+movement and refreshing contact state. Use `AbortTraversalFrame()` only to
+discard a standalone motor frame.
 
 ### Treating the motor as a physics engine
 

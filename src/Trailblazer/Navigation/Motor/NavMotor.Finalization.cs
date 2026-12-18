@@ -44,6 +44,18 @@ public partial class NavMotor
         Vector3d? newFootPosition = null,
         Vector3d? acceptedExternalDisplacement = null)
     {
+        RequireStandalone();
+        CommitTraversal(newPosition, lastPosition, newRotation, conditonRefresh, newFootPosition, acceptedExternalDisplacement);
+    }
+
+    internal void CommitTraversal(
+        Vector3d newPosition,
+        Vector3d lastPosition,
+        FixedQuaternion newRotation,
+        TrekCondition conditonRefresh,
+        Vector3d? newFootPosition,
+        Vector3d? acceptedExternalDisplacement)
+    {
         if (!ShouldFinalizeTraversal())
             return;
 
@@ -94,7 +106,7 @@ public partial class NavMotor
         ChronicleGuard.ThrowIfTrue(
             FrameCount != _pendingTraversalFrame
                 || !ReferenceEquals(_pendingTraversalLifetime, RequireContext().ClockLifetime),
-            message: $"NavMotor traversal opened on frame {_pendingTraversalFrame} cannot be finalized on frame {FrameCount} or in another clock lifetime. Call AbortTraversalFrame() to discard stale traversal state before starting a new frame.");
+            message: $"NavMotor traversal opened on frame {_pendingTraversalFrame} cannot be finalized on frame {FrameCount} or in another clock lifetime. Reset the owning Navigator or call AbortTraversalFrame() on a standalone motor.");
     }
 
     private void RefreshTraversalState(
@@ -421,14 +433,6 @@ public partial class NavMotor
 
         Events.OnStartFall?.Invoke();
     }
-
-    private Fixed64 GetScaledFlightSpeedMultiplier(TrekRate rate, Fixed64 maxFastSpeed) => rate switch
-    {
-        TrekRate.Slow => Handler.Move.MaxSlowSpeed / maxFastSpeed,
-        TrekRate.Moderate => Handler.Move.MaxModerateSpeed / maxFastSpeed,
-        // Fast never reaches this helper because GetFlightSpeedMultiplier(...) short-circuits it to one.
-        _ => Fixed64.Zero
-    };
 
     #endregion
 }

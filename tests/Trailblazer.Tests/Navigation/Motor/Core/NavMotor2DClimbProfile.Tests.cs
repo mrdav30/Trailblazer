@@ -12,7 +12,7 @@ public sealed class NavMotor2DClimbProfileTests
     private const TraversalCapability Capabilities = TraversalCapability.Climb | TraversalCapability.Fly;
     private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4);
     private static readonly NavigationMotionResult2D Initial = new(default, NavigationSupportStatus.NoSupport);
-    private static readonly NavigationInput2D Ascend = default(NavigationInput2D).WithClimb(Fixed64.One);
+    private static readonly TrekRequest2D Ascend = default(TrekRequest2D).WithClimb(Fixed64.One);
 
     private sealed class Ladder : IClimbAffordanceResolver2D
     {
@@ -49,10 +49,10 @@ public sealed class NavMotor2DClimbProfileTests
         var profile = new LocomotionProfile2D(Settings).WithClimb().WithMove().WithJump().WithFall()
             .WithPlatform().WithSlide().WithWater().WithFly();
         var actor = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile, Capabilities);
-        var climb = actor.Locomotion.Require<ClimbLocomotion2D>();
-        Assert.Equal(LocomotionKind.All, actor.Locomotion.InstalledKinds);
+        var climb = actor.Handler.Require<ClimbLocomotion2D>();
+        Assert.Equal(LocomotionKind.All, actor.Handler.InstalledKinds);
         Assert.Equal(new ILocomotion[] { profile.Move, profile.Platform!, profile.Jump!, profile.Fall!,
-            profile.Slide!, profile.Water!, profile.Fly!, climb }, actor.Locomotion.GetLocomotions());
+            profile.Slide!, profile.Water!, profile.Fly!, climb }, actor.Handler.GetLocomotions());
         climb.ClimbResolver = new Ladder();
         Step(context, actor, Ascend);
         Assert.True(climb.IsClimbing);
@@ -61,7 +61,7 @@ public sealed class NavMotor2DClimbProfileTests
         Assert.False(fresh.Climb!.IsClimbing);
         Assert.Null(fresh.Climb.ClimbResolver);
         Assert.Throws<InvalidOperationException>(() => other.SetLocomotionProfile(fresh.WithMove().WithClimb(climb)));
-        Assert.Same(fresh.Move, other.Locomotion.Move);
+        Assert.Same(fresh.Move, other.Handler.Move);
 
         var replacement = new ClimbLocomotion2D(Fixed64.Two, Fixed64.One, Fixed64.Zero);
         actor.SetLocomotionProfile(profile.WithClimb(replacement));
@@ -87,9 +87,9 @@ public sealed class NavMotor2DClimbProfileTests
         Assert.True(climb.IsClimbing);
         climb.IsEnabled = false;
         Assert.False(climb.IsClimbing);
-        Assert.False(actor.Locomotion.Profile.CreateForActor().Climb!.IsEnabled);
+        Assert.False(actor.Handler.Profile.CreateForActor().Climb!.IsEnabled);
         actor.SetLocomotionProfile(profile.WithoutClimb());
-        Assert.False(actor.Locomotion.Has<ClimbLocomotion2D>());
+        Assert.False(actor.Handler.Has<ClimbLocomotion2D>());
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class NavMotor2DClimbProfileTests
         var actor = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile, Capabilities);
         var other = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile.CreateForActor(), Capabilities);
         var forbidden = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile.CreateForActor());
-        actor.Locomotion.Climb!.ClimbResolver = new Ladder();
+        actor.Handler.Climb!.ClimbResolver = new Ladder();
         Step(context, actor, Ascend);
         ILocomotion climb = profile.Climb!;
         var detached = ClimbLocomotion2D.Default;
@@ -110,16 +110,16 @@ public sealed class NavMotor2DClimbProfileTests
         Assert.False(profile.Climb!.IsClimbing);
         climb.SyncTransientState(detached);
         Assert.True(profile.Climb.IsClimbing);
-        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)forbidden.Locomotion.Climb!).SyncTransientState(climb));
-        Step(context, other, new NavigationInput2D(Vector2d.Right, false));
-        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Move).SyncTransientState(other.Locomotion.Move));
-        Step(context, other, default(NavigationInput2D).WithFlight(Vector2d.Zero, true));
-        Assert.True(other.Locomotion.Fly!.IsFlying);
-        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Fly!).SyncTransientState(other.Locomotion.Fly));
-        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)other.Locomotion.Climb!).SyncTransientState(climb));
+        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)forbidden.Handler.Climb!).SyncTransientState(climb));
+        Step(context, other, new TrekRequest2D(Vector2d.Right, false));
+        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Move).SyncTransientState(other.Handler.Move));
+        Step(context, other, default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
+        Assert.True(other.Handler.Fly!.IsFlying);
+        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Fly!).SyncTransientState(other.Handler.Fly));
+        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)other.Handler.Climb!).SyncTransientState(climb));
         var pool = NavigationWaterContact2D.SideView(Fixed64.One);
         other.RefreshSupport(new NavigationMotionResult2D(other.Pose, NavigationSupportStatus.NoSupport, water: pool));
-        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Water!).SyncTransientState(other.Locomotion.Water!));
+        Assert.Throws<InvalidOperationException>(() => ((ILocomotion)profile.Water!).SyncTransientState(other.Handler.Water!));
         actor.RefreshSupport(new NavigationMotionResult2D(actor.Pose, NavigationSupportStatus.NoSupport, water: pool));
         Assert.False(profile.Climb.IsClimbing);
         Assert.True(profile.Water!.IsInLiquid);
@@ -137,11 +137,11 @@ public sealed class NavMotor2DClimbProfileTests
         context.Forces.GravityForce = (Fixed64)16;
         var profile = new LocomotionProfile2D(Settings).WithMove().WithClimb();
         var source = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile, Capabilities);
-        source.Locomotion.Climb!.ClimbResolver = new Ladder();
+        source.Handler.Climb!.ClimbResolver = new Ladder();
         Step(context, source, Ascend);
         var saved = SerializationUtility.SerializeRecord(source, memoryPack);
         var target = new NavMotor2D(context, NavigationMode2D.SideView, Initial, profile.CreateForActor(), Capabilities);
-        var climb = target.Locomotion.Climb!;
+        var climb = target.Handler.Climb!;
         climb.IsEnabled = false;
         var binding = new Ladder();
         climb.ClimbResolver = binding;
@@ -159,7 +159,7 @@ public sealed class NavMotor2DClimbProfileTests
         Reject(SerializationUtility.SetPayloadValue(saved, memoryPack, Vector2d.Right, "Move", "MoveVelocity"));
 
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
-        Assert.Same(climb, target.Locomotion.Climb);
+        Assert.Same(climb, target.Handler.Climb);
         Assert.Same(binding, climb.ClimbResolver);
         Assert.True(climb.IsEnabled && climb.IsClimbing);
         Assert.Equal(ClimbAffordanceKind.Ladder, climb.ActiveClimbKind);
@@ -173,7 +173,7 @@ public sealed class NavMotor2DClimbProfileTests
         Assert.Equal(source.Velocity, target.Velocity);
         Step(context, target, default);
         Assert.False(climb.IsClimbing);
-        Assert.True(target.Locomotion.Fall!.IsFalling);
+        Assert.True(target.Handler.Fall!.IsFalling);
 
         void Reject(object malformed)
         {
@@ -183,7 +183,7 @@ public sealed class NavMotor2DClimbProfileTests
         }
     }
 
-    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, NavigationInput2D input)
+    private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input)
     {
         context.Simulate();
         var request = motor.PrepareFrameMotion(input);

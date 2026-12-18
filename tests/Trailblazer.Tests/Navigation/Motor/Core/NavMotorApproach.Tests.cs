@@ -76,7 +76,7 @@ public sealed class NavMotorApproachTests : IDisposable
             context.Simulate();
             spatial.Motor.SetVelocity(Vector3d.Right * planar.Velocity.X);
             var expected = Traverse(spatial, CreateRequest(spatial, Vector3d.Right * sign));
-            var request = planar.PrepareFrameMotion(new NavigationInput2D(Vector2d.Right * (Fixed64)sign, false));
+            var request = planar.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right * (Fixed64)sign, false));
             (request.Target.Center - planar.Pose.Center).Should().Be(Vector2d.Right * expected.Move.X);
             planar.CommitFrameMotion(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NotApplicable));
             context.LateSimulate();

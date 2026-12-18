@@ -197,7 +197,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     {
         // Prefer walkable support at any distance. Slide also accepts upward-facing steep hits.
         var walkable = NavigationProfile.MinimumSupportNormalDot;
-        var minimum = Locomotion.Slide?.IsEnabled == true ? Fixed64.MinIncrement : walkable;
+        var minimum = Motor.Handler.Slide?.IsEnabled == true ? Fixed64.MinIncrement : walkable;
         var probe = new Physics2DSupportQuery(Body.Collider, lowerCap, NavigationProfile.Radius, Vector2d.Forward,
             _supportProbeDistance, minimum, walkable, _supportLayers);
         var query = Body.Context.Query2D;

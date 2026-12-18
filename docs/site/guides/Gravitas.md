@@ -214,7 +214,7 @@ the callback read-only. The
 resolve two swimmers in one physics step.
 
 For [planar flight](Navigator.md#fly-in-either-planar-mode), the host supplies
-the grant in `NavigationInput2D.WithFlight` for manual input or
+the grant in `TrekRequest2D.WithFlight` for manual input or
 `WithFlightPermission` for
 [guided flight](Navigator.md#guide-a-swimmer-or-flyer). Keep the same shared
 resolve. The motor uses the accepted pose to remove blocked velocity. A
@@ -258,7 +258,7 @@ physics step, then call `CompletePendingTransition` after the accepted pose
 meets its destination. The host owns the climb commands.
 
 For [manual side-view climbing](Navigator.md#climb-a-side-view-ladder), bind a
-probe to `navigator.Locomotion.Climb!.ClimbResolver` and pass climb input to
+probe to `navigator.Motor.Handler.Climb!.ClimbResolver` and pass climb input to
 `PrepareFrameMotion`. Use the usual shared resolve and commit. An admitted grab
 retires any pending action. Leave obstacle clipping and final support to
 Gravitas, even when the host has cleared the ledge exit.

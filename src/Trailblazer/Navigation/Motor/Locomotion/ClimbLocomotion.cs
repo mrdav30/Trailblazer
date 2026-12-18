@@ -210,7 +210,7 @@ public class ClimbLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireClosedSpatialTraversal();
+            RequireSpatialLoad();
         long lifetime = Lifetime;
         RecordValues.Look(chronicler, ref lifetime, "Lifetime", -1L);
         ChronicleGuard.ThrowIfTrue(lifetime < 0, message: "Missing or invalid climb lifetime.");

@@ -33,7 +33,7 @@ public sealed class PlatformLocomotion2D : Locomotion2D
             RequireMutable(ordinaryMotion: value != Fixed64.Zero);
             ValidateTransfer(value, IsEnabled);
             if (Motor != null)
-                ValidateMotion(value, Motor.Locomotion.JumpCount, 0);
+                ValidateMotion(value, Motor.Handler.JumpCount, 0);
             Velocity = value;
         }
     }

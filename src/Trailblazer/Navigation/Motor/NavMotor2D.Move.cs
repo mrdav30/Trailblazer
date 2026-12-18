@@ -16,15 +16,15 @@ public sealed partial class NavMotor2D
 {
     private Vector2d _preparedMove;
 
-    private bool UsesGroundRates => Mode == NavigationMode2D.TopDown || Locomotion.IsGrounded;
+    private bool UsesGroundRates => Mode == NavigationMode2D.TopDown || Handler.IsGrounded;
 
-    private Fixed64 SpeedLimit(MoveLocomotion2D tuning)
+    private Fixed64 SpeedLimit(MoveLocomotion2D tuning, TrekRate rate)
     {
-        Fixed64 speed = Locomotion.Profile.Settings.MoveSpeed;
+        Fixed64 speed = TrekSpeed.Scale(Handler.Profile.Settings.MoveSpeed, rate);
         return UsesGroundRates ? speed : FixedMath.Min(speed, tuning.MaxAirSpeed ?? speed);
     }
 
-    private Vector2d PrepareMove(Vector2d center, in NavigationInput2D input, bool controlled,
+    private Vector2d PrepareMove(Vector2d center, in TrekRequest2D input, bool controlled,
         bool hasGuidance, MoveLocomotion2D tuning, Fixed64 deltaTime)
     {
         if (hasGuidance && !input.Move.HasValue)
@@ -35,11 +35,11 @@ public sealed partial class NavMotor2D
             return center;
         }
 
-        Fixed64 speed = SpeedLimit(tuning);
+        Fixed64 speed = SpeedLimit(tuning, input.Rate);
         if (controlled)
-            speed *= Locomotion.Profile.ControlledDescentControlMultiplier;
+            speed *= Handler.Profile.ControlledDescentControlMultiplier;
         Vector2d desired = LimitRoundedStep(input.Move.GetValueOrDefault() * speed, speed);
-        Vector2d current = Locomotion.MoveVelocity;
+        Vector2d current = Handler.MoveVelocity;
         if (Mode == NavigationMode2D.SideView)
             current.Y = Fixed64.Zero;
 
@@ -112,20 +112,22 @@ public sealed partial class NavMotor2D
         return speedLimit.HasValue ? LimitVelocity(intermediate, speedLimit.Value) : intermediate;
     }
 
-    internal Fixed64 PrepareGuideDistance(Vector2d delta, Fixed64 length, Fixed64 deltaTime)
+    internal Fixed64 PrepareGuideDistance(Vector2d delta, Fixed64 length, Fixed64 deltaTime, TrekRate rate)
     {
-        var tuning = Locomotion.Move;
+        var tuning = Handler.Move;
         if (!tuning.IsEnabled)
             return Fixed64.Zero;
+        var speed = TrekSpeed.Scale(Handler.Profile.Settings.MoveSpeed, rate);
+        var distance = Multiply(speed, deltaTime);
         if (!tuning.IsGradual)
-            return MoveDistance(deltaTime);
+            return distance;
 
         // Certified stages use ground rates even across unsupported step bends. Project only along the leg.
         if (length == Fixed64.Zero)
             return Fixed64.Zero;
-        Fixed64 limit = FixedMath.Min(Locomotion.Profile.Settings.MoveSpeed, length * _preparedInvDelta);
+        Fixed64 limit = FixedMath.Min(speed, length * _preparedInvDelta);
         Vector2d desired = ScaleStep(delta, length, limit);
-        Vector2d current = Locomotion.MoveVelocity;
+        Vector2d current = Handler.MoveVelocity;
         if (Vector2d.CompareProjection(current, Vector2d.Zero, delta) <= 0)
             current = default;
 
@@ -133,7 +135,7 @@ public sealed partial class NavMotor2D
         // can erase every increment at low acceleration on diagonal legs.
         _preparedMove = Accelerate(current, desired, tuning.MaxGroundAcceleration, deltaTime, limit);
         Fixed64 forward = Vector2d.Dot(_preparedMove, delta / length);
-        return FixedMath.Min(MoveDistance(deltaTime), FixedMath.Max(Fixed64.MinIncrement, Multiply(forward, deltaTime)));
+        return FixedMath.Min(distance, FixedMath.Max(Fixed64.MinIncrement, Multiply(forward, deltaTime)));
     }
 
     private Vector2d AcceptedMove(Vector2d target, Vector2d accepted)

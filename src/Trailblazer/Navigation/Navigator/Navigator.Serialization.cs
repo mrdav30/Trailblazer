@@ -46,6 +46,7 @@ public abstract partial class Navigator
         RecordDeepStruct.Look(chronicler, ref frameCondition, "FrameCondition");
         RecordDeep.Look(chronicler, ref pathSession, "PathSession");
 
+        NavMotor? stagedMotor = null;
         PathQuery? restoredQuery = null;
         if (isLoading)
         {
@@ -71,7 +72,7 @@ public abstract partial class Navigator
                 || (restoredQuery.HasValue && _steering == null),
                 message: "Serialized Navigator path session is missing, invalid, or unsupported.");
 
-            ValidateNestedRecords(chronicler, frameCondition);
+            stagedMotor = ValidateNestedRecords(chronicler, frameCondition);
         }
 
         Vector3d lastPosition = isLoading ? Vector3d.Zero : _lastPosition;
@@ -135,7 +136,9 @@ public abstract partial class Navigator
             RecordDeep.Look(chronicler, ref _steering, "Steering");
         if (_turning != null)
             RecordDeep.Look(chronicler, ref _turning, "Turning");
-        if (_motor != null)
+        if (stagedMotor != null)
+            _motor!.RestoreValidatedMotor(stagedMotor);
+        else if (!isLoading && _motor != null)
             RecordDeep.Look(chronicler, ref _motor, "Motor");
 
         if (isLoading)
@@ -154,7 +157,7 @@ public abstract partial class Navigator
             _steering?.BindContext(context);
             _steering?.BindPendingTransitionOwner(this);
 
-            _motor?.BindContext(context);
+            _motor?.BindMotorContext(context);
 
             _turning?.BindContext(context);
             _turning?.UpdateRadius(Radius);
@@ -165,7 +168,7 @@ public abstract partial class Navigator
         }
     }
 
-    private void ValidateNestedRecords(IChronicler chronicler, TrekCondition frameCondition)
+    private NavMotor? ValidateNestedRecords(IChronicler chronicler, TrekCondition frameCondition)
     {
         TrailblazerWorldContext context = RequireContext();
         if (_steering != null)
@@ -201,7 +204,11 @@ public abstract partial class Navigator
                 || motor.Handler.Move.MaxGroundAcceleration < Fixed64.Zero
                 || motor.Handler.Move.MaxAirAcceleration < Fixed64.Zero,
                 message: "Serialized movement limits must be non-negative.");
+
+            // Missing optional Motor entries preserve the existing shell.
+            return motor.Handler.HasLoadedRecord ? motor : null;
         }
+        return null;
     }
 
     #endregion

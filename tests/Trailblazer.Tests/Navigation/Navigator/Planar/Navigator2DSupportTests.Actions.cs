@@ -4,6 +4,7 @@ using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -162,14 +163,14 @@ public sealed partial class Navigator2DSupportTests
 
         if (jump)
         {
-            host.SetLocomotionProfile(host.Locomotion.Profile.WithoutJump().WithMove());
+            host.SetLocomotionProfile(host.Motor.Handler.Profile.WithoutJump().WithMove());
             host.PendingTransition!.Value.Matches(action).Should().BeTrue();
             AcceptAction(new Vector2d(Fixed64.One, Fixed64.Zero));
             for (int i = 1; i <= 5; i++)
                 AcceptAction(new Vector2d(Fixed64.One + i * Fixed64.Quarter, Fixed64.Zero));
             for (int i = 0; i <= 3; i++)
                 AcceptAction(new Vector2d(Fixed64.Two + (i + 1) * Fixed64.Quarter, -Fixed64.Quarter));
-            host.Locomotion.MoveVelocity.Should().Be(Vector2d.Zero);
+            host.Motor.Handler.MoveVelocity.Should().Be(Vector2d.Zero);
         }
         else if (climb)
         {
@@ -181,10 +182,10 @@ public sealed partial class Navigator2DSupportTests
         else
         {
             // Let the motor descend between authored targets. The held action resumes at its exact host target.
-            host.SetLocomotionProfile(host.Locomotion.Profile.WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
+            host.SetLocomotionProfile(host.Motor.Handler.Profile.WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
             AcceptAction(action.SourcePosition + Vector2d.Right * Fixed64.Quarter);
             Step(context, host, default);
-            Step(context, host, default(NavigationInput2D).WithControlledDescent());
+            Step(context, host, default(TrekRequest2D).WithControlledDescent());
             host.Velocity.Should().Be(-Vector2d.Forward);
             host.PendingTransition!.Value.Matches(action).Should().BeTrue();
             for (int i = 2; i <= 4; i++)

@@ -15,7 +15,6 @@ namespace Trailblazer.Navigation.Motor;
 public sealed class LocomotionHandler2D : LocomotionHandlerBase
 {
     private (int Id, NavigationPose2D Pose, Vector2d Anchor)? _restoredCarrier;
-    private JumpAllowance _jumps;
     internal NavMotor2D Motor { get; }
 
     internal override void RequireForceChange() => Motor.RequireIdleActor();
@@ -148,8 +147,6 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
 
     internal Vector2d Facing { get; private set; } = Vector2d.Right;
     internal Fixed64 VerticalVelocity { get; private set; }
-    /// <summary>Gets the number of side-view launches spent against this actor's jump allowance.</summary>
-    public int JumpCount => _jumps.Count;
     /// <summary>Gets the status of the last committed physical support sample.</summary>
     public NavigationSupportStatus SupportStatus { get; private set; }
     /// <summary>Gets the last committed support witness when available.</summary>
@@ -165,8 +162,8 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
 
     // Flight or swim ascent alone never grants a first launch in midair.
-    private bool CanJumpAgain => VerticalVelocity > Fixed64.Zero
-        && _jumps.Count > 0 && _jumps.HasRemaining(_profile.Settings.MaxJumpCount);
+    private bool CanJumpAgain => Jumps.IsAscent(VerticalVelocity)
+        && Jumps.HasRemaining(_profile.Settings.MaxJumpCount);
 
     internal bool HasJumpSupport => IsGrounded || CanJumpAgain;
 
@@ -188,14 +185,14 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     {
         // Entering unsupported descent after a launch can start an idle cooldown even during flight.
         bool startCooldown = launched
-            ? _jumps.RegisterLaunch(_profile.Settings.MaxJumpCount)
+            ? Jumps.RegisterLaunch(_profile.Settings.MaxJumpCount)
             : StartsJumpFall(vertical, grounded);
         if (startCooldown)
             Jump?.StartCooldown();
     }
 
     private bool StartsJumpFall(Fixed64 vertical, bool grounded) =>
-        !grounded && vertical < Fixed64.Zero && VerticalVelocity >= Fixed64.Zero && _jumps.Count > 0 && !IsCoolingDown;
+        !grounded && Jumps.StartsFall(VerticalVelocity, vertical) && !IsCoolingDown;
 
     internal void RefreshSupport(in NavigationMotionResult2D result, Fixed64 minimumSupportNormalDot)
     {
@@ -224,7 +221,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Climb?.ClearState();
         Fly?.ClearState();
         VerticalVelocity = Fixed64.Zero;
-        _jumps.Reset();
+        Jumps.Reset();
     }
 
     internal (int Id, NavigationPose2D Pose, Vector2d Anchor)? CaptureCarrier()
@@ -239,7 +236,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
     {
         Facing = facing;
         VerticalVelocity = verticalVelocity;
-        _jumps.Count = jumpCount;
+        Jumps.Count = jumpCount;
         _restoredCarrier = carrier;
     }
 
@@ -272,7 +269,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         Fall?.ClearState();
         Platform?.ClearState();
         Fly?.ClearState();
-        _jumps.Reset();
+        Jumps.Reset();
         if (Jump is { UsesImpulse: true } jump)
             jump.State = new JumpState2D { Cooldown = jump.State.Cooldown };
     }

@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Separate spatial jump presses from holds
+
+Rebuild hosts and adapters together. Code that sends a jump request every frame
+can spend a second launch. For a spatial Navigator, split the input into a press
+and continued holds (host fragment).
+
+```csharp
+// Previously
+navigator.ApplyInputTrekRequest(isRequestingJump: down);
+
+// Now
+navigator.ApplyInputTrekRequest(
+    isRequestingJump: pressedThisFrame,
+    isHoldingJump: down && !pressedThisFrame);
+```
+
+Update overrides of `ApplyInputTrekRequest` and `ApplyGuidedTrekRequest` to
+accept and forward the new trailing `bool isHoldingJump = false`.
+`TrekRequest.SetRequest` has the same new argument. Direct motors use
+`IsRequestingJump` for a press and `IsHoldingJump` for continuation.
+[Guided callers](site/guides/Navigator.md#manual-input) use
+`ToggleGuidedJumpHold(true)` on each held frame.
+
+Read `Handler.JumpCount` even with Jump absent. Profile changes keep spent
+launches and accepted jump velocity. Extra launches require ascent. Changing
+extra height affects the next launch. A zero cooldown is immediately idle.
+Recreate previous spatial handler, motor and Navigator snapshots and regenerate
+input replays. The handler now requires `JumpCount` and Jump schema 2 records
+the [captured hold](site/guides/Serialization.md). Planar record layouts are
+unchanged.
+
 ### Commit jumps after resolving motion
 
 Rebuild hosts and adapters together. Spatial `OnStartJump` and
@@ -444,7 +475,7 @@ Replace `GetFrameFromTime` with `GetFrameCountForDuration`. The result is a long
 count of complete steps at the current represented timestep, not a historical
 frame index. Negative durations reject. Rate changes preserve elapsed history.
 
-The current spatial Navigator and jump schema 1 require wide timing records.
+The v2.0.0 spatial Navigator and jump schema 1 require wide timing records.
 Re-record pre-v2 saves and replay fixtures on the current schemas. Unversioned
 or narrow jump records reject before live Navigator mutation. A context reset
 starts a new lifetime. Discard previously prepared motion even when the numeric

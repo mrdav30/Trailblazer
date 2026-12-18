@@ -99,13 +99,17 @@ Save after finalization. A spatial jump proposal is local to one open traversal
 and is never restored. An accepted launch resumes with its spent allowance and
 hold timing. A blocked launch leaves the allowance available.
 
-`JumpLocomotion` has its own required version-1 schema. `JumpStartTime` is a
-wide timestamp recorded through Chronicler's versioned time-value schema;
-cooldown durations remain Fixed64. Missing or retired jump timing records and
-outer Navigator schemas, including version 8, reject transactionally. There is
-no narrow-time fallback or inferred epoch. Hosts must restore controller timing
-against its original simulation origin, not populate an active jump into an
-unrelated zero-time world. Context clocks are not part of Navigator records.
+The spatial handler records `JumpCount` even when Jump is absent. A profile can
+lower the maximum below the spent count. The actor must regain support before it
+can use that smaller allowance again.
+
+An installed `JumpLocomotion` requires schema 2. It saves the launch axis, wide
+`JumpStartTime`, captured `JumpHoldDuration` and cooldown. Save and restore the
+whole motor or Navigator so the count travels with these values. Restore the
+original simulation clock first. A missing Jump child, an invalid duration, an
+active jump with no launches spent or a hold that starts after the restore clock
+rejects the load before replacing live modules. Send `IsHoldingJump` to continue
+a held jump after restore. A new press can spend a second launch.
 
 Loading preserves active and buffered turns instead of resetting turning to
 idle. The host must resume from the recorded authoritative rotation with the

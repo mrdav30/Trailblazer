@@ -116,36 +116,54 @@ velocity the host actually accepted.
 
 ## Jump height and held input
 
-For a spatial actor,
-[resolve the requested launch](NavMotor.md#retry-a-blocked-jump) before counting
-it. A rising platform or the tail of the previous jump can move the actor upward
-without spending another jump. The
-[side-view example](Navigator.md#tune-side-view-jumps) shows the same check with
-a speed reset.
+Give an actor two jumps. Hold the button after the first jump and it rises
+longer. Release and press again while rising and it can spend the second launch.
+At the apex or on the way down, a fresh press has no effect.
 
-A spatial motor derives launch speed from the actor's effective gravity and
-`JumpLocomotion.BaseJumpHeight`. A side-view motor uses the configured
+For a standalone spatial motor, use one of these requests per fixed frame. This
+fragment shows just the jump inputs. Supply your usual pose and movement data
+before [resolving each step](NavMotor.md#retry-a-blocked-jump).
+
+```csharp
+var press = new TrekRequest
+{
+    IsRequestingJump = true
+};
+var hold = new TrekRequest
+{
+    IsHoldingJump = true
+};
+var release = new TrekRequest();
+```
+
+At 16 Hz with gravity 8, base height 1 and extra height 1, a vertical launch
+gives a speed of 4 units/s. Compare the next frame for each input when the host
+accepts the whole step.
+
+| Input after takeoff     | Upward speed | Launches spent |
+| ----------------------- | -----------: | -------------: |
+| Hold                    |            4 |              1 |
+| Release                 |           3½ |              1 |
+| Press again             |           7½ |              2 |
+| Hold and press together |            8 |              2 |
+
+A hold offsets gravity along the launch direction. It never requests a launch by
+itself. Spending the last jump or losing permission to launch leaves the current
+hold available. Releasing or blocking ascent ends it. A later hold alone cannot
+restart it.
+
+The motor captures `ExtraJumpHeight / jumpSpeed` at takeoff. In this example the
+window includes four more steps. Change extra height to zero during the first
+jump and those four steps still work. The next launch gets no extension. The
+motor compares elapsed simulation time, so a change in frame rate can change the
+number of steps within the same window.
+
+A spatial motor derives launch speed from effective gravity and
+`JumpLocomotion.BaseJumpHeight`. A
+[tuned side-view jump](Navigator.md#tune-side-view-jumps) uses the configured
 `JumpSpeed` directly. Lowering gravity can therefore change the spatial launch
-speed while giving a side-view actor more time in the air.
-
-While jump input remains held and the extra-height window is active, the motor
-partially offsets gravity along the latched jump direction. Releasing input
-earlier lets gravity take over sooner.
-
-In 3D, `CanJump` controls new launches. Starting cooldown or spending the last
-jump leaves an existing hold intact. Releasing input ends that hold. When
-multiple launches are available, requesting and affording a jump on successive
-frames can spend successive jumps. In side-view, send `JumpRequested` on the
-press and `WithJumpHeld()` on subsequent held frames.
-
-The time window is `ExtraJumpHeight / jumpSpeed`, compared with
-`ElapsedTime - JumpStartTime`. It does not depend on how long the world has
-already been running. Zero jump speed or non-positive extra height gives no
-held-jump extension. Absolute timestamps never enter height or speed arithmetic.
-
-Height settings tune the impulse and hold duration; they are not an exact height
-clamp. The fixed-step arc, jump direction, inherited velocity, and host
-collisions determine the accepted peak height.
+speed while giving a side-view actor more time in the air. Collisions, slopes
+and inherited velocity also affect peak height.
 
 The main tuning values are:
 

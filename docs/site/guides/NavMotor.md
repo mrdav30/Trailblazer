@@ -283,7 +283,10 @@ lift or other host motion as `acceptedExternalDisplacement` when it contributes
 to the final position. The motor includes it in world velocity and excludes it
 from the launch check.
 
-An extra jump must add upward travel beyond the ascent already in progress. A
+Set `TrekRequest.IsRequestingJump` once per press. Use `IsHoldingJump` on later
+frames to [extend an accepted jump](Gravity.md#jump-height-and-held-input). For
+an extra launch the actor must still be rising after a previous jump. The new
+impulse must add upward travel beyond the ascent already in progress. A
 horizontal climb detach must add outward travel instead. It grants no upward
 hold. A breach needs an accepted exit from Liquid into Gas.
 [Gravitas](Gravitas.md#one-fixed-frame) resolves all actors together.
@@ -357,6 +360,19 @@ traversal keeps the same modules from `TryTraversal` through the return of
 `Handler.Install`, `Replace`, `Remove` or `ApplyProfile` throw
 `InvalidOperationException` before any swap or configuration callback. Removing
 a required or absent module still returns `false`.
+
+Read `Handler.JumpCount` after commit, even if Jump has been removed. Check
+`Handler.IsHoldingJump` and `Handler.IsCoolingDown` separately. An actor can
+still extend its last jump while cooling down. Swapping profiles during a jump
+preserves the actor's accepted velocity. Replacing enabled Jump with enabled
+Jump also carries the launch direction, hold window and elapsed cooldown into
+the new tuning. Disabling or removing Jump clears its hold and cooldown.
+Reinstalling it cannot refund a launch.
+
+A positive cooldown begins when the actor spends the last launch or starts
+descending with a spent launch and no active cooldown. This works even with Fall
+reporting disabled. Landing replenishes the allowance. A running cooldown still
+has to finish before another launch.
 
 For example, if a jump should disable future jumps, record that intent in
 `OnStartJump` and call `motor.Handler.Remove<JumpLocomotion>()` after

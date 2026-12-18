@@ -1042,6 +1042,38 @@ the built-in locomotion request flags.
 request. Manual movement can work without a navigation map. Guided map truth and
 semantic actions are relevant only to `ApplyGuidedTrekRequest(...)`.
 
+For a spatial double jump, set `MaxJumpCount` to 2. Send one request per fixed
+frame. Once the host accepts the first jump, holding extends it without spending
+the second launch. This fragment assumes an active Navigator with Jump installed
+and permitted. Run the usual simulation and commit between calls.
+
+```csharp
+navigator.Motor!.Handler.Jump!
+    .MaxJumpCount = 2;
+
+// First frame
+navigator.ApplyInputTrekRequest(
+    isRequestingJump: true);
+
+// Next frame, still holding
+navigator.ApplyInputTrekRequest(
+    isHoldingJump: true);
+
+// Release
+navigator.ApplyInputTrekRequest();
+```
+
+Press again during ascent to request the second launch. Check
+`navigator.Motor.Handler.JumpCount` after commit. A blocked launch leaves the
+count unchanged. Replacing one enabled Jump module with another keeps the count
+and an active [hold window](Gravity.md#jump-height-and-held-input). New height
+settings apply on the next launch.
+
+For a guided route, pass the initial flags to `ApplyGuidedTrekRequest`. Use
+`ToggleGuidedJump(true)` on a new press and `ToggleGuidedJumpHold(true)` on each
+held frame. Both inputs clear after the frame. A new manual request cancels the
+route.
+
 Both input methods accept `isRequestingControlledDescent`. For an already
 falling agent whose required `FallLocomotion` is configured, this requests
 fall-preserving controlled descent for the current intent without enabling

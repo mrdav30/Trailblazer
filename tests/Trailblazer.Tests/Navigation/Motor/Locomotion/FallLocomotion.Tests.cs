@@ -85,7 +85,8 @@ public class FallLocomotionTests : IDisposable
         for (int frame = 0; frame < 2; frame++)
         {
             TestWorld.Context.Simulate();
-            agent.FrameRequest.IsRequestingJump = true;
+            agent.FrameRequest.IsRequestingJump = frame == 0;
+            agent.FrameRequest.IsHoldingJump = frame != 0;
             agent.Simulate();
             TestWorld.Context.LateSimulate();
             Assert.Equal(Fixed64.One, agent.Motor.Handler.Move.FrameVelocity.Y);
@@ -305,7 +306,7 @@ public class FallLocomotionTests : IDisposable
         for (int i = 0; i < 13; i++)
         {
             TestWorld.Context.Simulate();
-            agent.FrameRequest.IsRequestingJump = true;
+            agent.FrameRequest.IsHoldingJump = true;
             agent.Simulate();
         }
 

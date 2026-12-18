@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-022`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-023`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -39,6 +39,23 @@ to isolate checked uncapped integration. Preserve the tuned 26/16 peak.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-022 - Spatial tap timing
+
+**Resolved 2026-12-17.** The [Phase 3 comparison](2026-12-16-spatial-locomotion-parity-plan.md#phase-3-verification)
+against `35deb45` showed a 5.53% tap slowdown on CPU 3 and a 0.26% gain
+on CPU 2. Running taps alone for four times as many frames gave +0.50%
+and −1.38% on CPUs 2 and 3. Paired median changes were −0.89% and −0.63%.
+The 17/16 peak and 0 B held. No consistent cost emerged.
+
+To repeat, time one spatial motor from simulation through late simulation
+in a .NET 10 Release driver on WSL with local sources. Use 32 Hz, gravity 8,
+base and extra height 1, one press every 64 frames and a flat floor at zero.
+Accept all travel down to the floor. Warm up for 64 cycles, then run
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 8192 tap`
+and repeat on CPU 3. Alternate revision order for 12 pairs per CPU.
+Reopen if taps alone slow on both CPUs across repeated runs. Separate
+airborne and grounded frames before changing the motor.
 
 ### TRB-Benchmark-017 - Settings-only Jump cost
 

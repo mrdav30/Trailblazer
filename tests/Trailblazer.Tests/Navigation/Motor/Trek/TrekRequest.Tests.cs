@@ -58,6 +58,7 @@ public class TrekRequestTests
             FacingDirection = Vector3d.Right,
             Rate = TrekRate.Fast,
             IsRequestingJump = true,
+            IsHoldingJump = true,
             CanAffordJump = false,
             IsRequestingFlight = true,
             IsRequestingControlledDescent = true,
@@ -75,6 +76,7 @@ public class TrekRequestTests
         clone.FacingDirection.Should().Be(request.FacingDirection);
         clone.Rate.Should().Be(request.Rate);
         clone.IsRequestingJump.Should().Be(request.IsRequestingJump);
+        clone.IsHoldingJump.Should().Be(request.IsHoldingJump);
         clone.CanAffordJump.Should().Be(request.CanAffordJump);
         clone.IsRequestingFlight.Should().Be(request.IsRequestingFlight);
         clone.IsRequestingControlledDescent.Should().Be(request.IsRequestingControlledDescent);
@@ -93,6 +95,7 @@ public class TrekRequestTests
             FacingDirection = Vector3d.Forward,
             Rate = TrekRate.Moderate,
             IsRequestingJump = true,
+            IsHoldingJump = true,
             CanAffordJump = true,
             IsRequestingFlight = true,
             IsRequestingControlledDescent = true,
@@ -110,6 +113,7 @@ public class TrekRequestTests
         request.FacingDirection.Should().BeNull();
         request.Rate.Should().Be(TrekRate.Stationary);
         request.IsRequestingJump.Should().BeFalse();
+        request.IsHoldingJump.Should().BeFalse();
         request.CanAffordJump.Should().BeTrue();
         request.IsRequestingFlight.Should().BeFalse();
         request.IsRequestingControlledDescent.Should().BeFalse();
@@ -129,6 +133,7 @@ public class TrekRequestTests
             FacingDirection = Vector3d.Forward,
             Rate = TrekRate.Fast,
             IsRequestingJump = true,
+            IsHoldingJump = true,
             CanAffordJump = false,
             IsRequestingFlight = true,
             IsRequestingControlledDescent = true,
@@ -145,6 +150,7 @@ public class TrekRequestTests
         request.FacingDirection.Should().Be(Vector3d.Forward);
         request.Rate.Should().Be(TrekRate.Fast);
         request.IsRequestingJump.Should().BeFalse();
+        request.IsHoldingJump.Should().BeFalse();
         request.CanAffordJump.Should().BeTrue();
         request.IsRequestingFlight.Should().BeTrue();
         request.IsRequestingControlledDescent.Should().BeTrue();
@@ -168,6 +174,7 @@ public class TrekRequestTests
             false);
 
         request.IsRequestingJump.Should().BeTrue();
+        request.IsHoldingJump.Should().BeFalse();
         request.IsRequestingFlight.Should().BeTrue();
         request.IsRequestingSwim.Should().BeTrue();
         request.IsRequestingClimb.Should().BeTrue();

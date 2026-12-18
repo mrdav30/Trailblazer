@@ -509,13 +509,14 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     /// <param name="direction">Desired direction of travel.</param>
     /// <param name="rate">Rate of travel (walk, run, etc.).</param>
-    /// <param name="isRequestingJump">Whether the agent is requesting a jump action.</param>
+    /// <param name="isRequestingJump">Whether to request a new launch on this frame.</param>
     /// <param name="isRequestingFlight">Whether the agent is requesting to fly or glide.</param>
     /// <param name="isRequestingSwim">Whether the agent is requesting active swim control while in liquid.</param>
     /// <param name="isRequestingClimb">Whether the agent is requesting to climb or maintain climb intent.</param>
     /// <param name="facingDirection">Optional world-space facing direction to use instead of facing along the movement direction.</param>
     /// <param name="canAffordJump">Frame-owned jump affordability answer for this request.</param>
     /// <param name="isRequestingControlledDescent">Whether the agent is requesting fall-preserving controlled descent.</param>
+    /// <param name="isHoldingJump">Whether to extend an accepted jump this frame.</param>
     public virtual void ApplyInputTrekRequest(
         Vector3d? direction = null,
         TrekRate? rate = null,
@@ -525,7 +526,8 @@ public abstract partial class Navigator : INavigate, IRecordable
         bool? isRequestingClimb = null,
         bool? isRequestingJump = null,
         bool canAffordJump = true,
-        bool? isRequestingControlledDescent = null)
+        bool? isRequestingControlledDescent = null,
+        bool isHoldingJump = false)
     {
         if (!IsActive) return;
 
@@ -536,6 +538,7 @@ public abstract partial class Navigator : INavigate, IRecordable
                 direction: direction ?? Vector3d.Zero,
                 rate: rate ?? TrekRate.Stationary,
                 isRequestingJump: isRequestingJump ?? false,
+                isHoldingJump: isHoldingJump,
                 isRequestingFlight: isRequestingFlight ?? false,
                 isRequestingControlledDescent: isRequestingControlledDescent ?? false,
                 isRequestingSwim: isRequestingSwim ?? false,
@@ -553,10 +556,12 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <param name="isRequestingFlight">Whether the object intends to fly or glide during traversal.</param>
     /// <param name="isRequestingSwim">Whether the object intends to actively swim during traversal.</param>
     /// <param name="isRequestingClimb">Whether the object explicitly intends to climb during traversal.</param>
-    /// <param name="isRequestingJump">Whether the object intends to jump during traversal.</param>
+    /// <param name="isRequestingJump">Whether to request a new launch on the first guided frame.</param>
     /// <param name="canAffordJump">Frame-owned jump affordability answer for this request.</param>
     /// <param name="groupId">Optional shared movement-group identifier.</param>
     /// <param name="isRequestingControlledDescent">Whether the object intends fall-preserving controlled descent during traversal.</param>
+    /// <param name="isHoldingJump">Whether to extend an accepted jump on the first guided frame.
+    /// Use <see cref="ToggleGuidedJumpHold"/> for subsequent frames.</param>
     /// <exception cref="ArgumentException">Thrown when the query does not match the Navigator's exact navigation profile.</exception>
     public virtual void ApplyGuidedTrekRequest(
         PathQuery query,
@@ -567,7 +572,8 @@ public abstract partial class Navigator : INavigate, IRecordable
         bool? isRequestingJump = null,
         bool canAffordJump = true,
         int groupId = -1,
-        bool? isRequestingControlledDescent = null)
+        bool? isRequestingControlledDescent = null,
+        bool isHoldingJump = false)
     {
         if (!IsActive)
             return;
@@ -579,6 +585,7 @@ public abstract partial class Navigator : INavigate, IRecordable
             direction: Vector3d.Zero,
             rate: rate ?? TrekRate.Stationary,
             isRequestingJump: isRequestingJump ?? false,
+            isHoldingJump: isHoldingJump,
             isRequestingFlight: isRequestingFlight ?? false,
             isRequestingControlledDescent: isRequestingControlledDescent ?? false,
             isRequestingSwim: isRequestingSwim ?? false,
@@ -611,11 +618,13 @@ public abstract partial class Navigator : INavigate, IRecordable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public virtual void SetFrameJumpAffordability(bool canAffordJump) => _frameRequest.CanAffordJump = canAffordJump;
 
-    /// <summary>
-    /// Called to make the agent jump if allowed and in a valid state.
-    /// </summary>
+    /// <summary>Sets the request for a new launch on the next guided frame.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public virtual void ToggleGuidedJump(bool status) => _frameRequest.IsRequestingJump = status;
+
+    /// <summary>Sets held input for the next guided frame. Repeat each frame to extend an accepted jump.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public virtual void ToggleGuidedJumpHold(bool status) => _frameRequest.IsHoldingJump = status;
 
     /// <summary>
     /// Called to toggle controlled flight if supported by the installed locomotion profile.
@@ -717,6 +726,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     private void MaskUnsupportedNavigationRequests()
     {
         TraversalCapability capabilities = NavigationProfile.Capabilities;
+        // Capability gates new launches. A hold can still extend an accepted jump.
         _frameRequest.IsRequestingJump &=
             (capabilities & TraversalCapability.Jump) != 0;
         _frameRequest.IsRequestingFlight &=

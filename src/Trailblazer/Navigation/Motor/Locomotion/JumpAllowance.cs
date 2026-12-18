@@ -18,6 +18,11 @@ internal struct JumpAllowance
 
     internal int Count { get; set; }
 
+    internal readonly bool IsAscent(Fixed64 vertical) => Count > 0 && vertical > Fixed64.Zero;
+
+    internal readonly bool StartsFall(Fixed64 previous, Fixed64 accepted) =>
+        previous >= Fixed64.Zero && accepted < Fixed64.Zero && Count > 0;
+
     internal readonly bool HasRemaining(int maximum) => Count < maximum;
 
     /// <summary>Spends a launch and reports whether it exhausted this airtime's allowance.</summary>

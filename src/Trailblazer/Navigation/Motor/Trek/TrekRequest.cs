@@ -13,7 +13,7 @@ using FixedMathSharp;
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>
-/// Represents a movement request for a object to pass to <see cref="NavMotor"/>,
+/// Represents a movement request for <see cref="NavMotor"/>,
 /// containing the current origin, foot position, rotation, direction, speed, and frame-owned locomotion intent.
 /// </summary>
 [Serializable]
@@ -59,10 +59,12 @@ public struct TrekRequest : IRecordable
     /// </summary>
     public TrekRate Rate;
 
-    /// <summary>
-    /// Indicates whether the scout is requesting to jump.
-    /// </summary>
+    /// <summary>Requests a new launch on this frame. Set once per press.</summary>
     public bool IsRequestingJump;
+
+    /// <summary>Extends an accepted jump for this frame without requesting another launch.</summary>
+    /// <remarks>Set both jump flags to extend the current jump while requesting another launch.</remarks>
+    public bool IsHoldingJump;
 
     /// <summary>
     /// Per-frame host query result that authoritatively answers whether jump may spend host-owned resources this frame.
@@ -102,7 +104,7 @@ public struct TrekRequest : IRecordable
     /// </summary>
     /// <param name="direction">The movement direction vector to apply for the request.</param>
     /// <param name="rate">The rate at which the movement should be performed.</param>
-    /// <param name="isRequestingJump">true to request a jump action; otherwise, false.</param>
+    /// <param name="isRequestingJump">Whether to request a new launch on this frame.</param>
     /// <param name="isRequestingFlight">true to request a flight action; otherwise, false.</param>
     /// <param name="isRequestingSwim">true to request active swim control while in liquid; otherwise, false.</param>
     /// <param name="isRequestingClimb">true to request a climb action; otherwise, false.</param>
@@ -111,6 +113,7 @@ public struct TrekRequest : IRecordable
     /// If null or equal to Vector3d.Zero, the facing direction is not changed.</param>
     /// <param name="canAffordJump">true if the jump action can be afforded; otherwise, false. Defaults to true.</param>
     /// <param name="isRequestingControlledDescent">true to request controlled descent while falling; otherwise, false.</param>
+    /// <param name="isHoldingJump">Whether to continue holding an accepted jump on this frame.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SetRequest(
         Vector3d direction,
@@ -121,7 +124,8 @@ public struct TrekRequest : IRecordable
         bool isRequestingClimb,
         Vector3d? facingDirection = null,
         bool canAffordJump = true,
-        bool isRequestingControlledDescent = false)
+        bool isRequestingControlledDescent = false,
+        bool isHoldingJump = false)
     {
         Direction = direction;
         FacingDirection = facingDirection.HasValue && facingDirection.Value != Vector3d.Zero
@@ -129,6 +133,7 @@ public struct TrekRequest : IRecordable
             : null;
         Rate = rate;
         IsRequestingJump = isRequestingJump;
+        IsHoldingJump = isHoldingJump;
         CanAffordJump = canAffordJump;
         IsRequestingFlight = isRequestingFlight;
         IsRequestingControlledDescent = isRequestingControlledDescent;
@@ -166,44 +171,12 @@ public struct TrekRequest : IRecordable
             Direction = direction.Value;
     }
 
-    /// <summary>
-    /// Creates a deep copy of the current <see cref="TrekRequest"/> instance.
-    /// </summary>
+    /// <summary>Copies the complete frame request.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public TrekRequest Clone() => new()
-    {
-        Origin = Origin,
-        Rotation = Rotation,
-        Direction = Direction,
-        FacingDirection = FacingDirection,
-        Rate = Rate,
-        IsRequestingJump = IsRequestingJump,
-        CanAffordJump = CanAffordJump,
-        IsRequestingFlight = IsRequestingFlight,
-        IsRequestingControlledDescent = IsRequestingControlledDescent,
-        IsRequestingSwim = IsRequestingSwim,
-        IsRequestingClimb = IsRequestingClimb,
-        FootPosition = FootPosition
-    };
+    public readonly TrekRequest Clone() => this;
 
-    /// <summary>
-    /// Resets the per-frame movement data.
-    /// </summary>
-    public void Reset()
-    {
-        Origin = Vector3d.Zero;
-        FootPosition = null;
-        Rotation = FixedQuaternion.Identity;
-        Direction = Vector3d.Zero;
-        FacingDirection = null;
-        IsRequestingJump = false;
-        CanAffordJump = true;
-        Rate = TrekRate.Stationary;
-        IsRequestingFlight = false;
-        IsRequestingControlledDescent = false;
-        IsRequestingSwim = false;
-        IsRequestingClimb = false;
-    }
+    /// <summary>Resets all movement data to the initial request defaults.</summary>
+    public void Reset() => this = new TrekRequest();
 
     /// <summary>
     /// Resets only the transient movement data that should be cleared each frame,
@@ -216,6 +189,7 @@ public struct TrekRequest : IRecordable
         Rotation = FixedQuaternion.Identity;
         Direction = Vector3d.Zero;
         IsRequestingJump = false;
+        IsHoldingJump = false;
         CanAffordJump = true;
         IsRequestingClimb = false;
     }
@@ -233,6 +207,7 @@ public struct TrekRequest : IRecordable
         RecordValues.Look(chronicler, ref FacingDirection, "FacingDirection", null);
         RecordValues.Look(chronicler, ref Rate, "Rate", TrekRate.Stationary);
         RecordValues.Look(chronicler, ref IsRequestingJump, "IsRequestingJump", false);
+        RecordValues.Look(chronicler, ref IsHoldingJump, "IsHoldingJump", false);
         RecordValues.Look(chronicler, ref CanAffordJump, "CanAffordJump", true);
         RecordValues.Look(chronicler, ref IsRequestingFlight, "IsRequestingFlight", false);
         RecordValues.Look(chronicler, ref IsRequestingControlledDescent, "IsRequestingControlledDescent", false);

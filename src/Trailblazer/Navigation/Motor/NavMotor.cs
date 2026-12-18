@@ -166,7 +166,8 @@ public partial class NavMotor : IRecordable
     /// Checks if the object is in a state where it is airborne but not actively jumping, flying, or falling.
     /// </summary>
     public bool InLimbo => !IsOnSolid && !IsInGas && !IsInLiquid
-        || IsInGas && !IsFlying && !IsJumping && !IsFalling && !IsClimbing;
+        || IsInGas && !IsFlying && !IsJumping && !IsFalling && !IsClimbing
+            && !Handler.Jumps.IsAscent(Handler.Move.FrameVelocity.Y);
 
     #endregion
 

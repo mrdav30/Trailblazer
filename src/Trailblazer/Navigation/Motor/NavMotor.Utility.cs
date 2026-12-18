@@ -20,7 +20,7 @@ public partial class NavMotor
     /// <returns>The initial vertical velocity needed for the jump.</returns>
     public Fixed64 GetVerticalJumpSpeed() => JumpModule == null
         ? Fixed64.Zero
-        : FixedMath.Sqrt(2 * JumpModule.BaseJumpHeight * Handler.Forces.GravityForce);
+        : JumpModule.LaunchSpeed(Handler.Forces.GravityForce);
 
     /// <summary>
     /// Determines whether the current surface is too steep for normal movement.
@@ -64,6 +64,8 @@ public partial class NavMotor
     /// </remarks>
     public void SyncTraversalState(TrekCondition newCondition, bool isInitializing = false)
     {
+        if (IsInGas && newCondition.Medium is TraversalMedium.Solid or TraversalMedium.Liquid)
+            Handler.ResetJumpCounter();
         CurrentState.Update(newCondition, isInitializing ? newCondition : CurrentState.ToTrekCondition());
         UpdateSlideState(HasUncontrolledSlope);
     }

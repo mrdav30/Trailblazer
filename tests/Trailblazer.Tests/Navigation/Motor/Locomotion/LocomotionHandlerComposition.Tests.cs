@@ -212,16 +212,19 @@ public sealed class LocomotionHandlerCompositionTests : IDisposable
         originalFly.IsFlying.Should().BeFalse();
         originalClimb.IsClimbing.Should().BeFalse();
         originalClimb.IsMantling.Should().BeFalse();
-        sharedMove.FrameVelocity.Should().Be(Vector3d.Right);
+        // The accepted jump carries its velocity into a fresh Move slot.
+        sharedMove.FrameVelocity.Should().Be(Vector3d.Forward);
+        Assert.True(sharedJump.IsHoldingJump);
+        Assert.Equal(1, handler.JumpCount);
         sharedFall.IsFalling.Should().BeTrue();
     }
 
     [Fact]
-    public void ConfigureInstalledKinds_ShouldAlwaysRetainCoreAndRebuildInstalledProfile()
+    public void BuildProfile_ShouldAlwaysRetainCoreAndRebuildInstalledProfile()
     {
         var handler = new LocomotionHandler();
 
-        handler.ConfigureInstalledKinds(LocomotionKind.None);
+        handler.ApplyProfile(LocomotionHandler.BuildProfile(LocomotionKind.None));
         handler.InstalledKinds.Should().Be(LocomotionKind.Core);
         Assert.NotNull(handler.Platform);
         handler.Jump.Should().BeNull();
@@ -230,12 +233,12 @@ public sealed class LocomotionHandlerCompositionTests : IDisposable
         handler.Fly.Should().BeNull();
         handler.Climb.Should().BeNull();
 
-        handler.ConfigureInstalledKinds(LocomotionKind.Platform | LocomotionKind.Fly);
+        handler.ApplyProfile(LocomotionHandler.BuildProfile(LocomotionKind.Platform | LocomotionKind.Fly));
         handler.InstalledKinds.Should().Be(LocomotionKind.Core | LocomotionKind.Fly);
         Assert.NotNull(handler.Platform);
         Assert.NotNull(handler.Fly);
 
-        handler.ConfigureInstalledKinds(LocomotionKind.Climb);
+        handler.ApplyProfile(LocomotionHandler.BuildProfile(LocomotionKind.Climb));
         handler.InstalledKinds.Should().Be(LocomotionKind.Core | LocomotionKind.Climb);
         Assert.NotNull(handler.Climb);
     }

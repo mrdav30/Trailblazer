@@ -405,6 +405,43 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
     }
 
     [Fact]
+    public void LosingJumpCapabilityBlocksNewLaunchesButKeepsAnAcceptedHold()
+    {
+        _context.SetFrameRate(32);
+        var media = TraversalMedia.Solid | TraversalMedia.Gas;
+        var profile = CreateProfile(allowedMedia: media, capabilities: TraversalCapability.Jump);
+        var navigator = CreateNavigator(Vector3d.Zero, profile);
+        try
+        {
+            navigator.SetGroundContact(Fixed64.Zero, Vector3d.Up, updateMotorState: true);
+            var motor = navigator.Motor!;
+            motor.Handler.Forces.GravityForce = (Fixed64)8;
+            motor.Handler.Jump!.MaxJumpCount = 2;
+            motor.Handler.Jump.BaseJumpHeight = motor.Handler.Jump.ExtraJumpHeight = Fixed64.One;
+            _context.Simulate();
+            navigator.ApplyInputTrekRequest(isRequestingJump: true);
+            navigator.Simulate();
+            navigator.SetAirborne(surfaceLevel: Fixed64.Zero);
+            navigator.CommitFrameMotion();
+            _context.LateSimulate();
+            Assert.Equal((Fixed64)4, navigator.Velocity.Y);
+
+            navigator.ApplyInputTrekRequest(isRequestingJump: true, isHoldingJump: true);
+            Assert.Equal(NavigationProfileReplacementStatus.Applied,
+                navigator.TryReplaceNavigationProfile(CreateProfile(allowedMedia: media)));
+            Assert.False(navigator.FrameRequest.IsRequestingJump);
+            Assert.True(navigator.FrameRequest.IsHoldingJump);
+            _context.Simulate();
+            navigator.Simulate();
+            navigator.CommitFrameMotion();
+            _context.LateSimulate();
+            Assert.Equal((Fixed64)4, navigator.Velocity.Y);
+            Assert.Equal(1, motor.Handler.Jump.JumpCount);
+        }
+        finally { navigator.Reset(); }
+    }
+
+    [Fact]
     public void TryReplaceNavigationProfile_ShouldClearEveryLostCapabilityState()
     {
         TraversalCapability allCapabilities = TraversalCapability.Jump

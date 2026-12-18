@@ -8,6 +8,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using Chronicler;
+using FixedMathSharp;
 
 namespace Trailblazer.Navigation.Motor;
 
@@ -117,6 +118,12 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     /// </remarks>
     public JumpLocomotion? Jump => _jump;
 
+    /// <summary>Whether held input can still extend the current launch.</summary>
+    public bool IsHoldingJump => Jump?.IsHoldingJump == true;
+
+    /// <summary>Whether cooldown prevents a new launch.</summary>
+    public bool IsCoolingDown => Jump?.IsCoolingDown == true;
+
     /// <summary>
     /// Handles the scout’s falling behavior when downward momentum is detected.
     /// </summary>
@@ -220,6 +227,13 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         profile.Fly?.RequireAvailable(this);
         profile.Climb?.RequireAvailable(this);
 
+        PreserveJumpMotion(profile.Move);
+        PreserveJumpMotion(profile.Jump);
+        InstallProfile(profile);
+    }
+
+    private void InstallProfile(LocomotionProfile profile)
+    {
         ReplaceModule(Move, profile.Move);
         ReplaceModule(Fall, profile.Fall);
         ReplaceModule(Platform, profile.Platform);
@@ -248,6 +262,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         // A new activation must clear even retained slots and disabled Move's accepted velocity.
         for (int index = 0; index < SlotCount; index++)
             ModuleAt(index)?.ClearState();
+        Jumps.Reset();
         Forces = new LocomotionForces(this);
         IsInControl = true;
     }
@@ -277,7 +292,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
             Climb);
     }
 
-    internal void ConfigureInstalledKinds(LocomotionKind kinds)
+    internal static LocomotionProfile BuildProfile(LocomotionKind kinds)
     {
         LocomotionKind normalizedKinds = kinds | LocomotionKind.Core;
         var builder = new LocomotionProfileBuilder(includeOptionalLocomotions: false);
@@ -297,7 +312,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         if ((normalizedKinds & LocomotionKind.Climb) != 0)
             builder.WithClimb();
 
-        ApplyProfile(builder.Build());
+        return builder.Build();
     }
 
     private void RefreshInstalledKinds()
@@ -354,8 +369,26 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         var module = (LocomotionModule?)locomotion;
         module?.RequireAvailable(this);
         BindLocomotion(module);
+        PreserveJumpMotion(module);
         ReplaceModule(GetLocomotion(slot), module);
         SetLocomotion(slot, module);
+    }
+
+    internal void ResetJumpCounter()
+    {
+        if (Jump == null)
+            Jumps.Reset();
+        else
+            Jump.ResetJumpCounter();
+    }
+
+    private void PreserveJumpMotion(LocomotionModule? next)
+    {
+        // A profile may replace Move as well as Jump during the same ascent.
+        if (next is MoveLocomotion move && JumpCount > 0)
+            move.FrameVelocity = Move.FrameVelocity;
+        if (next is JumpLocomotion { IsEnabled: true } jump && Jump is { IsEnabled: true } previous)
+            jump.Retune(previous);
     }
 
     private static bool TryResolveLocomotionSlot(Type type, out LocomotionSlot slot)
@@ -490,6 +523,9 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         if (other == null) return;
 
         IsInControl = other.IsInControl;
+        Jumps = other.Jumps;
+        if (other.Jump == null)
+            Jump?.ClearState();
 
         foreach (var locomotion in GetLocomotions())
         {
@@ -512,14 +548,42 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         if (chronicler.Mode == SerializationMode.Loading)
             RequireClosedTraversal();
 
+        int spent = JumpCount;
+        RecordValues.Look(chronicler, ref spent, "JumpCount", -1);
+        ChronicleGuard.ThrowIfTrue(spent < 0, message: "Missing or invalid jump count.");
         var forces = Forces.RecordOverrides(chronicler);
-        RecordValues.Look(chronicler, ref IsInControl, "IsInControl", true);
+        bool control = IsInControl;
+        RecordValues.Look(chronicler, ref control, "IsInControl", true);
         int installedKinds = (int)InstalledKinds;
         RecordValues.Look(chronicler, ref installedKinds, "InstalledKinds", (int)LocomotionKind.All);
 
-        if (chronicler.Mode == SerializationMode.Loading)
-            ConfigureInstalledKinds((LocomotionKind)installedKinds);
+        // Load into fresh slots. A missing child must never inherit the live actor's hold.
+        if (chronicler.Mode == SerializationMode.Saving)
+        {
+            RecordModules(chronicler);
+            return;
+        }
 
+        var loaded = new LocomotionHandler(BuildProfile((LocomotionKind)installedKinds));
+        loaded.RecordModules(chronicler);
+        if (loaded.Jump is { } jump)
+        {
+            ChronicleGuard.ThrowIfTrue(!jump.HasLoadedRecord, message: "Missing jump record.");
+            ChronicleGuard.ThrowIfTrue(
+                (jump.IsJumping & spent == 0) | (jump.IsHoldingJump & (!jump.IsJumping | jump.HoldDuration == Fixed64.Zero)),
+                message: "Jump continuation conflicts with the spent allowance or hold window.");
+            ChronicleGuard.ThrowIfTrue(jump.IsHoldingJump && _context != null && jump.JumpStartTime > _context.ElapsedTime,
+                message: "The jump started after the restore clock.");
+        }
+        InstallProfile(loaded.ToProfile());
+        Jumps.Count = spent;
+        IsInControl = control;
+        Forces.Restore(forces);
+        HasLoadedRecord = true;
+    }
+
+    private void RecordModules(IChronicler chronicler)
+    {
         RecordDeep.Look(chronicler, ref _move, "Move");
         RecordDeep.Look(chronicler, ref _platform, "Platform");
         RecordOptionalLocomotion(chronicler, ref _jump, "Jump");
@@ -528,21 +592,6 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         RecordOptionalLocomotion(chronicler, ref _water, "Water");
         RecordOptionalLocomotion(chronicler, ref _fly, "Fly");
         RecordOptionalLocomotion(chronicler, ref _climb, "Climb");
-
-        if (chronicler.Mode == SerializationMode.Loading)
-        {
-            Forces.Restore(forces);
-            ApplyProfile(new LocomotionProfile(
-                _move,
-                _fall,
-                _platform,
-                _jump,
-                _slide,
-                _water,
-                _fly,
-                _climb));
-            HasLoadedRecord = true;
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

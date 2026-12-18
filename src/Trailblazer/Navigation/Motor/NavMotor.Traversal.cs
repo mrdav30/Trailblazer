@@ -128,9 +128,6 @@ public partial class NavMotor
         // Update platform velocity prior to applying jump force.
         PlatformModule.UpdatePlatformVelocity();
 
-        if (InLimbo)
-            Handler.IsInControl = false;
-
         if (JumpModule is { IsCoolingDown: true } jump)
             _nextCooldown = JumpTiming.AdvanceCooldown(jump.CooldownTimer, DeltaTime, jump.CooldownTime);
 
@@ -146,7 +143,9 @@ public partial class NavMotor
         ComputeMovementForces(request);
         Vector3d approachCorrection = ResolveApproachCorrection(request, approachTarget);
 
-        _releaseHold = !request.IsRequestingJump && JumpModule?.IsHoldingJump == true;
+        // Only held input extends a previous launch. A press independently requests a new impulse.
+        _releaseHold = JumpModule is { IsHoldingJump: true } held
+            && (!request.IsHoldingJump || !JumpTiming.CanExtend(ElapsedTime, held.JumpStartTime, held.HoldDuration));
         ApplyEnvironmentalForces();
         if (request.IsRequestingJump && request.CanAffordJump && CanApplyJumpForce())
             PrepareLaunch(approachCorrection);
@@ -709,12 +708,7 @@ public partial class NavMotor
         // This allows for more control over jump height by pressing the button longer.
         JumpLocomotion? jumpModule = JumpModule;
         if (!_releaseHold && IsJumping && jumpModule!.IsHoldingJump)
-        {
-            Fixed64 jumpSpeed = GetVerticalJumpSpeed();
-            if (jumpSpeed > Fixed64.Zero && jumpModule.ExtraJumpHeight > Fixed64.Zero
-                && JumpTiming.CanExtend(ElapsedTime, jumpModule.JumpStartTime, jumpModule.ExtraJumpHeight / jumpSpeed))
-                _forceOutput += jumpModule.FrameJumpDirection * gravityStep;
-        }
+            _forceOutput += jumpModule.FrameJumpDirection * gravityStep;
 
         // Limiting the gravity step before hold compensation would add energy to a held jump.
         _forceOutput.Y = FallSpeed.Clamp(_forceOutput.Y, Handler.Forces.Limit);
@@ -733,6 +727,9 @@ public partial class NavMotor
             return false;
 
         if (IsFlying || IsFalling)
+            return false;
+
+        if (IsInGas && !IsClimbing && !Handler.Jumps.IsAscent(Handler.Move.FrameVelocity.Y))
             return false;
 
         if (IsClimbing && !ClimbModule!.ActiveAllowDetachJump)
@@ -848,6 +845,7 @@ public partial class NavMotor
         ClimbLocomotion climbModule = ClimbModule!;
 
         climbModule.ApplyClimbSnapshot(snapshot);
+        Handler.Jumps.Reset();
         climbModule.IsClimbing = true;
         climbModule.IsMantling = false;
 

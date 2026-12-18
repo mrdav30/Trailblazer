@@ -243,6 +243,7 @@ public class JumpLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             scout.FrameRequest.IsRequestingJump = true;
+            scout.FrameRequest.IsHoldingJump = index > 0;
             scout.Simulate();
         }
 
@@ -256,7 +257,7 @@ public class JumpLocomotionTests : IDisposable
         {
             Vector3d previous = scout.Position;
             TestWorld.Context.Simulate();
-            scout.FrameRequest.IsRequestingJump = true;
+            scout.FrameRequest.IsHoldingJump = true;
             scout.FrameRequest.CanAffordJump = canAffordJump;
             scout.Simulate();
 
@@ -272,7 +273,7 @@ public class JumpLocomotionTests : IDisposable
         Assert.False(jump.IsCoolingDown);
         Vector3d beforeExpiry = scout.Position;
         TestWorld.Context.Simulate();
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.Simulate();
         Assert.Equal(speed - Fixed64.One / 4, scout.Motor.Handler.Move.FrameVelocity.Y);
         Assert.Equal(Vector3d.Up * ((speed - Fixed64.One / 4) / 32), scout.Position - beforeExpiry);
@@ -295,7 +296,7 @@ public class JumpLocomotionTests : IDisposable
         Assert.True(speed > Fixed64.Zero);
 
         TestWorld.Context.Simulate();
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
         scout.Simulate();
 
@@ -325,7 +326,7 @@ public class JumpLocomotionTests : IDisposable
         TimingTestUtility.SetTime(TestWorld.Context, int.MaxValue + 1L, jump.JumpStartTime + elapsed);
         motor.CurrentState.Update(new TrekCondition { Medium = TraversalMedium.Gas }, null);
         motor.Handler.Move.FrameVelocity = Vector3d.Up * (Fixed64)4;
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
 
         Assert.True(motor.TryTraversal(scout.FrameRequest, out var displacement, out _, out _));
@@ -355,7 +356,7 @@ public class JumpLocomotionTests : IDisposable
         {
             TestWorld.Context.SetFrameRate(rate);
             TestWorld.Context.Simulate();
-            scout.FrameRequest.IsRequestingJump = true;
+            scout.FrameRequest.IsHoldingJump = true;
             scout.FrameRequest.CanAffordJump = false;
             scout.Simulate();
             Assert.Equal((Fixed64)4, scout.Motor.Handler.Move.FrameVelocity.Y);
@@ -364,7 +365,7 @@ public class JumpLocomotionTests : IDisposable
         Assert.Equal(new ChronicleDuration(0, 0x40000000), TestWorld.Context.ElapsedTime - start);
         TestWorld.Context.SetFrameRate(8);
         TestWorld.Context.Simulate();
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
         scout.Simulate();
         Assert.Equal((Fixed64)3, scout.Motor.Handler.Move.FrameVelocity.Y);
@@ -386,7 +387,7 @@ public class JumpLocomotionTests : IDisposable
         jump.FrameJumpDirection = Vector3d.Up;
         motor.CurrentState.Update(new TrekCondition { Medium = TraversalMedium.Gas }, null);
         motor.Handler.Move.FrameVelocity = Vector3d.Up * (Fixed64)4;
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
 
         Assert.True(motor.TryTraversal(scout.FrameRequest, out var displacement, out _, out _));
@@ -508,7 +509,7 @@ public class JumpLocomotionTests : IDisposable
         Assert.False(jump.IsHoldingJump);
 
         TestWorld.Context.Simulate();
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
         scout.Simulate();
         Assert.Equal(Fixed64.FromFraction(7, 2), scout.Motor.Handler.Move.FrameVelocity.Y);
@@ -553,11 +554,11 @@ public class JumpLocomotionTests : IDisposable
         Assert.Equal((Fixed64)4, scout.Motor.Handler.Move.FrameVelocity.Y);
 
         TestWorld.Context.Simulate();
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
         scout.Simulate();
 
-        jump.IsHoldingJump.Should().BeTrue();
+        jump.IsHoldingJump.Should().BeFalse();
         Assert.Equal(Fixed64.FromFraction(15, 4), scout.Motor.Handler.Move.FrameVelocity.Y);
         Assert.Equal(Fixed64.FromFraction(31, 128), scout.Position.Y);
     }
@@ -588,7 +589,7 @@ public class JumpLocomotionTests : IDisposable
         for (int frame = 0; frame < 64 && !scout.Motor.IsOnSolid; frame++)
         {
             TestWorld.Context.Simulate();
-            scout.FrameRequest.IsRequestingJump = hold;
+            scout.FrameRequest.IsHoldingJump = hold;
             scout.Simulate();
             peak = FixedMath.Max(peak, scout.Position.Y);
         }
@@ -626,7 +627,7 @@ public class JumpLocomotionTests : IDisposable
         for (int frame = 0; frame < 64 && !scout.Motor.IsOnSolid; frame++)
         {
             TestWorld.Context.Simulate();
-            scout.FrameRequest.IsRequestingJump = true;
+            scout.FrameRequest.IsHoldingJump = true;
             scout.Simulate();
         }
 
@@ -675,7 +676,7 @@ public class JumpLocomotionTests : IDisposable
         for (int frame = 0; frame < 2; frame++)
         {
             TestWorld.Context.Simulate();
-            scout.FrameRequest.IsRequestingJump = true;
+            scout.FrameRequest.IsHoldingJump = true;
             scout.Simulate();
         }
 
@@ -683,7 +684,7 @@ public class JumpLocomotionTests : IDisposable
         Assert.False(jump.IsHoldingJump);
         Assert.Equal(Fixed64.Zero, scout.Motor.Handler.Move.FrameVelocity.Y);
         TestWorld.Context.Simulate();
-        scout.FrameRequest.IsRequestingJump = true;
+        scout.FrameRequest.IsHoldingJump = true;
         scout.Simulate();
         Assert.Equal(-Fixed64.One / 4, scout.Motor.Handler.Move.FrameVelocity.Y);
         Assert.Equal(Fixed64.FromFraction(47, 128), scout.Position.Y);

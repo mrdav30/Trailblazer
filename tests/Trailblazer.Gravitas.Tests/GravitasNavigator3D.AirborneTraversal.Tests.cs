@@ -22,9 +22,10 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
     private const int FlightDescend = 2;
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void FinalAllowedJump_ShouldPreserveHeldMotionThroughTheSharedWorldBarrier(int maxJumpCount)
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(2, 2)]
+    public void HeldJumpShouldPreserveItsArcAndAnySpareLaunchThroughTheSharedWorldBarrier(int maxJumpCount, int presses)
     {
         using var fixture = new GravitasAirborneScenarioFixture();
         using GravitasNavigatorActor actor = fixture.CreateWalkingActor();
@@ -37,25 +38,25 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         int started = 0;
         motor.Events.OnStartJump += _ => started++;
 
-        for (int index = 0; index < maxJumpCount; index++)
+        for (int index = 0; index < presses; index++)
         {
-            actor.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+            actor.Navigator.ApplyInputTrekRequest(isRequestingJump: true, isHoldingJump: index > 0);
             fixture.Step(actor);
         }
 
-        Fixed64 speed = (Fixed64)(4 * maxJumpCount);
+        Fixed64 speed = (Fixed64)(4 * presses);
         var start = jump.JumpStartTime;
         for (int frame = 0; frame < 8; frame++)
         {
             Vector3d previous = actor.Navigator.Position;
-            actor.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+            actor.Navigator.ApplyInputTrekRequest(isHoldingJump: true);
             fixture.Step(actor);
 
             Assert.Equal(Vector3d.Up * (speed / 32), actor.Body.Position3d - previous);
             Assert.Equal(actor.Body.Position3d, actor.Navigator.Position);
             Assert.Equal(Vector3d.Up * speed, actor.Navigator.Velocity);
             Assert.Equal(speed, motor.Handler.Move.FrameVelocity.Y);
-            Assert.Equal(maxJumpCount, started);
+            Assert.Equal(presses, started);
             Assert.Equal(start, jump.JumpStartTime);
         }
 
@@ -63,7 +64,12 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         fixture.Step(actor);
         Assert.Equal(speed - Fixed64.One / 4, actor.Navigator.Velocity.Y);
         Assert.False(jump.IsHoldingJump);
+        Assert.Equal(presses, started);
+
+        actor.Navigator.ApplyInputTrekRequest(isRequestingJump: true);
+        fixture.Step(actor);
         Assert.Equal(maxJumpCount, started);
+        Assert.Equal(maxJumpCount, jump.JumpCount);
     }
 
     [Fact]

@@ -122,8 +122,8 @@ public class JumpLocomotion : LocomotionModule
     public bool IsJumping { get; set; }
 
     /// <summary>
-    /// Indicates whether the current jump's input has remained held without cancellation.
-    /// Releasing ends this hold; only an admitted new jump starts another.
+    /// Whether the current jump has a hold window that has not ended or been released.
+    /// Only an accepted launch opens a new window.
     /// </summary>
     [Transient]
     public bool IsHoldingJump { get; set; }
@@ -155,14 +155,33 @@ public class JumpLocomotion : LocomotionModule
     /// <summary>
     /// The current number of jumps performed since the last grounding.
     /// </summary>
+    public int JumpCount => Allowance.Count;
+
+    // An isolated module can be recorded on its own. Installed modules always use the actor's count.
+    private JumpAllowance _standalone;
+    private ref JumpAllowance Allowance => ref (Owner == null ? ref _standalone : ref Owner.Jumps);
+
     [Transient]
-    public int JumpCount
+    internal Fixed64 HoldDuration { get; private set; }
+
+    internal bool HasLoadedRecord { get; private set; }
+
+    private protected override void SetEnabled(bool enabled)
     {
-        get => _allowance.Count;
-        private set => _allowance.Count = value;
+        ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
+        base.SetEnabled(enabled);
     }
 
-    private JumpAllowance _allowance;
+    internal void Retune(JumpLocomotion previous)
+    {
+        IsJumping = previous.IsJumping;
+        IsHoldingJump = previous.IsHoldingJump;
+        JumpStartTime = previous.JumpStartTime;
+        HoldDuration = previous.HoldDuration;
+        FrameJumpDirection = previous.FrameJumpDirection;
+        CooldownTimer = previous.CooldownTimer;
+        IsCoolingDown = previous.IsCoolingDown;
+    }
 
     /// <summary>
     /// Returns true when the count and cooldown permit a new jump.
@@ -170,7 +189,7 @@ public class JumpLocomotion : LocomotionModule
     /// </summary>
     public bool CanJump => HasRemainingLaunch && !IsCoolingDown;
 
-    internal bool HasRemainingLaunch => _allowance.HasRemaining(MaxJumpCount);
+    internal bool HasRemainingLaunch => Allowance.HasRemaining(MaxJumpCount);
 
     private TrailblazerWorldContext RequireContext() =>
         _context ?? throw new InvalidOperationException("JumpLocomotion requires an explicit TrailblazerWorldContext.");
@@ -184,14 +203,26 @@ public class JumpLocomotion : LocomotionModule
     #region Methods
 
     /// <summary>
-    /// Increments the jump counter.
+    /// Records an accepted launch and captures its hold window using the current gravity.
     /// </summary>
     public void RegisterJump()
     {
+        var gravity = Owner?.Forces.GravityForce ?? RequireContext().Forces.GravityForce;
+        RegisterJump(GetHoldDuration(LaunchSpeed(gravity)));
+    }
+
+    internal Fixed64 LaunchSpeed(Fixed64 gravity) => FixedMath.Sqrt(2 * BaseJumpHeight * gravity);
+
+    internal Fixed64 GetHoldDuration(Fixed64 speed) =>
+        speed > Fixed64.Zero && ExtraJumpHeight > Fixed64.Zero ? ExtraJumpHeight / speed : Fixed64.Zero;
+
+    internal void RegisterJump(Fixed64 duration)
+    {
         ChronicleTimestamp startTime = ElapsedTime;
-        bool exhausted = _allowance.RegisterLaunch(MaxJumpCount);
+        bool exhausted = Allowance.RegisterLaunch(MaxJumpCount);
         IsJumping = true;
-        IsHoldingJump = true;
+        HoldDuration = duration;
+        IsHoldingJump = duration > Fixed64.Zero;
         JumpStartTime = startTime;
 
         // Start cooldown only if this was the last allowed jump
@@ -204,7 +235,7 @@ public class JumpLocomotion : LocomotionModule
     /// </summary>
     public void StartCooldown()
     {
-        IsCoolingDown = true;
+        IsCoolingDown = CooldownTime > Fixed64.Zero;
         CooldownTimer = Fixed64.Zero;
     }
 
@@ -229,7 +260,7 @@ public class JumpLocomotion : LocomotionModule
     /// </summary>
     public void ResetJumpCounter()
     {
-        _allowance.Reset();
+        Allowance.Reset();
         IsJumping = false;
         IsHoldingJump = false;
     }
@@ -237,6 +268,7 @@ public class JumpLocomotion : LocomotionModule
     internal override void Detach()
     {
         base.Detach();
+        _standalone.Reset();
         _context = null;
     }
 
@@ -251,14 +283,20 @@ public class JumpLocomotion : LocomotionModule
     /// <inheritdoc />
     public override void RecordData(IChronicler chronicler)
     {
-        int schemaVersion = 1;
+        int schemaVersion = 2;
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
         ChronicleGuard.ThrowIfTrue(
-            chronicler.Mode == SerializationMode.Loading && schemaVersion != 1,
+            chronicler.Mode == SerializationMode.Loading && schemaVersion != 2,
             message: "Serialized jump schema is missing, retired, or unsupported.");
         // Validate the complete timing record before changing any live configuration.
         ChronicleTimestamp jumpStartTime = JumpStartTime;
         RecordChronicleTime.Look(chronicler, ref jumpStartTime, "JumpStartTime");
+        Fixed64 duration = HoldDuration;
+        RecordValues.Look(chronicler, ref duration, "JumpHoldDuration", -Fixed64.One);
+        int spent = _standalone.Count;
+        if (Owner == null)
+            RecordValues.Look(chronicler, ref spent, "JumpCount", -1);
+        ChronicleGuard.ThrowIfTrue(duration < Fixed64.Zero | spent < 0, message: "Invalid jump continuation.");
 
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref MaxJumpCount, "MaxJumpCount", 1);
@@ -275,14 +313,12 @@ public class JumpLocomotion : LocomotionModule
         Vector3d frameJumpDirection = FrameJumpDirection;
         Fixed64 cooldownTimer = CooldownTimer;
         bool isCoolingDown = IsCoolingDown;
-        int jumpCount = JumpCount;
 
         RecordValues.Look(chronicler, ref isJumping, "IsJumping", false);
         RecordValues.Look(chronicler, ref isHoldingJump, "IsHoldingJump", false);
         RecordValues.Look(chronicler, ref frameJumpDirection, "FrameJumpDirection", Vector3d.Zero);
         RecordValues.Look(chronicler, ref cooldownTimer, "CooldownTimer", Fixed64.Zero);
         RecordValues.Look(chronicler, ref isCoolingDown, "IsCoolingDown", false);
-        RecordValues.Look(chronicler, ref jumpCount, "JumpCount", 0);
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
@@ -292,7 +328,9 @@ public class JumpLocomotion : LocomotionModule
             FrameJumpDirection = frameJumpDirection;
             CooldownTimer = cooldownTimer;
             IsCoolingDown = isCoolingDown;
-            JumpCount = jumpCount;
+            HoldDuration = duration;
+            _standalone.Count = spent;
+            HasLoadedRecord = true;
 
             if (!_isEnabled)
                 this.ClearTransientState();

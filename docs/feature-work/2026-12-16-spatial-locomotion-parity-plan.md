@@ -6,7 +6,7 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Phases 1 and 2 are complete. Next up is Phase 3, jump lifetime.**
+**Phases 1–3 are complete. Next up is Phase 4, moving platforms.**
 This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger contract from either dimension and keep differences that
@@ -181,20 +181,62 @@ tracks the smaller, variable tuned Jump signal.
 
 ## Phase 3 — Separate jump input from actor state
 
-- Give spatial callers a way to distinguish one sustained press from two
-  presses. Today `IsRequestingJump` can extend a hold and spend another
-  launch. Compare both input sequences with two launches available, then
-  release and press again at the apex and during descent.
-- Keep spent launches with the actor through disablement, removal, replacement
-  and reinstallation. Compare the spatial Jump counter with the planar handler.
-  Exhaust the allowance, swap modules in the air, save, restore and retry
-  before and after landing. Check cooldown on exhaustion and on entering a
-  fall with an unused launch.
-- Retune extra height mid-ascent. Compare spatial recalculation with the
-  planar window captured at launch. Verify the accepted hold and the next
-  launch independently. Explain press, hold and retuning with a short input
-  sequence in [Gravity](../site/guides/Gravity.md#jump-height-and-held-input)
-  and [Navigator](../site/guides/Navigator.md#manual-input).
+**Complete.** A spatial press requests a launch. A hold extends one the
+host already accepted. At `35deb45` a held button could spend both jumps,
+a press at the apex could add a launch and removing Jump could refund it.
+
+- [Direct motors](../site/guides/Gravity.md#jump-height-and-held-input) and
+  [Navigators](../site/guides/Navigator.md#manual-input) use separate inputs.
+  Affordability and capability govern new launches. Blocking ascent ends
+  the hold even without a ceiling sample. Abort discards a proposed release.
+- Both handlers use the same [actor allowance](../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs).
+  Extra airborne launches require positive accepted ascent after a launch.
+  Exhaustion or crossing into descent starts a positive cooldown, even
+  without Fall reporting. Landing restores launches without cancelling
+  an active timer. Top-down has no vertical jump.
+- Spatial height still derives speed from gravity. Tuned side-view Jump
+  starts from speed. Both capture the hold window at launch. Replacing
+  enabled Jump with enabled Jump preserves the window and cooldown.
+  Removing or disabling Jump clears both and keeps the spent count.
+- [Lifetime tests](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/JumpLifetime.Tests.cs)
+  cover replacement, removal, retry and rejected restores. The spatial
+  handler now requires the count even without Jump. Installed Jump records
+  require schema 2. See [migration](../MIGRATION.md#separate-spatial-jump-presses-from-holds)
+  before rebuilding callers or resuming a replay.
+
+### Phase 3 verification
+
+On both Windows and Linux (WSL), 4,441 Release and 4,270 ReleaseLean tests
+passed per OS with local LSF sources. Both assemblies met the 100% line,
+branch and executable-method gates. DocFX built without warnings and
+Pages validation checked 509 rendered pages and 36 required files.
+
+The guide's 16 Hz example gives upward speeds of 4, 3½, 7½ and 8 for hold,
+release, press and both after takeoff. Only the last two spend another
+launch. The [Gravitas batch](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AirborneTraversal.Tests.cs)
+checks one and two presses through collision resolution. The
+[Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorSerialization.Tests.cs)
+checks the next step after restore.
+
+Compared with `35deb45` using the Phase 1 workload and local sources on
+WSL Linux, .NET 10 Release, tiering off. Each pinned CPU ran eight processes
+per revision in alternating order, 131,072 frames per case after warmup.
+All six traces matched. Spatial taps and eight held steps still peaked at
+17/16 and 33/16. Measured loops allocated **0 B**.
+
+| Workload | Baseline CPU 2 / 3 (ns per frame) | Phase 3 CPU 2 / 3 |
+| --- | ---: | ---: |
+| Spatial walk | 1,552 / 1,531 | 1,520 / 1,510 |
+| Spatial tap | 1,050 / 1,026 | 1,047 / 1,082 |
+| Spatial hold | 1,020 / 1,015 | 1,022 / 1,027 |
+| Side-view settings | 879 / 872 | 868 / 869 |
+| Side-view matched impulse | 906 / 899 | 904 / 888 |
+| Side-view tuned hold | 1,015 / 1,001 | 1,000 / 1,006 |
+
+Spatial tap timing changed by −0.26% and +5.53% in this comparison.
+[The longer tap-only run](benchmark-signal-hardening-backlog.md#trb-benchmark-022---spatial-tap-timing)
+did not reproduce the slowdown. The separate tuned side-view comparison
+against Phase 1 remains open under TRB-Benchmark-021.
 
 ## Phase 4 — Carry momentum through takeoff
 

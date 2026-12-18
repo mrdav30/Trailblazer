@@ -597,13 +597,17 @@ public class NavigatorTests : IDisposable
         navigator.SetGroundContact(start.Y, Vector3d.Up, updateMotorState: true);
         navigator.ApplyGuidedTrekRequest(
             CreateSurfaceQuery(start, end, profile, mapId: "navigator-graph"),
-            rate: TrekRate.Slow);
+            rate: TrekRate.Slow,
+            isHoldingJump: true);
 
         TestWorld.Context.Simulate();
         navigator.Simulate();
         navigator.FrameRequest.Direction.Should().Be(Vector3d.Right);
+        Assert.True(navigator.FrameRequest.IsHoldingJump);
+        Assert.False(navigator.Motor!.HasPendingLaunch);
         navigator.ResolveAcceptedFramePosition(navigator.RequestedFramePosition);
         navigator.CommitFrameMotion();
+        Assert.False(navigator.FrameRequest.IsHoldingJump);
         Vector3d firstPosition = navigator.Position;
         navigator.Speed.Should().BeGreaterThan(Fixed64.Zero);
 
@@ -640,6 +644,7 @@ public class NavigatorTests : IDisposable
         navigator.FrameRequest.IsRequestingSwim.Should().BeTrue();
         navigator.FrameRequest.IsRequestingClimb.Should().BeTrue();
         navigator.FrameRequest.IsRequestingJump.Should().BeTrue();
+        navigator.FrameRequest.IsHoldingJump.Should().BeFalse();
         navigator.FrameRequest.CanAffordJump.Should().BeFalse();
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeFalse();
     }
@@ -2426,6 +2431,7 @@ public class NavigatorTests : IDisposable
         navigator.FrameRequest.Direction.Should().Be(Vector3d.Zero);
         navigator.FrameRequest.Rate.Should().Be(TrekRate.Stationary);
         navigator.FrameRequest.IsRequestingJump.Should().BeFalse();
+        navigator.FrameRequest.IsHoldingJump.Should().BeFalse();
         navigator.FrameRequest.CanAffordJump.Should().BeTrue();
         navigator.FrameRequest.IsRequestingFlight.Should().BeFalse();
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeFalse();
@@ -2479,6 +2485,7 @@ public class NavigatorTests : IDisposable
         navigator.FrameRequest.IsRequestingSwim.Should().BeTrue();
         navigator.FrameRequest.IsRequestingClimb.Should().BeTrue();
         navigator.FrameRequest.IsRequestingJump.Should().BeTrue();
+        navigator.FrameRequest.IsHoldingJump.Should().BeFalse();
         navigator.FrameRequest.CanAffordJump.Should().BeFalse();
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeFalse();
     }
@@ -2816,6 +2823,7 @@ public class NavigatorTests : IDisposable
 
         navigator.SetFrameJumpAffordability(false);
         navigator.ToggleGuidedJump(true);
+        navigator.ToggleGuidedJumpHold(true);
         navigator.ToggleGuidedFlight(true);
         navigator.ToggleGuidedControlledDescent(true);
         navigator.ToggleGuidedSwim(true);
@@ -2824,6 +2832,7 @@ public class NavigatorTests : IDisposable
 
         navigator.FrameRequest.CanAffordJump.Should().BeFalse();
         navigator.FrameRequest.IsRequestingJump.Should().BeTrue();
+        navigator.FrameRequest.IsHoldingJump.Should().BeTrue();
         navigator.FrameRequest.IsRequestingFlight.Should().BeTrue();
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeTrue();
         navigator.FrameRequest.IsRequestingSwim.Should().BeTrue();

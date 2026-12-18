@@ -108,6 +108,8 @@ public partial class NavMotor
             if (velocity.Y == Fixed64.Zero)
                 Handler.Fall.IsControlledDescending = false;
         }
+        if (Handler.JumpCount > 0 && conditonRefresh.Medium == TraversalMedium.Gas)
+            CommitAirborneJump(velocity.Y);
         Handler.Move.FrameVelocity = velocity;
 
         CurrentState.Advance(conditonRefresh);
@@ -167,12 +169,10 @@ public partial class NavMotor
     private void HandleGasExitTransition()
     {
         // A ceiling can end the hold before the actor lands with spent jumps.
-        if (IsJumping || JumpModule is { JumpCount: > 0 })
+        if (IsJumping || Handler.JumpCount > 0)
         {
-            JumpLocomotion jumpModule = JumpModule!;
-
             // Landing replenishes the jump count without clearing an active cooldown.
-            jumpModule.ResetJumpCounter();
+            Handler.ResetJumpCounter();
 
             if (IsInLiquid)
                 Events.OnStopWaterBreach?.Invoke();
@@ -347,9 +347,6 @@ public partial class NavMotor
     {
         Handler.Fall.IsFalling = true;
         Handler.Fall.FallStart = position.Y;
-
-        if (JumpModule != null && JumpModule.JumpCount > 0 && !JumpModule.IsCoolingDown)
-            JumpModule.StartCooldown();
 
         Events.OnStartFall?.Invoke();
     }

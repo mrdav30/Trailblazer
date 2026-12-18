@@ -32,6 +32,50 @@ public class NavigatorSerializationTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RestoredHoldInputExtendsTheCurrentArcWithoutSpendingTheNextJump(bool memoryPack)
+    {
+        var context = TestWorld.Context;
+        context.SetFrameRate(32);
+        var source = CreateNavigator(Vector3d.Zero);
+        var target = CreateNavigator(Vector3d.Right);
+        try
+        {
+            source.SetGroundContact(source.FootPosition.Y, Vector3d.Up, updateMotorState: true);
+            var motor = source.Motor!;
+            motor.Handler.Forces.GravityForce = (Fixed64)8;
+            motor.Handler.Jump!.BaseJumpHeight = Fixed64.One;
+            motor.Handler.Jump.ExtraJumpHeight = Fixed64.One;
+            motor.Handler.Jump.MaxJumpCount = 2;
+            context.Simulate();
+            source.ApplyInputTrekRequest(isRequestingJump: true);
+            source.Simulate();
+            source.SetAirborne(surfaceLevel: source.FootPosition.Y);
+            source.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal((Fixed64)4, source.Velocity.Y);
+
+            source.ApplyInputTrekRequest(isHoldingJump: true);
+            var payload = SerializationUtility.SerializeRecord(source, memoryPack);
+            SerializationUtility.PopulateRecord(target, payload, memoryPack);
+            Assert.True(target.FrameRequest.IsHoldingJump);
+            Assert.False(target.FrameRequest.IsRequestingJump);
+
+            context.Simulate();
+            target.Simulate();
+            target.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(source.Velocity.Y, target.Velocity.Y);
+            Assert.Equal(1, target.Motor!.Handler.Jump!.JumpCount);
+            Assert.False(target.FrameRequest.IsHoldingJump);
+        }
+        finally { source.Reset(); target.Reset(); }
+    }
+
     [Fact]
     public void JsonRoundTrip_ShouldRestoreMotorStateIntoExistingMotor()
     {

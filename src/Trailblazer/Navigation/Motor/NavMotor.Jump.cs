@@ -20,6 +20,7 @@ public partial class NavMotor
     private Fixed64 _unassistedVertical;
     private Fixed64? _nextCooldown;
     private bool _releaseHold;
+    private Fixed64 _launchHold;
 
     /// <summary>Gets whether the open traversal proposes a jump, climb detach or breach.</summary>
     /// <remarks>Use this to check for separation from support during host resolution.
@@ -30,6 +31,7 @@ public partial class NavMotor
     {
         JumpLocomotion jump = JumpModule!;
         Fixed64 speed = GetVerticalJumpSpeed();
+        _launchHold = jump.GetHoldDuration(speed);
         if (IsInLiquid)
         {
             _launchDirection = Vector3d.Up;
@@ -99,12 +101,23 @@ public partial class NavMotor
         }
 
         jump.FrameJumpDirection = _launchDirection;
-        jump.RegisterJump();
+        jump.RegisterJump(_launchHold);
         if (launch == Launch.HorizontalDetach)
             jump.IsHoldingJump = false;
         if (launch is Launch.Detach or Launch.HorizontalDetach)
             Handler.ClearTransientState<ClimbLocomotion>();
         return launch;
+    }
+
+    private void CommitAirborneJump(Fixed64 vertical)
+    {
+        if (JumpModule is not { IsEnabled: true } jump)
+            return;
+        // Blocked ascent can stop below a reported ceiling, or with no ceiling sample.
+        if (vertical <= Fixed64.Zero)
+            jump.IsHoldingJump = false;
+        if (!jump.IsCoolingDown && Handler.Jumps.StartsFall(Handler.Move.FrameVelocity.Y, vertical))
+            jump.StartCooldown();
     }
 
     private void NotifyLaunch(Launch launch)

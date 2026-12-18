@@ -24,6 +24,12 @@ public abstract class LocomotionHandlerBase
 
     internal abstract void RequireForceChange();
 
+    // The actor keeps its allowance even when a profile has no Jump module.
+    internal JumpAllowance Jumps;
+
+    /// <summary>Gets the number of launches spent since the actor last regained support.</summary>
+    public int JumpCount => Jumps.Count;
+
     /// <summary>
     /// Gets the currently installed locomotion kinds.
     /// </summary>

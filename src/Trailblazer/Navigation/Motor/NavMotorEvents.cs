@@ -55,22 +55,22 @@ public class NavMotorEvents
     public Action? OnStartFall { get; set; } = null;
 
     /// <summary>
-    /// Event triggered when the scout starts climbing.
+    /// Reports a newly committed grip after flight and any active jump hold have ended.
     /// </summary>
     public Action<ClimbAffordanceSnapshot>? OnStartClimb { get; set; } = null;
 
     /// <summary>
-    /// Event triggered when the scout stops climbing.
+    /// Reports a committed release, completed mantle, accepted detach or loss of climb capability.
     /// </summary>
     public Action? OnStopClimb { get; set; } = null;
 
     /// <summary>
-    /// Event triggered when the scout begins mantling from a climb.
+    /// Reports the first committed mantle step, even if the host blocked its motion.
     /// </summary>
     public Action? OnStartMantle { get; set; } = null;
 
     /// <summary>
-    /// Event triggered when the active climb is forcibly broken.
+    /// Reports lost grip or mantle clearance at commit, before the stop notification.
     /// </summary>
     public Action? OnClimbSlip { get; set; } = null;
 

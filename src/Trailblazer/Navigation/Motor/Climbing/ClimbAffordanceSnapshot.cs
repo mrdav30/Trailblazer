@@ -15,7 +15,8 @@ namespace Trailblazer.Navigation.Motor;
 public readonly struct ClimbAffordanceSnapshot
 {
     /// <summary>
-    /// Initializes a new snapshot.
+    /// Describes a single step. Keep the lifetime stable on a moving grip and increment it when reusing
+    /// an ID. Omit the ID for geometry-based continuity. Authorize only a cleared root target for a mantle.
     /// </summary>
     public ClimbAffordanceSnapshot(
         ClimbAffordanceKind kind,
@@ -29,8 +30,11 @@ public readonly struct ClimbAffordanceSnapshot
         bool allowDescent = true,
         bool allowMantle = false,
         bool allowDetachJump = true,
-        Vector3d? mantleTargetPosition = null)
+        Vector3d? mantleTargetPosition = null,
+        long lifetime = 0)
     {
+        ChronicleGuard.ThrowIfArgument(lifetime < 0, nameof(lifetime));
+        Lifetime = lifetime;
         Kind = kind;
         AttachmentPoint = attachmentPoint;
         SurfaceNormal = surfaceNormal;
@@ -54,6 +58,9 @@ public readonly struct ClimbAffordanceSnapshot
     /// Gets the identifier of the associated affordance, if available.
     /// </summary>
     public int? AffordanceId { get; }
+
+    /// <summary>Host generation of this grip. Change it when replacing or reusing an ID.</summary>
+    public long Lifetime { get; }
 
     /// <summary>
     /// Gets the position in 3D space where the object is attached.

@@ -402,8 +402,12 @@ public sealed class NavMotorApproachTests : IDisposable
         }
         TrekRequest request = CreateRequest(bounded, Vector3d.Up);
         request.IsRequestingClimb = true;
-        Traverse(unbounded, request).Move.Y.Should().BeGreaterThan(Fixed64.Zero);
-        Traverse(bounded, request).Move.Y.Should().BeGreaterThan(Fixed64.Zero);
+        foreach (MockMotorAgent agent in new[] { unbounded, bounded })
+        {
+            agent.Motor.TryTraversal(request, out var move, out _, out _).Should().BeTrue();
+            move.Y.Should().BeGreaterThan(Fixed64.Zero);
+            agent.Motor.FinalizeTraversal(agent.Position, agent.Position, FixedQuaternion.Identity, agent.FrameCondition);
+        }
         climbStarts.Should().Be(2);
         Fixed64 remaining = Fixed64.FromFraction(1, 64);
         Vector3d target = request.FootPosition!.Value + Vector3d.Up * remaining;

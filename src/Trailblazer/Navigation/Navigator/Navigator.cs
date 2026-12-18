@@ -719,8 +719,9 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private bool UsesThreeDimensionalFacing() =>
         Motor == null
-        || (Motor.TraversalInProgress ? Motor.HasPendingFlight : Motor.IsFlying)
-        || Motor.IsClimbing
+        || (Motor.TraversalInProgress
+            ? Motor.HasPendingFlight || Motor.HasPendingClimb
+            : Motor.IsFlying || Motor.IsClimbing)
         || Motor.Handler.Water?.IsSwimming == true;
 
     private void MaskUnsupportedNavigationRequests()

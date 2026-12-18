@@ -8,12 +8,13 @@
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>
-/// Provides optional host-owned validation for an already active mantle.
+/// Provides optional host-owned validation before movement toward a mantle exit.
 /// </summary>
 public interface IActiveMantleValidator
 {
     /// <summary>
-    /// Attempts to validate whether the current active mantle may continue this frame.
+    /// Checks the proposed grip and exit against the last committed contact, including on the first step.
+    /// Returning false or denying continuation rejects the proposal and releases the grip at commit.
     /// </summary>
     bool TryValidateActiveMantle(
         TransitState currentState,

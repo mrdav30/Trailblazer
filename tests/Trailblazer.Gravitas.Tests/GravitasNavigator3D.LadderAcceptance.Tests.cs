@@ -3,6 +3,7 @@ using FluentAssertions;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -59,6 +60,117 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
             actor.Navigator.Position, actor.Navigator.FootPosition);
         actor.Navigator.LastCommittedCell!.Value.Address.Should().Be(
             new NavigationCellAddress(GravitasLadderScenarioFixture.MapId, new VoxelIndex(5, 4, 2)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void MantleRequiresBothAcceptedArrivalAndSupportInTheSameStep(bool memoryPack)
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        var profile = new NavigationAgentProfile(world.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Climb);
+        using var blocked = world.CreateActor(world.StartRoot, FixedQuaternion.Identity, profile: profile,
+            supportProbeOffset: Fixed64.Quarter);
+        using var unsupported = world.CreateActor(world.EndRoot, FixedQuaternion.Identity, profile: profile,
+            supportProbeOffset: Fixed64.Quarter);
+        var first = new Ledge(blocked, world.StartRoot);
+        var second = new Ledge(unsupported, world.EndRoot);
+        foreach (var actor in new[] { blocked, unsupported })
+        {
+            var climb = actor.Navigator.Motor!.Handler.Climb!;
+            climb.MaxClimbSpeed = (Fixed64)8;
+            climb.MaxClimbAcceleration = (Fixed64)256;
+            actor.Navigator.ApplyInputTrekRequest(isRequestingClimb: true);
+        }
+
+        // One actor has footing before the lip. The other can reach its target over empty space.
+        world.AddBox(world.StartFoot - Vector3d.Up / 2, new Vector3d(1, 1, 2), layer: 0);
+        var wall = world.AddBox(world.StartRoot + Vector3d.Forward * Fixed64.FromFraction(9, 8), Vector3d.One);
+        world.Step(blocked, unsupported);
+
+        RequestMantle(blocked);
+        RequestMantle(unsupported);
+        world.Prepare(blocked, unsupported);
+        Assert.Equal(first.Target, blocked.NavigatorRequestedPosition);
+        Assert.Equal(second.Target, unsupported.NavigatorRequestedPosition);
+        Assert.Equal(0, first.Starts);
+        Assert.Equal(0, second.Starts);
+        world.Resolve(blocked, unsupported);
+        var accepted = blocked.Body.Position3d;
+        Assert.True(accepted.Z > world.StartRoot.Z && accepted.Z <= world.StartRoot.Z + Fixed64.FromFraction(1, 8));
+        Assert.Equal(accepted, blocked.Navigator.Position);
+        Assert.Equal(NavigationSupportStatus.Found, blocked.Navigator.SupportStatus);
+        Assert.Equal(second.Target, unsupported.Navigator.Position);
+        Assert.Equal(NavigationSupportStatus.NoSupport, unsupported.Navigator.SupportStatus);
+        Assert.True(blocked.Navigator.Motor!.Handler.Climb!.IsMantling);
+        Assert.True(unsupported.Navigator.Motor!.Handler.Climb!.IsMantling);
+        Assert.Equal((1, 0), (first.Starts, first.Stops));
+        Assert.Equal((1, 0), (second.Starts, second.Stops));
+
+        // Resume from the clipped pose with a fresh host binding at the same clock.
+        using var replay = new GravitasNavigatorScenarioFixture(addWall: false);
+        replay.Step();
+        replay.Step();
+        replay.AddBox(replay.StartFoot - Vector3d.Up / 2, new Vector3d(1, 1, 2), layer: 0);
+        using var restored = replay.CreateActor(accepted, FixedQuaternion.Identity, profile: profile,
+            supportProbeOffset: Fixed64.Quarter);
+        GravitasRecordSnapshot.Load(restored.Body, GravitasRecordSnapshot.Save(blocked.Body, memoryPack));
+        GravitasRecordSnapshot.Load(restored.Navigator, GravitasRecordSnapshot.Save(blocked.Navigator, memoryPack));
+        Assert.True(restored.Navigator.Motor!.Handler.Climb!.IsMantling);
+        Assert.Null(restored.Navigator.Motor.Handler.Climb.ClimbResolver);
+        var resumed = new Ledge(restored, replay.StartRoot);
+
+        wall.Deactivate();
+        world.AddBox(world.EndFoot - Vector3d.Up / 2, new Vector3d(1, 1, 2), layer: 0);
+        RequestMantle(blocked);
+        RequestMantle(unsupported);
+        RequestMantle(restored);
+        world.Step(blocked, unsupported);
+        replay.Step(restored);
+        Assert.Equal(first.Target, blocked.Navigator.Position);
+        Assert.Equal(second.Target, unsupported.Navigator.Position);
+        Assert.Equal(blocked.Navigator.Position, restored.Navigator.Position);
+        Assert.Equal(blocked.Navigator.Velocity, restored.Navigator.Velocity);
+        foreach (var actor in new[] { blocked, unsupported, restored })
+        {
+            Assert.Equal(NavigationSupportStatus.Found, actor.Navigator.SupportStatus);
+            Assert.False(actor.Navigator.Motor!.IsClimbing);
+        }
+        Assert.Equal((1, 1), (first.Starts, first.Stops));
+        Assert.Equal((1, 1), (second.Starts, second.Stops));
+        Assert.Equal((0, 1), (resumed.Starts, resumed.Stops));
+
+        static void RequestMantle(GravitasNavigatorActor actor) =>
+            actor.Navigator.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingClimb: true);
+    }
+
+    private sealed class Ledge : IClimbAffordanceResolver
+    {
+        private readonly Vector3d _origin;
+        public Vector3d Target => _origin + Vector3d.Forward / 4;
+        public int Starts { get; private set; }
+        public int Stops { get; private set; }
+
+        public Ledge(GravitasNavigatorActor actor, Vector3d origin)
+        {
+            _origin = origin;
+            var motor = actor.Navigator.Motor!;
+            motor.Handler.Climb!.ClimbResolver = this;
+            motor.Events.OnStartMantle = () => Starts++;
+            motor.Events.OnStopClimb = () => Stops++;
+            motor.Events.OnClimbSlip = () => Assert.Fail("A blocked or unsupported lip still has a valid grip.");
+        }
+
+        public bool TryResolveClimbAffordance(TrekRequest request, TransitState currentState,
+            out ClimbAffordanceSnapshot snapshot)
+        {
+            snapshot = new ClimbAffordanceSnapshot(ClimbAffordanceKind.Ledge, _origin,
+                Vector3d.Backward, Vector3d.Up, affordanceId: 41, allowMantle: true, mantleTargetPosition: Target);
+            return request.IsRequestingClimb;
+        }
     }
 
     [Fact]

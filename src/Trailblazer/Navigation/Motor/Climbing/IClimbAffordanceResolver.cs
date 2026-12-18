@@ -13,7 +13,8 @@ namespace Trailblazer.Navigation.Motor;
 public interface IClimbAffordanceResolver
 {
     /// <summary>
-    /// Attempts to resolve the current climb affordance for the given traversal request and state.
+    /// Supplies reach and clearance for one step. Renew the same kind, ID and lifetime while attached.
+    /// During a mantle, authorize the same world-space root target on every step, including retries.
     /// </summary>
     bool TryResolveClimbAffordance(TrekRequest request, TransitState currentState, out ClimbAffordanceSnapshot snapshot);
 }

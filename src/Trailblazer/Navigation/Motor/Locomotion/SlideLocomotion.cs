@@ -65,7 +65,7 @@ public class SlideLocomotion : LocomotionModule
     #region Transient State
 
     /// <summary>
-    /// Indicates whether Slide is selected. Traversal, support sync and finalization refresh this flag.
+    /// Indicates whether Slide is active after support sync or motion finalization.
     /// </summary>
     [Transient]
     public bool IsSliding { get; set; }

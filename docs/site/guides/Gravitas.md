@@ -111,6 +111,16 @@ entirely by the host leaves the same floor in reach and does not count as
 takeoff. See the
 [paired takeoff and replay test](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AirborneTraversal.Tests.cs).
 
+### Resolve a blocked ledge
+
+The host [clears the mantle target](NavMotor.md#retry-a-blocked-ledge) before
+preparing movement. Gravitas then supplies the actual travel and support. A wall
+can stop one actor short while its feet still have support. A second actor can
+reach its target over a gap. Both keep their grips. Renew clearance and resolve
+another frame after removing the wall or adding support. The
+[two-actor example](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+also resumes the blocked actor from a save.
+
 ### Resolve a swimmer under a ceiling
 
 Pass a read-only `waterSurface` lookup to `GravitasNavigator3D`. Return the

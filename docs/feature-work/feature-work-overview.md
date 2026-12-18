@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
-  - Flight steering now preserves a fall or jump hold until commit.
-    Next, validate climbing grips and supported mantle exits.
+  - Grips commit after host resolution. Mantles require renewed clearance
+    and walkable support at the exit. Next, complete guided actions.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

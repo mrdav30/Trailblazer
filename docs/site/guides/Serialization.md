@@ -148,6 +148,13 @@ the accepted velocity. Save between frames and supply flight input again after
 restore. The [proposed mode](NavMotor.md#controlled-flight) belongs only to the
 open traversal.
 
+A spatial [grip](NavMotor.md#climbing-and-mantling) saves its kind, optional ID,
+lifetime, geometry and permissions. A mantle keeps its cleared root target.
+After restoring the motor or Navigator, bind the new Climb module's resolver
+before asking to hold again. Restore the host's grip generations too. The first
+resumed step must confirm the same grip and any active exit. A missing lifetime
+or an incomplete mantle rejects the load.
+
 Controlled descent restores only when its loaded fall and motor state can admit
 it. Loading clears the active flag when the agent is not falling in Gas, when
 flight, climb, or swim is active, or when controlled descent is disabled or has

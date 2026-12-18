@@ -75,8 +75,8 @@ public readonly struct ClimbAffordanceSnapshot2D
     {
         if (climb.IsClimbing)
         {
-            if (!CanContinueClimb || climb.AttachmentId != AffordanceId
-                || climb.Lifetime != Lifetime || climb.ActiveClimbKind != Kind)
+            if (!CanContinueClimb || !ClimbControl.SameGrip(Kind, AffordanceId, Lifetime,
+                climb.ActiveClimbKind, climb.AttachmentId, climb.Lifetime))
                 return false;
             // A rounded step along an incline need not lie exactly on the original axis.
             // The host renews the same grip. Commit separately rejects off-segment deflections.

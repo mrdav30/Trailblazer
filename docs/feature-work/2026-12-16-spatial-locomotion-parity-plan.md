@@ -6,7 +6,7 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Phases 1–6 are complete. Next up is Phase 7, grips and mantle exits.**
+**Phases 1–7 are complete. Next up is Phase 8, guided actions.**
 This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger contract from either dimension and keep differences that
@@ -135,7 +135,7 @@ clearing the diver's override gives 2, 2 and 2½ on step five.
   carrier motion and explicit host pushes retain their own evidence.
 - Fall controls braking and reporting. Gravity and its ordinary cap still
   apply when Fall is disabled. An unrepresentable uncapped fall rejects
-  preparation. A climb release rechecks flight after host callbacks.
+  preparation. Phase 7 moves release observers after acceptance.
 - Restore the clock and environment before actors. JSON and MemoryPack
   preserve inherited, pinned and uncapped choices. The
   [Gravitas tests](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Forces.Tests.cs)
@@ -405,8 +405,7 @@ compare the denied retry with an actor that never tried to fly.
 - [Navigator](../site/guides/Navigator.md#recognize-a-flight-change-in-3d)
   faces the proposed direction immediately. Hosts read `IsFlying` after
   commit. A pre-step sync can end flight. Immediate sync during resolution
-  rejects before changing the contact. The existing grip callback takes
-  control immediately. Phase 7 owns grip admission and recovery.
+  rejects before changing the contact. Phase 7 extends the same commitment rule to grips.
 - Both vertical modes use `FlightControl` for ascent, descent and gravity
   compensation. Neither treats a floor correction as takeoff speed. Spatial
   steering still uses the actor's local axes and trek rate. Top-down uses a
@@ -463,21 +462,80 @@ both CPUs after a change to flight admission or jump timing.
 
 ## Phase 7 — Validate grips and mantle exits
 
-- Check the immediate flight-to-grip handoff on abort and a throwing
-  `OnStartClimb`. Keep modes exclusive and compare callback timing with
-  planar grip commitment.
-- Replace a ladder with a ledge under the same ID, then repeat after restore.
-  Spatial `IsCompatibleClimbAffordance` accepts equal IDs early. Compare
-  side-view kind and lifetime checks. Distinguish a moving ladder from a
-  reused ID and retain a way to use anonymous spatial grips.
-- Block the lip, accept early shelf contact and reach the exit without
-  support. Spatial `HandleClimbState` can complete on contact or proximity.
-  Compare renewed clearance and supported arrival with side-view. Settle
-  which evidence spatial hosts must provide. Verify retry, completion once,
-  detach, contact loss and replay.
+**Complete.** On `bde6a7d`, aborting a grab ended flight, a ladder ID
+admitted a ledge and either early ground or unsupported proximity completed
+a mantle. The four [standalone regressions](../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+failed on that revision.
 
-Walk through the blocked ledge in [NavMotor](../site/guides/NavMotor.md#host-authored-traversal-state).
-Link the host's clearance and support responsibilities from [Navigator](../site/guides/Navigator.md#climb-a-side-view-ladder).
+- Bind a resolver per actor. `HasPendingClimb` controls steering and facing.
+  Commit publishes the grip before notifying observers. An aborted grab
+  preserves flight, and an aborted release on a steep shelf leaves Slide off.
+  A throwing start observer cannot reopen a committed step. An accepted
+  detach releases once. A blocked detach retains a valid grip.
+- Both motors use `ClimbControl` for grip identity and the speed limit.
+  Accepted forward movement now builds speed up to the configured maximum.
+  At 32 Hz the default spatial ladder accelerates through ¼, ½, ¾ and 1
+  unit/s. Previously each step restarted at ¼. A blocked step restarts
+  acceleration. Spatial hosts decide initial reach. Named grips may move
+  and rotate. Anonymous grips check distance and axes. Side-view keeps its
+  finite segment and explicit ID.
+- [Renew clearance](../site/guides/NavMotor.md#retry-a-blocked-ledge)
+  to the same root on every mantle step. Optional validation now runs
+  before travel, including on Solid. Ordinary climb gravity and foot
+  steering cannot divert the cleared step. [Navigator](../site/guides/Navigator.md#grab-a-ledge-in-3d)
+  takes contact at the accepted pose. An early shelf cannot carry the
+  climber. A [Gravitas pair](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+  stays attached through a clipped step and an unsupported arrival, then
+  exits once each with walkable support at the target.
+- Compatible retuning retains the accepted grip and mantle. Bind the new
+  resolver before continuing. JSON and MemoryPack require the spatial
+  lifetime. [Rebuild and regenerate affected records](../MIGRATION.md#commit-spatial-grips-and-renew-mantle-clearance).
+  Restore the same host generations. An incomplete mantle rejects before
+  changing the live actor or module.
+
+### Phase 7 verification
+
+Windows and Linux (WSL) each passed 4,538 Release and 4,356 ReleaseLean
+tests with local LSF sources. Core and Gravitas reached 100% reported
+line, branch and executable-method coverage in all four runs. DocFX built
+without warnings. Pages checked 510 rendered pages and 36 required files.
+The updated guides and motor reference fit 390 px and 1,280 px previews.
+
+Compared complete frames to `bde6a7d` on WSL Linux with .NET 10.0.7 Release
+and local siblings. Use a disposable standalone driver at 32 Hz, gravity 8,
+speed 1, acceleration 32 and tolerance 1/64. In Gas, follow the root with an
+Up axis and Backward normal. Hold Fast upward input with ladder ID 7, then
+repeat anonymously. For release, alternate four attached and four released
+steps. For the ledge, grab at rest, block one rise, accept two half steps
+of 1/64 and four full steps of 1/32. Renew the target and approve validation.
+Report walkable support only at +5/32. Expect one mantle start and one stop.
+
+Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 2048 named anonymous release ledge`
+and repeat on CPU 3 with the Phase 6 controls. Warm 64 cycles of 64 frames.
+Time 2,048 cycles from `Simulate` through `LateSimulate` in eight alternating
+process pairs per CPU. The seven matched traces measured **0 B**. These
+cases use equivalent motion and exclude the corrected acceleration and
+aborts. The vertical ladder avoids constructing lateral axes. Anonymous
+grips compare projections directly.
+
+| Median ns per frame | Baseline CPU 2 / 3 | Phase 7 CPU 2 / 3 |
+| --- | ---: | ---: |
+| Named ladder | 1,221 / 1,233 | 1,046 / 1,054 |
+| Anonymous ladder | 1,373 / 1,395 | 1,068 / 1,078 |
+| Grab and release | 1,127 / 1,136 | 1,035 / 1,027 |
+| Clipped mantle | 1,333 / 1,338 | 1,296 / 1,301 |
+| Flight | 1,021 / 1,017 | 986 / 976 |
+| Held jump | 1,044 / 1,042 | 995 / 992 |
+| Walk | 1,135 / 1,131 | 1,004 / 1,002 |
+
+The clipped mantle ranges overlapped. Keep that case as a correctness
+and allocation control. The first walking results were inconclusive.
+After keeping slide selection local during a proposed grip release, a
+longer walk-only comparison (14 pairs per CPU, 4,096 cycles) showed
+3.3–3.8% slower frames. `TransitState.Apply` now uses zero slope directly
+for an exact unit-up support normal on landings and ordinary steps.
+Every incline still uses `Vector3d.Angle`. The table shows the final rerun.
+Repeat the flat walk alongside a ramp if support classification changes.
 
 ## Phase 8 — Complete guided actions
 

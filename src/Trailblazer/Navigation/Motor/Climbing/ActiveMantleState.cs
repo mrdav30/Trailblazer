@@ -23,8 +23,11 @@ public readonly struct ActiveMantleState
         Vector3d attachmentPoint,
         Vector3d surfaceNormal,
         Vector3d upDirection,
-        Vector3d mantleTargetPosition)
+        Vector3d mantleTargetPosition,
+        long lifetime = 0)
     {
+        ChronicleGuard.ThrowIfArgument(lifetime < 0, nameof(lifetime));
+        Lifetime = lifetime;
         Kind = kind;
         AffordanceId = affordanceId;
         AttachmentPoint = attachmentPoint;
@@ -42,6 +45,9 @@ public readonly struct ActiveMantleState
     /// Gets the identifier of the associated affordance, if available.
     /// </summary>
     public int? AffordanceId { get; }
+
+    /// <summary>Host generation of this grip. Change it when replacing or reusing an ID.</summary>
+    public long Lifetime { get; }
 
     /// <summary>
     /// Gets the position in 3D space where the object is attached.

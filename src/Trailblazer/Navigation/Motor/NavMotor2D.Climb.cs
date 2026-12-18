@@ -87,8 +87,8 @@ public sealed partial class NavMotor2D
         var speed = Multiply(climb.MaxClimbSpeed, amount);
         var current = climb.IsClimbing && Vector2d.CompareProjection(Velocity, default, offset) > 0
             ? Velocity.Magnitude : Fixed64.Zero;
-        var accelerated = Fixed64.MultiplyAdd(climb.MaxClimbAcceleration, delta, current);
-        var travel = FixedMath.Max(Fixed64.MinIncrement, Multiply(FixedMath.Min(speed, accelerated), delta));
+        var limit = ClimbControl.SpeedLimit(speed, climb.MaxClimbAcceleration, delta, current);
+        var travel = FixedMath.Max(Fixed64.MinIncrement, Multiply(limit, delta));
         return new NavigationPose2D(Add(Pose.Center, LimitStep(offset, length, travel)), default);
     }
 

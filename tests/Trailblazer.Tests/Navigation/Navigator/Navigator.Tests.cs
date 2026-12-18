@@ -401,8 +401,14 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
-        motor.IsClimbing.Should().BeTrue();
+        motor.IsClimbing.Should().BeFalse();
+        motor.HasPendingClimb.Should().BeTrue();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(climbDirection));
+        navigator.CommitFrameMotion();
+        TestWorld.Context.LateSimulate();
+        motor.HasPendingClimb.Should().BeFalse();
+        motor.IsClimbing.Should().BeTrue();
+        navigator.Reset();
     }
 
     [Fact]
@@ -420,6 +426,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
         navigator.CommitFrameMotion();
+        TestWorld.Context.LateSimulate();
         motor.IsClimbing.Should().BeTrue();
 
         climb.CanClimb = false;
@@ -430,8 +437,61 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
-        motor.IsClimbing.Should().BeFalse();
+        motor.IsClimbing.Should().BeTrue();
+        motor.HasPendingClimb.Should().BeFalse();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
+        navigator.CommitFrameMotion();
+        TestWorld.Context.LateSimulate();
+        motor.IsClimbing.Should().BeFalse();
+        navigator.Reset();
+    }
+
+    [Fact]
+    public void ThrowingGripObserverSeesCommittedFlightHandoffAndCannotRepeatIt()
+    {
+        var context = TestWorld.Context;
+        var navigator = CreateNavigator(Vector3d.Zero);
+        try
+        {
+            var motor = navigator.Motor!;
+            navigator.SetAirborne(updateMotorState: true);
+            navigator.ApplyInputTrekRequest(isRequestingFlight: true);
+            context.Simulate();
+            navigator.Simulate();
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.True(motor.IsFlying);
+
+            motor.Handler.Climb!.ClimbResolver = new NavigatorClimbResolver();
+            int starts = 0;
+            var failure = new InvalidOperationException("Grip subscriber failed.");
+            motor.Events.OnStartClimb = _ =>
+            {
+                starts++;
+                Assert.True(motor.IsClimbing);
+                Assert.False(motor.IsFlying);
+                throw failure;
+            };
+            navigator.ApplyInputTrekRequest(isRequestingClimb: true);
+            context.Simulate();
+            navigator.Simulate();
+            Assert.True(motor.IsFlying);
+            Assert.False(motor.IsClimbing);
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+            context.LateSimulate();
+            Assert.False(motor.TraversalInProgress);
+            Assert.False(navigator.FrameRequest.IsRequestingClimb);
+            Assert.Equal(1, starts);
+
+            navigator.ApplyInputTrekRequest(isRequestingClimb: true);
+            context.Simulate();
+            navigator.Simulate();
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.True(motor.IsClimbing);
+            Assert.Equal(1, starts);
+        }
+        finally { navigator.Reset(); }
     }
 
     [Fact]

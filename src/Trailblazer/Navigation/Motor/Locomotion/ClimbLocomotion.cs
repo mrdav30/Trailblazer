@@ -52,12 +52,12 @@ public class ClimbLocomotion : LocomotionModule
     public Fixed64 MaxClimbAcceleration = DefaultMaxClimbAcceleration;
 
     /// <summary>
-    /// Amount of gravity canceled while actively climbing.
+    /// Fraction of gravity canceled on ordinary climbs. A cleared mantle follows its directed step.
     /// </summary>
     public Fixed64 GravityCompensationWhileClimbing = DefaultGravityCompensationWhileClimbing;
 
     /// <summary>
-    /// Positional tolerance used for initial attach and attachment continuity checks.
+    /// Extra reach for anonymous grip continuity. The host decides initial reach.
     /// </summary>
     public Fixed64 ClimbStartTolerance = DefaultClimbStartTolerance;
 
@@ -67,7 +67,7 @@ public class ClimbLocomotion : LocomotionModule
     public bool AllowLateralTraverse = true;
 
     /// <summary>
-    /// Whether active mantle should query an optional host validator each frame.
+    /// Require the resolver to implement IActiveMantleValidator and approve each proposed mantle step.
     /// </summary>
     public bool ValidateActiveMantleWithHost;
 
@@ -99,6 +99,10 @@ public class ClimbLocomotion : LocomotionModule
     /// </summary>
     [Transient]
     public int? AttachmentId { get; set; }
+
+    /// <summary>Host generation of the committed grip.</summary>
+    [Transient]
+    public long Lifetime { get; set; }
 
     /// <summary>
     /// Stored attachment point for the current climb interaction.
@@ -156,6 +160,7 @@ public class ClimbLocomotion : LocomotionModule
     {
         ActiveClimbKind = snapshot.Kind;
         AttachmentId = snapshot.AffordanceId;
+        Lifetime = snapshot.Lifetime;
         AttachmentPoint = snapshot.AttachmentPoint;
         AttachedSurfaceNormal = snapshot.SurfaceNormal;
         AttachedUpDirection = snapshot.UpDirection;
@@ -177,20 +182,54 @@ public class ClimbLocomotion : LocomotionModule
             AttachmentPoint,
             AttachedSurfaceNormal,
             AttachedUpDirection,
-            MantleTargetPosition ?? AttachmentPoint);
+            MantleTargetPosition ?? AttachmentPoint,
+            Lifetime);
     }
 
     /// <inheritdoc />
+    private protected override void SetEnabled(bool enabled)
+    {
+        RequireClosedSpatialTraversal();
+        base.SetEnabled(enabled);
+    }
+
+    internal bool HasLoadedRecord { get; private set; }
+
+    internal void Retune(ClimbLocomotion previous)
+    {
+        IsClimbing = true;
+        IsMantling = previous.IsMantling;
+        ApplyClimbSnapshot(new ClimbAffordanceSnapshot(previous.ActiveClimbKind, previous.AttachmentPoint,
+            previous.AttachedSurfaceNormal, previous.AttachedUpDirection, previous.AttachmentId,
+            allowLateralTraverse: previous.ActiveAllowLateralTraverse, allowDescent: previous.ActiveAllowDescent,
+            allowMantle: previous.ActiveAllowMantle, allowDetachJump: previous.ActiveAllowDetachJump,
+            mantleTargetPosition: previous.MantleTargetPosition, lifetime: previous.Lifetime));
+    }
+
+    /// <inheritdoc/>
     public override void RecordData(IChronicler chronicler)
     {
-        RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
-        RecordValues.Look(chronicler, ref CanClimb, "CanClimb", true);
-        RecordValues.Look(chronicler, ref MaxClimbSpeed, "MaxClimbSpeed", DefaultMaxClimbSpeed);
-        RecordValues.Look(chronicler, ref MaxClimbAcceleration, "MaxClimbAcceleration", DefaultMaxClimbAcceleration);
-        RecordValues.Look(chronicler, ref GravityCompensationWhileClimbing, "GravityCompensationWhileClimbing", DefaultGravityCompensationWhileClimbing);
-        RecordValues.Look(chronicler, ref ClimbStartTolerance, "ClimbStartTolerance", DefaultClimbStartTolerance);
-        RecordValues.Look(chronicler, ref AllowLateralTraverse, "AllowLateralTraverse", true);
-        RecordValues.Look(chronicler, ref ValidateActiveMantleWithHost, "ValidateActiveMantleWithHost", false);
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireClosedSpatialTraversal();
+        long lifetime = Lifetime;
+        RecordValues.Look(chronicler, ref lifetime, "Lifetime", -1L);
+        ChronicleGuard.ThrowIfTrue(lifetime < 0, message: "Missing or invalid climb lifetime.");
+        var enabled = _isEnabled;
+        var canClimb = CanClimb;
+        var maxClimbSpeed = MaxClimbSpeed;
+        var maxClimbAcceleration = MaxClimbAcceleration;
+        var gravityCompensationWhileClimbing = GravityCompensationWhileClimbing;
+        var climbStartTolerance = ClimbStartTolerance;
+        var allowLateralTraverse = AllowLateralTraverse;
+        var validateActiveMantleWithHost = ValidateActiveMantleWithHost;
+        RecordValues.Look(chronicler, ref enabled, "IsEnabled", true);
+        RecordValues.Look(chronicler, ref canClimb, "CanClimb", true);
+        RecordValues.Look(chronicler, ref maxClimbSpeed, "MaxClimbSpeed", DefaultMaxClimbSpeed);
+        RecordValues.Look(chronicler, ref maxClimbAcceleration, "MaxClimbAcceleration", DefaultMaxClimbAcceleration);
+        RecordValues.Look(chronicler, ref gravityCompensationWhileClimbing, "GravityCompensationWhileClimbing", DefaultGravityCompensationWhileClimbing);
+        RecordValues.Look(chronicler, ref climbStartTolerance, "ClimbStartTolerance", DefaultClimbStartTolerance);
+        RecordValues.Look(chronicler, ref allowLateralTraverse, "AllowLateralTraverse", true);
+        RecordValues.Look(chronicler, ref validateActiveMantleWithHost, "ValidateActiveMantleWithHost", false);
 
         bool isClimbing = IsClimbing;
         bool isMantling = IsMantling;
@@ -220,6 +259,18 @@ public class ClimbLocomotion : LocomotionModule
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            ChronicleGuard.ThrowIfTrue(isMantling & (!isClimbing | activeClimbKind != ClimbAffordanceKind.Ledge
+                | !activeAllowMantle | !mantleTargetPosition.HasValue), message: "A mantle requires a held ledge and a cleared exit.");
+            HasLoadedRecord = true;
+            _isEnabled = enabled;
+            CanClimb = canClimb;
+            MaxClimbSpeed = maxClimbSpeed;
+            MaxClimbAcceleration = maxClimbAcceleration;
+            GravityCompensationWhileClimbing = gravityCompensationWhileClimbing;
+            ClimbStartTolerance = climbStartTolerance;
+            AllowLateralTraverse = allowLateralTraverse;
+            ValidateActiveMantleWithHost = validateActiveMantleWithHost;
+            Lifetime = lifetime;
             IsClimbing = isClimbing;
             IsMantling = isMantling;
             ActiveClimbKind = activeClimbKind;

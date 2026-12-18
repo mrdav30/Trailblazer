@@ -37,10 +37,10 @@ public partial class NavMotor
             _launchDirection = Vector3d.Up;
             speed *= WaterModule!.BreachJumpMultiplier;
         }
-        else if (IsClimbing)
+        else if (HasPendingClimb)
         {
-            _launchDirection = ClimbControl.DetachDirection(ClimbModule!.AttachedUpDirection,
-                ClimbModule.AttachedSurfaceNormal, jump.PerpendicularJumpAmount);
+            _launchDirection = ClimbControl.DetachDirection(_grip.UpDirection,
+                _grip.SurfaceNormal, jump.PerpendicularJumpAmount);
         }
         else
         {
@@ -58,8 +58,8 @@ public partial class NavMotor
         proposed += impulse;
         Vector3d travel = proposed * DeltaTime + correction;
         if (JumpAllowance.AcceptsAscent(travel.Y, _baseTravel.Y))
-            _launch = IsClimbing ? Launch.Detach : IsInLiquid ? Launch.Breach : Launch.Jump;
-        else if (IsClimbing && impulse.Y * DeltaTime == Fixed64.Zero && TravelsOutward(travel))
+            _launch = HasPendingClimb ? Launch.Detach : IsInLiquid ? Launch.Breach : Launch.Jump;
+        else if (HasPendingClimb && impulse.Y * DeltaTime == Fixed64.Zero && TravelsOutward(travel))
             _launch = Launch.HorizontalDetach;
         else
             return;
@@ -107,8 +107,6 @@ public partial class NavMotor
         jump.RegisterJump(_launchHold);
         if (launch == Launch.HorizontalDetach)
             jump.IsHoldingJump = false;
-        if (launch is Launch.Detach or Launch.HorizontalDetach)
-            Handler.ClearTransientState<ClimbLocomotion>();
         return launch;
     }
 
@@ -125,8 +123,6 @@ public partial class NavMotor
 
     private void NotifyLaunch(Launch launch)
     {
-        if (launch is Launch.Detach or Launch.HorizontalDetach)
-            Events.OnStopClimb?.Invoke();
         if (launch == Launch.Breach)
             Events.OnStartWaterBreach?.Invoke();
         else

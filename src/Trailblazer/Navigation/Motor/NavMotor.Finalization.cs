@@ -56,6 +56,8 @@ public partial class NavMotor
             // A descending deck and an upward jump can cancel. Respect an explicit zero
             // even if the final position happens to match the complete target.
             var external = acceptedExternalDisplacement ?? (displacement == _requestedTravel ? _carry : default);
+            bool wasClimbing = IsClimbing;
+            bool wasMantling = ClimbModule?.IsMantling == true;
             Launch launch = CommitJump(ref displacement, external, conditonRefresh.Medium);
             RefreshTraversalState(newPosition, displacement, conditonRefresh, external, launch);
             HandleTraversalTransitions(newPosition);
@@ -67,6 +69,8 @@ public partial class NavMotor
 
             // Keep the traversal guard through notification. A failing observer cannot reopen a committed launch.
             committed = true;
+            if (wasClimbing || HasPendingClimb)
+                NotifyClimb(wasClimbing, wasMantling);
             if (launch != Launch.None)
                 NotifyLaunch(launch);
         }
@@ -110,56 +114,28 @@ public partial class NavMotor
             if (velocity.Y == Fixed64.Zero)
                 Handler.Fall.IsControlledDescending = false;
         }
-        if (Handler.JumpCount > 0 && conditonRefresh.Medium == TraversalMedium.Gas)
+        if (Handler.JumpCount > 0 && conditonRefresh.Medium == TraversalMedium.Gas && (!HasPendingClimb || launch != Launch.None))
             CommitAirborneJump(velocity.Y);
         // Recovery after a later callback failure must not restore the old swim mode.
         _previousSwim = null;
         CurrentState.Advance(conditonRefresh);
         Handler.IsInControl = _preparedControl;
         CommitFlight();
+        if (HasPendingClimb || IsClimbing)
+            CommitClimb(newPosition, launch);
         var platform = PlatformModule;
         if (platform.HasMotion || platform.HoldPlatform.HasValue || conditonRefresh.GroundState?.Platform.SupportsKinematicMotion == true)
-            CommitPlatformMotion(displacement, external, launch, ref velocity);
+        {
+            // A shelf under a held grip cannot carry the actor or lend velocity to a detach.
+            if (IsClimbing)
+                platform.ClearState();
+            else
+                CommitPlatformMotion(displacement, external, launch, ref velocity);
+        }
         Handler.Move.FrameVelocity = velocity;
 
         // Ceiling check runs last so platform inertia inherited this frame cannot bypass the clamp.
         CheckJumpStatus(newPosition);
-    }
-
-    private void HandleClimbState(Vector3d position)
-    {
-        ClimbLocomotion? climbModule = ClimbModule;
-        if (climbModule?.IsEnabled != true)
-            return;
-
-        if (climbModule.IsMantling)
-        {
-            if (IsInLiquid || CurrentState.Medium == TraversalMedium.Unknown)
-            {
-                StopClimb(wasForced: true);
-                return;
-            }
-
-            if (IsOnSolid)
-            {
-                CompleteMantle();
-                return;
-            }
-
-            if (!CanContinueActiveMantle())
-            {
-                StopClimb(wasForced: true);
-                return;
-            }
-
-            if (HasReachedMantleTarget(position))
-                CompleteMantle();
-
-            return;
-        }
-
-        if ((IsInLiquid || CurrentState.Medium == TraversalMedium.Unknown) && climbModule.IsClimbing)
-            StopClimb(wasForced: false);
     }
 
     private void HandleGasExitTransition()
@@ -343,7 +319,7 @@ public partial class NavMotor
         else if (WasInLiquid)
             WaterModule?.ClearState();
 
-        if (WasInGas && !IsInGas)
+        if (WasInGas && !IsInGas && !IsClimbing && !_pendingMantle)
         {
             // A steep ramp can continue the fall, but only Gas permits airborne braking.
             Handler.Fall.IsControlledDescending = false;
@@ -361,7 +337,6 @@ public partial class NavMotor
             }
         }
 
-        HandleClimbState(position);
         if (IsInLiquid && WaterModule is { IsDrowning: true } drowning)
             Events.OnDrowning?.Invoke(drowning.UnderwaterTimer);
     }
@@ -454,48 +429,6 @@ public partial class NavMotor
         // Fast never reaches this helper because GetFlightSpeedMultiplier(...) short-circuits it to one.
         _ => Fixed64.Zero
     };
-
-    private void StopClimb(bool wasForced)
-    {
-        Handler.ClearTransientState<ClimbLocomotion>();
-
-        if (wasForced)
-            Events.OnClimbSlip?.Invoke();
-
-        Events.OnStopClimb?.Invoke();
-    }
-
-    private bool CanContinueActiveMantle()
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-        if (!climbModule.ValidateActiveMantleWithHost)
-            return true;
-
-        if (climbModule.ClimbResolver is not IActiveMantleValidator validator)
-            return true;
-
-        return validator.TryValidateActiveMantle(
-                CurrentState,
-                climbModule.CreateActiveMantleState(),
-                out MantleValidationSnapshot snapshot)
-            && snapshot.CanContinueMantle;
-    }
-
-    private bool HasReachedMantleTarget(Vector3d position)
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-        if (!climbModule.MantleTargetPosition.HasValue)
-            return false;
-
-        Fixed64 tolerance = climbModule.ClimbStartTolerance;
-        Vector3d mantleTargetPosition = climbModule.MantleTargetPosition.GetValueOrDefault();
-        return (mantleTargetPosition - position).MagnitudeSquared <= tolerance * tolerance;
-    }
-
-    private void CompleteMantle()
-    {
-        StopClimb(wasForced: false);
-    }
 
     #endregion
 }

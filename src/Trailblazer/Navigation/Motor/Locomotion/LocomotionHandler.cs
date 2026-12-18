@@ -232,6 +232,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         PreserveMotion(profile.Jump);
         PreserveMotion(profile.Water);
         PreserveMotion(profile.Fly);
+        PreserveMotion(profile.Climb);
         InstallProfile(profile);
     }
 
@@ -388,7 +389,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     private void PreserveMotion(LocomotionModule? next)
     {
         if (next is MoveLocomotion move
-            && (JumpCount > 0 || Fly?.IsFlying == true || Motor?.CurrentState is { Medium: TraversalMedium.Liquid }))
+            && (JumpCount > 0 || Fly?.IsFlying == true || Climb?.IsClimbing == true || Motor?.CurrentState is { Medium: TraversalMedium.Liquid }))
             move.FrameVelocity = Move.FrameVelocity;
         if (next is JumpLocomotion { IsEnabled: true } jump && Jump is { IsEnabled: true } previous)
             jump.Retune(previous);
@@ -396,6 +397,8 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
             water.Retune(source);
         if (next is FlyLocomotion { IsEnabled: true } fly && Fly is { IsFlying: true })
             fly.IsFlying = fly.CanFly;
+        if (next is ClimbLocomotion { IsEnabled: true, CanClimb: true } climb && Climb is { IsClimbing: true } grip)
+            climb.Retune(grip);
     }
 
     private static bool TryResolveLocomotionSlot(Type type, out LocomotionSlot slot)
@@ -583,6 +586,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
             ChronicleGuard.ThrowIfTrue(jump.IsHoldingJump && _context != null && jump.JumpStartTime > _context.ElapsedTime,
                 message: "The jump started after the restore clock.");
         }
+        ChronicleGuard.ThrowIfTrue(loaded.Climb is { HasLoadedRecord: false }, message: "Missing climb record.");
         InstallProfile(loaded.ToProfile());
         Jumps.Count = spent;
         IsInControl = control;

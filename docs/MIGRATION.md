@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Commit spatial grips and renew mantle clearance
+
+Rebuild hosts and adapters together. `ClimbAffordanceSnapshot` and
+`ActiveMantleState` now take a trailing optional `long lifetime = 0`. Keep it
+nonnegative and change it when reusing an ID. A change of kind, ID or lifetime
+ends the old grip.
+
+- During motion resolution read `NavMotor.HasPendingClimb`. Read `IsClimbing`
+  after commit. Climb notifications now follow acceptance. Set permissions
+  before preparing the step. A stop observer can affect the next step.
+- Keep sending climb input and resolving the same cleared root target during a
+  [mantle](site/guides/NavMotor.md#retry-a-blocked-ledge). If you enable host
+  validation, implement `IActiveMantleValidator`. Only walkable support at the
+  exact exit completes the move.
+- Regenerate spatial records containing Climb and affected replays. Old records
+  lack the required `Lifetime`. Restore the host's generations and rebind the
+  resolver after load or compatible profile replacement. Climbs now accelerate
+  from accepted forward speed. Mantles follow the cleared step independently of
+  ladder gravity compensation.
+
 ### Commit flight after resolving motion
 
 If you read `NavMotor.IsFlying` or `FlyLocomotion.IsFlying` during

@@ -104,7 +104,8 @@ public class TransitState
         if (Medium == TraversalMedium.Solid)
         {
             SurfaceNormal = GroundState?.SurfaceNormal ?? Vector3d.Zero;
-            SlopeAngle = Vector3d.Angle(Vector3d.Up, SurfaceNormal);
+            // Exact level support is common on landings and ordinary steps. Keep every incline on the angle path.
+            SlopeAngle = SurfaceNormal == Vector3d.Up ? Fixed64.Zero : Vector3d.Angle(Vector3d.Up, SurfaceNormal);
         }
         else
         {

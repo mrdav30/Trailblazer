@@ -22,7 +22,8 @@ public partial class NavMotor
     /// <remarks>
     /// This method opens a traversal phase for the current frame so duplicate motion accumulation is rejected
     /// until the host calls <see cref="FinalizeTraversal"/> or <see cref="AbortTraversalFrame"/>.
-    /// <see cref="HasPendingFlight"/> describes the proposal. <see cref="IsFlying"/> changes at flight commitment.
+    /// <see cref="HasPendingFlight"/> and <see cref="HasPendingClimb"/> describe proposed control.
+    /// Read <see cref="IsFlying"/> and <see cref="IsClimbing"/> after finalization for the accepted modes.
     /// A proposed jump affects the requested displacement only. Finalization spends an accepted launch
     /// and notifies observers after the host resolves the frame.
     /// The locomotion displacement includes the fixed timestep and any inherited airborne drift.
@@ -33,7 +34,7 @@ public partial class NavMotor
     /// <param name="locomotionDisplacement">The world-space locomotion displacement, in world units, for this fixed frame.</param>
     /// <param name="platformDisplacement">The additional world-space platform displacement, in world units.</param>
     /// <param name="platformRotationDelta">The platform rotation delta to apply to the object.</param>
-    /// <exception cref="OverflowException">An unrepresentable slide or uncapped fall speed aborts the pending traversal.</exception>
+    /// <exception cref="OverflowException">An unrepresentable slide speed, mantle displacement or uncapped fall speed aborts the pending traversal.</exception>
     public bool TryTraversal(
         TrekRequest request,
         out Vector3d locomotionDisplacement,
@@ -136,21 +137,13 @@ public partial class NavMotor
 
         // If a grip is lost, an uncapped fall may start this frame. Validate it before
         // releasing the grip or publishing control, platform or descent changes.
-        var release = UpdateClimbState(request);
-        var control = ResolveAirControl(request, IsClimbing && !release.HasValue);
-        if (release.HasValue)
-        {
-            StopClimb(release.GetValueOrDefault());
-            // The host can revoke flight during the release callback.
-            control = ResolveAirControl(request, IsClimbing);
-        }
-
         if (JumpModule is { IsCoolingDown: true } jump)
             _nextCooldown = JumpTiming.AdvanceCooldown(jump.CooldownTimer, DeltaTime, jump.CooldownTime);
-
+        PrepareClimb(request);
+        var control = ResolveAirControl(request, HasPendingClimb);
         HasPendingFlight = control.Flying;
         UpdateSwimState(request);
-        if (!HasPendingFlight)
+        if (!HasPendingFlight && !HasPendingClimb)
             Handler.Fall.IsControlledDescending = control.Braking;
     }
 
@@ -172,13 +165,18 @@ public partial class NavMotor
             return correction;
         }
 
-        ComputeMovementForces(request);
+        if (HasPendingClimb)
+            return ResolveClimbForces(request, approachTarget);
+
+        ComputeMovementForces(request, out bool sliding);
         Vector3d approachCorrection = ResolveApproachCorrection(request, approachTarget);
 
         // Only held input extends a previous launch. A press independently requests a new impulse.
         _releaseHold = JumpModule is { IsHoldingJump: true } held
             && (!request.IsHoldingJump || !JumpTiming.CanExtend(ElapsedTime, held.JumpStartTime, held.HoldDuration));
-        ApplyEnvironmentalForces();
+        // Slide already targets the tangent. A ground-stick impulse would drive it into the ramp.
+        if (!sliding)
+            ApplyEnvironmentalForces();
         if (request.IsRequestingJump && request.CanAffordJump && CanApplyJumpForce(request.Origin.Y))
             PrepareLaunch(approachCorrection);
         return approachCorrection;
@@ -191,7 +189,7 @@ public partial class NavMotor
 
         Vector3d remaining = approachTarget.Value - (request.FootPosition ?? request.Origin);
         Vector3d movement = ResolveLocomotionDisplacement();
-        bool horizontalApproach = !HasPendingFlight && !IsClimbing && WaterModule?.IsSwimming != true;
+        bool horizontalApproach = !HasPendingFlight && !HasPendingClimb && WaterModule?.IsSwimming != true;
         if (horizontalApproach)
         {
             remaining.Y = Fixed64.Zero;
@@ -227,19 +225,21 @@ public partial class NavMotor
     /// This method determines whether the object is in control, calculates velocity adjustments,
     /// and applies constraints such as slope resistance and airborne drag.
     /// </remarks>
-    private void ComputeMovementForces(in TrekRequest frameRequest)
+    private void ComputeMovementForces(in TrekRequest frameRequest, out bool sliding)
     {
-        bool steep = HasUncontrolledSlope;
-        UpdateSlideState(steep);
-        bool inLimbo = InLimboWithoutFlight;
+        // A proposed release on a steep shelf can still abort. Publish Slide only at commit.
+        sliding = false;
+        bool steep = IsTooSteep(CurrentState.SlopeAngle);
+        bool inLimbo = InLimboWithoutControl;
         _preparedControl = !steep && !inLimbo;
         if (inLimbo)
             return;
 
         ResetDownwardMomentumIfNeeded();
 
-        if (SlideModule is { IsSliding: true } slide)
+        if (SlideModule is { } slide && CanSlide(steep, slide))
         {
+            sliding = true;
             ApplyDesiredVelocity(WithGroundTransfer(GetSlidingVelocity(frameRequest, slide)));
             return;
         }
@@ -258,19 +258,15 @@ public partial class NavMotor
     private void UpdateSlideState(bool steep)
     {
         if (SlideModule is { } slide)
-            slide.IsSliding = steep && slide.IsEnabled && CurrentState.SurfaceNormal.Y > Fixed64.Zero;
+            slide.IsSliding = CanSlide(steep, slide);
     }
+
+    private bool CanSlide(bool steep, SlideLocomotion slide) =>
+        steep && slide.IsEnabled && CurrentState.SurfaceNormal.Y > Fixed64.Zero;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ResetDownwardMomentumIfNeeded()
     {
-        if (IsClimbing)
-        {
-            _forceOutput = Vector3d.Zero;
-            return;
-        }
-
-        // Swim steering and buoyancy integrate from accepted speed on all three axes.
         if ((!IsOnSolid || WasInGas) && !(IsInLiquid && WaterModule?.IsEnabled == true))
             _forceOutput.Y = Fixed64.Zero;
     }
@@ -281,12 +277,6 @@ public partial class NavMotor
     /// <returns>The computed velocity vector that the object should move toward.</returns>
     private Vector3d GetDesiredVelocity(in TrekRequest frameRequest)
     {
-        if (ClimbModule?.IsMantling == true)
-            return GetMantleVelocity(frameRequest.Origin);
-
-        if (IsClimbing)
-            return GetClimbVelocity(frameRequest);
-
         Vector3d result = _preparedControl && frameRequest.Rate != TrekRate.Stationary
             ? GetHorizontalVelocity(frameRequest)
             : Vector3d.Zero;
@@ -332,58 +322,6 @@ public partial class NavMotor
                 flyModule.MaxAscendSpeed, flyModule.MaxDescendSpeed) * speedMultiplier;
 
         return desiredLocalVelocity;
-    }
-
-    private Vector3d GetClimbVelocity(in TrekRequest frameRequest)
-    {
-        if (frameRequest.Rate == TrekRate.Stationary)
-            return Vector3d.Zero;
-
-        ClimbLocomotion climbModule = ClimbModule!;
-        Vector3d upAxis = climbModule.AttachedUpDirection != Vector3d.Zero
-            ? climbModule.AttachedUpDirection.Normalized
-            : Vector3d.Up;
-        Vector3d outwardNormal = climbModule.AttachedSurfaceNormal != Vector3d.Zero
-            ? climbModule.AttachedSurfaceNormal.Normalized
-            : Vector3d.Backward;
-        Vector3d lateralAxis = Vector3d.Cross(upAxis, outwardNormal);
-        if (lateralAxis == Vector3d.Zero)
-            lateralAxis = Vector3d.Cross(Vector3d.Up, outwardNormal);
-        if (lateralAxis == Vector3d.Zero)
-            lateralAxis = Vector3d.Right;
-        lateralAxis = lateralAxis.Normalized;
-
-        Fixed64 verticalAmount = ClimbControl.AlongAxis(Vector3d.Dot(frameRequest.Direction, upAxis),
-            climbModule.ActiveAllowDescent);
-
-        Fixed64 lateralAmount = climbModule.ActiveAllowLateralTraverse
-            ? Vector3d.Dot(frameRequest.Direction, lateralAxis)
-            : Fixed64.Zero;
-
-        Vector3d climbDirection = (upAxis * verticalAmount) + (lateralAxis * lateralAmount);
-        Fixed64 inputMagnitude = FixedMath.Clamp01(climbDirection.Magnitude);
-        if (inputMagnitude <= Fixed64.Zero)
-            return Vector3d.Zero;
-
-        return climbDirection.Normalized * (climbModule.MaxClimbSpeed * inputMagnitude);
-    }
-
-    private Vector3d GetMantleVelocity(Vector3d origin)
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-        if (!climbModule.MantleTargetPosition.HasValue)
-            return Vector3d.Zero;
-
-        Vector3d mantleTargetPosition = climbModule.MantleTargetPosition.GetValueOrDefault();
-        Vector3d toTarget = mantleTargetPosition - origin;
-        if (toTarget == Vector3d.Zero)
-            return Vector3d.Zero;
-
-        Fixed64 distance = toTarget.Magnitude;
-        if (distance <= climbModule.ClimbStartTolerance)
-            return Vector3d.Zero;
-
-        return toTarget.Normalized * climbModule.MaxClimbSpeed;
     }
 
     private Vector3d GetSlidingVelocity(in TrekRequest request, SlideLocomotion slide)
@@ -637,7 +575,7 @@ public partial class NavMotor
         if (desiredVelocity == _forceOutput)
             return;
 
-        Fixed64 maxVelocityChange = GetMaxAcceleration(HasPendingFlight) * DeltaTime;
+        Fixed64 maxVelocityChange = GetMaxAcceleration(HasPendingFlight, false) * DeltaTime;
         Vector3d velocityChange = (desiredVelocity - _forceOutput).ClampMagnitude(maxVelocityChange);
         System.Diagnostics.Debug.Assert(
             IsOnSolid || _preparedControl,
@@ -657,9 +595,9 @@ public partial class NavMotor
     /// Retrieves the maximum acceleration value based on the object’s current traversal state.
     /// </summary>
     /// <returns>The acceleration limit depending on whether the object is grounded, airborne, or swimming.</returns>
-    public Fixed64 GetMaxAcceleration() => GetMaxAcceleration(IsFlying);
+    public Fixed64 GetMaxAcceleration() => GetMaxAcceleration(IsFlying, IsClimbing);
 
-    private Fixed64 GetMaxAcceleration(bool flying)
+    private Fixed64 GetMaxAcceleration(bool flying, bool climbing)
     {
         ChronicleGuard.ThrowIfTrue(
             CurrentState == null,
@@ -671,7 +609,7 @@ public partial class NavMotor
                 ? WaterModule.MaxSwimAcceleration
                 : Handler.Move.MaxAirAcceleration;
 
-        if (IsClimbing)
+        if (climbing)
             return ClimbModule!.IsEnabled && ClimbModule.CanClimb
                 ? ClimbModule.MaxClimbAcceleration
                 : Handler.Move.MaxAirAcceleration;
@@ -694,22 +632,8 @@ public partial class NavMotor
     {
         Fixed64 gravityStep = Handler.Forces.Gravity * DeltaTime;
 
-        if (IsClimbing)
-        {
-            Fixed64 gravityCompensation = FixedMath.Clamp(
-                ClimbModule!.GravityCompensationWhileClimbing,
-                Fixed64.Zero,
-                Fixed64.One);
-            _forceOutput.Y -= gravityStep * (Fixed64.One - gravityCompensation);
-            return;
-        }
-
         if (IsOnSolid)
         {
-            // Slide already targets the tangent. A ground-stick impulse would drive it into the ramp.
-            if (SlideModule?.IsSliding == true)
-                return;
-
             if (CurrentState.SurfaceNormal == Vector3d.Zero
                 || CurrentState.SlopeAngle == Fixed64.Zero)
             {
@@ -762,24 +686,23 @@ public partial class NavMotor
 
     private bool CanApplyJumpForce(Fixed64 rootHeight)
     {
-        if (JumpModule?.IsEnabled != true || !_preparedControl)
+        if (!HasLaunchAllowance || !_preparedControl)
             return false;
 
         if (IsFalling)
             return false;
 
-        if (IsInGas && !IsClimbing && !Handler.Jumps.IsAscent(Handler.Move.FrameVelocity.Y))
-            return false;
-
-        if (IsClimbing && !ClimbModule!.ActiveAllowDetachJump)
+        if (IsInGas && !Handler.Jumps.IsAscent(Handler.Move.FrameVelocity.Y))
             return false;
 
         if (IsInLiquid && (WaterModule is not { IsEnabled: true, CanBreachWater: true }
             || rootHeight < CurrentState.SurfaceLevel))
             return false;
 
-        return JumpModule.HasRemainingLaunch && !_nextCooldown.HasValue;
+        return true;
     }
+
+    private bool HasLaunchAllowance => JumpModule is { IsEnabled: true, HasRemainingLaunch: true } && !_nextCooldown.HasValue;
 
     private (bool Flying, bool Braking) ResolveAirControl(in TrekRequest request, bool climbing)
     {
@@ -797,136 +720,6 @@ public partial class NavMotor
 
         ClearTraversalFrame();
         throw new OverflowException("Uncapped fall speed exceeds the representable range.");
-    }
-
-    // Null leaves the grip intact. A release distinguishes an intentional stop from a forced slip.
-    private bool? UpdateClimbState(in TrekRequest request)
-    {
-        if (ClimbModule?.IsEnabled != true || ClimbModule.IsMantling)
-            return null;
-
-        bool canAttemptClimb = request.IsRequestingClimb
-            && ClimbModule.CanClimb
-            && !IsInLiquid
-            && CurrentState.Medium != TraversalMedium.Unknown;
-        if (!canAttemptClimb)
-            return ClimbModule.IsClimbing ? false : null;
-
-        if (ClimbModule.ClimbResolver == null
-            || !ClimbModule.ClimbResolver.TryResolveClimbAffordance(request, CurrentState, out ClimbAffordanceSnapshot snapshot))
-            return ClimbModule.IsClimbing ? true : null;
-
-        if (ClimbModule.IsClimbing)
-        {
-            bool canContinue = snapshot.CanContinueClimb
-                && IsCompatibleClimbAffordance(snapshot);
-            if (!canContinue)
-                return true;
-
-            ClimbModule.ApplyClimbSnapshot(snapshot);
-
-            if (ShouldStartMantle(request, snapshot))
-                StartMantle(snapshot);
-        }
-        else if (snapshot.CanStartClimb)
-            StartClimb(snapshot);
-
-        return null;
-    }
-
-    private bool IsCompatibleClimbAffordance(ClimbAffordanceSnapshot snapshot)
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-
-        if (climbModule.AttachmentId.HasValue && snapshot.AffordanceId.HasValue)
-            return climbModule.AttachmentId.Value == snapshot.AffordanceId.Value;
-
-        if (snapshot.Kind != climbModule.ActiveClimbKind)
-            return false;
-
-        if (!HasCompatibleClimbAxes(snapshot))
-            return false;
-
-        Fixed64 tolerance = GetClimbContinuityTolerance();
-        return (snapshot.AttachmentPoint - climbModule.AttachmentPoint).MagnitudeSquared <= tolerance * tolerance;
-    }
-
-    private bool HasCompatibleClimbAxes(ClimbAffordanceSnapshot snapshot)
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-
-        if (climbModule.AttachedSurfaceNormal != Vector3d.Zero
-            && snapshot.SurfaceNormal != Vector3d.Zero
-            && Vector3d.Dot(climbModule.AttachedSurfaceNormal.Normalized, snapshot.SurfaceNormal.Normalized) <= Fixed64.Zero)
-        {
-            return false;
-        }
-
-        if (climbModule.AttachedUpDirection != Vector3d.Zero
-            && snapshot.UpDirection != Vector3d.Zero
-            && Vector3d.Dot(climbModule.AttachedUpDirection.Normalized, snapshot.UpDirection.Normalized) <= Fixed64.Zero)
-        {
-            return false;
-        }
-
-        return true;
-    }
-
-    private Fixed64 GetClimbContinuityTolerance()
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-
-        Fixed64 frameTravelAllowance = climbModule.MaxClimbSpeed * DeltaTime;
-        return climbModule.ClimbStartTolerance + frameTravelAllowance;
-    }
-
-    private void StartClimb(ClimbAffordanceSnapshot snapshot)
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-
-        climbModule.ApplyClimbSnapshot(snapshot);
-        Handler.Jumps.Reset();
-        climbModule.IsClimbing = true;
-        climbModule.IsMantling = false;
-
-        if (IsFalling)
-            Handler.ClearTransientState<FallLocomotion>();
-
-        if (JumpModule != null)
-        {
-            JumpModule.IsJumping = false;
-            JumpModule.IsHoldingJump = false;
-        }
-
-        // Grip acquisition is immediate. Its callback must never see two active modes.
-        if (FlyModule != null)
-            FlyModule.IsFlying = false;
-
-        if (SlideModule != null)
-            SlideModule.IsSliding = false;
-
-        Events.OnStartClimb?.Invoke(snapshot);
-    }
-
-    private bool ShouldStartMantle(in TrekRequest request, ClimbAffordanceSnapshot snapshot)
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-        if (!ClimbControl.CanMantle(snapshot.Kind, climbModule.ActiveAllowMantle) || request.Rate == TrekRate.Stationary)
-            return false;
-
-        Vector3d upAxis = climbModule.AttachedUpDirection != Vector3d.Zero
-            ? climbModule.AttachedUpDirection.Normalized
-            : Vector3d.Up;
-        return Vector3d.Dot(request.Direction, upAxis) > Fixed64.Zero;
-    }
-
-    private void StartMantle(ClimbAffordanceSnapshot snapshot)
-    {
-        ClimbLocomotion climbModule = ClimbModule!;
-
-        climbModule.ApplyClimbSnapshot(snapshot);
-        climbModule.IsMantling = true;
-        Events.OnStartMantle?.Invoke();
     }
 
     private bool CanFly(in TrekRequest request) =>
@@ -976,7 +769,7 @@ public partial class NavMotor
     {
         PlatformLocomotion platformModule = PlatformModule;
 
-        if (HasPendingFlight || IsClimbing)
+        if (HasPendingFlight || HasPendingClimb)
             return;
 
         if (!platformModule.IsActive)

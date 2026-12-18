@@ -311,6 +311,10 @@ discards any extra launch speed. A successful breach follows the usual
 
 ### Climb a side-view ladder
 
+For a spatial actor, see [grabbing a ledge in 3D](#grab-a-ledge-in-3d). Both
+hosts check clearance before proposing a mantle and report support at the
+accepted position.
+
 Give the body `TraversalCapability.Climb` and install
 [Climb](xref:Trailblazer.Navigation.Motor.ClimbLocomotion2D). This example
 assumes a side-view Navigator and a host
@@ -1125,6 +1129,23 @@ Leave `updateMotorState` off during the step. Read `Motor.IsFlying` after
 `CommitFrameMotion()` to see the outcome.
 [Gravitas](Gravitas.md#fly-clear-of-a-nearby-floor) can distinguish takeoff from
 an external lift while the probe still reaches the floor.
+
+### Grab a ledge in 3D
+
+Grant `TraversalCapability.Climb` and bind the actor's
+`Motor.Handler.Climb!.ClimbResolver`. For manual control, call
+`ApplyInputTrekRequest(isRequestingClimb: true)` each step you want to hold.
+Manual input ends guidance. For a pending guided action, use the transition's
+`RequestClimb` hint instead.
+
+After `Simulate()`, facing follows `Motor.HasPendingClimb`. Report contact at
+the position the body actually reached and call `CommitFrameMotion()`. Read
+`Motor.IsClimbing` afterward.
+
+The host
+[checks clearance and renews the exit](NavMotor.md#retry-a-blocked-ledge). The
+motor waits for support at that exact root position. A grip alone doesn't
+complete a guided Climb instruction.
 
 ### Breach the surface in 3D
 

@@ -501,8 +501,8 @@ still describes the last accepted frame.
 
 Change modules between frames. Replacing Move or retuning an enabled, permitted
 Fly in flight keeps the accepted velocity. Disabling or removing Fly ends flight
-immediately. A climb grip still takes control as soon as the motor attaches,
-including when the host later aborts that step. See the
+immediately. A proposed [grip](#climbing-and-mantling) takes over steering but
+ends flight only at commit. See the
 [standalone flight tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/FlightCommit.Tests.cs).
 
 ### Fall-preserving controlled descent
@@ -561,18 +561,35 @@ Water enablement between traversals.
 
 ### Climbing and mantling
 
-Both motors use host geometry and share descent permission, ledge eligibility
-and the angular blend for jumping away from a grip. The
-[side-view motor](Navigator.md#climb-a-side-view-ladder) uses a finite segment
-and requires fresh clearance on every mantle step.
+A grab can steer the current step while the actor is still flying. After
+`TryTraversal`, read `HasPendingClimb` for that proposal. If you abort, the
+previous flight, jump hold or grip survives. After `FinalizeTraversal`, read
+`IsClimbing` and `Handler.Climb.IsMantling` to drive animation. The start and
+stop events run with the committed state. If an observer throws, the step is
+already closed when the exception reaches you.
 
-In 3D, an optional `IClimbAffordanceResolver` supplies a deterministic
-`ClimbAffordanceSnapshot` for the frame.
+For a spatial ladder, bind an `IClimbAffordanceResolver` to
+`motor.Handler.Climb!.ClimbResolver`. Keep `IsRequestingClimb` true, including
+at rest. The resolver decides whether the actor can reach the first rung. After
+that, supply a fresh snapshot with `CanContinueClimb` each step.
 
-When active mantle validation is enabled and the resolver also implements
-`IActiveMantleValidator`, a failed validation cancels the mantle. Successful
-validation preserves the already latched target; it does not retarget the move
-implicitly.
+- **Moving ladder.** Keep the same kind, ID and `Lifetime` while moving or
+  rotating the anchor. Change the lifetime when another ladder takes its ID. A
+  ledge with the same ID also breaks the grip. Send a fresh grab next step.
+- **Anonymous surface.** Leave the ID null throughout. Keep the kind and
+  lifetime stable, corresponding nonzero axes pointing into the same half space,
+  and the anchor within `ClimbStartTolerance` plus one frame of maximum climb
+  travel.
+- **Let go or jump.** Release climb input to let go. To jump away, keep it
+  pressed and request a permitted jump from an existing grip before mantling. A
+  blocked detach keeps a valid grip. Lost contact while holding reports
+  `OnClimbSlip` before `OnStopClimb`.
+
+Both spatial and [side-view](Navigator.md#climb-a-side-view-ladder) climbs
+accelerate from accepted forward motion. Entry, reversal and a fully blocked
+step start from rest. See
+[the blocked ledge walkthrough](#retry-a-blocked-ledge) for the extra evidence
+needed to climb over a lip.
 
 ## Moving platforms: attachment and momentum
 
@@ -675,6 +692,31 @@ is true.
 When calling `SetGroundContact(...)`, pass the support normal separately from
 the platform snapshot. Never rotate a platform snapshot to make its `Up` axis
 look like a slope normal; doing so corrupts attachment and carry calculations.
+
+### Retry a blocked ledge
+
+Imagine a scout hanging from a ledge with a crate on the landing.
+
+1. **Check the way up.** Hold at `TrekRate.Stationary` and withhold
+   `AllowMantle` while the crate blocks the way. Once clear, return a `Ledge`
+   snapshot with `AllowMantle` and the exact world-space root position for the
+   landing. Press up at a moving rate from the committed grip.
+2. **Resolve the step.** A mantle follows the cleared target directly, without
+   ordinary climb gravity or guide steering. If a wall clips the step, commit
+   the actual root position. A shelf under the scout can provide support early.
+   It cannot carry the scout while the grip holds.
+3. **Retry.** Keep requesting climb and renew clearance to the same target every
+   frame. If the crate moves back, withdraw clearance. The grip slips and the
+   scout must grab again. If you opt into `ValidateActiveMantleWithHost`, the
+   resolver must also implement `IActiveMantleValidator` and approve each step
+   before motion.
+4. **Finish once.** Commit the exact target and walkable Solid support together.
+   At the target without support, the scout holds still and waits for another
+   sample. A successful exit releases the grip once.
+
+See the
+[standalone motor tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+and the [Gravitas example](Gravitas.md#resolve-a-blocked-ledge).
 
 ## Events
 

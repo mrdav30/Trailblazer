@@ -12,6 +12,14 @@ namespace Trailblazer.Navigation.Motor;
 /// <summary>Shares climb intent and jump steering across planar and spatial axes.</summary>
 internal static class ClimbControl
 {
+    internal static bool SameGrip(ClimbAffordanceKind kind, int? id, long lifetime,
+        ClimbAffordanceKind previousKind, int? previousId, long previousLifetime) =>
+        kind == previousKind && id == previousId && lifetime == previousLifetime;
+
+    // Entry, reversal and a fully blocked step all supply zero forward speed.
+    internal static Fixed64 SpeedLimit(Fixed64 maximum, Fixed64 acceleration, Fixed64 delta, Fixed64 current) =>
+        FixedMath.Min(maximum, Fixed64.MultiplyAdd(acceleration, delta, current));
+
     internal static Fixed64 AlongAxis(Fixed64 amount, bool allowDescent) =>
         allowDescent ? amount : FixedMath.Max(Fixed64.Zero, amount);
 

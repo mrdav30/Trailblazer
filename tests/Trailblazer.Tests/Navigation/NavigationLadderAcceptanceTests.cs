@@ -79,9 +79,11 @@ public sealed class NavigationLadderAcceptanceTests
             scenario.DestinationRoot,
             ClimbFrameCount);
         navigator.FrameRequest.IsRequestingClimb.Should().BeTrue();
-        motor.IsClimbing.Should().BeTrue();
+        motor.HasPendingClimb.Should().BeTrue();
+        motor.IsClimbing.Should().BeFalse();
         hostAction.ResolveNextFrame(navigator);
         navigator.CommitFrameMotion();
+        motor.IsClimbing.Should().BeTrue();
         navigator.Position.Should().Be(ExpectedClimbPosition(scenario, frame: 1));
 
         for (int frame = 2; frame <= ClimbFrameCount; frame++)
@@ -176,10 +178,12 @@ public sealed class NavigationLadderAcceptanceTests
         navigator.PendingTransition.Should().BeNull();
         navigator.IsGuided.Should().BeFalse();
         navigator.FrameRequest.IsRequestingClimb.Should().BeFalse();
-        navigator.Motor.IsClimbing.Should().BeFalse();
+        navigator.Motor.HasPendingClimb.Should().BeFalse();
+        navigator.Motor.IsClimbing.Should().BeTrue();
         navigator.CompletePendingTransition(instruction).Should().Be(NavigationGuideStatus.Stale);
 
         navigator.CommitFrameMotion();
+        navigator.Motor.IsClimbing.Should().BeFalse();
         navigator.Reset();
     }
 

@@ -166,12 +166,6 @@ public class JumpLocomotion : LocomotionModule
 
     internal bool HasLoadedRecord { get; private set; }
 
-    private protected override void SetEnabled(bool enabled)
-    {
-        RequireClosedSpatialTraversal();
-        base.SetEnabled(enabled);
-    }
-
     internal void Retune(JumpLocomotion previous)
     {
         IsJumping = previous.IsJumping;

@@ -18,11 +18,7 @@ public abstract class Locomotion2D : LocomotionModule
     internal bool HasLoadedRecord { get; private set; }
     private protected NavMotor2D? Motor => ((LocomotionHandler2D?)Owner)?.Motor;
 
-    private protected override void SetEnabled(bool enabled)
-    {
-        RequireMutable();
-        base.SetEnabled(enabled);
-    }
+    private protected override void RequireEnablementChange() => RequireMutable();
 
     private protected void RequireMutable(bool ordinaryMotion = false)
     {

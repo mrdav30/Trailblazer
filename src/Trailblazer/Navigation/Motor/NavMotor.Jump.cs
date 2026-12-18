@@ -121,11 +121,14 @@ public partial class NavMotor
             jump.StartCooldown();
     }
 
-    private void NotifyLaunch(Launch launch)
+    private void TrackLaunch(Launch launch, ref MotorNotifications notifications)
     {
         if (launch == Launch.Breach)
-            Events.OnStartWaterBreach?.Invoke();
+            notifications.Signals |= MotorSignal.StartWaterBreach;
         else
-            Events.OnStartJump?.Invoke(JumpModule!.AvoidGroundingTimer);
+        {
+            notifications.Signals |= MotorSignal.StartJump;
+            notifications.JumpDuration = JumpModule!.AvoidGroundingTimer;
+        }
     }
 }

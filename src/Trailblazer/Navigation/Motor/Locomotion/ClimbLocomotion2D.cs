@@ -57,6 +57,8 @@ public sealed class ClimbLocomotion2D : Locomotion2D
         }
     }
 
+    // Only actors with Climb installed need the host geometry for a pending grip.
+    internal ClimbAffordanceSnapshot2D Sample;
     internal ClimbState2D State;
 
     /// <summary>Gets whether the actor is attached, including during a mantle.</summary>

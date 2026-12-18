@@ -94,12 +94,6 @@ public class FlyLocomotion : LocomotionModule
 
     #endregion
 
-    private protected override void SetEnabled(bool enabled)
-    {
-        RequireClosedSpatialTraversal();
-        base.SetEnabled(enabled);
-    }
-
     /// <inheritdoc />
     public override void RecordData(IChronicler chronicler)
     {

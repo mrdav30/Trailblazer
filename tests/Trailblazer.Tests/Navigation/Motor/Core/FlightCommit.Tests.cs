@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FixedMathSharp;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -145,6 +146,87 @@ public sealed class FlightCommitTests
     }
 
     [Fact]
+    public void FlightToSwimmingPublishesReleaseBeforeEntryAndRepeatsOnlyExposure()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(world, Air);
+        var water = motor.Handler.Water!;
+        water.HoldBreathTime = world.DeltaTime;
+        var pool = new TrekCondition { Medium = TraversalMedium.Liquid, SurfaceLevel = Fixed64.One };
+        var swim = new TrekRequest { IsRequestingSwim = true };
+        var signals = new List<string>();
+        motor.Events.OnStartFlight = () => signals.Add("fly");
+        motor.Events.OnStopFlight = () =>
+        {
+            Assert.False(motor.TraversalInProgress);
+            Assert.False(motor.IsFlying);
+            Assert.True(water.IsSwimming);
+            Assert.True(motor.IsInLiquid);
+            signals.Add("leave air");
+        };
+        motor.Events.OnStartSwim = () => signals.Add("swim");
+        motor.Events.OnStopSwim = () => signals.Add("drift");
+        motor.Events.OnDrowning = duration =>
+        {
+            Assert.Equal(water.UnderwaterTimer, duration);
+            signals.Add("exposure");
+        };
+
+        void Step(TrekRequest input, TrekCondition contact)
+        {
+            world.Simulate();
+            Prepare(motor, input);
+            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, contact);
+            world.LateSimulate();
+        }
+
+        world.Simulate();
+        Prepare(motor, Flight);
+        motor.AbortTraversalFrame();
+        world.LateSimulate();
+        Assert.Empty(signals);
+        Step(Flight, Air);
+        Step(Flight, Air);
+        Step(swim, pool);
+        Step(swim, pool);
+        Step(default, pool);
+        Assert.Equal(new[] { "fly", "leave air", "swim", "exposure", "exposure", "drift", "exposure" }, signals);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void LoadingFlightPreservesSubscriptionsWithoutReplayingAndResetRetiresThem(bool memoryPack)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(world, Air);
+        world.Simulate();
+        Prepare(motor, Flight);
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+        var saved = SerializationUtility.SerializeRecord(motor, memoryPack);
+        int starts = 0, stops = 0;
+        motor.Events.OnStartFlight = () => starts++;
+        motor.Events.OnStopFlight = () => stops++;
+        motor.Handler.Fly!.IsEnabled = false;
+        Assert.Equal(1, stops);
+        SerializationUtility.PopulateRecord(motor, saved, memoryPack);
+        Assert.True(motor.IsFlying);
+        motor.Handler.Replace(new FlyLocomotion());
+        Assert.True(motor.IsFlying);
+        Assert.Equal((0, 1), (starts, stops));
+        motor.Handler.Remove<FlyLocomotion>();
+        Assert.Equal(2, stops);
+        SerializationUtility.PopulateRecord(motor, saved, memoryPack);
+        motor.OnInitialize(Air);
+        Assert.Null(motor.Events.OnStartFlight);
+        Assert.Null(motor.Events.OnStopFlight);
+        Assert.Equal((0, 2), (starts, stops));
+    }
+
+    [Fact]
     public void UnexpectedImmersionUsesSwimIntentInsteadOfFlight()
     {
         using var world = TrailblazerWorldContext.CreateOwned();
@@ -219,9 +301,8 @@ public sealed class FlightCommitTests
         Assert.True(motor.IsFalling);
         var support = steep ? Ramp : Floor;
         Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(down, down, FixedQuaternion.Identity, support));
-        Assert.True(motor.TraversalInProgress);
-        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(down, down, FixedQuaternion.Identity, Air));
-        motor.AbortTraversalFrame();
+        Assert.False(motor.TraversalInProgress);
+        motor.FinalizeTraversal(down, down, FixedQuaternion.Identity, Air);
         Assert.Equal(support, motor.CurrentState.ToTrekCondition());
         Assert.Equal(Air, motor.CurrentState.PreviousState);
         Assert.False(motor.IsFlying);
@@ -257,9 +338,12 @@ public sealed class FlightCommitTests
         Assert.True(fall.IsControlledDescending);
 
         world.Simulate();
+        var fallStart = fall.FallStart;
         motor.Events.OnStopFall = height =>
         {
-            Assert.Equal(fall.FallHeight, height);
+            Assert.False(motor.TraversalInProgress);
+            Assert.Equal(fallStart, height);
+            Assert.Equal(Fixed64.Zero, fall.FallHeight);
             throw new InvalidOperationException();
         };
         Prepare(motor, Flight);
@@ -271,7 +355,7 @@ public sealed class FlightCommitTests
         else
         {
             Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(default, position, FixedQuaternion.Identity, Floor));
-            motor.AbortTraversalFrame();
+            Assert.False(motor.TraversalInProgress);
             Assert.Equal(default, fall.FallHeight);
         }
         Assert.False(fall.IsControlledDescending);

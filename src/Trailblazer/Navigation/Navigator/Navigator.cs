@@ -422,7 +422,6 @@ public abstract partial class Navigator : INavigate, IRecordable
         {
             // A pooled actor may retain its own modules across activations.
             _motor.Reinitialize(_frameCondition, CreateLocomotionProfile());
-            _motor.Events = new NavMotorEvents();
         }
         _motor.InitializeVelocity(Velocity);
 
@@ -668,7 +667,8 @@ public abstract partial class Navigator : INavigate, IRecordable
             return NavigationGuideStatus.Stale;
 
         // An invalidated lease must not look retryable. Successful completions validate inside the lease.
-        if (!_acceptedTransitionLanding || Motor!.TraversalInProgress || FootPosition != held.DestinationPosition
+        Motor!.RequireIdleEvents();
+        if (!_acceptedTransitionLanding || Motor.TraversalInProgress || FootPosition != held.DestinationPosition
             || !AdmitsTransitionExit(held.DestinationMedium))
         {
             var current = Steering!.PendingTransitionGuideStatus;
@@ -904,19 +904,16 @@ public abstract partial class Navigator : INavigate, IRecordable
 
         var motor = Motor!;
         var foot = FootPosition;
-        // Motor subscribers can already report contact for the next frame. Publish this commit's
-        // medium consistently to both the held action and committed-cell observers.
-        var medium = _frameCondition.Medium;
+        motor.CommitTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: foot,
+            acceptedExternalDisplacement: acceptedExternalDisplacement, out var notifications);
         try
         {
-            motor.CommitTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: foot,
-                acceptedExternalDisplacement: acceptedExternalDisplacement);
+            FinishCommittedFrame(foot, _frameCondition.Medium);
         }
         finally
         {
-            // A jump subscriber can throw after the motor has committed. Earlier failures remain abortable.
-            if (!motor.TraversalInProgress)
-                FinishCommittedFrame(foot, medium);
+            // A failed cell observer cannot strand the motor or suppress its committed transitions.
+            motor.Dispatch(notifications);
         }
     }
 
@@ -946,7 +943,8 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     protected void ValidatePendingFrameMotion()
     {
-        if (Motor!.TraversalInProgress)
+        Motor!.RequireIdleEvents();
+        if (Motor.TraversalInProgress)
             Motor.ValidatePendingTraversalFrame();
     }
 
@@ -1049,7 +1047,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     }
 
     /// <summary>
-    /// Updates the scout’s traversal state, including its current medium and surface information.
+    /// Updates the current traversal medium and surface information.
     /// </summary>
     /// <remarks>
     /// Make sure to update this before the next <see cref="CommitFrameMotion"/> so <see cref="NavMotor.FinalizeTraversal"/> can update its state.
@@ -1233,8 +1231,12 @@ public abstract partial class Navigator : INavigate, IRecordable
         _lastCommittedCell = current;
         _steering?.ConsumePendingCommittedAreaPolicy();
 
-        if (emitChange && !NavigationCommittedCellState.RepresentsSameCellEntry(previous, current))
-            CommittedCellChanged?.Invoke(current);
+        if (emitChange && CommittedCellChanged != null && !NavigationCommittedCellState.RepresentsSameCellEntry(previous, current))
+        {
+            Motor!.NotifyingCell = true;
+            try { CommittedCellChanged(current); }
+            finally { Motor.NotifyingCell = false; }
+        }
     }
 
     private NavigationCommittedCellResolveStatus TryResolveCommittedCellState(

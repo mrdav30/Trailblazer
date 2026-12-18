@@ -22,7 +22,19 @@ public abstract class LocomotionHandlerBase
 
     internal WorldForces? Environment { get; private protected set; }
 
-    internal abstract void RequireForceChange();
+    internal abstract void RequireIdleActor();
+
+    // Capture the stop signals that could apply before replacement detaches the old slots.
+    // A successful retune can retain control, so only publish what actually ended.
+    internal abstract MotorSignal ActiveControl { get; }
+    internal abstract void Dispatch(in MotorNotifications notifications);
+
+    private protected static MotorSignal ActiveControls(bool flying, bool swimming, bool climbing) =>
+        (flying ? MotorSignal.StopFlight : MotorSignal.None)
+        | (swimming ? MotorSignal.StopSwim : MotorSignal.None)
+        | (climbing ? MotorSignal.StopClimb : MotorSignal.None);
+
+    internal MotorNotifications LostControl(MotorSignal previous) => new() { Signals = previous & ~ActiveControl };
 
     // The actor keeps its allowance even when a profile has no Jump module.
     internal JumpAllowance Jumps;
@@ -106,6 +118,7 @@ public abstract class LocomotionHandlerBase
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ClearTransientState<T>() where T : ILocomotion
     {
+        RequireIdleActor();
         var locomotion = GetLocomotion(typeof(T));
         if (locomotion != null && locomotion.IsEnabled)
             locomotion.ClearTransientState();
@@ -120,6 +133,7 @@ public abstract class LocomotionHandlerBase
     /// </remarks>
     public void ClearAllTransientState()
     {
+        RequireIdleActor();
         // Avoid allocating a discovery iterator.
         for (int index = 0; index < SlotCount; index++)
             if (ModuleAt(index) is ILocomotion { IsEnabled: true } locomotion)

@@ -12,11 +12,12 @@ namespace Trailblazer.Navigation.Motor;
 /// <content>Stages and applies motor state for locomotion profile replacement.</content>
 public partial class NavMotor
 {
-    internal bool ApplyNavigationCapabilityLoss(
+    internal MotorNotifications ApplyNavigationCapabilityLoss(
         TraversalCapability previous,
         TraversalCapability replacement,
         ref TrekRequest request)
     {
+        var active = Handler.ActiveControl;
         TraversalCapability lost = previous & ~replacement;
         if ((lost & TraversalCapability.Jump) != 0)
             request.IsRequestingJump = false;
@@ -38,23 +39,13 @@ public partial class NavMotor
             }
         }
 
-        bool stoppedClimb = false;
         if ((lost & TraversalCapability.Climb) != 0)
         {
             request.IsRequestingClimb = false;
-            if (ClimbModule?.IsClimbing == true)
-            {
-                Handler.ClearTransientState<ClimbLocomotion>();
-                stoppedClimb = true;
-            }
+            if (IsClimbing)
+                ClimbModule!.ClearState();
         }
 
-        return stoppedClimb;
-    }
-
-    internal void NotifyNavigationCapabilityLoss(bool stoppedClimb)
-    {
-        if (stoppedClimb)
-            Events.OnStopClimb?.Invoke();
+        return Handler.LostControl(active);
     }
 }

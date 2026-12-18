@@ -247,12 +247,20 @@ values fail validation before installation.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 12 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 13 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
 checks controlled descent, Move rates, optional air speed cap, Jump tuning,
 Platform transfer policy, and optional Slide, Fly, Water and Climb tuning before
-applying any state. It rejects motor schemas 1 through 11.
+applying any state. It rejects motor schemas 1 through 12.
+
+For side-view, match the Fall module's `MaxFallHeight` on the restore shell.
+`TrackingFall` distinguishes a drop in progress from rest, even when a collision
+blocked the last step. A tracked drop requires `FallStart`, the accepted
+elevation used to measure the drop. A save halfway down a shaft resumes the same
+warnings and landing height without a second fall start. In both dimensions,
+[movement callbacks](NavMotor.md#events) belong to the live motor. Population
+keeps its subscriptions and delivers no events.
 
 `InstalledKinds` must match the shell, including the presence or absence of
 [side-view Slide](Navigator.md#slide-down-a-steep-ramp). Its `Slide` child
@@ -325,7 +333,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 5 for
-every profile. Its required `Motor` record uses the same schema 12
+every profile. Its required `Motor` record uses the same schema 13
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The optional `Trek` uses schema 3 and records the destination, its
 `DestinationMedium` and the optional arrival radius. The reader rejects older

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Observe committed motion in both dimensions
+
+Rebuild hosts and adapters together. Subscribe to `motor.Events.OnStartJump` and
+the other [movement callbacks](site/guides/NavMotor.md#events) on each
+initialized motor. Replace assignments to the spatial `motor.Events` field with
+subscriptions on the actor's read-only container. Use `+=` and `-=` between
+steps.
+
+Cell callbacks run first. Motor callbacks now see the committed pose, contact
+and platform attachment. Use the height passed to `OnStopFall` after the motor
+clears its fall state. Queue changes for the next frame. If a callback throws,
+continue with the next step without aborting, resetting or replaying the
+accepted one.
+
+Recheck spatial replay baselines for airborne corrections and mid-fall profile
+swaps. Fall starts use accepted vertical speed in Gas. Replacing an enabled Fall
+with another enabled Fall preserves the drop origin. Replacing Move while
+falling keeps accepted velocity.
+
+Recreate standalone and nested planar motor snapshots for schema 13. Match
+`Fall.MaxFallHeight` when creating the side-view restore shell.
+`Fall.TrackingFall` and `Fall.FallStart` preserve a drop in progress.
+Subscriptions stay on the live actor and never enter a save. The spatial record
+shape is unchanged.
+
 ### Read contact history through the motor
 
 Rebuild hosts and adapters together. Move planar reads of `SupportStatus`,
@@ -262,9 +287,9 @@ Move profile changes and direct `NavMotor.Handler` composition edits out of
 traversal callbacks. Apply them after `FinalizeTraversal()` or
 `Navigator.CommitFrameMotion()` returns. Direct motor and handler loads also
 require a closed traversal. These operations now throw
-`InvalidOperationException` while traversal is open. Only the host can abort a
-frame after a callback returns or throws. No saved-data conversion is needed for
-this guard.
+`InvalidOperationException` while traversal is open. The host can abort an
+unaccepted standalone traversal after a preparation callback fails. Movement
+observers run after the frame closes. This guard needs no saved-data conversion.
 
 ### Check falling speed and replay
 
@@ -308,7 +333,7 @@ Recreate earlier motor and controller snapshots. Save
 [`context.Forces` alongside the clock](site/guides/Serialization.md#restore-the-environment-before-actors).
 Spatial motors require `Handler.Forces` with explicit override choices. A
 partial spatial Navigator payload can still omit the entire motor. Planar motor
-schema 12 replaces the old gravity and Fall limit fields with `Forces`,
+schema 13 replaces the old gravity and Fall limit fields with `Forces`,
 including in nested records.
 
 ### Check side-view platform settings
@@ -427,8 +452,8 @@ requested medium under `Trek.DestinationMedium`. For a converted single-medium
 trek, set the destination medium to the recorded current medium. Restore fresh
 support, water contact or flight permission before resuming guidance.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 12.
-Recreate development snapshots that used motor schemas 1 through 11. Restore the
+Both standalone and nested `NavMotor2D` records now require motor schema 13.
+Recreate development snapshots that used motor schemas 1 through 12. Restore the
 same `InstalledKinds` and matching Move, Jump, Fall, Platform, and optional
 Slide, Fly, Water and Climb tuning. The side-view `Platform` child stores the
 transfer policy, enablement, and inherited speed. Save inspectors should read

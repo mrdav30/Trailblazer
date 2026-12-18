@@ -497,19 +497,13 @@ For example, if a jump should disable future jumps, record that intent in
 finalization or after `Navigator.CommitFrameMotion()` returns. A callback cannot
 simulate, finalize or abort its own traversal.
 
-After a callback throws, check `TraversalInProgress`. A throwing jump or breach
-start observer leaves the accepted frame closed. If it is still open, recover
-through the frame owner. If a landing observer failed after the motor published
-contact, you cannot finalize that step again. Aborting leaves the published
-contact and its history in place.
-
-- On a standalone motor, call `AbortTraversalFrame()`. Before publication this
-  discards the jump proposal, hold release, cooldown step and proposed flight
-  changes and restores the prior swim mode. Other changes made in preparation
-  remain in effect. After publication the accepted swim mode stays in effect.
-- For a Navigator, restore a valid checkpoint or reset and initialize the
-  controller again. If physics failed, follow the
-  [Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
+A failed [movement observer](#events) leaves the frame closed. A failure
+**before acceptance** can leave a spatial traversal open. On a standalone motor,
+`AbortTraversalFrame()` discards proposed jump, hold release, cooldown and
+flight changes and restores the previous swim mode. Other preparation changes
+remain. For a Navigator, restore a valid checkpoint or reset and initialize the
+controller again. If physics failed, follow the
+[Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
 
 Public modules are available through `Handler`, for example:
 
@@ -834,19 +828,92 @@ and the [Gravitas example](Gravitas.md#resolve-a-blocked-ledge).
 
 ## Events
 
-`NavMotorEvents` exposes notifications for:
+Play a takeoff sound when the actor actually jumps. A ceiling can block the same
+button press on another actor. Subscribe on each initialized motor, including
+one obtained through `navigator.Motor`.
 
-- jump and water-breach start/stop;
-- fall start/stop, landing, and maximum fall height;
-- fall-preserving controlled descent through the ordinary fall lifecycle;
-- drowning;
-- climb, mantle, and slip lifecycle.
+```csharp
+// Inside a host with an initialized motor
+int launches = 0;
+void CountLaunch(Fixed64 _) => launches++;
 
-Play takeoff effects in `OnStartJump` or `OnStartWaterBreach`. These fire during
-finalization, after the motor has committed the launch. A successful detach
-reports `OnStopClimb` first. The grounding delay passed to `OnStartJump` applies
-to subsequent checks. Use the [pending launch](#retry-a-blocked-jump) for the
-current support probe.
+motor.Events.OnStartJump += CountLaunch;
+// Run the fixed steps you want to observe.
+motor.Events.OnStartJump -= CountLaunch;
+```
+
+[NavMotorEvents2D](xref:Trailblazer.Navigation.Motor.NavMotorEvents2D) and
+[NavMotorEvents](xref:Trailblazer.Navigation.Motor.NavMotorEvents) use the same
+order. They pass the native grip snapshot for each dimension. Sharing a tuning
+template never shares observers.
+
+### What you can read in a callback
+
+The actor has committed motion, contact, module state and platform attachment. A
+Navigator has also published guidance progress, occupancy and the
+[committed cell](Navigator.md#watch-committed-movement). Cell observers run
+first. A grip release followed by a successful detach jump calls `OnStopClimb`
+before `OnStartJump`. Switching directly from powered flight to swimming calls
+`OnStopFlight` before `OnStartSwim`.
+
+Subscribe and unsubscribe between operations. Read state in callbacks and queue
+future input in the host. Wait until delivery returns to change the actor.
+Reentering the frame, resetting the actor or replacing modules from a movement
+observer is rejected.
+
+### Which notifications fire
+
+For a single commit, read this list in order and skip changes that didn't
+happen.
+
+1. **Release control.** `OnStopFlight`, then `OnStopSwim`. A passive swimmer can
+   still be wet.
+2. **Update the grip.** `OnClimbSlip`, `OnStartMantle`, then `OnStopClimb`. A
+   mantle starts on its first committed attempt, even if blocked. An immediate
+   exit can release the grip in the same step.
+3. **End airtime.** `OnStopWaterBreach` reports a spent jump ending in liquid,
+   even after an ordinary takeoff. `OnStopJump` reports a dry exit. Solid
+   contact from Gas without a spent jump can instead trigger `OnLandedFall`. A
+   positive completed drop adds `OnStopFall`.
+4. **Take control.** `OnStartFlight`, `OnStartSwim`, then `OnStartClimb`. Hover
+   counts as powered flight. Passive immersion alone cannot start swimming.
+   Climbing supplies the accepted grip sample.
+5. **Begin airtime.** `OnStartWaterBreach` reports a confirmed breach.
+   `OnStartJump` supplies a ground-probe delay in seconds for ordinary and
+   detach jumps. `OnStartFall` reports the first committed falling step.
+6. **Check warnings.** `OnMaxFallHeightReached` and `OnDrowning` can repeat
+   every qualifying step. Drowning supplies accumulated exposure in seconds.
+
+Side-view and spatial actors can jump, fall, breach and climb. Top-down actors
+can fly, swim and accumulate exposure. The planar jump delay uses the spatial
+default of 1/20 second. It applies to subsequent probes. For the current spatial
+probe, check the [pending launch](#retry-a-blocked-jump).
+
+**Landing and drop height answer different questions.** Touching a steep slope
+can leave a fall in progress. Use the `OnStopFall` argument for the completed
+drop. Measure from the first accepted falling elevation, raised by any higher
+accepted position, to the accepted landing. This uses the planar center or
+spatial root, so changing posture can affect the distance. The reported height
+saturates at `Fixed64.MaxValue`. A continuing fall warns every step strictly
+beyond `MaxFallHeight`, never at equality. Both default to 30 world units.
+Retuning an enabled Fall module keeps the origin of a drop in progress. Use
+`profile.WithFall(new FallLocomotion2D(limit))` to select a side-view threshold
+before configuring controlled descent.
+
+### Recovery and lifetime
+
+A throwing cell observer still lets the motor deliver its notifications. A
+throwing motor subscriber stops the remaining delivery and propagates its
+exception, including when the cell observer also failed. The accepted step stays
+closed. Continue with the next step. Retrying cannot replay the signals or undo
+movement.
+
+Replacing a profile, losing a capability or disabling a module reports lost
+flight, swim or grip control after the change commits. Aborts, explicit contact
+refreshes, resets and record population are silent. Read
+[current state](#read-the-last-accepted-contact) after those operations.
+Subscriptions stay on the live motor across loading. Subscribe again on a new
+actor or a reinitialized spatial motor.
 
 ## Serialization
 

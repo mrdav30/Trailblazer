@@ -286,12 +286,15 @@ public sealed class NavMotorLifecycleTests : IDisposable
         Assert.NotNull(groundedAgent.Motor.Handler.Platform);
     }
 
-    [Fact]
-    public void FinalizeTraversal_ShouldClearFallingWithoutLandingEvent_WhenGasExitsIntoLiquid()
+    [Theory]
+    [InlineData(TraversalMedium.Liquid)]
+    [InlineData(TraversalMedium.Unknown)]
+    public void FinalizeTraversal_ShouldClearFallingWithoutLandingEvent_WhenGasExitsWithoutSolidContact(TraversalMedium medium)
     {
         var agent = MockMotorAgentTestFactory.CreateFallingAgent(surfaceLevel: Fixed64.Zero);
         bool landed = false;
         agent.Motor.Events.OnLandedFall += () => landed = true;
+        agent.Motor.Events.OnStopFall = _ => Assert.Fail("No impact without a solid witness.");
 
         OpenTraversal(agent);
 
@@ -301,7 +304,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
             agent.Rotation,
             new TrekCondition
             {
-                Medium = TraversalMedium.Liquid,
+                Medium = medium,
                 SurfaceLevel = Fixed64.Zero,
                 CeilingLevel = Fixed64.MaxValue
             },

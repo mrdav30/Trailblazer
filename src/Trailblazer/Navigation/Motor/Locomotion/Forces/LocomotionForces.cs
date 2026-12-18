@@ -39,7 +39,7 @@ public sealed class LocomotionForces : IRecordable
         }
         set
         {
-            _owner?.RequireForceChange();
+            _owner?.RequireIdleActor();
             ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero, nameof(value));
             _gravity = value;
         }
@@ -59,7 +59,7 @@ public sealed class LocomotionForces : IRecordable
         }
         set
         {
-            _owner?.RequireForceChange();
+            _owner?.RequireIdleActor();
             ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero, nameof(value));
             _limit = value;
             HasTerminalVelocityOverride = true;
@@ -72,14 +72,14 @@ public sealed class LocomotionForces : IRecordable
     /// <summary>Resumes tracking the world's gravity without changing the speed limit.</summary>
     public void ClearGravityForceOverride()
     {
-        _owner?.RequireForceChange();
+        _owner?.RequireIdleActor();
         _gravity = null;
     }
 
     /// <summary>Resumes tracking the world's speed limit without changing gravity.</summary>
     public void ClearTerminalVelocityOverride()
     {
-        _owner?.RequireForceChange();
+        _owner?.RequireIdleActor();
         HasTerminalVelocityOverride = false;
         _limit = null;
     }
@@ -115,7 +115,7 @@ public sealed class LocomotionForces : IRecordable
         WorldForces.RecordPair(chronicler, ref pair, "GravityForce", "TerminalVelocity", "Uncapped");
         if (chronicler.Mode == SerializationMode.Loading)
         {
-            _owner?.RequireForceChange();
+            _owner?.RequireIdleActor();
             ChronicleGuard.ThrowIfTrue(schema != 1 | !gravity.HasValue | !limit.HasValue
                 | (!gravity.GetValueOrDefault() & pair.Gravity != Fixed64.Zero)
                 | (!limit.GetValueOrDefault() & pair.Limit != Fixed64.Zero), message: "Invalid force overrides.");

@@ -16,9 +16,9 @@ namespace Trailblazer.Navigation.Motor;
 /// Manages locomotion states and behaviors for the <see cref="NavMotor"/>.
 /// </summary>
 /// <remarks>
-/// While the owning motor has an open traversal, changing the installed modules or loading
-/// a record throws <see cref="InvalidOperationException"/>. Wait for finalization or abort.
-/// Standalone handlers have no traversal boundary.
+/// Finish traversal and notification before changing modules or loading a record.
+/// Removing active flight, swimming or climbing control publishes a stop on the owning
+/// motor after installation. Standalone handlers have no traversal boundary or observers.
 /// </remarks>
 public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 {
@@ -67,8 +67,16 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     internal NavMotor? Motor { get; set; }
     internal bool TraversalInProgress { get; set; }
 
-    internal void RequireClosedTraversal() =>
+    internal void RequireClosedTraversal()
+    {
         LocomotionProfileLifecycle.RequireClosedFrame(TraversalInProgress);
+        Motor?.RequireIdleEvents();
+    }
+
+    internal override void Dispatch(in MotorNotifications notifications) => Motor?.Dispatch(notifications);
+
+    internal override MotorSignal ActiveControl =>
+        ActiveControls(Fly?.IsFlying == true, Water?.IsSwimming == true, Climb?.IsClimbing == true);
 
     #endregion
 
@@ -92,7 +100,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     #region Properties
 
-    internal override void RequireForceChange()
+    internal override void RequireIdleActor()
     {
         RequireClosedTraversal();
         _context?.ThrowIfDisposed();
@@ -180,7 +188,6 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         ChronicleGuard.ThrowIfNull(locomotion, nameof(locomotion));
 
         SetLocomotion(typeof(T), locomotion);
-        RefreshInstalledKinds();
     }
 
     /// <summary>
@@ -203,7 +210,6 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
             return false;
 
         SetLocomotion(type, null);
-        RefreshInstalledKinds();
         return true;
     }
 
@@ -211,6 +217,14 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     /// Replaces the installed locomotions with a new profile.
     /// </summary>
     public void ApplyProfile(LocomotionProfile profile)
+    {
+        var active = ActiveControl;
+        ApplyProfileCore(profile);
+        Motor?.RefreshProfileContact();
+        Dispatch(LostControl(active));
+    }
+
+    private void ApplyProfileCore(LocomotionProfile profile)
     {
         ChronicleGuard.ThrowIfNull(profile, nameof(profile));
         RequireClosedTraversal();
@@ -229,6 +243,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         profile.Climb?.RequireAvailable(this);
 
         PreserveMotion(profile.Move);
+        PreserveMotion(profile.Fall);
         PreserveMotion(profile.Jump);
         PreserveMotion(profile.Water);
         PreserveMotion(profile.Fly);
@@ -262,7 +277,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     internal void Reinitialize(LocomotionProfile profile)
     {
-        ApplyProfile(profile);
+        ApplyProfileCore(profile);
         // A new activation must clear even retained slots and disabled Move's accepted velocity.
         for (int index = 0; index < SlotCount; index++)
             ModuleAt(index)?.ClearState();
@@ -373,9 +388,12 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         var module = (LocomotionModule?)locomotion;
         module?.RequireAvailable(this);
         BindLocomotion(module);
+        var active = ActiveControl;
         PreserveMotion(module);
         ReplaceModule(GetLocomotion(slot), module);
         SetLocomotion(slot, module);
+        RefreshInstalledKinds();
+        Dispatch(LostControl(active));
     }
 
     internal void ResetJumpCounter()
@@ -389,8 +407,15 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     private void PreserveMotion(LocomotionModule? next)
     {
         if (next is MoveLocomotion move
-            && (JumpCount > 0 || Fly?.IsFlying == true || Climb?.IsClimbing == true || Motor?.CurrentState is { Medium: TraversalMedium.Liquid }))
+            && (JumpCount > 0 || Fall?.IsFalling == true || Fly?.IsFlying == true || Climb?.IsClimbing == true || Motor?.CurrentState is { Medium: TraversalMedium.Liquid }))
             move.FrameVelocity = Move.FrameVelocity;
+        if (next is FallLocomotion { IsEnabled: true } fall && Fall is { IsFalling: true } drop)
+        {
+            fall.IsFalling = true;
+            fall.FallStart = drop.FallStart;
+            fall.IsControlledDescending = drop.IsControlledDescending & fall.CanControlDescent
+                & fall.ControlledDescentTerminalSpeed > Fixed64.Zero & fall.ControlledDescentDeceleration > Fixed64.Zero;
+        }
         if (next is JumpLocomotion { IsEnabled: true } jump && Jump is { IsEnabled: true } previous)
             jump.Retune(previous);
         if (next is WaterLocomotion { IsEnabled: true } water && Water is { IsEnabled: true } source)

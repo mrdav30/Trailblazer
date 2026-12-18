@@ -103,13 +103,13 @@ public class FallLocomotion : LocomotionModule
     public Fixed64 FallStart { get; set; }
 
     /// <summary>
-    /// The vertical position where the scout landed.
+    /// The stored end elevation. Landing clears the endpoints before notification. Use the OnStopFall payload.
     /// </summary>
     [Transient]
     public Fixed64 FallEnd { get; set; }
 
     /// <summary>
-    /// The total distance fallen, calculated as the difference between <see cref="FallStart"/> and <see cref="FallEnd"/>.
+    /// The raw difference between <see cref="FallStart"/> and <see cref="FallEnd"/>.
     /// </summary>
     public Fixed64 FallHeight => FallStart - FallEnd;
 

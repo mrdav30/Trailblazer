@@ -234,7 +234,7 @@ public sealed partial class Navigator2DSupportTests
         var root = document.RootElement;
         root.GetProperty("SchemaVersion").GetInt32().Should().Be(5);
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(12);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(13);
         foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();

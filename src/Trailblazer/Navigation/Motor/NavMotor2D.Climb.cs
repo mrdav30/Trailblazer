@@ -15,7 +15,9 @@ namespace Trailblazer.Navigation.Motor;
 /// <content>Prepares one side-view grip, detach or ledge exit and reconciles the accepted segment.</content>
 public sealed partial class NavMotor2D
 {
-    private ClimbState2D _preparedClimb;
+    private bool _gripPrepared;
+    private bool _pendingMantle;
+    private bool _lostGrip;
     private bool _horizontalDetach;
     private bool _resolvingClimb;
 
@@ -26,15 +28,15 @@ public sealed partial class NavMotor2D
             || Handler.Climb is not { IsEnabled: true, CanClimb: true, ClimbResolver: { } resolver } climb)
             return false;
 
-        if (!TrySampleClimb(resolver, out var sample) || !sample.Admits(climb, Pose.Center))
-            return false;
-
-        _preparedClimb = new ClimbState2D
+        if (!TrySampleClimb(resolver, out climb.Sample) || !climb.Sample.Admits(climb, Pose.Center))
         {
-            Kind = sample.Kind,
-            AffordanceId = sample.AffordanceId,
-            Lifetime = sample.Lifetime
-        };
+            _lostGrip = climb.IsClimbing;
+            return false;
+        }
+
+        ref readonly var sample = ref climb.Sample;
+
+        _gripPrepared = true;
         _preparedFacing = sample.FaceRight ? Vector2d.Right : -Vector2d.Right;
         _preparedVertical = default;
         // A detach needs a committed grip. A mantle already in progress owns the step.
@@ -67,7 +69,7 @@ public sealed partial class NavMotor2D
         if (climb.IsMantling || (climb.IsClimbing && Pose.Center == sample.Top
             && amount > Fixed64.Zero && ClimbControl.CanMantle(sample.Kind, sample.MantleTargetPosition.HasValue)))
         {
-            _preparedClimb.MantleTargetPosition = sample.MantleTargetPosition;
+            _pendingMantle = true;
             return StepClimb(climb, sample.MantleTargetPosition.GetValueOrDefault(), Fixed64.One);
         }
         // Within an end cap never reverse input just to reach the end of the segment.
@@ -115,21 +117,37 @@ public sealed partial class NavMotor2D
         Fixed64 vertical)
     {
         var accepted = result.Accepted.Center;
-        if (_preparedClimb.Kind == ClimbAffordanceKind.None)
+        if (!_gripPrepared)
+        {
             climb.State = default;
-        else if (_preparedJump)
+            return;
+        }
+
+        var grip = new ClimbState2D
+        {
+            Kind = climb.Sample.Kind,
+            AffordanceId = climb.Sample.AffordanceId,
+            Lifetime = climb.Sample.Lifetime,
+            MantleTargetPosition = _pendingMantle ? climb.Sample.MantleTargetPosition : null
+        };
+        if (_preparedJump)
         {
             // An upward correction alone cannot spend a horizontal launch.
             _preparedJump = _horizontalDetach
                 ? (accepted.X - Pose.Center.X).Sign() == _launch.Direction.X.Sign()
                 : vertical > Fixed64.Zero;
-            climb.State = accepted == Pose.Center ? _preparedClimb : default;
+            climb.State = accepted == Pose.Center ? grip : default;
         }
         else
         {
-            bool exited = _preparedClimb.MantleTargetPosition == accepted
+            bool exited = grip.MantleTargetPosition == accepted
                 && result.Condition.HasWalkableSupport(_minimumSupportNormalDot);
-            climb.State = !exited && IsOnSegment(Pose.Center, target, accepted) ? _preparedClimb : default;
+            _lostGrip = !exited && !IsOnSegment(Pose.Center, target, accepted);
+            if (_pendingMantle && Handler.Water?.IsInLiquid == true)
+                _lostGrip = true;
+            if (_lostGrip)
+                _pendingMantle = false;
+            climb.State = exited || _lostGrip ? default : grip;
         }
     }
 

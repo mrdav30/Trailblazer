@@ -48,6 +48,38 @@ public sealed class PlatformDepartureTests
     }
 
     [Fact]
+    public void ThrowingLandingObserverCannotLoseDeckAttachmentOrReplayTheLanding()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(world, Air);
+        var foot = Vector3d.Right;
+        int calls = 0;
+        motor.Events.OnLandedFall = () =>
+        {
+            calls++;
+            throw new InvalidOperationException("landing");
+        };
+
+        world.Simulate();
+        Assert.True(motor.TryTraversal(new TrekRequest { Origin = foot }, out _, out _, out _));
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            motor.FinalizeTraversal(foot, foot, FixedQuaternion.Identity, Floor()));
+        Assert.Equal("landing", failure.Message);
+        Assert.False(motor.TraversalInProgress);
+        motor.FinalizeTraversal(foot, foot, FixedQuaternion.Identity, Floor());
+        Assert.Equal(1, calls);
+        world.LateSimulate();
+
+        world.Simulate();
+        motor.SyncTraversalState(Floor(Shift));
+        Assert.True(motor.TryTraversal(new TrekRequest { Origin = foot }, out _, out var carry, out _));
+        Assert.Equal(Shift, carry);
+        motor.FinalizeTraversal(foot + carry, foot, FixedQuaternion.Identity, Floor(Shift));
+        world.LateSimulate();
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public void APlatformSampleCannotOverrideAnAcceptedLiquidContact()
     {
         using var world = TrailblazerWorldContext.CreateOwned();

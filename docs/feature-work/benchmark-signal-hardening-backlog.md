@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-027`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-028`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -70,6 +70,21 @@ Use the linked WSL .NET 10 Release drivers with local siblings. Compare
 and `dotnet Probe.dll 32768 Swim` under the same settings on both CPUs.
 Alternate builds. Repeat after warming flight first. Vary drag alone,
 then sideways speed, before attributing a difference to rate selection.
+
+### TRB-Benchmark-027 - Isolate movement notification cost
+
+**Low priority.** In [Phase 11](2026-12-16-dimensional-locomotion-parity-plan.md#phase-11-timing)
+against `dffdc37f`, single-actor side-view jumps and spatial walks with
+no listeners took 14–55 ns more per step. Both increases reversed on one
+CPU with 64 actors. In that batch, side-view jumps with four counter
+callbacks every 16 frames cost 16 / 25 ns more per actor per frame than
+unobserved jumps. Traces matched and warmed steps allocated 0 B.
+
+Repeat the linked WSL .NET 10 Release driver using local sources and
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 2048 SideJump XYZWalk`
+for 64 actors on CPUs 2 and 3. Compare untouched motors, an accessed
+`Events` container after unsubscribing and active counters. Separate
+transition and steady steps before changing signal collection or dispatch.
 
 ## Resolved Signals
 

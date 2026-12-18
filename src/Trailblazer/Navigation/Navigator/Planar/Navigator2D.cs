@@ -230,17 +230,24 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 _guide.HasValue ? _policy : null, request.Frame, out var grid, out var voxel, out var cell,
                 out var acceptedMapId, CurrentMapId, preferredMap);
             Vector2d previousCenter = Pose.Center;
-            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical);
+            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
             CommitActionMotion(actionMap != null && cell.HasValue);
             CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
                 acceptedGuidedSegment);
-            if (cellStatus != NavigationCommittedCellResolveStatus.Unavailable)
+            try
             {
-                _acceptedMapId = acceptedMapId ?? _acceptedMapId;
-                PublishCell(grid, voxel, cell);
+                if (cellStatus != NavigationCommittedCellResolveStatus.Unavailable)
+                {
+                    _acceptedMapId = acceptedMapId ?? _acceptedMapId;
+                    PublishCell(grid, voxel, cell);
+                }
+                else
+                    DropExitedOccupancy();
             }
-            else
-                DropExitedOccupancy();
+            finally
+            {
+                _motor.Dispatch(notifications);
+            }
         }
         finally
         {

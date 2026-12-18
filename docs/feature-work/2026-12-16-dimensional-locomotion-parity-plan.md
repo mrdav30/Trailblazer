@@ -6,8 +6,8 @@ host-resolved motion, or let a Navigator compose both with occupancy.
 Use the stronger contract from either dimension. Keep differences grounded
 in physical evidence. A top-down swimmer can drown without a vertical fall.
 
-**Phases 1–10 are complete.** Start with [Phase 11](#phase-11--notify-hosts-of-committed-movement).
-Phases 11–14 describe planned work. Proposed names become public contracts
+**Phases 1–11 are complete.** Start with [Phase 12](#phase-12--validate-active-mantles-in-both-dimensions).
+Phases 12–14 describe planned work. Proposed names become public contracts
 as each phase lands. This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 
@@ -822,41 +822,79 @@ when comparing workload order. These timings establish no consistent speedup.
 
 ## Phase 11 — Notify hosts of committed movement
 
-**First slice.** Subscribe to jump start on two actors sharing tuning.
-Block one launch and accept the other. Verify one notification on the
-accepted actor, then retry the blocked actor. The observer should see the
-same state through the standalone motor and its Navigator.
+**Complete.** Subscribe on the actor's `motor.Events`. Standalone motors,
+Navigators and Gravitas use the same [delivery order and recovery rules](../site/guides/NavMotor.md#events).
+`NavMotorEventsBase<TGrip>` shares the callback contract. Only the grip
+snapshot needs a dimension-specific type. The motor compares accepted
+states and hands one stack-local set of signals to its owner. No queue or
+observer is shared between actors.
 
-- Add `NavMotorEvents2D` alongside `NavMotorEvents`, reachable through
-  `motor.Events`. Reuse payloads and dispatch rules where they match.
-  Keep native grip snapshots. Compare a shared implementation with
-  keeping small typed entry points before introducing a generic owner.
-- Compare committed state changes for the families below. Audit existing
-  spatial fall and water callbacks that run during finalization. Specify
-  trigger, payload, ordering and frequency for each signal. Distinguish
-  one-time transitions from repeated exposure or threshold warnings.
-  Include a landing observer that throws on a moving deck. Today contact
-  can already be published while the traversal still requires abort.
-  Verify attachment and the next frame's carry before moving notification
-  after finalization.
+- [One blocked launch and one accepted launch](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Events.cs)
+  prove actor isolation and retry. A landing on a moving deck used to leave
+  an open traversal when an observer threw. The [deck regression](../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
+  checks attachment, a closed frame and the next step's carry.
+- Cell observers run first. A cell exception still permits motor delivery.
+  Motor exceptions stop delivery and propagate. Both leave the actor ready
+  for the next frame. A callback cannot reenter the frame or reset the actor.
+- Active flight and swimming have start and stop signals. An interrupted
+  mantle can slip and release without announcing a start. Replacing a
+  profile or disabling a module reports control actually lost. Reset,
+  explicit refresh, abort and load stay silent.
+- [Spatial Fall](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/FallLocomotion.Tests.cs)
+  uses accepted airborne speed and keeps a continuing drop across retuning.
+  [Side-view Fall](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFall.Tests.cs)
+  keeps the origin through a blocked step and save/load. See
+  [schema 13 and host migration](../MIGRATION.md#observe-committed-motion-in-both-dimensions).
 
-| Notification | Where it applies |
-| --- | --- |
-| Jump start and stop, fall start and stop, landing, maximum fall height | Spatial and side-view. Verify accepted height and the existing spatial threshold semantics. |
-| Climb start, stop, slip and mantle start | Spatial and side-view, including grip loss on replacement. |
-| Breach start and stop, drowning | Breach where the actor can cross a surface. Drowning wherever exposure is modeled. |
-| Flight and swimming start and stop | Add to both families where supported. Distinguish powered movement from passive Gas or Liquid contact. |
+### Phase 11 verification
 
-**Acceptance.** Record ordered callbacks for flight → swim, climb →
-detach jump and a clipped landing. Define the order relative to cell
-publication. An observer sees committed state, cannot reenter the frame
-and can affect only future input. A throwing subscriber must leave a
-committed step closed and prevent duplicate delivery on retry. Exercise
-abort, capability loss, profile replacement, reset and load. Keep host
-subscriptions out of records and suppress replay during population.
-Compare no listeners with subscribed actors on steady and transition
-frames. Teach subscription and recovery in
-[Motor events](../site/guides/NavMotor.md#events).
+Windows and Linux (WSL) passed with local siblings. Release passed 4,405
+core and 204 adapter tests. ReleaseLean passed 4,233 and 186. Both
+assemblies reached 100% reported line, branch and executable-method
+coverage in all four runs. DocFX, the assembled Pages check and desktop
+and mobile previews passed. Independent review verified the fixes for
+upward corrections, incomplete fall records and retuning mid-drop.
+
+### Phase 11 timing
+
+Compare `dffdc37f` and Phase 11 using a temporary standalone .NET 10
+Release driver with local siblings on WSL. Time `Simulate` through
+`LateSimulate` with a single timer after 4,096 warm steps. Run
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 65536 XYZWalk XYZJump SideWalk SideJump Pool PoolFlip`.
+Repeat on CPU 3. Balance revision, listener and case order over eight groups
+per CPU. Subscribe counters before warmup for jump and fall starts, stops
+and landings or swim starts and stops. Repeat SideJump and XYZWalk with 64
+actors sharing one clock, 128 warm frames and 2,048 timed frames.
+
+At 16 Hz with gravity 16, walk right at speed 4 on level ground with spatial
+acceleration 256. Jump in place every 16 steps with spatial base height 225/512 or side-view speed
+15/4. Clip to the floor at zero. Each arc peaks at 36/64 and reports
+35/64 from the first descending sample. Always immerse top-down swimmers,
+reverse every eight steps at speed 4 with acceleration 256 and zero drag.
+PoolFlip coasts for the last four steps of each eight.
+
+All 384 sampled motion frames matched. Every timed run allocated 0 B on
+the measuring thread. Medians below are ns per actor per frame on CPUs
+2 / 3. The baseline and default columns have no listeners.
+
+| Case | Baseline | Default | Subscribed |
+| --- | --- | --- | --- |
+| Spatial walk | 950 / 1,016 | 993 / 1,050 | 1,051 / 987 |
+| Spatial jump | 1,011 / 1,037 | 1,001 / 1,027 | 1,040 / 981 |
+| Side-view walk | 987 / 1,021 | 1,035 / 1,001 | 1,087 / 1,045 |
+| Side-view jump | 973 / 967 | 987 / 1,021 | 1,079 / 1,058 |
+| Pool | 1,075 / 1,132 | 1,084 / 1,129 | 1,152 / 1,104 |
+| PoolFlip | 1,029 / 1,111 | 1,087 / 1,128 | 1,150 / 1,083 |
+| 64 side-view jumps | 308 / 319 | 319 / 317 | 334 / 341 |
+| 64 spatial walks | 342 / 352 | 346 / 341 | 353 / 361 |
+
+Spatial listeners already existed. Their baseline walk and jump cost
+1,032 / 1,009 and 1,021 / 1,021 ns respectively. After 128 warmups, constructing 1,024 default
+motors on one context cost 3,056 → 2,936 B each in spatial, 1,312 B
+unchanged in side-view and 1,096 → 1,072 B in top-down. Reading `Events`
+adds 160 B once per observed motor on x64. Subscribe during setup. Single-actor increases without listeners varied
+in batches. Track that uncertainty separately from the measured cost of
+delivery in [TRB-Benchmark-027](benchmark-signal-hardening-backlog.md#trb-benchmark-027---isolate-movement-notification-cost).
 
 ## Phase 12 — Validate active mantles in both dimensions
 

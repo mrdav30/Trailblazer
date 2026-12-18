@@ -97,9 +97,10 @@ sideways motion leaves the vertical contribution unchanged. Queue known host
 movement before preparation. A final pose alone cannot identify an unreported
 push.
 
-If a jump start observer throws, that actor's motion is already committed. Do
-not commit it again. Finish the other actors in order before handling the
-notification failure.
+A cell or [motor observer](NavMotor.md#events) can throw after the actor has
+accepted its physics result. Finish committing the other actors in order before
+handling the exception. Do not resolve again or retry that actor. Its next step
+can proceed without a reset.
 
 ### Fly clear of a nearby floor
 

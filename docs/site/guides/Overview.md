@@ -173,13 +173,16 @@ The normal frame is:
 4. call `Navigator.CommitFrameMotion()`;
 5. consume `LastCommittedCell` or `CommittedCellChanged` after motion commits.
 
-The committed-cell event is not a query callback. It reports the effective cell
-entered after motion. A version-only graph refresh updates metadata without
-repeating a stable entry event.
+Both Navigators publish the cell entered after motion. A version-only graph
+refresh updates metadata without repeating an entry event. To react to a jump,
+landing or change of control, subscribe to [`Motor.Events`](NavMotor.md#events).
+These callbacks run after cell observers, even when the movement stays in one
+cell. Standalone motors provide the same movement notifications without
+requiring a map.
 
 For Gravitas-backed physical movement, the optional `Trailblazer.Gravitas`
 package supplies `GravitasNavigator2D` and `GravitasNavigator3D`. Both contexts
-share a host-owned world. all Navigators prepare before one physics resolution,
+share a host-owned world. All Navigators prepare before one physics resolution,
 then all commit accepted motion. Neither core acquires a dependency on the
 other. See the [Gravitas integration guide](Gravitas.md) for the complete host
 contract.

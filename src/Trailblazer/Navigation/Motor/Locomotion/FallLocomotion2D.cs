@@ -21,7 +21,20 @@ public sealed class FallLocomotion2D : Locomotion2D
     /// <summary>Creates an ordinary fall with no controlled braking.</summary>
     public FallLocomotion2D() { }
 
-    private FallLocomotion2D(Fixed64 speed, Fixed64 deceleration, Fixed64 multiplier)
+    /// <summary>Creates a Fall module with a warning threshold in world units.</summary>
+    public FallLocomotion2D(Fixed64 maxFallHeight)
+    {
+        ChronicleGuard.ThrowIfArgument(maxFallHeight < Fixed64.Zero, nameof(maxFallHeight));
+        MaxFallHeight = maxFallHeight;
+    }
+
+    /// <summary>Gets the height a continuing fall must exceed to warn the host.</summary>
+    public Fixed64 MaxFallHeight { get; } = FallLocomotion.DefaultMaxFallHeight;
+
+    // Retain the accepted drop origin even when a listener attaches after a save.
+    internal Fixed64? Start;
+
+    private FallLocomotion2D(Fixed64 speed, Fixed64 deceleration, Fixed64 multiplier, Fixed64 limit) : this(limit)
     {
         ControlledDescentTerminalSpeed = speed;
         ControlledDescentDeceleration = deceleration;
@@ -61,18 +74,35 @@ public sealed class FallLocomotion2D : Locomotion2D
         }
     }
 
-    internal override void ClearState() => Controlled = false;
+    internal void AcceptHeight(Fixed64 height, Fixed64 vertical, bool powered)
+    {
+        // Support, immersion and grip already cleared the fall. A fully clipped step
+        // without support keeps the original drop until landing or a change of control.
+        if (powered)
+            Start = null;
+        else if (Start.HasValue)
+            Start = FixedMath.Max(Start.Value, height);
+        else if (vertical < Fixed64.Zero)
+            Start = height;
+    }
+
+    internal override void ClearState()
+    {
+        Controlled = false;
+        Start = null;
+    }
 
     internal FallLocomotion2D CreateForActor() =>
         WithControl(ControlledDescentTerminalSpeed, ControlledDescentDeceleration, ControlledDescentControlMultiplier);
 
     internal FallLocomotion2D WithControl(Fixed64 speed, Fixed64 deceleration, Fixed64 multiplier) =>
-        new(speed, deceleration, multiplier) { IsEnabled = IsEnabled };
+        new(speed, deceleration, multiplier, MaxFallHeight) { IsEnabled = IsEnabled };
 
     internal void Restore(FallLocomotion2D loaded)
     {
         RestoreEnablement(loaded);
         Controlled = loaded.Controlled;
+        Start = loaded.Start;
     }
 
     internal static void ValidateMotion(bool controlled, Fixed64 vertical) =>
@@ -88,6 +118,15 @@ public sealed class FallLocomotion2D : Locomotion2D
         var expected = (ControlledDescentTerminalSpeed,
             ControlledDescentDeceleration, ControlledDescentControlMultiplier);
         var (speed, braking, multiplier) = expected;
+        var limit = MaxFallHeight;
+        Fixed64? start = Start;
+        RecordValues.Look(chronicler, ref limit, "MaxFallHeight", -Fixed64.One);
+        // A clipped step can retain the origin at zero speed. Missing data must not restart a drop.
+        bool? tracking = start.HasValue;
+        RecordValues.Look(chronicler, ref tracking, "TrackingFall", null);
+        RecordValues.Look(chronicler, ref start, "FallStart", null);
+        ChronicleGuard.ThrowIfTrue(limit != MaxFallHeight | tracking != start.HasValue | (!enabled & start.HasValue),
+            message: "Fall tuning must match and an active drop requires an enabled module and its origin.");
         bool? controlled = Controlled;
         RecordValues.Look(chronicler, ref speed, "ControlledDescentTerminalSpeed", -Fixed64.One);
         RecordValues.Look(chronicler, ref braking, "ControlledDescentDeceleration", -Fixed64.One);
@@ -97,6 +136,9 @@ public sealed class FallLocomotion2D : Locomotion2D
             message: "Serialized planar Fall must match the installed tuning and include its descent state.");
         ValidateControl(controlled.GetValueOrDefault(), enabled);
         if (chronicler.Mode == SerializationMode.Loading)
+        {
             Controlled = controlled.GetValueOrDefault();
+            Start = start;
+        }
     }
 }

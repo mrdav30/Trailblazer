@@ -398,11 +398,8 @@ public sealed class WaterEntryTests
         Assert.True(motor.TryTraversal(new TrekRequest { IsRequestingSwim = true }, out _, out _, out _));
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
             motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool)));
-        Assert.True(motor.TraversalInProgress);
-        motor.Events.OnDrowning = null;
-        Assert.Throws<InvalidOperationException>(() =>
-            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool));
-        motor.AbortTraversalFrame();
+        Assert.False(motor.TraversalInProgress);
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
         world.LateSimulate();
         Assert.True(water.IsSwimming);
         Assert.Equal(world.DeltaTime, water.UnderwaterTimer);
@@ -436,7 +433,7 @@ public sealed class WaterEntryTests
         Assert.True(motor.TryTraversal(new TrekRequest { Origin = rise + down }, out _, out _, out _));
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
             motor.FinalizeTraversal(default, rise + down, FixedQuaternion.Identity, Pool())));
-        motor.AbortTraversalFrame();
+        Assert.False(motor.TraversalInProgress);
         world.LateSimulate();
         Assert.True(motor.IsInLiquid);
         Assert.False(motor.IsFalling);

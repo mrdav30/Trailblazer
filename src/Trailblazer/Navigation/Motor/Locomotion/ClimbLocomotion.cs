@@ -187,12 +187,6 @@ public class ClimbLocomotion : LocomotionModule
     }
 
     /// <inheritdoc />
-    private protected override void SetEnabled(bool enabled)
-    {
-        RequireClosedSpatialTraversal();
-        base.SetEnabled(enabled);
-    }
-
     internal bool HasLoadedRecord { get; private set; }
 
     internal void Retune(ClimbLocomotion previous)

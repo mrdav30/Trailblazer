@@ -72,7 +72,7 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
     }
 
     [Fact]
-    public void FailureBeforeFinalizationStillRequiresResetOfThePreparedAdapter()
+    public void ThrowingFallSubscriberLeavesTheAdapterReadyForTheNextStep()
     {
         using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
         using var actor = fixture.CreateActor();
@@ -84,8 +84,12 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         fixture.Prepare(actor);
         fixture.Gravitas.LateSimulate();
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
-        Assert.True(navigator.Motor.TraversalInProgress);
-        Assert.Throws<InvalidOperationException>(navigator.Simulate);
+        fixture.Trailblazer.LateSimulate();
+        Assert.False(navigator.Motor.TraversalInProgress);
+        Assert.True(navigator.Motor.IsFalling);
+        Assert.Equal(actor.Body.Position3d, navigator.Position);
+        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        fixture.Step(actor);
     }
 
     [Fact]

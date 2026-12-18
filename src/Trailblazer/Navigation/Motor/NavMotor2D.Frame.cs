@@ -22,7 +22,12 @@ public sealed partial class NavMotor2D
     private TraversalCapability _capabilities;
     private bool _recording;
     internal bool NavigatorOwned { get; set; }
-    internal bool NavigatorBusy { get; set; }
+    private bool _navigatorBusy;
+    internal bool NavigatorBusy
+    {
+        get => _navigatorBusy || _events?.IsDispatching == true;
+        set => _navigatorBusy = value;
+    }
 
     /// <summary>Creates a context-bound motor at a host-accepted pose.</summary>
     /// <remarks>Top-down uses in-plane rotation and no support. Side-view stays upright and uses the supplied support.</remarks>
@@ -95,6 +100,10 @@ public sealed partial class NavMotor2D
     /// <summary>Gets this actor's profile and committed locomotion state.</summary>
     public LocomotionHandler2D Handler { get; }
 
+    /// <summary>Gets this actor's committed movement notifications. Subscriptions stay with the live motor.</summary>
+    public NavMotorEvents2D Events => _events ??= new();
+    private NavMotorEvents2D? _events;
+
     /// <summary>Gets whether a host motion request is pending.</summary>
     public bool HasPreparedMotion => _pending.HasValue;
 
@@ -137,7 +146,8 @@ public sealed partial class NavMotor2D
         var request = ConsumeRequest();
         ValidatePreparedFrame();
         var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
-        PublishMotion(request.Target.Center, result, velocity, motorVertical);
+        PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
+        Dispatch(notifications);
     }
 
     /// <summary>Discards pending motion while preserving the last accepted state and the one-prepare-per-frame limit.</summary>
@@ -158,7 +168,9 @@ public sealed partial class NavMotor2D
     internal void ReplaceProfile(LocomotionProfile2D profile)
     {
         RequireClosedFrame();
+        var active = Handler.ActiveControl;
         Handler.ApplyProfile(profile);
+        Dispatch(Handler.LostControl(active));
     }
 
     internal void RequireIdleActor()
@@ -284,8 +296,13 @@ public sealed partial class NavMotor2D
         return Reconcile(Pose.Center, result.Accepted.Center, actionFrame, result.Accepted.Center.Y == targetY, out motorVertical);
     }
 
-    internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity, Fixed64 motorVertical)
+    internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity,
+        Fixed64 motorVertical, out MotorNotifications notifications)
     {
+        var active = _events == null ? MotorSignal.None : Handler.ActiveControl;
+        bool wasMantling = _events != null && Handler.Climb?.IsMantling == true;
+        bool hadJump = Handler.JumpCount > 0;
+        var fallStart = Handler.Fall?.Start;
         bool steering = _preparedFlight || _preparedWater;
         var retained = steering ? AcceptedMove(target, result.Accepted.Center) : velocity;
         if (_preparedWater && _preparedJump)
@@ -315,6 +332,9 @@ public sealed partial class NavMotor2D
         _waterFrame = _preparedEpoch.Frame;
         bool grounded = Handler.Commit(motorVertical, CanGround(result, motorVertical), _preparedFacing, launched);
         CurrentState.Advance(result, grounded);
+        notifications = default;
+        if (_events != null)
+            CollectNotifications(active, wasMantling, hadJump, fallStart, launched, ref notifications);
     }
 
     internal void ReplaceBodyPolicy(NavigationPose2D pose, TraversalCapability capabilities, Fixed64 minimumSupportNormalDot)
@@ -402,6 +422,15 @@ public sealed partial class NavMotor2D
         TrailblazerWorldContext.ThrowIfUnusable(_context);
     }
 
-    private void EnsureNotRecording() =>
+    internal void Dispatch(in MotorNotifications notifications)
+    {
+        if (notifications.Signals != MotorSignal.None)
+            _events?.Dispatch(notifications, Handler.Climb?.Sample ?? default);
+    }
+
+    private void EnsureNotRecording()
+    {
+        _events?.RequireIdle();
         ChronicleGuard.ThrowIfTrue(_recording || _resolvingClimb, message: "The motor is recording, loading or sampling a climb.");
+    }
 }

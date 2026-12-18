@@ -150,6 +150,8 @@ public class NavigatorTests : IDisposable
             motor.Events.OnStartJump = _ =>
             {
                 starts++;
+                Assert.False(motor.TraversalInProgress);
+                Assert.Throws<InvalidOperationException>(navigator.Reset);
                 Assert.Throws<InvalidOperationException>(navigator.Simulate);
                 Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
                 throw failure;
@@ -192,7 +194,7 @@ public class NavigatorTests : IDisposable
     }
 
     [Fact]
-    public void FailureBeforeFinalizationLeavesTheNavigatorRequestOpenForAbort()
+    public void ThrowingFallObserverLeavesTheAcceptedFrameClosed()
     {
         var navigator = CreateNavigator(Vector3d.Up);
         try
@@ -204,11 +206,13 @@ public class NavigatorTests : IDisposable
             navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
             navigator.Simulate();
             Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
-            Assert.True(navigator.Motor.TraversalInProgress);
+            Assert.False(navigator.Motor.TraversalInProgress);
+            Assert.True(navigator.Motor.IsFalling);
             var accepted = navigator.Position;
-            Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            navigator.CommitFrameMotion();
             Assert.Equal(accepted, navigator.Position);
-            Assert.Equal(TrekRate.Fast, navigator.FrameRequest.Rate);
+            Assert.False(navigator.FrameRequest.IsRequestingJump);
+            TestWorld.Context.LateSimulate();
         }
         finally { navigator.Reset(); }
     }

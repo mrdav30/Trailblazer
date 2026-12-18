@@ -45,6 +45,72 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     }
 
     [Fact]
+    public void MantleNotifiesOnceAndDistinguishesLostClearanceFromProfileRemoval()
+    {
+        _sample = new(ClimbAffordanceKind.Ledge, 7, 1, -Up, default, mantleTargetPosition: Right);
+        var motor = Motor();
+        var order = new System.Collections.Generic.List<string>();
+        motor.Events.OnStartMantle = () => order.Add("mantle");
+        motor.Events.OnClimbSlip = () => order.Add("slip");
+        motor.Events.OnStopClimb = () => order.Add("release");
+        Step(motor, Grip);
+        Step(motor, Ascend, default(Vector2d));
+        Step(motor, Ascend, default(Vector2d));
+        _sample = default;
+        Step(motor, Ascend, default(Vector2d));
+        Assert.Equal(new[] { "mantle", "slip", "release" }, order);
+
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 2, default, Up);
+        Step(motor, Grip);
+        Assert.True(motor.Handler.Climb!.IsClimbing);
+        motor.SetLocomotionProfile(motor.Handler.Profile.WithoutClimb());
+        Assert.Equal(new[] { "mantle", "slip", "release", "release" }, order);
+    }
+
+    [Fact]
+    public void WaterInterruptingTheFirstMantleStepReportsOnlyLossOfGrip()
+    {
+        _sample = new(ClimbAffordanceKind.Ledge, 7, 1, -Up, default, mantleTargetPosition: Right);
+        var motor = Motor();
+        var order = new System.Collections.Generic.List<string>();
+        motor.Events.OnStartMantle = () => order.Add("mantle");
+        motor.Events.OnClimbSlip = () => order.Add("slip");
+        motor.Events.OnStopClimb = () => order.Add("release");
+        Step(motor, Grip);
+        Step(motor, Ascend, water: NavigationWaterContact2D.SideView(Fixed64.One));
+        Assert.True(motor.IsInLiquid);
+        Assert.False(motor.Handler.Climb!.IsClimbing);
+        Assert.Equal(new[] { "slip", "release" }, order);
+    }
+
+    [Fact]
+    public void CatchingALadderEndsTheDropWithoutClaimingALanding()
+    {
+        var motor = Motor();
+        motor.Events.OnLandedFall = () => Assert.Fail("A grip is not a landing.");
+        motor.Events.OnStopFall = _ => Assert.Fail("No drop damage on a grip.");
+        Step(motor, default);
+        Assert.True(motor.Handler.Fall!.IsFalling);
+        Step(motor, Grip);
+        Assert.True(motor.Handler.Climb!.IsClimbing);
+        Step(motor, Grip, support: Floor);
+        Assert.False(motor.IsGrounded);
+    }
+
+    [Fact]
+    public void GrabbingALadderAfterAJumpDoesNotReportGroundContact()
+    {
+        var motor = Motor();
+        motor.Events.OnStopJump = () => Assert.Fail("The grip replenishes Jump without touching a floor.");
+        motor.RefreshSupport(new NavigationMotionResult2D(default, NavigationSupportStatus.Found, Floor));
+        Step(motor, new TrekRequest2D(null, true));
+        Assert.Equal(1, motor.Handler.JumpCount);
+        Step(motor, Grip);
+        Assert.True(motor.Handler.Climb!.IsClimbing);
+        Assert.Equal(0, motor.Handler.JumpCount);
+    }
+
+    [Fact]
     public void StationaryRetainsTheGripWithoutClimbing()
     {
         var motor = Motor();
@@ -264,6 +330,15 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     {
         var motor = Motor(jump: new JumpLocomotion2D(Fixed64.One, Fixed64.One, horizontal ? Fixed64.One : Fixed64.Half));
         var jump = new TrekRequest2D(null, true).WithClimb(default);
+        var order = new System.Collections.Generic.List<string>();
+        motor.Events.OnStartClimb = grip =>
+        {
+            Assert.Equal(_sample, grip);
+            Assert.True(motor.Handler.Climb!.IsClimbing);
+            order.Add("grip");
+        };
+        motor.Events.OnStopClimb = () => order.Add("release");
+        motor.Events.OnStartJump = _ => order.Add("jump");
         Assert.Equal(Vector2d.Zero, Step(motor, jump));
         _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up, allowDetachJump: false);
         Assert.Equal(Vector2d.Zero, Step(motor, jump));
@@ -275,7 +350,9 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         Assert.False(motor.Handler.IsCoolingDown);
         Assert.False(motor.Handler.IsHoldingJump);
         var clipped = requested * Fixed64.Half;
+        Assert.Equal(new[] { "grip" }, order);
         Assert.Equal(requested, Step(motor, jump, clipped));
+        Assert.Equal(new[] { "grip", "release", "jump" }, order);
         Assert.False(motor.Handler.Climb.IsClimbing);
         Assert.True(motor.Handler.IsCoolingDown);
         Assert.Equal(!horizontal, motor.Handler.IsHoldingJump);
@@ -365,6 +442,7 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     {
         var exit = Right * Fixed64.Quarter;
         var motor = Motor();
+        motor.Events.OnLandedFall = () => Assert.Fail("A mantle exit is not a fall landing.");
         _sample = new(ClimbAffordanceKind.Ledge, 1, 1, -Up, default);
         Step(motor, Grip);
         Step(motor, Ascend);

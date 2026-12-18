@@ -122,9 +122,13 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
         var motor = agent.Motor;
         bool started = false;
-        motor.Events.OnStartJump += _ =>
+        motor.Events.OnStartJump += delay =>
         {
             started = true;
+            Assert.False(motor.TraversalInProgress);
+            Assert.Throws<InvalidOperationException>(() => motor.TryTraversal(default, out _, out _, out _));
+            Assert.Throws<InvalidOperationException>(motor.Handler.ClearAllTransientState);
+            Assert.Throws<InvalidOperationException>(motor.Handler.ClearTransientState<JumpLocomotion>);
             Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
             Assert.Throws<InvalidOperationException>(() =>
                 motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, agent.FrameCondition));
@@ -141,7 +145,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
     }
 
     [Fact]
-    public void LandingCallback_FailedReplacementLeavesTraversalAbortableByTheHost()
+    public void LandingCallback_FailedReplacementLeavesCommittedTraversalClosed()
     {
         var agent = MockMotorAgentTestFactory.CreateFallingAgent(surfaceLevel: Fixed64.Zero);
         var motor = agent.Motor;
@@ -163,8 +167,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         Assert.Throws<InvalidOperationException>(() =>
             motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, ground));
         Assert.Same(original, motor.Handler.Fall);
-        Assert.True(motor.TraversalInProgress);
-        motor.AbortTraversalFrame();
+        Assert.False(motor.TraversalInProgress);
         motor.Handler.Replace(replacement);
         Assert.Same(replacement, motor.Handler.Fall);
         TestWorld.Context.LateSimulate();

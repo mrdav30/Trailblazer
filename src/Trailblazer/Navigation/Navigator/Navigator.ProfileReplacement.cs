@@ -45,7 +45,7 @@ public abstract partial class Navigator
         NavigationProfileReplacementCommit<NavigationAgentProfile, Vector3d>? commit)
     {
         if (!IsActive
-            || Motor!.TraversalInProgress
+            || Motor!.TraversalInProgress || Motor.IsDispatching
             || _positionDelta != Vector3d.Zero
             || _locomotionDisplacement != Vector3d.Zero
             || _rotationDelta != FixedQuaternion.Identity)
@@ -175,7 +175,7 @@ public abstract partial class Navigator
         _position = replacementPosition;
         _lastPosition = replacementLastPosition;
         Turning!.UpdateRadius(replacement.Shape.Radius);
-        bool stoppedClimb = Motor!.ApplyNavigationCapabilityLoss(
+        var notifications = Motor!.ApplyNavigationCapabilityLoss(
             previous.Capabilities,
             replacement.Capabilities,
             ref _frameRequest);
@@ -194,7 +194,7 @@ public abstract partial class Navigator
         }
         finally
         {
-            Motor.NotifyNavigationCapabilityLoss(stoppedClimb);
+            Motor.Dispatch(notifications);
         }
     }
 

@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 12;
+    private const int RecordSchemaVersion = 13;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -99,6 +99,8 @@ public sealed partial class NavMotor2D : IRecordable
         ValidateJump(modules.Jump?.State ?? default, jumpCount, verticalVelocity);
         FallLocomotion2D.ValidateMotion(modules.Fall?.Controlled == true, verticalVelocity);
         RecordValues.Look(chronicler, ref carrierId, "CarrierId", 0);
+        ChronicleGuard.ThrowIfTrue(carrierId != 0 & modules.Fall?.Start.HasValue == true,
+            message: "An attached carrier cannot coexist with an active fall.");
         PlatformLocomotion2D.ValidateMotion(modules.Platform?.FramePlatformVelocity ?? default, jumpCount, carrierId);
         if (modules.Water is { IsInLiquid: true } water)
             ValidateWater(water.State, modules, verticalVelocity, jumpCount, carrierId != 0);
@@ -162,7 +164,7 @@ public sealed partial class NavMotor2D : IRecordable
 
     private bool ConflictsWithMotion(Vector2d velocity, in LocomotionProfile2D modules, Fixed64 vertical) =>
         (Mode == NavigationMode2D.SideView & velocity.Y != vertical)
-        | modules.Move.FrameVelocity != default | modules.Fall?.Controlled == true
+        | modules.Move.FrameVelocity != default | modules.Fall?.Controlled == true | modules.Fall?.Start.HasValue == true
         | (modules.Jump?.State.Direction ?? default) != default
         | (modules.Platform?.Velocity ?? default) != Fixed64.Zero;
 

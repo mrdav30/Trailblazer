@@ -120,3 +120,8 @@ body {
 .trb-card p {
   margin-bottom: 0;
 }
+
+/* DocFX includes the full generic type in each inherited member link. */
+article .typelist .xref {
+  overflow-wrap: anywhere;
+}

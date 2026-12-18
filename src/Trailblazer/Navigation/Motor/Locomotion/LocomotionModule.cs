@@ -19,22 +19,25 @@ public abstract class LocomotionModule : ILocomotion
     private protected bool _isEnabled = true;
 
     /// <summary>Disabling a module clears its transient state.</summary>
+    /// <remarks>Disable installed modules outside the actor's frame and callbacks.
+    /// Losing active flight, swimming or grip control reports a stop after disablement.</remarks>
     public bool IsEnabled
     {
         get => _isEnabled;
-        set => SetEnabled(value);
-    }
+        set
+        {
+            RequireEnablementChange();
+            _isEnabled = value;
+            if (value)
+                return;
 
-    private protected virtual void SetEnabled(bool enabled)
-    {
-        _isEnabled = enabled;
-        if (!enabled)
+            var active = Owner?.ActiveControl ?? MotorSignal.None;
             ClearState();
+            Owner?.Dispatch(Owner.LostControl(active));
+        }
     }
 
-    // Spatial modules that stage a launch or carrier transfer must stay installed and enabled
-    // consistently through acceptance. Direct population can change enablement too.
-    private protected void RequireClosedSpatialTraversal() =>
+    private protected virtual void RequireEnablementChange() =>
         ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
 
     // Nested loads use fresh slots, so a live controller's modules never need direct population.

@@ -24,9 +24,11 @@ public sealed class GripCommitTests
         public Vector3d? Exit;
         public bool Clear = true;
         public long Lifetime;
+        public Action? OnResolve;
 
         public bool TryResolveClimbAffordance(TrekRequest request, TransitState state, out ClimbAffordanceSnapshot snapshot)
         {
+            OnResolve?.Invoke();
             snapshot = new(Kind, Anchor, Vector3d.Backward, Vector3d.Up, Id,
                 allowMantle: Clear, mantleTargetPosition: Exit, lifetime: Lifetime);
             return true;
@@ -59,6 +61,22 @@ public sealed class GripCommitTests
     }
 
     [Fact]
+    public void GripResolverCannotAbortOrCommitTheStepItIsPreparing()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var resolver = new Resolver();
+        var motor = Create(world, resolver);
+        resolver.OnResolve = () =>
+        {
+            Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
+            Assert.Throws<InvalidOperationException>(() =>
+                motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air));
+        };
+
+        Hold(world, motor);
+    }
+
+    [Fact]
     public void TakingALadderGripSuppressesDeckCarryBeforeReleasingSupport()
     {
         using var world = TrailblazerWorldContext.CreateOwned();
@@ -86,6 +104,30 @@ public sealed class GripCommitTests
         Assert.False(motor.IsGrounded);
         Assert.False(motor.Handler.Platform.IsActive);
         Assert.Equal(deck, motor.CurrentState.PreviousState);
+    }
+
+    [Fact]
+    public void ReplacingAnActiveGripPublishesOnlyTheActualLossAfterInstallation()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = Create(world, new Resolver());
+        Hold(world, motor);
+        int stops = 0;
+        motor.Events.OnStopClimb = () =>
+        {
+            Assert.False(motor.IsClimbing);
+            Assert.False(motor.Handler.Has<ClimbLocomotion>());
+            Assert.Throws<InvalidOperationException>(() => motor.Handler.Install(new ClimbLocomotion()));
+            stops++;
+        };
+
+        motor.Handler.Replace(new ClimbLocomotion());
+        Assert.True(motor.IsClimbing);
+        Assert.Equal(0, stops);
+        motor.SetLocomotionProfile(LocomotionProfile.CreateCoreOnly());
+        Assert.Equal(1, stops);
+        motor.SetLocomotionProfile(LocomotionProfile.CreateCoreOnly());
+        Assert.Equal(1, stops);
     }
 
     [Fact]

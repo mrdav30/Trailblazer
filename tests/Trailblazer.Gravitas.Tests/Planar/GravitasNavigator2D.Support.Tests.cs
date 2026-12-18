@@ -464,8 +464,24 @@ public sealed partial class GravitasNavigator2DSupportTests
         jumper.IsGrounded.Should().BeTrue();
         walker.IsGrounded.Should().BeTrue();
 
+        var order = new List<string>();
+        jumper.CommittedCellChanged += cell =>
+        {
+            Assert.Equal(cell, jumper.LastCommittedCell);
+            order.Add("cell");
+        };
+        jumper.Motor.Events.OnStartJump = _ =>
+        {
+            Assert.Equal(1, jumper.Motor.Handler.JumpCount);
+            AssertAcceptedPose(jumper, left + new Vector2d(Fixed64.One, Fixed64.FromFraction(3, 16)));
+            order.Add("jump");
+        };
+        walker.Motor.Events.OnStartJump = _ => order.Add("walker");
+
         var command = new TrekRequest2D(Vector2d.Right, true);
         AdvanceBoth();
+        Assert.Equal(new[] { "cell", "jump" }, order);
+        order.Clear();
 
         AssertAcceptedPose(jumper, left + new Vector2d(Fixed64.One, Fixed64.FromFraction(3, 16)));
         AssertAcceptedPose(walker, right + Vector2d.Right);
@@ -485,6 +501,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         AssertAcceptedPose(walker, right + new Vector2d(Fixed64.Two, Fixed64.FromFraction(3, 16)));
         jumper.Velocity.Y.Should().Be(Fixed64.Two);
         walker.Velocity.Y.Should().Be((Fixed64)3);
+        Assert.Equal(new[] { "cell", "walker" }, order);
 
         void AdvanceBoth()
         {

@@ -28,6 +28,14 @@ public sealed partial class Navigator2DSupportTests
         using var host = new PostureHost(context, initial: Body(TraversalCapability.Fly | TraversalCapability.Jump),
             tuning: default(NavigationMotorSettings2D));
         host.SetLocomotionProfile(host.Motor.Handler.Profile.WithFly());
+        int stops = 0;
+        host.Motor.Events.OnStopFlight = () =>
+        {
+            Assert.Equal(TraversalCapability.None, host.NavigationProfile.Capabilities);
+            Assert.Equal(NavigationProfileReplacementStatus.UnsafeLifecycle,
+                host.TryReplaceNavigationProfile(Body(TraversalCapability.Fly)));
+            stops++;
+        };
         context.Simulate();
         host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
         host.CommitFrameMotion();
@@ -42,6 +50,23 @@ public sealed partial class Navigator2DSupportTests
         host.AcceptReplacement = true;
         Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Body(TraversalCapability.None)));
         Assert.False(fly.IsFlying);
+        Assert.Equal(1, stops);
+
+        // A direct module edit between frames has no surrounding Navigator commit guard.
+        Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Body(TraversalCapability.Fly)));
+        context.Simulate();
+        host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Motor.Events.OnStopFlight = () =>
+        {
+            Assert.Equal(NavigationProfileReplacementStatus.UnsafeLifecycle,
+                host.TryReplaceNavigationProfile(Body(TraversalCapability.None)));
+            Assert.Throws<InvalidOperationException>(host.Dispose);
+            stops++;
+        };
+        fly.IsEnabled = false;
+        Assert.Equal(2, stops);
 
         static NavigationAgentProfile2D Body(TraversalCapability capabilities) =>
             new(NavigationMode2D.TopDown, Fixed64.Quarter, default, default, default, default, TraversalMedia.Solid, capabilities);

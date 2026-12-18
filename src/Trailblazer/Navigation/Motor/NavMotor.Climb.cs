@@ -192,7 +192,7 @@ public partial class NavMotor
         {
             _slip |= _pendingMantle;
             _pendingMantle = false;
-            Handler.ClearTransientState<ClimbLocomotion>();
+            climb.ClearState();
             return;
         }
 
@@ -209,7 +209,7 @@ public partial class NavMotor
             return;
 
         if (HasWalkableSupport && position == _grip.MantleTargetPosition.GetValueOrDefault())
-            Handler.ClearTransientState<ClimbLocomotion>();
+            climb.ClearState();
     }
 
     private bool ApprovesMantle(ClimbLocomotion climb) =>
@@ -218,16 +218,4 @@ public partial class NavMotor
             new ActiveMantleState(_grip.Kind, _grip.AffordanceId, _grip.AttachmentPoint, _grip.SurfaceNormal,
                 _grip.UpDirection, _grip.MantleTargetPosition.GetValueOrDefault(), _grip.Lifetime), out var result)
         && result.CanContinueMantle;
-
-    private void NotifyClimb(bool wasClimbing, bool wasMantling)
-    {
-        if (!wasClimbing && IsClimbing)
-            Events.OnStartClimb?.Invoke(_grip);
-        if (_pendingMantle && !wasMantling)
-            Events.OnStartMantle?.Invoke();
-        if (_slip)
-            Events.OnClimbSlip?.Invoke();
-        if (wasClimbing && !IsClimbing)
-            Events.OnStopClimb?.Invoke();
-    }
 }

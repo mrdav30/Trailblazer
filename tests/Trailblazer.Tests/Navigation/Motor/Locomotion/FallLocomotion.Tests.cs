@@ -17,6 +17,79 @@ public class FallLocomotionTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AcceptedDropSurvivesRetuningWithoutASecondStart(bool replaceProfile)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var air = new TrekCondition { Medium = TraversalMedium.Gas, CeilingLevel = Fixed64.MaxValue };
+        var motor = new NavMotor(context, air);
+        int starts = 0, warnings = 0;
+        Fixed64? height = null;
+        motor.Events.OnStartFall = () => starts++;
+        motor.Events.OnMaxFallHeightReached = () => warnings++;
+        motor.Events.OnStopFall = drop => height = drop;
+        var previous = Vector3d.Up * (Fixed64)5;
+        Step(4);
+        var accepted = motor.Handler.Move.FrameVelocity;
+        var replacement = new FallLocomotion { MaxFallHeight = Fixed64.One };
+        if (replaceProfile)
+            motor.Handler.ApplyProfile(new LocomotionProfile(new MoveLocomotion(), replacement));
+        else
+            motor.Handler.Replace(replacement);
+
+        Assert.Equal(accepted, motor.Handler.Move.FrameVelocity);
+        Step(2);
+        Step(0, landed: true);
+        Assert.Equal(1, starts);
+        Assert.Equal(1, warnings);
+        Assert.Equal((Fixed64)4, height);
+
+        void Step(int elevation, bool landed = false)
+        {
+            context.Simulate();
+            var request = new TrekRequest { Origin = previous, Rotation = FixedQuaternion.Identity };
+            Assert.True(motor.TryTraversal(request, out _, out _, out _));
+            var position = Vector3d.Up * (Fixed64)elevation;
+            motor.FinalizeTraversal(position, previous, FixedQuaternion.Identity,
+                landed ? new TrekCondition { Medium = TraversalMedium.Solid } : air);
+            previous = position;
+            context.LateSimulate();
+        }
+    }
+
+    [Fact]
+    public void ReplacingFallWithADisabledModuleEndsTrackingSilently()
+    {
+        var agent = MockMotorAgentTestFactory.CreateFallingAgent();
+        var motor = agent.Motor;
+        var stops = 0;
+        motor.Events.OnStopFall = _ => stops++;
+        Assert.True(motor.IsFalling);
+        motor.Handler.Replace(new FallLocomotion { IsEnabled = false });
+        Assert.False(motor.IsFalling);
+        Assert.Equal(0, stops);
+    }
+
+    [Fact]
+    public void UpwardCorrectionDoesNotAnnounceAProposedFall()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var air = new TrekCondition { Medium = TraversalMedium.Gas, CeilingLevel = Fixed64.MaxValue };
+        var motor = new NavMotor(context, air);
+        int starts = 0;
+        motor.Events.OnStartFall = () => starts++;
+        context.Simulate();
+        Assert.True(motor.TryTraversal(new TrekRequest { Rotation = FixedQuaternion.Identity }, out var step, out _, out _));
+        Assert.True(step.Y < Fixed64.Zero);
+        motor.FinalizeTraversal(Vector3d.Up * Fixed64.Quarter, default, FixedQuaternion.Identity, air);
+        context.LateSimulate();
+        Assert.True(motor.Handler.Move.FrameVelocity.Y > Fixed64.Zero);
+        Assert.False(motor.IsFalling);
+        Assert.Equal(0, starts);
+    }
+
     [Fact]
     public void OrdinaryFallClampsVelocityOnCrossingAndStaysAtTerminalSpeedUntilBraking()
     {
@@ -205,6 +278,52 @@ public class FallLocomotionTests : IDisposable
         agent.Position.X.Should().BeGreaterThan(Fixed64.Zero); // Should also move forward
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AcceptedDropWarnsOnlyBeyondTheLimitAndClampsAnUnrepresentableLanding(bool overflow)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(16);
+        var air = new TrekCondition { Medium = TraversalMedium.Gas };
+        var motor = new NavMotor(world, air);
+        var limit = overflow ? Fixed64.MaxValue : (Fixed64)32;
+        motor.Handler.Fall.MaxFallHeight = limit;
+        var position = new Vector3d(default, limit, default);
+        var warnings = 0;
+        Fixed64 drop = default;
+        motor.Events.OnMaxFallHeightReached = () => warnings++;
+        motor.Events.OnStopFall = height => drop = height;
+
+        void Accept(Fixed64 y, TrekCondition contact)
+        {
+            world.Simulate();
+            Assert.True(motor.TryTraversal(new TrekRequest { Origin = position }, out _, out _, out _));
+            var next = new Vector3d(default, y, default);
+            motor.FinalizeTraversal(next, position, FixedQuaternion.Identity, contact);
+            position = next;
+            world.LateSimulate();
+        }
+
+        // Every step and accepted velocity fits. The cumulative distance may not.
+        Accept(limit - Fixed64.One, air);
+        var stride = limit / 32;
+        for (int i = 0; i < 31; i++)
+            Accept(position.Y - stride, air);
+        Accept(-Fixed64.One, air);
+        Assert.Equal(0, warnings);
+        Accept(position.Y - Fixed64.One, air);
+        Accept(position.Y - Fixed64.One, air);
+        Assert.Equal(2, warnings);
+        Accept(position.Y - Fixed64.One, new TrekCondition
+        {
+            Medium = TraversalMedium.Solid,
+            GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
+        });
+        Assert.Equal(overflow ? Fixed64.MaxValue : (Fixed64)35, drop);
+        Assert.Equal(2, warnings);
+    }
+
     [Fact]
     public void Given_AgentFallsFar_When_Lands_Then_ShouldTriggerMaxFallHeightEvent()
     {
@@ -330,16 +449,16 @@ public class FallLocomotionTests : IDisposable
     }
 
     [Fact]
-    public void Given_AgentFalls_When_Lands_Then_FallStartShouldBeGreaterThanFallEnd()
+    public void Given_AgentFalls_When_Lands_Then_CallbackReportsHeightAfterClearingFall()
     {
         var agent = MockMotorAgentTestFactory.CreateFallingAgent(new(0, 20, 0));
 
         bool eventCalled = false;
         agent.Motor.Events.OnStopFall += (height) =>
         {
-            var fallLocomotion = agent.Motor.Handler.Fall;
-            fallLocomotion.FallStart.Should().BeGreaterThan(fallLocomotion.FallEnd);
-            fallLocomotion.FallHeight.Should().Be(fallLocomotion.FallStart - fallLocomotion.FallEnd);
+            height.Should().BeGreaterThan(Fixed64.Zero);
+            agent.Motor.IsFalling.Should().BeFalse();
+            agent.Motor.Handler.Fall.FallHeight.Should().Be(Fixed64.Zero);
             eventCalled = true;
         };
 

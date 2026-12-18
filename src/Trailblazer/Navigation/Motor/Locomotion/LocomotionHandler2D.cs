@@ -14,9 +14,14 @@ namespace Trailblazer.Navigation.Motor;
 /// <summary>Owns the native planar profile and committed locomotion state for one motor.</summary>
 public sealed class LocomotionHandler2D : LocomotionHandlerBase
 {
+    internal override MotorSignal ActiveControl =>
+        ActiveControls(Fly?.IsFlying == true, Water?.IsSwimming == true, Climb?.IsClimbing == true);
+
     internal NavMotor2D Motor { get; }
 
-    internal override void RequireForceChange() => Motor.RequireIdleActor();
+    internal override void RequireIdleActor() => Motor.RequireIdleActor();
+
+    internal override void Dispatch(in MotorNotifications notifications) => Motor.Dispatch(notifications);
 
     /// <summary>Gets the actor's movement module.</summary>
     public MoveLocomotion2D Move => _profile.Move;
@@ -106,6 +111,7 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         }
         if (profile.Fall != null && Fall != profile.Fall)
         {
+            profile.Fall.Start = profile.Fall.IsEnabled ? Fall?.Start : null;
             profile.Fall.Controlled = profile.ControlledDescentEnabled && Fall?.Controlled == true;
             ReplaceModule(Fall, profile.Fall);
         }
@@ -159,7 +165,12 @@ public sealed class LocomotionHandler2D : LocomotionHandlerBase
         {
             Facing = facing;
             if (Water?.IsInLiquid != true && Climb?.IsClimbing != true)
+            {
                 CommitJump(motorVertical, launched, grounded);
+                // Store the drop even when a listener first subscribes mid-fall.
+                if (!grounded && Fall!.IsEnabled)
+                    Fall.AcceptHeight(Motor.Pose.Center.Y, motorVertical, launched || Fly?.IsFlying == true);
+            }
             VerticalVelocity = grounded ? Fixed64.Zero : motorVertical;
         }
         return ReconcileSupport(grounded);

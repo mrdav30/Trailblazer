@@ -246,6 +246,97 @@ public sealed class NavMotor2DFallTests
         Assert.Equal(-Fixed64.Half, other.Velocity.Y);
     }
 
+    [Fact]
+    public void LateSubscriptionPreservesTheDropAcrossAnUpwardCorrection()
+    {
+        using var context = CreateContext();
+        var motor = Create(context, new LocomotionProfile2D(Settings));
+        Step(context, motor);
+        var accepted = motor.Pose.Center.Y;
+        int landed = 0;
+        motor.Events.OnStopFall = height =>
+        {
+            Assert.Equal(Fixed64.One, height);
+            landed++;
+        };
+        context.Simulate();
+        motor.PrepareFrameMotion(default);
+        motor.CommitFrameMotion(new NavigationMotionResult2D(new NavigationPose2D(
+            new Vector2d(default, accepted + Fixed64.Half), default), NavigationSupportStatus.NoSupport));
+        context.LateSimulate();
+        context.Simulate();
+        motor.PrepareFrameMotion(default);
+        motor.CommitFrameMotion(Floor(new NavigationPose2D(new Vector2d(default, accepted - Fixed64.Half), default)));
+        context.LateSimulate();
+        Assert.Equal(1, landed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RestoredDropWarnsPastTheLimitAndReportsOnlyAcceptedHeight(bool memoryPack)
+    {
+        using var context = CreateContext();
+        Assert.Throws<ArgumentException>(() => new FallLocomotion2D(-Fixed64.One));
+        var profile = new LocomotionProfile2D(Settings).WithFall(new FallLocomotion2D(Fixed64.One));
+        var motor = Create(context, profile);
+        var order = new System.Collections.Generic.List<string>();
+        var events = motor.Events;
+        events.OnStartFall = () => order.Add("fall");
+        events.OnMaxFallHeightReached = () => order.Add("warning");
+        events.OnLandedFall = () =>
+        {
+            Assert.True(motor.IsGrounded);
+            order.Add("land");
+        };
+        events.OnStopFall = height =>
+        {
+            Assert.Equal(Fixed64.FromFraction(15, 8), height);
+            Assert.False(motor.Handler.Fall!.IsFalling);
+            order.Add("height");
+        };
+
+        Drop(-Fixed64.Quarter);
+        Drop(-Fixed64.Quarter); // Blocked for one frame without a landing.
+        Drop(-Fixed64.FromFraction(5, 4));
+        Assert.Equal(new[] { "fall" }, order);
+        var saved = SerializationUtility.SerializeRecord(motor, memoryPack);
+        Drop(-Fixed64.FromFraction(3, 2));
+        Drop(-Fixed64.Two);
+        Drop(-Fixed64.FromFraction(17, 8), true);
+        Assert.Equal(new[] { "fall", "warning", "warning", "land", "height" }, order);
+
+        order.Clear();
+        foreach (var incomplete in new[]
+        {
+            SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Fall", "FallStart"),
+            SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Fall", "TrackingFall"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, 7, "CarrierId")
+        })
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, incomplete, memoryPack));
+        var bad = SerializationUtility.SetPayloadValue(saved, memoryPack, Fixed64.Zero, "Fall", "MaxFallHeight");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, bad, memoryPack));
+        Assert.True(motor.IsGrounded);
+        SerializationUtility.PopulateRecord(motor, saved, memoryPack);
+        motor.RefreshSupport(new NavigationMotionResult2D(motor.Pose, NavigationSupportStatus.NoSupport));
+        motor.SetLocomotionProfile(profile.CreateForActor());
+        Assert.Empty(order);
+        Drop(-Fixed64.Two);
+        Drop(-Fixed64.FromFraction(17, 8), true);
+        Assert.Equal(new[] { "warning", "land", "height" }, order);
+
+        void Drop(Fixed64 y, bool landed = false)
+        {
+            context.Simulate();
+            motor.PrepareFrameMotion(default);
+            var pose = new NavigationPose2D(new Vector2d(default, y), default);
+            motor.CommitFrameMotion(landed ? Floor(pose) : new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
+            context.LateSimulate();
+        }
+    }
+
     private static TrailblazerWorldContext CreateContext()
     {
         var context = TrailblazerWorldContext.CreateOwned();

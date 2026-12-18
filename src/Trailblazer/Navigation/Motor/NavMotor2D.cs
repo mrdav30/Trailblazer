@@ -41,7 +41,9 @@ public sealed partial class NavMotor2D
         _preparedSlide = false;
         _preparedFlight = false;
         _preparedWater = false;
-        _preparedClimb = default;
+        _gripPrepared = false;
+        _pendingMantle = false;
+        _lostGrip = false;
         _horizontalDetach = false;
         _swimRequested = false;
         _preparedMove = default;

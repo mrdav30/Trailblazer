@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Dimensional Locomotion Parity](2026-12-16-dimensional-locomotion-parity-plan.md)
-  - Phases 1–10 are complete. Next, align movement events, then mantle
-    validation and occupancy.
+  - Phases 1–11 are complete. Next, validate active mantles in both
+    dimensions, then align occupancy.
     Phase 14 verifies the full journey across integrations.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a

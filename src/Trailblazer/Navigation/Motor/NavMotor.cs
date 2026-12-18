@@ -35,14 +35,14 @@ public partial class NavMotor : IRecordable
 
     internal bool NavigatorOwned { get; set; }
 
-    internal void RequireStandalone() =>
-        ChronicleGuard.ThrowIfTrue(NavigatorOwned, message: "Use the owning Navigator to drive this motor.");
-
     private TrailblazerWorldContext? _context;
 
-    /// <inheritdoc cref="NavMotorEvents"/>
-    [NonSerialized]
-    public NavMotorEvents Events = new();
+    /// <summary>Gets this actor's movement observers. A new activation starts without subscriptions.</summary>
+    public NavMotorEvents Events => _events ??= new();
+
+    [NonSerialized] private NavMotorEvents? _events;
+    internal bool NotifyingCell { get; set; }
+    internal bool IsDispatching => NotifyingCell || _events?.IsDispatching == true;
 
     /// <summary>
     /// Gets this motor's live view of accepted physical contact and its history.
@@ -67,6 +67,9 @@ public partial class NavMotor : IRecordable
     /// Gets a value indicating whether the object has been initialized.
     /// </summary>
     public bool IsInitialized => _isInitialized;
+
+    /// <inheritdoc cref="_handler"/>
+    public LocomotionHandler Handler => _handler;
 
     /// <inheritdoc cref="PlatformLocomotion"/>
     internal PlatformLocomotion PlatformModule => Handler.Platform;
@@ -176,6 +179,14 @@ public partial class NavMotor : IRecordable
         || IsInGas && !IsJumping && !IsFalling
             && !Handler.Jumps.IsAscent(Handler.Move.FrameVelocity.Y);
 
+    private long FrameCount => RequireContext().FrameCount;
+
+    private Fixed64 DeltaTime => RequireContext().DeltaTime;
+
+    private Fixed64 InvDeltaTime => RequireContext().InvDeltaTime;
+
+    private ChronicleTimestamp ElapsedTime => RequireContext().ElapsedTime;
+
     #endregion
 
     #endregion
@@ -224,14 +235,6 @@ public partial class NavMotor : IRecordable
 
     private TrailblazerWorldContext RequireContext() => _context!;
 
-    private long FrameCount => RequireContext().FrameCount;
-
-    private Fixed64 DeltaTime => RequireContext().DeltaTime;
-
-    private Fixed64 InvDeltaTime => RequireContext().InvDeltaTime;
-
-    private ChronicleTimestamp ElapsedTime => RequireContext().ElapsedTime;
-
     /// <summary>
     /// Prepares the controller by linking it to the given object and setting initial state values.
     /// </summary>
@@ -247,6 +250,7 @@ public partial class NavMotor : IRecordable
     {
         _handler.Reinitialize(profile ?? LocomotionProfile.CreateDefault());
         DiscardTraversal();
+        _events = null;
         InitializeState(condition);
     }
 
@@ -265,11 +269,13 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Replaces the currently installed locomotion profile.
     /// </summary>
+    /// <remarks>Lost flight, swimming or grip control is reported after installation.
+    /// If an observer throws, the new profile remains installed.</remarks>
     /// <exception cref="InvalidOperationException">Traversal is open or another handler owns an incoming module.</exception>
-    public void SetLocomotionProfile(LocomotionProfile profile)
-    {
-        Handler.ApplyProfile(profile);
+    public void SetLocomotionProfile(LocomotionProfile profile) => Handler.ApplyProfile(profile);
 
+    internal void RefreshProfileContact()
+    {
         if (PlatformContact is { } support && (!IsInGas || PlatformModule.IsLockedToPlatform))
             PlatformModule.HandlePlatformChange(support);
     }
@@ -291,10 +297,19 @@ public partial class NavMotor : IRecordable
 
     #endregion
 
-    #region Properties
+    #region Events
 
-    /// <inheritdoc cref="_handler"/>
-    public LocomotionHandler Handler => _handler;
+    internal void RequireIdleEvents() =>
+        ChronicleGuard.ThrowIfTrue(IsDispatching, message: "Cannot change or reenter the actor during notification.");
+
+    internal void RequireStandalone()
+    {
+        ChronicleGuard.ThrowIfTrue(NavigatorOwned || IsDispatching,
+            message: "Use the owning Navigator or drive a standalone motor outside its callbacks.");
+    }
+
+    // Keep the native grip snapshot on the motor. The owner publishes after its full commit.
+    internal void Dispatch(in MotorNotifications notifications) => _events?.Dispatch(notifications, _grip);
 
     #endregion
 

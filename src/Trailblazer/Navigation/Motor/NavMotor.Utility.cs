@@ -132,9 +132,11 @@ public partial class NavMotor
         ClearTraversalFrame();
     }
 
-    private void RequireOutsideTraversalCallback() =>
-        ChronicleGuard.ThrowIfTrue(_executingTraversal,
+    private void RequireOutsideTraversalCallback()
+    {
+        ChronicleGuard.ThrowIfTrue(_executingTraversal || IsDispatching,
             message: "Cannot abort or finalize traversal from a traversal callback.");
+    }
 
     private void ClearTraversalFrame()
     {

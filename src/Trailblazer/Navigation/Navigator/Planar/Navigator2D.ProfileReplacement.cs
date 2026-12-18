@@ -120,6 +120,7 @@ public abstract partial class Navigator2D
             ChronicleGuard.ThrowIfTrue(!open | published, message: "The host publisher belongs to one synchronous commit.");
             published = true;
             NavigationProfile = replacement;
+            var active = _motor.Handler.ActiveControl;
             _motor.ReplaceBodyPolicy(new NavigationPose2D(center, Pose.RotationRadians), replacement.Capabilities,
                 replacement.MinimumSupportNormalDot);
             ReleaseGuide();
@@ -138,7 +139,8 @@ public abstract partial class Navigator2D
             _acceptedMapId = acceptedMap ?? _acceptedMapId;
             try
             {
-                PublishCell(grid, voxel, cell);
+                try { PublishCell(grid, voxel, cell); }
+                finally { _motor.Dispatch(_motor.Handler.LostControl(active)); }
             }
             catch (Exception exception)
             {

@@ -16,6 +16,64 @@ public sealed class NavMotor2DWaterTests
     private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4);
 
     [Fact]
+    public void BreachWaitsForAcceptedExitAndStopsOnReturnToLiquid()
+    {
+        using var context = World();
+        var motor = Side(context, WaterLocomotion2D.Default, Surface);
+        var order = new System.Collections.Generic.List<string>();
+        motor.Events.OnStartWaterBreach = () => order.Add("exit");
+        motor.Events.OnStopWaterBreach = () => order.Add("return");
+        motor.Events.OnStartJump = _ => Assert.Fail("A breach has its own launch signal.");
+        var jump = new TrekRequest2D(null, true);
+        Step(context, motor, jump, Dry);
+        Step(context, motor, default, Deep);
+        Assert.Equal(new[] { "exit", "return" }, order);
+    }
+
+    [Fact]
+    public void ActiveControlChangesBeforeExposureWarningsAndPassiveWaterDoesNotSwim()
+    {
+        using var context = World();
+        var water = new WaterLocomotion2D(Fixed64.One, Fixed64.One, holdBreathTime: context.DeltaTime);
+        var profile = new LocomotionProfile2D(default).WithFly().WithWater(water);
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Sample(Dry), profile, All);
+        var wet = NavigationWaterContact2D.TopDown(true);
+        var order = new System.Collections.Generic.List<string>();
+        motor.Events.OnStartFlight = () => order.Add("fly");
+        motor.Events.OnStopFlight = () =>
+        {
+            Assert.True(water.IsSwimming);
+            order.Add("land");
+        };
+        motor.Events.OnStartSwim = () => order.Add("swim");
+        motor.Events.OnStopSwim = () => order.Add("stop");
+        motor.Events.OnDrowning = time =>
+        {
+            Assert.Equal(water.UnderwaterTimer, time);
+            order.Add("warning");
+        };
+        Commit(default(TrekRequest2D).WithFlight(default, true), Dry);
+        Commit(Swim(default), wet);
+        Commit(Swim(default), wet);
+        Commit(default, wet);
+        Assert.Equal(new[] { "fly", "land", "swim", "warning", "warning", "stop", "warning" }, order);
+        Commit(Swim(default), wet);
+        water.IsEnabled = false;
+        Assert.Equal("stop", order[^1]);
+
+        NavigationMotionResult2D Sample(NavigationWaterContact2D sample) =>
+            new(default, NavigationSupportStatus.NotApplicable, water: sample);
+
+        void Commit(TrekRequest2D input, NavigationWaterContact2D sample)
+        {
+            context.Simulate();
+            motor.PrepareFrameMotion(input);
+            motor.CommitFrameMotion(Sample(sample));
+            context.LateSimulate();
+        }
+    }
+
+    [Fact]
     public void SwimSharesSpatialDragBuoyancyAndAcceptedExposure()
     {
         using var context = World();

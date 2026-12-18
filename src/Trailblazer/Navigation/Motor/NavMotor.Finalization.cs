@@ -25,8 +25,8 @@ public partial class NavMotor
     /// and ceiling adjustments may also change the motor's working velocity.
     /// A rejected breach retains at most the accepted unassisted ascent, plus reported host travel.
     /// Report Gas on an airborne departure. Start notifications follow accepted motion.
-    /// If a start observer throws, the launch is committed and the traversal is closed.
-    /// If another observer leaves the traversal open after contact publication, abort it before continuing.
+    /// Notifications run after the traversal closes and platform attachment is complete.
+    /// If an observer throws, the step stays committed. Calling this method again cannot replay it.
     /// </remarks>
     /// <param name="newPosition">The accepted world position at the end of this fixed step.</param>
     /// <param name="lastPosition">The authoritative world position at the start of the same fixed step.</param>
@@ -46,22 +46,25 @@ public partial class NavMotor
         Vector3d? acceptedExternalDisplacement = null)
     {
         RequireStandalone();
-        CommitTraversal(newPosition, lastPosition, newRotation, conditonRefresh, newFootPosition, acceptedExternalDisplacement);
+        CommitTraversal(newPosition, lastPosition, newRotation, conditonRefresh,
+            newFootPosition, acceptedExternalDisplacement, out var notifications);
+        Dispatch(notifications);
     }
 
     internal void CommitTraversal(
         Vector3d newPosition,
         Vector3d lastPosition,
         FixedQuaternion newRotation,
-        TrekCondition conditonRefresh,
+        in TrekCondition conditonRefresh,
         Vector3d? newFootPosition,
-        Vector3d? acceptedExternalDisplacement)
+        Vector3d? acceptedExternalDisplacement,
+        out MotorNotifications notifications)
     {
+        notifications = default;
         if (!ShouldFinalizeTraversal())
             return;
 
         ValidatePendingTraversalFrame();
-        bool committed = false;
         _executingTraversal = true;
         try
         {
@@ -69,29 +72,33 @@ public partial class NavMotor
             // A descending deck and an upward jump can cancel. Respect an explicit zero
             // even if the final position happens to match the complete target.
             var external = acceptedExternalDisplacement ?? (displacement == _requestedTravel ? _carry : default);
-            bool wasClimbing = IsClimbing;
-            bool wasMantling = ClimbModule?.IsMantling == true;
+            bool wasFlying = _events != null && IsFlying;
+            // Facing already uses the proposed swim mode during preparation.
+            bool wasSwimming = _previousSwim == true;
+            bool wasClimbing = _events != null && IsClimbing;
+            bool wasMantling = wasClimbing && ClimbModule!.IsMantling;
             Launch launch = CommitJump(ref displacement, external, conditonRefresh.Medium);
             RefreshTraversalState(newPosition, displacement, conditonRefresh, external, launch);
-            HandleTraversalTransitions(newPosition);
+            HandleTraversalTransitions(newPosition, ref notifications);
             // Flight or a mantle may have ended on this support. Slide and Fall must agree on it.
             bool steep = HasUncontrolledSlope;
             UpdateSlideState(steep);
-            HandleFallState(newPosition, IsInGas || steep);
+            HandleFallState(newPosition, IsInGas || steep, ref notifications);
             FinalizePlatformMovement(newFootPosition ?? newPosition, newRotation);
 
-            // Keep the traversal guard through notification. A failing observer cannot reopen a committed launch.
-            committed = true;
-            if (wasClimbing || HasPendingClimb)
-                NotifyClimb(wasClimbing, wasMantling);
-            if (launch != Launch.None)
-                NotifyLaunch(launch);
+            if (_events != null)
+            {
+                notifications.TrackControl(wasFlying, IsFlying, wasSwimming, WaterModule?.IsSwimming == true);
+                if (wasClimbing || HasPendingClimb)
+                    notifications.TrackClimb(wasClimbing, IsClimbing, _pendingMantle && !wasMantling, _slip);
+                if (launch != Launch.None)
+                    TrackLaunch(launch, ref notifications);
+            }
+            ClearTraversalFrame();
         }
         finally
         {
             _executingTraversal = false;
-            if (committed)
-                ClearTraversalFrame();
         }
     }
 
@@ -123,16 +130,13 @@ public partial class NavMotor
             && conditonRefresh.Medium == TraversalMedium.Gas && external.Y == Fixed64.Zero)
         {
             velocity.Y = FallSpeed.Accept(_forceOutput.Y, velocity.Y, displacement.Y == _requestedVerticalTravel);
-            _forceOutput.Y = velocity.Y;
             if (velocity.Y == Fixed64.Zero)
                 Handler.Fall.IsControlledDescending = false;
         }
         if (Handler.JumpCount > 0 && conditonRefresh.Medium == TraversalMedium.Gas && (!HasPendingClimb || launch != Launch.None))
             CommitAirborneJump(velocity.Y);
-        // Recovery after a later callback failure must not restore the old swim mode.
+        // A reconciliation error after contact publication must not let the host consume it twice.
         _previousSwim = null;
-        // Consume the prepared frame stamp at publication. If a later observer fails, the
-        // host can still abort the open traversal, but cannot advance the same contact twice.
         _pendingTraversalLifetime = null;
         CurrentState.Advance(conditonRefresh);
         Handler.IsInControl = _preparedControl;
@@ -154,7 +158,7 @@ public partial class NavMotor
         CheckJumpStatus(newPosition);
     }
 
-    private void HandleGasExitTransition()
+    private void HandleGasExitTransition(ref MotorNotifications notifications)
     {
         // A ceiling can end the hold before the actor lands with spent jumps.
         if (IsJumping || Handler.JumpCount > 0)
@@ -162,16 +166,14 @@ public partial class NavMotor
             // Landing replenishes the jump count without clearing an active cooldown.
             Handler.ResetJumpCounter();
 
-            if (IsInLiquid)
-                Events.OnStopWaterBreach?.Invoke();
-            else
-                Events.OnStopJump?.Invoke();
+            notifications.Signals |= IsInLiquid ? MotorSignal.StopWaterBreach : MotorSignal.StopJump;
 
             return;
         }
 
-        if (!IsInLiquid)
-            Events.OnLandedFall?.Invoke();
+        // A steep surface can signal contact while the fall continues. Unknown proves neither.
+        if (IsOnSolid)
+            notifications.Signals |= MotorSignal.LandedFall;
     }
 
     private void FinalizePlatformMovement(Vector3d position, FixedQuaternion rotation)
@@ -316,10 +318,8 @@ public partial class NavMotor
         PlatformModule.ClearState();
     }
 
-    private void HandleTraversalTransitions(Vector3d position)
+    private void HandleTraversalTransitions(Vector3d position, ref MotorNotifications notifications)
     {
-        // Publish the wet state before the jump-stop observer can throw. A later
-        // wet frame will no longer see an entry and cannot repair a stale fall.
         if (IsInLiquid)
         {
             if (!WasInLiquid)
@@ -339,22 +339,14 @@ public partial class NavMotor
         {
             // A steep ramp can continue the fall, but only Gas permits airborne braking.
             Handler.Fall.IsControlledDescending = false;
-            try
-            {
-                HandleGasExitTransition();
-            }
-            catch
-            {
-                // The contact is accepted. A failed observer skips the ordinary fall
-                // finalizer, but must not block the next jump on stable support.
-                if (!HasUncontrolledSlope)
-                    Handler.Fall.ClearState();
-                throw;
-            }
+            HandleGasExitTransition(ref notifications);
         }
 
         if (IsInLiquid && WaterModule is { IsDrowning: true } drowning)
-            Events.OnDrowning?.Invoke(drowning.UnderwaterTimer);
+        {
+            notifications.Signals |= MotorSignal.Drowning;
+            notifications.UnderwaterTimer = drowning.UnderwaterTimer;
+        }
     }
 
     private void CommitFlight()
@@ -377,7 +369,7 @@ public partial class NavMotor
         }
     }
 
-    private void HandleFallState(Vector3d position, bool canFall)
+    private void HandleFallState(Vector3d position, bool canFall, ref MotorNotifications notifications)
     {
         if (!Handler.Fall.IsEnabled) return;
 
@@ -391,51 +383,34 @@ public partial class NavMotor
 
         if (IsFalling)
         {
-            UpdateActiveFallState(position, canFall);
+            UpdateActiveFallState(position, canFall, ref notifications);
             return;
         }
 
-        if (canFall && _forceOutput.Y < Fixed64.Zero)
-            StartFall(position);
+        // Gas uses the reconciled velocity, including host corrections and sub-step gravity.
+        // On steep contact the surface can arrest vertical travel while gravity still pulls.
+        if (canFall && (IsInGas ? Handler.Move.FrameVelocity.Y : _forceOutput.Y) < Fixed64.Zero)
+        {
+            Handler.Fall.IsFalling = true;
+            Handler.Fall.FallStart = position.Y;
+            notifications.Signals |= MotorSignal.StartFall;
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool ShouldClearActiveFallState() => IsInLiquid || IsFlying || IsClimbing;
 
-    private void UpdateActiveFallState(Vector3d position, bool canFall)
+    private void UpdateActiveFallState(Vector3d position, bool canFall, ref MotorNotifications notifications)
     {
-        if (position.Y > Handler.Fall.FallStart)
-            Handler.Fall.FallStart = position.Y;
+        var fall = Handler.Fall;
+        if (position.Y > fall.FallStart)
+            fall.FallStart = position.Y;
 
+        // Losing the host sample ends tracking without inventing an impact.
+        if (canFall || IsOnSolid)
+            notifications.TrackFall(fall.FallStart, position.Y, fall.MaxFallHeight, !canFall);
         if (!canFall)
-        {
-            Handler.Fall.IsFalling = false;
-            Handler.Fall.FallEnd = position.Y;
-
-            try
-            {
-                if (Handler.Fall.FallHeight > Fixed64.Zero)
-                    Events.OnStopFall?.Invoke(Handler.Fall.FallHeight);
-            }
-            finally
-            {
-                // Observers can read both endpoints until the callback returns or throws.
-                Handler.Fall.ClearState();
-            }
-            return;
-        }
-
-        Fixed64 currentFallHeight = (Handler.Fall.FallStart - position.Y).Abs();
-        if (currentFallHeight > Handler.Fall.MaxFallHeight)
-            Events.OnMaxFallHeightReached?.Invoke();
-    }
-
-    private void StartFall(Vector3d position)
-    {
-        Handler.Fall.IsFalling = true;
-        Handler.Fall.FallStart = position.Y;
-
-        Events.OnStartFall?.Invoke();
+            fall.ClearState();
     }
 
     #endregion

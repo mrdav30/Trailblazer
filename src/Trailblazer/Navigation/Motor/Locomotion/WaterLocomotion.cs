@@ -193,12 +193,6 @@ public class WaterLocomotion : LocomotionModule
             UnderwaterTimer = WaterControl.AdvanceTimer(UnderwaterTimer, IsDiving, DeltaTime, BreathRegenerateIncrement);
     }
 
-    private protected override void SetEnabled(bool enabled)
-    {
-        RequireClosedSpatialTraversal();
-        base.SetEnabled(enabled);
-    }
-
     internal void Retune(WaterLocomotion previous)
     {
         IsSwimming = previous.IsSwimming && CanSwim;

@@ -885,11 +885,18 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         ClimbLocomotion climb = TestRequire.NotNull(motor.Handler.Climb);
         climb.IsClimbing = true;
         int stopNotifications = 0;
-        motor.Events.OnStopClimb = () => stopNotifications++;
+        motor.Events.OnStopClimb = () =>
+        {
+            Assert.Equal(NavigationProfileReplacementStatus.UnsafeLifecycle, navigator.TryReplaceNavigationProfile(climbing));
+            stopNotifications++;
+        };
         navigator.CommittedCellChanged += _ =>
-            ChronicleGuard.ThrowIfTrue(
-                true,
-                message: "Host committed-cell callback failure.");
+        {
+            Assert.Equal(0, stopNotifications);
+            Assert.Equal(grounded, navigator.NavigationProfile);
+            Assert.Throws<InvalidOperationException>(navigator.Reset);
+            throw new InvalidOperationException("Host committed-cell callback failure.");
+        };
 
         Action replace = () => navigator.TryReplaceNavigationProfile(grounded);
 

@@ -50,12 +50,6 @@ public class PlatformLocomotion : LocomotionModule
 
     #region Transient State
 
-    private protected override void SetEnabled(bool enabled)
-    {
-        RequireClosedSpatialTraversal();
-        base.SetEnabled(enabled);
-    }
-
     internal override void ClearState()
     {
         _preservePreviousTransformForAttachment = false;

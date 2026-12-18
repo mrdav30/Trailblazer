@@ -936,6 +936,15 @@ Custom integrations can queue locomotion with `AddLocomotionDisplacement(...)`
 and additional world-space offsets with `AddPositionDelta(...)`. Both accept
 displacement in world units, with any timestep conversion already performed.
 
+### Watch committed movement
+
+Use `CommittedCellChanged` to track where an actor stands. Use
+[`Motor.Events`](NavMotor.md#events) to react to movement, even if the actor
+stays in one cell. For example, a jump can start before the actor crosses a cell
+boundary. When both fire, the cell callback runs first. Both see the accepted
+pose and contact. If either throws, handle the failure and advance to the next
+step. Retrying cannot replay the events.
+
 After the frame request and motor state are fully finalized,
 `CommitFrameMotion()` resolves the root position against the current published
 navigation graph. `LastCommittedCell` then exposes the cell address, area,

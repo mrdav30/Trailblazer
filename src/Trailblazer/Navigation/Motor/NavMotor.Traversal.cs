@@ -22,6 +22,7 @@ public partial class NavMotor
     /// <remarks>
     /// This method opens a traversal phase for the current frame so duplicate motion accumulation is rejected
     /// until the host calls <see cref="FinalizeTraversal"/> or <see cref="AbortTraversalFrame"/>.
+    /// <see cref="HasPendingFlight"/> describes the proposal. <see cref="IsFlying"/> changes at flight commitment.
     /// A proposed jump affects the requested displacement only. Finalization spends an accepted launch
     /// and notifies observers after the host resolves the frame.
     /// The locomotion displacement includes the fixed timestep and any inherited airborne drift.
@@ -94,6 +95,11 @@ public partial class NavMotor
     private Vector3d _carry;
     private Fixed64 _requestedVerticalTravel;
     private bool _applyingFall;
+    private bool _preparedControl;
+
+    /// <summary>Gets whether the open traversal uses flight steering, including continued flight.</summary>
+    /// <remarks>Use this during host resolution and <see cref="IsFlying"/> after finalization.</remarks>
+    public bool HasPendingFlight { get; private set; }
 
     private bool TryBeginTraversalFrame()
     {
@@ -126,6 +132,7 @@ public partial class NavMotor
 
         // Store the current velocity for manipulation.
         _forceOutput = Handler.Move.FrameVelocity;
+        _applyingFall = false;
 
         // If a grip is lost, an uncapped fall may start this frame. Validate it before
         // releasing the grip or publishing control, platform or descent changes.
@@ -141,15 +148,30 @@ public partial class NavMotor
         if (JumpModule is { IsCoolingDown: true } jump)
             _nextCooldown = JumpTiming.AdvanceCooldown(jump.CooldownTimer, DeltaTime, jump.CooldownTime);
 
-        UpdateFlightState(control.Flying);
+        HasPendingFlight = control.Flying;
         UpdateSwimState(request);
-        Handler.Fall.IsControlledDescending = control.Braking;
+        if (!HasPendingFlight)
+            Handler.Fall.IsControlledDescending = control.Braking;
     }
 
     #region Traversal Force Resolution
 
     private Vector3d ResolveTraversalForces(in TrekRequest request, Vector3d? approachTarget)
     {
+        // Flight owns all three axes. Leave the previous fall, hold and slope state
+        // intact until the host accepts the frame, even when steering to a hover.
+        if (HasPendingFlight)
+        {
+            _preparedControl = true;
+            // As in side-view, a floor correction is not takeoff speed.
+            if (IsOnSolid)
+                _forceOutput.Y = Fixed64.Zero;
+            ApplyDesiredVelocity(GetFlightVelocity(request));
+            var correction = ResolveApproachCorrection(request, approachTarget);
+            _forceOutput.Y -= FlightControl.ResidualGravity(Handler.Forces.Gravity * DeltaTime, FlyModule!.GravityCompensation);
+            return correction;
+        }
+
         ComputeMovementForces(request);
         Vector3d approachCorrection = ResolveApproachCorrection(request, approachTarget);
 
@@ -164,12 +186,12 @@ public partial class NavMotor
 
     private Vector3d ResolveApproachCorrection(in TrekRequest request, Vector3d? approachTarget)
     {
-        if (!approachTarget.HasValue || !Handler.IsInControl)
+        if (!approachTarget.HasValue || !_preparedControl)
             return Vector3d.Zero;
 
         Vector3d remaining = approachTarget.Value - (request.FootPosition ?? request.Origin);
         Vector3d movement = ResolveLocomotionDisplacement();
-        bool horizontalApproach = !IsFlying && !IsClimbing && WaterModule?.IsSwimming != true;
+        bool horizontalApproach = !HasPendingFlight && !IsClimbing && WaterModule?.IsSwimming != true;
         if (horizontalApproach)
         {
             remaining.Y = Fixed64.Zero;
@@ -209,8 +231,8 @@ public partial class NavMotor
     {
         bool steep = HasUncontrolledSlope;
         UpdateSlideState(steep);
-        bool inLimbo = InLimbo;
-        Handler.IsInControl = !steep && !inLimbo;
+        bool inLimbo = InLimboWithoutFlight;
+        _preparedControl = !steep && !inLimbo;
         if (inLimbo)
             return;
 
@@ -249,7 +271,7 @@ public partial class NavMotor
         }
 
         // Swim steering and buoyancy integrate from accepted speed on all three axes.
-        if ((!IsOnSolid || WasInGas) && !IsFlying && !(IsInLiquid && WaterModule?.IsEnabled == true))
+        if ((!IsOnSolid || WasInGas) && !(IsInLiquid && WaterModule?.IsEnabled == true))
             _forceOutput.Y = Fixed64.Zero;
     }
 
@@ -259,16 +281,13 @@ public partial class NavMotor
     /// <returns>The computed velocity vector that the object should move toward.</returns>
     private Vector3d GetDesiredVelocity(in TrekRequest frameRequest)
     {
-        if (IsFlying)
-            return GetFlightVelocity(frameRequest);
-
         if (ClimbModule?.IsMantling == true)
             return GetMantleVelocity(frameRequest.Origin);
 
         if (IsClimbing)
             return GetClimbVelocity(frameRequest);
 
-        Vector3d result = Handler.IsInControl && frameRequest.Rate != TrekRate.Stationary
+        Vector3d result = _preparedControl && frameRequest.Rate != TrekRate.Stationary
             ? GetHorizontalVelocity(frameRequest)
             : Vector3d.Zero;
         if (IsInLiquid)
@@ -291,8 +310,16 @@ public partial class NavMotor
         if (speedMultiplier <= Fixed64.Zero)
             return Vector3d.Zero;
 
-        Fixed3x3 transposedMatrix = frameRequest.Rotation.ToMatrix3x3();
-        Vector3d desiredLocalDirection = Fixed3x3.InverseTransformDirection(transposedMatrix, frameRequest.Direction);
+        if (!frameRequest.TryGetRotation(out var rotation))
+            return LocalFlightVelocity(frameRequest.Direction, flyModule, speedMultiplier);
+
+        var basis = rotation.ToMatrix3x3();
+        var local = Fixed3x3.InverseTransformDirection(basis, frameRequest.Direction);
+        return Fixed3x3.TransformDirection(basis, LocalFlightVelocity(local, flyModule, speedMultiplier));
+    }
+
+    private static Vector3d LocalFlightVelocity(Vector3d desiredLocalDirection, FlyLocomotion flyModule, Fixed64 speedMultiplier)
+    {
         Vector3d desiredLocalVelocity = Vector3d.Zero;
 
         Vector3d horizontalInput = new(desiredLocalDirection.X, Fixed64.Zero, desiredLocalDirection.Z);
@@ -304,7 +331,7 @@ public partial class NavMotor
             desiredLocalVelocity.Y = FlightControl.VerticalSpeed(desiredLocalDirection.Y,
                 flyModule.MaxAscendSpeed, flyModule.MaxDescendSpeed) * speedMultiplier;
 
-        return Fixed3x3.TransformDirection(transposedMatrix, desiredLocalVelocity);
+        return desiredLocalVelocity;
     }
 
     private Vector3d GetClimbVelocity(in TrekRequest frameRequest)
@@ -404,7 +431,7 @@ public partial class NavMotor
 
     private Vector3d LocalVelocity(Vector3d direction, TrekRate rate)
     {
-        Fixed64 speed = MaxHoritzontalSpeedInDirection(direction, rate) * Handler.Move.MoveSpeedMultiplier;
+        Fixed64 speed = HorizontalSpeed(direction, rate, flying: false) * Handler.Move.MoveSpeedMultiplier;
         if (Handler.Move.ModifySpeedOnSlope && IsOnSlope(FrameSlopeAngle))
             speed *= Handler.Move.SlopeSpeedMultiplier.Evaluate(FrameSlopeAngle);
         return direction * speed;
@@ -417,12 +444,15 @@ public partial class NavMotor
     /// <param name="desiredMovementDirection">The movement direction to evaluate.</param>
     /// <param name="rate">The rate that dictates the maximum speed allowed.</param>
     /// <returns>The maximum speed possible in the specified direction.</returns>
-    public Fixed64 MaxHoritzontalSpeedInDirection(Vector3d desiredMovementDirection, TrekRate rate)
+    public Fixed64 MaxHoritzontalSpeedInDirection(Vector3d desiredMovementDirection, TrekRate rate) =>
+        HorizontalSpeed(desiredMovementDirection, rate, IsFlying);
+
+    private Fixed64 HorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate, bool flying)
     {
         if (desiredMovementDirection == Vector3d.Zero)
             return Fixed64.Zero;
 
-        if (IsFlying)
+        if (flying)
             return GetFlightHorizontalSpeed(desiredMovementDirection, rate);
 
         if (IsInLiquid)
@@ -591,7 +621,7 @@ public partial class NavMotor
 
     private bool TryApplyStationaryGroundFriction(Vector3d desiredDirection)
     {
-        if (!IsOnSolid || IsFlying || desiredDirection != Vector3d.Zero)
+        if (!IsOnSolid || desiredDirection != Vector3d.Zero)
             return false;
 
         Fixed64 friction = CurrentState.GroundState?.SurfaceFriction ?? Fixed64.Zero;
@@ -607,15 +637,15 @@ public partial class NavMotor
         if (desiredVelocity == _forceOutput)
             return;
 
-        Fixed64 maxVelocityChange = GetMaxAcceleration() * DeltaTime;
+        Fixed64 maxVelocityChange = GetMaxAcceleration(HasPendingFlight) * DeltaTime;
         Vector3d velocityChange = (desiredVelocity - _forceOutput).ClampMagnitude(maxVelocityChange);
         System.Diagnostics.Debug.Assert(
-            IsOnSolid || Handler.IsInControl,
+            IsOnSolid || _preparedControl,
             "ComputeMovementForces rejects limbo before desired velocity can be applied.");
 
         _forceOutput += velocityChange;
         if (IsOnSolid
-            && !IsFlying
+            && !HasPendingFlight
             && (CurrentState.SurfaceNormal == Vector3d.Zero
                 || CurrentState.SlopeAngle == Fixed64.Zero))
         {
@@ -627,7 +657,9 @@ public partial class NavMotor
     /// Retrieves the maximum acceleration value based on the object’s current traversal state.
     /// </summary>
     /// <returns>The acceleration limit depending on whether the object is grounded, airborne, or swimming.</returns>
-    public Fixed64 GetMaxAcceleration()
+    public Fixed64 GetMaxAcceleration() => GetMaxAcceleration(IsFlying);
+
+    private Fixed64 GetMaxAcceleration(bool flying)
     {
         ChronicleGuard.ThrowIfTrue(
             CurrentState == null,
@@ -644,7 +676,7 @@ public partial class NavMotor
                 ? ClimbModule.MaxClimbAcceleration
                 : Handler.Move.MaxAirAcceleration;
 
-        if (IsFlying)
+        if (flying)
             return FlyModule!.IsEnabled && FlyModule.CanFly
                 ? FlyModule.MaxFlyAcceleration
                 : Handler.Move.MaxAirAcceleration;
@@ -660,14 +692,7 @@ public partial class NavMotor
 
     private void ApplyEnvironmentalForces()
     {
-        _applyingFall = false;
         Fixed64 gravityStep = Handler.Forces.Gravity * DeltaTime;
-
-        if (IsFlying)
-        {
-            _forceOutput.Y -= FlightControl.ResidualGravity(gravityStep, FlyModule!.GravityCompensation);
-            return;
-        }
 
         if (IsClimbing)
         {
@@ -737,10 +762,10 @@ public partial class NavMotor
 
     private bool CanApplyJumpForce(Fixed64 rootHeight)
     {
-        if (JumpModule?.IsEnabled != true || !Handler.IsInControl)
+        if (JumpModule?.IsEnabled != true || !_preparedControl)
             return false;
 
-        if (IsFlying || IsFalling)
+        if (IsFalling)
             return false;
 
         if (IsInGas && !IsClimbing && !Handler.Jumps.IsAscent(Handler.Move.FrameVelocity.Y))
@@ -873,6 +898,7 @@ public partial class NavMotor
             JumpModule.IsHoldingJump = false;
         }
 
+        // Grip acquisition is immediate. Its callback must never see two active modes.
         if (FlyModule != null)
             FlyModule.IsFlying = false;
 
@@ -906,29 +932,6 @@ public partial class NavMotor
     private bool CanFly(in TrekRequest request) =>
         request.IsRequestingFlight && FlyModule is { IsEnabled: true, CanFly: true }
             && !IsInLiquid && CurrentState.Medium != TraversalMedium.Unknown;
-
-    private void UpdateFlightState(bool shouldFly)
-    {
-        if (FlyModule?.IsEnabled != true)
-            return;
-
-        if (!shouldFly)
-        {
-            FlyModule.IsFlying = false;
-            return;
-        }
-
-        FlyModule.IsFlying = true;
-
-        if (IsFalling)
-            Handler.ClearTransientState<FallLocomotion>();
-
-        if (JumpModule != null)
-        {
-            JumpModule.IsJumping = false;
-            JumpModule.IsHoldingJump = false;
-        }
-    }
 
     private bool? _previousSwim;
 
@@ -973,7 +976,7 @@ public partial class NavMotor
     {
         PlatformLocomotion platformModule = PlatformModule;
 
-        if (IsFlying || IsClimbing)
+        if (HasPendingFlight || IsClimbing)
             return;
 
         if (!platformModule.IsActive)

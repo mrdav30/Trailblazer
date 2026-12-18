@@ -336,8 +336,20 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
-        motor.IsFlying.Should().BeTrue();
+        motor.IsFlying.Should().BeFalse();
+        motor.HasPendingFlight.Should().BeTrue();
+        Assert.Throws<InvalidOperationException>(() => navigator.SetWaterContact(Fixed64.One, updateMotorState: true));
+        Assert.Throws<InvalidOperationException>(() => navigator.ReplaceTrekCondition(
+            new TrekCondition { Medium = TraversalMedium.Solid }, updateMotorState: true));
+        Assert.Equal(TraversalMedium.Gas, navigator.FrameCondition.Medium);
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(flightDirection));
+        navigator.CommitFrameMotion();
+        TestWorld.Context.LateSimulate();
+        motor.HasPendingFlight.Should().BeFalse();
+        motor.IsFlying.Should().BeTrue();
+        Assert.True(navigator.ResolveTurnDirection(new TrekRequest { Direction = flightDirection }, out var facing));
+        Assert.Equal(flightDirection, facing);
+        navigator.Reset();
     }
 
     [Fact]
@@ -354,6 +366,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
         navigator.CommitFrameMotion();
+        TestWorld.Context.LateSimulate();
         motor.IsFlying.Should().BeTrue();
 
         navigator.ApplyInputTrekRequest(
@@ -363,8 +376,13 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
-        motor.IsFlying.Should().BeFalse();
+        motor.IsFlying.Should().BeTrue();
+        motor.HasPendingFlight.Should().BeFalse();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
+        navigator.CommitFrameMotion();
+        TestWorld.Context.LateSimulate();
+        motor.IsFlying.Should().BeFalse();
+        navigator.Reset();
     }
 
     [Fact]

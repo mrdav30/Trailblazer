@@ -143,7 +143,7 @@ public partial class NavMotor : IRecordable
     public bool WasInLiquid => CurrentState.PreviousMedium == TraversalMedium.Liquid;
 
     /// <summary>
-    /// Determines if the object is currently under active flight control.
+    /// Reports flight in the last accepted state. Preparing a traversal does not change this value.
     /// </summary>
     public bool IsFlying => FlyModule?.IsFlying == true;
 
@@ -165,8 +165,10 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Checks if the object is in a state where it is airborne but not actively jumping, flying, or falling.
     /// </summary>
-    public bool InLimbo => !IsOnSolid && !IsInGas && !IsInLiquid
-        || IsInGas && !IsFlying && !IsJumping && !IsFalling && !IsClimbing
+    public bool InLimbo => !IsFlying && InLimboWithoutFlight;
+
+    private bool InLimboWithoutFlight => !IsOnSolid && !IsInGas && !IsInLiquid
+        || IsInGas && !IsJumping && !IsFalling && !IsClimbing
             && !Handler.Jumps.IsAscent(Handler.Move.FrameVelocity.Y);
 
     #endregion

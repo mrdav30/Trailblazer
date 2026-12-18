@@ -1111,6 +1111,21 @@ When the accepted foot is attached to the current platform pose, an unchanged
 platform adds zero displacement to that foot. Trailblazer keeps the exact
 accepted point so a fixed-point transform round trip cannot introduce motion.
 
+### Recognize a flight change in 3D
+
+Send `isRequestingFlight: true` with `ApplyInputTrekRequest` each frame you want
+to fly. The profile must allow Fly and the motor must admit the
+[flight request](NavMotor.md#controlled-flight). After `Simulate()`,
+`Motor.HasPendingFlight` tells you whether the current step uses flight
+steering. Default facing already follows that decision.
+
+In `CheckTrekCondition()`, report the resolved contact. Use `SetAirborne()` for
+a clear takeoff or `SetGroundContact(...)` if the actor stayed on the floor.
+Leave `updateMotorState` off during the step. Read `Motor.IsFlying` after
+`CommitFrameMotion()` to see the outcome.
+[Gravitas](Gravitas.md#fly-clear-of-a-nearby-floor) can distinguish takeoff from
+an external lift while the probe still reaches the floor.
+
 ### Breach the surface in 3D
 
 Let the host decide when the actor has cleared the pool. A liquid route alone

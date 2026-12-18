@@ -52,7 +52,7 @@ public class FlyLocomotion : LocomotionModule
     #region Configuration State
 
     /// <summary>
-    /// Determines whether the scout is allowed to enter controlled flight.
+    /// Allows flight when sampled during preparation. Changing this after preparation affects the next request.
     /// </summary>
     public bool CanFly = true;
 
@@ -86,16 +86,25 @@ public class FlyLocomotion : LocomotionModule
     #region Transient State
 
     /// <summary>
-    /// Indicates whether controlled flight is currently active.
+    /// Indicates whether the last accepted frame retained flight, including a stationary hover.
+    /// Use <see cref="NavMotor.HasPendingFlight"/> for the open step.
     /// </summary>
     [Transient]
     public bool IsFlying { get; set; }
 
     #endregion
 
+    private protected override void SetEnabled(bool enabled)
+    {
+        RequireClosedSpatialTraversal();
+        base.SetEnabled(enabled);
+    }
+
     /// <inheritdoc />
     public override void RecordData(IChronicler chronicler)
     {
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireClosedSpatialTraversal();
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref CanFly, "CanFly", true);
         RecordValues.Look(chronicler, ref MaxFlySpeed, "MaxFlySpeed", DefaultMaxFlySpeed);

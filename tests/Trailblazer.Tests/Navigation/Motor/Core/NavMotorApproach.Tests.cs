@@ -238,12 +238,13 @@ public sealed class NavMotorApproachTests : IDisposable
         Vector3d target = request.FootPosition!.Value + Vector3d.Right * remaining;
 
         var expected = Traverse(unbounded, request);
-        var actual = Traverse(bounded, request, target);
+        Assert.True(bounded.Motor.TryTraversal(request, target, out var actual, out _, out _));
+        bounded.Motor.FinalizeTraversal(bounded.Position + actual, bounded.Position, bounded.Rotation, bounded.FrameCondition);
 
         bounded.Motor.Handler.IsInControl.Should().BeFalse();
         bounded.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
         expected.Move.X.Should().BeGreaterThan(remaining);
-        actual.Move.Should().Be(expected.Move);
+        actual.Should().Be(expected.Move);
     }
 
     [Fact]
@@ -256,12 +257,13 @@ public sealed class NavMotorApproachTests : IDisposable
         Vector3d target = request.FootPosition!.Value + Vector3d.Right * remaining;
 
         var expected = Traverse(unbounded, request);
-        var actual = Traverse(bounded, request, target);
+        Assert.True(bounded.Motor.TryTraversal(request, target, out var actual, out _, out _));
+        bounded.Motor.FinalizeTraversal(bounded.Position + actual, bounded.Position, bounded.Rotation, bounded.FrameCondition);
 
         bounded.Motor.InLimbo.Should().BeTrue();
         bounded.Motor.Handler.IsInControl.Should().BeFalse();
         expected.Move.X.Should().BeGreaterThan(remaining);
-        actual.Move.Should().Be(expected.Move);
+        actual.Should().Be(expected.Move);
     }
 
     [Theory]
@@ -367,7 +369,8 @@ public sealed class NavMotorApproachTests : IDisposable
         Vector3d controlled = Traverse(noEnvironment, request).Move;
         Vector3d total = Traverse(unbounded, request).Move;
         Assert.True(bounded.Motor.TryTraversal(request, target, out var actual, out _, out _));
-        bounded.Motor.IsFlying.Should().Be(flying);
+        bounded.Motor.HasPendingFlight.Should().Be(flying);
+        bounded.Motor.IsFlying.Should().BeFalse();
         bounded.Motor.Handler.Water!.IsSwimming.Should().Be(!flying);
         bounded.Motor.AbortTraversalFrame();
         Assert.False(bounded.Motor.Handler.Water.IsSwimming);

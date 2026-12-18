@@ -211,7 +211,8 @@ public class SlideLocomotionTests : IDisposable
         TestWorld.Context.Simulate();
         var request = new TrekRequest { IsRequestingFlight = true, Rotation = FixedQuaternion.Identity };
         Assert.True(motor.TryTraversal(request, out _, out _, out _));
-        Assert.True(motor.IsFlying);
+        Assert.True(motor.HasPendingFlight);
+        Assert.False(motor.IsFlying);
         motor.FinalizeTraversal(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, Ramp());
         TestWorld.Context.LateSimulate();
         Assert.False(motor.IsFlying);

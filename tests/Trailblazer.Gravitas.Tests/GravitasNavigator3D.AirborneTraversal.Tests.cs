@@ -4,6 +4,7 @@ using FluentAssertions;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
 using Xunit;
 
 namespace Trailblazer.Gravitas.Tests;
@@ -251,6 +252,78 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         simultaneousJump.JumpEvents.Should().Be(0);
         simultaneousJump.Frames.Should().OnlyContain(
             frame => frame.IsFlying && !frame.IsFalling);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void ClippedFlightLeavesNearbySupportAndReplaysPermissionLoss(bool memoryPack)
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        var profile = new NavigationAgentProfile(world.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Fly);
+        using var actor = world.CreateActor(rotation: FixedQuaternion.Identity, profile: profile,
+            supportProbeOffset: Fixed64.Quarter);
+        using var lifted = world.CreateActor(world.EndRoot, FixedQuaternion.Identity, profile: profile,
+            supportProbeOffset: Fixed64.Quarter);
+        var navigator = actor.Navigator;
+        var motor = navigator.Motor!;
+        var fly = motor.Handler.Fly!;
+        fly.MaxFlyAcceleration = (Fixed64)128;
+        fly.MaxAscendSpeed = (Fixed64)4;
+        motor.Handler.Forces.GravityForce = (Fixed64)8;
+
+        // A ceiling clips takeoff to 1/32 unit. An external lift alone raises the other actor.
+        // Both probes can still reach the same floor. Only the first motor contributes to the rise.
+        var floor = world.AddBox((world.StartFoot + world.EndFoot - Vector3d.Up) / 2, new Vector3d(4, 1, 1), layer: 0);
+        var ceiling = world.AddBox(world.StartRoot + Vector3d.Up + Vector3d.Up / 32, Vector3d.One);
+        navigator.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingFlight: true);
+        lifted.Navigator.ApplyInputTrekRequest(isRequestingFlight: true);
+        lifted.Navigator.AddPositionDelta(Vector3d.Up / 32);
+        world.Prepare(actor, lifted);
+        Assert.Equal(world.StartRoot + Vector3d.Up / 8, actor.NavigatorRequestedPosition);
+        Assert.False(fly.IsFlying);
+        Assert.True(lifted.Navigator.Motor!.HasPendingFlight);
+        world.Resolve(actor, lifted);
+        var accepted = actor.Body.Position3d;
+        Assert.True(accepted.Y > world.StartRoot.Y && accepted.Y <= world.StartRoot.Y + Fixed64.FromFraction(1, 32));
+        Assert.Equal(accepted, navigator.Position);
+        Assert.Equal(NavigationSupportStatus.NoSupport, navigator.SupportStatus);
+        Assert.True(motor.IsInGas);
+        Assert.True(fly.IsFlying);
+        Assert.Equal(navigator.Velocity, motor.Handler.Move.FrameVelocity);
+        Assert.Equal(world.EndRoot + Vector3d.Up / 32, lifted.Navigator.Position);
+        Assert.Equal(NavigationSupportStatus.Found, lifted.Navigator.SupportStatus);
+        Assert.False(lifted.Navigator.Motor.IsFlying);
+
+        // Remove contact geometry before both actors lose permission. Only the clipped speed survives.
+        floor.Deactivate();
+        ceiling.Deactivate();
+        using var replay = new GravitasNavigatorScenarioFixture(addWall: false);
+        replay.Step();
+        using var restored = replay.CreateActor(accepted, FixedQuaternion.Identity, profile: profile,
+            supportProbeOffset: Fixed64.Quarter);
+        GravitasRecordSnapshot.Load(restored.Body, GravitasRecordSnapshot.Save(actor.Body, memoryPack));
+        GravitasRecordSnapshot.Load(restored.Navigator, GravitasRecordSnapshot.Save(navigator, memoryPack));
+        var expectedVelocity = navigator.Velocity - Vector3d.Up / 4;
+        foreach (var current in new[] { navigator, restored.Navigator })
+        {
+            current.Motor!.Handler.Fly!.CanFly = false;
+            current.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingFlight: true);
+        }
+        world.Prepare(actor, lifted);
+        replay.Prepare(restored);
+        Assert.True(fly.IsFlying);
+        Assert.True(restored.Navigator.Motor!.IsFlying);
+        world.Resolve(actor, lifted);
+        replay.Resolve(restored);
+        Assert.False(fly.IsFlying);
+        Assert.False(restored.Navigator.Motor.IsFlying);
+        Assert.Equal(expectedVelocity, navigator.Velocity);
+        Assert.Equal(navigator.Velocity, restored.Navigator.Velocity);
+        Assert.Equal(navigator.Position, restored.Navigator.Position);
     }
 
     [Theory]

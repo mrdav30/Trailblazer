@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Commit flight after resolving motion
+
+If you read `NavMotor.IsFlying` or `FlyLocomotion.IsFlying` during
+`TryTraversal` or `Navigator.Simulate`, switch to
+[`NavMotor.HasPendingFlight`](site/guides/NavMotor.md#controlled-flight) for the
+proposed step. Read `IsFlying` and `LocomotionHandler.IsInControl` after
+finalization for the accepted frame.
+
+- Call `SyncTraversalState` and use `updateMotorState: true` only before
+  preparation. During resolution supply contact to `FinalizeTraversal` or use
+  the Navigator contact setters with their default deferred update. Change Fly
+  enablement and load its record between traversals.
+- Remove workarounds for lost flight velocity on compatible retuning and for
+  [near-floor takeoff](site/guides/Gravitas.md#fly-clear-of-a-nearby-floor) in
+  Gravitas. Rebuild hosts and adapters together.
+
+The record layout is unchanged. Regenerate affected replays, including aborted
+flight, corrected floor motion and clipped takeoffs. An earlier snapshot cannot
+recover a fall or jump hold already lost to a discarded proposal.
+
 ### Enter a pool and breach the surface
 
 Rebuild hosts and adapters together. `GravitasNavigator3D` adds an optional

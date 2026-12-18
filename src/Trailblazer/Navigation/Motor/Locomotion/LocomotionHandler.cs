@@ -41,7 +41,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     #region Fields
 
     /// <summary>
-    /// Determines whether the scout has control over movement input.
+    /// Reports whether the last finalized step admitted movement control. Preparing a step leaves this unchanged.
     /// </summary>
     public bool IsInControl = true;
 
@@ -231,6 +231,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         PreserveMotion(profile.Move);
         PreserveMotion(profile.Jump);
         PreserveMotion(profile.Water);
+        PreserveMotion(profile.Fly);
         InstallProfile(profile);
     }
 
@@ -386,12 +387,15 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     private void PreserveMotion(LocomotionModule? next)
     {
-        if (next is MoveLocomotion move && (JumpCount > 0 || Motor?.CurrentState is { Medium: TraversalMedium.Liquid }))
+        if (next is MoveLocomotion move
+            && (JumpCount > 0 || Fly?.IsFlying == true || Motor?.CurrentState is { Medium: TraversalMedium.Liquid }))
             move.FrameVelocity = Move.FrameVelocity;
         if (next is JumpLocomotion { IsEnabled: true } jump && Jump is { IsEnabled: true } previous)
             jump.Retune(previous);
         if (next is WaterLocomotion { IsEnabled: true } water && Water is { IsEnabled: true } source)
             water.Retune(source);
+        if (next is FlyLocomotion { IsEnabled: true } fly && Fly is { IsFlying: true })
+            fly.IsFlying = fly.CanFly;
     }
 
     private static bool TryResolveLocomotionSlot(Type type, out LocomotionSlot slot)

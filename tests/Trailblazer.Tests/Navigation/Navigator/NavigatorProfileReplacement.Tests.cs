@@ -1479,6 +1479,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         _context.Simulate();
         navigator.Simulate();
         navigator.CommitFrameMotion();
+        _context.LateSimulate();
         motor.IsFlying.Should().BeTrue();
 
         navigator.TryReplaceNavigationProfile(falling)
@@ -1489,8 +1490,11 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.ToggleGuidedFlight(true);
         _context.Simulate();
         navigator.Simulate();
+        motor.HasPendingFlight.Should().BeFalse();
         motor.IsFlying.Should().BeFalse();
         navigator.CommitFrameMotion();
+        _context.LateSimulate();
+        motor.IsFlying.Should().BeFalse();
 
         navigator.TryReplaceNavigationProfile(flying)
             .Should().Be(NavigationProfileReplacementStatus.Applied);
@@ -1499,7 +1503,12 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.Simulate();
 
         navigator.FrameCondition.Medium.Should().Be(TraversalMedium.Gas);
+        motor.IsFlying.Should().BeFalse();
+        motor.HasPendingFlight.Should().BeTrue();
+        navigator.CommitFrameMotion();
+        _context.LateSimulate();
         motor.IsFlying.Should().BeTrue();
+        navigator.Reset();
     }
 
     public void Dispose()

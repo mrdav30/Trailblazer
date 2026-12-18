@@ -266,7 +266,7 @@ public sealed class GravitasNavigator3D : Navigator
 
     private bool LeavingSupport(Vector3d accepted, Vector3d external) =>
         // A downward probe can still reach the floor during the first few steps of ascent.
-        _contact.HasSupport && (Motor!.HasPendingLaunch || Motor.IsJumping)
+        _contact.HasSupport && (Motor!.HasPendingLaunch || Motor.IsJumping || Motor.HasPendingFlight)
         && accepted.Y - BodyShape.RootToFootOffsetY > _contact.SurfaceLevel
         && Vector3d.CompareProjection(accepted - Position, external, _contact.SurfaceNormal) > 0;
 

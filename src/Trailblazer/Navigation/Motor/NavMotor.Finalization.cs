@@ -59,7 +59,6 @@ public partial class NavMotor
             Launch launch = CommitJump(ref displacement, external, conditonRefresh.Medium);
             RefreshTraversalState(newPosition, displacement, conditonRefresh, external, launch);
             HandleTraversalTransitions(newPosition);
-            HandleFlightState();
             // Flight or a mantle may have ended on this support. Slide and Fall must agree on it.
             bool steep = HasUncontrolledSlope;
             UpdateSlideState(steep);
@@ -116,6 +115,8 @@ public partial class NavMotor
         // Recovery after a later callback failure must not restore the old swim mode.
         _previousSwim = null;
         CurrentState.Advance(conditonRefresh);
+        Handler.IsInControl = _preparedControl;
+        CommitFlight();
         var platform = PlatformModule;
         if (platform.HasMotion || platform.HoldPlatform.HasValue || conditonRefresh.GroundState?.Platform.SupportsKinematicMotion == true)
             CommitPlatformMotion(displacement, external, launch, ref velocity);
@@ -321,7 +322,6 @@ public partial class NavMotor
         // Move keeps accepted speed. Landing resets Jump separately to preserve cooldown.
         Handler.Fall.ClearState();
         PlatformModule.ClearState();
-        FlyModule?.ClearState();
     }
 
     private void HandleTraversalTransitions(Vector3d position)
@@ -344,29 +344,46 @@ public partial class NavMotor
             WaterModule?.ClearState();
 
         if (WasInGas && !IsInGas)
-            HandleGasExitTransition();
+        {
+            // A steep ramp can continue the fall, but only Gas permits airborne braking.
+            Handler.Fall.IsControlledDescending = false;
+            try
+            {
+                HandleGasExitTransition();
+            }
+            catch
+            {
+                // The contact is accepted. A failed observer skips the ordinary fall
+                // finalizer, but must not block the next jump on stable support.
+                if (!HasUncontrolledSlope)
+                    Handler.Fall.ClearState();
+                throw;
+            }
+        }
 
         HandleClimbState(position);
         if (IsInLiquid && WaterModule is { IsDrowning: true } drowning)
             Events.OnDrowning?.Invoke(drowning.UnderwaterTimer);
     }
 
-    private void HandleFlightState()
+    private void CommitFlight()
     {
-        if (FlyModule?.IsEnabled != true)
+        if (FlyModule is not { } fly)
             return;
 
-        if (!IsInGas || IsClimbing)
+        // A clipped step can still be a hover. Support or immersion ends flight.
+        fly.IsFlying = HasPendingFlight && IsInGas;
+        if (!fly.IsFlying)
+            return;
+
+        if (IsFalling)
+            Handler.Fall.ClearState();
+        if (JumpModule is { } jump)
         {
-            if (FlyModule.IsFlying)
-                Handler.ClearTransientState<FlyLocomotion>();
-
-            return;
+            // Taking control ends the hold, but does not refund a spent jump.
+            jump.IsJumping = false;
+            jump.IsHoldingJump = false;
         }
-
-        System.Diagnostics.Debug.Assert(
-            !(FlyModule.IsFlying && IsFalling),
-            "UpdateFlightState owns fall-state cleanup before traversal finalization.");
     }
 
     private void HandleFallState(Vector3d position, bool canFall)
@@ -404,10 +421,16 @@ public partial class NavMotor
             Handler.Fall.IsFalling = false;
             Handler.Fall.FallEnd = position.Y;
 
-            if (Handler.Fall.FallHeight > Fixed64.Zero)
-                Events.OnStopFall?.Invoke(Handler.Fall.FallHeight);
-
-            Handler.ClearTransientState<FallLocomotion>();
+            try
+            {
+                if (Handler.Fall.FallHeight > Fixed64.Zero)
+                    Events.OnStopFall?.Invoke(Handler.Fall.FallHeight);
+            }
+            finally
+            {
+                // Observers can read both endpoints until the callback returns or throws.
+                Handler.Fall.ClearState();
+            }
             return;
         }
 

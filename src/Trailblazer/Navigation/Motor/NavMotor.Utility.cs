@@ -63,10 +63,15 @@ public partial class NavMotor
     /// This is the explicit pre-traversal sync seam for hosts that learn about medium or surface
     /// changes before the next call to <see cref="TryTraversal(TrekRequest, out Vector3d, out Vector3d, out FixedQuaternion)"/>.
     /// </remarks>
+    /// <exception cref="System.InvalidOperationException">A traversal is open. Supply its result to <see cref="FinalizeTraversal"/> instead.</exception>
     public void SyncTraversalState(TrekCondition newCondition, bool isInitializing = false)
     {
+        Handler.RequireClosedTraversal();
         if (newCondition.Medium != TraversalMedium.Gas)
+        {
             PlatformModule.HandlePlatformChange(newCondition.GroundState);
+            FlyModule?.ClearState();
+        }
         if (IsInGas && newCondition.Medium is TraversalMedium.Solid or TraversalMedium.Liquid)
             Handler.ResetJumpCounter();
         if (newCondition.Medium == TraversalMedium.Liquid && !IsInLiquid)
@@ -85,7 +90,7 @@ public partial class NavMotor
     /// </summary>
     /// <remarks>
     /// This is an explicit recovery escape hatch for hosts that must discard an in-progress traversal.
-    /// Before acceptance, discards swim intent, the proposed launch, input release and cooldown step. Other locomotion changes
+    /// Before acceptance, discards proposed flight, swim intent, launch, input release and cooldown changes. Other locomotion changes
     /// already made during preparation are not rolled back.
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal callback is still executing.</exception>
@@ -108,6 +113,8 @@ public partial class NavMotor
         _pendingTraversalLifetime = null;
         FrameSlopeAngle = Fixed64.Zero;
         _forceOutput = Vector3d.Zero;
+        HasPendingFlight = false;
+        _releaseHold = false;
         _launch = Launch.None;
         _nextCooldown = null;
         _previousSwim = null;

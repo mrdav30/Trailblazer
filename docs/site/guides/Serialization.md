@@ -143,6 +143,11 @@ again. Rejected population preserves the prepared frame so it can still commit.
 This is not a world rollback: hosts reconstruct world time, maps, policies,
 platform transforms, and matching body/profile shells before resuming.
 
+A spatial hover saves `FlyLocomotion.IsFlying` even at zero speed. Move carries
+the accepted velocity. Save between frames and supply flight input again after
+restore. The [proposed mode](NavMotor.md#controlled-flight) belongs only to the
+open traversal.
+
 Controlled descent restores only when its loaded fall and motor state can admit
 it. Loading clears the active flag when the agent is not falling in Gas, when
 flight, climb, or swim is active, or when controlled descent is disabled or has

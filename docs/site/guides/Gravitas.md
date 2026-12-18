@@ -101,6 +101,16 @@ If a jump start observer throws, that actor's motion is already committed. Do
 not commit it again. Finish the other actors in order before handling the
 notification failure.
 
+### Fly clear of a nearby floor
+
+A ceiling can clip a takeoff to 1/32 unit while a 1/4-unit probe still reaches
+the floor. During a [flight step](NavMotor.md#controlled-flight), the adapter
+reports `NoSupport` if the accepted foot clears the surface and the actor moves
+away along its normal after subtracting external motion. A lift supplied
+entirely by the host leaves the same floor in reach and does not count as
+takeoff. See the
+[paired takeoff and replay test](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AirborneTraversal.Tests.cs).
+
 ### Resolve a swimmer under a ceiling
 
 Pass a read-only `waterSurface` lookup to `GravitasNavigator3D`. Return the

@@ -260,6 +260,11 @@ motion is not accumulated twice. Leaving a traversal open across a frame
 boundary is an error: finalize it in the opening frame or call
 `AbortTraversalFrame()` when the host intentionally discards that frame.
 
+For a [flight step](#controlled-flight), read `HasPendingFlight` between
+preparation and finalization to decide how to resolve the motion. Read
+`IsFlying` after finalization to choose the animation. An actor can steer up on
+the first step and still end it standing under a low ceiling.
+
 With `Navigator`, the equivalent public lifecycle is simpler:
 
 ```csharp
@@ -386,10 +391,11 @@ simulate, finalize or abort its own traversal.
 
 After a callback throws, check `TraversalInProgress`. If still open, use
 `AbortTraversalFrame()` to discard the jump proposal, hold release and cooldown
-step. Aborting before acceptance also restores the prior swim mode. Other
-changes made in preparation remain in effect. A throwing jump or breach start
-observer leaves the accepted frame closed. For a failed physics frame, follow
-the [Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
+step. Aborting before acceptance also discards proposed flight changes and
+restores the prior swim mode. Other changes made in preparation remain in
+effect. A throwing jump or breach start observer leaves the accepted frame
+closed. For a failed physics frame, follow the
+[Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
 
 Public modules are available through `Handler`, for example:
 
@@ -477,6 +483,27 @@ Spatial and [side-view flight](Navigator.md#fly-in-either-planar-mode) share
 vertical steering and gravity compensation. The defaults target 1.5 units/s in
 each direction with acceleration 20 units/s² and full gravity compensation. Use
 neutral input to brake to a hover.
+
+Suppose a falling actor switches on a jetpack. Before `TryTraversal`, set
+`IsRequestingFlight` for this step. Once the motor admits flight,
+`HasPendingFlight` is true. The actor can steer immediately while `IsFalling`
+still describes the last accepted frame.
+
+- Report Gas to `FinalizeTraversal` for an airborne result. Even zero travel can
+  be a hover. Flight ends the fall or jump hold and keeps spent jumps. On the
+  next frame, keep requesting flight to stay in control.
+- Report Solid if the actor stays on the floor, or Liquid if it enters water. A
+  previous floor correction cannot launch a hovering actor.
+- If you discard this step, call `AbortTraversalFrame()`. The previous fall,
+  jump hold or flight can continue. To withdraw permission after preparing the
+  step, abort and retry with `CanFly` off. Once you commit an exit, gravity acts
+  on the accepted velocity.
+
+Change modules between frames. Replacing Move or retuning an enabled, permitted
+Fly in flight keeps the accepted velocity. Disabling or removing Fly ends flight
+immediately. A climb grip still takes control as soon as the motor attaches,
+including when the host later aborts that step. See the
+[standalone flight tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/FlightCommit.Tests.cs).
 
 ### Fall-preserving controlled descent
 

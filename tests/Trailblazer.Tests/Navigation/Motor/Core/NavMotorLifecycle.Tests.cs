@@ -285,9 +285,9 @@ public sealed class NavMotorLifecycleTests : IDisposable
         if (observeEvent)
             agent.Motor.Events.OnStopWaterBreach += () => stoppedWaterBreach = true;
 
+        agent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
         OpenTraversal(agent);
         agent.Motor.Handler.Jump!.IsJumping = true;
-        agent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
 
         agent.Motor.FinalizeTraversal(
             agent.Position,
@@ -312,9 +312,9 @@ public sealed class NavMotorLifecycleTests : IDisposable
         bool stoppedJump = false;
         jumpingAgent.Motor.Events.OnStopJump += () => stoppedJump = true;
 
+        jumpingAgent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
         OpenTraversal(jumpingAgent);
         jumpingAgent.Motor.Handler.Jump!.IsJumping = true;
-        jumpingAgent.Motor.SyncTraversalState(new TrekCondition { Medium = TraversalMedium.Gas });
 
         jumpingAgent.Motor.FinalizeTraversal(
             jumpingAgent.Position,

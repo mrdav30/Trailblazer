@@ -6,7 +6,7 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Phases 1–5 are complete. Next up is Phase 6, flight commitment.**
+**Phases 1–6 are complete. Next up is Phase 7, grips and mantle exits.**
 This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger contract from either dimension and keep differences that
@@ -392,16 +392,80 @@ swimming. The smaller 90° difference is tracked in
 
 ## Phase 6 — Commit flight changes
 
-Spatial `UpdateFlightState` can enable Fly and clear Fall and jump holds
-during preparation. Follow the planar commit boundary. Prepare flight during
-a fall or held jump, abort, then retry without permission. Compare with a
-control that never requested flight. Verify authorized entry, permission
-loss, exit and replay through standalone and integrated motors. In
-[NavMotor](../site/guides/NavMotor.md#the-two-phase-frame-contract), show
-when the host can observe a committed mode change.
+**Complete.** At `716b3b4` a discarded flight step erased a fall, shortened
+the next held jump step from ¼ to 7/32 unit and exposed flight before the
+host accepted it. [Standalone tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/FlightCommit.Tests.cs)
+compare the denied retry with an actor that never tried to fly.
+
+- [Spatial flight](../site/guides/NavMotor.md#controlled-flight) now follows
+  the planar prepare and commit boundary. `HasPendingFlight` replaces the
+  eager mode change during steering, approach and support checks. Finalizing
+  in Gas publishes flight and ends the fall or hold without refunding a jump.
+  An accepted hover can have zero displacement. Abort keeps the prior mode.
+- [Navigator](../site/guides/Navigator.md#recognize-a-flight-change-in-3d)
+  faces the proposed direction immediately. Hosts read `IsFlying` after
+  commit. A pre-step sync can end flight. Immediate sync during resolution
+  rejects before changing the contact. The existing grip callback takes
+  control immediately. Phase 7 owns grip admission and recovery.
+- Both vertical modes use `FlightControl` for ascent, descent and gravity
+  compensation. Neither treats a floor correction as takeoff speed. Spatial
+  steering still uses the actor's local axes and trek rate. Top-down uses a
+  planar speed limit and has no vertical support test.
+- [Gravitas](../site/guides/Gravitas.md#fly-clear-of-a-nearby-floor) resolves
+  a ceiling-clipped takeoff beside an identical host lift. Only the actor
+  separating under its own power leaves support. The test restores the
+  clipped flyer and withdraws permission on the next step.
+- Compatible profiles and direct slot edits keep committed flight and Move
+  velocity. JSON and MemoryPack restore the accepted state. The proposal
+  needs no new record. See [migration](../MIGRATION.md#commit-flight-after-resolving-motion).
+  Landing ends airborne braking even on a steep ramp. Failed landing or
+  fall-stop observers no longer leave a completed fall blocking a jump.
+
+### Phase 6 verification
+
+Windows and Linux (WSL) each passed 4,518 Release and 4,339 ReleaseLean
+tests with local LSF sources. Core and Gravitas reached 100% reported
+line, branch and executable-method coverage in all four runs. DocFX
+built without warnings. Pages validation checked 510 rendered pages and
+36 required files. The updated guides and motor reference fit both
+390 px and 1,280 px previews.
+
+Compared full steps against `716b3b4` on WSL Linux, .NET 10 Release with
+local LSF sources. Use a disposable motor driver in Gas at 32 Hz with
+gravity 8, default Fly tuning, Fast rightward input and full acceptance.
+Repeat with 180° yaw and hover with stationary input. Alternate the request
+or `CanFly` on odd frames to get 32 flight steps per 64-frame cycle. For
+denial hold `CanFly` off. Reuse the Phase 5 walk, hold and swim controls.
+
+Run `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 2048 fly hover toggle deny loss turned`
+and repeat on CPU 3. Warm 64 cycles, then time 2,048 cycles from
+`Simulate` through `LateSimulate`. Eight process pairs per CPU alternated
+revision and case order. All nine loops measured **0 B** and matched
+their baseline traces. These workloads exclude the corrected landings
+and aborts. Flight now skips ordinary steering and the identity rotation
+path avoids two transforms.
+
+| Median ns per frame | Baseline CPU 2 / 3 | Phase 6 CPU 2 / 3 |
+| --- | ---: | ---: |
+| Straight flight | 1,456 / 1,441 | 1,007 / 1,007 |
+| Hover | 967 / 945 | 890 / 907 |
+| Alternating request | 1,249 / 1,251 | 1,010 / 1,044 |
+| Alternating permission | 1,250 / 1,236 | 1,028 / 1,059 |
+| Denied | 1,174 / 1,138 | 1,110 / 1,137 |
+| 180° yaw | 1,447 / 1,416 | 1,374 / 1,394 |
+| Walk | 1,157 / 1,153 | 1,113 / 1,134 |
+| Held jump | 1,013 / 1,005 | 1,012 / 1,023 |
+| Swim | 1,056 / 1,043 | 1,040 / 1,025 |
+
+Held jump varied by CPU with overlapping ranges. Paired median changes
+were +1.25% and −0.06%. Recheck the control if a slowdown repeats across
+both CPUs after a change to flight admission or jump timing.
 
 ## Phase 7 — Validate grips and mantle exits
 
+- Check the immediate flight-to-grip handoff on abort and a throwing
+  `OnStartClimb`. Keep modes exclusive and compare callback timing with
+  planar grip commitment.
 - Replace a ladder with a ledge under the same ID, then repeat after restore.
   Spatial `IsCompatibleClimbAffordance` accepts equal IDs early. Compare
   side-view kind and lifetime checks. Distinguish a moving ladder from a

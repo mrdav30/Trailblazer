@@ -719,7 +719,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private bool UsesThreeDimensionalFacing() =>
         Motor == null
-        || Motor.IsFlying
+        || (Motor.TraversalInProgress ? Motor.HasPendingFlight : Motor.IsFlying)
         || Motor.IsClimbing
         || Motor.Handler.Water?.IsSwimming == true;
 
@@ -1007,6 +1007,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     /// <remarks>
     /// Make sure to update this before the next <see cref="CommitFrameMotion"/> so <see cref="NavMotor.FinalizeTraversal"/> can update its state.
+    /// During an open traversal, leave <paramref name="updateMotorState"/> false for commit.
     /// If the motor must see the new snapshot before the next <see cref="Simulate"/>, either pass
     /// <paramref name="updateMotorState"/> as <c>true</c> or call <see cref="SyncCurrentTrekConditionToMotor"/>.
     /// </remarks>
@@ -1027,6 +1028,8 @@ public abstract partial class Navigator : INavigate, IRecordable
         if (!IsActive)
             return;
 
+        if (updateMotorState)
+            Motor!.Handler.RequireClosedTraversal();
         _frameCondition.Medium = medium ?? _frameCondition.Medium;
         _steering?.ValidateActualMedium(_frameCondition.Medium);
         _frameCondition.SurfaceLevel = surfaceLevel ?? _frameCondition.SurfaceLevel;
@@ -1055,12 +1058,15 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     /// <param name="state">The new traversal condition to apply.</param>
     /// <param name="updateMotorState">Flags whether or not to immediately sync the new traversal snapshot into the motor before the next traversal step.</param>
+    /// <exception cref="InvalidOperationException">An immediate update requires an active Navigator with no open traversal.</exception>
     public virtual void ReplaceTrekCondition(TrekCondition state, bool updateMotorState)
     {
         ChronicleGuard.ThrowIfTrue(
             updateMotorState && !IsActive,
             message: "Navigator must be Setup and Initialized before syncing traversal state to the motor.");
 
+        if (updateMotorState)
+            Motor!.Handler.RequireClosedTraversal();
         _frameCondition = state.Clone();
         _steering?.ValidateActualMedium(_frameCondition.Medium);
         if (updateMotorState)

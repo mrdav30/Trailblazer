@@ -20,7 +20,7 @@ public enum NavigationGuideStatus : byte
     InvalidProfile = 3,
     /// <summary>The start endpoint could not be resolved.</summary>
     InvalidStart = 4,
-    /// <summary>The end endpoint could not be resolved.</summary>
+    /// <summary>The endpoint could not be resolved or the accepted landing does not satisfy a held action.</summary>
     InvalidEnd = 5,
     /// <summary>No route exists between the resolved endpoints.</summary>
     NoPath = 6,
@@ -34,7 +34,7 @@ public enum NavigationGuideStatus : byte
     Stale = 10,
     /// <summary>The actual foot position requires bounded local field recovery.</summary>
     LocalRecoveryRequired = 11,
-    /// <summary>A scheduled request or planar guide operation is waiting for progress.</summary>
+    /// <summary>A scheduled request or guide operation is waiting for progress, including a held A* action.</summary>
     Pending = 12,
     /// <summary>The scheduled request was cancelled before completion.</summary>
     Cancelled = 13

@@ -94,17 +94,10 @@ public readonly struct NavigationGuideLease : IDisposable
         return _inner?.TryGetCurrentStep(_generation, connectorOrigin, out step) ?? NavigationGuideStatus.Stale;
     }
 
-    /// <summary>Advances one ordinary movement step; a pending action cannot be crossed.</summary>
+    /// <summary>Advances one ordinary step. A valid held action returns Pending without moving the cursor.</summary>
     public NavigationGuideStatus TryAdvanceStep()
     {
-        return _inner == null
-            ? NavigationGuideStatus.Stale
-            : NavigationGuideStatusMapper.ToPublic(
-                _inner.TryAdvanceWaypoint(_generation));
-    }
-
-    internal NavigationGuideStatus TryAdvancePlanarStep()
-    {
+        // Pending here is a valid action hold. The terminal query mapper treats unfinished work as stale.
         NavigationAStarQueryStatus status = _inner?.TryAdvanceWaypoint(_generation) ?? NavigationAStarQueryStatus.Stale;
         return status == NavigationAStarQueryStatus.Pending
             ? NavigationGuideStatus.Pending
@@ -123,7 +116,7 @@ public readonly struct NavigationGuideLease : IDisposable
         return NavigationGuideStatus.Success;
     }
 
-    /// <summary>Completes the exact current pending semantic action.</summary>
+    /// <summary>Completes the exact held action once, after the host confirms arrival at its destination.</summary>
     public NavigationGuideStatus CompletePendingTransition(
         in NavigationTransitionInstruction instruction) =>
         _inner == null

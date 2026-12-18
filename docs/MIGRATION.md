@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Commit a guided landing before completing the action
+
+Rebuild hosts and adapters together. Move spatial
+`navigator.CompletePendingTransition(action)` from before
+`navigator.CommitFrameMotion()` to after it. Resolve the accepted root and
+report contact before commit. Match the exact destination foot and medium. Solid
+needs walkable support. Gas and Liquid need the corresponding Fly or Swim
+capability and an enabled, permitted Fly or Water module.
+
+- On `InvalidEnd`, keep the same instruction. Commit a corrected landing or
+  restore permission and retry. Avoid repeating one-time gameplay effects.
+- Direct spatial A* callers now get `Pending` from `guide.TryAdvanceStep()` at a
+  held action. Keep the lease instead of treating this as `Stale`. Direct
+  callers still verify arrival themselves.
+- No record conversion is required for this change. Pending instructions remain
+  transient. Regenerate replays that relied on early completion or reacquired a
+  lease on a valid hold. See the
+  [host loop](site/guides/Navigator.md#pending-transition).
+
 ### Commit spatial grips and renew mantle clearance
 
 Rebuild hosts and adapters together. `ClimbAffordanceSnapshot` and

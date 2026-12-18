@@ -233,8 +233,10 @@ as arrival.
 
 ## Completion And Cancellation
 
-Completion delegates to the active producing lease. Only the exact current
-instruction can advance it.
+[Navigator](Navigator.md#pending-transition) checks the accepted landing and
+current permissions first. A live action that fails this check returns
+`InvalidEnd` and keeps the source route medium. Steering delegates completion to
+the producing lease. Only the exact current instruction can advance it.
 
 `StopMove()` and `Arrive()` release active guidance and notify the bound
 Navigator so a surfaced pending action is cancelled too. A stale steering object
@@ -245,7 +247,8 @@ While a pending action is current:
 
 - `CapacityExceeded` from transient graph-lease pressure keeps it held for
   retry;
-- `Stale` cancels the old guidance so ordinary repath logic can run;
+- a stale publication prevents completion and cancels the hold on the next
+  Navigator simulation;
 - mismatch or duplicate completion does not move the cursor.
 
 ## Repath And Publication

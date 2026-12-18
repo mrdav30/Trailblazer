@@ -814,9 +814,9 @@ public class NavigatorTests : IDisposable
 
         int plannedTransitionInvalidations = 0;
         navigator.Steering!.Events.OnInvalidPath += () => plannedTransitionInvalidations++;
+        navigator.SetAirborne();
         if (scheduled)
         {
-            navigator.SetTrekCondition(medium: TraversalMedium.Gas, updateMotorState: false);
             navigator.PendingTransition.Should().Be(pending);
             navigator.Steering.ShouldMove.Should().BeTrue();
             navigator.Steering.HasNavigationGuidance.Should().BeTrue();
@@ -827,6 +827,9 @@ public class NavigatorTests : IDisposable
             .Should().Be(NavigationGuideStatus.Stale);
         navigator.PendingTransition.Should().Be(pending);
 
+        navigator.CompletePendingTransition(pending).Should().Be(NavigationGuideStatus.InvalidEnd);
+        navigator.ResolveAcceptedFramePosition(pending.DestinationPosition + Vector3d.Up * profile.Shape.RootToFootOffsetY);
+        navigator.CommitFrameMotion();
         navigator.CompletePendingTransition(pending)
             .Should().Be(NavigationGuideStatus.Success);
         navigator.PendingTransition.Should().BeNull();
@@ -836,11 +839,10 @@ public class NavigatorTests : IDisposable
             .Traversal.StartMedium.Should().Be(TraversalMedium.Gas);
 
         plannedTransitionInvalidations.Should().Be(0);
-        if (scheduled)
-        {
-            navigator.Steering!.StopMove();
-            navigator.SetTrekCondition(medium: TraversalMedium.Solid, updateMotorState: false);
-        }
+        navigator.Steering!.StopMove();
+        navigator.SetTestPosition(startRoot);
+        navigator.SetGroundContact(start.Y, Vector3d.Up, updateMotorState: true);
+        TestWorld.Context.Simulate();
 
         navigator.ApplyGuidedTrekRequest(query, rate: TrekRate.Moderate);
         AwaitScheduled();
@@ -881,7 +883,7 @@ public class NavigatorTests : IDisposable
             maxStepUp: Fixed64.Zero,
             maxDropDown: Fixed64.Zero,
             allowedMedia: TraversalMedia.Solid | TraversalMedia.Gas,
-            capabilities: TraversalCapability.None);
+            capabilities: TraversalCapability.Fly);
         var navigator = CreateNavigator(start, profile: profile);
         var query = new PathQuery(
             new NavigationEndpoint(start, "navigator-transition"),
@@ -919,8 +921,10 @@ public class NavigatorTests : IDisposable
         navigator.Simulate();
         NavigationTransitionInstruction pending = navigator.PendingTransition!.Value;
 
+        navigator.ResolveAcceptedFramePosition(pending.DestinationPosition);
+        navigator.SetAirborne();
+        navigator.CommitFrameMotion();
         TestWorld.Context.Simulate();
-        navigator.SetTestPosition(pending.DestinationPosition);
         navigator.CompletePendingTransition(pending)
             .Should().Be(NavigationGuideStatus.Success);
         steering.CurrentQuery!.Value.Traversal.StartMedium
@@ -981,6 +985,11 @@ public class NavigatorTests : IDisposable
 
             navigator.PendingTransition.Should().Be(pending);
             navigator.FrameRequest.Direction.Should().Be(Vector3d.Zero);
+            navigator.CompletePendingTransition(pending).Should().Be(algorithm == PathAlgorithm.AStar
+                ? NavigationGuideStatus.CapacityExceeded : NavigationGuideStatus.InvalidEnd);
+            navigator.ResolveAcceptedFramePosition(pending.DestinationPosition + Vector3d.Up * profile.Shape.RootToFootOffsetY);
+            navigator.SetAirborne();
+            navigator.CommitFrameMotion();
             navigator.CompletePendingTransition(pending)
                 .Should().Be(algorithm == PathAlgorithm.AStar
                     ? NavigationGuideStatus.CapacityExceeded
@@ -998,8 +1007,10 @@ public class NavigatorTests : IDisposable
         navigator.PendingTransition.Should().BeNull();
     }
 
-    [Fact]
-    public void Simulate_ShouldCancelAHeldTransitionAfterItsGraphDependencyBecomesStale()
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void ClimbCallbackCannotCertifyAnUncommittedExitMedium(PathAlgorithm algorithm)
     {
         (Vector3d start, Vector3d end, _) = PublishTransitionGraph();
         NavigationAgentProfile profile = PathTestFactory.DefaultNavigationProfile;
@@ -1012,7 +1023,44 @@ public class NavigatorTests : IDisposable
             profile,
             new NavigationAreaPolicyKey("navigator-test", 1),
             new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Gas),
-            PathAlgorithm.AStar,
+            algorithm,
+            new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 32),
+            allowTransitions: true);
+        navigator.ApplyGuidedTrekRequest(query);
+        var motor = navigator.Motor!;
+        motor.Handler.Climb!.ClimbResolver = new NavigatorClimbResolver();
+        motor.Events.OnStartClimb = _ => navigator.SetAirborne();
+        navigator.Simulate();
+        var action = navigator.PendingTransition!.Value;
+        navigator.ResolveAcceptedFramePosition(action.DestinationPosition + Vector3d.Up * profile.Shape.RootToFootOffsetY);
+        navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Up);
+        navigator.CommitFrameMotion();
+        motor.CurrentState.Medium.Should().Be(TraversalMedium.Solid);
+        navigator.LastCommittedCell!.Value.Medium.Should().Be(TraversalMedium.Solid);
+        navigator.SyncCurrentTrekConditionToMotor();
+        motor.CurrentState.Medium.Should().Be(TraversalMedium.Gas);
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        navigator.PendingTransition.Should().Be(action);
+        navigator.Reset();
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void Simulate_ShouldCancelAHeldTransitionAfterItsGraphDependencyBecomesStale(PathAlgorithm algorithm)
+    {
+        (Vector3d start, Vector3d end, _) = PublishTransitionGraph();
+        NavigationAgentProfile profile = PathTestFactory.DefaultNavigationProfile;
+        var navigator = CreateNavigator(
+            start + Vector3d.Up * profile.Shape.RootToFootOffsetY,
+            profile: profile);
+        var query = new PathQuery(
+            new NavigationEndpoint(start, "navigator-transition"),
+            new NavigationEndpoint(end, "navigator-transition"),
+            profile,
+            new NavigationAreaPolicyKey("navigator-test", 1),
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Gas),
+            algorithm,
             new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 32),
             allowTransitions: true);
         navigator.ApplyGuidedTrekRequest(query);
@@ -1035,6 +1083,7 @@ public class NavigatorTests : IDisposable
 
         TestWorld.Context.Pathing.Admit(overlay).Should().BeTrue();
         GuidedPathTestScene.AdvanceUntilApplied(TestWorld.Context, overlay.Receipt);
+        navigator.CompletePendingTransition(pending).Should().Be(NavigationGuideStatus.Stale);
         navigator.Simulate();
 
         navigator.PendingTransition.Should().BeNull();

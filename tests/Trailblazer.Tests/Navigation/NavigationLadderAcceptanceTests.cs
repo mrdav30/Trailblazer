@@ -96,17 +96,14 @@ public sealed class NavigationLadderAcceptanceTests
             motor.IsClimbing.Should().BeTrue();
 
             hostAction.ResolveNextFrame(navigator);
+            if (frame == ClimbFrameCount)
+                navigator.ConstrainTestMotionToSurface(scenario.DestinationFoot.Y);
             navigator.CommitFrameMotion();
             navigator.Position.Should().Be(ExpectedClimbPosition(scenario, frame));
         }
 
         hostAction.Complete(navigator).Should().Be(NavigationGuideStatus.Success);
         hostAction.Complete(navigator).Should().Be(NavigationGuideStatus.Stale);
-        navigator.ConstrainTestMotionToSurface(scenario.DestinationFoot.Y);
-        navigator.SetGroundContact(
-            scenario.DestinationFoot.Y,
-            Vector3d.Up,
-            updateMotorState: true);
 
         int continuationFrames = SimulateUntilArrival(
             scenario,

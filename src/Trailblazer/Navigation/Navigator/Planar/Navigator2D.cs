@@ -408,7 +408,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             return;
         }
         bool arrived = route.CurrentStepIndex == route.StepCount - 1;
-        var status = route.TryAdvancePlanarStep();
+        var status = route.TryAdvanceStep();
         if (status != NavigationGuideStatus.Success)
         {
             ApplyGuideStatus(status);

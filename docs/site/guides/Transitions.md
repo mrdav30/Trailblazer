@@ -169,30 +169,37 @@ staleness clock.
 
 ## Guide Completion
 
-A spatial A* `NavigationGuideStep` or Flow `NavigationFlowSample` with
-`HasTransition == true` includes the exact instruction. The lease remains at the
-source action until completion. This fragment assumes `guide` and `step` come
-from the same active lease and that the host action has already executed:
+Imagine a takeoff under a low ceiling. Your actor starts the action, but physics
+stops it just inside the destination cell. Should the guide advance? Keep the
+instruction until the actor reaches the exact exit.
 
-```csharp
-NavigationGuideStatus status =
-    guide.CompletePendingTransition(step.Transition);
-```
+1. **Poll at the source.** Read the instruction from the A* step or Flow sample.
+   A* `TryAdvanceStep()` returns `Pending` at the barrier. Sampling Flow again
+   at the source returns `Success` with the same instruction. Copies of a lease
+   share one cursor.
+2. **Move the actor.** With [Navigator](Navigator.md#pending-transition), keep
+   the surfaced `PendingTransition`. Resolve motion and contact each frame, then
+   commit. The clipped foot leaves the action held even if the actor already
+   reports Gas.
+3. **Retry the landing.** Clear the ceiling and commit the destination foot in
+   Gas. If flight permission has lapsed, `CompletePendingTransition` returns
+   `InvalidEnd`. Restore permission and retry the same instruction while the
+   landing is still valid. The host runs takeoff once.
+4. **Resume the guide.** Only `Success` advances the cursor and changes the
+   route medium. A duplicate or another acquisition's stamp returns `Stale`. See
+   the
+   [takeoff tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/NavigationTransitionSimulationTests.cs)
+   for both algorithms.
 
-Only the exact active acquisition/ordinal is accepted. Mismatch, duplicate
-completion, stale publication, or another lease's instruction leaves the cursor
-unchanged.
+With a [direct lease](PathGuides.md#transition-barrier), you own the landing
+checks. Pass the exact instruction to the producing lease's
+`CompletePendingTransition` after accepting the outcome.
 
-For `Navigator`, read `PendingTransition`, perform the host action, call
-`CompletePendingTransition(...)`, then update the host's physical
-`TrekCondition`/position to the destination state before continuing.
-
-For `Navigator2D`, submit the held instruction and host target with
-`PrepareActionFrameMotion`, then commit the accepted pose with
-`CommitFrameMotion`. Call `CompletePendingTransition` once the destination
-anchor is accepted. Supply fresh flight permission at a Gas departure or arrival
-and fresh water contact for Liquid. A rejected landing leaves the source medium
-active.
+With [Navigator2D](Navigator.md), use `PrepareActionFrameMotion` for each host
+target and `CommitFrameMotion` for its accepted pose. Complete at the
+destination center with fresh evidence. Supply flight permission at a Gas
+departure or arrival and water contact for Liquid. A rejected landing keeps the
+source medium active.
 
 ## Locomotion Hints
 

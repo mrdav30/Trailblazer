@@ -380,9 +380,11 @@ gameplay action succeeded.
 
 Ladders, jumps, and other semantic actions remain host owned. Approach the exact
 surfaced action, perform bounded physical movement, and complete its exact
-instruction only after the accepted pose satisfies the action. A blocked climb
-must not be reported complete just because the requested target was valid. See
-[Transitions](Transitions.md) and [Path Guides](PathGuides.md).
+instruction only after the accepted pose satisfies the action. For a guided 3D
+ladder, finish the shared prepare, resolve and commit sequence before calling
+`CompletePendingTransition`. A wall can clip the step, or the foot can reach a
+Solid exit without walkable support. Both return `InvalidEnd`. Keep the same
+instruction and [retry the landing](Transitions.md#guide-completion).
 
 ## Change posture and restore state
 

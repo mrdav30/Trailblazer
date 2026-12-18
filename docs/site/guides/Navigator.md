@@ -914,9 +914,10 @@ refreshes update the property without repeating the entry callback. Setup,
 querying, guide sampling, and `Simulate()` never publish this notification.
 
 The spatial controller samples the winning physical registration on every motion
-commit, including a stationary frame. A grounded root exactly at the feet
-samples the body side of a shared floor. The winning registration supplies the
-map binding. See
+commit, including a stationary frame. Contact changes from motor callbacks apply
+to the next frame. The cell reports the medium accepted this frame. A grounded
+root exactly at the feet samples the body side of a shared floor. The winning
+registration supplies the map binding. See
 [named map bindings](NavigationMaps.md#binding-named-registrations).
 
 Both spatial and planar movement retain the exact GridForge ticket they acquire
@@ -987,37 +988,47 @@ has a value:
 - ordinary guide sampling is blocked;
 - the producing lease remains at the source action.
 
-The following controller-loop fragment names host-owned action/state functions
-as placeholders:
+Resolve the host action over as many frames as it takes. In this spatial loop
+fragment, `nav.Simulate()` just ran. The host helper `ResolveActionFrame`
+supplies the accepted root and contact for this frame. `HandleCompletion`
+decides whether to resume, retry or cancel.
 
 ```csharp
-NavigationTransitionInstruction? pending = navigator.PendingTransition;
-if (pending.HasValue)
+if (nav.PendingTransition is { } action)
 {
-    PerformHostAction(pending.Value);
+    ResolveActionFrame(nav, action);
+    nav.CommitFrameMotion();
 
-    NavigationGuideStatus status =
-        navigator.CompletePendingTransition(pending.Value);
-
-    if (status == NavigationGuideStatus.Success)
+    var target = action.DestinationPosition;
+    if (nav.FootPosition == target)
     {
-        // Commit host position/contact/medium to the instruction destination
-        // before the next simulation step.
+        var status = nav
+            .CompletePendingTransition(action);
+        HandleCompletion(status);
     }
 }
 ```
 
-Completion is the host assertion that the action happened. Trailblazer advances
-the guide and updates durable query start-medium intent from the exact completed
-instruction, but it does not rewrite the host's `TrekCondition`, teleport a
-body, run animation, or change engine physics.
+`DestinationPosition` is the foot target. For a root target, add
+`Vector3d.Up * nav.NavigationProfile.Shape.RootToFootOffsetY`. Commit the
+destination medium with the pose. Check the exit again if conditions change
+before completion.
 
-Only assert completion after the host has accepted the action's outcome. A
-blocked ladder or dismount remains pending; requested height alone is not
-evidence of a completed climb.
+| Exit   | What the actor needs                                        |
+| ------ | ----------------------------------------------------------- |
+| Solid  | Walkable support with the committed normal.                 |
+| Gas    | Fly capability and an enabled Fly module with `CanFly`.     |
+| Liquid | Swim capability and an enabled Water module with `CanSwim`. |
+
+On success the guide advances once and adopts the destination medium. Completion
+leaves the accepted pose and occupancy alone. See the
+[clipped takeoff walkthrough](Transitions.md#guide-completion).
 
 ## Failure Semantics
 
+- `InvalidEnd` keeps the same action pending. Finish any open frame, commit the
+  correct landing or restore permission, then retry. Avoid replaying one-time
+  effects.
 - A mismatched, copied-from-another-lease, duplicate, or stale instruction does
   not advance the cursor.
 - A relevant publication makes completion return `Stale`. The old action stays
@@ -1027,11 +1038,9 @@ evidence of a completed climb.
 - `StopMove()`, `Arrive()`, a new manual/guided request, load, reset, or
   disposal cancels the surfaced action and releases its guide.
 
-Exact-medium validation occurs when `ApplyGuidedTrekRequest(...)` starts the
-session. Navigator does not automatically reread and repair the host medium on
-later ordinary repaths: those update start position while retaining the current
-query medium. The host must synchronize `TrekCondition` after an action and
-construct any later query for its real physical medium.
+Start a guided request in the actor's physical medium. While an action is held,
+the physical medium may change before the route medium does. Ordinary repaths
+retain the route medium until successful completion.
 
 ## Locomotion Hints
 

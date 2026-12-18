@@ -115,6 +115,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     protected TrekRequest _frameRequest = new();
 
     private NavigationTransitionInstruction? _pendingTransition;
+    private bool _acceptedTransitionLanding;
 
     private NavigationCommittedCellState? _lastCommittedCell;
 
@@ -123,7 +124,10 @@ public abstract partial class Navigator : INavigate, IRecordable
     // A grounded root placed exactly at the feet belongs to the body side of the floor.
     // A generic closed-point pick can legitimately select the cell immediately below it.
     internal Vector3d OccupancySample(Vector3d position, NavigationAgentProfile profile) =>
-        profile.Shape.RootToFootOffsetY == Fixed64.Zero && _frameCondition.Medium == TraversalMedium.Solid
+        OccupancySample(position, profile, _frameCondition.Medium);
+
+    private static Vector3d OccupancySample(Vector3d position, NavigationAgentProfile profile, TraversalMedium medium) =>
+        profile.Shape.RootToFootOffsetY == Fixed64.Zero && medium == TraversalMedium.Solid
             ? NavigatorOccupancyTracker.AboveFloor(position) : position;
 
     private TrailblazerWorldContext? _context;
@@ -652,21 +656,48 @@ public abstract partial class Navigator : INavigate, IRecordable
     public virtual void ToggleGuidedClimb(bool status)
         => _frameRequest.IsRequestingClimb = status;
 
-    /// <summary>Completes the exact pending semantic action owned by the active guide.</summary>
+    /// <summary>Completes the exact held action after committing its destination foot and medium.</summary>
+    /// <remarks>InvalidEnd keeps a live action available for retry. A Solid exit needs walkable support.
+    /// Gas and Liquid require the matching profile capability and an enabled, permitted Fly or Water module.
+    /// Completion changes guidance only. Commit host motion and contact first.</remarks>
     public virtual NavigationGuideStatus CompletePendingTransition(
         in NavigationTransitionInstruction instruction)
     {
-        if (_pendingTransition == null || Steering == null)
+        if (_pendingTransition is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
             return NavigationGuideStatus.Stale;
 
-        NavigationGuideStatus status = Steering.CompletePendingTransition(instruction);
+        // An invalidated lease must not look retryable. Successful completions validate inside the lease.
+        if (!_acceptedTransitionLanding || Motor!.TraversalInProgress || FootPosition != held.DestinationPosition
+            || !AdmitsTransitionExit(held.DestinationMedium))
+        {
+            var current = Steering!.PendingTransitionGuideStatus;
+            return current == NavigationGuideStatus.Success ? NavigationGuideStatus.InvalidEnd : current;
+        }
+
+        NavigationGuideStatus status = Steering!.CompletePendingTransition(held);
         if (status != NavigationGuideStatus.Success)
             return status;
 
-        TraversalTransitionLocomotionHints hints = _pendingTransition.Value.LocomotionHints;
         _pendingTransition = null;
-        ApplyTransitionLocomotionHints(hints, pending: false);
+        ApplyTransitionLocomotionHints(held.LocomotionHints, pending: false);
         return NavigationGuideStatus.Success;
+    }
+
+    private bool AdmitsTransitionExit(TraversalMedium medium)
+    {
+        var motor = Motor!;
+        if (_frameCondition.Medium != medium || motor.CurrentState.Medium != medium)
+            return false;
+
+        var capabilities = NavigationProfile.Capabilities;
+        return medium switch
+        {
+            TraversalMedium.Gas => (capabilities & TraversalCapability.Fly) != 0
+                && motor.Handler.Fly is { IsEnabled: true, CanFly: true },
+            TraversalMedium.Liquid => (capabilities & TraversalCapability.Swim) != 0
+                && motor.Handler.Water is { IsEnabled: true, CanSwim: true },
+            _ => motor.HasWalkableSupport && _frameCondition.GroundState.GetValueOrDefault().SurfaceNormal == motor.CurrentState.SurfaceNormal
+        };
     }
 
     internal void NotifySteeringSessionEnded()
@@ -766,6 +797,7 @@ public abstract partial class Navigator : INavigate, IRecordable
                 if (transition.HasValue)
                 {
                     _pendingTransition = transition;
+                    _acceptedTransitionLanding = false;
                     ApplyTransitionLocomotionHints(transition.Value.LocomotionHints, pending: true);
                     heading = Vector3d.Zero;
                 }
@@ -870,20 +902,24 @@ public abstract partial class Navigator : INavigate, IRecordable
         _locomotionDisplacement = Vector3d.Zero;
 
         var motor = Motor!;
+        var foot = FootPosition;
+        // Motor subscribers can already report contact for the next frame. Publish this commit's
+        // medium consistently to both the held action and committed-cell observers.
+        var medium = _frameCondition.Medium;
         try
         {
-            motor.FinalizeTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: FootPosition,
+            motor.FinalizeTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: foot,
                 acceptedExternalDisplacement: acceptedExternalDisplacement);
         }
         finally
         {
             // A jump subscriber can throw after the motor has committed. Earlier failures remain abortable.
             if (!motor.TraversalInProgress)
-                FinishCommittedFrame();
+                FinishCommittedFrame(foot, medium);
         }
     }
 
-    private void FinishCommittedFrame()
+    private void FinishCommittedFrame(in Vector3d foot, TraversalMedium medium)
     {
         // If the object is currently following a guided path,
         // reset only the transient request state to preserve path-following values.
@@ -892,7 +928,13 @@ public abstract partial class Navigator : INavigate, IRecordable
         else
             _frameRequest.Reset();
 
-        RebuildCommittedCellState(emitChange: true);
+        // Compare the exact foot since action points may be off-center or on a shared face.
+        if (_pendingTransition is NavigationTransitionInstruction held)
+            _acceptedTransitionLanding = foot == held.DestinationPosition
+                && medium == held.DestinationMedium
+                && (medium != TraversalMedium.Solid || Motor!.HasWalkableSupport);
+
+        RebuildCommittedCellState(medium, emitChange: true);
     }
 
     /// <summary>
@@ -1174,10 +1216,10 @@ public abstract partial class Navigator : INavigate, IRecordable
         return _context;
     }
 
-    private void RebuildCommittedCellState(bool emitChange)
+    private void RebuildCommittedCellState(TraversalMedium medium, bool emitChange)
     {
         NavigationCommittedCellResolveStatus status = TryResolveCommittedCellState(
-            out NavigationCommittedCellState resolved);
+            medium, out NavigationCommittedCellState resolved);
         if (status == NavigationCommittedCellResolveStatus.Unavailable)
             return;
 
@@ -1193,12 +1235,13 @@ public abstract partial class Navigator : INavigate, IRecordable
     }
 
     private NavigationCommittedCellResolveStatus TryResolveCommittedCellState(
+        TraversalMedium medium,
         out NavigationCommittedCellState state)
     {
         TrailblazerWorldContext context = RequireContext();
         if (!NavigatorOccupancyTracker.TryResolveVoxel(
                 context.World,
-                OccupancySample(Position, NavigationProfile),
+                OccupancySample(Position, NavigationProfile, medium),
                 out VoxelGrid? grid,
                 out Voxel? voxel))
         {
@@ -1221,7 +1264,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         state = new NavigationCommittedCellState(
             address,
             area,
-            _frameCondition.Medium,
+            medium,
             graphVersion,
             _steering?.AreaPolicyForCommit,
             context.FrameCount);

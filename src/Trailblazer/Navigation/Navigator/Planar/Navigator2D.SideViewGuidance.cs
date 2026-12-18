@@ -212,7 +212,7 @@ public abstract partial class Navigator2D
             if (_sideViewStagePrepared && IsGrounded
                 && IsAcceptedRegionalArrival(guide, acceptedMapId, acceptedRegionalSegment))
             {
-                var arrivalStatus = guide.TryAdvancePlanarStep();
+                var arrivalStatus = guide.TryAdvanceStep();
                 ApplyGuideStatus(arrivalStatus);
                 if (arrivalStatus == NavigationGuideStatus.Success)
                     FinishArrival();

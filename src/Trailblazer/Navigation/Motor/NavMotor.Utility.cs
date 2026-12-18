@@ -34,6 +34,9 @@ public partial class NavMotor
         return absAngle > Handler.Move.SlopeLimit - Fixed64.Epsilon;
     }
 
+    internal bool HasWalkableSupport =>
+        IsOnSolid && CurrentState.SurfaceNormal.Y > Fixed64.Zero && !IsTooSteep(CurrentState.SlopeAngle);
+
     /// <summary>
     /// Checks if the object is on a sloped surface that is not considered too steep.
     /// </summary>

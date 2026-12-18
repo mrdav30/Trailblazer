@@ -412,8 +412,12 @@ action token. On load:
 - no guide is reacquired during population;
 - the next fixed-step request resolves against current published world state.
 
-The host should separately persist its own gameplay/animation state if an action
-must resume at an application level.
+For example, a spatial takeoff clipped in Gas reloads at the saved pose in Gas.
+The route starts from that physical state. A planar action retains the source
+medium until completion. Neither controller saves landing proof. For a clean
+checkpoint, save before starting or after completing the action. If you save
+midway, store one-time gameplay effects separately and use only a newly surfaced
+instruction after load.
 
 ## Canonical Defaults
 

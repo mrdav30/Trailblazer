@@ -17,13 +17,16 @@ namespace Trailblazer.Tests.Pathing.Graph;
 public sealed class NavigationTransitionGuideTests
 {
     [Theory]
-    [InlineData(PathAlgorithm.AStar)]
-    [InlineData(PathAlgorithm.FlowField)]
-    public void FrozenCohort_TransitionCompletionAndMedium_ShouldBelongToEachLease(PathAlgorithm algorithm)
+    [InlineData(PathAlgorithm.AStar, TraversalTransitionType.Takeoff)]
+    [InlineData(PathAlgorithm.FlowField, TraversalTransitionType.Takeoff)]
+    [InlineData(PathAlgorithm.AStar, TraversalTransitionType.Climb)]
+    [InlineData(PathAlgorithm.FlowField, TraversalTransitionType.Climb)]
+    public void FrozenCohort_TransitionCompletionAndMedium_ShouldBelongToEachLease(
+        PathAlgorithm algorithm, TraversalTransitionType type)
     {
         VoxelIndex from = default;
         var to = new VoxelIndex(2, 0, 0);
-        var transition = new TraversalTransitionDefinition("cohort-takeoff", TraversalTransitionType.Takeoff,
+        var transition = new TraversalTransitionDefinition("cohort-action", type,
             from, TraversalMedium.Solid, new NavigationCellAddress("map", to), TraversalMedium.Gas, actionCost: Fixed64.One);
         using TrailblazerWorldContext context = CreateTransitionContext(from, Cell(TraversalMedia.Solid),
             to, Cell(TraversalMedia.Gas), transition);
@@ -61,13 +64,30 @@ public sealed class NavigationTransitionGuideTests
             firstStep.Position.Should().Be(ordinaryAnchor.Position);
             first.HasConnector.Should().BeFalse();
             NavigationGuideStep secondStep = GuidedPathTestScene.AdvanceToTransition(second);
+            var copy = first;
+            int held = first.CurrentStepIndex;
+            copy.TryAdvanceStep().Should().Be(NavigationGuideStatus.Pending);
+            first.TryAdvanceStep().Should().Be(NavigationGuideStatus.Pending);
+            copy.CurrentStepIndex.Should().Be(held);
+            copy.TryGetCurrentStep(out var action).Should().Be(NavigationGuideStatus.Success);
+            action.Transition.Should().Be(firstStep.Transition);
             second.CompletePendingTransition(firstStep.Transition).Should().Be(NavigationGuideStatus.Stale);
-            first.CompletePendingTransition(firstStep.Transition).Should().Be(NavigationGuideStatus.Success);
+            copy.CompletePendingTransition(firstStep.Transition).Should().Be(NavigationGuideStatus.Success);
+            first.CompletePendingTransition(action.Transition).Should().Be(NavigationGuideStatus.Stale);
             second.TryGetCurrentStep(out NavigationGuideStep secondPending).Should().Be(NavigationGuideStatus.Success);
             first.TryGetCurrentStep(out NavigationGuideStep firstDone).Should().Be(NavigationGuideStatus.Success);
             secondPending.Medium.Should().Be(TraversalMedium.Solid);
             firstDone.Medium.Should().Be(TraversalMedium.Gas);
-            second.CompletePendingTransition(secondStep.Transition).Should().Be(NavigationGuideStatus.Success);
+            if (type == TraversalTransitionType.Climb)
+            {
+                RemoveHeldLadder();
+                second.TryAdvanceStep().Should().Be(NavigationGuideStatus.Stale);
+                second.CompletePendingTransition(secondStep.Transition).Should().Be(NavigationGuideStatus.Stale);
+            }
+            else
+                second.CompletePendingTransition(secondStep.Transition).Should().Be(NavigationGuideStatus.Success);
+            first.Dispose();
+            copy.TryAdvanceStep().Should().Be(NavigationGuideStatus.Stale);
         }
         else
         {
@@ -78,13 +98,33 @@ public sealed class NavigationTransitionGuideTests
             first.TrySample(start, GenerousSampleBudget, out NavigationFlowSample firstSample).Should().Be(NavigationGuideStatus.Success);
             second.TrySample(start, GenerousSampleBudget, out NavigationFlowSample secondSample).Should().Be(NavigationGuideStatus.Success);
             firstSample.HasTransition.Should().BeTrue();
+            var copy = first;
+            copy.TrySample(start, GenerousSampleBudget, out var action).Should().Be(NavigationGuideStatus.Success);
+            action.Transition.Should().Be(firstSample.Transition);
             second.CompletePendingTransition(firstSample.Transition).Should().Be(NavigationGuideStatus.Stale);
-            first.CompletePendingTransition(firstSample.Transition).Should().Be(NavigationGuideStatus.Success);
+            copy.CompletePendingTransition(firstSample.Transition).Should().Be(NavigationGuideStatus.Success);
+            first.CompletePendingTransition(action.Transition).Should().Be(NavigationGuideStatus.Stale);
             second.TrySample(start, GenerousSampleBudget, out NavigationFlowSample secondPending).Should().Be(NavigationGuideStatus.Success);
             first.TrySample(end, GenerousSampleBudget, out NavigationFlowSample firstDone).Should().Be(NavigationGuideStatus.Success);
             secondPending.Medium.Should().Be(TraversalMedium.Solid);
             firstDone.Medium.Should().Be(TraversalMedium.Gas);
-            second.CompletePendingTransition(secondSample.Transition).Should().Be(NavigationGuideStatus.Success);
+            if (type == TraversalTransitionType.Climb)
+            {
+                RemoveHeldLadder();
+                second.TrySample(start, GenerousSampleBudget, out _).Should().Be(NavigationGuideStatus.Stale);
+                second.CompletePendingTransition(secondSample.Transition).Should().Be(NavigationGuideStatus.Stale);
+            }
+            else
+                second.CompletePendingTransition(secondSample.Transition).Should().Be(NavigationGuideStatus.Success);
+            first.Dispose();
+            copy.TrySample(start, GenerousSampleBudget, out _).Should().Be(NavigationGuideStatus.Stale);
+        }
+
+        void RemoveHeldLadder()
+        {
+            var remove = new NavigationMapRemoveOperation("map", 3, context.FrameCount + 1);
+            context.Pathing.Admit(remove).Should().BeTrue();
+            GuidedPathTestScene.AdvanceUntilApplied(context, remove.Receipt);
         }
     }
 
@@ -583,8 +623,8 @@ public sealed class NavigationTransitionGuideTests
             .Should().Be(NavigationGuideStatus.Stale,
                 "an instruction is owned by the exact producing guide lease");
         secondGuide.GetCurrentWaypointOrdinal(secondGeneration).Should().Be(1);
-        publicGuide.TryAdvanceStep().Should().Be(NavigationGuideStatus.Stale,
-            "the copied public lease observes the exact owner status");
+        publicGuide.TryAdvanceStep().Should().Be(NavigationGuideStatus.Pending,
+            "a valid held action cannot advance as an ordinary waypoint");
         guide.TryAdvanceWaypoint(generation).Should().Be(NavigationAStarQueryStatus.Pending);
         guide.GetCurrentWaypointOrdinal(generation).Should().Be(1);
         guide.CompletePendingTransition(

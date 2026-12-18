@@ -224,23 +224,27 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         }
     }
 
-    [Fact]
-    public void BlockedLadder_ShouldNotTreatRequestedHeightAsAnAcceptedActionDestination()
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void BlockedLadder_ShouldNotTreatRequestedHeightAsAnAcceptedActionDestination(PathAlgorithm algorithm)
     {
         using var fixture = new GravitasLadderScenarioFixture(obstructClimb: true);
         using GravitasNavigatorActor actor = fixture.CreateActor();
         actor.Navigator.Motor!.Handler.Climb!.ClimbResolver = fixture;
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(PathAlgorithm.AStar), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(algorithm), TrekRate.Fast);
         for (int frame = 0; frame < 512 && fixture.ActionFrames < 2; frame++)
             fixture.Step(actor);
         fixture.ActionFrames.Should().Be(2);
         actor.Navigator.Position.Should().Be(actor.Body.Position3d);
         actor.Navigator.Position.Y.Should().BeLessThan(Fixed64.Half);
         actor.Navigator.PendingTransition.Should().NotBeNull();
-        // Completion is a host assertion, not a physics query. The host must
-        // withhold that assertion when accepted motion has not reached the exit.
-        actor.Navigator.FootPosition.Should().NotBe(
-            actor.Navigator.PendingTransition!.Value.DestinationPosition);
+        var action = actor.Navigator.PendingTransition!.Value;
+        actor.Navigator.FootPosition.Should().NotBe(action.DestinationPosition);
+        var cell = actor.Navigator.LastCommittedCell;
+        actor.Navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        actor.Navigator.PendingTransition.Should().Be(action);
+        actor.Navigator.LastCommittedCell.Should().Be(cell);
         actor.Navigator.Steering!.IsAtDestination.Should().BeFalse();
     }
 

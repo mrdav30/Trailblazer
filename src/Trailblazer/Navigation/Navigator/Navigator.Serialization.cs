@@ -161,7 +161,7 @@ public abstract partial class Navigator
 
             CheckVoxelOccupancy(init: true);
             _lastCommittedCell = null;
-            RebuildCommittedCellState(emitChange: false);
+            RebuildCommittedCellState(_frameCondition.Medium, emitChange: false);
         }
     }
 

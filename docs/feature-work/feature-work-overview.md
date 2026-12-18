@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Spatial Locomotion Parity](2026-12-16-spatial-locomotion-parity-plan.md)
-  - Grips commit after host resolution. Mantles require renewed clearance
-    and walkable support at the exit. Next, complete guided actions.
+  - Guided actions now wait for an accepted landing. Next, replay a whole
+    route across platforms, water, climbing and a checkpoint.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

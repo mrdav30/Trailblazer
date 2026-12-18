@@ -1,6 +1,7 @@
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
+using GridForge.Grids;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Navigation.Motor;
@@ -30,6 +31,251 @@ public sealed class NavigationTransitionSimulationTests
         1_024,
         1_024,
         1_024);
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void TakeoffRequiresCommittedFootAndFreshPermission(PathAlgorithm algorithm)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var navigator = StartTakeoff(context, algorithm);
+        var action = navigator.PendingTransition!.Value;
+        var steering = navigator.Steering!;
+        var fly = navigator.Motor!.Handler.Fly!;
+        var landing = action.DestinationPosition + Vector3d.Up * navigator.NavigationProfile.Shape.RootToFootOffsetY;
+
+        // The root occupies the destination voxel before the foot reaches the action target.
+        navigator.SetAirborne();
+        navigator.ResolveAcceptedFramePosition(landing - Vector3d.Up * Fixed64.Quarter);
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        var clipped = navigator.LastCommittedCell!.Value;
+        clipped.Address.Should().Be(action.DestinationAddress);
+        clipped.Medium.Should().Be(TraversalMedium.Gas);
+        GridOccupantManager.GetOccupiedIndices(context.World, navigator).Should().ContainSingle();
+        Reject();
+        navigator.LastCommittedCell.Should().Be(clipped);
+
+        context.Simulate();
+        navigator.Simulate();
+        navigator.ResolveAcceptedFramePosition(landing);
+        navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Up);
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        navigator.FootPosition.Should().Be(action.DestinationPosition);
+        Reject();
+        navigator.SetAirborne();
+        Reject();
+
+        context.Simulate();
+        navigator.Simulate();
+        navigator.ResolveAcceptedFramePosition(landing);
+        Reject();
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        // Even a certified landing cannot be consumed while another proposal is open.
+        context.Simulate();
+        navigator.Simulate();
+        Reject();
+        navigator.ResolveAcceptedFramePosition(landing);
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        var arrived = navigator.LastCommittedCell!.Value;
+        // Recheck current evidence even if the last commit certified arrival.
+        navigator.SetTestPosition(landing + Vector3d.Up * Fixed64.MinIncrement);
+        Reject();
+        navigator.SetTestPosition(landing);
+        navigator.SetGroundContact(landing.Y, Vector3d.Up);
+        Reject();
+        navigator.SyncCurrentTrekConditionToMotor();
+        navigator.SetAirborne();
+        Reject();
+        navigator.SyncCurrentTrekConditionToMotor();
+        fly.CanFly = false;
+        Reject();
+        fly.CanFly = true;
+        fly.IsEnabled = false;
+        Reject();
+        navigator.Motor.Handler.Remove<FlyLocomotion>().Should().BeTrue();
+        Reject();
+        navigator.Motor.Handler.Install(new FlyLocomotion());
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Success);
+        navigator.PendingTransition.Should().BeNull();
+        steering.CurrentQuery!.Value.Traversal.StartMedium.Should().Be(TraversalMedium.Gas);
+        navigator.LastCommittedCell.Should().Be(arrived);
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
+        navigator.Reset();
+        GridOccupantManager.GetOccupiedIndices(context.World, navigator).Should().BeEmpty();
+
+        void Reject()
+        {
+            navigator.CompletePendingTransition(default).Should().Be(NavigationGuideStatus.Stale);
+            navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+            navigator.PendingTransition.Should().Be(action);
+            steering.CurrentQuery!.Value.Traversal.StartMedium.Should().Be(TraversalMedium.Solid);
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+#endif
+    public void RestoredTakeoffRequiresANewInstruction(PathAlgorithm algorithm, bool memoryPack)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var navigator = StartTakeoff(context, algorithm);
+        var old = navigator.PendingTransition!.Value;
+        navigator.ResolveAcceptedFramePosition(navigator.Position);
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        var record = SerializationUtility.SerializeRecord(navigator, memoryPack);
+        SerializationUtility.PopulateRecord(navigator, record, memoryPack);
+        navigator.PendingTransition.Should().BeNull();
+        navigator.CompletePendingTransition(old).Should().Be(NavigationGuideStatus.Stale);
+        navigator.Steering!.CurrentQuery!.Value.Traversal.StartMedium.Should().Be(TraversalMedium.Solid);
+        context.Simulate();
+        navigator.Simulate();
+        var fresh = navigator.PendingTransition!.Value;
+        fresh.Id.Should().Be(old.Id);
+        navigator.SetAirborne();
+        navigator.ResolveAcceptedFramePosition(fresh.DestinationPosition
+            + Vector3d.Up * navigator.NavigationProfile.Shape.RootToFootOffsetY);
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        navigator.CompletePendingTransition(old).Should().Be(NavigationGuideStatus.Stale);
+        navigator.PendingTransition.Should().Be(fresh);
+        navigator.CompletePendingTransition(fresh).Should().Be(NavigationGuideStatus.Success);
+        VerifyAirborneRestore(navigator, fresh, memoryPack);
+        navigator.Reset();
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+#endif
+    public void ClippedTakeoffRestoresPhysicalStateWithoutCompletingTheAction(PathAlgorithm algorithm, bool memoryPack)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var navigator = StartTakeoff(context, algorithm);
+        var action = navigator.PendingTransition!.Value;
+        navigator.SetAirborne();
+        navigator.ResolveAcceptedFramePosition(navigator.Position + Vector3d.Up * Fixed64.Quarter);
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        navigator.Steering!.CurrentQuery!.Value.Traversal.StartMedium.Should().Be(TraversalMedium.Solid);
+        navigator.PendingTransition.Should().Be(action);
+        navigator.FootPosition.Should().NotBe(action.DestinationPosition);
+        VerifyAirborneRestore(navigator, action, memoryPack);
+        navigator.Reset();
+    }
+
+    private static void VerifyAirborneRestore(TestNavigator navigator, NavigationTransitionInstruction action, bool memoryPack)
+    {
+        var foot = navigator.FootPosition;
+        var address = navigator.LastCommittedCell!.Value.Address;
+        var record = SerializationUtility.SerializeRecord(navigator, memoryPack);
+        SerializationUtility.PopulateRecord(navigator, record, memoryPack);
+        navigator.PendingTransition.Should().BeNull();
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
+        navigator.LastCommittedCell!.Value.Address.Should().Be(address);
+        navigator.LastCommittedCell.Value.Medium.Should().Be(TraversalMedium.Gas);
+        var query = navigator.Steering!.CurrentQuery!.Value;
+        query.Start.Position.Should().Be(foot);
+        query.Traversal.StartMedium.Should().Be(TraversalMedium.Gas);
+    }
+
+    [Fact]
+    public void GasExitRequiresFlightCapabilityEvenWhenTheMapDoesNot()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var navigator = StartTakeoff(context, PathAlgorithm.AStar, TraversalCapability.None);
+        var action = navigator.PendingTransition!.Value;
+        navigator.SetAirborne();
+        navigator.ResolveAcceptedFramePosition(action.DestinationPosition + Vector3d.Up * navigator.BodyShape.RootToFootOffsetY);
+        navigator.CommitFrameMotion();
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        navigator.PendingTransition.Should().Be(action);
+        navigator.Reset();
+    }
+
+    private static TestNavigator StartTakeoff(TrailblazerWorldContext context, PathAlgorithm algorithm,
+        TraversalCapability capability = TraversalCapability.Fly)
+    {
+        const string mapId = "takeoff";
+        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(1, 2, 1),
+            topologyKind: GridTopologyKind.RectangularPrism,
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
+        context.World.TryAddGrid(configuration, out _).Should().BeTrue();
+        configuration.TryNormalize(out var binding).Should().BeTrue();
+        var destination = new VoxelIndex(0, 2, 0);
+        var map = new NavigationMapBuilder(mapId, binding)
+            .AddCell(default, GuidedPathTestScene.Cell(TraversalMedia.Solid))
+            .AddCell(destination, GuidedPathTestScene.Cell(TraversalMedia.Gas))
+            .AddTransition(new TraversalTransitionDefinition("fly-up", TraversalTransitionType.Takeoff,
+                default, TraversalMedium.Solid, new NavigationCellAddress(mapId, destination),
+                TraversalMedium.Gas, capability, actionCost: Fixed64.One))
+            .Build();
+        GuidedPathTestScene.PublishMapAndPolicy(context, map, 1, OverlayReplacementPolicy.Clear, 1, Policy, 2);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.One, Fixed64.Half),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid | TraversalMedia.Gas, capability);
+        var start = GuidedPathTestScene.Anchor(binding, default);
+        var end = GuidedPathTestScene.Anchor(binding, destination);
+        var navigator = new TestNavigator(context);
+        navigator.Setup(start + Vector3d.Up * profile.Shape.RootToFootOffsetY, profile);
+        navigator.Initialize(new TrekCondition { Medium = TraversalMedium.Solid });
+        navigator.ApplyGuidedTrekRequest(new PathQuery(new NavigationEndpoint(start, mapId),
+            new NavigationEndpoint(end, mapId), profile, Policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Gas), algorithm, Budget, allowTransitions: true));
+        navigator.Simulate();
+        navigator.PendingTransition.Should().NotBeNull();
+        return navigator;
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    [InlineData(PathAlgorithm.AStar, false)]
+    public void LadderIntoWaterRequiresCurrentSwimAdmission(PathAlgorithm algorithm, bool canSwim)
+    {
+        var water = new VoxelIndex(2, 0, 0);
+        using var context = CreateLadderContext(default, water, new VoxelIndex(4, 0, 0), out var binding);
+        PublishOverlay(context, 3, TraversalTransitionOverlayOperation.Upsert(LadderDown(default, water)));
+        var profile = new NavigationAgentProfile(AgentProfile().Shape, Fixed64.Zero, Fixed64.Zero,
+            TraversalMedia.Solid | TraversalMedia.Liquid, canSwim
+                ? TraversalCapability.Climb | TraversalCapability.Swim : TraversalCapability.Climb);
+        var source = GuidedPathTestScene.Anchor(binding, default);
+        var navigator = new TestNavigator(context);
+        navigator.Setup(source, profile);
+        navigator.Initialize(new TrekCondition { Medium = TraversalMedium.Solid });
+        navigator.ApplyGuidedTrekRequest(new PathQuery(new NavigationEndpoint(source, MapId),
+            new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, water), MapId), profile, Policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Liquid), algorithm, Budget, allowTransitions: true));
+        navigator.Simulate();
+        var action = navigator.PendingTransition!.Value;
+        navigator.ResolveAcceptedFramePosition(action.DestinationPosition);
+        navigator.SetWaterContact(action.DestinationPosition.Y + Fixed64.One);
+        navigator.CommitFrameMotion();
+        var handler = navigator.Motor!.Handler;
+        handler.Water!.CanSwim = false;
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        handler.Water.CanSwim = true;
+        handler.Water.IsEnabled = false;
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        handler.Remove<WaterLocomotion>();
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        navigator.PendingTransition.Should().Be(action);
+        handler.Install(new WaterLocomotion());
+        navigator.CompletePendingTransition(action).Should().Be(canSwim
+            ? NavigationGuideStatus.Success : NavigationGuideStatus.InvalidEnd);
+        navigator.PendingTransition.HasValue.Should().Be(!canSwim);
+        navigator.Reset();
+    }
 
     [Fact]
     public void DroppedLadder_ShouldCreateMoveAndRemoveOneHeldBidirectionalTransition()
@@ -87,7 +333,7 @@ public sealed class NavigationTransitionSimulationTests
         action.Transition.DestinationMedium.Should().Be(TraversalMedium.Liquid);
         action.Transition.LocomotionHints.Should().Be(
             TraversalTransitionLocomotionHints.RequestClimb);
-        completed.TryAdvanceStep().Should().Be(NavigationGuideStatus.Stale);
+        completed.TryAdvanceStep().Should().Be(NavigationGuideStatus.Pending);
 
         completed.CompletePendingTransition(action.Transition)
             .Should().Be(NavigationGuideStatus.Success);
@@ -196,13 +442,24 @@ public sealed class NavigationTransitionSimulationTests
         navigator.FrameRequest.Direction.Should().Be(Vector3d.Zero);
         navigator.FrameRequest.IsRequestingClimb.Should().BeTrue();
 
+        navigator.ResolveAcceptedFramePosition(action.DestinationPosition);
+        navigator.SetGroundContact(action.DestinationPosition.Y, new Vector3d(4, 1, 0).Normalized);
+        navigator.CommitFrameMotion();
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Up, updateMotorState: true);
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+
+        context.Simulate();
+        navigator.Simulate();
+        navigator.ResolveAcceptedFramePosition(action.DestinationPosition);
+        navigator.CommitFrameMotion();
+        navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Zero);
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        navigator.SyncCurrentTrekConditionToMotor();
+        navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
+        navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Up, updateMotorState: true);
         navigator.CompletePendingTransition(action)
             .Should().Be(NavigationGuideStatus.Success);
-        navigator.SetTestPosition(shoreAnchor);
-        navigator.SetTrekCondition(
-            medium: TraversalMedium.Solid,
-            replaceGroundContact: false,
-            updateMotorState: false);
 
         navigator.PendingTransition.Should().BeNull();
         navigator.FrameCondition.Medium.Should().Be(TraversalMedium.Solid);

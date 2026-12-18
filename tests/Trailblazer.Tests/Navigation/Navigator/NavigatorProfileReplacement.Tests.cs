@@ -774,12 +774,12 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         NavigationAgentProfile standing = CreateProfile(
             rootToFootOffset: Fixed64.Quarter,
             allowedMedia: TraversalMedia.Solid | TraversalMedia.Gas,
-            capabilities: TraversalCapability.Climb);
+            capabilities: TraversalCapability.Climb | TraversalCapability.Fly);
         NavigationAgentProfile crouching = CreateProfile(
             height: Fixed64.Half,
             rootToFootOffset: Fixed64.Zero,
             allowedMedia: TraversalMedia.Solid | TraversalMedia.Gas,
-            capabilities: TraversalCapability.Climb);
+            capabilities: TraversalCapability.Climb | TraversalCapability.Fly);
         var navigator = CreateNavigator(
             start + Vector3d.Up * standing.Shape.RootToFootOffsetY,
             standing);
@@ -814,16 +814,13 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.PendingTransition.Should().Be(pending);
         navigator.PhysicalReplacementCallCount.Should().Be(0);
 
-        navigator.CompletePendingTransition(pending)
-            .Should().Be(NavigationGuideStatus.Success);
-        navigator.AddPositionDelta(
-            end + Vector3d.Up * standing.Shape.RootToFootOffsetY
-            - navigator.Position);
+        navigator.CompletePendingTransition(pending).Should().Be(NavigationGuideStatus.InvalidEnd);
+        _context.Simulate();
+        navigator.Simulate();
+        navigator.ResolveAcceptedFramePosition(pending.DestinationPosition + Vector3d.Up * standing.Shape.RootToFootOffsetY);
+        navigator.SetAirborne();
         navigator.CommitFrameMotion();
-        navigator.SetTrekCondition(
-            medium: TraversalMedium.Gas,
-            surfaceCondition: null,
-            updateMotorState: true);
+        navigator.CompletePendingTransition(pending).Should().Be(NavigationGuideStatus.Success);
         NavigationProfileReplacementStatus replacementStatus =
             navigator.TryReplaceNavigationProfile(crouching);
         navigator.PhysicalReplacementCallCount.Should().Be(1);

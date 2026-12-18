@@ -78,8 +78,10 @@ action. If completion returns transient `CapacityExceeded`, retry completion on
 a later frame without performing the action again.
 
 The following complete helper demonstrates the cursor boundary. `moveToward`
-returns `true` only when the host has reached the step's exact position. The
-caller keeps `actionExecuted` with its host action state between fixed frames:
+returns `true` only when the host has reached the step's exact position. Here,
+`executeAction` returns only after accepting the destination pose and medium.
+For a multi-frame action, retain the instruction until the landing succeeds. The
+caller keeps `actionExecuted` between fixed frames.
 
 ```csharp
 using System;
@@ -99,7 +101,7 @@ public static class GuideConsumer
         if (status != NavigationGuideStatus.Success)
             return status;
 
-        if (!moveToward(step))
+        if (!actionExecuted && !moveToward(step))
             return NavigationGuideStatus.Success;
 
         if (step.HasTransition)
@@ -162,9 +164,12 @@ Both lease types follow the same contract:
 1. approach the instruction's exact source position in its source medium;
 2. hold the lease at that action;
 3. execute host-owned animation/physics/gameplay;
-4. complete the exact instruction;
-5. update the host's position/medium to the completed destination;
-6. continue the same lease.
+4. accept the destination position and medium in the host;
+5. complete the exact instruction and continue the same lease.
+
+Direct leases have no body to inspect. You decide when the action succeeded.
+With a controller, follow the
+[Navigator landing checks](Navigator.md#pending-transition).
 
 The completion stamp is private. Stable public action identity is still exposed
 through kind, owner/ID, type, addresses, media, positions, and locomotion hints.
@@ -174,10 +179,14 @@ through kind, owner/ID, type, addresses, media, positions, and locomotion hints.
 `NavigationGuideStatus` distinguishes semantic failure, transient bounded work,
 and stale proof. In particular:
 
+- `Pending` from A* `TryAdvanceStep()` means an action is held. A copy sees the
+  same barrier. Flow returns `Success` with the same instruction when sampled
+  again at its source;
 - `NoPath` is a completed graph proof;
 - `BudgetExceeded` means the supplied work limit was insufficient;
 - `CapacityExceeded` may be transient, such as graph-lease pressure;
-- `Stale` means a relevant publication invalidated the payload/instruction.
+- `Stale` can mean invalidation, disposal or an instruction that does not match
+  the current action. A duplicate completion also returns `Stale`.
 
 A controller should retain a held action through transient capacity pressure but
 release/reacquire on stale publication. A direct consumer decides its own retry

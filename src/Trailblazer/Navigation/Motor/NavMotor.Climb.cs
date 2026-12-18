@@ -208,8 +208,7 @@ public partial class NavMotor
         if (!_pendingMantle)
             return;
 
-        if (IsOnSolid && CurrentState.SurfaceNormal.Y > Fixed64.Zero && !IsTooSteep(CurrentState.SlopeAngle)
-            && position == _grip.MantleTargetPosition.GetValueOrDefault())
+        if (HasWalkableSupport && position == _grip.MantleTargetPosition.GetValueOrDefault())
             Handler.ClearTransientState<ClimbLocomotion>();
     }
 

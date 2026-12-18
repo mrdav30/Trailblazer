@@ -190,7 +190,7 @@ public abstract partial class Navigator
             retireOnFailure: true);
         try
         {
-            RebuildCommittedCellState(emitChange: true);
+            RebuildCommittedCellState(_frameCondition.Medium, emitChange: true);
         }
         finally
         {

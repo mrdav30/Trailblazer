@@ -47,7 +47,7 @@ public readonly struct NavigationTopDownGuideLease : IDisposable
     }
 
     /// <summary>Advances to the next center, or returns Pending when an action holds the current center.</summary>
-    public NavigationGuideStatus TryAdvanceStep() => _lease.TryAdvancePlanarStep();
+    public NavigationGuideStatus TryAdvanceStep() => _lease.TryAdvanceStep();
 
     internal bool TryGetNextOrdinaryStep(out NavigationCellAddress address, out Vector2d center)
     {

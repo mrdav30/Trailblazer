@@ -30,7 +30,7 @@ public readonly struct NavigationFlowFieldLease : IDisposable
     public Fixed64 OriginIntegrationCost =>
         _inner?.GetOriginIntegrationCost(_generation) ?? Fixed64.Zero;
 
-    /// <summary>Samples deterministic movement guidance or one pending semantic action.</summary>
+    /// <summary>Samples movement or a held action. A successful poll of a held action returns the same instruction.</summary>
     public NavigationGuideStatus TrySample(
         Vector3d actualFootPosition,
         GuideSampleWorkBudget budget,
@@ -69,7 +69,7 @@ public readonly struct NavigationFlowFieldLease : IDisposable
             out sample);
     }
 
-    /// <summary>Completes the exact current pending semantic action.</summary>
+    /// <summary>Completes the exact held action once, after the host confirms arrival at its destination.</summary>
     public NavigationGuideStatus CompletePendingTransition(
         in NavigationTransitionInstruction instruction) =>
         _inner?.CompletePendingTransition(_generation, instruction)

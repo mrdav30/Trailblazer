@@ -50,7 +50,7 @@ public readonly struct NavigationSideViewGuideLease : IDisposable
     }
 
     /// <summary>Advances one waypoint, or returns Pending when an action holds the current center.</summary>
-    public NavigationGuideStatus TryAdvanceStep() => _lease.TryAdvancePlanarStep();
+    public NavigationGuideStatus TryAdvanceStep() => _lease.TryAdvanceStep();
 
     /// <summary>Gets the current action, or returns Pending at an ordinary waypoint.</summary>
     public NavigationGuideStatus TryGetPendingTransition(out NavigationTransitionInstruction2D instruction) =>

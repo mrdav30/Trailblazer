@@ -6,7 +6,7 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Phases 1–7 are complete. Next up is Phase 8, guided actions.**
+**Phases 1–8 are complete. Next up is Phase 9, replaying the whole journey.**
 This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger contract from either dimension and keep differences that
@@ -539,24 +539,97 @@ Repeat the flat walk alongside a ramp if support classification changes.
 
 ## Phase 8 — Complete guided actions
 
-- Poll a held Climb instruction through copied leases at its source. Spatial
-  A* [`TryAdvanceStep`](../../src/Trailblazer/Pathing/Search/AStar/NavigationGuideLease.cs)
-  reports `Stale` where planar returns `Pending`. Review the
-  [spatial expectations](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
-  before aligning valid holds. Distinguish invalidation, disposal, wrong
-  instructions and duplicate completion. Accept the exact instruction once.
-- Spatial `NavSteering.CompletePendingTransition` updates the query's start
-  medium on lease completion and checks actual medium separately. Planar
-  also requires accepted arrival and fresh admission. Clip a takeoff, deny
-  flight at the destination, then retry with permission. Decide where to
-  enforce arrival for spatial callers while preserving direct guide use and
-  host-owned trajectories. Check pending stamps, medium, occupancy and save
-  boundaries through A* and Flow where supported.
+**Complete.** At `509db6a3`, spatial A* called a valid action hold stale.
+Both algorithms also let a spatial Navigator complete a clipped takeoff
+or a blocked Gravitas ladder. Follow a [takeoff through retry](../site/guides/Transitions.md#guide-completion).
 
-Follow one action from polling to retry and completion in
-[Transitions](../site/guides/Transitions.md#guide-completion). Keep
-[PathGuides](../site/guides/PathGuides.md#status-and-retry),
-[NavSteering](../site/guides/NavSteering.md) and both Navigators consistent.
+### Who confirms arrival
+
+- [Direct leases](../site/guides/PathGuides.md#transition-barrier) remain
+  host-controlled. One A* advance path now serves all three modes. It
+  returns `Pending` at a live action. Flow sampling at the source returns
+  the same instruction with `Success`. Copies share one cursor. Separate
+  acquisitions keep independent stamps even on a shared payload.
+- [Navigator](../site/guides/Navigator.md#pending-transition) commits the
+  exact exit foot and medium before completion. A voxel match can be early.
+  A cell lookup can be unavailable. The actor and committed cell use the
+  same contact snapshot even when a motor callback reports the next contact.
+  Solid shares the motor's walkable mantle test. Gas and Liquid require the
+  profile capability and current permission from Fly or Water. Hosts can
+  supply the trajectory without engaging either module for propulsion.
+- A rejected landing leaves the instruction and source route medium intact.
+  Restore permission or commit a corrected landing. A valid completion
+  advances the lease once, updates steering and applies the exit hint.
+  Stale dependencies take precedence over retry. Capacity pressure can
+  defer validation without consuming the action.
+- [Restore](../site/guides/Serialization.md#pending-actions) clears the hold
+  and its arrival evidence. Spatial guidance resumes from the recorded
+  physical medium, even after a clipped takeoff. Planar guidance keeps
+  its source medium until completion. No wire change.
+
+### Phase 8 verification
+
+[Lease tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
+cover copied, foreign, duplicate, invalidated and disposed actions.
+[Navigator tests](../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs)
+exercise scheduled holds, callbacks and publication pressure. The
+[takeoff and shoreline cases](../../tests/Trailblazer.Tests/Navigation/NavigationTransitionSimulationTests.cs)
+check open frames, support, permissions, occupancy and save boundaries.
+The [Gravitas ladder](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+checks blocked travel in the shared physics step.
+
+With `UseLocalLsfStack=true`, Windows and WSL Linux built both targets
+without warnings. Per OS, Release passed 4,355 core and 203 adapter tests.
+ReleaseLean passed 4,187 and 185. Both assemblies passed the raw 100% line,
+branch and executable-method gates in every lane. The two new or expanded
+Navigator checks scored 16 (completion) and 22 (admission). Shared support
+reduced `NavMotor.CommitClimb` from 24 to 20. See the
+[complexity register](../complexity-exceptions.md).
+DocFX passed with warnings as errors. Pages validation checked 510 pages
+and 36 required files. The changed guides and Navigator API fit 390 px and
+1,280 px previews.
+
+### Phase 8 timing
+
+Compare with `509db6a3` using a disposable .NET 10 Release driver on WSL
+with local siblings. Run
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 4096 AStar FlowField`
+and repeat on CPU 3. Alternate build and algorithm order across eight
+process pairs per CPU. Warm each workload 512 times.
+
+At 32 Hz use a 3×3×1 unit grid, Solid cells (1,0,0) and (1,2,0), two
+Climb links requesting climb, ladder 41, Up support and a body of radius
+¼, height ½ and root offset ¼. Alternate directions with arrival radius ⅛
+and the [ladder budget](../../tests/Trailblazer.Tests/Navigation/NavigationLadderAcceptanceTests.cs).
+For direct leases, acquire, poll a copy eight times, complete, reject a
+duplicate and dispose. For Navigator time `Simulate` through `LateSimulate`
+including the request. Accept the whole move or interpolate at j/7 for
+j = 0…7. Complete once at the exit and check occupancy. Also hold stationary
+at the lower foot and poll a copied side-view ladder eight times per batch.
+
+The accepted traces matched. All ten workloads measured **0 B** after
+warmup. Times are medians in ns per frame, per direct lease cycle or per
+individual side-view poll.
+
+| Workload | Baseline CPU 2 / 3 | Phase 8 CPU 2 / 3 |
+| --- | ---: | ---: |
+| A* direct | 13,021 / 12,988 | 12,717 / 12,719 |
+| Flow direct | 19,937 / 20,434 | 20,162 / 19,831 |
+| A* one frame | 17,306 / 17,371 | 17,350 / 17,595 |
+| Flow one frame | 24,833 / 24,948 | 25,160 / 24,998 |
+| A* eight frames | 4,714 / 4,692 | 4,671 / 4,766 |
+| Flow eight frames | 5,419 / 5,447 | 5,396 / 5,410 |
+| A* hold | 2,266 / 2,274 | 2,256 / 2,258 |
+| Flow hold | 1,950 / 1,923 | 1,963 / 1,936 |
+| A* side-view poll | 120 / 119 | 119 / 118 |
+| Flow side-view poll | 118 / 122 | 121 / 119 |
+
+Ranges overlapped throughout. Earlier runs showed up to 4% slower Flow
+cases. Reusing the accepted foot across motor and action checks avoided
+recomputing it. In the final run paired medians for one-frame actions
+were 0.9–1.1% slower. The eight-frame and stationary controls varied in
+both directions. Recheck a burst of one-frame exits separately from
+acquisition if the host sees a frame-budget issue.
 
 ## Phase 9 — Verify the whole journey
 

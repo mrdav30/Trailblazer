@@ -272,7 +272,7 @@ and support medians were 6.80 → 6.49 ms and 874 → 826 µs across launches.
 - In four mixed contexts, alternate spatial and side-view requests in both
   orders for each algorithm. Keep three Climb guides live and complete
   them in order 3, 1, 2. All retained their own actions and rejected
-  duplicate completion. The [spatial parity plan](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+  duplicate completion. The [dimensional parity plan](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
   records the existing difference in held-step status.
 
 ### TRB-Benchmark-016 - Isolate allocation on planar cell crossings

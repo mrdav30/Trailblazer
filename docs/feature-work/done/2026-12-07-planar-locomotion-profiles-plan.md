@@ -452,7 +452,7 @@ retained state. An ordinary profile edit preserves retained slots.
 
 `JumpState2D` stages a candidate launch until the host accepts motion. A blocked
 launch must cost nothing in either dimension. Spatial Jump currently registers
-during traversal. [Spatial Locomotion Parity](../2026-12-16-spatial-locomotion-parity-plan.md)
+during traversal. [Dimensional Locomotion Parity](../2026-12-16-dimensional-locomotion-parity-plan.md)
 owns the change to commit on acceptance and the review of shared jump state.
 
 Planar motor schema 5 introduced child records for Move and installed Jump
@@ -502,7 +502,7 @@ Gravitas covers air control, braking and a landing that accepts 2/16 of a
 requested 3/16 step. [Motor schema 6](../../site/guides/Serialization.md#standalone-planar-motor-records)
 requires vertical continuation and a side-view Fall child. JSON and MemoryPack
 tests cover mid-fall replay, tighter limits and failed population. The outer
-Navigator stays at schema 4. [Partial clipping without support](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+Navigator stays at schema 4. [Partial clipping without support](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
 remains a separate parity question.
 
 Windows package mode and Ubuntu pinned-source mode each passed 4,162
@@ -541,7 +541,7 @@ timestep. The shared handler lifecycle owns module lookup and retirement.
 ground condition and medium transitions. Side-view has no gas transition on
 takeoff and uses checked arithmetic on the horizontal anchor displacement.
 Walking off gets no extra velocity. See the
-[spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+[parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
 for the lifetime of the airborne contribution.
 
 [Direct motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DPlatform.Tests.cs)
@@ -728,7 +728,7 @@ height. Gravitas samples once at the resolved pose.
 Side-view breach uses the existing launch checks, jump direction and hold
 lifecycle. A jump spends a launch only on a confirmed dry exit beyond the
 unassisted step. A wet result preserves the accepted pose without banking
-a second impulse. The [spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+a second impulse. The [parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
 covers entry speed and breach commitment.
 
 [Direct tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
@@ -800,7 +800,7 @@ the same accepted-segment check as guidance. Reach applies on entry.
 Rechecking exact reach after every rounded step dropped a zero-tolerance
 grip on an incline. Continued travel requires the same kind, ID, lifetime and
 host permission. A displaced rejection releases the grip without spending
-a jump. The [spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+a jump. The [parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
 tracks identity reuse and early shelf contact.
 
 [Motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
@@ -879,7 +879,7 @@ host completes the exact action with fresh evidence and a resolved cell.
 
 Spatial and planar routes share `NavigationMediumStateRef` and the retained
 lease's transition validation. Spatial `NavSteering` receives the physical
-medium separately. The [spatial follow-up](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings)
+medium separately. The [parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
 records the accepted-landing comparison. The planar motor record stays at 11.
 [Navigator schema 5 and trek schema 3](../../site/guides/Serialization.md#planar-navigator-records)
 restore current and requested media independently. After a free leg crosses
@@ -964,7 +964,7 @@ Grounding skips the impulse state reset for settings-only Jump. The
 [matched comparison](../benchmark-signal-hardening-backlog.md#trb-benchmark-017---settings-only-jump-cost)
 retained the jump peaks and 0 B per warmed frame. No record shape changed.
 
-The [spatial plan](../2026-12-16-spatial-locomotion-parity-plan.md) owns jump
+The [parity plan](../2026-12-16-dimensional-locomotion-parity-plan.md) owns jump
 commitment, including the settings-only planar comparison, and the remaining
 module and handoff decisions. [TRB-Issue-167](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
 closed the gap for direct spatial handler edits during traversal. The
@@ -998,7 +998,7 @@ harness. These timings do not establish a consistent throughput change.
 ### Checks for each runtime slice
 
 When a planar slice reveals a better host contract for 3D, capture the
-scenario and proposed verification under [further parity findings](../2026-12-16-spatial-locomotion-parity-plan.md#further-parity-findings).
+scenario and proposed verification under [further parity findings](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings).
 Resolve regressions introduced by the current slice before closing it.
 
 Exercise exact requested and accepted motion through direct `NavMotor2D`,

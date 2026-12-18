@@ -1,16 +1,15 @@
-# Spatial Locomotion Parity
+# Dimensional Locomotion Parity
 
-A host moving from a side-view game to a spatial one should recognize how to
-configure an actor, run a motor on its own, and let a Navigator drive it.
-Keep path and guide queries independent of both. Compare top-down wherever
-the behavior applies. A top-down swimmer still needs steering, but has no
-vertical fall within its plane.
+A host should recognize the same choices in top-down, side-view and
+spatial simulations. Query paths directly, run a standalone motor with
+host-resolved motion, or let a Navigator compose both with occupancy.
+Use the stronger contract from either dimension. Keep differences grounded
+in physical evidence. A top-down swimmer can drown without a vertical fall.
 
-**Phases 1–8 are complete. Next up is Phase 9, replaying the whole journey.**
-This plan follows
+**Phases 1–8 are complete.** Start with [Phase 9](#phase-9--align-motor-inputs-and-physical-conditions).
+Phases 9–14 describe planned work. Proposed names become public contracts
+as each phase lands. This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
-Use the stronger contract from either dimension and keep differences that
-physical evidence warrants.
 
 <a id="further-parity-findings"></a>
 
@@ -26,7 +25,12 @@ physical evidence warrants.
 | [6. Flight](#phase-6--commit-flight-changes) | Cancel a proposed takeoff without losing the current movement state. |
 | [7. Climbing](#phase-7--validate-grips-and-mantle-exits) | Replace a ladder or block a ledge safely. |
 | [8. Guidance](#phase-8--complete-guided-actions) | Poll and complete an action once the actor reaches an eligible destination. |
-| [9. Closeout](#phase-9--verify-the-whole-journey) | Replay the same journey through the supported integrations. |
+| [9. Motor contracts](#phase-9--align-motor-inputs-and-physical-conditions) | Supply intent and physical evidence through familiar entry points. |
+| [10. Transit state](#phase-10--publish-committed-transit-state) | Inspect current and previous physical conditions independently of guidance. |
+| [11. Events](#phase-11--notify-hosts-of-committed-movement) | React once to an accepted change in movement. |
+| [12. Mantle validation](#phase-12--validate-active-mantles-in-both-dimensions) | Recheck clearance while climbing over a ledge. |
+| [13. Occupancy](#phase-13--align-occupancy-after-accepted-motion) | Recover when the accepted destination has no free occupant slot. |
+| [14. Closeout](#phase-14--verify-the-whole-journey) | Replay the same journey through the supported integrations. |
 
 <a id="first-priority--commit-only-accepted-jumps"></a>
 
@@ -631,20 +635,230 @@ were 0.9–1.1% slower. The eight-frame and stationary controls varied in
 both directions. Recheck a burst of one-frame exits separately from
 acquisition if the host sees a frame-budget issue.
 
-## Phase 9 — Verify the whole journey
+## Phase 9 — Align motor inputs and physical conditions
 
-Replay a route that leaves a moving platform, enters water and climbs out.
-Include a rejected action, a profile swap and a checkpoint. Compare requested
-and accepted motion, events, support and occupancy with uninterrupted play.
-Use a swim or flight route for top-down. Repeat with standalone host intent
-where applicable. Check that direct pathfinding still needs no controller.
+**Start here.** Drive a side-view scout directly for one frame, then give
+the same intent and accepted contacts to a guided scout. A host should be
+able to identify the following values in either loop.
 
-Review the full diff for duplicate state, unused helpers, stale docs, public
-API and record changes, and cumulative time or allocation regressions.
-Reconcile every phase and review finding before archiving. Link independent
-defects to the [issue tracker](issue-tracker.md), measured costs to the
+| Question | Planar owner | Spatial comparison |
+| --- | --- | --- |
+| What does the actor want this frame? | `TrekRequest2D` | `TrekRequest` |
+| What target should the host resolve? | `NavigationMotionRequest2D` | Traversal displacement and rotation |
+| What physical evidence did the host observe? | `TrekCondition2D` | `TrekCondition` |
+| What did the body accept? | `NavigationMotionResult2D` with pose and condition | Accepted root, external displacement and condition |
+| What does the motor conclude? | `TransitState2D` in Phase 10 | `TransitState` |
+
+### Implementation order
+
+1. Capture current direct and guided traces with `NavigationInput2D`.
+   Evolve it into the single public `TrekRequest2D` under `Motor/Trek`.
+   Preserve immutable frame input, analog magnitude, facing, jump edge
+   versus hold, and explicit permission. Absent Move lets guidance drive
+   the actor. Explicit zero remains a manual command. A standalone motor
+   already owns its pose.
+2. Compare `TrekRate` with planar speed limits. Reuse it for matching
+   speed choices, keeping existing analog travel at the default. Test
+   stationary input, half deflection and a guided speed change. Apply the
+   speed limit once. Check both ground and volume movement. In spatial
+   code separate persistent trek intent from transient input before
+   changing mutability. Preserve held controls across a guided frame.
+3. Compose support status, optional support and water contact in
+   `TrekCondition2D`. Use it for initialization, refresh and accepted
+   results. Keep one copy of each fact. Distinguish dry from unsampled
+   water, unavailable from absent support and top-down `NotApplicable`.
+   Check whether spatial hosts lose these distinctions when reporting
+   a wet floor or a failed probe. Preserve native ceiling and carrier data.
+4. Move standalone contracts out of `Navigator/Planar` into the motor's
+   folders. Keep route requests, bindings and occupancy with Navigator.
+   Standardize on `motor.Handler`. Expose the composed motor through
+   `Navigator2D.Motor` and audit spatial access too. A caller must be able
+   to inspect state and configure permitted modules without independently
+   preparing, committing, aborting, loading or retuning a controller-owned
+   motor around its guards. Prefer a restricted view if necessary.
+
+**Acceptance.** Migrate both planar modes, direct callers, Navigators,
+Gravitas, tests and benchmarks together. Compare the first frame, a
+blocked step and the next neutral frame against the baseline. Exercise
+wrong-mode evidence, duplicate preparation and a profile change during
+resolution. Confirm no additional hot-path copies or allocations from
+grouping contacts. Show the same host loop in both
+[motor examples](../site/guides/NavMotor.md#drive-a-planar-motor-directly).
+Document source changes and remove superseded input and handler paths.
+
+## Phase 10 — Publish committed transit state
+
+**Question.** A scout enters water over a floor while the guide still holds
+a Solid action. Can the host read the current contact, the prior contact
+and the outstanding action without guessing which one controls movement?
+
+1. Introduce a public, motor-owned `TransitState2D` accessible through
+   `CurrentState`. Move spatial `TransitState` out of `Motor/Climbing`
+   beside its planar counterpart. Keep the public read path independent
+   of installed modules. Review spatial mutation through `TransitState.Update`.
+2. Derive current and previous physical conditions, medium, support,
+   grounding, slope and water evidence from accepted motion. Keep one
+   authoritative copy. Move general contact bookkeeping out of
+   `LocomotionHandler2D` as consumers migrate. Leave jump allowance, grip
+   identity, exposure and other module continuation with their owners.
+   Share interpretation where evidence agrees. Top-down has no vertical
+   fall. A missing support sample does not prove flight.
+3. Define initialization, explicit contact refresh and history advancement
+   in both dimensions. Advance previous-frame history once per accepted
+   step. A refresh between steps must not manufacture a second transition.
+   A proposal, rejected result or abort leaves committed history intact.
+   Keep physical medium separate from the guide cursor and the planar
+   source medium held until [completion](#phase-8--complete-guided-actions).
+
+**Acceptance.** Trace dry ground → wet support → submerged → dry across
+a direct motor, Navigator and Gravitas. Include a steep slope, unavailable
+support, a clipped takeoff and a top-down swimmer. Inspect state before
+prepare, before and after commit, on refresh and after profile replacement.
+Restore midway and compare the next frame with uninterrupted play. Persist
+only evidence required for continuation. Document reconstruction and any
+schema change in [Serialization](../site/guides/Serialization.md).
+
+## Phase 11 — Notify hosts of committed movement
+
+**First slice.** Subscribe to jump start on two actors sharing tuning.
+Block one launch and accept the other. Verify one notification on the
+accepted actor, then retry the blocked actor. The observer should see the
+same state through the standalone motor and its Navigator.
+
+- Add `NavMotorEvents2D` alongside `NavMotorEvents`, reachable through
+  `motor.Events`. Reuse payloads and dispatch rules where they match.
+  Keep native grip snapshots. Compare a shared implementation with
+  keeping small typed entry points before introducing a generic owner.
+- Compare committed state changes for the families below. Audit existing
+  spatial fall and water callbacks that run during finalization. Specify
+  trigger, payload, ordering and frequency for each signal. Distinguish
+  one-time transitions from repeated exposure or threshold warnings.
+
+| Notification | Where it applies |
+| --- | --- |
+| Jump start and stop, fall start and stop, landing, maximum fall height | Spatial and side-view. Verify accepted height and the existing spatial threshold semantics. |
+| Climb start, stop, slip and mantle start | Spatial and side-view, including grip loss on replacement. |
+| Breach start and stop, drowning | Breach where the actor can cross a surface. Drowning wherever exposure is modeled. |
+| Flight and swimming start and stop | Add to both families where supported. Distinguish powered movement from passive Gas or Liquid contact. |
+
+**Acceptance.** Record ordered callbacks for flight → swim, climb →
+detach jump and a clipped landing. Define the order relative to cell
+publication. An observer sees committed state, cannot reenter the frame
+and can affect only future input. A throwing subscriber must leave a
+committed step closed and prevent duplicate delivery on retry. Exercise
+abort, capability loss, profile replacement, reset and load. Keep host
+subscriptions out of records and suppress replay during population.
+Compare no listeners with subscribed actors on steady and transition
+frames. Teach subscription and recovery in
+[Motor events](../site/guides/NavMotor.md#events).
+
+## Phase 12 — Validate active mantles in both dimensions
+
+**First slice.** Stop a side-view climber halfway over a ledge. The grip
+and exit still exist, but a moving obstacle now blocks the body. Let the
+host veto the next step using the current transit state and exact grip.
+
+1. Expose a read-only `ActiveMantleState2D` with kind, ID, lifetime, native
+   segment, facing and target center. Build it from the renewed sample
+   and actor state. Avoid a second durable grip. Compare spatial
+   `CreateActiveMantleState` and the proposed first step so validators
+   see the correct target before a mantle has committed.
+2. Give side-view resolvers an optional `IActiveMantleValidator2D` and
+   matching `ValidateActiveMantleWithHost` policy. Reuse
+   `MantleValidationSnapshot`. Keep mandatory grip identity, continuation
+   and same-target checks independent of the opt-in veto. When enabled,
+   require approval before proposing the first, intermediate and final
+   steps. A missing validator or denied clearance follows the spatial
+   cancellation rule. Top-down has no ledge exit.
+3. Let the host reuse evidence from the current resolver call. Count
+   resolver, validator and geometry queries. Approval never certifies
+   travel. Clipping can keep the grip, and only walkable support at the
+   exact accepted center or spatial root completes the mantle.
+
+**Acceptance.** Extend the [blocked and changed exit cases](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
+with disabled, missing, denying, reentrant and throwing validators.
+Compare both motors and their controllers with a reused ID, moved grip,
+changed target, unsupported exit and a second actor in Gravitas. Restore
+a partial mantle, rebind the resolver and renew clearance. Check profile
+replacement, callback order and allocations. Extend the
+[ledge retry example](../site/guides/NavMotor.md#retry-a-blocked-ledge).
+
+## Phase 13 — Align occupancy after accepted motion
+
+**Reproduce the difference first.** Fill the destination voxel, move an
+actor into it and compare accepted pose, committed cell, exact tickets and
+diagnostics. The [spatial regression](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorOccupancyDiagnostics.Tests.cs)
+`MovingToFullUnregisteredTarget_ShouldPreservePreviousRegistration`
+explicitly keeps the old ticket. Planar publication retires it and ignores
+the failed handoff. Record both outcomes before changing the expectation.
+
+[NavigatorOccupancyTracker](../../src/Trailblazer/Navigation/Navigator/Occupancy/NavigatorOccupancyTracker.cs)
+already owns `TryHandoff`. Spatial `Update` resolves a physical voxel and
+calls it. Planar publication already has a voxel from its plane and map
+resolution. Keep those lookups native and share the following policy.
+
+| Boundary | Intended outcome |
+| --- | --- |
+| Transactional load or profile replacement | Preflight required occupancy before mutation. Failure preserves the original pose, registration and guidance. |
+| Accepted movement or projection into a full voxel | Keep the accepted pose. Retire the actor's exited ticket, report failed registration consistently and retry on the next commit, even at rest. |
+| No destination or unavailable publication | Distinguish a known exit from missing evidence. Keep a still-valid ticket while the actor remains inside. Never fabricate a cell entry. |
+| Existing destination ticket or host replacement | Adopt on entry. Release only the exact ticket owned by this actor's tracker. Preserve a later host registration. |
+
+Trace spatial load and reset separately, including existing world-wide
+deregistration. Define ownership for those operations before changing it.
+Check whether spatial occupancy and cell reporting can reuse the same
+resolved voxel without losing callback or grid-lifetime checks. Keep
+registration success distinct from physical cell identity.
+
+**Acceptance.** Free a slot and retry without moving. Expect one owned
+ticket and no duplicate cell entry. Repeat on a shared floor, coincident
+planes, a map seam, a grid replacement and an overlay hole. Exercise
+throwing diagnostics, reentrant removal, failed load and successful
+restore. Measure stationary and crossing frames separately. Document
+the changed full-voxel behavior, retry and teardown rules in
+[Navigator](../site/guides/Navigator.md#heightmaps-and-occupancy) and
+the migration guide.
+
+## Phase 14 — Verify the whole journey
+
+**Run one journey through each supported integration.** Use the existing
+test projects and record the exact inputs and expected outcomes alongside
+the tests. Keep a direct path query as the controller-free control.
+
+1. Leave a moving platform, enter water, climb out and finish a guided
+   action. Block an exit, restore eligibility and retry. Swap profiles at
+   a legal boundary and save at a committed checkpoint. For top-down,
+   use a swim or flight route with a blocked handoff. Compare outcomes
+   that share a contract while respecting native geometry.
+2. Run host-authored intent through standalone motors without maps.
+   Repeat the corresponding route with Navigators using A* and Flow
+   where supported. Include immediate and scheduled acquisition. In
+   Gravitas, prepare both actors, resolve the world once and commit both.
+3. Compare uninterrupted and restored traces frame by frame. Check intent,
+   target, accepted pose and velocity, previous and current conditions,
+   ordered events, support, permissions, guide progress and occupancy.
+   At a mid-action checkpoint verify the documented reacquisition rules.
+   Old stamps stay invalid and host effects run once.
+4. Compare complete warmed frames with the Phase 8 baseline `ee7485c5`
+   and the relevant earlier controls. Separate steady travel, listener
+   dispatch, mantle validation, occupancy crossings and bursts of action
+   completions. Match accepted traces before comparing timings. Reconcile
+   the [Jump and swim signals](benchmark-signal-hardening-backlog.md#active-signals)
+   with their own workloads and reopening criteria.
+
+**Closeout.** Review the full commit range and pending diff independently.
+Remove duplicate state, obsolete entry points and unused helpers. Check
+public signatures, record versions, rebuild guidance and runnable examples.
+Walk the [motor](../site/guides/NavMotor.md), [Navigator](../site/guides/Navigator.md)
+and [Gravitas](../site/guides/Gravitas.md) guides as a new host author.
+Record intentional differences and cumulative time and allocation results.
+
+Reconcile every phase and review finding before archiving. Resolve
+regressions introduced by this work here. Link independent defects to the
+[issue tracker](issue-tracker.md), measured costs to the
 [benchmark backlog](benchmark-signal-hardening-backlog.md) and separate
-design work to an active plan. Keep outcomes and reopening evidence here.
+design work to an active plan. Preserve outcomes and reopening evidence.
+Move the completed plan to `done/` and update the overview and incoming links.
 
 ## Checks for each phase
 

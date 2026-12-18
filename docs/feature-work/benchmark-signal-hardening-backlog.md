@@ -23,7 +23,7 @@ Highest priority first. Break ties by impact on representative workloads.
 
 ### TRB-Benchmark-021 - Isolate tuned side-view Jump time
 
-**Low priority.** The [Phase 2 comparison](2026-12-16-spatial-locomotion-parity-plan.md#full-frame-comparison)
+**Low priority.** The [Phase 2 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#full-frame-comparison)
 against `3233abf` kept the tuned arc and 0 B but added 0.4% and 4.0% to
 the two CPU medians. Earlier passes also varied. Settings-only and matched
 impulses showed mixed results. The cause and crowd impact are unproven.
@@ -44,7 +44,7 @@ right at 90° yaw took 1,609 vs 1,581 ns per frame on CPU 2 and 1,586 vs
 ranges, identical motion and 0 B. Straight swimming improved by 25–27%.
 The 180° results varied by CPU. A rotation cost is unconfirmed.
 
-Repeat the [Phase 5 comparison](2026-12-16-spatial-locomotion-parity-plan.md#phase-5-verification)
+Repeat the [Phase 5 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-5-verification)
 on WSL .NET 10 Release with local sources. Leave Water and drag at defaults.
 Run `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 8192 steady turned yaw`
 and repeat on CPU 3. Compare fixed yaw (quaternion 0, 1, 0, 1) with a
@@ -57,7 +57,7 @@ Isolate local speed selection if the slowdown repeats on both CPUs.
 
 ### TRB-Benchmark-023 - Spatial platform departure cost
 
-**Resolved 2026-12-17.** Early [Phase 4 runs](2026-12-16-spatial-locomotion-parity-plan.md#phase-4-verification)
+**Resolved 2026-12-17.** Early [Phase 4 runs](2026-12-16-dimensional-locomotion-parity-plan.md#phase-4-verification)
 against `1573432` took 2–10% longer to jump from a translating carrier
 and return to the deck. The motor now reuses the transformed anchor and
 skips contact refresh during detached drift. The final comparison restored
@@ -68,7 +68,7 @@ and measure attached and airborne steps separately.
 
 ### TRB-Benchmark-022 - Spatial tap timing
 
-**Resolved 2026-12-17.** The [Phase 3 comparison](2026-12-16-spatial-locomotion-parity-plan.md#phase-3-verification)
+**Resolved 2026-12-17.** The [Phase 3 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-3-verification)
 against `35deb45` showed a 5.53% tap slowdown on CPU 3 and a 0.26% gain
 on CPU 2. Running taps alone for four times as many frames gave +0.50%
 and −1.38% on CPUs 2 and 3. Paired median changes were −0.89% and −0.63%.

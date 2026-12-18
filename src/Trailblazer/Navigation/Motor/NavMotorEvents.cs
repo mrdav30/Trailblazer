@@ -22,7 +22,7 @@ public class NavMotorEvents
     public Action? OnStartWaterBreach { get; set; } = null;
 
     /// <summary>
-    /// Event triggered when the scout fully submerges after breaching the water surface.
+    /// Raised when an airborne jump ends in liquid, including contact at the surface.
     /// </summary>
     public Action? OnStopWaterBreach { get; set; } = null;
 

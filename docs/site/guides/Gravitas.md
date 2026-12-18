@@ -101,6 +101,35 @@ If a jump start observer throws, that actor's motion is already committed. Do
 not commit it again. Finish the other actors in order before handling the
 notification failure.
 
+### Resolve a swimmer under a ceiling
+
+Pass a read-only `waterSurface` lookup to `GravitasNavigator3D`. Return the
+water height while wet and `null` when dry. The adapter samples the accepted
+root after the shared physics step. Liquid takes precedence over the floor for
+locomotion. `SupportStatus` still describes the physical probe.
+
+In this host fragment the pool covers both actors. The host considers a swimmer
+clear once the root rises 1/16 unit above the waterline.
+
+```csharp
+var exitHeight = surface +
+    Fixed64.FromFraction(1, 16);
+Fixed64? Pool(Vector3d root) =>
+    root.Y < exitHeight ? surface : null;
+
+var swimmer = new GravitasNavigator3D(
+    context, body, layers,
+    radius, offset, distance,
+    waterSurface: Pool);
+```
+
+Both swimmers request a rise of 3/32 unit. A ceiling limits one to 1/32, so only
+the other spends a jump. The blocked swimmer can retry when the ceiling clears.
+If the lookup throws, correct the lookup and retry that commit in the same frame
+without resolving physics again. Supply the lookup again when creating a restore
+shell. See the
+[shared pool and replay tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Water.Tests.cs).
+
 ## Native planar bodies
 
 Attach a `GravitasNavigator2D` to an active kinematic `SolidBody2D` in a
@@ -231,8 +260,9 @@ cover the fixed-frame boundary.
 After resolution, the 3D adapter sweeps a sphere downward from the accepted foot
 plus the configured origin offset. It excludes the mover and uses the supplied
 support mask. The closest hit must have a positive-Y normal and a representable
-contact point; otherwise the Navigator reports airborne. This is a support
-sample, not ground snapping or an extra collision solver.
+contact point. Without support or water contact, the Navigator reports airborne.
+The probe samples support without snapping the actor to the ground or solving
+collisions again.
 
 Use non-trigger support geometry on those layers. Closest-hit distance and
 Gravitas collider-ID ordering decide ties. A nearer unsuitable hit is not

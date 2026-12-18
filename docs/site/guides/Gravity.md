@@ -179,17 +179,26 @@ Liquid-specific multiplier.
 
 ## Liquid and buoyancy
 
-Liquid motion combines gravity-relative buoyancy, water drag, swim input, and
-optional breach jumping.
+A swimmer entering a pool at 4 units/s keeps moving. At 16 Hz with
+`MaxSwimAcceleration` of 16 and no input, the next stroke slows the actor to 3
+units/s. This works in all three modes. The swim speed setting limits the
+target. It takes time to brake from a faster entry.
 
-Interpret `WaterLocomotion.BuoyancyFactor` as:
+In side-view and 3D, steering works on vertical speed too. Then buoyancy adjusts
+it. Set `BuoyancyFactor` to 1 for neutral buoyancy, below 1 to sink or above 1
+to rise. Neutral buoyancy balances gravity while steering can still slow a dive.
+Top-down has no vertical axis.
 
-- `1`: neutral relative to gravity;
-- greater than `1`: upward acceleration;
-- less than `1`: downward acceleration.
+For a standalone spatial motor, supply the accepted root in `TrekRequest.Origin`
+and the pool height in `TrekCondition.SurfaceLevel`. A root below the surface
+can swim up. At or above it, press Jump while still in Liquid to request a
+breach. Keep Water and Jump enabled and set `CanBreachWater` on Water.
 
-Water drag is configured separately on `MoveLocomotion`. Buoyancy does not
-replace explicit vertical swim input.
+The extra speed is the launch speed times `BreachJumpMultiplier`. The motor
+spends a jump only if you report Gas and the accepted upward travel exceeds the
+ordinary stroke after excluding host movement. A blocked or still-wet exit keeps
+the accepted position and drops the extra speed. Press again when clear. See
+[the Navigator example](Navigator.md#breach-the-surface-in-3d).
 
 ## Ceilings, falls, and platforms
 

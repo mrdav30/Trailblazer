@@ -6,7 +6,7 @@ Keep path and guide queries independent of both. Compare top-down wherever
 the behavior applies. A top-down swimmer still needs steering, but has no
 vertical fall within its plane.
 
-**Phases 1–4 are complete. Next up is Phase 5, water entry and breach.**
+**Phases 1–5 are complete. Next up is Phase 6, flight commitment.**
 This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 Use the stronger contract from either dimension and keep differences that
@@ -312,18 +312,83 @@ still tracks the earlier tuned jump signal.
 
 ## Phase 5 — Enter water and breach the surface
 
-1. Enter a pool faster than one swim acceleration step. Spatial
-   `HandleSwimState` clears accepted velocity with transient state. Planar
-   Water retains it. Compare the first steering step and replay, including
-   top-down swimming. Decide which components survive entry.
-2. Spatial `CanApplyJumpForce` currently allows a liquid jump without a
-   surface test. Exercise deep input, blocked and still-wet partial exits,
-   a confirmed exit and two successive presses. Require surface evidence and
-   an accepted exit for a breach. Retain unassisted swim motion on rejection.
-   Use Phase 1 for event publication and spending.
+**Complete.** At `f41e972` an accepted velocity of (4, −4, 2) became zero
+on spatial entry. Even a disabled Water module or a root one raw unit
+underwater could propose a breach. A still-wet partial rise retained
+1.66 units/s from an unconfirmed launch. The
+[regressions](../../tests/Trailblazer.Tests/Navigation/Motor/Core/WaterEntry.Tests.cs)
+cover the next stroke, retry and restore.
 
-Show how to supply surface contact and recognize a successful exit in
-[Gravity](../site/guides/Gravity.md#liquid-and-buoyancy) and [Navigator](../site/guides/Navigator.md#guide-a-swimmer-or-flyer).
+### What carries into the next stroke
+
+- [Water entry](../site/guides/Gravity.md#liquid-and-buoyancy) keeps all
+  reconciled spatial Move axes. Targeted cleanup on commit or pre-step sync
+  ends competing modes without erasing speed or refunding cooldown. Separate
+  platform drift ends on immersion. Planar entry uses accepted world travel.
+  Top-down now brakes gradually even when entry exceeds swim speed. Enabled
+  Water owns passive braking in all modes.
+- [Breach](../site/guides/Navigator.md#breach-the-surface-in-3d) needs a wet
+  root at or above the waterline, permission and accepted ascent into Gas.
+  Side-view uses the center and explicit dry evidence. Both use
+  `JumpAllowance` for ascent and `WaterControl` to discard excess speed on
+  rejection. Top-down has no vertical launch.
+- [Retuning](../site/guides/NavMotor.md#liquid) preserves wet speed and
+  compatible exposure, including direct handler edits. Preparation can show
+  swim intent for facing. Abort restores the prior mode until motion is
+  accepted. Direct loading of Water, Jump or Platform cannot change a
+  prepared proposal. The record layout stays unchanged.
+- [Gravitas](../site/guides/Gravitas.md#resolve-a-swimmer-under-a-ceiling)
+  samples a host pool at the resolved root. The shared batch tests accept
+  one swimmer and clip another, then retry after JSON or MemoryPack restore.
+  A failed lookup can retry before publishing the pose.
+
+### Phase 5 verification
+
+Windows and Linux (WSL) each passed 4,504 Release and 4,327 ReleaseLean
+tests with local LSF sources. Both assemblies reached 100% reported
+line, branch and executable-method coverage in every run. The Navigator
+and Gravitas examples compiled in both profiles. DocFX built without
+warnings. Pages validation checked 510 rendered pages and 36 required
+files. The pool lookup fits the 390 px and 1,280 px guide previews.
+
+Compared complete motor frames against `f41e972` on WSL Linux, .NET 10
+Release with local LSF sources. Alternate revision and case order for
+eight process pairs per CPU. Warm up 64 cycles and time 2,048 cycles
+of 64 frames from `Simulate` through `LateSimulate`. For a disposable
+driver use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 2048 enter steady turned yaw accept blocked wet`
+and repeat on CPU 3. All 16 cases, including the six Phase 3 controls
+and three planar water cases, measured **0 B**.
+
+At 32 Hz use gravity 8, swim speed 2 on both axes, acceleration 8,
+neutral buoyancy and no drag. Swim right with identity rotation, then
+repeat at 180° and 90° yaw. Match the straight swim in both planar
+modes. For entry alternate dry and wet steps at ground speed 8. The
+first stroke travels 31/128 unit instead of 1/128. With base jump height
+1, press at the start of each cycle and accept the rise until re-entry
+on step 24. For a blocked exit press every step while moving right and
+hold height fixed. For a partial exit swim up, press every other step,
+accept 1/16 unit and keep the surface at the root, then hold height.
+The next proposal rises 1/64 unit, matching side-view.
+
+| Median ns per frame | Baseline CPU 2 / 3 | Phase 5 CPU 2 / 3 |
+| --- | ---: | ---: |
+| Entry and first stroke | 1,850 / 1,871 | 1,353 / 1,365 |
+| Steady swim | 1,417 / 1,410 | 1,038 / 1,029 |
+| 180° yaw | 1,358 / 1,389 | 1,364 / 1,370 |
+| 90° yaw | 1,414 / 1,385 | 1,400 / 1,396 |
+| Accepted breach and re-entry | 981 / 996 | 990 / 975 |
+| Blocked breach | 1,547 / 1,564 | 1,169 / 1,187 |
+| Partial exit | 1,670 / 1,629 | 1,291 / 1,297 |
+| Top-down swim | 996 / 1,029 | 961 / 978 |
+| Side-view swim | 1,028 / 1,035 | 1,025 / 1,049 |
+| Side-view partial exit | 1,370 / 1,388 | 1,344 / 1,369 |
+
+Skipping identity transforms sped up straight swimming. A 9–11% slowdown
+at 180° disappeared after reusing the encoded rotation and simplifying
+unit input with equal speed limits. With default water tuning, six more
+pairs per CPU matched the original traces and saved 25–27% on straight
+swimming. The smaller 90° difference is tracked in
+[TRB-Benchmark-024](benchmark-signal-hardening-backlog.md#trb-benchmark-024---check-swim-cost-at-a-quarter-turn).
 
 ## Phase 6 — Commit flight changes
 

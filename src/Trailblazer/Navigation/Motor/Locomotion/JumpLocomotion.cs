@@ -168,7 +168,7 @@ public class JumpLocomotion : LocomotionModule
 
     private protected override void SetEnabled(bool enabled)
     {
-        ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
+        RequireClosedSpatialTraversal();
         base.SetEnabled(enabled);
     }
 
@@ -283,6 +283,8 @@ public class JumpLocomotion : LocomotionModule
     /// <inheritdoc />
     public override void RecordData(IChronicler chronicler)
     {
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireClosedSpatialTraversal();
         int schemaVersion = 2;
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
         ChronicleGuard.ThrowIfTrue(

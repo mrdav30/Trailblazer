@@ -24,7 +24,8 @@ public struct TrekCondition : IRecordable
     public TraversalMedium Medium;
 
     /// <summary>
-    /// Stores the height of the current surface, typically used for ground and water interactions.
+    /// Stores the world Y of the surface. In Liquid a root below this level is submerged.
+    /// At or above this level a wet actor can request a breach.
     /// </summary>
     public Fixed64 SurfaceLevel;
 

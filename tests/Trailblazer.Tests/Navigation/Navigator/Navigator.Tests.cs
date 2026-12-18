@@ -417,6 +417,42 @@ public class NavigatorTests : IDisposable
     }
 
     [Fact]
+    public void SurfacePressKeepsAcceptedPoseButOnlyAnExitSpendsTheLaunch()
+    {
+        var world = TestWorld.Context;
+        world.SetFrameRate(16);
+        var navigator = CreateNavigator(Vector3d.Up);
+        try
+        {
+            navigator.SetWaterContact(Fixed64.One, updateMotorState: true);
+            var motor = navigator.Motor!;
+            int breaches = 0;
+            motor.Events.OnStartWaterBreach = () => breaches++;
+            world.Simulate();
+            navigator.ApplyInputTrekRequest(isRequestingJump: true);
+            navigator.Simulate();
+            Assert.True(motor.HasPendingLaunch);
+            navigator.CommitFrameMotion();
+            world.LateSimulate();
+            var first = navigator.Velocity;
+            Assert.True(first.Y > Fixed64.Zero);
+            Assert.Equal(Vector3d.Zero, motor.Handler.Move.FrameVelocity);
+            Assert.Equal(0, breaches);
+
+            world.Simulate();
+            navigator.ApplyInputTrekRequest(isRequestingJump: true);
+            navigator.Simulate();
+            navigator.SetAirborne();
+            navigator.CommitFrameMotion();
+            world.LateSimulate();
+            Assert.Equal(first, navigator.Velocity);
+            Assert.Equal(1, motor.Handler.JumpCount);
+            Assert.Equal(1, breaches);
+        }
+        finally { navigator.Reset(); }
+    }
+
+    [Fact]
     public void SwimAdmission_ShouldUseThreeDimensionalDefaultFacingInTheAdmissionFrame()
     {
         TestNavigator navigator = CreateNavigator(Vector3d.Zero);

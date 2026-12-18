@@ -68,7 +68,7 @@ public sealed partial class NavMotor2D
         if (CanBreach(input, water, contact))
         {
             // Swim already owns X. Only the upward impulse can become a held jump.
-            _preparedVertical = FixedMath.Max(Fixed64.Zero, _preparedMove.Y);
+            _preparedVertical = _preparedMove.Y;
             var speed = Multiply(settings.JumpSpeed, water.BreachJumpMultiplier);
             _preparedMove.Y = PrepareLaunch(new Vector2d(default, _preparedMove.Y), default, speed, delta).Y;
         }
@@ -91,7 +91,7 @@ public sealed partial class NavMotor2D
         // An accepted pose can still touch the pool. Keep the swim component only,
         // or repeated unconfirmed breaches would accumulate free launch speed.
         if (!_preparedJump)
-            retained.Y = FixedMath.Min(retained.Y, _preparedVertical);
+            retained.Y = WaterControl.RejectedBreach(retained.Y, _preparedVertical);
     }
 
     private void SampleWater(in NavigationMotionResult2D result, Vector2d velocity, bool advance)

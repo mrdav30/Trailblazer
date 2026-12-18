@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-024`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-025`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -35,6 +35,21 @@ and repeat on CPU 3. Alternate revisions and case order. Set gravity 16
 and an uncapped world on Phase 2. Compare one and 64 actors with a single
 batch timer, separating airborne and idle frames. Vary only the cap next
 to isolate checked uncapped integration. Preserve the tuned 26/16 peak.
+
+### TRB-Benchmark-024 - Check swim cost at a quarter turn
+
+**Low priority.** With default Water and drag, a spatial swimmer moving
+right at 90° yaw took 1,609 vs 1,581 ns per frame on CPU 2 and 1,586 vs
+1,554 on CPU 3. Six process pairs per CPU against `f41e972` had overlapping
+ranges, identical motion and 0 B. Straight swimming improved by 25–27%.
+The 180° results varied by CPU. A rotation cost is unconfirmed.
+
+Repeat the [Phase 5 comparison](2026-12-16-spatial-locomotion-parity-plan.md#phase-5-verification)
+on WSL .NET 10 Release with local sources. Leave Water and drag at defaults.
+Run `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 8192 steady turned yaw`
+and repeat on CPU 3. Compare fixed yaw (quaternion 0, 1, 0, 1) with a
+changing heading, keeping input and traces matched across revisions.
+Isolate local speed selection if the slowdown repeats on both CPUs.
 
 ## Resolved Signals
 

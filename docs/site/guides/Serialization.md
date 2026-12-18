@@ -101,6 +101,14 @@ Spatial Move stores accepted velocity in `FrameVelocity` when enabled and
 `DisabledMoveVelocity` when disabled. Gravity can continue changing velocity
 while voluntary movement is disabled. Older disabled records resume from zero.
 
+For a [spatial swimmer](Navigator.md#breach-the-surface-in-3d), save the
+accepted root alongside the motor. The motor retains its Liquid condition,
+surface height, working velocity and Water exposure. A blocked breach resumes
+without the rejected impulse. Supply the restored root on the next request.
+Rebind any
+[Gravitas water lookup](Gravitas.md#resolve-a-swimmer-under-a-ceiling) when
+constructing the adapter.
+
 Save after finalization. A spatial jump proposal is local to one open traversal
 and is never restored. An accepted launch resumes with its spent allowance and
 hold timing. A blocked launch leaves the allowance available.

@@ -69,6 +69,13 @@ public partial class NavMotor
             PlatformModule.HandlePlatformChange(newCondition.GroundState);
         if (IsInGas && newCondition.Medium is TraversalMedium.Solid or TraversalMedium.Liquid)
             Handler.ResetJumpCounter();
+        if (newCondition.Medium == TraversalMedium.Liquid && !IsInLiquid)
+        {
+            EnterWater();
+            ClimbModule?.ClearState();
+        }
+        else if (newCondition.Medium != TraversalMedium.Liquid && IsInLiquid)
+            WaterModule?.ClearState();
         CurrentState.Update(newCondition, isInitializing ? newCondition : CurrentState.ToTrekCondition());
         UpdateSlideState(HasUncontrolledSlope);
     }
@@ -78,13 +85,15 @@ public partial class NavMotor
     /// </summary>
     /// <remarks>
     /// This is an explicit recovery escape hatch for hosts that must discard an in-progress traversal.
-    /// Discards the proposed launch, input release and cooldown step. Other locomotion changes
+    /// Before acceptance, discards swim intent, the proposed launch, input release and cooldown step. Other locomotion changes
     /// already made during preparation are not rolled back.
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal callback is still executing.</exception>
     public void AbortTraversalFrame()
     {
         RequireOutsideTraversalCallback();
+        if (_previousSwim.HasValue)
+            WaterModule!.IsSwimming = _previousSwim.Value;
         ClearTraversalFrame();
     }
 
@@ -101,6 +110,9 @@ public partial class NavMotor
         _forceOutput = Vector3d.Zero;
         _launch = Launch.None;
         _nextCooldown = null;
+        _previousSwim = null;
+        if (WaterModule != null)
+            WaterModule.RequestedSwimThisTraversal = false;
         _drift = _carry = default;
     }
 

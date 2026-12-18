@@ -75,7 +75,7 @@ public partial class NavMotor
             && Vector3d.CompareProjection(travel, _baseTravel, outward) > 0;
     }
 
-    private Launch CommitJump(Vector3d displacement, Vector3d external, TraversalMedium medium)
+    private Launch CommitJump(ref Vector3d displacement, Vector3d external, TraversalMedium medium)
     {
         JumpLocomotion? jump = JumpModule;
         if (jump == null)
@@ -96,6 +96,9 @@ public partial class NavMotor
             : JumpAllowance.AcceptsAscent(accepted.Y, _baseTravel.Y);
         if (!advanced || medium != TraversalMedium.Gas)
         {
+            // The host keeps the accepted pose. Only unassisted ascent can seed the next stroke.
+            if (launch == Launch.Breach)
+                displacement.Y = external.Y + WaterControl.RejectedBreach(accepted.Y, _baseTravel.Y);
             _forceOutput.Y = _unassistedVertical;
             return Launch.None;
         }

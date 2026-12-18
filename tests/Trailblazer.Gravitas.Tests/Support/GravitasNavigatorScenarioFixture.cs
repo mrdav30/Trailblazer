@@ -163,7 +163,8 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
         FixedQuaternion? rotation = null,
         Func<LSCollider, int>? carrierIdResolver = null,
         NavigationAgentProfile? profile = null,
-        Fixed64? supportProbeOffset = null)
+        Fixed64? supportProbeOffset = null,
+        Func<Vector3d, Fixed64?>? waterSurface = null)
     {
         NavigationAgentProfile resolvedProfile = profile ?? Profile;
         Vector3d resolvedPosition = position
@@ -189,7 +190,8 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
             Fixed64.Quarter,
             supportProbeOffset ?? Fixed64.FromFraction(1, 8),
             Fixed64.Quarter,
-            carrierIdResolver);
+            carrierIdResolver,
+            waterSurface);
         ActivateNavigator(
             navigator,
             resolvedPosition,

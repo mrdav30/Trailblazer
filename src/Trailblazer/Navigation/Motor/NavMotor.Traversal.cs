@@ -157,7 +157,7 @@ public partial class NavMotor
         _releaseHold = JumpModule is { IsHoldingJump: true } held
             && (!request.IsHoldingJump || !JumpTiming.CanExtend(ElapsedTime, held.JumpStartTime, held.HoldDuration));
         ApplyEnvironmentalForces();
-        if (request.IsRequestingJump && request.CanAffordJump && CanApplyJumpForce())
+        if (request.IsRequestingJump && request.CanAffordJump && CanApplyJumpForce(request.Origin.Y))
             PrepareLaunch(approachCorrection);
         return approachCorrection;
     }
@@ -248,7 +248,8 @@ public partial class NavMotor
             return;
         }
 
-        if ((!IsOnSolid || WasInGas) && !IsFlying)
+        // Swim steering and buoyancy integrate from accepted speed on all three axes.
+        if ((!IsOnSolid || WasInGas) && !IsFlying && !(IsInLiquid && WaterModule?.IsEnabled == true))
             _forceOutput.Y = Fixed64.Zero;
     }
 
@@ -392,17 +393,21 @@ public partial class NavMotor
         if (frameRequest.Direction == Vector3d.Zero)
             return Vector3d.Zero;
 
-        Fixed3x3 transposedMatrix = frameRequest.Rotation.ToMatrix3x3();
-        Vector3d desiredLocalDirection = Fixed3x3.InverseTransformDirection(transposedMatrix, frameRequest.Direction);
-        Fixed64 speed = MaxHoritzontalSpeedInDirection(desiredLocalDirection, frameRequest.Rate);
+        // An unrotated swimmer or walker already supplies input in the speed ellipse's axes.
+        if (!frameRequest.TryGetRotation(out var rotation))
+            return LocalVelocity(frameRequest.Direction, frameRequest.Rate);
 
-        speed *= Handler.Move.MoveSpeedMultiplier;
+        var basis = rotation.ToMatrix3x3();
+        var local = Fixed3x3.InverseTransformDirection(basis, frameRequest.Direction);
+        return Fixed3x3.TransformDirection(basis, LocalVelocity(local, frameRequest.Rate));
+    }
 
-        // Modify max speed on slopes based on slope speed multiplier curve
+    private Vector3d LocalVelocity(Vector3d direction, TrekRate rate)
+    {
+        Fixed64 speed = MaxHoritzontalSpeedInDirection(direction, rate) * Handler.Move.MoveSpeedMultiplier;
         if (Handler.Move.ModifySpeedOnSlope && IsOnSlope(FrameSlopeAngle))
             speed *= Handler.Move.SlopeSpeedMultiplier.Evaluate(FrameSlopeAngle);
-
-        return Fixed3x3.TransformDirection(transposedMatrix, desiredLocalDirection * speed);
+        return direction * speed;
     }
 
     /// <summary>
@@ -508,6 +513,12 @@ public partial class NavMotor
         Fixed64 sidewaysSpeed,
         Fixed64 controlMultiplier)
     {
+        // For a circular speed limit FixedMathSharp leaves unit input unchanged
+        // and reports exactly one for its magnitude. Test the horizontal plane only.
+        if (zAxisEllipseMultiplier == Fixed64.One &&
+            new Vector3d(desiredMovementDirection.X, default, desiredMovementDirection.Z).IsNormalized())
+            return sidewaysSpeed * controlMultiplier;
+
         Vector3d normalized = new Vector3d(
             desiredMovementDirection.X,
             Fixed64.Zero,
@@ -535,15 +546,12 @@ public partial class NavMotor
 
     private Vector3d ResolveLiquidVelocity(in TrekRequest frameRequest, Vector3d desiredVelocity)
     {
-        if (WaterModule?.IsEnabled != true
-            || !WaterModule.CanSwim
-            || !WaterModule.IsSwimming)
-        {
-            desiredVelocity = Vector3d.Zero;
-        }
+        // UpdateSwimState already applied permission and input for this traversal.
+        if (WaterModule is not { IsEnabled: true, IsSwimming: true } water)
+            return Vector3d.Zero;
 
-        if (WaterModule?.IsSwimming == true && frameRequest.Direction.Y != Fixed64.Zero)
-            desiredVelocity.Y = frameRequest.Direction.Y * WaterModule.MaxSwimSpeed;
+        if (frameRequest.Direction.Y != Fixed64.Zero)
+            desiredVelocity.Y = frameRequest.Direction.Y * water.MaxSwimSpeed;
 
         if (desiredVelocity != Vector3d.Zero)
             desiredVelocity *= WaterControl.RetainedSpeed(Handler.Move.WaterDragFactor);
@@ -626,9 +634,8 @@ public partial class NavMotor
             message: "NavMotor must be initialized before querying max acceleration.");
 
         if (IsInLiquid)
+            // Water brakes entry momentum even when the swimmer has no steering input.
             return WaterModule?.IsEnabled == true
-                && WaterModule.CanSwim
-                && WaterModule.IsSwimming
                 ? WaterModule.MaxSwimAcceleration
                 : Handler.Move.MaxAirAcceleration;
 
@@ -728,7 +735,7 @@ public partial class NavMotor
             fall.ControlledDescentDeceleration, DeltaTime, gravityStep);
     }
 
-    private bool CanApplyJumpForce()
+    private bool CanApplyJumpForce(Fixed64 rootHeight)
     {
         if (JumpModule?.IsEnabled != true || !Handler.IsInControl)
             return false;
@@ -742,7 +749,8 @@ public partial class NavMotor
         if (IsClimbing && !ClimbModule!.ActiveAllowDetachJump)
             return false;
 
-        if (IsInLiquid && !(WaterModule?.CanBreachWater ?? false))
+        if (IsInLiquid && (WaterModule is not { IsEnabled: true, CanBreachWater: true }
+            || rootHeight < CurrentState.SurfaceLevel))
             return false;
 
         return JumpModule.HasRemainingLaunch && !_nextCooldown.HasValue;
@@ -922,12 +930,16 @@ public partial class NavMotor
         }
     }
 
+    private bool? _previousSwim;
+
     private void UpdateSwimState(in TrekRequest request)
     {
         WaterLocomotion? waterModule = WaterModule;
         if (waterModule?.IsEnabled != true)
             return;
 
+        // Facing needs the admitted swim mode during preparation. Restore it on abort.
+        _previousSwim = waterModule.IsSwimming;
         waterModule.RequestedSwimThisTraversal = request.IsRequestingSwim;
         waterModule.IsSwimming = IsInLiquid
             && waterModule.CanSwim

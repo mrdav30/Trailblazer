@@ -205,6 +205,7 @@ public partial class NavMotor : IRecordable
     {
         TrailblazerWorldContext.ThrowIfUnusable(context);
         _handler.BindContext(context);
+        _handler.Motor = this;
         _context = context;
     }
 

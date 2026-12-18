@@ -36,12 +36,19 @@ public struct TrekRequest : IRecordable
     /// <exception cref="ArgumentException">The assigned orientation is zero.</exception>
     public FixedQuaternion Rotation
     {
-        readonly get => _rotation == FixedQuaternion.Zero ? FixedQuaternion.Identity : _rotation;
+        readonly get => TryGetRotation(out var rotation) ? rotation : FixedQuaternion.Identity;
         set
         {
             ValidateRotation(value, nameof(value));
             _rotation = EncodeRotation(value);
         }
+    }
+
+    // Identity is encoded as zero, so steering can skip both decoding and matrix inversion.
+    internal readonly bool TryGetRotation(out FixedQuaternion rotation)
+    {
+        rotation = _rotation;
+        return rotation != default;
     }
 
     /// <summary>

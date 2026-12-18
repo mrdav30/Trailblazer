@@ -386,10 +386,10 @@ simulate, finalize or abort its own traversal.
 
 After a callback throws, check `TraversalInProgress`. If still open, use
 `AbortTraversalFrame()` to discard the jump proposal, hold release and cooldown
-step. Other changes already made in preparation remain in effect. A throwing
-jump or breach start observer leaves the accepted frame closed. For a failed
-physics frame, follow the
-[Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
+step. Aborting before acceptance also restores the prior swim mode. Other
+changes made in preparation remain in effect. A throwing jump or breach start
+observer leaves the accepted frame closed. For a failed physics frame, follow
+the [Gravitas recovery procedure](Gravitas.md#one-fixed-frame).
 
 Public modules are available through `Handler`, for example:
 
@@ -512,13 +512,25 @@ to reinterpret Gas traversal or navigation Fly capability.
 
 ### Liquid
 
-Liquid movement combines buoyancy, water drag, swim input, underwater timing,
-and optional breach jumping. Entering or leaving water updates water, jump, and
-fall lifecycle state explicitly. Spatial and
-[planar swimming](Navigator.md#swim-in-either-planar-mode) share drag, buoyancy
-and breath timing. Spatial Move supplies the drag factor and Water sets forward
-and sideways speeds. Planar Water owns its drag and uses one speed for both
-input axes.
+Start with [water entry and buoyancy](Gravity.md#liquid-and-buoyancy). On entry
+the spatial motor keeps all three components of `Handler.Move.FrameVelocity`.
+Attached carrier travel and separate airborne drift end at the water.
+[Planar Water](Navigator.md#swim-in-either-planar-mode) starts from accepted
+world velocity because the result reports one combined displacement. Both brake
+toward the swim target even without active input. Spatial Move supplies drag and
+Water sets forward and sideways speeds. Planar Water owns drag and uses one
+speed for both input axes.
+
+If the host learns of immersion before preparation, call `SyncTraversalState`
+with the Liquid condition. This ends a fall immediately. Repeated wet samples
+leave the breath timer alone until commit. Supply the current root in each
+request so the motor can check for a breach.
+
+Retuning an enabled Water module keeps elapsed exposure, diving and permitted
+swim control. A new spatial Move keeps the actor's velocity while wet. Disabling
+or removing Water clears its exposure and control. In 3D, Move still carries
+velocity, air braking handles horizontal motion and gravity resumes. Change
+Water enablement between traversals.
 
 ### Climbing and mantling
 

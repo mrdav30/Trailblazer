@@ -387,6 +387,7 @@ public sealed class PlatformDepartureTests
         motor.FinalizeTraversal(move, default, FixedQuaternion.Identity, new TrekCondition { Medium = TraversalMedium.Liquid });
         world.LateSimulate();
         Assert.Equal(Vector3d.Zero, motor.Handler.Platform.FramePlatformVelocity);
+        Assert.Equal(Fixed64.Zero, motor.Handler.Move.FrameVelocity.X);
     }
 
     [Fact]

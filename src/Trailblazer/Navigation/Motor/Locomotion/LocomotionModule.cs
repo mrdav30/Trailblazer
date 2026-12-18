@@ -32,6 +32,11 @@ public abstract class LocomotionModule : ILocomotion
             ClearState();
     }
 
+    // Spatial modules that stage a launch or carrier transfer must stay installed and enabled
+    // consistently through acceptance. Direct population can change enablement too.
+    private protected void RequireClosedSpatialTraversal() =>
+        ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
+
     internal virtual void ClearState() => this.ClearTransientState();
 
     internal virtual void Detach()

@@ -54,7 +54,16 @@ public sealed partial class NavMotor2D
     private NavigationPose2D SteerTopDown(Vector2d current, Vector2d desired, Vector2d facing, Fixed64 speed,
         Fixed64 acceleration, Fixed64 delta)
     {
-        _preparedMove = Accelerate(current, LimitRoundedStep(desired, speed), acceleration, delta, speed);
+        desired = LimitRoundedStep(desired, speed);
+        _preparedMove = desired;
+        if (current != desired)
+        {
+            // A fast entry or retune can leave a swimmer above the new target speed.
+            // Bound rounding by the incoming speed while acceleration brakes toward the target.
+            if (_preparedWater && Vector2d.CompareMagnitudeSquared(current, new Vector2d(speed, default)) > 0)
+                speed = VelocityLength(current);
+            _preparedMove = Accelerate(current, desired, acceleration, delta, speed);
+        }
         return PrepareTopDownTarget(BoundedMoveTarget(speed, delta), facing, delta);
     }
 
@@ -147,12 +156,12 @@ public sealed partial class NavMotor2D
         return ScaleVelocity(velocity, limit);
     }
 
-    private static Vector2d ScaleVelocity(Vector2d velocity, Fixed64 limit)
-    {
-        if (!velocity.TryGetMagnitudeCeiling(out var length))
-            throw new OverflowException("The velocity magnitude is outside the representable plane.");
-        return ScaleStep(velocity, length, limit);
-    }
+    private static Vector2d ScaleVelocity(Vector2d velocity, Fixed64 limit) =>
+        ScaleStep(velocity, VelocityLength(velocity), limit);
+
+    private static Fixed64 VelocityLength(Vector2d velocity) =>
+        velocity.TryGetMagnitudeCeiling(out var length) ? length
+            : throw new OverflowException("The velocity magnitude is outside the representable plane.");
 
     internal static Vector2d LimitStep(Vector2d delta, Fixed64 length, Fixed64 distance) =>
         length <= distance ? delta : ScaleStep(delta, length, distance);

@@ -23,6 +23,7 @@ public partial class NavMotor
     /// Frame velocity starts from accepted displacement divided by the context's fixed timestep;
     /// an uninterrupted fall retains its integrated speed on full acceptance. Platform transfer
     /// and ceiling adjustments may also change the motor's working velocity.
+    /// A rejected breach retains at most the accepted unassisted ascent, plus reported host travel.
     /// Report Gas on an airborne departure. Start notifications follow accepted motion.
     /// If a start observer throws, the launch is committed and the traversal is closed.
     /// </remarks>
@@ -55,11 +56,9 @@ public partial class NavMotor
             // A descending deck and an upward jump can cancel. Respect an explicit zero
             // even if the final position happens to match the complete target.
             var external = acceptedExternalDisplacement ?? (displacement == _requestedTravel ? _carry : default);
-            Launch launch = CommitJump(displacement, external, conditonRefresh.Medium);
+            Launch launch = CommitJump(ref displacement, external, conditonRefresh.Medium);
             RefreshTraversalState(newPosition, displacement, conditonRefresh, external, launch);
-            HandleTraversalTransitions();
-            HandleClimbState(newPosition);
-            HandleSwimState(newPosition);
+            HandleTraversalTransitions(newPosition);
             HandleFlightState();
             // Flight or a mantle may have ended on this support. Slide and Fall must agree on it.
             bool steep = HasUncontrolledSlope;
@@ -114,6 +113,8 @@ public partial class NavMotor
         }
         if (Handler.JumpCount > 0 && conditonRefresh.Medium == TraversalMedium.Gas)
             CommitAirborneJump(velocity.Y);
+        // Recovery after a later callback failure must not restore the old swim mode.
+        _previousSwim = null;
         CurrentState.Advance(conditonRefresh);
         var platform = PlatformModule;
         if (platform.HasMotion || platform.HoldPlatform.HasValue || conditonRefresh.GroundState?.Platform.SupportsKinematicMotion == true)
@@ -122,15 +123,6 @@ public partial class NavMotor
 
         // Ceiling check runs last so platform inertia inherited this frame cannot bypass the clamp.
         CheckJumpStatus(newPosition);
-    }
-
-    private void HandleTraversalTransitions()
-    {
-        if (WasInGas && !IsInGas)
-            HandleGasExitTransition();
-
-        if (WaterModule?.IsEnabled == true && !IsInLiquid && WasInLiquid)
-            Handler.ClearTransientState<WaterLocomotion>();
     }
 
     private void HandleClimbState(Vector3d position)
@@ -324,27 +316,39 @@ public partial class NavMotor
         }
     }
 
-    private void HandleSwimState(Vector3d position)
+    private void EnterWater()
     {
-        // HandleTraversalTransitions has already retired water state on exit.
-        if (!IsInLiquid)
-            return;
+        // Move keeps accepted speed. Landing resets Jump separately to preserve cooldown.
+        Handler.Fall.ClearState();
+        PlatformModule.ClearState();
+        FlyModule?.ClearState();
+    }
 
-        bool hadSwimIntent = WaterModule?.RequestedSwimThisTraversal == true;
-        // Clear the transient state when entering water for the first time
-        if (!WasInLiquid)
-            Handler.ClearAllTransientState();
-
-        if (WaterModule?.IsEnabled == true)
+    private void HandleTraversalTransitions(Vector3d position)
+    {
+        // Publish the wet state before the jump-stop observer can throw. A later
+        // wet frame will no longer see an entry and cannot repair a stale fall.
+        if (IsInLiquid)
         {
-            WaterModule.IsSwimming = WaterModule.CanSwim && hadSwimIntent;
-            WaterModule.IsDiving = position.Y < CurrentState.SurfaceLevel;
+            if (!WasInLiquid)
+                EnterWater();
 
-            WaterModule.UpdateDiveTime();
-
-            if (WaterModule.IsDrowning)
-                Events.OnDrowning?.Invoke(WaterModule.UnderwaterTimer);
+            if (WaterModule is { IsEnabled: true } water)
+            {
+                water.IsSwimming = water.CanSwim && water.RequestedSwimThisTraversal;
+                water.IsDiving = position.Y < CurrentState.SurfaceLevel;
+                water.UpdateDiveTime();
+            }
         }
+        else if (WasInLiquid)
+            WaterModule?.ClearState();
+
+        if (WasInGas && !IsInGas)
+            HandleGasExitTransition();
+
+        HandleClimbState(position);
+        if (IsInLiquid && WaterModule is { IsDrowning: true } drowning)
+            Events.OnDrowning?.Invoke(drowning.UnderwaterTimer);
     }
 
     private void HandleFlightState()

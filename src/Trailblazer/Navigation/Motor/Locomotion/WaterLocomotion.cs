@@ -18,6 +18,7 @@ namespace Trailblazer.Navigation.Motor;
 /// <remarks>
 /// This locomotion module owns liquid-medium runtime state. Active swim input is one capability inside
 /// that model alongside passive floating, sinking, breach behavior, and dive-time tracking.
+/// Change enablement or populate this module only between traversals.
 /// </remarks>
 public class WaterLocomotion : LocomotionModule
 {
@@ -75,7 +76,8 @@ public class WaterLocomotion : LocomotionModule
     public bool CanSwim = true;
 
     /// <summary>
-    /// Determines whether the scout can breach the water surface when jumping.
+    /// Permits a jump from liquid when the root is at or above the reported surface.
+    /// Only accepted ascent into Gas beyond ordinary swim motion spends a jump.
     /// </summary>
     public bool CanBreachWater = true;
 
@@ -191,6 +193,19 @@ public class WaterLocomotion : LocomotionModule
             UnderwaterTimer = WaterControl.AdvanceTimer(UnderwaterTimer, IsDiving, DeltaTime, BreathRegenerateIncrement);
     }
 
+    private protected override void SetEnabled(bool enabled)
+    {
+        RequireClosedSpatialTraversal();
+        base.SetEnabled(enabled);
+    }
+
+    internal void Retune(WaterLocomotion previous)
+    {
+        IsSwimming = previous.IsSwimming && CanSwim;
+        IsDiving = previous.IsDiving;
+        UnderwaterTimer = previous.UnderwaterTimer;
+    }
+
     internal override void Detach()
     {
         base.Detach();
@@ -206,6 +221,8 @@ public class WaterLocomotion : LocomotionModule
     /// <inheritdoc />
     public override void RecordData(IChronicler chronicler)
     {
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireClosedSpatialTraversal();
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref CanSwim, "CanSwim", true);
         RecordValues.Look(chronicler, ref CanBreachWater, "CanBreachWater", true);

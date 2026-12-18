@@ -366,12 +366,14 @@ public sealed class NavMotorApproachTests : IDisposable
 
         Vector3d controlled = Traverse(noEnvironment, request).Move;
         Vector3d total = Traverse(unbounded, request).Move;
-        Vector3d actual = Traverse(bounded, request, target).Move;
+        Assert.True(bounded.Motor.TryTraversal(request, target, out var actual, out _, out _));
+        bounded.Motor.IsFlying.Should().Be(flying);
+        bounded.Motor.Handler.Water!.IsSwimming.Should().Be(!flying);
+        bounded.Motor.AbortTraversalFrame();
+        Assert.False(bounded.Motor.Handler.Water.IsSwimming);
 
         controlled.X.Should().BeGreaterThan(remaining.X);
         controlled.Y.Should().BeGreaterThan(remaining.Y);
-        bounded.Motor.IsFlying.Should().Be(flying);
-        bounded.Motor.Handler.Water!.IsSwimming.Should().Be(!flying);
         Vector3d residual = total - controlled;
         residual.Y.Should().BeLessThan(Fixed64.Zero);
         actual.X.Should().Be(remaining.X);

@@ -35,6 +35,8 @@ public sealed class GravitasNavigator3D : Navigator
 {
     private readonly SolidBody _body;
     private readonly Func<LSCollider, int>? _carrierIdResolver;
+    private readonly Func<Vector3d, Fixed64?>? _waterSurface;
+    private Fixed64? _acceptedSurface;
     private readonly Fixed64 _supportProbeRadius;
     private readonly Fixed64 _supportProbeOffset;
     private readonly Fixed64 _supportProbeDistance;
@@ -59,6 +61,8 @@ public sealed class GravitasNavigator3D : Navigator
     /// Optional host resolver for stable non-zero moving-platform identities.
     /// Returning zero records an inert surface contact.
     /// </param>
+    /// <param name="waterSurface">Optional deterministic, read-only lookup at the accepted root position.
+    /// Return the water height while wet, or null when dry. Liquid takes precedence over support.</param>
     public GravitasNavigator3D(
         TrailblazerWorldContext context,
         SolidBody body,
@@ -66,7 +70,8 @@ public sealed class GravitasNavigator3D : Navigator
         Fixed64 supportProbeRadius,
         Fixed64 supportProbeOffset,
         Fixed64 supportProbeDistance,
-        Func<LSCollider, int>? carrierIdResolver = null)
+        Func<LSCollider, int>? carrierIdResolver = null,
+        Func<Vector3d, Fixed64?>? waterSurface = null)
     {
         ChronicleGuard.ThrowIfNull(body, nameof(body));
         ChronicleGuard.ThrowIfArgumentOutOfRange(
@@ -87,6 +92,7 @@ public sealed class GravitasNavigator3D : Navigator
 
         _body = body;
         _carrierIdResolver = carrierIdResolver;
+        _waterSurface = waterSurface;
         _supportProbeRadius = supportProbeRadius;
         _supportProbeOffset = supportProbeOffset;
         _supportProbeDistance = supportProbeDistance;
@@ -197,6 +203,8 @@ public sealed class GravitasNavigator3D : Navigator
         Vector3d acceptedPosition = _body.Position3d;
         FixedQuaternion acceptedRotation = _body.Rotation;
 
+        // Sample before publishing the accepted pose so a failed lookup can retry this commit.
+        var surface = _waterSurface?.Invoke(acceptedPosition);
         _contact = GravitasContactTranslator.Sample(
             _body,
             acceptedPosition,
@@ -208,6 +216,7 @@ public sealed class GravitasNavigator3D : Navigator
             _carrierIdResolver,
             ref _supportQuery,
             out var supportStatus);
+        _acceptedSurface = surface;
         SupportStatus = supportStatus;
 
         bool clipped = acceptedPosition != _requestedPosition;
@@ -264,6 +273,12 @@ public sealed class GravitasNavigator3D : Navigator
     /// <inheritdoc/>
     public override void CheckTrekCondition()
     {
+        if (_acceptedSurface.HasValue)
+        {
+            SetWaterContact(_acceptedSurface.Value);
+            return;
+        }
+
         if (_contact.HasSupport)
         {
             SetGroundContact(
@@ -394,6 +409,7 @@ public sealed class GravitasNavigator3D : Navigator
     private void ClearPreparedMotion()
     {
         _contact = default;
+        _acceptedSurface = null;
         SupportStatus = NavigationSupportStatus.NotApplicable;
         _supportQuery.ResetDiagnostics();
         _requestedPosition = Vector3d.Zero;

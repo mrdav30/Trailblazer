@@ -120,7 +120,7 @@ public abstract class LocomotionHandlerBase
     /// </remarks>
     public void ClearAllTransientState()
     {
-        // Liquid entry runs in the simulation loop. Avoid allocating a discovery iterator.
+        // Avoid allocating a discovery iterator.
         for (int index = 0; index < SlotCount; index++)
             if (ModuleAt(index) is ILocomotion { IsEnabled: true } locomotion)
                 locomotion.ClearTransientState();

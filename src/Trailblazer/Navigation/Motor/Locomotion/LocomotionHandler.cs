@@ -63,7 +63,8 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     private TrailblazerWorldContext? _context;
 
-    // The motor opens and closes this frame. Standalone handlers remain editable.
+    // Direct slot edits and whole profiles must see the same accepted medium as the motor.
+    internal NavMotor? Motor { get; set; }
     internal bool TraversalInProgress { get; set; }
 
     internal void RequireClosedTraversal() =>
@@ -227,8 +228,9 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         profile.Fly?.RequireAvailable(this);
         profile.Climb?.RequireAvailable(this);
 
-        PreserveJumpMotion(profile.Move);
-        PreserveJumpMotion(profile.Jump);
+        PreserveMotion(profile.Move);
+        PreserveMotion(profile.Jump);
+        PreserveMotion(profile.Water);
         InstallProfile(profile);
     }
 
@@ -369,7 +371,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         var module = (LocomotionModule?)locomotion;
         module?.RequireAvailable(this);
         BindLocomotion(module);
-        PreserveJumpMotion(module);
+        PreserveMotion(module);
         ReplaceModule(GetLocomotion(slot), module);
         SetLocomotion(slot, module);
     }
@@ -382,13 +384,14 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
             Jump.ResetJumpCounter();
     }
 
-    private void PreserveJumpMotion(LocomotionModule? next)
+    private void PreserveMotion(LocomotionModule? next)
     {
-        // A profile may replace Move as well as Jump during the same ascent.
-        if (next is MoveLocomotion move && JumpCount > 0)
+        if (next is MoveLocomotion move && (JumpCount > 0 || Motor?.CurrentState is { Medium: TraversalMedium.Liquid }))
             move.FrameVelocity = Move.FrameVelocity;
         if (next is JumpLocomotion { IsEnabled: true } jump && Jump is { IsEnabled: true } previous)
             jump.Retune(previous);
+        if (next is WaterLocomotion { IsEnabled: true } water && Water is { IsEnabled: true } source)
+            water.Retune(source);
     }
 
     private static bool TryResolveLocomotionSlot(Type type, out LocomotionSlot slot)

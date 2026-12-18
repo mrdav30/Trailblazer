@@ -78,6 +78,9 @@ occupancy.
 
 ## Guide a swimmer or flyer
 
+For spatial water contact and jumps, see
+[Breach the surface in 3D](#breach-the-surface-in-3d).
+
 Top-down and side-view controllers use the same
 [planar route proofs](Pathing.md#planar-guides-across-media) as direct guide
 callers. The navigation profile must allow every medium on the route, including
@@ -273,7 +276,8 @@ navigator.PrepareFrameMotion(input);
 
 Resolve and commit as usual. At 16 Hz, this command accelerates from rest by 1
 unit/s per step toward 3 units/s. Drag reduces the target speed. The motor
-retains only the motion the host accepts, so a blocked axis loses its speed.
+retains only the motion the host accepts, so a blocked axis loses its speed. A
+fast entry slows toward the swim target over successive steps in both modes.
 
 - **Side-view** uses independent inputs from −1 to 1. Forward swims up. Buoyancy
   of one balances gravity. Lower values sink and higher values lift. Below the
@@ -1106,6 +1110,36 @@ used as collision geometry.
 When the accepted foot is attached to the current platform pose, an unchanged
 platform adds zero displacement to that foot. Trailblazer keeps the exact
 accepted point so a fixed-point transform round trip cannot introduce motion.
+
+### Breach the surface in 3D
+
+Let the host decide when the actor has cleared the pool. A liquid route alone
+cannot establish contact. In this fragment, the actor starts with its root at
+the waterline. The profile allows Jump and Swim and the motor has both Jump and
+Water enabled.
+
+```csharp
+// Before preparing the first frame
+navigator.SetWaterContact(
+    surfaceLevel, updateMotorState: true);
+
+// Once per press, before Simulate()
+navigator.ApplyInputTrekRequest(
+    isRequestingJump: true);
+```
+
+In `CheckTrekCondition()`, sample the accepted root. Call
+`SetWaterContact(surfaceLevel)` while wet, `SetAirborne()` after a clear exit or
+`SetGroundContact(...)` on a bank. Leave the motor update to commit.
+[Gravitas](Gravitas.md#resolve-a-swimmer-under-a-ceiling) can do this with your
+pool lookup.
+
+A low ceiling might allow part of the rise while the actor still touches water.
+`Navigator.Velocity` shows that travel. The motor keeps only the
+[unassisted stroke](Gravity.md#liquid-and-buoyancy) for the next attempt. Use
+`Motor.Events.OnStartWaterBreach` for takeoff effects. It fires once when the
+motor accepts the exit. Re-entering water replenishes the jump allowance and a
+running cooldown still has to finish.
 
 ## Heightmaps And Occupancy
 

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Enter a pool and breach the surface
+
+Rebuild hosts and adapters together. `GravitasNavigator3D` adds an optional
+trailing `waterSurface` argument. Existing source calls remain valid. Pass a
+[pool lookup](site/guides/Gravitas.md#resolve-a-swimmer-under-a-ceiling) for 3D
+swimming. Leaving it out keeps the ground and air behavior.
+
+- Supply the accepted root as `TrekRequest.Origin` and the water height as
+  `TrekCondition.SurfaceLevel`. Replace a jump from depth with upward swim
+  input, then press Jump at the surface. Report Gas only on an actual exit. Use
+  [the breach event](site/guides/Navigator.md#breach-the-surface-in-3d) to
+  confirm success.
+- Remove manual restoration of entry velocity. In 3D, enabled Water uses
+  `MaxSwimAcceleration` for passive braking too. Top-down swimmers brake
+  gradually from excess speed. Re-entry preserves a running jump cooldown.
+- Enable or disable spatial Water and populate installed Water, Jump or Platform
+  modules between traversals. Aborting before acceptance discards the proposed
+  swim mode.
+
+The record format is unchanged from the platform update below. Regenerate
+replays that cross water and start new checkpoints before affected entries. A
+snapshot made after losing entry speed or retaining a rejected impulse cannot
+recover the intended velocity.
+
 ### Carry platform motion through takeoff
 
 Rebuild hosts and adapters, recreate spatial motor and Navigator snapshots, and

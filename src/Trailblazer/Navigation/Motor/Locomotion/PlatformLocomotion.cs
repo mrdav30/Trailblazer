@@ -52,7 +52,7 @@ public class PlatformLocomotion : LocomotionModule
 
     private protected override void SetEnabled(bool enabled)
     {
-        ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
+        RequireClosedSpatialTraversal();
         base.SetEnabled(enabled);
     }
 
@@ -430,6 +430,8 @@ public class PlatformLocomotion : LocomotionModule
     /// <inheritdoc />
     public override void RecordData(IChronicler chronicler)
     {
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireClosedSpatialTraversal();
         bool isEnabled = _isEnabled;
         Fixed64 heightAdjust = HeightAdjust;
         RecordValues.Look(chronicler, ref isEnabled, "IsEnabled", true);

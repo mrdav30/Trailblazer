@@ -248,13 +248,13 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         swimmingAgent.Motor.Handler.Water!.IsSwimming = true;
         swimmingAgent.Motor.GetMaxAcceleration().Should().Be(swimmingAgent.Motor.Handler.Water!.MaxSwimAcceleration);
         swimmingAgent.Motor.Handler.Water.CanSwim = false;
-        swimmingAgent.Motor.GetMaxAcceleration().Should().Be(swimmingAgent.Motor.Handler.Move.MaxAirAcceleration);
+        swimmingAgent.Motor.GetMaxAcceleration().Should().Be(swimmingAgent.Motor.Handler.Water.MaxSwimAcceleration);
         swimmingAgent.Motor.Handler.Water.IsEnabled = false;
         swimmingAgent.Motor.GetMaxAcceleration().Should().Be(swimmingAgent.Motor.Handler.Move.MaxAirAcceleration);
         swimmingAgent.Motor.Handler.Water.IsEnabled = true;
         swimmingAgent.Motor.Handler.Water.CanSwim = true;
         swimmingAgent.Motor.Handler.Water.IsSwimming = false;
-        swimmingAgent.Motor.GetMaxAcceleration().Should().Be(swimmingAgent.Motor.Handler.Move.MaxAirAcceleration);
+        swimmingAgent.Motor.GetMaxAcceleration().Should().Be(swimmingAgent.Motor.Handler.Water.MaxSwimAcceleration);
         var coreOnlyLiquidAgent = MockMotorAgentTestFactory.CreateMockAgent(
             startingMedium: TraversalMedium.Liquid,
             profile: LocomotionProfile.CreateCoreOnly());

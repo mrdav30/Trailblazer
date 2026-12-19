@@ -86,7 +86,7 @@ public abstract partial class Navigator
     {
         _position += correction;
         _lastPosition += correction;
-        NavigatorOccupancyTracker.Update(_context!.World, this, _position, retireOnFailure: true);
+        NavigatorOccupancyTracker.Update(_context!.World, this, _position);
     }
 
     #endregion

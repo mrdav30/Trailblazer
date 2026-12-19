@@ -8,7 +8,7 @@
 using System;
 using Chronicler;
 using FixedMathSharp;
-using GridForge.Grids;
+using GridForge.Grids.Topology;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Navigation.Turning;
@@ -112,10 +112,22 @@ public abstract partial class Navigator
                 rotation = FixedQuaternion.Identity;
             }
 
-            // Only a fully validated controller restore may discard prepared motion.
+            // A sparse hole, like a point outside the world, requires no ticket.
+            var world = RequireContext().World;
+            var pick = world.PickPhysicalCell(OccupancySample(position, _navigationProfile, frameCondition.Medium),
+                out _, out var voxel);
+            ChronicleGuard.ThrowIfTrue(pick == GridPhysicalPickStatus.UnsupportedGeometry
+                || !NavigatorOccupancyTracker.CanOccupy(world, this, voxel),
+                message: "The restored Navigator cannot occupy its saved position.");
+
+            // Keep the exact ticket for a same-identity handoff. A changed identity
+            // must retire every registration still keyed by the old ID first.
+            if (globalId != _globalId)
+            {
+                RetireOccupantIdentity(world);
+                Occupancy = default;
+            }
             DiscardPreparedMotion();
-            GridOccupantManager.TryDeregister(RequireContext().World, this);
-            Occupancy = default;
             _position = position;
             _lastPosition = lastPosition;
             _rotation = rotation;
@@ -162,9 +174,8 @@ public abstract partial class Navigator
             _turning?.BindContext(context);
             _turning?.UpdateRadius(Radius);
 
-            CheckVoxelOccupancy(init: true);
             _lastCommittedCell = null;
-            RebuildCommittedCellState(_frameCondition.Medium, emitChange: false);
+            PublishCommittedCell(_frameCondition.Medium, restoring: true);
         }
     }
 

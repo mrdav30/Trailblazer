@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-029`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-030`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -85,6 +85,20 @@ Repeat the linked WSL .NET 10 Release driver using local sources and
 for 64 actors on CPUs 2 and 3. Compare untouched motors, an accessed
 `Events` container after unsubscribing and active counters. Separate
 transition and steady steps before changing signal collection or dispatch.
+
+### TRB-Benchmark-029 - Isolate top-down occupancy crossings
+
+**Low priority.** In [Phase 13](2026-12-16-dimensional-locomotion-parity-plan.md#phase-13-timing)
+against `32cd4900`, alternating between two adjacent cells took 0.4% more
+per frame by median paired change. In isolation the difference was +1.0%
+(16 of 24 pairs slower). CPU medians moved in opposite directions. Traces
+matched and both builds allocated 0 B. A repeatable cost is unconfirmed.
+
+Repeat the linked WSL .NET 10 Release driver with local sources using
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 TopCross`
+and CPU 3. Alternate revisions and compare stationary and crossing frames
+for one and 64 actors, with and without a cell listener. Isolate ticket
+transfer from notification cost if the increase persists on both CPUs.
 
 ## Resolved Signals
 

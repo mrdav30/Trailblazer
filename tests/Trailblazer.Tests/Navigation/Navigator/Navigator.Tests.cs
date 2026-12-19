@@ -4191,7 +4191,7 @@ public class NavigatorTests : IDisposable
         query.AllowTransitions,
         query.FlowField);
 
-    private static (Vector3d Start, Vector3d Middle, Vector3d End) PublishGraphLine(
+    internal static (Vector3d Start, Vector3d Middle, Vector3d End) PublishGraphLine(
         int bakeVersion,
         long publicationSequence = 1,
         TrailblazerWorldContext? context = null,

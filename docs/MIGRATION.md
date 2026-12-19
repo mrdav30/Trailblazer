@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Check occupancy after accepted motion
+
+Keep calling `CommitFrameMotion()` once per fixed frame, including at rest.
+Previously a spatial move into a full voxel left the actor registered at its old
+address. Planar movement released the old ticket silently. Both controllers now
+release it, warn and retry registration on the next commit. Use
+[the destination ticket](site/guides/Navigator.md#heightmaps-and-occupancy) for
+presence in GridForge. A cell event alone cannot confirm registration.
+
+Spatial occupancy overrides now see finalized motor motion. A blocked or full
+destination without an existing ticket can reject a spatial restore before it
+changes the live shell. Free capacity and retry. Same-ID loads preserve
+independent host registrations. Queue writes from removal callbacks until after
+spatial reset or identity replacement to avoid an exception. See
+[transactional load](site/guides/Serialization.md#transactional-load). No
+signature, binary rebuild or saved-record conversion is required for this
+change. Update every peer together.
+
 ### Renew mantle clearance at each step
 
 Rebuild hosts and adapters. The `ClimbLocomotion2D` constructor adds a trailing

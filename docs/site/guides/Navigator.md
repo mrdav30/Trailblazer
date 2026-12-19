@@ -963,12 +963,9 @@ root exactly at the feet samples the body side of a shared floor. The winning
 registration supplies the map binding. See
 [named map bindings](NavigationMaps.md#binding-named-registrations).
 
-Both spatial and planar movement retain the exact GridForge ticket they acquire
-on entry. If a host removes it and leaves the cell vacant, the next accepted
-commit in that cell reacquires occupancy. If a host removes that ticket and
-registers the same Navigator again at the same voxel, moving away preserves the
-host's replacement ticket. A spatial Navigator reset or record load deregisters
-the occupant across the world.
+A cell entry tells you where the actor is. If you also need to know whether
+GridForge has a slot for it,
+[check the occupancy ticket](#heightmaps-and-occupancy).
 
 A planar landing can produce two `CommittedCellChanged` events. The motion
 commit reports entry into the destination cell with the original medium. If
@@ -1231,9 +1228,45 @@ running cooldown still has to finish.
 
 ## Heightmaps And Occupancy
 
-Heightmap grounding is opt-in and affects kinematic Y projection, not graph
-connectivity. Occupancy is registered against the bound GridWorld and rebuilt on
-load/reset as documented by the host lifecycle.
+Imagine a platform carries your actor from A into a full voxel B. Both
+`Navigator` and `Navigator2D` keep the accepted pose, release their ticket in A
+and warn that registration in B failed. If B has a published navigation cell,
+you still get its entry event. Free a slot and commit the next fixed frame as
+usual. Even at rest the actor acquires a ticket in B without a second entry
+event. If a warning handler throws, the move still stands. Handle the exception
+and advance to the next frame.
+
+Use `LastCommittedCell` for navigation and check the physical voxel directly
+when your gameplay rule needs a registration. In this fragment the host has
+already resolved the destination voxel in the actor's world.
+
+```csharp
+bool registered = GridOccupantManager
+    .TryGetOccupancyTicket(
+        context.World, navigator,
+        destination.WorldIndex,
+        out var ticket);
+```
+
+- **Choosing a voxel.** Spatial movement samples the accepted root. Optional
+  heightmap projection can change its Y and its ticket without changing graph
+  connectivity. Planar movement uses the accepted map and layer, even where
+  planes touch. A suppressed navigation cell can still have a physical ticket.
+- **Missing evidence.** A known exit into empty space or a sparse hole releases
+  the ticket. When planar publication is unavailable or spatial geometry is
+  ambiguous, keep the previous cell sample for retry. Release the old ticket if
+  the actor has left its physical bounds. Never infer entry from a ticket.
+- **Sharing a voxel.** On entry the controller adopts an existing registration
+  for that actor. If the host later removes and replaces it at the same address,
+  the replacement belongs to the host. Moving away releases only the original
+  ticket. Removing it without replacement lets the next commit reacquire it.
+- **Teardown.** Planar reset and disposal release the controller's ticket.
+  Spatial `Reset()` and a
+  [load that changes identity](Serialization.md#transactional-load) retire all
+  registrations for that actor in the world. Queue host writes until teardown
+  finishes. Re-registering in a removal callback stops teardown with
+  `InvalidOperationException`. Clear the replacement under the old ID before
+  retrying.
 
 Movement-group formation padding is the single world-unit
 `TrailblazerWorldContextSettings.MovementGroupPadding` value. It is independent

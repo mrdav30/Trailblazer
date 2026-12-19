@@ -20,25 +20,34 @@ internal struct NavigatorOccupancyTracker
     private OccupantTicket _ticket;
     internal WorldVoxelIndex? Index { get; private set; }
 
-    public static void Update(
-        GridWorld world,
-        Navigator navigator,
-        Vector3d position,
-        bool retireOnFailure = false)
+    public static void Update(GridWorld world, Navigator navigator, Vector3d position)
     {
         Vector3d sample = navigator.OccupancySample(position, navigator.NavigationProfile);
-        TryResolveVoxel(world, sample, out VoxelGrid? grid, out Voxel? voxel);
-        WorldVoxelIndex? next = voxel?.WorldIndex;
-        if (!navigator.Occupancy.TryHandoff(world, grid, voxel, navigator, retireOnFailure))
-            TrailblazerLogger.Channel.Warn($"Navigator {navigator.GlobalId} failed to register occupancy in voxel {next!.Value.VoxelIndex} of grid {grid} at position {position}.");
+        var status = world.PickPhysicalCell(sample, out var grid, out var voxel);
+        if (status == GridPhysicalPickStatus.UnsupportedGeometry)
+            navigator.Occupancy.ReleaseIfExited(world, navigator, sample);
+        else
+            navigator.Occupancy.Handoff(world, grid, voxel, navigator);
     }
 
-    internal bool TryHandoff(GridWorld world, VoxelGrid? grid, Voxel? voxel, IVoxelOccupant occupant, bool retireOnFailure)
+    // An unavailable publication cannot prove entry. The old prism can still prove exit.
+    internal void ReleaseIfExited(GridWorld world, IVoxelOccupant occupant, Vector3d sample)
+    {
+        if (Index is not WorldVoxelIndex index)
+            return;
+        GridCellPrism prism = default;
+        if (world.TryGetGridAndVoxel(index, out var grid, out var voxel))
+            GridCellGeometry.TryGetPrism(grid!, voxel!.Index, out prism);
+        if (!prism.Contains(sample))
+            Release(world, occupant);
+    }
+
+    internal void Handoff(GridWorld world, VoxelGrid? grid, Voxel? voxel, IVoxelOccupant occupant)
     {
         if (voxel == null)
         {
             Release(world, occupant);
-            return true;
+            return;
         }
 
         var previous = this;
@@ -52,18 +61,22 @@ internal struct NavigatorOccupancyTracker
                 // Adopt an existing destination on entry. A replacement issued at the
                 // current address still belongs to the host that acquired it.
                 _ticket = Nullable.Equals(previous.Index, next) ? previous._ticket : existing;
-                return true;
+                return;
             }
             // GridForge writes the committed ticket before its callbacks can reenter.
-            return grid!.TryAddVoxelOccupant(voxel, occupant, out _ticket);
+            if (grid!.TryAddVoxelOccupant(voxel, occupant, out _ticket))
+                return;
         }
         finally
         {
             if (Index == next && !_ticket.IsValid)
-                this = retireOnFailure ? default : previous;
+                this = default;
+            // Accepted motion stands even if registration fails or a callback throws.
             if (previous.Index != Index)
                 previous.Release(world, occupant);
         }
+
+        TrailblazerLogger.Channel.Warn($"Navigator {occupant.GlobalId} failed to register occupancy in voxel {next.VoxelIndex} of grid {next.GridIndex} at position {occupant.Position}.");
     }
 
     internal void Release(GridWorld world, IVoxelOccupant occupant)
@@ -79,12 +92,15 @@ internal struct NavigatorOccupancyTracker
     internal static Vector3d AboveFloor(Vector3d foot) =>
         new Vector3d(foot.X, foot.Y + Fixed64.FromRaw(1), foot.Z);
 
-    internal static bool CanProjectRoot(GridWorld world, Navigator navigator, Vector3d newPosition, Pathing.NavigationAgentProfile profile)
+    internal static bool CanProjectRoot(GridWorld world, Navigator navigator, Vector3d sample)
     {
-        if (!TryResolveVoxel(world, navigator.OccupancySample(newPosition, profile), out _, out Voxel? voxel, out bool outside))
+        if (!TryResolveVoxel(world, sample, out _, out Voxel? voxel, out bool outside))
             return outside;
-        return voxel!.HasVacancy || GridOccupantManager.TryGetOccupancyTicket(world, navigator, voxel.WorldIndex, out _);
+        return CanOccupy(world, navigator, voxel);
     }
+
+    internal static bool CanOccupy(GridWorld world, IVoxelOccupant occupant, Voxel? voxel) =>
+        voxel == null || voxel.HasVacancy || GridOccupantManager.TryGetOccupancyTicket(world, occupant, voxel.WorldIndex, out _);
 
     internal static bool TryResolveVoxel(
         GridWorld world,

@@ -98,17 +98,16 @@ public abstract partial class Navigator
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
         }
 
-        TrailblazerWorldContext context = RequireContext();
         if (!NavigatorOccupancyTracker.CanProjectRoot(
-                context.World,
+                RequireContext().World,
                 this,
-                replacementPosition, replacement))
+                OccupancySample(replacementPosition, replacement, currentMedium)))
         {
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
         }
 
         Action publish = () => CommitNavigationProfileReplacement(
-            replacement, replacementPosition, replacementLastPosition, replacementQuery, context);
+            replacement, replacementPosition, replacementLastPosition, replacementQuery);
         Exception? physicalNotificationException;
         NavigationProfileReplacementStatus status;
         if (commit != null)
@@ -167,8 +166,7 @@ public abstract partial class Navigator
         NavigationAgentProfile replacement,
         Vector3d replacementPosition,
         Vector3d replacementLastPosition,
-        PathQuery? replacementQuery,
-        TrailblazerWorldContext context)
+        PathQuery? replacementQuery)
     {
         NavigationAgentProfile previous = _navigationProfile;
         _navigationProfile = replacement;
@@ -183,14 +181,9 @@ public abstract partial class Navigator
             replacementQuery,
             replacementPosition,
             replacement.Shape.Radius);
-        NavigatorOccupancyTracker.Update(
-            context.World,
-            this,
-            replacementPosition,
-            retireOnFailure: true);
         try
         {
-            RebuildCommittedCellState(_frameCondition.Medium, emitChange: true);
+            PublishCommittedCell(_frameCondition.Medium);
         }
         finally
         {

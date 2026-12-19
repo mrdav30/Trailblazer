@@ -23,8 +23,7 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Dimensional Locomotion Parity](2026-12-16-dimensional-locomotion-parity-plan.md)
-  - Phases 1–12 are complete. Next, align occupancy after accepted motion.
-    Phase 14 verifies the full journey across integrations.
+  - Phases 1–13 are complete. Next, verify the full journey across integrations in Phase 14.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

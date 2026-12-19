@@ -6,9 +6,8 @@ host-resolved motion, or let a Navigator compose both with occupancy.
 Use the stronger contract from either dimension. Keep differences grounded
 in physical evidence. A top-down swimmer can drown without a vertical fall.
 
-**Phases 1–12 are complete.** Start with [Phase 13](#phase-13--align-occupancy-after-accepted-motion).
-Phases 13–14 describe planned work. Proposed names become public contracts
-as each phase lands. This plan follows
+**Phases 1–13 are complete.** Next, [verify the whole journey](#phase-14--verify-the-whole-journey)
+in Phase 14. This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 
 <a id="further-parity-findings"></a>
@@ -981,39 +980,83 @@ for the isolated comparison and reopening criterion.
 
 ## Phase 13 — Align occupancy after accepted motion
 
-**Reproduce the difference first.** Fill the destination voxel, move an
-actor into it and compare accepted pose, committed cell, exact tickets and
-diagnostics. The [spatial regression](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorOccupancyDiagnostics.Tests.cs)
-`MovingToFullUnregisteredTarget_ShouldPreservePreviousRegistration`
-explicitly keeps the old ticket. Planar publication retires it and ignores
-the failed handoff. Record both outcomes before changing the expectation.
+**Complete.** At `32cd4900`, both controllers accepted the move into a
+voxel with all 255 slots taken and published its cell. The spatial
+[regression](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorOccupancyDiagnostics.Tests.cs)
+confirmed one warning and the original ticket still live at the exited
+address. The [side-view case](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Occupancy.cs)
+retired the ticket silently and recovered when a slot opened. Throwing from
+the spatial warning interrupted the commit before cell publication.
 
 [NavigatorOccupancyTracker](../../src/Trailblazer/Navigation/Navigator/Occupancy/NavigatorOccupancyTracker.cs)
-already owns `TryHandoff`. Spatial `Update` resolves a physical voxel and
-calls it. Planar publication already has a voxel from its plane and map
-resolution. Keep those lookups native and share the following policy.
+now owns the capacity check, handoff, exit check and warning. No new setting
+or motor input is needed. A controller adopts a destination ticket on entry
+and releases only its exact ticket on exit. Both controllers finish accepted
+motion, warn on failed admission and retry at rest. Physical admission and
+semantic cell entry are independent. A throwing warning still allows cell
+and motor notifications. Standalone motors have no occupancy obligation.
 
-| Boundary | Intended outcome |
-| --- | --- |
-| Transactional load or profile replacement | Preflight required occupancy before mutation. Failure preserves the original pose, registration and guidance. |
-| Accepted movement or projection into a full voxel | Keep the accepted pose. Retire the actor's exited ticket, report failed registration consistently and retry on the next commit, even at rest. |
-| No destination or unavailable publication | Distinguish a known exit from missing evidence. Keep a still-valid ticket while the actor remains inside. Never fabricate a cell entry. |
-| Existing destination ticket or host replacement | Adopt on entry. Release only the exact ticket owned by this actor's tracker. Preserve a later host registration. |
+- Planar commits use the accepted map and layer. Spatial commits sample
+  the root on the body side of a shared floor and pick again after the
+  virtual occupancy hook. A callback can invalidate a borrowed voxel or
+  replace the grid. Reusing it would require a new lifetime proof.
+- A sparse hole proves absence. Ambiguous spatial geometry and unavailable
+  planar publication provide no new cell evidence. The old prism can still
+  prove exit. Heightmap projection follows the same ticket rules.
+- Both controllers preflight capacity for load and profile replacement.
+  Same-ID restore keeps independent host registrations and rebuilds the
+  cell silently. Spatial reset and changed-ID load retire all registrations
+  for that identity. A reentrant registration during snapshot removal now
+  stops teardown before the ID can change and strand the replacement.
+  See [occupancy](../site/guides/Navigator.md#heightmaps-and-occupancy),
+  [restore](../site/guides/Serialization.md#transactional-load) and
+  [migration](../MIGRATION.md#check-occupancy-after-accepted-motion).
 
-Trace spatial load and reset separately, including existing world-wide
-deregistration. Define ownership for those operations before changing it.
-Check whether spatial occupancy and cell reporting can reuse the same
-resolved voxel without losing callback or grid-lifetime checks. Keep
-registration success distinct from physical cell identity.
+### Phase 13 verification
 
-**Acceptance.** Free a slot and retry without moving. Expect one owned
-ticket and no duplicate cell entry. Repeat on a shared floor, coincident
-planes, a map seam, a grid replacement and an overlay hole. Exercise
-throwing diagnostics, reentrant removal, failed load and successful
-restore. Measure stationary and crossing frames separately. Document
-the changed full-voxel behavior, retry and teardown rules in
-[Navigator](../site/guides/Navigator.md#heightmaps-and-occupancy) and
-the migration guide.
+Coverage includes stationary recovery, coincident layers, a map seam, grid
+replacement, suppressed navigation, a sparse hole and reveal, ambiguous
+geometry, removal callbacks, and rejected and successful restores. The
+[Gravitas integration](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.RestoreLifecycle.Tests.cs)
+checks that a blocked registration cannot roll back the resolved body or
+repeat the cell entry on retry.
+
+Windows and Linux built both targets with the local stack. Release passed
+4,425 core and 208 adapter tests per OS. ReleaseLean passed 4,251 and 190.
+Both assemblies met the raw 100% line, branch and executable-method gates
+in all four runs. After adding a shared-floor variant, the focused Navigator
+and occupancy suites passed 755 / 666 cases on each OS. No runtime changes
+followed the full runs. DocFX passed with warnings as errors. The assembled
+site passed 524 rendered-page checks and 36 required-file checks.
+
+### Phase 13 timing
+
+Compare `32cd4900` with Phase 13 in a temporary .NET 10 Release driver on
+Linux under WSL with the same sibling sources and tiering off. Use one
+actor at 16 Hz on two adjacent solid cells. Advance the context, simulate
+or prepare, accept the same center or alternate centers, commit and run
+the late step. Check 32 frames of cell, ticket, owner, velocity and event
+evidence before timing. Warm 4,096 frames per case, then measure 65,536
+complete frames per process. Balance baseline and candidate order and
+reverse case order across eight pairs pinned to CPUs 2 and 3.
+
+| Median ns per frame | Stationary baseline | Stationary Phase 13 | Crossing baseline | Crossing Phase 13 |
+| --- | ---: | ---: | ---: | ---: |
+| Spatial | 1,661 | 1,648 | 2,603 | 2,507 |
+| Top-down | 2,216 | 2,165 | 2,865 | 2,916 |
+| Side-view | 2,293 | 2,265 | 2,980 | 2,913 |
+
+All six traces matched. Every timed batch allocated **0 B** on the
+calling thread. Top-down crossing was slower in four of eight pairs
+(median paired delta +0.4%). CPU medians differed in direction. These
+runs measure successful admission, excluding failure logging and teardown.
+
+Repeat top-down crossing alone for 12 pairs per CPU at 131,072 frames.
+CPU 2 went from 2,831 to 2,873 ns and CPU 3 from 2,819 to 2,810 ns.
+The median paired change was +1.0% with 16 of 24 pairs slower and
+overlapping ranges (2,699–3,642 vs 2,678–3,727 ns). Allocation stayed at
+0 B. The cause and crowd impact remain uncertain. See
+[TRB-Benchmark-029](benchmark-signal-hardening-backlog.md#trb-benchmark-029---isolate-top-down-occupancy-crossings).
 
 ## Phase 14 — Verify the whole journey
 

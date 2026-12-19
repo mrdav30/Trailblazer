@@ -8,7 +8,6 @@
 using System;
 using FixedMathSharp;
 using GridForge.Grids;
-using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
@@ -207,6 +206,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     }
 
     /// <summary>Publishes host-accepted pose, velocity, guidance progress, and occupancy once for the prepared frame.</summary>
+    /// <remarks>A full voxel does not veto an accepted pose or cell. The exited ticket is released
+    /// and registration retries on the next commit, including at rest.</remarks>
     public void CommitFrameMotion()
     {
         EnsureAvailable();
@@ -242,7 +243,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                     PublishCell(grid, voxel, cell);
                 }
                 else
-                    DropExitedOccupancy();
+                    _occupancy.ReleaseIfExited(_context.World, this, ((IVoxelOccupant)this).Position);
             }
             finally
             {
@@ -458,27 +459,21 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         GuideCost = default;
     }
 
-    private bool CanPublishCell(Voxel? voxel) => voxel == null || voxel.HasVacancy
-        || GridOccupantManager.TryGetOccupancyTicket(_context.World, this, voxel.WorldIndex, out _);
+    private bool CanPublishCell(Voxel? voxel) => NavigatorOccupancyTracker.CanOccupy(_context.World, this, voxel);
 
     private void PublishCell(VoxelGrid? grid, Voxel? voxel, NavigationCommittedCellState? cell, bool emitChange = true)
     {
         var previous = LastCommittedCell;
         LastCommittedCell = cell;
-        _occupancy.TryHandoff(_context.World, grid, voxel, this, retireOnFailure: true);
-        if (emitChange && !NavigationCommittedCellState.RepresentsSameCellEntry(previous, cell))
-            CommittedCellChanged?.Invoke(cell);
-    }
-
-    private void DropExitedOccupancy()
-    {
-        if (_occupancy.Index is not WorldVoxelIndex index)
-            return;
-        GridCellPrism prism = default;
-        if (_context.World.TryGetGridAndVoxel(index, out var grid, out var voxel))
-            GridCellGeometry.TryGetPrism(grid!, voxel!.Index, out prism);
-        if (!prism.Contains(((IVoxelOccupant)this).Position))
-            _occupancy.Release(_context.World, this);
+        try
+        {
+            _occupancy.Handoff(_context.World, grid, voxel, this);
+        }
+        finally
+        {
+            if (emitChange && !NavigationCommittedCellState.RepresentsSameCellEntry(previous, cell))
+                CommittedCellChanged?.Invoke(cell);
+        }
     }
 
     private void ResetNavigation() => ResetNavigation(releaseOccupancy: true);

@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 using Chronicler;
 using FixedMathSharp;
 using GridForge.Grids;
+using GridForge.Grids.Topology;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Navigation.Turning;
@@ -453,8 +454,12 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// intent will be lost.
     /// This method is intended to be overridden in derived classes to extend the reset behavior as needed.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">A removal callback registered the retiring identity again.</exception>
     public virtual void Reset()
     {
+        if (_context != null && !_context.IsDisposed && _context.World.IsActive)
+            RetireOccupantIdentity(_context.World);
+
         DiscardPreparedMotion();
         _frameCondition.Reset();
         _motor?.CurrentState.Restore(_frameCondition, null);
@@ -466,13 +471,20 @@ public abstract partial class Navigator : INavigate, IRecordable
         _steering?.UnbindPendingTransitionOwner(this);
         _steering?.Reset();
 
-        if (_context != null && !_context.IsDisposed && _context.World.IsActive)
-            GridOccupantManager.TryDeregister(_context.World, this);
-
         Occupancy = default;
         _isSet = false;
         _isInitialized = false;
         _context = null;
+    }
+
+    private void RetireOccupantIdentity(GridWorld world)
+    {
+        // GridForge deregisters a snapshot. A callback can register again, so
+        // keep the old identity addressable rather than orphaning its tickets.
+        GridOccupantManager.TryDeregister(world, this);
+        using var remaining = GridOccupantManager.GetOccupiedIndices(world, this).GetEnumerator();
+        ChronicleGuard.ThrowIfTrue(remaining.MoveNext(),
+            message: "A callback registered the retiring Navigator again. Clear its registrations before retrying.");
     }
 
     private void DiscardPreparedMotion()
@@ -851,6 +863,8 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// The queued locomotion and platform values are displacements with the timestep already applied.
     /// After traversal-state corrections, velocity and acceleration are derived from committed motion
     /// using the context's fixed timestep. This method does not resolve engine physics or semantic actions.
+    /// If a voxel is full, the accepted pose and cell stand. The exited ticket is released
+    /// and registration retries on the next commit, including at rest.
     /// Hosts resolving collisions can pass the accepted pose and external contribution to
     /// <see cref="CommitResolvedMotion"/> from their override.
     /// </remarks>
@@ -885,7 +899,6 @@ public abstract partial class Navigator : INavigate, IRecordable
             Forward = Vector3d.Forward;
 
         CheckTrekCondition();
-        CheckVoxelOccupancy();
 
         Vector3d previousVelocity = _velocity;
         TrailblazerWorldContext context = RequireContext();
@@ -934,7 +947,23 @@ public abstract partial class Navigator : INavigate, IRecordable
                 && medium == held.DestinationMedium
                 && (medium != TraversalMedium.Solid || Motor!.HasWalkableSupport);
 
-        RebuildCommittedCellState(medium, emitChange: true);
+        PublishCommittedCell(medium);
+    }
+
+    private void PublishCommittedCell(TraversalMedium medium, bool restoring = false)
+    {
+        try
+        {
+            CheckVoxelOccupancy(init: restoring);
+        }
+        finally
+        {
+            // A failed registration cannot veto an accepted cell. Re-pick after
+            // virtual and GridForge callbacks, which may replace the grid or reset
+            // the actor. A restored shell can have a pose without a motor.
+            if (_isSet)
+                RebuildCommittedCellState(medium, emitChange: !restoring);
+        }
     }
 
     /// <summary>
@@ -1244,14 +1273,14 @@ public abstract partial class Navigator : INavigate, IRecordable
         out NavigationCommittedCellState state)
     {
         TrailblazerWorldContext context = RequireContext();
-        if (!NavigatorOccupancyTracker.TryResolveVoxel(
-                context.World,
-                OccupancySample(Position, NavigationProfile, medium),
-                out VoxelGrid? grid,
-                out Voxel? voxel))
+        var pick = context.World.PickPhysicalCell(OccupancySample(Position, NavigationProfile, medium),
+            out var grid, out var voxel);
+        if (pick != GridPhysicalPickStatus.Present)
         {
             state = default;
-            return NavigationCommittedCellResolveStatus.NoCell;
+            return pick == GridPhysicalPickStatus.UnsupportedGeometry
+                ? NavigationCommittedCellResolveStatus.Unavailable
+                : NavigationCommittedCellResolveStatus.NoCell;
         }
 
         NavigationCommittedCellResolveStatus status = context.Pathing.TryResolveCommittedCell(
@@ -1297,19 +1326,14 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     #endregion
 
-    #region Occupancy Mangement
+    #region Occupancy Management
 
-    /// <summary>
-    /// Checks and updates the occupancy status of the current and previous voxels based on the object's position.
-    /// </summary>
+    /// <summary>Updates the exact GridForge ticket for the accepted pose, including stationary retries.</summary>
     /// <remarks>
-    /// This method ensures that the object is registered as an occupant in the correct voxel and
-    /// removed from the previous voxel if the position has changed.
-    /// It should be called whenever the object's position may have changed to maintain accurate occupancy tracking.
+    /// A failed registration retires the exited ticket and warns. It does not undo accepted motion
+    /// or suppress committed-cell reporting. Queue host changes until the next command boundary.
     /// </remarks>
-    /// <param name="init">Indicates whether the occupancy check is being performed during initialization.
-    /// If set to <see langword="true"/>, the check is performed regardless of position changes.
-    /// </param>
+    /// <param name="init">True during initialization or record restoration.</param>
     protected virtual void CheckVoxelOccupancy(bool init = false)
     {
         NavigatorOccupancyTracker.Update(

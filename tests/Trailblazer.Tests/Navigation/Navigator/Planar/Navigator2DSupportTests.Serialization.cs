@@ -701,20 +701,26 @@ public sealed partial class Navigator2DSupportTests
         target.Sample(Ground);
         target.RefreshSupport();
         Step(targetContext, target, new TrekRequest2D(Vector2d.Zero, false));
-        var previous = GridOccupantManager.GetOccupiedIndices(targetContext.World, target);
-        previous.Should().ContainSingle();
-        var destination = new Vector3d(Fixed64.One, Fixed64.One, Fixed64.Zero);
-        targetContext.World.TryGetGrid(destination, out var grid).Should().BeTrue();
-        grid!.TryGetVoxel(GuidedAddress(1).Index, out var voxel).Should().BeTrue();
-        for (int i = 1; i <= GridOccupantManager.MaxOccupantCount; i++)
-            grid.TryAddVoxelOccupant(voxel!, new OccupancyFixture(new Guid(i, 0, 0, new byte[8]), destination)).Should().BeTrue();
-        voxel!.HasVacancy.Should().BeFalse();
+        target.ApplySideViewGuidedTrekRequest(GuidedAddress(0), GuidedAddress(1), SideViewPolicy,
+            PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.Success);
+        var previous = Assert.Single(GridOccupantManager.GetOccupiedIndices(targetContext.World, target));
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(targetContext.World, target, previous, out var ticket));
+        var (grid, voxel) = TestRequire.GridAndVoxelAt(targetContext, new Vector3d(1, 1, 0));
+        var blocker = OccupancyFixture.Fill(grid, voxel);
 
         object payload = SerializationUtility.SerializeRecord(source, false);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, payload, false));
         target.Pose.Center.Should().Be(Vector2d.Zero);
         target.LastCommittedCell!.Value.Address.Should().Be(GuidedAddress(0));
-        GridOccupantManager.GetOccupiedIndices(targetContext.World, target).Should().Equal(previous);
+        target.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(targetContext.World, target, previous, out var preserved));
+        Assert.Equal(ticket, preserved);
+
+        Assert.True(grid.TryRemoveVoxelOccupant(voxel, blocker));
+        SerializationUtility.PopulateRecord(target, payload, false);
+        target.Pose.Center.Should().Be(Vector2d.Right);
+        target.LastCommittedCell!.Value.Address.Should().Be(GuidedAddress(1));
+        GridOccupantManager.GetOccupiedIndices(targetContext.World, target).Should().Equal(voxel.WorldIndex);
     }
 
     [Fact]

@@ -198,9 +198,8 @@ Malformed early or late nested data must preserve the previous shell, active
 query, guide lease, pending instruction, acquisition ticket and mode, LOS
 configuration, timing state, and active or buffered turn continuation. This
 applies to JSON in both package families and to MemoryPack in the standard
-package. A failed load does not partially stop the current session, replace
-controller tuning, or release guidance. It also preserves the shell's existing
-GridForge occupancy registration and committed-cell state.
+package. Validation or admission failure leaves the session, tuning, guidance,
+GridForge registration and committed cell intact.
 
 Steering range factors use the same non-negative domain at runtime and on load.
 Negative `GroupFactor` or `AvoidFactor` records reject with
@@ -208,10 +207,20 @@ Negative `GroupFactor` or `AvoidFactor` records reject with
 Their wire names and canonical defaults (10 and 3) are unchanged, and zero is
 valid. The full transactional guarantee above applies to Navigator population.
 
-After all staged data validates, population removes the shell's old occupancy
-registration before applying the restored identity/position, registers the new
-position exactly once, and silently rebuilds `LastCommittedCell` against the
-already published graph. No committed-cell callback is replayed during load.
+Restore grids before actors and give each live actor a unique ID. Both
+controllers check destination capacity before discarding the live frame. A full
+or blocked voxel without a ticket for this actor rejects the load. Free a slot
+and retry. Spatial restores also reject ambiguous physical geometry. A known
+sparse hole or a point outside the world needs no ticket.
+
+Restoring the same identity transfers only the controller's ticket. Other host
+registrations survive. A spatial load that changes `GlobalId` retires all
+registrations under the old identity, just like `Reset()`. If a removal callback
+registers the actor again, teardown stops with the old ID still available.
+Already removed tickets stay removed. Queue changes from callbacks until the
+next command boundary. See
+[occupancy and teardown](Navigator.md#heightmaps-and-occupancy). Successful
+population rebuilds `LastCommittedCell` without replaying a cell notification.
 
 Missing or retired schema shapes reject explicitly. Chronicler's missing-field
 defaults are not used as a compatibility path for old navigation request/action

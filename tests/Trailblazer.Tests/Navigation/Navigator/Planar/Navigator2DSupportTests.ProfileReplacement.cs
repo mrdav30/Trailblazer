@@ -374,15 +374,8 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene(flat: true);
         using var host = new PostureHost(context);
-        var position = new Vector3d(Fixed64.Zero, Fixed64.One, Fixed64.Zero);
-        context.World.TryGetGrid(position, out var containingGrid).Should().BeTrue();
-        var grid = TestRequire.NotNull(containingGrid);
-        context.World.TryGetVoxel(position, out var found).Should().BeTrue();
-        var voxel = TestRequire.NotNull(found);
-        var last = new OccupancyFixture(new Guid(1, 0, 0, new byte[8]), position);
-        grid.TryAddVoxelOccupant(voxel, last).Should().BeTrue();
-        for (int i = 1; i < GridOccupantManager.MaxOccupantCount; i++)
-            grid.TryAddVoxelOccupant(voxel, new OccupancyFixture(new Guid(i + 1, 0, 0, new byte[8]), position)).Should().BeTrue();
+        var (grid, voxel) = TestRequire.GridAndVoxelAt(context, Vector3d.Up);
+        var last = OccupancyFixture.Fill(grid, voxel);
 
         var compact = Posture(Fixed64.Zero);
         host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.NavigationClearanceRejected);
@@ -394,8 +387,11 @@ public sealed partial class Navigator2DSupportTests
         host.CommitFrameMotion();
         context.LateSimulate();
         voxel.HasVacancy.Should().BeFalse();
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, host, voxel.WorldIndex, out var ticket));
         host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.Applied);
         voxel.HasVacancy.Should().BeFalse();
+        Assert.True(grid.TryGetVoxelOccupant(voxel, ticket, out var owner));
+        Assert.Same(host, owner);
     }
 
     [Fact]
@@ -696,11 +692,6 @@ public sealed partial class Navigator2DSupportTests
     private static NavigationAgentProfile2D Posture(Fixed64 axis, TraversalCapability capabilities = TraversalCapability.Jump) =>
         new(NavigationMode2D.SideView, Profile.Radius, axis, Profile.MaxStepUp, Profile.MaxDropDown,
             Profile.MinimumSupportNormalDot, TraversalMedia.Solid, capabilities);
-
-    private sealed record OccupancyFixture(Guid GlobalId, Vector3d Position) : IVoxelOccupant
-    {
-        public byte OccupantGroupId => 0;
-    }
 
     private sealed class PostureHost(TrailblazerWorldContext context, Vector2d center = default,
         NavigationAgentProfile2D? initial = null, NavigationMotorSettings2D? tuning = null, Guid? identity = null)

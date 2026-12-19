@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using FixedMathSharp;
 using FluentAssertions;
+using GridForge;
 using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
@@ -201,6 +202,46 @@ public sealed partial class Navigator2DTests
     }
 
     [Fact]
+    public void StationaryRetryFollowsTheAcceptedMapAcrossASeamAndGridReplacement()
+    {
+        using var context = CreateScene(portal: false);
+        var east = new GridConfiguration(new Vector3d(6, 0, -1), new Vector3d(7, 1, 2));
+        Assert.True(context.World.TryAddGrid(east, out var index));
+        PublishLayer(context, new NavigationMapBuilder("east", east)
+            .SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One).SetDefaultCell(Open).Build(), 3);
+        using var navigator = new Host(context, new Vector2d(4, 0), Fixed64.Quarter);
+        var entries = new List<NavigationCellAddress?>();
+        navigator.CommittedCellChanged += cell => entries.Add(cell?.Address);
+        Step(context, navigator);
+        var goal = new NavigationCellAddress("east", new VoxelIndex(0, 1, 1));
+        var first = EnterThenRetry(index);
+
+        Assert.True(context.World.TryRemoveGrid(index));
+        Assert.True(context.World.TryAddGrid(east, out var replacement));
+        for (int i = 0; i < 8; i++) { context.Simulate(); context.LateSimulate(); }
+        Assert.NotEqual(first, EnterThenRetry(replacement));
+        entries.Should().Equal(Cell(4, 0), goal);
+
+        OccupantTicket EnterThenRetry(ushort gridIndex)
+        {
+            var grid = TestRequire.Grid(context, gridIndex);
+            var target = TestRequire.Created(grid.TryGetVoxel(goal.Index, out var voxel), voxel);
+            var blocker = OccupancyFixture.Fill(grid, target);
+            context.Simulate();
+            navigator.PrepareFrameMotion(Vector2d.Zero);
+            navigator.Accept(new Vector2d(6, 0));
+            navigator.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(goal, navigator.LastCommittedCell?.Address);
+            Assert.Empty(GridOccupantManager.GetOccupiedIndices(context.World, navigator));
+            Assert.True(grid.TryRemoveVoxelOccupant(target, blocker));
+            Step(context, navigator);
+            Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out var ticket));
+            return ticket;
+        }
+    }
+
+    [Fact]
     public void MovementGroupUsesDistinctCertifiedFormationCellsAndReleasesMembership()
     {
         using var context = CreateScene(portal: false);
@@ -229,8 +270,10 @@ public sealed partial class Navigator2DTests
         right.MovementGroupId.Should().Be(-1);
     }
 
-    [Fact]
-    public void GuidedOccupancyKeepsItsMapAtCoincidentLayerFaces()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GuidedOccupancyKeepsItsMapAtCoincidentLayerFaces(bool fullDestination)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
@@ -245,14 +288,30 @@ public sealed partial class Navigator2DTests
             .SetPlanarLayer(NavigationMode2D.TopDown, 0, Fixed64.Half).SetDefaultCell(Open).Build(), 3);
         using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         var goal = new NavigationCellAddress("plane", new VoxelIndex(1, 0, 0));
+        var grid = TestRequire.Grid(context, lowerIndex);
+        var target = TestRequire.Created(grid.TryGetVoxel(goal.Index, out var voxel), voxel);
+        var blocker = fullDestination ? OccupancyFixture.Fill(grid, target) : null;
+        var entries = new List<NavigationCellAddress?>();
+        navigator.CommittedCellChanged += cell => entries.Add(cell?.Address);
         navigator.ApplyGuidedTrekRequest(goal, Policy.Key, PathAlgorithm.FlowField, Budget).Should().Be(NavigationGuideStatus.Success);
         for (int i = 0; i < 8 && !navigator.HasArrived; i++)
         {
             Step(context, navigator);
-            Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, navigator)).GridIndex.Should().Be(lowerIndex);
+            var occupied = GridOccupantManager.GetOccupiedIndices(context.World, navigator);
+            if (fullDestination && navigator.LastCommittedCell?.Address == goal)
+                Assert.Empty(occupied);
+            else
+                Assert.Equal(lowerIndex, Assert.Single(occupied).GridIndex);
         }
         navigator.HasArrived.Should().BeTrue();
         navigator.LastCommittedCell!.Value.Address.Should().Be(goal);
+        if (blocker != null)
+        {
+            Assert.True(grid.TryRemoveVoxelOccupant(target, blocker));
+            Step(context, navigator);
+            Assert.Equal(target.WorldIndex, Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, navigator)));
+        }
+        entries.Should().Equal(new NavigationCellAddress("plane", default), goal);
     }
 
     [Fact]

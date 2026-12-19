@@ -7,10 +7,12 @@ using GridForge;
 using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Grids.Storage;
+using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Heightmaps;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
 using Xunit;
 
 namespace Trailblazer.Tests.Navigation;
@@ -55,6 +57,14 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         old.IsOccupied.Should().BeFalse();
         navigator.LastCommittedCell.Should().BeNull();
 
+        object hole = SerializationUtility.SerializeRecord(navigator, useMemoryPack: false);
+        navigator.AddPositionDelta(Vector3d.Right * 2);
+        navigator.CommitFrameMotion();
+        SerializationUtility.PopulateRecord(navigator, hole, useMemoryPack: false);
+        Assert.Equal(start, navigator.Position);
+        Assert.Null(navigator.LastCommittedCell);
+        GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().Equal(independent.WorldIndex);
+
         VoxelGrid bridge = TestWorld.World.ActiveGrids[slot];
         bridge.TryAddVoxel(default(VoxelIndex), out Voxel? cell).Should().BeTrue();
         navigator.CommitFrameMotion();
@@ -68,30 +78,80 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         navigator.Reset();
     }
 
-    [Fact]
-    public void LoadingIntoBlockedCellShouldPreserveLaterHostRegistrationAtFormerShellPosition()
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void BlockedLoadPreservesLiveMotionAndTicketUntilRestoreCanSucceed(bool memoryPack)
     {
+        NavigatorTests.PublishGraphLine(bakeVersion: 1);
         Vector3d saved = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
         TestNavigator navigator = CreateNavigator(saved, SharedOccupancyId);
         (VoxelGrid grid, Voxel destination) = TestRequire.GridAndVoxelAt(TestWorld.Context, saved);
-        (_, Voxel oldShell) = TestRequire.GridAndVoxelAt(TestWorld.Context, saved + Vector3d.Right);
-        object record = SerializationUtility.SerializeRecord(navigator, useMemoryPack: false);
+        (_, Voxel shell) = TestRequire.GridAndVoxelAt(TestWorld.Context, saved + Vector3d.Right);
+        object record = SerializationUtility.SerializeRecord(navigator, memoryPack);
         navigator.AddPositionDelta(Vector3d.Right);
         navigator.CommitFrameMotion();
-        Assert.True(oldShell.IsOccupied);
+        var committed = navigator.LastCommittedCell;
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, shell.WorldIndex, out var original));
         var token = TestWorld.World.AllocateObstacleToken();
         Assert.True(grid.TryAddObstacle(destination, token));
+        int entries = 0;
+        navigator.CommittedCellChanged += _ => entries++;
+        navigator.ConstrainTestMotionToSurface(Fixed64.Zero);
+        navigator.Simulate();
+        navigator.AddPositionDelta(Vector3d.Right);
 
-        SerializationUtility.PopulateRecord(navigator, record, useMemoryPack: false);
-        Assert.Empty(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
-        Assert.True(grid.TryAddVoxelOccupant(oldShell, navigator));
-        Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, oldShell.WorldIndex, out var hostTicket));
-
-        Assert.True(grid.TryRemoveObstacle(destination, token));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(navigator, record, memoryPack));
+        Assert.Equal(saved + Vector3d.Right, navigator.Position);
+        Assert.Equal(committed, navigator.LastCommittedCell);
+        Assert.True(grid.TryGetVoxelOccupant(shell, original, out var owner));
+        Assert.Same(navigator, owner);
         navigator.CommitFrameMotion();
+        Assert.Equal(saved + Vector3d.Right * 2, navigator.Position);
+        Assert.Equal(1, entries);
+
+        Assert.True(grid.TryAddVoxelOccupant(shell, navigator, out var hostTicket));
+        Assert.True(grid.TryRemoveObstacle(destination, token));
+        SerializationUtility.PopulateRecord(navigator, record, memoryPack);
+        Assert.Equal(saved, navigator.Position);
+        Assert.Equal(destination.Index, navigator.LastCommittedCell!.Value.Address.Index);
+        Assert.Equal(1, entries);
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, destination.WorldIndex, out _));
-        Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, oldShell.WorldIndex, out var retained));
-        Assert.Equal(hostTicket, retained);
+        Assert.True(grid.TryGetVoxelOccupant(shell, hostTicket, out owner));
+        Assert.Same(navigator, owner);
+        navigator.Reset();
+        Assert.Empty(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
+    }
+
+    [Fact]
+    public void AmbiguousOverlapRetainsInsideTicketButReleasesOnExitUntilResolutionResumes()
+    {
+        NavigatorTests.PublishGraphLine(bakeVersion: 1);
+        Vector3d start = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
+        TestNavigator navigator = CreateNavigator(start, SharedOccupancyId);
+        navigator.CommitFrameMotion();
+        var committed = navigator.LastCommittedCell;
+        object record = SerializationUtility.SerializeRecord(navigator, useMemoryPack: false);
+        (VoxelGrid grid, Voxel origin) = TestRequire.GridAndVoxelAt(TestWorld.Context, start);
+        Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, origin.WorldIndex, out var ticket));
+        var hex = new GridConfiguration(Vector3d.Zero, Vector3d.Zero, topologyKind: GridTopologyKind.HexPrism,
+            topologyMetrics: GridTopologyMetrics.Hex((Fixed64)2, Fixed64.One, HexOrientation.PointyTop));
+        Assert.True(TestWorld.World.TryAddGrid(hex, out ushort slot));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(navigator, record, useMemoryPack: false));
+        int entries = 0;
+        navigator.CommittedCellChanged += _ => entries++;
+        navigator.CommitFrameMotion();
+        Assert.True(grid.TryGetVoxelOccupant(origin, ticket, out _));
+        Assert.Equal(committed, navigator.LastCommittedCell);
+        navigator.AddPositionDelta(Vector3d.Right);
+        navigator.CommitFrameMotion();
+        Assert.Empty(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
+        Assert.Equal(0, entries);
+        Assert.True(TestWorld.World.TryRemoveGrid(slot));
+        navigator.CommitFrameMotion();
+        Assert.Single(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
         navigator.Reset();
     }
 
@@ -435,7 +495,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
     }
 
     [Fact]
-    public void ResetAfterRemovalCallbackRefreshesOccupancy_ShouldRegisterReactivatedIdentity()
+    public void ResetCannotOrphanARegistrationAddedDuringIdentityTeardown()
     {
         Vector3d start = new(Fixed64.Zero,
             PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY, Fixed64.Zero);
@@ -462,9 +522,14 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         {
             voxel.OnOccupantRemoved += restoreRegistration;
 
-            navigator.Reset();
+            Assert.Throws<InvalidOperationException>(navigator.Reset);
+            Assert.True(navigator.IsActive);
+            Assert.Equal(SharedOccupancyId, navigator.GlobalId);
+            Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, voxel.WorldIndex, out _));
 
             voxel.OnOccupantRemoved -= restoreRegistration;
+            navigator.Reset();
+            Assert.False(voxel.IsOccupied);
             callbacks.Should().Be(1);
             callbackCompleted.Should().BeTrue();
             Guid replacementId = new("30000000-0000-0000-0000-000000000002");
@@ -472,6 +537,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
                 PathTestFactory.DefaultNavigationProfile, globalId: replacementId);
 
             navigator.GlobalId.Should().Be(replacementId);
+            Assert.Equal(1, voxel.OccupantCount);
             GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, voxel.WorldIndex,
                 out OccupantTicket currentIdentityTicket).Should().BeTrue(
                     "a callback's registration under the old identity cannot replace registration of the reactivated identity");
@@ -505,7 +571,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
                     other.Reset();
                 }
             };
-            NavigatorOccupancyTracker.Update(TestWorld.World, other, start);
+            other.CommitFrameMotion();
             reset.Should().BeTrue();
             other.IsActive.Should().BeFalse();
             other.Occupancy.Index.Should().BeNull();
@@ -519,32 +585,68 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         }
     }
 
-    [Fact]
-    public void MovingToFullUnregisteredTarget_ShouldPreservePreviousRegistration()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void MovingToFullDestinationRetiresExitedTicketAndRetriesAtRest(bool throwWarning, bool sharedFloor)
     {
-        Vector3d start = new(Fixed64.Zero,
-            PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY, Fixed64.Zero);
-        TestNavigator navigator = CreateNavigator(start, SharedOccupancyId);
-        (_, Voxel previous) = TestRequire.GridAndVoxelAt(TestWorld.Context, start);
-        (_, Voxel target) = TestRequire.GridAndVoxelAt(TestWorld.Context, start + Vector3d.Right);
-        var others = new List<TestNavigator>();
+        var (foot, _, _) = NavigatorTests.PublishGraphLine(bakeVersion: 1);
+        var profile = sharedFloor
+            ? new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Eighth, Fixed64.One, Fixed64.Zero),
+                Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None)
+            : PathTestFactory.DefaultNavigationProfile;
+        var start = sharedFloor ? foot : Vector3d.Up * profile.Shape.RootToFootOffsetY;
+        TestNavigator navigator = CreateNavigator(start, SharedOccupancyId, profile);
+        // Query the two cell centers independently of the motor's floor tie-break.
+        (VoxelGrid originGrid, Voxel previous) = TestRequire.GridAndVoxelAt(TestWorld.Context, Vector3d.Zero);
+        (_, Voxel target) = TestRequire.GridAndVoxelAt(TestWorld.Context, Vector3d.Right);
+        var blocker = OccupancyFixture.Fill(originGrid, target);
         try
         {
-            for (int i = 1; i <= GridOccupantManager.MaxOccupantCount; i++)
-                others.Add(CreateNavigator(start + Vector3d.Right, new Guid(i, 0, 0, new byte[8])));
-            target.HasVacancy.Should().BeFalse();
+            var warnings = new List<string>();
+            TrailblazerLogger.MinimumLevel = DiagnosticLevel.Warning;
+            TrailblazerLogger.LogHandler = (_, message, _) =>
+            {
+                warnings.Add(message);
+                if (throwWarning)
+                    throw new InvalidOperationException(message);
+            };
+            int entries = 0;
+            navigator.CommittedCellChanged += _ => entries++;
+            Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, previous.WorldIndex, out var ticket));
 
+            navigator.ConstrainTestMotionToSurface(start.Y - profile.Shape.RootToFootOffsetY);
+            navigator.Simulate();
             navigator.AddPositionDelta(Vector3d.Right);
-            navigator.CommitFrameMotion();
+            if (throwWarning)
+                Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            else
+                navigator.CommitFrameMotion();
 
-            previous.OccupantCount.Should().Be(1);
+            navigator.Position.Should().Be(start + Vector3d.Right);
+            navigator.LastCommittedCell!.Value.Address.Index.Should().Be(target.Index);
+            entries.Should().Be(1);
+            warnings.Should().ContainSingle().Which.Should().Contain("failed to register occupancy");
+            Assert.False(originGrid.TryGetVoxelOccupant(previous, ticket, out _));
+            previous.OccupantCount.Should().Be(0);
             target.OccupantCount.Should().Be(byte.MaxValue);
-            GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().Equal(previous.WorldIndex);
+            GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().BeEmpty();
+
+            Assert.True(originGrid.TryRemoveVoxelOccupant(target, blocker));
+            TestWorld.Context.Simulate();
+            navigator.Simulate();
+            navigator.ResolveAcceptedFramePosition(navigator.Position);
+            navigator.CommitFrameMotion();
+            navigator.Position.Should().Be(start + Vector3d.Right);
+            entries.Should().Be(1);
+            warnings.Should().ContainSingle();
+            GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().Equal(target.WorldIndex);
+            target.OccupantCount.Should().Be(byte.MaxValue);
         }
         finally
         {
             navigator.Reset();
-            foreach (TestNavigator other in others) other.Reset();
         }
     }
 
@@ -555,7 +657,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         public override void CheckTrekCondition() { }
     }
 
-    private static TestNavigator CreateNavigator(Vector3d position, Guid globalId)
+    private static TestNavigator CreateNavigator(Vector3d position, Guid globalId, NavigationAgentProfile? profile = null)
     {
         var navigator = new TestNavigator(TestWorld.Context);
         navigator.Activate(
@@ -566,7 +668,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
                 GroundState = new GroundCondition()
             },
             position,
-            PathTestFactory.DefaultNavigationProfile,
+            profile ?? PathTestFactory.DefaultNavigationProfile,
             globalId: globalId);
         return navigator;
     }

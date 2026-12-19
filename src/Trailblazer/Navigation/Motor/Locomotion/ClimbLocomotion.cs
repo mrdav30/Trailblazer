@@ -172,7 +172,8 @@ public class ClimbLocomotion : LocomotionModule
     }
 
     /// <summary>
-    /// Creates a readonly snapshot for optional active mantle validation.
+    /// Describes the committed grip. Without an exit, the target falls back to the attachment point.
+    /// Use the snapshot supplied to <see cref="IActiveMantleValidator"/> for the proposed step.
     /// </summary>
     public ActiveMantleState CreateActiveMantleState()
     {
@@ -215,7 +216,8 @@ public class ClimbLocomotion : LocomotionModule
         var gravityCompensationWhileClimbing = GravityCompensationWhileClimbing;
         var climbStartTolerance = ClimbStartTolerance;
         var allowLateralTraverse = AllowLateralTraverse;
-        var validateActiveMantleWithHost = ValidateActiveMantleWithHost;
+        // An omitted false value is indistinguishable from losing the veto or unpinning an active exit.
+        bool? validateActiveMantleWithHost = ValidateActiveMantleWithHost;
         RecordValues.Look(chronicler, ref enabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref canClimb, "CanClimb", true);
         RecordValues.Look(chronicler, ref maxClimbSpeed, "MaxClimbSpeed", DefaultMaxClimbSpeed);
@@ -223,10 +225,10 @@ public class ClimbLocomotion : LocomotionModule
         RecordValues.Look(chronicler, ref gravityCompensationWhileClimbing, "GravityCompensationWhileClimbing", DefaultGravityCompensationWhileClimbing);
         RecordValues.Look(chronicler, ref climbStartTolerance, "ClimbStartTolerance", DefaultClimbStartTolerance);
         RecordValues.Look(chronicler, ref allowLateralTraverse, "AllowLateralTraverse", true);
-        RecordValues.Look(chronicler, ref validateActiveMantleWithHost, "ValidateActiveMantleWithHost", false);
+        RecordValues.Look(chronicler, ref validateActiveMantleWithHost, "ValidateActiveMantleWithHost", null);
 
         bool isClimbing = IsClimbing;
-        bool isMantling = IsMantling;
+        bool? isMantling = IsMantling;
         ClimbAffordanceKind activeClimbKind = ActiveClimbKind;
         int? attachmentId = AttachmentId;
         Vector3d attachmentPoint = AttachmentPoint;
@@ -239,7 +241,7 @@ public class ClimbLocomotion : LocomotionModule
         Vector3d? mantleTargetPosition = MantleTargetPosition;
 
         RecordValues.Look(chronicler, ref isClimbing, "IsClimbing", false);
-        RecordValues.Look(chronicler, ref isMantling, "IsMantling", false);
+        RecordValues.Look(chronicler, ref isMantling, "IsMantling", null);
         RecordValues.Look(chronicler, ref activeClimbKind, "ActiveClimbKind", ClimbAffordanceKind.None);
         RecordValues.Look(chronicler, ref attachmentId, "AttachmentId", null);
         RecordValues.Look(chronicler, ref attachmentPoint, "AttachmentPoint", Vector3d.Zero);
@@ -253,7 +255,9 @@ public class ClimbLocomotion : LocomotionModule
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
-            ChronicleGuard.ThrowIfTrue(isMantling & (!isClimbing | activeClimbKind != ClimbAffordanceKind.Ledge
+            ChronicleGuard.ThrowIfTrue(!validateActiveMantleWithHost.HasValue | !isMantling.HasValue,
+                message: "Missing mantle validation policy or continuation state.");
+            ChronicleGuard.ThrowIfTrue(isMantling.GetValueOrDefault() & (!isClimbing | activeClimbKind != ClimbAffordanceKind.Ledge
                 | !activeAllowMantle | !mantleTargetPosition.HasValue), message: "A mantle requires a held ledge and a cleared exit.");
             HasLoadedRecord = true;
             _isEnabled = enabled;
@@ -263,10 +267,10 @@ public class ClimbLocomotion : LocomotionModule
             GravityCompensationWhileClimbing = gravityCompensationWhileClimbing;
             ClimbStartTolerance = climbStartTolerance;
             AllowLateralTraverse = allowLateralTraverse;
-            ValidateActiveMantleWithHost = validateActiveMantleWithHost;
+            ValidateActiveMantleWithHost = validateActiveMantleWithHost.GetValueOrDefault();
             Lifetime = lifetime;
             IsClimbing = isClimbing;
-            IsMantling = isMantling;
+            IsMantling = isMantling.GetValueOrDefault();
             ActiveClimbKind = activeClimbKind;
             AttachmentId = attachmentId;
             AttachmentPoint = attachmentPoint;

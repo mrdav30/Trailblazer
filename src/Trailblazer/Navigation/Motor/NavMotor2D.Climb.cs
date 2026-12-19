@@ -25,36 +25,56 @@ public sealed partial class NavMotor2D
     {
         target = default;
         if ((_capabilities & TraversalCapability.Climb) == 0
-            || Handler.Climb is not { IsEnabled: true, CanClimb: true, ClimbResolver: { } resolver } climb)
+            || Handler.Climb is not { IsEnabled: true, CanClimb: true } climb)
             return false;
 
-        if (!TrySampleClimb(resolver, out climb.Sample) || !climb.Sample.Admits(climb, Pose.Center))
+        var direction = input.Rate == TrekRate.Stationary ? default : input.ClimbDirection.GetValueOrDefault();
+        if (climb.ClimbResolver is not { } resolver || !TryResolveGrip(climb, resolver, input, direction, out bool detach))
         {
             _lostGrip = climb.IsClimbing;
             return false;
         }
 
         ref readonly var sample = ref climb.Sample;
-
         _gripPrepared = true;
         _preparedFacing = sample.FaceRight ? Vector2d.Right : -Vector2d.Right;
         _preparedVertical = default;
-        // A detach needs a committed grip. A mantle already in progress owns the step.
-        if (climb.IsClimbing && !climb.IsMantling && sample.AllowDetachJump && AllowsLaunch(input))
+        if (detach)
             target = PrepareDetach();
+        else if (_pendingMantle)
+            target = StepClimb(climb, sample.MantleTargetPosition.GetValueOrDefault(), Fixed64.One);
         else
-            target = PrepareClimbTravel(climb, sample,
-                input.Rate == TrekRate.Stationary ? default : input.ClimbDirection.GetValueOrDefault());
+            target = PrepareClimbTravel(climb, sample, direction);
         return true;
     }
 
-    private bool TrySampleClimb(IClimbAffordanceResolver2D resolver, out ClimbAffordanceSnapshot2D sample)
+    private bool TryResolveGrip(ClimbLocomotion2D climb, IClimbAffordanceResolver2D resolver,
+        in TrekRequest2D input, Fixed64 direction, out bool detach)
     {
-        // Direct hosts run before a request exists. Guard reentry until their callback returns.
+        // Both host callbacks run before a request exists. Guard the entire sample against reentry.
+        detach = false;
         _resolvingClimb = true;
         try
         {
-            return resolver.TryResolveClimbAffordance(Pose, out sample);
+            if (!resolver.TryResolveClimbAffordance(Pose, out climb.Sample) || !climb.Sample.Admits(climb, Pose.Center))
+                return false;
+            if (!climb.IsClimbing)
+                return true;
+
+            ref readonly var sample = ref climb.Sample;
+            // Detaching wins over starting a mantle. A pinned exit already owns the step.
+            if (!climb.IsMantling)
+            {
+                detach = sample.AllowDetachJump && AllowsLaunch(input);
+                if (detach || direction <= Fixed64.Zero || Pose.Center != sample.Top
+                    || !ClimbControl.CanMantle(sample.Kind, sample.MantleTargetPosition.HasValue))
+                    return true;
+            }
+
+            if (climb.ValidateActiveMantleWithHost && !ApprovesMantle(resolver, sample))
+                return false;
+            _pendingMantle = true;
+            return true;
         }
         finally
         {
@@ -62,16 +82,15 @@ public sealed partial class NavMotor2D
         }
     }
 
+    private bool ApprovesMantle(IClimbAffordanceResolver2D resolver, in ClimbAffordanceSnapshot2D sample) =>
+        resolver is IActiveMantleValidator2D validator
+        && validator.TryValidateActiveMantle(CurrentState, new ActiveMantleState2D(sample), out var result)
+        && result.CanContinueMantle;
+
     private NavigationPose2D PrepareClimbTravel(ClimbLocomotion2D climb, in ClimbAffordanceSnapshot2D sample,
         Fixed64 direction)
     {
         var amount = ClimbControl.AlongAxis(direction, sample.AllowDescent);
-        if (climb.IsMantling || (climb.IsClimbing && Pose.Center == sample.Top
-            && amount > Fixed64.Zero && ClimbControl.CanMantle(sample.Kind, sample.MantleTargetPosition.HasValue)))
-        {
-            _pendingMantle = true;
-            return StepClimb(climb, sample.MantleTargetPosition.GetValueOrDefault(), Fixed64.One);
-        }
         // Within an end cap never reverse input just to reach the end of the segment.
         if (amount == Fixed64.Zero || (amount > Fixed64.Zero ? Pose.Center.Y > sample.Top.Y : Pose.Center.Y < sample.Bottom.Y))
             return Pose;
@@ -88,7 +107,7 @@ public sealed partial class NavMotor2D
         // Only forward travel on this grip can supply momentum. Entry and reversals start from rest.
         var delta = _context.DeltaTime;
         var speed = Multiply(climb.MaxClimbSpeed, amount);
-        var current = climb.IsClimbing && Vector2d.CompareProjection(Velocity, default, offset) > 0
+        var current = climb.IsClimbing && Velocity != default && Vector2d.CompareProjection(Velocity, default, offset) > 0
             ? Velocity.Magnitude : Fixed64.Zero;
         var limit = ClimbControl.SpeedLimit(speed, climb.MaxClimbAcceleration, delta, current);
         var travel = FixedMath.Max(Fixed64.MinIncrement, Multiply(limit, delta));

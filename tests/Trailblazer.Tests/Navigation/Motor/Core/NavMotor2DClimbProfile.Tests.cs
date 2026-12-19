@@ -146,9 +146,10 @@ public sealed class NavMotor2DClimbProfileTests
         var binding = new Ladder();
         climb.ClimbResolver = binding;
         foreach (string field in new[] { "MaxClimbSpeed", "MaxClimbAcceleration", "ClimbStartTolerance", "CanClimb",
-            "ActiveClimbKind", "AttachmentId", "Lifetime", "IsMantling" })
+            "ValidateActiveMantleWithHost", "ActiveClimbKind", "AttachmentId", "Lifetime", "IsMantling" })
             Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Climb", field));
         Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Climb"));
+        Reject(SerializationUtility.SetPayloadValue<bool?>(saved, memoryPack, true, "Climb", "ValidateActiveMantleWithHost"));
         Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Center"));
         Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Velocity"));
         Reject(SerializationUtility.SetPayloadValue<bool?>(saved, memoryPack, false, "Climb", "IsEnabled"));

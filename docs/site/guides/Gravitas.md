@@ -122,6 +122,14 @@ another frame after removing the wall or adding support. The
 [two-actor example](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
 also resumes the blocked actor from a save.
 
+In the
+[side-view example](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs),
+two actors start climbing together. A new obstacle overlaps one landing halfway
+through the maneuver. Each resolver checks the exit envelope once against the
+obstacle layer. Its validator reuses that result. The blocked actor loses the
+grip while the other finishes. Both still take part in the same prepare, resolve
+and commit sequence.
+
 ### Read a floor beneath water
 
 When both queries succeed, a wet actor can still have a floor witness. Read

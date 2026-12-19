@@ -20,12 +20,13 @@ public sealed class ClimbLocomotion2D : Locomotion2D
 
     /// <summary>Sets positive travel speed and acceleration and a nonnegative attachment tolerance.</summary>
     public ClimbLocomotion2D(Fixed64 maxClimbSpeed, Fixed64 maxClimbAcceleration, Fixed64? climbStartTolerance = null,
-        bool canClimb = true)
+        bool canClimb = true, bool validateActiveMantleWithHost = false)
     {
         MaxClimbSpeed = maxClimbSpeed;
         MaxClimbAcceleration = maxClimbAcceleration;
         ClimbStartTolerance = climbStartTolerance ?? ClimbLocomotion.DefaultClimbStartTolerance;
         CanClimb = canClimb;
+        ValidateActiveMantleWithHost = validateActiveMantleWithHost;
         ChronicleGuard.ThrowIfArgument(MaxClimbSpeed <= Fixed64.Zero, nameof(maxClimbSpeed));
         ChronicleGuard.ThrowIfArgument(MaxClimbAcceleration <= Fixed64.Zero, nameof(maxClimbAcceleration));
         ChronicleGuard.ThrowIfArgument(ClimbStartTolerance < Fixed64.Zero, nameof(climbStartTolerance));
@@ -42,6 +43,10 @@ public sealed class ClimbLocomotion2D : Locomotion2D
 
     /// <summary>Gets whether the module permits climbing.</summary>
     public bool CanClimb { get; }
+
+    /// <summary>Gets whether the resolver must implement <see cref="IActiveMantleValidator2D"/>
+    /// and approve every proposed mantle step, including the first and last.</summary>
+    public bool ValidateActiveMantleWithHost { get; }
 
     private IClimbAffordanceResolver2D? _resolver;
 
@@ -97,7 +102,7 @@ public sealed class ClimbLocomotion2D : Locomotion2D
     internal override void ClearState() => State = default;
 
     internal ClimbLocomotion2D CreateForActor() =>
-        new(MaxClimbSpeed, MaxClimbAcceleration, ClimbStartTolerance, CanClimb) { IsEnabled = IsEnabled };
+        new(MaxClimbSpeed, MaxClimbAcceleration, ClimbStartTolerance, CanClimb, ValidateActiveMantleWithHost) { IsEnabled = IsEnabled };
 
     internal void Retune(ClimbLocomotion2D? previous) =>
         State = IsEnabled && CanClimb ? previous?.State ?? default : default;
@@ -122,12 +127,14 @@ public sealed class ClimbLocomotion2D : Locomotion2D
     {
         var (speed, acceleration, tolerance) = (MaxClimbSpeed, MaxClimbAcceleration, ClimbStartTolerance);
         bool? canClimb = CanClimb;
+        bool? validate = ValidateActiveMantleWithHost;
         RecordValues.Look(chronicler, ref speed, "MaxClimbSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref acceleration, "MaxClimbAcceleration", Fixed64.Zero);
         RecordValues.Look(chronicler, ref tolerance, "ClimbStartTolerance", -Fixed64.One);
         RecordValues.Look(chronicler, ref canClimb, "CanClimb", null);
+        RecordValues.Look(chronicler, ref validate, "ValidateActiveMantleWithHost", null);
         ChronicleGuard.ThrowIfTrue(speed != MaxClimbSpeed | acceleration != MaxClimbAcceleration
-            | tolerance != ClimbStartTolerance | canClimb != CanClimb,
+            | tolerance != ClimbStartTolerance | canClimb != CanClimb | validate != ValidateActiveMantleWithHost,
             message: "Serialized planar Climb tuning must match the installed profile.");
 
         var state = State;

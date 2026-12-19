@@ -358,7 +358,9 @@ Choose deterministically among nearby features.
   `MantleTargetPosition` only after checking clearance. Keep sending climb input
   and confirming that same exit each step. Missing or changed clearance cancels
   the mantle. A partial step or early floor contact cannot finish it. The host
-  must accept the exact exit center with walkable support.
+  must accept the exact exit center with walkable support. To let a moving
+  obstacle veto the next step, use the
+  [host clearance check](NavMotor.md#retry-a-blocked-ledge).
 
 Fresh Water control takes priority, then an admitted climb, then flight. A grab
 replaces guidance and bypasses carrier motion. It cancels any held action

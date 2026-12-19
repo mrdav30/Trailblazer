@@ -153,7 +153,9 @@ lifetime, geometry and permissions. A mantle keeps its cleared root target.
 After restoring the motor or Navigator, bind the new Climb module's resolver
 before asking to hold again. Restore the host's grip generations too. The first
 resumed step must confirm the same grip and any active exit. A missing lifetime
-or an incomplete mantle rejects the load.
+or an incomplete mantle rejects the load. Spatial Climb records require explicit
+`IsMantling` and `ValidateActiveMantleWithHost` flags, even when false. The
+resolver and its clearance result never enter a save.
 
 Controlled descent restores only when its loaded fall and motor state can admit
 it. Loading clears the active flag when the agent is not falling in Gas, when
@@ -247,12 +249,12 @@ values fail validation before installation.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 13 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 14 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
 checks controlled descent, Move rates, optional air speed cap, Jump tuning,
 Platform transfer policy, and optional Slide, Fly, Water and Climb tuning before
-applying any state. It rejects motor schemas 1 through 12.
+applying any state. It rejects motor schemas 1 through 13.
 
 For side-view, match the Fall module's `MaxFallHeight` on the restore shell.
 `TrackingFall` distinguishes a drop in progress from rest, even when a collision
@@ -270,10 +272,11 @@ retains accepted vertical speed if the rider resumes beyond the edge.
 
 The optional [Climb](Navigator.md#climb-a-side-view-ladder) child preserves
 tuning, enablement, the grip's kind, ID and lifetime, and any pinned exit
-center. The motor requires `Center` and `Velocity` even at rest. Bind the
-actor's resolver on the restore shell. The first resumed climb step must confirm
-the same feature and any active mantle target. A save grants no clearance.
-Horizontal detach jumps resume their accepted drift without a hold.
+center. Match `ValidateActiveMantleWithHost` on the installed module. The motor
+requires `Center` and `Velocity` even at rest. Bind the actor's resolver on the
+restore shell. The first resumed climb step must confirm the same feature and
+any active mantle target. A save grants no clearance. Horizontal detach jumps
+resume their accepted drift without a hold.
 
 The optional [Water](Navigator.md#swim-in-either-planar-mode) child retains
 tuning, enablement, liquid, swim and dive flags, clipped velocity and elapsed
@@ -333,7 +336,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 5 for
-every profile. Its required `Motor` record uses the same schema 13
+every profile. Its required `Motor` record uses the same schema 14
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The optional `Trek` uses schema 3 and records the destination, its
 `DestinationMedium` and the optional arrival radius. The reader rejects older

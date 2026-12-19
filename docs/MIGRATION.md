@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Renew mantle clearance at each step
+
+Rebuild hosts and adapters. The `ClimbLocomotion2D` constructor adds a trailing
+optional `validateActiveMantleWithHost` parameter. Existing source keeps
+resolver-only checks. To require a separate veto, pass `true` and implement
+`IActiveMantleValidator2D` on the same resolver. In 3D the resolver and policy
+at the start of the sample govern the whole proposal. A throwing climb probe
+leaves no mantle proposal to commit. See
+[retrying a blocked ledge](site/guides/NavMotor.md#retry-a-blocked-ledge).
+
+- **Planar.** Recreate standalone and nested motor records for schema 14. Match
+  `ValidateActiveMantleWithHost` on the restore shell when Climb is installed.
+  If a renewed climb has no resolver, handle `OnClimbSlip` before `OnStopClimb`.
+- **Spatial.** Recreate records containing Climb, including default-profile
+  motors and Navigators. Older records could omit `IsMantling` or
+  `ValidateActiveMantleWithHost` when false. Both flags are now required so a
+  missing value cannot unpin an exit or bypass a host check.
+- Bind a resolver to each new actor or replacement module. Restore grip
+  generations and renew clearance before resuming travel.
+
 ### Observe committed motion in both dimensions
 
 Rebuild hosts and adapters together. Subscribe to `motor.Events.OnStartJump` and
@@ -21,11 +41,9 @@ swaps. Fall starts use accepted vertical speed in Gas. Replacing an enabled Fall
 with another enabled Fall preserves the drop origin. Replacing Move while
 falling keeps accepted velocity.
 
-Recreate standalone and nested planar motor snapshots for schema 13. Match
-`Fall.MaxFallHeight` when creating the side-view restore shell.
+Match `Fall.MaxFallHeight` when creating the side-view restore shell.
 `Fall.TrackingFall` and `Fall.FallStart` preserve a drop in progress.
-Subscriptions stay on the live actor and never enter a save. The spatial record
-shape is unchanged.
+Subscriptions stay on the live actor and never enter a save.
 
 ### Read contact history through the motor
 
@@ -333,7 +351,7 @@ Recreate earlier motor and controller snapshots. Save
 [`context.Forces` alongside the clock](site/guides/Serialization.md#restore-the-environment-before-actors).
 Spatial motors require `Handler.Forces` with explicit override choices. A
 partial spatial Navigator payload can still omit the entire motor. Planar motor
-schema 13 replaces the old gravity and Fall limit fields with `Forces`,
+schema 14 replaces the old gravity and Fall limit fields with `Forces`,
 including in nested records.
 
 ### Check side-view platform settings
@@ -354,7 +372,7 @@ braking and lateral steering on high-friction surfaces. Disabling Move
 suppresses steering, while disabling Slide removes passive sliding. Slide and
 Fall now use the slope accepted at commit, so landing on walkable ground can
 allow a jump one frame earlier. `NavMotor.IsTooSteep(0)` now returns false even
-with a zero slope limit. The spatial record format is unchanged. Upgrade peers
+with a zero slope limit. Spatial Slide records are unchanged. Upgrade peers
 together and regenerate affected movement replays.
 
 ### Opt into side-view sliding
@@ -452,8 +470,8 @@ requested medium under `Trek.DestinationMedium`. For a converted single-medium
 trek, set the destination medium to the recorded current medium. Restore fresh
 support, water contact or flight permission before resuming guidance.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 13.
-Recreate development snapshots that used motor schemas 1 through 12. Restore the
+Both standalone and nested `NavMotor2D` records now require motor schema 14.
+Recreate development snapshots that used motor schemas 1 through 13. Restore the
 same `InstalledKinds` and matching Move, Jump, Fall, Platform, and optional
 Slide, Fly, Water and Climb tuning. The side-view `Platform` child stores the
 transfer policy, enablement, and inherited speed. Save inspectors should read

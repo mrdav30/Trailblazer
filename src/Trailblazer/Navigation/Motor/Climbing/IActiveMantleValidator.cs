@@ -14,7 +14,9 @@ public interface IActiveMantleValidator
 {
     /// <summary>
     /// Checks the proposed grip and exit against the last committed contact, including on the first step.
+    /// Reuse evidence from the current resolver call. Approval cannot replace accepted motion and support.
     /// Returning false or denying continuation rejects the proposal and releases the grip at commit.
+    /// Throwing discards preparation without releasing the committed grip.
     /// </summary>
     bool TryValidateActiveMantle(
         TransitState currentState,

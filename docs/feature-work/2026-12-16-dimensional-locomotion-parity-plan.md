@@ -6,8 +6,8 @@ host-resolved motion, or let a Navigator compose both with occupancy.
 Use the stronger contract from either dimension. Keep differences grounded
 in physical evidence. A top-down swimmer can drown without a vertical fall.
 
-**Phases 1–11 are complete.** Start with [Phase 12](#phase-12--validate-active-mantles-in-both-dimensions).
-Phases 12–14 describe planned work. Proposed names become public contracts
+**Phases 1–12 are complete.** Start with [Phase 13](#phase-13--align-occupancy-after-accepted-motion).
+Phases 13–14 describe planned work. Proposed names become public contracts
 as each phase lands. This plan follows
 [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
 
@@ -898,34 +898,86 @@ delivery in [TRB-Benchmark-027](benchmark-signal-hardening-backlog.md#trb-benchm
 
 ## Phase 12 — Validate active mantles in both dimensions
 
-**First slice.** Stop a side-view climber halfway over a ledge. The grip
-and exit still exist, but a moving obstacle now blocks the body. Let the
-host veto the next step using the current transit state and exact grip.
+**Complete.** Both motors renew the grip before optional host approval.
+[Retry a blocked ledge](../site/guides/NavMotor.md#retry-a-blocked-ledge)
+covers setup, clipping, veto and supported arrival. Side-view uses
+`IActiveMantleValidator2D` and a fresh `ActiveMantleState2D` with the native
+segment and target center. Spatial uses the renewed anchor and proposed
+root target, including on the first step. Top-down has no mantle.
 
-1. Expose a read-only `ActiveMantleState2D` with kind, ID, lifetime, native
-   segment, facing and target center. Build it from the renewed sample
-   and actor state. Avoid a second durable grip. Compare spatial
-   `CreateActiveMantleState` and the proposed first step so validators
-   see the correct target before a mantle has committed.
-2. Give side-view resolvers an optional `IActiveMantleValidator2D` and
-   matching `ValidateActiveMantleWithHost` policy. Reuse
-   `MantleValidationSnapshot`. Keep mandatory grip identity, continuation
-   and same-target checks independent of the opt-in veto. When enabled,
-   require approval before proposing the first, intermediate and final
-   steps. A missing validator or denied clearance follows the spatial
-   cancellation rule. Top-down has no ledge exit.
-3. Let the host reuse evidence from the current resolver call. Count
-   resolver, validator and geometry queries. Approval never certifies
-   travel. Clipping can keep the grip, and only walkable support at the
-   exact accepted center or spatial root completes the mantle.
+- Shared `ClimbControl` rules and `MantleValidationSnapshot` keep identity,
+  eligibility and the host verdict consistent. Each typed callback consumes
+  its motor's committed contact and the current resolver sample. Validation
+  adds no durable grip or geometry query.
+- The [planar motor](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
+  now reports slip before release if the resolver is missing after a retune.
+  The [spatial motor](../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+  keeps approval on the original resolver even if the host rebinds mid-sample.
+  A throwing check cannot leave an unapproved proposal open for commit.
+- [Two side-view actors](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
+  each needed three samples, two clearance queries and two validations.
+  An obstruction stopped only the affected actor halfway through its exit.
+  [Spatial actors](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+  demonstrated short travel with support and exact arrival without support.
+  Neither finished early.
+- [Restored grips](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.ClimbSerialization.cs)
+  need a fresh resolver. Changed exits and reused IDs with new lifetimes
+  invalidate the grip before approval. Missing spatial flags previously
+  allowed a record to lose the pin or validation policy. See
+  [record migration](../MIGRATION.md#renew-mantle-clearance-at-each-step).
 
-**Acceptance.** Extend the [blocked and changed exit cases](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
-with disabled, missing, denying, reentrant and throwing validators.
-Compare both motors and their controllers with a reused ID, moved grip,
-changed target, unsupported exit and a second actor in Gravitas. Restore
-a partial mantle, rebind the resolver and renew clearance. Check profile
-replacement, callback order and allocations. Extend the
-[ledge retry example](../site/guides/NavMotor.md#retry-a-blocked-ledge).
+### Phase 12 verification
+
+Windows and Linux (WSL) passed using local siblings. Each ran 4,417
+core and 207 Gravitas tests in Release, then 4,244 and 189 in ReleaseLean.
+Both assemblies reached 100% reported line, branch and executable-method
+coverage in every lane. The format, DocFX and assembled Pages checks passed.
+Desktop and mobile previews covered both validator APIs and the ledge guide.
+
+### Phase 12 timing
+
+Compare `cc1403d7` and Phase 12 with a temporary .NET 10 Release driver,
+local siblings and a single timer around full standalone steps from
+`Simulate` through `LateSimulate`. On WSL run
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 65536 XYZ Side XYZCycle SideCycle`.
+Append `+` to enable validation (spatial only on the baseline). Warm
+4,096 steps, then balance revision, validation and case order across
+eight groups on each of CPUs 2 and 3.
+
+At 16 Hz use speed 4, acceleration 64, ledge ID 7 and lifetime 2. For
+a blocked retry, grab at zero and accept two quarter steps toward x=1.
+Then keep accepting x=1/2 against x=3/4 proposals. For a cycle, alternate
+a grab and a supported quarter-step exit between zero and x=1/4. The
+resolver checks that the larger of the current and target x is below 2.
+The validator reuses this result and checks actor contact, ID, lifetime
+and target. Count one resolver and one clearance check per step, with
+one optional validation per proposed mantle step.
+
+Median ns per actor per frame on CPU 2 / 3. The spatial baseline already
+supported opt-in approval. The side-view baseline used the resolver alone.
+
+| Case | Baseline | Phase 12 | Baseline with veto | Phase 12 with veto |
+| --- | --- | --- | --- | --- |
+| Blocked side-view | 1,234 / 1,209 | 1,175 / 1,187 | — | 1,223 / 1,210 |
+| Blocked spatial | 1,225 / 1,216 | 1,186 / 1,190 | 1,216 / 1,225 | 1,245 / 1,231 |
+| Side-view cycle | 1,119 / 1,108 | 1,126 / 1,126 | — | 1,115 / 1,127 |
+| Spatial cycle | 1,195 / 1,145 | 1,150 / 1,157 | 1,165 / 1,181 | 1,204 / 1,201 |
+| Moving side-view | 1,195 / 1,197 | 1,208 / 1,212 | — | 1,220 / 1,234 |
+| Moving spatial | 1,233 / 1,212 | 1,226 / 1,235 | 1,275 / 1,259 | 1,255 / 1,262 |
+
+For the moving control run `dotnet Probe.dll 65536 XYZMove SideMove`
+under the same conditions. Grab, accept three quarter steps and supply
+support only on the last. Reverse between zero and x=3/4. Validation
+runs on 49,152 of the 65,536 steps when enabled. Default moving medians
+varied by −0.6% to +1.9% with overlapping ranges and one 2,035 ns
+side-view outlier. No consistent overall speedup is established.
+
+All 384 sampled rows matched (288 against the baseline and 96 comparing
+new side-view validation with the same steps without it). Every timed
+run allocated 0 B after warmup. A first pass showed higher blocked
+side-view times. Both motors now skip the exact projection when accepted
+velocity is zero. See [TRB-Benchmark-028](benchmark-signal-hardening-backlog.md#trb-benchmark-028---blocked-side-view-mantle-cost)
+for the isolated comparison and reopening criterion.
 
 ## Phase 13 — Align occupancy after accepted motion
 

@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-028`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-029`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -89,6 +89,22 @@ transition and steady steps before changing signal collection or dispatch.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-028 - Blocked side-view mantle cost
+
+**Resolved 2026-12-18.** Before skipping zero-velocity projections, the
+[Phase 12 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-12-timing)
+against `cc1403d7` showed 1.2–2.3% higher blocked side-view medians without
+a validator. The final isolated run took 1,213 / 1,207 ns on CPUs 2 / 3
+against 1,214 / 1,219 ns at baseline. Opting in cost 1,225 / 1,225 ns.
+The earlier increase did not persist. Timings overlap and warmed steps
+allocated 0 B.
+
+Repeat the linked WSL .NET 10 Release setup with local siblings using
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 Side`
+and CPU 3. Reopen if both CPUs consistently show an increase without
+validation. Compare stationary retries with moving steps and isolate
+host callback cost before changing the admission checks.
 
 ### TRB-Benchmark-026 - Guided contact publication
 

@@ -68,7 +68,7 @@ public readonly struct ClimbAffordanceSnapshot2D
     /// <summary>Gets whether Jump may launch from this grip.</summary>
     public bool AllowDetachJump { get; }
 
-    /// <summary>Gets the currently clear ledge exit, or null when blocked or untested.</summary>
+    /// <summary>Gets the proposed ledge exit center, subject to any required host validation. Null withdraws the exit.</summary>
     public Vector2d? MantleTargetPosition { get; }
 
     internal bool Admits(ClimbLocomotion2D climb, Vector2d center)

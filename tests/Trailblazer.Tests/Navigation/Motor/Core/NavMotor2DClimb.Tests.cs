@@ -44,6 +44,196 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
             profile, capabilities);
     }
 
+    private sealed class Ledge : IClimbAffordanceResolver2D, IActiveMantleValidator2D
+    {
+        public ClimbAffordanceSnapshot2D Sample = new(ClimbAffordanceKind.Ledge, 7, 3, -Up, default, mantleTargetPosition: Right);
+        public MantleValidationSnapshot Decision = MantleValidationSnapshot.Continue;
+        public int Samples;
+        public int Validations;
+        public bool Available = true;
+        public Action? OnValidate;
+        public ActiveMantleState2D Proposal;
+        public TransitState2D? Contact;
+
+        public bool TryResolveClimbAffordance(NavigationPose2D pose, out ClimbAffordanceSnapshot2D snapshot)
+        {
+            Samples++;
+            snapshot = Sample;
+            return true;
+        }
+
+        public bool TryValidateActiveMantle(TransitState2D currentState, ActiveMantleState2D activeMantle,
+            out MantleValidationSnapshot snapshot)
+        {
+            Validations++;
+            Proposal = activeMantle;
+            Contact = currentState;
+            OnValidate?.Invoke();
+            snapshot = Decision;
+            return Available;
+        }
+    }
+
+    private static ClimbLocomotion2D CheckedClimb() => new((Fixed64)4, (Fixed64)64, validateActiveMantleWithHost: true);
+
+    [Fact]
+    public void MovingObstacleCanVetoARenewedMantleBeforeTravel()
+    {
+        var climb = CheckedClimb();
+        var motor = Motor(climb: climb);
+        var ledge = new Ledge();
+        climb.ClimbResolver = ledge;
+        var events = new System.Collections.Generic.List<string>();
+        motor.Events.OnStartMantle = () => events.Add("start");
+        motor.Events.OnClimbSlip = () => events.Add("slip");
+        motor.Events.OnStopClimb = () => events.Add("release");
+
+        Step(motor, Grip);
+        Assert.Equal(0, ledge.Validations);
+        Step(motor, Ascend);
+        Assert.Equal(Right, ledge.Proposal.MantleTargetPosition);
+        Assert.Same(motor.CurrentState, ledge.Contact);
+        Step(motor, Grip);
+        Assert.Equal(Right * Fixed64.Half, motor.Pose.Center);
+
+        ledge.Sample = new(ClimbAffordanceKind.Ledge, 7, 3, Right - Up, Right, faceRight: false, mantleTargetPosition: Right);
+        ledge.Decision = MantleValidationSnapshot.Cancel;
+        _context.Simulate();
+        var request = motor.PrepareFrameMotion(Grip);
+        Assert.Equal(motor.Pose.Center.X, request.Target.Center.X);
+        Assert.True(climb.IsMantling);
+        Assert.Equal(ClimbAffordanceKind.Ledge, ledge.Proposal.Kind);
+        Assert.Equal(7, ledge.Proposal.AffordanceId);
+        Assert.Equal(3, ledge.Proposal.Lifetime);
+        Assert.Equal(Right - Up, ledge.Proposal.Bottom);
+        Assert.Equal(Right, ledge.Proposal.Top);
+        Assert.False(ledge.Proposal.FaceRight);
+        Assert.Equal(new[] { "start" }, events);
+        motor.CommitFrameMotion(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NoSupport));
+        _context.LateSimulate();
+        Assert.False(climb.IsClimbing);
+        Assert.Equal(new[] { "start", "slip", "release" }, events);
+        Assert.Equal(4, ledge.Samples);
+        Assert.Equal(3, ledge.Validations);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetunedMantleReleasesOnMissingResolverOrValidator(bool bindResolver)
+    {
+        var motor = Motor();
+        var ledge = new Ledge { Decision = MantleValidationSnapshot.Cancel };
+        motor.Handler.Climb!.ClimbResolver = ledge;
+        Step(motor, Grip);
+        Step(motor, Ascend);
+        Assert.True(motor.Handler.Climb.IsMantling);
+        Assert.Equal(0, ledge.Validations);
+
+        var profile = motor.Handler.Profile.WithClimb(CheckedClimb()).CreateForActor();
+        var next = profile.Climb!;
+        Assert.True(next.ValidateActiveMantleWithHost);
+        Assert.Null(next.ClimbResolver);
+        if (bindResolver)
+        {
+            _sample = ledge.Sample;
+            next.ClimbResolver = this;
+        }
+        motor.SetLocomotionProfile(profile);
+        Assert.Equal(Right, next.MantleTargetPosition);
+        var events = new System.Collections.Generic.List<string>();
+        motor.Events.OnClimbSlip = () => events.Add("slip");
+        motor.Events.OnStopClimb = () => events.Add("release");
+        var before = motor.Pose;
+        Assert.Equal(before.Center.X, Step(motor, Grip).X);
+        Assert.False(next.IsClimbing);
+        Assert.Equal(new[] { "slip", "release" }, events);
+    }
+
+    [Fact]
+    public void FailedValidationCannotStartAMantleEvenWithAnAllowSnapshot()
+    {
+        var motor = Motor(climb: CheckedClimb());
+        var ledge = new Ledge { Available = false };
+        motor.Handler.Climb!.ClimbResolver = ledge;
+        motor.Events.OnStartMantle = () => Assert.Fail("No approval was returned.");
+        Step(motor, Grip);
+        Assert.Equal(Fixed64.Zero, Step(motor, Ascend).X);
+        Assert.Equal(1, ledge.Validations);
+        Assert.False(motor.Handler.Climb.IsClimbing);
+    }
+
+    [Fact]
+    public void ThrowingValidatorKeepsTheGripAndDoesNotPublishOrCacheApproval()
+    {
+        var climb = CheckedClimb();
+        var motor = Motor(climb: climb);
+        var ledge = new Ledge();
+        climb.ClimbResolver = ledge;
+        Step(motor, Grip);
+        int starts = 0;
+        motor.Events.OnStartMantle = () => starts++;
+        var failure = new InvalidOperationException("Host clearance failed.");
+        ledge.OnValidate = () =>
+        {
+            Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(Grip));
+            Assert.Throws<InvalidOperationException>(() => motor.CommitFrameMotion(default));
+            Assert.Throws<InvalidOperationException>(motor.AbortFrameMotion);
+            Assert.Throws<InvalidOperationException>(() => climb.ClimbResolver = null);
+            throw failure;
+        };
+        _context.Simulate();
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(Ascend)));
+        Assert.False(motor.HasPreparedMotion);
+        Assert.True(climb.IsClimbing);
+        Assert.False(climb.IsMantling);
+        Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(Ascend));
+        _context.LateSimulate();
+
+        ledge.OnValidate = null;
+        _context.Simulate();
+        motor.PrepareFrameMotion(Ascend);
+        motor.AbortFrameMotion();
+        _context.LateSimulate();
+        Assert.Equal(0, starts);
+        Assert.False(climb.IsMantling);
+        Step(motor, Ascend);
+        Assert.Equal(3, ledge.Validations);
+        Assert.Equal(1, starts);
+    }
+
+    [Fact]
+    public void TurningOverTheLipCannotTransferVerticalSpeedIntoHorizontalTravel()
+    {
+        var rise = Fixed64.FromFraction(1, 16);
+        var climb = new ClimbLocomotion2D((Fixed64)4, (Fixed64)16, validateActiveMantleWithHost: true);
+        var motor = Motor(-Up * rise, climb: climb);
+        var ledge = new Ledge();
+        climb.ClimbResolver = ledge;
+
+        Assert.Equal(Vector2d.Zero, Step(motor, Ascend));
+        Assert.Equal(Up, motor.Velocity);
+        Assert.Equal(0, ledge.Validations);
+        Assert.Equal(Right * rise, Step(motor, Ascend));
+        Assert.Equal(Right, motor.Velocity);
+        Assert.Equal(Right * (rise * 3), Step(motor, Grip));
+        Assert.Equal(2, ledge.Validations);
+    }
+
+    [Fact]
+    public void BlockedMantleRenewsClearanceWithoutAllocating()
+    {
+        var motor = Motor(climb: CheckedClimb());
+        var ledge = new Ledge();
+        motor.Handler.Climb!.ClimbResolver = ledge;
+        Step(motor, Grip);
+        void Block() => Step(motor, Ascend, Vector2d.Zero);
+        Block();
+        Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(Block));
+        Assert.True(motor.Handler.Climb.IsMantling);
+        Assert.Equal((3, 2), (ledge.Samples, ledge.Validations));
+    }
+
     [Fact]
     public void MantleNotifiesOnceAndDistinguishesLostClearanceFromProfileRemoval()
     {

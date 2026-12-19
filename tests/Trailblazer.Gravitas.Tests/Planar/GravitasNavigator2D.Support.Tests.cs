@@ -182,6 +182,89 @@ public sealed partial class GravitasNavigator2DSupportTests
         }
     }
 
+    [Fact]
+    public void MantleClearanceIsRenewedOncePerActorBeforeSubmittingTheNextStep()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        AddBox(physics, Vector2d.Zero, new Vector2d(9, 1));
+        var body = new NavigationAgentProfile2D(Standing.Mode, Standing.Radius, Standing.AxisLength,
+            default, default, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Climb);
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default))
+            .WithClimb(new ClimbLocomotion2D((Fixed64)8, (Fixed64)128, validateActiveMantleWithHost: true));
+        using var free = Create(-Fixed64.Two, new Guid("a5516b0d-b6e6-4a36-ae5c-c0e807b95fca"), out var left);
+        using var blocked = Create(Fixed64.One, new Guid("3c7b225a-92c2-498d-b2ee-f2282bb5e69a"), out var right);
+        int slips = 0;
+        blocked.Motor.Events.OnClimbSlip = () => slips++;
+        var input = default(TrekRequest2D).WithClimb(Fixed64.One);
+        StepPair(navigation, physics, free, blocked, input);
+        StepPair(navigation, physics, free, blocked, input);
+        Assert.True(free.Motor.Handler.Climb!.IsMantling);
+        Assert.True(blocked.Motor.Handler.Climb!.IsMantling);
+        var halfway = right.Exit - Vector2d.Right * Fixed64.Half;
+        AssertAcceptedPose(blocked, halfway);
+
+        // A new obstruction intersects the right destination but leaves the current body clear.
+        var obstacle = new LSAABBoxCollider2D(new Vector2d(Fixed64.Quarter, Fixed64.One)) { Layer = new PhysicsLayer(1) };
+        obstacle.InitializeWithNoBody(CreateAgent(physics, right.Exit + Vector2d.Right * Fixed64.Quarter));
+        StepPair(navigation, physics, free, blocked, input);
+        AssertAcceptedPose(free, left.Exit);
+        AssertAcceptedPose(blocked, halfway);
+        Assert.True(free.IsGrounded);
+        Assert.False(free.Motor.Handler.Climb.IsClimbing);
+        Assert.False(blocked.Motor.Handler.Climb.IsClimbing);
+        Assert.Equal(1, slips);
+        Assert.Equal((3, 2, 2), (left.Samples, left.Queries, left.Validations));
+        Assert.Equal((3, 2, 2), (right.Samples, right.Queries, right.Validations));
+
+        GravitasNavigator2D Create(Fixed64 x, Guid id, out ClearanceProbe probe)
+        {
+            var center = new Vector2d(x, Fixed64.FromFraction(3, 2));
+            var capsule = CreateCapsule(physics, center, body);
+            var actor = new GravitasNavigator2D(profile.CreateForActor(), navigation, capsule, MapId, id, body,
+                supportProbeDistance: Fixed64.FromFraction(1, 64));
+            actor.RefreshSupport();
+            probe = new ClearanceProbe(physics, actor.Motor, center);
+            actor.Motor.Handler.Climb!.ClimbResolver = probe;
+            return actor;
+        }
+    }
+
+    private sealed class ClearanceProbe(GravitasWorldContext physics, NavMotor2D motor, Vector2d top)
+        : IClimbAffordanceResolver2D, IActiveMantleValidator2D
+    {
+        public Vector2d Exit => top + Vector2d.Right;
+        public int Samples, Queries, Validations;
+        private bool _blocked;
+
+        public bool TryResolveClimbAffordance(NavigationPose2D pose, out ClimbAffordanceSnapshot2D snapshot)
+        {
+            Samples++;
+            bool held = motor.Handler.Climb!.IsClimbing;
+            if (held)
+            {
+                // Check the standing capsule's exit envelope once, excluding floor and actor layers.
+                Queries++;
+                _blocked = physics.Query2D.OverlapAabb(Exit, new Vector2d(1, 2), PhysicsLayerMask.FromLayer(1), out _);
+            }
+            snapshot = new(ClimbAffordanceKind.Ledge, 7, 1, top - Vector2d.Forward, top,
+                mantleTargetPosition: held ? Exit : null);
+            return true;
+        }
+
+        public bool TryValidateActiveMantle(TransitState2D currentState, ActiveMantleState2D activeMantle,
+            out MantleValidationSnapshot snapshot)
+        {
+            Assert.Same(motor.CurrentState, currentState);
+            Assert.Equal(Exit, activeMantle.MantleTargetPosition);
+            Validations++;
+            snapshot = _blocked ? MantleValidationSnapshot.Cancel : MantleValidationSnapshot.Continue;
+            return true;
+        }
+    }
+
     private static void StepPair(TrailblazerWorldContext navigation, GravitasWorldContext physics,
         GravitasNavigator2D free, GravitasNavigator2D clipped, TrekRequest2D input)
     {

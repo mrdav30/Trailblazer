@@ -803,28 +803,63 @@ look like a slope normal; doing so corrupts attachment and carry calculations.
 
 ### Retry a blocked ledge
 
-Imagine a scout hanging from a ledge with a crate on the landing.
+A scout has grabbed a ledge. A crate can slide across the landing. Decide
+whether the scout should wait, retry a short step or release the grip.
 
-1. **Check the way up.** Hold at `TrekRate.Stationary` and withhold
-   `AllowMantle` while the crate blocks the way. Once clear, return a `Ledge`
-   snapshot with `AllowMantle` and the exact world-space root position for the
-   landing. Press up at a moving rate from the committed grip.
-2. **Resolve the step.** A mantle follows the cleared target directly, without
-   ordinary climb gravity or guide steering. If a wall clips the step, commit
-   the actual root position. A shelf under the scout can provide support early.
-   It cannot carry the scout while the grip holds.
-3. **Retry.** Keep requesting climb and renew clearance to the same target every
-   frame. If the crate moves back, withdraw clearance. The grip slips and the
-   scout must grab again. If you opt into `ValidateActiveMantleWithHost`, the
-   resolver must also implement `IActiveMantleValidator` and approve each step
-   before motion.
-4. **Finish once.** Commit the exact target and walkable Solid support together.
-   At the target without support, the scout holds still and waits for another
-   sample. A successful exit releases the grip once.
+1. **Wait.** While the landing is blocked, hold the grip and offer no exit. In
+   side-view omit `MantleTargetPosition`. In 3D withhold `AllowMantle`.
+2. **Start.** Once clear, press up at a moving rate from the committed grip. A
+   side-view scout must be at the segment top. Supply the exact exit **body
+   center** in side-view or **root position** in 3D.
+3. **Retry.** Keep requesting climb. Renew the same kind, ID, lifetime,
+   continuation permission and exit on every step. If a wall clips movement,
+   commit the actual position. A short step along the proposed segment can keep
+   the grip. Withdrawing or changing a pinned exit releases it.
+4. **Finish.** Accept the exact target with walkable support. An early shelf
+   cannot carry the scout while the grip holds. At the target without support,
+   the scout waits for another sample.
 
-See the
-[standalone motor tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
-and the [Gravitas example](Gravitas.md#resolve-a-blocked-ledge).
+#### Let a moving obstacle veto the next step
+
+The resolver alone can check clearance. For an additional body check, enable
+validation on the actor's Climb module. This side-view fragment assumes `probe`
+implements both
+[`IClimbAffordanceResolver2D`](xref:Trailblazer.Navigation.Motor.IClimbAffordanceResolver2D)
+and
+[`IActiveMantleValidator2D`](xref:Trailblazer.Navigation.Motor.IActiveMantleValidator2D).
+Install it between frames on a standalone motor with climb permission.
+
+```csharp
+var climb = new ClimbLocomotion2D(
+    (Fixed64)4, (Fixed64)64,
+    validateActiveMantleWithHost: true);
+climb.ClimbResolver = probe;
+motor.SetLocomotionProfile(
+    motor.Handler.Profile.WithClimb(climb));
+```
+
+In 3D set `climb.ValidateActiveMantleWithHost = true` and implement
+[`IActiveMantleValidator`](xref:Trailblazer.Navigation.Motor.IActiveMantleValidator)
+on the spatial resolver. Top-down actors have no ledge exit.
+
+The motor checks the grip before asking the same resolver to approve the first,
+intermediate and final steps. Read the last committed contact and **the proposed
+exit passed to the validator**. The renewed segment or anchor can move. The
+spatial `CreateActiveMantleState()` describes the previously committed grip,
+which may have no exit yet.
+
+Reuse the current probe's clearance result for this actor. Return `true` with
+`MantleValidationSnapshot.Continue` to allow the attempt. If the crate returns
+halfway up, set the output to `MantleValidationSnapshot.Cancel` instead. A
+denial, a missing validator or a `false` return triggers `OnClimbSlip` then
+`OnStopClimb` at commit. The scout must grab again.
+
+Keep callbacks read-only. A thrown check leaves the committed grip intact with
+no proposal to commit. Fix the probe and prepare again on the next fixed frame.
+After loading or replacing a module, bind its resolver before the next climb
+request.
+
+See the [two-actor Gravitas examples](Gravitas.md#resolve-a-blocked-ledge).
 
 ## Events
 

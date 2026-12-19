@@ -27,12 +27,24 @@ public partial class NavMotor
             || IsInLiquid || CurrentState.Medium == TraversalMedium.Unknown)
             return;
 
-        if (climb.ClimbResolver != null && climb.ClimbResolver.TryResolveClimbAffordance(request, CurrentState, out _grip)
-            && _grip.Kind is ClimbAffordanceKind.Ladder or ClimbAffordanceKind.Ledge or ClimbAffordanceKind.Surface)
-            HasPendingClimb = climb.IsClimbing ? CanContinueGrip(climb) : _grip.CanStartClimb;
-
-        if (HasPendingClimb && climb.IsClimbing)
-            PrepareGripAction(request, climb);
+        // A host may rebind the next sample. Only this resolver can approve its own evidence.
+        var validate = climb.ValidateActiveMantleWithHost;
+        try
+        {
+            if (climb.ClimbResolver is { } resolver && resolver.TryResolveClimbAffordance(request, CurrentState, out _grip)
+                && _grip.Kind is ClimbAffordanceKind.Ladder or ClimbAffordanceKind.Ledge or ClimbAffordanceKind.Surface)
+            {
+                HasPendingClimb = climb.IsClimbing ? CanContinueGrip(climb) : _grip.CanStartClimb;
+                if (HasPendingClimb && climb.IsClimbing)
+                    PrepareGripAction(request, climb.IsMantling, validate, resolver);
+            }
+        }
+        catch
+        {
+            // A failed clearance query must never leave a committable proposal.
+            ClearTraversalFrame();
+            throw;
+        }
         _slip = climb.IsClimbing && !HasPendingClimb;
     }
 
@@ -66,15 +78,15 @@ public partial class NavMotor
         OffersExit && request.Rate != TrekRate.Stationary
         && Vector3d.CompareProjection(request.Direction, default, _grip.UpDirection == default ? Vector3d.Up : _grip.UpDirection) > 0;
 
-    private void PrepareGripAction(in TrekRequest request, ClimbLocomotion climb)
+    private void PrepareGripAction(in TrekRequest request, bool mantling, bool validate, IClimbAffordanceResolver resolver)
     {
-        _detach = !climb.IsMantling && _grip.AllowDetachJump && request.IsRequestingJump
+        _detach = !mantling && _grip.AllowDetachJump && request.IsRequestingJump
             && request.CanAffordJump && HasLaunchAllowance;
-        if (_detach || (!climb.IsMantling && !WantsMantle(request)))
+        if (_detach || (!mantling && !WantsMantle(request)))
             return;
 
         // Check clearance before sending a target to the host, including the last supported step.
-        if (climb.ValidateActiveMantleWithHost && !ApprovesMantle(climb))
+        if (validate && !ApprovesMantle(resolver))
             HasPendingClimb = false;
         else
             _pendingMantle = true;
@@ -104,7 +116,7 @@ public partial class NavMotor
     private Fixed64 ClimbSpeedLimit(ClimbLocomotion climb, Vector3d direction)
     {
         var velocity = Handler.Move.FrameVelocity;
-        var current = climb.IsClimbing && Vector3d.CompareProjection(velocity, default, direction) > 0
+        var current = climb.IsClimbing && velocity != default && Vector3d.CompareProjection(velocity, default, direction) > 0
             ? velocity.Magnitude : Fixed64.Zero;
         return ClimbControl.SpeedLimit(climb.MaxClimbSpeed, climb.MaxClimbAcceleration, DeltaTime, current);
     }
@@ -212,8 +224,8 @@ public partial class NavMotor
             climb.ClearState();
     }
 
-    private bool ApprovesMantle(ClimbLocomotion climb) =>
-        climb.ClimbResolver is IActiveMantleValidator validator
+    private bool ApprovesMantle(IClimbAffordanceResolver resolver) =>
+        resolver is IActiveMantleValidator validator
         && validator.TryValidateActiveMantle(CurrentState,
             new ActiveMantleState(_grip.Kind, _grip.AffordanceId, _grip.AttachmentPoint, _grip.SurfaceNormal,
                 _grip.UpDirection, _grip.MantleTargetPosition.GetValueOrDefault(), _grip.Lifetime), out var result)

@@ -83,6 +83,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         foreach (var actor in new[] { blocked, unsupported })
         {
             var climb = actor.Navigator.Motor!.Handler.Climb!;
+            climb.ValidateActiveMantleWithHost = true;
             climb.MaxClimbSpeed = (Fixed64)8;
             climb.MaxClimbAcceleration = (Fixed64)256;
             actor.Navigator.ApplyInputTrekRequest(isRequestingClimb: true);
@@ -96,6 +97,8 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         RequestMantle(blocked);
         RequestMantle(unsupported);
         world.Prepare(blocked, unsupported);
+        Assert.Equal((2, 1), (first.Samples, first.Approvals));
+        Assert.Equal((2, 1), (second.Samples, second.Approvals));
         Assert.Equal(first.Target, blocked.NavigatorRequestedPosition);
         Assert.Equal(second.Target, unsupported.NavigatorRequestedPosition);
         Assert.Equal(0, first.Starts);
@@ -122,8 +125,11 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         GravitasRecordSnapshot.Load(restored.Body, GravitasRecordSnapshot.Save(blocked.Body, memoryPack));
         GravitasRecordSnapshot.Load(restored.Navigator, GravitasRecordSnapshot.Save(blocked.Navigator, memoryPack));
         Assert.True(restored.Navigator.Motor!.Handler.Climb!.IsMantling);
+        Assert.True(restored.Navigator.Motor.Handler.Climb.ValidateActiveMantleWithHost);
         Assert.Null(restored.Navigator.Motor.Handler.Climb.ClimbResolver);
         var resumed = new Ledge(restored, replay.StartRoot);
+        // This named grip moved since the save. The exit stayed pinned.
+        first.Anchor = resumed.Anchor = accepted;
 
         wall.Deactivate();
         world.AddBox(world.EndFoot - Vector3d.Up / 2, new Vector3d(1, 1, 2), layer: 0);
@@ -144,21 +150,63 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         Assert.Equal((1, 1), (first.Starts, first.Stops));
         Assert.Equal((1, 1), (second.Starts, second.Stops));
         Assert.Equal((0, 1), (resumed.Starts, resumed.Stops));
-
-        static void RequestMantle(GravitasNavigatorActor actor) =>
-            actor.Navigator.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingClimb: true);
+        Assert.Equal((3, 2), (first.Samples, first.Approvals));
+        Assert.Equal((3, 2), (second.Samples, second.Approvals));
+        Assert.Equal((1, 1), (resumed.Samples, resumed.Approvals));
     }
 
-    private sealed class Ledge : IClimbAffordanceResolver
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChangedExitOrReusedLedgeCancelsBeforeHostApproval(bool reuseId)
     {
-        private readonly Vector3d _origin;
-        public Vector3d Target => _origin + Vector3d.Forward / 4;
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        var profile = new NavigationAgentProfile(world.Profile.Shape, default, default,
+            TraversalMedia.Solid | TraversalMedia.Gas, TraversalCapability.Climb);
+        using var actor = world.CreateActor(world.StartRoot, FixedQuaternion.Identity, profile: profile);
+        var probe = new Ledge(actor, world.StartRoot);
+        var motor = actor.Navigator.Motor!;
+        motor.Handler.Climb!.ValidateActiveMantleWithHost = true;
+        actor.Navigator.ApplyInputTrekRequest(isRequestingClimb: true);
+        world.Step(actor);
+        RequestMantle(actor);
+        world.Step(actor);
+        Assert.True(motor.Handler.Climb.IsMantling);
+        Assert.Equal(1, probe.Approvals);
+        if (reuseId)
+            probe.Lifetime++;
+        else
+            probe.Target += Vector3d.Up * Fixed64.MinIncrement;
+        int slips = 0;
+        motor.Events.OnClimbSlip = () => slips++;
+
+        RequestMantle(actor);
+        world.Prepare(actor);
+        Assert.Equal((3, 1), (probe.Samples, probe.Approvals));
+        Assert.True(motor.IsClimbing);
+        world.Resolve(actor);
+        Assert.Equal(actor.Body.Position3d, actor.Navigator.Position);
+        Assert.False(motor.IsClimbing);
+        Assert.Equal((1, 1, 1), (probe.Starts, slips, probe.Stops));
+    }
+
+    private static void RequestMantle(GravitasNavigatorActor actor) =>
+        actor.Navigator.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingClimb: true);
+
+    private sealed class Ledge : IClimbAffordanceResolver, IActiveMantleValidator
+    {
+        public Vector3d Anchor;
+        public Vector3d Target;
+        public long Lifetime = 17;
+        public int Samples { get; private set; }
+        public int Approvals { get; private set; }
         public int Starts { get; private set; }
         public int Stops { get; private set; }
 
         public Ledge(GravitasNavigatorActor actor, Vector3d origin)
         {
-            _origin = origin;
+            Anchor = origin;
+            Target = origin + Vector3d.Forward / 4;
             var motor = actor.Navigator.Motor!;
             motor.Handler.Climb!.ClimbResolver = this;
             motor.Events.OnStartMantle = () => Starts++;
@@ -169,9 +217,24 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         public bool TryResolveClimbAffordance(TrekRequest request, TransitState currentState,
             out ClimbAffordanceSnapshot snapshot)
         {
-            snapshot = new ClimbAffordanceSnapshot(ClimbAffordanceKind.Ledge, _origin,
-                Vector3d.Backward, Vector3d.Up, affordanceId: 41, allowMantle: true, mantleTargetPosition: Target);
+            Samples++;
+            // Offer the first exit only after grabbing the ledge.
+            bool offer = request.Direction == Vector3d.Up;
+            snapshot = new ClimbAffordanceSnapshot(ClimbAffordanceKind.Ledge, Anchor,
+                Vector3d.Backward, Vector3d.Up, affordanceId: 41, allowMantle: offer,
+                mantleTargetPosition: offer ? Target : null, lifetime: Lifetime);
             return request.IsRequestingClimb;
+        }
+
+        public bool TryValidateActiveMantle(TransitState currentState, ActiveMantleState activeMantle,
+            out MantleValidationSnapshot snapshot)
+        {
+            Assert.Equal(Anchor, activeMantle.AttachmentPoint);
+            Assert.Equal(Target, activeMantle.MantleTargetPosition);
+            Assert.Equal(Lifetime, activeMantle.Lifetime);
+            Approvals++;
+            snapshot = MantleValidationSnapshot.Continue;
+            return true;
         }
     }
 

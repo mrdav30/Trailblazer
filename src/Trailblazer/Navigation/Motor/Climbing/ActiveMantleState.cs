@@ -10,7 +10,8 @@ using FixedMathSharp;
 namespace Trailblazer.Navigation.Motor;
 
 /// <summary>
-/// Immutable snapshot describing the currently latched mantle state.
+/// Describes a spatial grip and its world-space root target.
+/// A validator receives the renewed sample before the motor commits it.
 /// </summary>
 public readonly struct ActiveMantleState
 {

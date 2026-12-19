@@ -16,7 +16,7 @@ public sealed class GripCommitTests
     };
     private static TrekRequest Grip => new() { IsRequestingClimb = true, Direction = Vector3d.Up, Rate = TrekRate.Fast };
 
-    private sealed class Resolver : IClimbAffordanceResolver
+    private class Resolver : IClimbAffordanceResolver
     {
         public ClimbAffordanceKind Kind = ClimbAffordanceKind.Ladder;
         public int? Id = 7;
@@ -31,6 +31,30 @@ public sealed class GripCommitTests
             OnResolve?.Invoke();
             snapshot = new(Kind, Anchor, Vector3d.Backward, Vector3d.Up, Id,
                 allowMantle: Clear, mantleTargetPosition: Exit, lifetime: Lifetime);
+            return true;
+        }
+    }
+
+    private sealed class ValidatingLedge : Resolver, IActiveMantleValidator
+    {
+        public ValidatingLedge()
+        {
+            Kind = ClimbAffordanceKind.Ledge;
+            Lifetime = 41;
+        }
+
+        public int Checks;
+        public ActiveMantleState Proposed;
+        public Action<TransitState>? OnValidate;
+        public bool Allowed = true;
+
+        public bool TryValidateActiveMantle(TransitState currentState, ActiveMantleState activeMantle,
+            out MantleValidationSnapshot snapshot)
+        {
+            Checks++;
+            Proposed = activeMantle;
+            OnValidate?.Invoke(currentState);
+            snapshot = new MantleValidationSnapshot(Allowed);
             return true;
         }
     }
@@ -74,6 +98,168 @@ public sealed class GripCommitTests
         };
 
         Hold(world, motor);
+    }
+
+    [Fact]
+    public void FirstMantleProposalRequiresTheResolverThatSuppliedTheNewExit()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var ledge = new ValidatingLedge { Allowed = false };
+        var motor = Create(world, ledge);
+        var climb = motor.Handler.Climb!;
+        climb.ValidateActiveMantleWithHost = true;
+        Hold(world, motor);
+        Assert.Equal(0, ledge.Checks);
+        var other = new ValidatingLedge();
+        ledge.Exit = Vector3d.Up;
+        ledge.Anchor = Vector3d.Right;
+        ledge.OnResolve = () =>
+        {
+            climb.ClimbResolver = other;
+            climb.ValidateActiveMantleWithHost = false;
+        };
+        ledge.OnValidate = state =>
+        {
+            Assert.Same(motor.CurrentState, state);
+            Assert.False(climb.IsMantling);
+            Assert.Null(climb.MantleTargetPosition);
+        };
+        world.Simulate();
+        var step = Prepare(motor, Grip);
+        Assert.Equal(1, ledge.Checks);
+        Assert.Equal(0, other.Checks);
+        Assert.Equal(ledge.Exit, ledge.Proposed.MantleTargetPosition);
+        Assert.Equal(ledge.Anchor, ledge.Proposed.AttachmentPoint);
+        Assert.Equal(ledge.Lifetime, ledge.Proposed.Lifetime);
+        Assert.False(motor.HasPendingClimb);
+        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        Assert.False(motor.IsClimbing);
+        world.LateSimulate();
+    }
+
+    [Fact]
+    public void ThrowingValidatorCannotPublishAnUnapprovedStep()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var ledge = new ValidatingLedge { Exit = Vector3d.Up };
+        var motor = Create(world, ledge);
+        var climb = motor.Handler.Climb!;
+        climb.ValidateActiveMantleWithHost = true;
+        Hold(world, motor);
+        int starts = 0;
+        motor.Events.OnStartMantle = () => starts++;
+        var failure = new InvalidOperationException("Host clearance unavailable.");
+        ledge.OnValidate = state =>
+        {
+            Assert.False(motor.TryTraversal(Grip, out _, out _, out _));
+            Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
+            Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air));
+            Assert.Throws<InvalidOperationException>(() => climb.IsEnabled = false);
+            throw failure;
+        };
+
+        world.Simulate();
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Prepare(motor, Grip)));
+        Assert.False(motor.TraversalInProgress);
+        Assert.False(motor.HasPendingClimb);
+        motor.FinalizeTraversal(Vector3d.Up, default, FixedQuaternion.Identity, Floor);
+        Assert.True(motor.IsInGas);
+        Assert.True(motor.IsClimbing);
+        Assert.False(climb.IsMantling);
+        Assert.Equal(0, starts);
+        ledge.OnValidate = null;
+        var step = Prepare(motor, Grip);
+        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        Assert.True(climb.IsMantling);
+        Assert.Equal(1, starts);
+        Assert.Equal(2, ledge.Checks);
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RetunedAndRestoredMantleChecksIdentityAndPinnedExitBeforeCallingTheHost(bool memoryPack)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var exit = Vector3d.Up * Fixed64.FromFraction(1, 16);
+        var motor = Create(world, new Resolver { Kind = ClimbAffordanceKind.Ledge, Exit = exit, Lifetime = 41 });
+        Hold(world, motor);
+        world.Simulate();
+        Assert.Equal(exit, Prepare(motor, Grip));
+        var halfway = exit / 2;
+        motor.FinalizeTraversal(halfway, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+
+        var profile = LocomotionProfile.CreateDefault();
+        profile.Climb!.ValidateActiveMantleWithHost = true;
+        motor.SetLocomotionProfile(profile);
+        Assert.True(motor.Handler.Climb!.IsMantling);
+        var payload = SerializationUtility.SerializeRecord(motor, memoryPack);
+
+        var ledge = new ValidatingLedge { Anchor = Vector3d.Left, Exit = exit, Allowed = false };
+        var request = Grip;
+        request.Origin = halfway;
+        var events = new System.Collections.Generic.List<string>();
+        motor.Events.OnClimbSlip = () => events.Add("slip");
+        motor.Events.OnStopClimb = () => events.Add("stop");
+        SerializationUtility.PopulateRecord(motor, payload, memoryPack);
+        var restored = motor.Handler.Climb!;
+        Assert.True(restored.ValidateActiveMantleWithHost);
+        Assert.True(restored.IsMantling);
+        Assert.Null(restored.ClimbResolver);
+        restored.ClimbResolver = ledge;
+
+        world.Simulate();
+        ledge.Lifetime++;
+        Prepare(motor, request);
+        Assert.False(motor.HasPendingClimb);
+        motor.AbortTraversalFrame();
+        ledge.Lifetime--;
+        ledge.Exit = exit + Vector3d.Up * Fixed64.MinIncrement;
+        Prepare(motor, request);
+        Assert.False(motor.HasPendingClimb);
+        motor.AbortTraversalFrame();
+        Assert.Equal(0, ledge.Checks);
+
+        ledge.Exit = exit;
+        Prepare(motor, request);
+        Assert.False(motor.HasPendingClimb);
+        Assert.Equal(1, ledge.Checks);
+        Assert.Equal(ledge.Anchor, ledge.Proposed.AttachmentPoint);
+        Assert.Equal(exit, ledge.Proposed.MantleTargetPosition);
+        Assert.True(restored.IsMantling);
+        Assert.Empty(events);
+        motor.FinalizeTraversal(halfway, halfway, FixedQuaternion.Identity, Air);
+        Assert.False(motor.IsClimbing);
+        Assert.Equal(new[] { "slip", "stop" }, events);
+        world.LateSimulate();
+    }
+
+    [Fact]
+    public void RenewingBlockedClearanceUsesOneSamplePerStepWithoutAllocations()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var ledge = new ValidatingLedge { Exit = Vector3d.Up };
+        var motor = Create(world, ledge);
+        motor.Handler.Climb!.ValidateActiveMantleWithHost = true;
+        Hold(world, motor);
+        int samples = 0;
+        ledge.OnResolve = () => samples++;
+        void Block()
+        {
+            world.Simulate();
+            motor.TryTraversal(Grip, out _, out _, out _);
+            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+            world.LateSimulate();
+        }
+        Block();
+        Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(Block));
+        Assert.True(motor.Handler.Climb.IsMantling);
+        Assert.Equal(2, samples);
+        Assert.Equal(2, ledge.Checks);
     }
 
     [Fact]
@@ -175,8 +361,9 @@ public sealed class GripCommitTests
     {
         using var world = TrailblazerWorldContext.CreateOwned();
         var target = Vector3d.Right * Fixed64.FromFraction(1, 16);
-        var resolver = new Resolver { Kind = ClimbAffordanceKind.Ledge, Exit = target };
+        var resolver = new ValidatingLedge { Exit = target };
         var motor = Create(world, resolver);
+        motor.Handler.Climb!.ValidateActiveMantleWithHost = true;
         int stops = 0;
         motor.Events.OnStopClimb = () => stops++;
         Hold(world, motor);
@@ -194,6 +381,7 @@ public sealed class GripCommitTests
         var retry = Grip;
         retry.Origin = accepted;
         Assert.Equal(target - accepted, Prepare(motor, retry));
+        Assert.Equal(2, resolver.Checks);
         motor.FinalizeTraversal(target, accepted, FixedQuaternion.Identity, Floor);
         Assert.False(motor.IsClimbing);
         Assert.Equal(1, stops);
@@ -278,6 +466,7 @@ public sealed class GripCommitTests
         motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         var climb = motor.Handler.Climb!;
+        climb.ValidateActiveMantleWithHost = true;
         var direct = SerializationUtility.SerializeRecord(climb, memoryPack);
         var incomplete = SerializationUtility.RemovePayloadEntry(direct, memoryPack, "MantleTargetPosition");
         climb.MaxClimbSpeed = (Fixed64)3;
@@ -287,7 +476,8 @@ public sealed class GripCommitTests
         Assert.Equal(Vector3d.Up, active.MantleTargetPosition);
         Assert.Equal(8, active.Lifetime);
         var payload = SerializationUtility.SerializeRecord(motor, memoryPack);
-        foreach (var field in new[] { "Lifetime", "IsClimbing", "ActiveClimbKind", "ActiveAllowMantle", "MantleTargetPosition" })
+        foreach (var field in new[] { "Lifetime", "IsClimbing", "ActiveClimbKind", "ActiveAllowMantle",
+            "MantleTargetPosition", "IsMantling", "ValidateActiveMantleWithHost" })
         {
             var broken = SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Handler", "Climb", field);
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, broken, memoryPack));

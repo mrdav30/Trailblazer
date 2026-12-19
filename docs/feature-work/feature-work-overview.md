@@ -68,8 +68,9 @@ during simultaneous guided starts.
     archived plan preserves the source audit, profiling, isolated dense pilot,
     focused verification and workload-specific reopening criteria.
   - No runtime adoption was retained. The full runtime-adoption matrix was not
-    run, and archival does not claim it passed. Separate pre-existing allocation
-    follow-ups remain open in the benchmark backlog.
+    run. The [heightmap](benchmark-signal-hardening-backlog.md#trb-benchmark-007---heightmap-fallback-allocation-depends-on-executed-codegen)
+    and [movement-group](benchmark-signal-hardening-backlog.md#trb-benchmark-008---movement-group-updates-allocate-membership-records)
+    allocation fixes are documented separately.
 
 - [Bounded Physics Queries — 2D And 3D](done/physicsQueryBudgetPlan.md)
   - All four phases are complete in the coordinated source stack. Native support

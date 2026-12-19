@@ -4,6 +4,130 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-029 - Isolate top-down occupancy crossings
+
+**Resolved 2026-12-19.** Crossing a cell costs more than moving the
+same distance inside it. Ticket handoff accounts for most of that
+difference. The original Phase 13 slowdown varied with CPU, batch
+size and listener state. Keep the shared occupancy path.
+
+#### Reproduce the crossing comparison
+
+Use WSL Linux x64, .NET 10.0.7 Release and `UseLocalLsfStack=true` with
+concurrent GC off. Match sibling DLLs across builds (Chronicler `c3158ce9`,
+FixedMathSharp `5bd231eb`, GridForge `9c7c8035`, SwiftCollections `bf4613b9`).
+Repeat the [Phase 13 driver](2026-12-16-dimensional-locomotion-parity-plan.md#phase-13-timing)
+with `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 TopCross`
+and CPU 3. Alternate `32cd4900` and `3cbf2bd3` for 12 process pairs per CPU.
+
+The original probe subscribed to `CommittedCellChanged`. Its earlier
+isolated +1.0% (16/24 pairs slower) repeated at +1.0% (12/24).
+Median paired changes went from +0.9% to −0.9% on CPU 2 and +1.4%
+to +2.2% on CPU 3. The original mixed run gave +0.4%. [Phase 14](2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing)
+also saw slower stationary frames against an earlier baseline.
+
+Add `4104cf11` and run all six revision orders per CPU. Rotate and
+reverse case order. Use one context at 16 Hz with one or 64 distinct
+Navigators sharing two adjacent solid cells. Request zero motion,
+prepare all actors, then commit host-accepted centers in actor order.
+Time complete frames including simulation and late simulation. Warm
+4,096 frames and time 32,768 for one actor. Warm 128 and time 1,024
+for 64. Repeat every case with and without a cell-entry counter.
+
+- Hold X at 0 or alternate 0 and 1 in top-down and side-view modes.
+- Match top-down travel at ±8 units/s. Alternate −¼ and ¼ within
+  one cell or ¼ and ¾ across the boundary.
+- Repeat the full top-down crossing with one parked occupant per cell
+  so neither cell empties. Exclude those two actors from timing.
+
+Check initial publication and 32 frames per measured actor. Require
+accepted pose, velocity, address, medium, frame, exact ticket owner,
+old-cell absence and event counts. Tickets must persist on a hold and
+change on every crossing. Check removal at disposal. All 30,030 actor
+samples matched across revisions and instrumented builds. Warmed
+batches allocated 0 B on the measuring thread.
+
+#### What a crossing costs
+
+Median paired changes in whole-frame time per actor versus `32cd4900`.
+Each pair uses the same CPU, round, actor count and listener setting.
+Off / on refers to the cell listener. Develop includes later changes.
+
+| Mode and motion | Actors | Phase 13 off / on | Develop off / on |
+| --- | ---: | ---: | ---: |
+| Top-down hold | 1 | −0.61% / −1.61% | −1.49% / −1.04% |
+| Top-down cross | 1 | +3.07% / −0.08% | −0.35% / −3.10% |
+| Top-down hold | 64 | +1.30% / +0.47% | +0.10% / −0.03% |
+| Top-down cross | 64 | −0.09% / +1.17% | −1.58% / +0.34% |
+| Side-view hold | 1 | +0.89% / +1.20% | −1.32% / −2.80% |
+| Side-view cross | 1 | −0.34% / +0.99% | −3.49% / −2.69% |
+| Side-view hold | 64 | −0.39% / −0.07% | −0.11% / +1.49% |
+| Side-view cross | 64 | +1.55% / +1.70% | +0.43% / +1.67% |
+
+At `4104cf11`, subtract the matched same-cell movement from each
+half-step crossing. The median extra time per actor with the listener
+off / on was **635.5 / 670.1 ns** for one actor and **420.6 / 417.4 ns** for
+64. Keeping both cells populated saved 184 / 192 ns on a solo full
+crossing. The change for 64 was mixed (−17 / +5 ns saved). Only the
+last actor empties the source cell. Parking also changes slot reuse,
+so this comparison alone cannot price empty-cell cleanup.
+
+Run the solo top-down crossing alone without a listener for 65,536
+frames. Phase 13 rose 1.99% and develop rose 2.39%, reversing the
+small decrease on develop in the mixed run. Repeat the 64-actor batch
+with just subscribed side-view crossings, unsubscribed top-down travel
+within and across cells at half speed and subscribed full top-down
+crossings. The two subscribed cases rose 1.83% / 1.49% at Phase 13
+and 0.93% / 1.55% on develop. Even same-cell travel rose 1.65% on
+develop. A small crowd cost remains plausible in both modes.
+
+#### Separate ticket transfer from notification
+
+In disposable builds, time `TryHandoff` or `Handoff` inside
+`Navigator2D.PublishCell`. Separately time the entry comparison and
+optional counter. Record an empty timestamp pair alongside them.
+Exclude cell resolution and the assignment of `LastCommittedCell`
+from both timers. Keep revision order and warmup, then run 16,384
+frames for one actor and 512 for 64. Include top-down holds and full
+crossings with both listener settings, half steps and parked controls
+without listeners and subscribed side-view crossings. Verify parked
+ticket ownership throughout. The timers change generated code.
+
+Median paired differences in ns per actor per frame follow. For handoff,
+subtract travel within one cell from the half-step crossing, both with
+listeners off. For notification, subtract the unsubscribed full crossing
+from the subscribed one.
+
+| Work isolated | Actors | Before | Phase 13 | Develop |
+| --- | ---: | ---: | ---: | ---: |
+| Ticket handoff | 1 | 508.1 | 527.0 | 510.1 |
+| Ticket handoff | 64 | 376.0 | 391.5 | 382.7 |
+| Entry counter | 1 | 14.3 | 14.6 | 14.3 |
+| Entry counter | 64 | 16.0 | 16.2 | 16.5 |
+
+The 64-actor subscribed full crossing still showed a small handoff
+increase against `32cd4900` in 10/12 pairs at both Phase 13 (+15.9 ns)
+and develop (+13.7 ns). Side-view handoff also rose (+11.0 and +8.4 ns).
+The timed top-down comparison and delivery block rose just 1.0 and
+0.9 ns. Both modes use the same tracker. Unsubscribed entry comparison
+measured about 3 ns above the empty timer control.
+
+#### Test the failure warning separately
+
+In a disposable copy of `4104cf11`, move only the warning at the end of
+`Handoff` into a private static method taking the occupant and destination
+index. Use the same driver binary and verify the same traces. The JIT
+reported 1,876 bytes of code for `Handoff` instead of 2,769 on Linux x64.
+
+Alternate builds for six pairs per CPU with the original batch sizes.
+Mix top-down crossings with and without a listener, an unsubscribed
+top-down hold and a subscribed side-view crossing. Subscribed top-down
+crossings improved 1.46% for 64 actors but slowed 1.26% for one. In
+isolation at 131,072 solo frames the candidate slowed all 12 pairs
+(+4.93%). At 2,048 frames for 64 actors it slowed 7/12 (+1.33%) with
+opposite CPU directions. Keep the existing method. A smaller compiled
+method gave no consistent improvement in successful crossings.
+
 ### TRB-Benchmark-027 - Isolate movement notification cost
 
 **Resolved 2026-12-19.** Most of the extra time for 64 side-view jumpers

@@ -21,24 +21,24 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-029 - Isolate top-down occupancy crossings
-
-**Low priority.** In [Phase 13](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-13-timing)
-against `32cd4900`, alternating between two adjacent cells took 0.4% more
-per frame by median paired change. In isolation the difference was +1.0%
-(16 of 24 pairs slower). CPU medians moved in opposite directions. Traces
-matched and both builds allocated 0 B. A repeatable cost is unconfirmed.
-
-Repeat the linked WSL .NET 10 Release driver with local sources using
-`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 TopCross`
-and CPU 3. Alternate revisions and compare stationary and crossing frames
-for one and 64 actors, with and without a cell listener. Include side-view
-as a control. [Phase 14](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing) saw both planar stationary costs rise, too.
-If both CPUs reproduce the increase, time ticket transfer and notification separately.
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-029 - Isolate top-down occupancy crossings
+
+**Resolved 2026-12-19.** The original +1% varied by CPU and workload.
+For 64 actors moving the same distance on develop, crossing a boundary
+added 421 ns per actor without a listener. Ticket handoff accounted for
+about 383 ns in the instrumented run. A cell-entry counter added about
+16 ns on full crossings. Warmed frames allocated 0 B.
+
+Keep the shared handoff. Extracting its failure warning slowed isolated
+solo crossings by 4.93%. Reopen if ticket transfer exceeds a host's
+frame budget or a candidate improves both solo and crowd crossings
+in [matched runs](done/benchmark-signal-evidence.md#trb-benchmark-029---isolate-top-down-occupancy-crossings).
 
 ### TRB-Benchmark-027 - Isolate movement notification cost
 

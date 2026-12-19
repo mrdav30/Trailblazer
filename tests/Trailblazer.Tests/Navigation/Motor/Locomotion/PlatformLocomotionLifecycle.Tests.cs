@@ -147,8 +147,10 @@ public sealed class PlatformLocomotionLifecycleTests : IDisposable
         (rotatedDelta.W - turn.W).Abs().Should().BeLessThan(tolerance);
     }
 
-    [Fact]
-    public void HandlePlatformChange_ShouldRefreshSamePlatformTransform_AndPreservePreviousAttachment()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HandlePlatformChange_ShouldRefreshSamePlatformTransform_AndPreservePreviousAttachment(bool hasHistory)
     {
         Fixed4x4 originalTransform = MockMotorAgentTestFactory.CreatePlatformTransform(Vector3d.Zero);
         Fixed4x4 refreshedTransform = MockMotorAgentTestFactory.CreatePlatformTransform(new Vector3d(3, 0, 0));
@@ -156,7 +158,7 @@ public sealed class PlatformLocomotionLifecycleTests : IDisposable
         {
             HeightAdjust = Fixed64.Zero,
             ActivePlatform = new PlatformSnapshot(1, originalTransform),
-            PreviousPlatform = new PlatformSnapshot(1, originalTransform)
+            PreviousPlatform = hasHistory ? new PlatformSnapshot(1, originalTransform) : null
         };
 
         locomotion.HandlePlatformChange(new GroundCondition

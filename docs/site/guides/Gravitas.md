@@ -83,6 +83,15 @@ resolution before calling commit. A failed/discarded physics frame invalidates
 that authoritative frame. Reset is not rollback; restore a complete host
 checkpoint or rebuild the affected simulation before continuing.
 
+See the shared step in the
+[side-view ladder](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
+and
+[spatial mantle](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+tests. In the mantle example, one actor stops short and another reaches the
+target over a gap. Neither finishes. Restore both bodies and controllers, clear
+the obstruction and provide support before the next shared solve. Both actors
+can now finish without replaying the start events.
+
 ### Jump under a low ceiling
 
 Prepare two spatial actors together, one under a ceiling and one in the open.

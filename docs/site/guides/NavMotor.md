@@ -214,7 +214,10 @@ doesn't erase a contact. Use the same reads on a standalone motor.
 3. Refresh contact at the accepted pose if the water rises between steps.
    `RefreshSupport` in 2D and `SyncTraversalState` on a standalone spatial motor
    update the current sample only. The next commit uses that corrected sample as
-   its starting point.
+   its starting point. Refreshing onto walkable ground ends a fall silently. In
+   3D, a steep ramp ends airborne braking but can leave the fall active. A
+   missing sample (`Unknown`) cannot refund a spent jump. Solid or Liquid
+   contact restores the allowance and keeps the cooldown.
 
 `motor.StateChanged` compares two known media. It can stay true across
 refreshes, so don't count it as a new event on every read.
@@ -726,6 +729,12 @@ A rider needs an enabled Platform module and a kinematic snapshot with a stable
 ID. Supply the new transform in the contact at finalization. The next step uses
 the change at the rider's feet. A new ID establishes a new attachment. Flight
 and climbing suppress carry.
+
+If the deck moves before your first spatial step, supply the rider's original
+foot position and rotation in the request. The motor measures carry from that
+attachment until you commit. For example, abort a proposed ¼-unit carry and let
+the deck move another ¼ unit. The retry carries the rider ½ unit. If the deck
+returned to its starting pose instead, the carry and transfer speed are zero.
 
 ### Leaving the platform
 

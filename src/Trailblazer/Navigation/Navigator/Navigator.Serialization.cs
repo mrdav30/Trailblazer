@@ -216,8 +216,12 @@ public abstract partial class Navigator
                 || motor.Handler.Move.MaxAirAcceleration < Fixed64.Zero,
                 message: "Serialized movement limits must be non-negative.");
 
-            // Missing optional Motor entries preserve the existing shell.
-            return motor.Handler.HasLoadedRecord ? motor : null;
+            // An absent Motor preserves the shell. A present but inactive motor would
+            // leave an active Navigator unable to prepare any subsequent traversal.
+            if (!motor.Handler.HasLoadedRecord)
+                return null;
+            ChronicleGuard.ThrowIfTrue(!motor.IsInitialized, message: "A recorded Navigator motor must be initialized.");
+            return motor;
         }
         return null;
     }

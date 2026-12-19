@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Restore complete actors and read the accepted drop
+
+Rebuild hosts and adapters together. Replace reads of spatial
+`FallLocomotion.FallHeight` and `FallEnd` with a subscription to
+`motor.Events.OnStopFall`. Its argument is the completed drop in world units.
+Read the accepted pose for landing elevation. The motor clears the active fall
+before calling the listener.
+
+Restore a standalone motor or the owning Navigator instead of populating an
+installed module. A supplied spatial motor record needs every installed child
+and valid contact media. An embedded motor must be initialized. Regenerate
+incomplete saves. Complete records need no conversion for this change. The
+unused `FallEnd` value is ignored. See
+[transactional load](site/guides/Serialization.md#transactional-load) and the
+schema requirements below.
+
+Update all peers together. An early moving-deck refresh now preserves the
+rider's offset through retries. Walkable refresh ends a fall silently. Missing
+contact no longer restores a spent jump or prevents the next confirmed landing
+from restoring it.
+
 ### Check occupancy after accepted motion
 
 Keep calling `CommitFrameMotion()` once per fixed frame, including at rest.

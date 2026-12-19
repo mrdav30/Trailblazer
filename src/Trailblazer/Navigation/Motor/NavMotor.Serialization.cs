@@ -6,6 +6,7 @@
 //=======================================================================
 
 using Chronicler;
+using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
@@ -35,18 +36,25 @@ public partial class NavMotor
         TrekCondition currentCondition = CurrentState.ToTrekCondition();
         TrekCondition? previousCondition = CurrentState.PreviousState;
 
-        // A partial Navigator may omit Motor, but a present motor must restore its own handler.
-        if (chronicler.Mode == SerializationMode.Loading)
-            Handler.HasLoadedRecord = false;
-        RecordDeep.Look(chronicler, ref _handler, "Handler");
-        ChronicleGuard.ThrowIfTrue(chronicler.Mode == SerializationMode.Loading && !Handler.HasLoadedRecord,
-            message: "Missing spatial motor handler.");
+        bool initialized = _isInitialized;
+        // Preserve the writer's field order. On load, parse every value before the
+        // handler installs its validated slots so a malformed contact cannot retire them.
+        if (chronicler.Mode == SerializationMode.Saving)
+            RecordDeep.Look(chronicler, ref _handler, "Handler");
         RecordValues.Look(chronicler, ref currentCondition, "CurrentCondition");
         RecordValues.Look(chronicler, ref previousCondition, "PreviousCondition");
-        RecordValues.Look(chronicler, ref _isInitialized, "IsInitialized", false);
+        RecordValues.Look(chronicler, ref initialized, "IsInitialized", false);
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            // Unknown is a valid unsampled contact, including on uninitialized standalone motors.
+            ChronicleGuard.ThrowIfTrue(!ValidContact(currentCondition.Medium)
+                || !ValidContact(previousCondition.GetValueOrDefault().Medium),
+                message: "Unsupported spatial contact medium.");
+            Handler.HasLoadedRecord = false;
+            RecordDeep.Look(chronicler, ref _handler, "Handler");
+            ChronicleGuard.ThrowIfTrue(!Handler.HasLoadedRecord, message: "Missing spatial motor handler.");
+            _isInitialized = initialized;
             CurrentState.Restore(currentCondition, previousCondition);
             if (IsInLiquid)
                 PlatformModule.ClearState();
@@ -61,6 +69,9 @@ public partial class NavMotor
             DiscardTraversal();
         }
     }
+
+    private static bool ValidContact(TraversalMedium medium) =>
+        medium == TraversalMedium.Unknown || TraversalTransitionDefinition.IsKnownMedium(medium);
 
     #endregion
 }

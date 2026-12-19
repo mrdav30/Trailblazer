@@ -59,21 +59,21 @@ public sealed partial class NavMotor2D : IRecordable
         var forces = Handler.Forces.RecordOverrides(chronicler);
         // Deep records populate existing instances. Stage into fresh modules until every field passes.
         var modules = loading ? Handler.Profile.CreateForActor() : Handler.Profile;
-        RecordModule(chronicler, modules.Move, "Move");
+        LocomotionModule.RecordSlot(chronicler, modules.Move, "Move");
         if (modules.Platform != null)
-            RecordModule(chronicler, modules.Platform, "Platform");
+            LocomotionModule.RecordSlot(chronicler, modules.Platform, "Platform");
         if (modules.Jump != null)
-            RecordModule(chronicler, modules.Jump, "Jump");
+            LocomotionModule.RecordSlot(chronicler, modules.Jump, "Jump");
         if (modules.Fall != null)
-            RecordModule(chronicler, modules.Fall, "Fall");
+            LocomotionModule.RecordSlot(chronicler, modules.Fall, "Fall");
         if (modules.Slide != null)
-            RecordModule(chronicler, modules.Slide, "Slide");
+            LocomotionModule.RecordSlot(chronicler, modules.Slide, "Slide");
         if (modules.Water != null)
-            RecordModule(chronicler, modules.Water, "Water");
+            LocomotionModule.RecordSlot(chronicler, modules.Water, "Water");
         if (modules.Fly != null)
-            RecordModule(chronicler, modules.Fly, "Fly");
+            LocomotionModule.RecordSlot(chronicler, modules.Fly, "Fly");
         if (modules.Climb != null)
-            RecordModule(chronicler, modules.Climb, "Climb");
+            LocomotionModule.RecordSlot(chronicler, modules.Climb, "Climb");
 
         Vector2d? center = Pose.Center;
         Fixed64 rotation = Pose.RotationRadians;
@@ -135,13 +135,6 @@ public sealed partial class NavMotor2D : IRecordable
             modules, facing, verticalVelocity, jumpCount,
             carrierId == 0 ? null : (carrierId, new NavigationPose2D(carrierCenter, carrierRotation), carrierAnchor));
         HasLoadedRecord = true;
-    }
-
-    private static void RecordModule<T>(IChronicler chronicler, T module, string name) where T : Locomotion2D
-    {
-        RecordDeep.Look(chronicler, ref module, name);
-        ChronicleGuard.ThrowIfTrue(chronicler.Mode == SerializationMode.Loading && !module.HasLoadedRecord,
-            message: "Serialized planar locomotion module is missing.");
     }
 
     internal void ValidateWater(in WaterState2D state, in LocomotionProfile2D modules, Fixed64 vertical, int jumps, bool attached) =>

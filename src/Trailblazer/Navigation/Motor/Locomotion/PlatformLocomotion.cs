@@ -146,8 +146,6 @@ public class PlatformLocomotion : LocomotionModule
 
     internal bool HasMotion => IsEnabled && (_activePlatform.HasValue || FramePlatformVelocity != Vector3d.Zero);
 
-    internal bool HasLoadedRecord { get; private set; }
-
     /// <summary>
     /// Horizontal velocity retained after an accepted departure with <see cref="MotionTransfer.PermaTransfer"/>.
     /// </summary>
@@ -215,11 +213,11 @@ public class PlatformLocomotion : LocomotionModule
     /// </remarks>
     public void UpdatePlatformVelocity()
     {
-        SampleVelocity();
+        SampleVelocity(default, hasPose: false);
         CommitSample();
     }
 
-    internal Vector3d SampleVelocity()
+    internal Vector3d SampleVelocity(in TrekRequest request, bool hasPose = true)
     {
         if (!IsEnabled) return default;
 
@@ -232,6 +230,14 @@ public class PlatformLocomotion : LocomotionModule
 
         if (!AwaitingFirstPose)
         {
+            // The first request supplies the rider pose that initial contact lacked.
+            // Attach to the earlier snapshot before sampling a moving or turning deck.
+            if (hasPose && IsNewPlatform)
+            {
+                _preservePreviousTransformForAttachment = true;
+                HandlePlatformMovement(request.FootPosition ?? request.Origin, request.Rotation);
+            }
+
             Vector3d currentPoint = _activePlatform.Value.Transform.TransformPoint(ScoutLocalPoint);
             Vector3d previousPoint = PreviousPlatform?.Transform.TransformPoint(ScoutLocalPoint) ?? Vector3d.Zero;
 
@@ -375,8 +381,13 @@ public class PlatformLocomotion : LocomotionModule
         }
         else if (!_activePlatform.Value.Transform.Equals(contact.Transform))
         {
-            // The accepted foot belongs to the previous pose. Consume this delta on the next step.
-            PreviousPlatform = _activePlatform;
+            // Only CommitSample advances the attachment. A second refresh can
+            // replace the target, but the foot still belongs to the original pose.
+            PreviousPlatform ??= _activePlatform;
+            // Drop the aborted sample's velocity when the deck moves again. An
+            // unchanged first pose can still carry a host-supplied launch velocity.
+            if (IsNewPlatform)
+                PlatformVelocity = default;
             _preservePreviousTransformForAttachment = true;
             StationaryAttachmentPoint = null;
         }
@@ -425,7 +436,7 @@ public class PlatformLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireSpatialLoad();
+            BeginModuleLoad();
         bool isEnabled = _isEnabled;
         Fixed64 heightAdjust = HeightAdjust;
         RecordValues.Look(chronicler, ref isEnabled, "IsEnabled", true);
@@ -483,7 +494,6 @@ public class PlatformLocomotion : LocomotionModule
                 ? platformVelocity
                 : Vector3d.Zero;
             FramePlatformVelocity = framePlatformVelocity.GetValueOrDefault();
-            HasLoadedRecord = true;
             HoldPlatformFrames = HoldPlatform?.SupportsKinematicMotion == true
                 ? holdPlatformFrames
                 : 0;

@@ -74,6 +74,7 @@ public partial class NavMotor
     /// </summary>
     /// <remarks>
     /// Refresh replaces the contact at the current pose without advancing history.
+    /// Walkable support ends a fall silently. A missing contact sample does not replenish jumps.
     /// Set <paramref name="isInitializing"/> to clear previous contact when seeding a new lifetime.
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal is open. Supply its result to <see cref="FinalizeTraversal"/> instead.</exception>
@@ -96,8 +97,12 @@ public partial class NavMotor
         {
             PlatformModule.HandlePlatformChange(PlatformContact);
             FlyModule?.ClearState();
+            // A steep contact can continue a fall, but only Gas permits airborne braking.
+            Handler.Fall.IsControlledDescending = false;
+            if (IsFalling && IsGrounded)
+                Handler.Fall.ClearState();
         }
-        if (prior == TraversalMedium.Gas && (IsOnSolid || IsInLiquid))
+        if (RegainedContact(prior))
             Handler.ResetJumpCounter();
         if (IsInLiquid && prior != TraversalMedium.Liquid)
         {
@@ -108,6 +113,10 @@ public partial class NavMotor
             WaterModule?.ClearState();
         UpdateSlideState(HasUncontrolledSlope);
     }
+
+    // A missing sample proves neither a landing nor a fresh launch allowance.
+    private bool RegainedContact(TraversalMedium prior) =>
+        prior is TraversalMedium.Gas or TraversalMedium.Unknown && (IsOnSolid || IsInLiquid);
 
     /// <summary>
     /// Clears the current traversal-finalization requirement without reconciling frame results.
@@ -132,10 +141,10 @@ public partial class NavMotor
         ClearTraversalFrame();
     }
 
-    private void RequireOutsideTraversalCallback()
+    internal void RequireOutsideTraversalCallback()
     {
         ChronicleGuard.ThrowIfTrue(_executingTraversal || IsDispatching,
-            message: "Cannot abort or finalize traversal from a traversal callback.");
+            message: "Cannot change traversal or actor identity from a traversal callback.");
     }
 
     private void ClearTraversalFrame()

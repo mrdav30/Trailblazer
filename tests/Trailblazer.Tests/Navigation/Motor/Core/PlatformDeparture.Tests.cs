@@ -12,13 +12,13 @@ public sealed class PlatformDepartureTests
     private static TrekCondition Air => new() { Medium = TraversalMedium.Gas, CeilingLevel = Fixed64.MaxValue };
 
     private static TrekCondition Floor(Vector3d shift = default,
-        MotionTransfer mode = MotionTransfer.PermaTransfer, FixedQuaternion? rotation = null) => new()
+        MotionTransfer mode = MotionTransfer.PermaTransfer, FixedQuaternion? rotation = null, int id = 7) => new()
     {
         Medium = TraversalMedium.Solid,
         CeilingLevel = Fixed64.MaxValue,
         GroundState = new GroundCondition
         {
-            Platform = new PlatformSnapshot(7, MockMotorAgentTestFactory.CreatePlatformTransform(shift, rotation ?? FixedQuaternion.Identity)),
+            Platform = new PlatformSnapshot(id, MockMotorAgentTestFactory.CreatePlatformTransform(shift, rotation ?? FixedQuaternion.Identity)),
             SurfaceNormal = Vector3d.Up,
             MotionTransferState = mode
         }
@@ -288,10 +288,7 @@ public sealed class PlatformDepartureTests
     {
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = Attach(world, Shift);
-        var next = Floor();
-        var condition = next.GroundState!.Value;
-        condition.Platform = new PlatformSnapshot(8, Fixed4x4.Identity);
-        next.GroundState = condition;
+        var next = Floor(id: 8);
         world.Simulate();
         motor.TryTraversal(new TrekRequest(), out _, out var carry, out _);
         motor.FinalizeTraversal(carry, default, FixedQuaternion.Identity, next, acceptedExternalDisplacement: carry);
@@ -393,6 +390,80 @@ public sealed class PlatformDepartureTests
         Assert.Equal(Shift.X, Step(world, motor, true).X);
         Assert.Equal(2, motor.Handler.JumpCount);
         Assert.Equal(Fixed64.Zero, Step(world, motor).X);
+    }
+
+    [Fact]
+    public void FirstCarrierRefreshPreservesTheRidersOffsetAndHeading()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(world, Floor());
+        var request = new TrekRequest
+        {
+            Origin = Vector3d.Right,
+            Rotation = new FixedQuaternion(Fixed64.Half, Fixed64.Half, Fixed64.Half, Fixed64.Half)
+        };
+
+        world.Simulate();
+        motor.SyncTraversalState(Floor(Shift));
+        Assert.True(motor.TryTraversal(request, out _, out var carry, out var turn));
+        Assert.Equal(Shift, carry);
+        Assert.Equal(FixedQuaternion.Identity, turn);
+        motor.FinalizeTraversal(request.Origin + carry, request.Origin, request.Rotation, Floor(Shift));
+        world.LateSimulate();
+
+        world.Simulate();
+        request.Origin += carry;
+        Assert.True(motor.TryTraversal(request, out _, out carry, out turn));
+        Assert.Equal(Vector3d.Zero, carry);
+        Assert.Equal(FixedQuaternion.Identity, turn);
+        motor.FinalizeTraversal(request.Origin, request.Origin, request.Rotation, Floor(Shift));
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void AbortedFirstCarryKeepsTheOriginalAnchorUntilAcceptance(int steps)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(16);
+        var motor = new NavMotor(world, Floor());
+        var request = new TrekRequest { Origin = Vector3d.Right, IsRequestingJump = true };
+        world.Simulate();
+        motor.SyncTraversalState(Floor(Shift));
+        Assert.True(motor.TryTraversal(request, out _, out var carry, out _));
+        Assert.Equal(Shift, carry);
+        motor.AbortTraversalFrame();
+        world.LateSimulate();
+
+        // The deck can advance again or return to its start before the retry.
+        world.Simulate();
+        var expected = Shift * steps;
+        motor.SyncTraversalState(Floor(expected));
+        Assert.True(motor.TryTraversal(request, out var move, out carry, out _));
+        Assert.Equal(expected, carry);
+        Assert.Equal(expected * 16, motor.Handler.Platform.PlatformVelocity);
+        motor.FinalizeTraversal(request.Origin + move + carry, request.Origin, request.Rotation,
+            Air, acceptedExternalDisplacement: carry);
+        world.LateSimulate();
+        Assert.Equal(expected * 16, motor.Handler.Platform.FramePlatformVelocity);
+    }
+
+    [Fact]
+    public void ReplacingTheCarrierBeforeTraversalStartsWithNoCarry()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(world, Floor());
+        var replacement = Floor(Shift, id: 8);
+
+        world.Simulate();
+        motor.SyncTraversalState(replacement);
+        Assert.True(motor.TryTraversal(new TrekRequest { Origin = Vector3d.Right }, out _, out var carry, out var turn));
+        Assert.Equal(Vector3d.Zero, carry);
+        Assert.Equal(FixedQuaternion.Identity, turn);
+        Assert.Equal(Vector3d.Zero, motor.Handler.Platform.PlatformVelocity);
+        motor.FinalizeTraversal(Vector3d.Right, Vector3d.Right, FixedQuaternion.Identity, replacement);
+        world.LateSimulate();
     }
 
     [Fact]
@@ -510,10 +581,7 @@ public sealed class PlatformDepartureTests
         Vector3d position = default;
         for (int i = 0; i < 6; i++)
         {
-            var ground = Floor();
-            var sample = ground.GroundState!.Value;
-            sample.Platform = new PlatformSnapshot(8, MockMotorAgentTestFactory.CreatePlatformTransform(Shift * i));
-            ground.GroundState = sample;
+            var ground = Floor(Shift * i, id: 8);
             world.Simulate();
             motor.TryTraversal(new TrekRequest { Origin = position }, out var move, out var carry, out _);
             Assert.Equal(Fixed64.Zero, move.X);

@@ -15,7 +15,6 @@ public abstract class Locomotion2D : LocomotionModule
     private protected Locomotion2D() { }
 
     private bool _recording;
-    internal bool HasLoadedRecord { get; private set; }
     private protected NavMotor2D? Motor => ((LocomotionHandler2D?)Owner)?.Motor;
 
     private protected override void RequireEnablementChange() => RequireMutable();
@@ -58,16 +57,14 @@ public abstract class Locomotion2D : LocomotionModule
     private void RecordModule(IChronicler chronicler)
     {
         bool loading = chronicler.Mode == SerializationMode.Loading;
-        ChronicleGuard.ThrowIfTrue(loading && Owner != null, message: "Restore installed modules through the motor.");
+        if (loading)
+            BeginModuleLoad();
         bool? enabled = _isEnabled;
         RecordValues.Look(chronicler, ref enabled, "IsEnabled", null);
         ChronicleGuard.ThrowIfTrue(!enabled.HasValue, message: "Missing module enablement.");
         RecordState(chronicler, enabled.GetValueOrDefault());
         if (loading)
-        {
             _isEnabled = enabled.GetValueOrDefault();
-            HasLoadedRecord = true;
-        }
     }
 
     private protected abstract void RecordState(IChronicler chronicler, bool enabled);

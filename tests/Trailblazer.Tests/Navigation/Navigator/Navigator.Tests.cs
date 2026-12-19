@@ -146,12 +146,19 @@ public class NavigatorTests : IDisposable
             motor.Handler.Forces.GravityForce = (Fixed64)8;
             motor.Handler.Jump!.BaseJumpHeight = Fixed64.One;
             int starts = 0;
+            var other = SerializationUtility.SetPayloadValue(SerializationUtility.SerializeRecord(navigator, false),
+                false, new Guid("ba459d62-b410-4ce5-b25b-0afdb085c644"), "GlobalId");
             var failure = new InvalidOperationException("Jump subscriber failed.");
             motor.Events.OnStartJump = _ =>
             {
                 starts++;
                 Assert.False(motor.TraversalInProgress);
+                var cell = Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, navigator));
+                Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, cell, out var ticket));
                 Assert.Throws<InvalidOperationException>(navigator.Reset);
+                Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(navigator, other, false));
+                Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, cell, out var retained));
+                Assert.Equal(ticket, retained);
                 Assert.Throws<InvalidOperationException>(navigator.Simulate);
                 Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
                 throw failure;
@@ -468,7 +475,15 @@ public class NavigatorTests : IDisposable
         NavMotor motor = TestRequire.NotNull(navigator.Motor);
         NavTurning turning = TestRequire.NotNull(navigator.Turning);
         Vector3d climbDirection = new(Fixed64.One, Fixed64.Half, Fixed64.Zero);
-        motor.Handler.Climb!.ClimbResolver = new NavigatorClimbResolver();
+        motor.Handler.Climb!.ClimbResolver = new NavigatorClimbResolver
+        {
+            OnResolve = () =>
+            {
+                var cell = Assert.Single(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
+                Assert.Throws<InvalidOperationException>(navigator.Reset);
+                Assert.Equal(cell, Assert.Single(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator)));
+            }
+        };
         navigator.ApplyInputTrekRequest(
             climbDirection,
             TrekRate.Fast,
@@ -2824,6 +2839,30 @@ public class NavigatorTests : IDisposable
     }
 
     [Fact]
+    public void FirstGroundRefreshRotatesTheRiderAroundTheCarrier()
+    {
+        var navigator = CreateNavigator(Vector3d.Right);
+        try
+        {
+            var halfTurn = new FixedQuaternion(Fixed64.Zero, Fixed64.One, Fixed64.Zero, Fixed64.Zero);
+            var deck = new PlatformSnapshot(7, Fixed4x4.Identity);
+            var turned = new PlatformSnapshot(7, Fixed4x4.CreateTransform(Vector3d.Zero, halfTurn, Vector3d.One));
+            navigator.SetGroundContact(Fixed64.Zero, Vector3d.Up, platform: deck, updateMotorState: true);
+
+            TestWorld.Context.Simulate();
+            navigator.SetGroundContact(Fixed64.Zero, Vector3d.Up, platform: turned, updateMotorState: true);
+            navigator.Simulate();
+            navigator.CommitFrameMotion();
+            TestWorld.Context.LateSimulate();
+
+            Assert.Equal(-Fixed64.One, navigator.Position.X);
+            Assert.Equal(halfTurn, navigator.Rotation);
+            Assert.Equal(-2 * TestWorld.Context.InvDeltaTime, navigator.Motor!.Handler.Platform.PlatformVelocity.X);
+        }
+        finally { navigator.Reset(); }
+    }
+
+    [Fact]
     public void SetGroundContact_ShouldPopulateGroundStateAndUpdateMotorWhenRequested()
     {
         var navigator = CreateNavigator(Vector3d.Zero);
@@ -4138,11 +4177,14 @@ public class NavigatorTests : IDisposable
 
     private sealed class NavigatorClimbResolver : IClimbAffordanceResolver
     {
+        public Action? OnResolve { get; init; }
+
         public bool TryResolveClimbAffordance(
             TrekRequest request,
             TransitState currentState,
             out ClimbAffordanceSnapshot snapshot)
         {
+            OnResolve?.Invoke();
             snapshot = new ClimbAffordanceSnapshot(
                 ClimbAffordanceKind.Surface,
                 attachmentPoint: Vector3d.Zero,

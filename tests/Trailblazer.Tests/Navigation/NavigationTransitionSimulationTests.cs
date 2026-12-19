@@ -11,7 +11,7 @@ using Xunit;
 namespace Trailblazer.Tests.Navigation;
 
 [Collection("PathingCollection")]
-public sealed class NavigationTransitionSimulationTests
+public sealed partial class NavigationTransitionSimulationTests
 {
     private const string MapId = "phase7-ladder";
 

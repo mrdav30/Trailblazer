@@ -454,7 +454,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// intent will be lost.
     /// This method is intended to be overridden in derived classes to extend the reset behavior as needed.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">A removal callback registered the retiring identity again.</exception>
+    /// <exception cref="InvalidOperationException">Reset was requested during a traversal callback or notification or a removal callback registered the retiring identity again.</exception>
     public virtual void Reset()
     {
         if (_context != null && !_context.IsDisposed && _context.World.IsActive)
@@ -479,6 +479,8 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private void RetireOccupantIdentity(GridWorld world)
     {
+        // Reset and changed-ID loads must reject reentry before dropping the first ticket.
+        _motor?.RequireOutsideTraversalCallback();
         // GridForge deregisters a snapshot. A callback can register again, so
         // keep the old identity addressable rather than orphaning its tickets.
         GridOccupantManager.TryDeregister(world, this);

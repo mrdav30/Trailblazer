@@ -187,9 +187,6 @@ public class ClimbLocomotion : LocomotionModule
             Lifetime);
     }
 
-    /// <inheritdoc />
-    internal bool HasLoadedRecord { get; private set; }
-
     internal void Retune(ClimbLocomotion previous)
     {
         IsClimbing = true;
@@ -205,7 +202,7 @@ public class ClimbLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireSpatialLoad();
+            BeginModuleLoad();
         long lifetime = Lifetime;
         RecordValues.Look(chronicler, ref lifetime, "Lifetime", -1L);
         ChronicleGuard.ThrowIfTrue(lifetime < 0, message: "Missing or invalid climb lifetime.");
@@ -259,7 +256,6 @@ public class ClimbLocomotion : LocomotionModule
                 message: "Missing mantle validation policy or continuation state.");
             ChronicleGuard.ThrowIfTrue(isMantling.GetValueOrDefault() & (!isClimbing | activeClimbKind != ClimbAffordanceKind.Ledge
                 | !activeAllowMantle | !mantleTargetPosition.HasValue), message: "A mantle requires a held ledge and a cleared exit.");
-            HasLoadedRecord = true;
             _isEnabled = enabled;
             CanClimb = canClimb;
             MaxClimbSpeed = maxClimbSpeed;

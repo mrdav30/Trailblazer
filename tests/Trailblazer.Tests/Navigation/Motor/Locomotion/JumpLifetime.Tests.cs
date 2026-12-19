@@ -27,14 +27,94 @@ public sealed class JumpLifetimeTests
     }
 
     private static Fixed64 Step(TrailblazerWorldContext context, NavMotor motor, bool press = false,
-        bool hold = false, bool land = false)
+        bool hold = false, bool land = false, bool brake = false)
     {
         context.Simulate();
-        var input = new TrekRequest { IsRequestingJump = press, IsHoldingJump = hold };
+        var input = new TrekRequest { IsRequestingJump = press, IsHoldingJump = hold, IsRequestingControlledDescent = brake };
         Assert.True(motor.TryTraversal(input, out var motion, out _, out _));
         motor.FinalizeTraversal(land ? default : motion, default, FixedQuaternion.Identity, land ? Floor : Air);
         context.LateSimulate();
         return motor.Handler.Move.FrameVelocity.Y;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WalkableRefreshSilentlyEndsTheFallAndAllowsAnImmediateJump(bool touchSteepRamp)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = CreateMotor(world);
+        motor.SyncTraversalState(Air);
+        motor.Handler.Fall.CanControlDescent = true;
+        Step(world, motor);
+        Step(world, motor, brake: true);
+        Assert.True(motor.IsFalling);
+        Assert.True(motor.Handler.Fall.IsControlledDescending);
+        motor.Events.OnStopFall = _ => Assert.Fail("A contact refresh cannot replay the landing on the next step.");
+        motor.Events.OnLandedFall = () => Assert.Fail("Only a committed landing reports an impact.");
+        if (touchSteepRamp)
+        {
+            var ramp = Floor;
+            ramp.GroundState = new GroundCondition { SurfaceNormal = new Vector3d(0, 3, -4) };
+            motor.SyncTraversalState(ramp);
+            Assert.False(motor.IsGrounded);
+            Assert.True(motor.IsFalling);
+            Assert.False(motor.Handler.Fall.IsControlledDescending);
+        }
+
+        motor.SyncTraversalState(Floor);
+        Assert.True(motor.IsGrounded);
+        Assert.False(motor.IsFalling);
+        Assert.False(motor.Handler.Fall.IsControlledDescending);
+        Assert.Equal((Fixed64)4, Step(world, motor, press: true));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MissingContactNeitherRefundsNorStrandsASpentJump(bool commitGap, bool commitFloor)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = CreateMotor(world, 1);
+        int stops = 0;
+        motor.Events.OnStopJump = () => stops++;
+        motor.Events.OnLandedFall = () => Assert.Fail("A missing sample cannot prove a fall landing.");
+        Step(world, motor, press: true);
+        Sample(new TrekCondition { Medium = TraversalMedium.Unknown }, commitGap);
+        Assert.Equal(1, motor.Handler.JumpCount);
+        Assert.Equal(0, stops);
+        Sample(Floor, commitFloor);
+        Assert.Equal(0, motor.Handler.JumpCount);
+        Assert.Equal(commitFloor ? 1 : 0, stops);
+        Assert.True(motor.Handler.IsCoolingDown);
+        Assert.False(motor.Handler.IsHoldingJump);
+
+        void Sample(TrekCondition contact, bool commit)
+        {
+            if (!commit)
+            {
+                motor.SyncTraversalState(contact);
+                return;
+            }
+
+            world.Simulate();
+            Assert.True(motor.TryTraversal(new TrekRequest(), out _, out _, out _));
+            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, contact);
+            world.LateSimulate();
+        }
+    }
+
+    [Fact]
+    public void FirstKnownFloorDoesNotReportAnAirborneLanding()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(world, new TrekCondition { Medium = TraversalMedium.Unknown });
+        motor.Events.OnLandedFall = () => Assert.Fail("An unsampled contact is not evidence of a fall.");
+        Step(world, motor, land: true);
+        Assert.True(motor.IsGrounded);
+        Assert.Equal(0, motor.Handler.JumpCount);
     }
 
     [Fact]
@@ -68,6 +148,25 @@ public sealed class JumpLifetimeTests
         Assert.Equal(descending ? -Fixed64.One : -Fixed64.Half, Step(world, motor, press: true));
         Assert.Equal(1, motor.Handler.Jump!.JumpCount);
         Assert.True(motor.Handler.Jump.IsCoolingDown);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void InstalledJumpCannotImportAHoldWithoutItsAllowance(bool memoryPack)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var source = CreateMotor(world);
+        var target = CreateMotor(world);
+        Step(world, source, press: true, hold: true);
+        Assert.True(source.Handler.IsHoldingJump);
+        var saved = SerializationUtility.SerializeRecord(source.Handler.Jump!, memoryPack);
+        Assert.Throws<InvalidOperationException>(() =>
+            SerializationUtility.PopulateRecord(target.Handler.Jump!, saved, memoryPack));
+        Assert.False(target.Handler.IsHoldingJump);
+        Assert.Equal(0, target.Handler.JumpCount);
     }
 
     [Theory]

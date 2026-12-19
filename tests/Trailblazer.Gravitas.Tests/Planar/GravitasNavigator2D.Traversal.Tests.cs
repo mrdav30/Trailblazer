@@ -27,12 +27,16 @@ public sealed class GravitasNavigator2DTraversalTests
         TraversalMedia.Solid, TraversalCapability.Climb);
 
     [Theory]
-    [InlineData(PathAlgorithm.AStar)]
-    [InlineData(PathAlgorithm.FlowField)]
-    public void SideViewLadder_ShouldHoldEntryAndCompleteOnlyAfterAcceptedLanding(PathAlgorithm algorithm)
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+#endif
+    public void SideViewLadder_ShouldHoldEntryAndCompleteOnlyAfterAcceptedLanding(PathAlgorithm algorithm, bool memoryPack)
     {
         var first = Climb(algorithm);
-        var replay = Climb(algorithm);
+        var replay = Climb(algorithm, restore: memoryPack);
         replay.Frames.Should().Equal(first.Frames);
         replay.Entries.Should().Equal(first.Entries);
     }
@@ -46,10 +50,13 @@ public sealed class GravitasNavigator2DTraversalTests
         replay.Entries.Should().Equal(first.Entries);
     }
 
-    private static (List<(NavigationPose2D Pose, Vector2d Velocity, NavigationSupportStatus Support,
-        bool Grounded, bool ActionPending, NavigationCellAddress? Cell)> Frames,
+    private readonly record struct ClimbFrame(Vector3d Target, NavigationPose2D Pose, Vector2d Velocity,
+        TrekCondition2D? Previous, TrekCondition2D Current, bool Grounded, bool ActionPending,
+        NavigationCellAddress? Cell, VoxelIndex Occupied);
+
+    private static (List<ClimbFrame> Frames,
         List<(int Frame, NavigationCellAddress? Address, TraversalMedium? Medium)> Entries) Climb(PathAlgorithm algorithm,
-        bool manual = false)
+        bool manual = false, bool? restore = null)
     {
         using var world = new GridWorld();
         using var navigation = TrailblazerWorldContext.Attach(world);
@@ -79,16 +86,13 @@ public sealed class GravitasNavigator2DTraversalTests
 
         AddBox(physics, new Vector2d(Fixed64.Half, -Fixed64.One), new Vector2d(2, 1), HostY);
         AddBox(physics, new Vector2d(Fixed64.Two + Fixed64.Half, Fixed64.Quarter), new Vector2d(2, 1), HostY);
-        var body = CreateKinematic(physics, Vector2d.Zero, HostY,
-            new LSCapsuleCollider2D(Profile.Radius, Profile.AxisLength + Profile.Radius * (Fixed64)2));
-        using var navigator = new GravitasNavigator2D(navigation, body, MapId,
-            new Guid("253a97dd-7719-4112-9e43-c351a85b9499"), Profile,
-            NavigationMotorSettings2D.SideView((Fixed64)4),
-            supportProbeDistance: Fixed64.Quarter);
+        using var navigator = CreateActor(new Guid("253a97dd-7719-4112-9e43-c351a85b9499"));
+        var body = navigator.Body;
         if (manual)
             navigator.SetLocomotionProfile(navigator.Motor.Handler.Profile.WithClimb(new ClimbLocomotion2D((Fixed64)4, (Fixed64)128)));
 
-        var frames = new List<(NavigationPose2D, Vector2d, NavigationSupportStatus, bool, bool, NavigationCellAddress?)>();
+        var frames = new List<ClimbFrame>();
+        GravitasNavigator2D? waiting = null;
         var entries = new List<(int Frame, NavigationCellAddress? Address, TraversalMedium? Medium)>();
         navigator.CommittedCellChanged += state => entries.Add((frames.Count, state?.Address, state?.Medium));
         navigator.RefreshSupport();
@@ -110,6 +114,11 @@ public sealed class GravitasNavigator2DTraversalTests
         action.DestinationPosition.Should().Be(landingCenter);
         navigator.Pose.Center.Should().Be(sourceCenter);
         navigator.GuideCost.Should().Be((Fixed64)5);
+
+        // The second actor takes the vacated start cell and waits there throughout the climb.
+        using var partner = CreateActor(new Guid("253a97dd-7719-4112-9e43-c351a85b949a"));
+        partner.RefreshSupport();
+        waiting = partner;
 
         int entriesAtDeparture = entries.Count;
         for (int i = 0; i < 3; i++)
@@ -164,6 +173,30 @@ public sealed class GravitasNavigator2DTraversalTests
         AssertHeld();
         blocker.Deactivate();
 
+        // Both bodies are still supported. Restore the batch at this committed checkpoint.
+        // Neither a saved intent nor a fresh lease may authorize the old action stamp.
+        var prior = action;
+        if (restore is bool memoryPack)
+        {
+            var savedBody = GravitasRecordSnapshot.Save(body, memoryPack);
+            var savedPartnerBody = GravitasRecordSnapshot.Save(partner.Body, memoryPack);
+            var savedNavigator = GravitasRecordSnapshot.Save(navigator, memoryPack);
+            var savedPartner = GravitasRecordSnapshot.Save(partner, memoryPack);
+            GravitasRecordSnapshot.Load(body, savedBody);
+            GravitasRecordSnapshot.Load(partner.Body, savedPartnerBody);
+            GravitasRecordSnapshot.Load(navigator, savedNavigator);
+            GravitasRecordSnapshot.Load(partner, savedPartner);
+            Assert.Null(navigator.PendingTransition);
+            Assert.Equal(NavigationGuideStatus.Stale, navigator.CompletePendingTransition(prior));
+            navigator.RefreshSupport();
+            partner.RefreshSupport();
+        }
+        Step();
+        action = navigator.PendingTransition!.Value;
+        Assert.Equal(departure, action.SourceAddress);
+        Assert.Equal(landing, action.DestinationAddress);
+        AssertHeld();
+
         for (int i = 1; i <= 5; i++)
         {
             var center = sourceCenter + Vector2d.Forward * (i * Fixed64.Quarter);
@@ -185,6 +218,8 @@ public sealed class GravitasNavigator2DTraversalTests
         navigator.IsGrounded.Should().BeTrue();
         navigator.Support!.Value.Point.Should().Be(new Vector2d(Fixed64.Two, high));
         navigator.LastCommittedCell!.Value.Address.Should().Be(landing);
+        if (restore.HasValue)
+            Assert.Equal(NavigationGuideStatus.Stale, navigator.CompletePendingTransition(prior));
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Success);
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
         navigator.PendingTransition.Should().BeNull();
@@ -201,6 +236,14 @@ public sealed class GravitasNavigator2DTraversalTests
             entry => AssertEntry(entry, landing),
             entry => AssertEntry(entry, goal));
         return (frames, entries);
+
+        GravitasNavigator2D CreateActor(Guid id)
+        {
+            var capsule = CreateKinematic(physics, Vector2d.Zero, HostY,
+                new LSCapsuleCollider2D(Profile.Radius, Profile.AxisLength + Profile.Radius * (Fixed64)2));
+            return new GravitasNavigator2D(navigation, capsule, MapId, id, Profile,
+                NavigationMotorSettings2D.SideView((Fixed64)4), supportProbeDistance: Fixed64.Quarter);
+        }
 
         NavigationCellAddress AddSupport(int x, int row, Fixed64 height)
         {
@@ -236,15 +279,28 @@ public sealed class GravitasNavigator2DTraversalTests
             }
             else
                 navigator.PrepareFrameMotion(input);
+            var requested = body.Agent.Transform.WorldPosition;
+            waiting?.PrepareFrameMotion();
             physics.LateSimulate();
             navigator.CommitFrameMotion();
+            waiting?.CommitFrameMotion();
             navigation.LateSimulate();
+            if (waiting != null)
+            {
+                Assert.Equal(Vector2d.Zero, waiting.Body.Position);
+                Assert.Equal(waiting.Body.Position, waiting.Pose.Center);
+                Assert.True(waiting.IsGrounded);
+                Assert.Equal(start.Index, Assert.Single(GridOccupantManager.GetOccupiedIndices(world, waiting)).VoxelIndex);
+            }
             navigator.Pose.Center.Should().Be(body.Position);
             navigator.Pose.RotationRadians.Should().Be(body.Rotation);
             body.Collider.Center.Should().Be(body.Position);
             body.Agent.Transform.WorldPosition.Should().Be(body.Position.ToVector3d(HostY));
-            frames.Add((navigator.Pose, navigator.Velocity, navigator.SupportStatus, navigator.IsGrounded,
-                navigator.PendingTransition.HasValue, navigator.LastCommittedCell?.Address));
+            var state = navigator.Motor.CurrentState;
+            var occupied = Assert.Single(GridOccupantManager.GetOccupiedIndices(world, navigator));
+            frames.Add(new ClimbFrame(requested, navigator.Pose, navigator.Velocity, state.PreviousState,
+                state.ToTrekCondition(), navigator.IsGrounded, navigator.PendingTransition.HasValue,
+                navigator.LastCommittedCell?.Address, occupied.VoxelIndex));
         }
     }
 

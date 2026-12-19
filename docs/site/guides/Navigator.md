@@ -4,6 +4,27 @@
 locomotion, traversal state, occupancy, and guided semantic actions. It remains
 abstract so hosts can supply their own traversal-state checks and integrations.
 
+## Follow an actor from a ferry to shore
+
+What happens when the route says “climb out” but the actor is still swimming?
+The guide identifies the exit. Your host moves the body and reports what
+actually happened. Keep the instruction until the actor can finish the action.
+
+- In the
+  [spatial example](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/NavigationTransitionSimulationTests.Journey.cs),
+  the deck carries a rider a quarter unit into water. The guide requests a
+  climb. Reaching the bank without a usable ground normal leaves the exit
+  pending. With support and a grip, the same instruction succeeds once.
+- In the
+  [planar examples](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Journey.cs),
+  a side-view swimmer waits for a ledge to clear, while a top-down flyer needs
+  permission at the handoff. Both use the same fixed-step loop with A* or Flow.
+
+Keep committing motion while
+[scheduled acquisition](NavSteering.md#scheduled-acquisition-and-moving-origins)
+runs. After loading a [mid-action checkpoint](Serialization.md#pending-actions),
+wait for a fresh instruction before trying to complete it.
+
 ## Top-down Navigator2D
 
 `Navigator2D` follows an A* or Flow route for a circle on published top-down
@@ -945,7 +966,8 @@ Use `CommittedCellChanged` to track where an actor stands. Use
 stays in one cell. For example, a jump can start before the actor crosses a cell
 boundary. When both fire, the cell callback runs first. Both see the accepted
 pose and contact. If either throws, handle the failure and advance to the next
-step. Retrying cannot replay the events.
+step. Retrying cannot replay the events. Queue resets and restores until the
+callback returns. A rejected reset or restore leaves the current ticket intact.
 
 After the frame request and motor state are fully finalized,
 `CommitFrameMotion()` resolves the root position against the current published

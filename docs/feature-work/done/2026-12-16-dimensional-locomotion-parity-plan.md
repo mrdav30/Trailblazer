@@ -6,9 +6,8 @@ host-resolved motion, or let a Navigator compose both with occupancy.
 Use the stronger contract from either dimension. Keep differences grounded
 in physical evidence. A top-down swimmer can drown without a vertical fall.
 
-**Phases 1–13 are complete.** Next, [verify the whole journey](#phase-14--verify-the-whole-journey)
-in Phase 14. This plan follows
-[Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md).
+**Complete.** [Phase 14](#phase-14--verify-the-whole-journey) brings the three host choices together. This work follows
+[Planar and Spatial Locomotion Parity](2026-12-07-planar-locomotion-profiles-plan.md).
 
 <a id="further-parity-findings"></a>
 
@@ -42,40 +41,40 @@ jump on the upward motion left from the first.
 
 ### What counts as a launch
 
-[Spatial Jump](../../src/Trailblazer/Navigation/Motor/NavMotor.Jump.cs)
+[Spatial Jump](../../../src/Trailblazer/Navigation/Motor/NavMotor.Jump.cs)
 stages the proposal on the motor. Use `HasPendingLaunch` to check separation
 from support. Finalization excludes accepted host travel, requires an airborne
 result (Gas) and commits the launch before notifying observers. A rejected
 proposal still advances an existing cooldown. Aborting discards the timer
 step and proposal. A stale frame or clock lifetime cannot commit either.
 
-- Both motors use [JumpAllowance](../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs)
+- Both motors use [JumpAllowance](../../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs)
   to require positive travel beyond the unassisted ascent. One fixed-point
   increment suffices. Carrier lift, slope correction and lateral motion alone
   do not. A horizontal climb detach requires extra outward travel and grants
   no hold. A rejected detach preserves a valid grip.
-- [Side-view speed resets](../site/guides/Navigator.md#tune-side-view-jumps)
+- [Side-view speed resets](../../site/guides/Navigator.md#tune-side-view-jumps)
   still precede gravity. At 16 Hz, gravity 16 and speed 4, accepting only
   2/16 of the requested second 3/16 step preserves the second launch. Tuned
   impulses retain their own timing. Top-down has no vertical jump.
-- [Spatial hosts](../site/guides/NavMotor.md#retry-a-blocked-jump) supply the
+- [Spatial hosts](../../site/guides/NavMotor.md#retry-a-blocked-jump) supply the
   accepted part of any external displacement. Since [Phase 4](#phase-4--carry-momentum-through-takeoff)
   the motor includes the last attached step even on a proposed jump.
-- [Gravitas](../site/guides/Gravitas.md#jump-under-a-low-ceiling) checks foot
+- [Gravitas](../../site/guides/Gravitas.md#jump-under-a-low-ceiling) checks foot
   separation even within probe range. On clipped axes it credits known
   external motion first, bounded by actual travel. An unreported push cannot
   be identified from the pose alone.
 
 ### Verification
 
-The [motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/JumpLocomotion.Tests.cs)
+The [motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/JumpLocomotion.Tests.cs)
 cover retry, abort, cooldown, ceiling interruption, landing and restore.
 At 32 Hz with gravity 8, speed 4 and extra height 1, tap and eight held steps
-still peak at 17/16 and 33/16. The [shared physics batch](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs)
+still peak at 17/16 and 33/16. The [shared physics batch](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs)
 restores a blocked actor and an airborne one, clears the ceiling and compares
 the retry against uninterrupted motion. A start callback cannot simulate or
 commit again. A throwing observer leaves the accepted frame closed.
-See [migration](../MIGRATION.md#commit-jumps-after-resolving-motion) for
+See [migration](../../MIGRATION.md#commit-jumps-after-resolving-motion) for
 rebuild and replay guidance.
 
 Windows and Linux passed Release and ReleaseLean with local LSF sources.
@@ -103,26 +102,26 @@ All measured loops allocated **0 B**.
 | Side-view matched impulse | 914 | 906–907 |
 | Side-view tuned hold | 1,006–1,018 | 1,001–1,005 |
 
-The [planar controls](done/benchmark-signal-evidence.md#trb-benchmark-017---settings-only-jump-cost)
+The [planar controls](benchmark-signal-evidence.md#trb-benchmark-017---settings-only-jump-cost)
 retained their traces. Their small timing differences varied across runs.
 
 ## Phase 2 — Share environmental forces
 
 **Complete.** Each context publishes its own
-[gravity and ordinary fall speed](../site/guides/Gravity.md) at the start of
-`Simulate()`. The [world record](../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/WorldForces.cs)
+[gravity and ordinary fall speed](../../site/guides/Gravity.md) at the start of
+`Simulate()`. The [world record](../../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/WorldForces.cs)
 keeps current and queued settings. Reset restores about 9.8 units/s² and
 53 units/s in that world. Top-down never integrates vertical gravity.
 
 ### What the actor inherits
 
-Both handlers use [LocomotionForces](../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/LocomotionForces.cs).
+Both handlers use [LocomotionForces](../../../src/Trailblazer/Navigation/Motor/Locomotion/Forces/LocomotionForces.cs).
 An actor can pin gravity and fall speed independently. A null limit means
 uncapped, zero stops ordinary descent and negative values throw. Clear an
 override to inherit again. Changing the profile keeps the overrides.
 Prepared motion locks actor edits through commit or abort.
 
-The [two-world test](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/Forces/LocomotionForces.Tests.cs)
+The [two-world test](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/Forces/LocomotionForces.Tests.cs)
 reverses actor order at 16 Hz. At gravity 16 and limit 3, both motors give
 the scout speeds 1, 2, 3, 3 and the uncapped diver 1, 2, 3, 4. The other
 world's scout reaches 2 under gravity 8. Lowering the first limit to 2 and
@@ -130,7 +129,7 @@ clearing the diver's override gives 2, 2 and 2½ on step five.
 
 ### Accepted motion and replay
 
-- Both motors use [FallSpeed](../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
+- Both motors use [FallSpeed](../../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
   after held input. Keep planar fused rounding and spatial step rounding.
   Full acceptance retains integrated speed even when travel rounds to zero.
   Halving a 1/16 fall without support yields speed 1½ on the next step,
@@ -141,9 +140,9 @@ clearing the diver's override gives 2, 2 and 2½ on step five.
   preparation. Phase 7 moves release observers after acceptance.
 - Restore the clock and environment before actors. JSON and MemoryPack
   preserve inherited, pinned and uncapped choices. The
-  [Gravitas tests](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Forces.Tests.cs)
+  [Gravitas tests](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Forces.Tests.cs)
   check gravity once per actor across restore in separate physics worlds.
-  See [migration](../MIGRATION.md#check-falling-speed-and-replay) for
+  See [migration](../../MIGRATION.md#check-falling-speed-and-replay) for
   settings factories, changed defaults and snapshot requirements.
 
 ### Phase 2 verification
@@ -178,7 +177,7 @@ the measured loops.
 
 The initial spatial fall cost prompted reuse of the validated world and
 passing traversal conditions by reference. Final spatial fall differences
-were under 1%. [TRB-Benchmark-021](benchmark-signal-hardening-backlog.md#trb-benchmark-021---isolate-tuned-side-view-jump-time)
+were under 1%. [TRB-Benchmark-021](../benchmark-signal-hardening-backlog.md#trb-benchmark-021---isolate-tuned-side-view-jump-time)
 tracks the smaller, variable tuned Jump signal.
 
 ## Phase 3 — Separate jump input from actor state
@@ -187,11 +186,11 @@ tracks the smaller, variable tuned Jump signal.
 host already accepted. At `35deb45` a held button could spend both jumps,
 a press at the apex could add a launch and removing Jump could refund it.
 
-- [Direct motors](../site/guides/Gravity.md#jump-height-and-held-input) and
-  [Navigators](../site/guides/Navigator.md#manual-input) use separate inputs.
+- [Direct motors](../../site/guides/Gravity.md#jump-height-and-held-input) and
+  [Navigators](../../site/guides/Navigator.md#manual-input) use separate inputs.
   Affordability and capability govern new launches. Blocking ascent ends
   the hold even without a ceiling sample. Abort discards a proposed release.
-- Both handlers use the same [actor allowance](../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs).
+- Both handlers use the same [actor allowance](../../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs).
   Extra airborne launches require positive accepted ascent after a launch.
   Exhaustion or crossing into descent starts a positive cooldown, even
   without Fall reporting. Landing restores launches without cancelling
@@ -200,10 +199,10 @@ a press at the apex could add a launch and removing Jump could refund it.
   starts from speed. Both capture the hold window at launch. Replacing
   enabled Jump with enabled Jump preserves the window and cooldown.
   Removing or disabling Jump clears both and keeps the spent count.
-- [Lifetime tests](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/JumpLifetime.Tests.cs)
+- [Lifetime tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/JumpLifetime.Tests.cs)
   cover replacement, removal, retry and rejected restores. The spatial
   handler now requires the count even without Jump. Installed Jump records
-  require schema 2. See [migration](../MIGRATION.md#separate-spatial-jump-presses-from-holds)
+  require schema 2. See [migration](../../MIGRATION.md#separate-spatial-jump-presses-from-holds)
   before rebuilding callers or resuming a replay.
 
 ### Phase 3 verification
@@ -215,9 +214,9 @@ Pages validation checked 509 rendered pages and 36 required files.
 
 The guide's 16 Hz example gives upward speeds of 4, 3½, 7½ and 8 for hold,
 release, press and both after takeoff. Only the last two spend another
-launch. The [Gravitas batch](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AirborneTraversal.Tests.cs)
+launch. The [Gravitas batch](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AirborneTraversal.Tests.cs)
 checks one and two presses through collision resolution. The
-[Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorSerialization.Tests.cs)
+[Navigator replay](../../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorSerialization.Tests.cs)
 checks the next step after restore.
 
 Compared with `35deb45` using the Phase 1 workload and local sources on
@@ -236,7 +235,7 @@ All six traces matched. Spatial taps and eight held steps still peaked at
 | Side-view tuned hold | 1,015 / 1,001 | 1,000 / 1,006 |
 
 Spatial tap timing changed by −0.26% and +5.53% in this comparison.
-[The longer tap-only run](benchmark-signal-hardening-backlog.md#trb-benchmark-022---spatial-tap-timing)
+[The longer tap-only run](../benchmark-signal-hardening-backlog.md#trb-benchmark-022---spatial-tap-timing)
 did not reproduce the slowdown. The separate tuned side-view comparison
 against Phase 1 remains open under TRB-Benchmark-021.
 
@@ -247,7 +246,7 @@ Clearing the contact then discarded the sampled velocity before transfer.
 At 32 Hz on a platform moving at 4 units/s, that lost 33 steps of ⅛ unit
 from takeoff through landing.
 
-- The [spatial motor](../site/guides/NavMotor.md#leaving-the-platform)
+- The [spatial motor](../../site/guides/NavMotor.md#leaving-the-platform)
   carries the rider once on the launch step. A blocked rider stays on
   the deck without spending a jump. Aborting preserves the anchor history.
   The previous carrier's hold and speed cannot follow a new ID.
@@ -256,17 +255,17 @@ from takeoff through landing.
   until landing, water, flight, climbing or another accepted launch.
   Keep Platform installed to preserve drift through retuning. Replacement,
   disablement or a velocity override clears it.
-- Both dimensions use [MotionAcceptance](../../src/Trailblazer/Navigation/Motor/Locomotion/MotionAcceptance.cs)
+- Both dimensions use [MotionAcceptance](../../../src/Trailblazer/Navigation/Motor/Locomotion/MotionAcceptance.cs)
   to scale independent velocity contributions on clipped axes. Spatial
   riders also inherit speed on a walk off the edge and can take accepted
   vertical lift into the first airborne step. Side-view transfers X on
   a native jump. Top-down has no vertical departure.
-- [Gravitas](../site/guides/Gravitas.md#contacts-and-moving-platforms)
-  accepts an explicit rider policy. The [shared batch](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.PlatformReplay.Tests.cs)
+- [Gravitas](../../site/guides/Gravitas.md#contacts-and-moving-platforms)
+  accepts an explicit rider policy. The [shared batch](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.PlatformReplay.Tests.cs)
   resolves a blocked and a free rider together, then replays the airborne
-  trace without a carrier. The [motor tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
+  trace without a carrier. The [motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
   cover steering, clipping, rotation, carrier replacement, rate changes,
-  missing records and coincident targets. See [migration](../MIGRATION.md#carry-platform-motion-through-takeoff)
+  missing records and coincident targets. See [migration](../../MIGRATION.md#carry-platform-motion-through-takeoff)
   for host input and save changes.
 
 ### Phase 4 verification
@@ -310,7 +309,7 @@ during detached drift brought median differences to +0.65% and +0.14%
 (paired changes −0.22% and +0.52%). The corrected cycle does more travel.
 Continuous riding improved by 3.1% and 2.6%. Recheck with separately
 timed attached and detached steps if repeated runs slow on both CPUs.
-The planar controls varied across runs. [TRB-Benchmark-021](benchmark-signal-hardening-backlog.md#trb-benchmark-021---isolate-tuned-side-view-jump-time)
+The planar controls varied across runs. [TRB-Benchmark-021](../benchmark-signal-hardening-backlog.md#trb-benchmark-021---isolate-tuned-side-view-jump-time)
 still tracks the earlier tuned jump signal.
 
 ## Phase 5 — Enter water and breach the surface
@@ -319,28 +318,28 @@ still tracks the earlier tuned jump signal.
 on spatial entry. Even a disabled Water module or a root one raw unit
 underwater could propose a breach. A still-wet partial rise retained
 1.66 units/s from an unconfirmed launch. The
-[regressions](../../tests/Trailblazer.Tests/Navigation/Motor/Core/WaterEntry.Tests.cs)
+[regressions](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/WaterEntry.Tests.cs)
 cover the next stroke, retry and restore.
 
 ### What carries into the next stroke
 
-- [Water entry](../site/guides/Gravity.md#liquid-and-buoyancy) keeps all
+- [Water entry](../../site/guides/Gravity.md#liquid-and-buoyancy) keeps all
   reconciled spatial Move axes. Targeted cleanup on commit or pre-step sync
   ends competing modes without erasing speed or refunding cooldown. Separate
   platform drift ends on immersion. Planar entry uses accepted world travel.
   Top-down now brakes gradually even when entry exceeds swim speed. Enabled
   Water owns passive braking in all modes.
-- [Breach](../site/guides/Navigator.md#breach-the-surface-in-3d) needs a wet
+- [Breach](../../site/guides/Navigator.md#breach-the-surface-in-3d) needs a wet
   root at or above the waterline, permission and accepted ascent into Gas.
   Side-view uses the center and explicit dry evidence. Both use
   `JumpAllowance` for ascent and `WaterControl` to discard excess speed on
   rejection. Top-down has no vertical launch.
-- [Retuning](../site/guides/NavMotor.md#liquid) preserves wet speed and
+- [Retuning](../../site/guides/NavMotor.md#liquid) preserves wet speed and
   compatible exposure, including direct handler edits. Preparation can show
   swim intent for facing. Abort restores the prior mode until motion is
   accepted. Direct loading of Water, Jump or Platform cannot change a
   prepared proposal. The record layout stays unchanged.
-- [Gravitas](../site/guides/Gravitas.md#resolve-a-swimmer-under-a-ceiling)
+- [Gravitas](../../site/guides/Gravitas.md#resolve-a-swimmer-under-a-ceiling)
   samples a host pool at the resolved root. The shared batch tests accept
   one swimmer and clip another, then retry after JSON or MemoryPack restore.
   A failed lookup can retry before publishing the pose.
@@ -391,21 +390,21 @@ at 180° disappeared after reusing the encoded rotation and simplifying
 unit input with equal speed limits. With default water tuning, six more
 pairs per CPU matched the original traces and saved 25–27% on straight
 swimming. The smaller 90° difference is tracked in
-[TRB-Benchmark-024](benchmark-signal-hardening-backlog.md#trb-benchmark-024---check-swim-cost-at-a-quarter-turn).
+[TRB-Benchmark-024](../benchmark-signal-hardening-backlog.md#trb-benchmark-024---check-swim-cost-at-a-quarter-turn).
 
 ## Phase 6 — Commit flight changes
 
 **Complete.** At `716b3b4` a discarded flight step erased a fall, shortened
 the next held jump step from ¼ to 7/32 unit and exposed flight before the
-host accepted it. [Standalone tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/FlightCommit.Tests.cs)
+host accepted it. [Standalone tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/FlightCommit.Tests.cs)
 compare the denied retry with an actor that never tried to fly.
 
-- [Spatial flight](../site/guides/NavMotor.md#controlled-flight) now follows
+- [Spatial flight](../../site/guides/NavMotor.md#controlled-flight) now follows
   the planar prepare and commit boundary. `HasPendingFlight` replaces the
   eager mode change during steering, approach and support checks. Finalizing
   in Gas publishes flight and ends the fall or hold without refunding a jump.
   An accepted hover can have zero displacement. Abort keeps the prior mode.
-- [Navigator](../site/guides/Navigator.md#recognize-a-flight-change-in-3d)
+- [Navigator](../../site/guides/Navigator.md#recognize-a-flight-change-in-3d)
   faces the proposed direction immediately. Hosts read `IsFlying` after
   commit. A pre-step sync can end flight. Immediate sync during resolution
   rejects before changing the contact. Phase 7 extends the same commitment rule to grips.
@@ -413,13 +412,13 @@ compare the denied retry with an actor that never tried to fly.
   compensation. Neither treats a floor correction as takeoff speed. Spatial
   steering still uses the actor's local axes and trek rate. Top-down uses a
   planar speed limit and has no vertical support test.
-- [Gravitas](../site/guides/Gravitas.md#fly-clear-of-a-nearby-floor) resolves
+- [Gravitas](../../site/guides/Gravitas.md#fly-clear-of-a-nearby-floor) resolves
   a ceiling-clipped takeoff beside an identical host lift. Only the actor
   separating under its own power leaves support. The test restores the
   clipped flyer and withdraws permission on the next step.
 - Compatible profiles and direct slot edits keep committed flight and Move
   velocity. JSON and MemoryPack restore the accepted state. The proposal
-  needs no new record. See [migration](../MIGRATION.md#commit-flight-after-resolving-motion).
+  needs no new record. See [migration](../../MIGRATION.md#commit-flight-after-resolving-motion).
   Landing ends airborne braking even on a steep ramp. Failed landing or
   fall-stop observers no longer leave a completed fall blocking a jump.
 
@@ -467,7 +466,7 @@ both CPUs after a change to flight admission or jump timing.
 
 **Complete.** On `bde6a7d`, aborting a grab ended flight, a ladder ID
 admitted a ledge and either early ground or unsupported proximity completed
-a mantle. The four [standalone regressions](../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+a mantle. The four [standalone regressions](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
 failed on that revision.
 
 - Bind a resolver per actor. `HasPendingClimb` controls steering and facing.
@@ -482,17 +481,17 @@ failed on that revision.
   acceleration. Spatial hosts decide initial reach. Named grips may move
   and rotate. Anonymous grips check distance and axes. Side-view keeps its
   finite segment and explicit ID.
-- [Renew clearance](../site/guides/NavMotor.md#retry-a-blocked-ledge)
+- [Renew clearance](../../site/guides/NavMotor.md#retry-a-blocked-ledge)
   to the same root on every mantle step. Optional validation now runs
   before travel, including on Solid. Ordinary climb gravity and foot
-  steering cannot divert the cleared step. [Navigator](../site/guides/Navigator.md#grab-a-ledge-in-3d)
+  steering cannot divert the cleared step. [Navigator](../../site/guides/Navigator.md#grab-a-ledge-in-3d)
   takes contact at the accepted pose. An early shelf cannot carry the
-  climber. A [Gravitas pair](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+  climber. A [Gravitas pair](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
   stays attached through a clipped step and an unsupported arrival, then
   exits once each with walkable support at the target.
 - Compatible retuning retains the accepted grip and mantle. Bind the new
   resolver before continuing. JSON and MemoryPack require the spatial
-  lifetime. [Rebuild and regenerate affected records](../MIGRATION.md#commit-spatial-grips-and-renew-mantle-clearance).
+  lifetime. [Rebuild and regenerate affected records](../../MIGRATION.md#commit-spatial-grips-and-renew-mantle-clearance).
   Restore the same host generations. An incomplete mantle rejects before
   changing the live actor or module.
 
@@ -544,16 +543,16 @@ Repeat the flat walk alongside a ramp if support classification changes.
 
 **Complete.** At `509db6a3`, spatial A* called a valid action hold stale.
 Both algorithms also let a spatial Navigator complete a clipped takeoff
-or a blocked Gravitas ladder. Follow a [takeoff through retry](../site/guides/Transitions.md#guide-completion).
+or a blocked Gravitas ladder. Follow a [takeoff through retry](../../site/guides/Transitions.md#guide-completion).
 
 ### Who confirms arrival
 
-- [Direct leases](../site/guides/PathGuides.md#transition-barrier) remain
+- [Direct leases](../../site/guides/PathGuides.md#transition-barrier) remain
   host-controlled. One A* advance path now serves all three modes. It
   returns `Pending` at a live action. Flow sampling at the source returns
   the same instruction with `Success`. Copies share one cursor. Separate
   acquisitions keep independent stamps even on a shared payload.
-- [Navigator](../site/guides/Navigator.md#pending-transition) commits the
+- [Navigator](../../site/guides/Navigator.md#pending-transition) commits the
   exact exit foot and medium before completion. A voxel match can be early.
   A cell lookup can be unavailable. The actor and committed cell use the
   same contact snapshot even when a motor callback reports the next contact.
@@ -565,20 +564,20 @@ or a blocked Gravitas ladder. Follow a [takeoff through retry](../site/guides/Tr
   advances the lease once, updates steering and applies the exit hint.
   Stale dependencies take precedence over retry. Capacity pressure can
   defer validation without consuming the action.
-- [Restore](../site/guides/Serialization.md#pending-actions) clears the hold
+- [Restore](../../site/guides/Serialization.md#pending-actions) clears the hold
   and its arrival evidence. Spatial guidance resumes from the recorded
   physical medium, even after a clipped takeoff. Planar guidance keeps
   its source medium until completion. No wire change.
 
 ### Phase 8 verification
 
-[Lease tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
+[Lease tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
 cover copied, foreign, duplicate, invalidated and disposed actions.
-[Navigator tests](../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs)
+[Navigator tests](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs)
 exercise scheduled holds, callbacks and publication pressure. The
-[takeoff and shoreline cases](../../tests/Trailblazer.Tests/Navigation/NavigationTransitionSimulationTests.cs)
+[takeoff and shoreline cases](../../../tests/Trailblazer.Tests/Navigation/NavigationTransitionSimulationTests.cs)
 check open frames, support, permissions, occupancy and save boundaries.
-The [Gravitas ladder](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+The [Gravitas ladder](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
 checks blocked travel in the shared physics step.
 
 With `UseLocalLsfStack=true`, Windows and WSL Linux built both targets
@@ -587,7 +586,7 @@ ReleaseLean passed 4,187 and 185. Both assemblies passed the raw 100% line,
 branch and executable-method gates in every lane. The two new or expanded
 Navigator checks scored 16 (completion) and 22 (admission). Shared support
 reduced `NavMotor.CommitClimb` from 24 to 20. See the
-[complexity register](../complexity-exceptions.md).
+[complexity register](../../complexity-exceptions.md).
 DocFX passed with warnings as errors. Pages validation checked 510 pages
 and 36 required files. The changed guides and Navigator API fit 390 px and
 1,280 px previews.
@@ -603,7 +602,7 @@ process pairs per CPU. Warm each workload 512 times.
 At 32 Hz use a 3×3×1 unit grid, Solid cells (1,0,0) and (1,2,0), two
 Climb links requesting climb, ladder 41, Up support and a body of radius
 ¼, height ½ and root offset ¼. Alternate directions with arrival radius ⅛
-and the [ladder budget](../../tests/Trailblazer.Tests/Navigation/NavigationLadderAcceptanceTests.cs).
+and the [ladder budget](../../../tests/Trailblazer.Tests/Navigation/NavigationLadderAcceptanceTests.cs).
 For direct leases, acquire, poll a copy eight times, complete, reject a
 duplicate and dispose. For Navigator time `Simulate` through `LateSimulate`
 including the request. Accept the whole move or interpolate at j/7 for
@@ -636,8 +635,8 @@ acquisition if the host sees a frame-budget issue.
 
 ## Phase 9 — Align motor inputs and physical conditions
 
-**Complete.** Start with [the two host loops](../site/guides/NavMotor.md#choose-a-frame-owner)
-and [the migration steps](../MIGRATION.md#update-motor-calls-and-swimming-rates).
+**Complete.** Start with [the two host loops](../../site/guides/NavMotor.md#choose-a-frame-owner)
+and [the migration steps](../../MIGRATION.md#update-motor-calls-and-swimming-rates).
 Both entry points use the same motor implementation. Choose one frame owner per actor.
 
 | Host task | Planar | Spatial |
@@ -656,12 +655,12 @@ Both entry points use the same motor implementation. Choose one frame owner per 
   preserves the previous default. A half stick at Moderate requests a
   quarter of maximum. Passive buoyancy, platform carry and gravity remain.
   A stationary grip can hold while an active mantle keeps its exit.
-- A [wet floor](../../tests/Trailblazer.Tests/Navigation/Motor/Trek/TrekCondition2D.Tests.cs)
+- A [wet floor](../../../tests/Trailblazer.Tests/Navigation/Motor/Trek/TrekCondition2D.Tests.cs)
   can coexist with liquid control. Unsampled water differs from dry.
   Unavailable support differs from an observed miss. Top-down has no vertical
   probe. Spatial Gravitas already reports probe status separately from its
   active medium. Keep its native ceiling and platform evidence.
-- A [controller-owned motor](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Contracts.cs)
+- A [controller-owned motor](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Contracts.cs)
   rejects direct preparation, commit, abort, refresh and population.
   Replace planar profiles through the controller between frames. Spatial
   profile changes require closed traversal. Restore the validated spatial
@@ -672,7 +671,7 @@ Both entry points use the same motor implementation. Choose one frame owner per 
 
 At `83fadd76` direct calls could bypass controller ownership. Regression
 tests also caught a spatial swimmer rising 1/8 unit at 16 Hz at both
-Stationary and Moderate. The [rate test](../../tests/Trailblazer.Tests/Navigation/Motor/Core/WaterEntry.Tests.cs)
+Stationary and Moderate. The [rate test](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/WaterEntry.Tests.cs)
 now expects zero and 1/16. The backward speed query returned one for a
 stationary actor with a reverse limit of one. It now reports zero for a
 stationary or unknown rate.
@@ -691,7 +690,7 @@ All 344 sampled frames matched at default planar rate and spatial Fast,
 including proposed and accepted motion. Request and result stayed at 136
 and 168 bytes on x64. Warm movement allocated **0 B per frame**.
 Measure acquisition separately. A* still used 1,840 B and Flow 1,808 B
-per alternating solid request. See [the acquisition breakdown](done/benchmark-signal-evidence.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations).
+per alternating solid request. See [the acquisition breakdown](benchmark-signal-evidence.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations).
 
 Recreate with temporary console drivers using
 `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll` and the arguments
@@ -732,11 +731,11 @@ lookup. Default spatial swimming still varied more than tuned swimming.
 Isolating each workload for 12 process pairs per CPU reversed the signal.
 With `131072 Pool`, spatial medians went from 1,080 / 1,077 to 1,063 / 1,057 ns.
 With `32768 Swim`, top-down went from 1,109 / 1,122 to 1,070 / 1,111 ns.
-Ranges overlapped. Track the effect of workload order in [TRB-Benchmark-025](benchmark-signal-hardening-backlog.md#trb-benchmark-025---isolate-default-swim-frame-time).
+Ranges overlapped. Track the effect of workload order in [TRB-Benchmark-025](../benchmark-signal-hardening-backlog.md#trb-benchmark-025---isolate-default-swim-frame-time).
 
 ## Phase 10 — Publish committed transit state
 
-**Complete.** Inspect the [accepted contact](../site/guides/NavMotor.md#read-the-last-accepted-contact)
+**Complete.** Inspect the [accepted contact](../../site/guides/NavMotor.md#read-the-last-accepted-contact)
 through either motor's `CurrentState`. A scout can touch a submerged floor
 while swimming and still have a Solid action pending. The contact, the
 active module and the guide each answer a different question.
@@ -750,7 +749,7 @@ active module and the guide each answer a different question.
   out of the handler. Modules still own grip, water exposure and jump
   continuation. Wet contact takes precedence even without Water. A dry
   top-down observation or unavailable support cannot establish Gas.
-  [The adapter comparison](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
+  [The adapter comparison](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
   follows a rising pool through a standalone motor and Gravitas.
 - A spatial actor can hold a grip above a shelf without being grounded.
   Requiring released grips for the exit itself stalled both A* and Flow
@@ -758,17 +757,17 @@ active module and the guide each answer a different question.
   until completion releases the hint.
 - Gravitas now preserves the spatial floor witness under water. A submerged
   `PermaLocked` deck previously carried a swimmer 1/4 unit after repeated
-  sampling. [The deck regression](../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
+  sampling. [The deck regression](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
   checks zero carry. A failed observer cannot advance published contact
   twice, even when the host must abort an open step.
-- [Restore](../site/guides/Serialization.md#restore-contact-history) preserves
+- [Restore](../../site/guides/Serialization.md#restore-contact-history) preserves
   the spatial pair. Planar hosts sample fresh support and water after load.
   A matching next step reconstructs the same history. No schema change.
-  See [migration](../MIGRATION.md#read-contact-history-through-the-motor).
+  See [migration](../../MIGRATION.md#read-contact-history-through-the-motor).
 
 ### Phase 10 verification
 
-[Grip tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+[Grip tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
 cover a ladder over a moving deck. The actor remains grounded during the
 proposal, receives no deck carry and retains the deck as the prior contact
 once the grip commits.
@@ -815,22 +814,22 @@ follow. Ranges overlap throughout.
 | Spatial swim | 1,101 / 1,060 | 1,092 / 1,105 |
 | Tuned swim | 1,040 / 1,059 | 1,069 / 1,079 |
 
-The A* increase reversed in [longer guide-only runs](benchmark-signal-hardening-backlog.md#trb-benchmark-026---guided-contact-publication).
-Keep the [swim controls](benchmark-signal-hardening-backlog.md#trb-benchmark-025---isolate-default-swim-frame-time)
+The A* increase reversed in [longer guide-only runs](../benchmark-signal-hardening-backlog.md#trb-benchmark-026---guided-contact-publication).
+Keep the [swim controls](../benchmark-signal-hardening-backlog.md#trb-benchmark-025---isolate-default-swim-frame-time)
 when comparing workload order. These timings establish no consistent speedup.
 
 ## Phase 11 — Notify hosts of committed movement
 
 **Complete.** Subscribe on the actor's `motor.Events`. Standalone motors,
-Navigators and Gravitas use the same [delivery order and recovery rules](../site/guides/NavMotor.md#events).
+Navigators and Gravitas use the same [delivery order and recovery rules](../../site/guides/NavMotor.md#events).
 `NavMotorEventsBase<TGrip>` shares the callback contract. Only the grip
 snapshot needs a dimension-specific type. The motor compares accepted
 states and hands one stack-local set of signals to its owner. No queue or
 observer is shared between actors.
 
-- [One blocked launch and one accepted launch](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Events.cs)
+- [One blocked launch and one accepted launch](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Events.cs)
   prove actor isolation and retry. A landing on a moving deck used to leave
-  an open traversal when an observer threw. The [deck regression](../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
+  an open traversal when an observer threw. The [deck regression](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs)
   checks attachment, a closed frame and the next step's carry.
 - Cell observers run first. A cell exception still permits motor delivery.
   Motor exceptions stop delivery and propagate. Both leave the actor ready
@@ -839,11 +838,11 @@ observer is shared between actors.
   mantle can slip and release without announcing a start. Replacing a
   profile or disabling a module reports control actually lost. Reset,
   explicit refresh, abort and load stay silent.
-- [Spatial Fall](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/FallLocomotion.Tests.cs)
+- [Spatial Fall](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/FallLocomotion.Tests.cs)
   uses accepted airborne speed and keeps a continuing drop across retuning.
-  [Side-view Fall](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFall.Tests.cs)
+  [Side-view Fall](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFall.Tests.cs)
   keeps the origin through a blocked step and save/load. See
-  [schema 13 and host migration](../MIGRATION.md#observe-committed-motion-in-both-dimensions).
+  [schema 13 and host migration](../../MIGRATION.md#observe-committed-motion-in-both-dimensions).
 
 ### Phase 11 verification
 
@@ -893,12 +892,12 @@ motors on one context cost 3,056 → 2,936 B each in spatial, 1,312 B
 unchanged in side-view and 1,096 → 1,072 B in top-down. Reading `Events`
 adds 160 B once per observed motor on x64. Subscribe during setup. Single-actor increases without listeners varied
 in batches. Track that uncertainty separately from the measured cost of
-delivery in [TRB-Benchmark-027](benchmark-signal-hardening-backlog.md#trb-benchmark-027---isolate-movement-notification-cost).
+delivery in [TRB-Benchmark-027](../benchmark-signal-hardening-backlog.md#trb-benchmark-027---isolate-movement-notification-cost).
 
 ## Phase 12 — Validate active mantles in both dimensions
 
 **Complete.** Both motors renew the grip before optional host approval.
-[Retry a blocked ledge](../site/guides/NavMotor.md#retry-a-blocked-ledge)
+[Retry a blocked ledge](../../site/guides/NavMotor.md#retry-a-blocked-ledge)
 covers setup, clipping, veto and supported arrival. Side-view uses
 `IActiveMantleValidator2D` and a fresh `ActiveMantleState2D` with the native
 segment and target center. Spatial uses the renewed anchor and proposed
@@ -908,22 +907,22 @@ root target, including on the first step. Top-down has no mantle.
   eligibility and the host verdict consistent. Each typed callback consumes
   its motor's committed contact and the current resolver sample. Validation
   adds no durable grip or geometry query.
-- The [planar motor](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
+- The [planar motor](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
   now reports slip before release if the resolver is missing after a retune.
-  The [spatial motor](../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+  The [spatial motor](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
   keeps approval on the original resolver even if the host rebinds mid-sample.
   A throwing check cannot leave an unapproved proposal open for commit.
-- [Two side-view actors](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
+- [Two side-view actors](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
   each needed three samples, two clearance queries and two validations.
   An obstruction stopped only the affected actor halfway through its exit.
-  [Spatial actors](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
+  [Spatial actors](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs)
   demonstrated short travel with support and exact arrival without support.
   Neither finished early.
-- [Restored grips](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.ClimbSerialization.cs)
+- [Restored grips](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.ClimbSerialization.cs)
   need a fresh resolver. Changed exits and reused IDs with new lifetimes
   invalidate the grip before approval. Missing spatial flags previously
   allowed a record to lose the pin or validation policy. See
-  [record migration](../MIGRATION.md#renew-mantle-clearance-at-each-step).
+  [record migration](../../MIGRATION.md#renew-mantle-clearance-at-each-step).
 
 ### Phase 12 verification
 
@@ -975,20 +974,20 @@ All 384 sampled rows matched (288 against the baseline and 96 comparing
 new side-view validation with the same steps without it). Every timed
 run allocated 0 B after warmup. A first pass showed higher blocked
 side-view times. Both motors now skip the exact projection when accepted
-velocity is zero. See [TRB-Benchmark-028](benchmark-signal-hardening-backlog.md#trb-benchmark-028---blocked-side-view-mantle-cost)
+velocity is zero. See [TRB-Benchmark-028](../benchmark-signal-hardening-backlog.md#trb-benchmark-028---blocked-side-view-mantle-cost)
 for the isolated comparison and reopening criterion.
 
 ## Phase 13 — Align occupancy after accepted motion
 
 **Complete.** At `32cd4900`, both controllers accepted the move into a
 voxel with all 255 slots taken and published its cell. The spatial
-[regression](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorOccupancyDiagnostics.Tests.cs)
+[regression](../../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorOccupancyDiagnostics.Tests.cs)
 confirmed one warning and the original ticket still live at the exited
-address. The [side-view case](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Occupancy.cs)
+address. The [side-view case](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Occupancy.cs)
 retired the ticket silently and recovered when a slot opened. Throwing from
 the spatial warning interrupted the commit before cell publication.
 
-[NavigatorOccupancyTracker](../../src/Trailblazer/Navigation/Navigator/Occupancy/NavigatorOccupancyTracker.cs)
+[NavigatorOccupancyTracker](../../../src/Trailblazer/Navigation/Navigator/Occupancy/NavigatorOccupancyTracker.cs)
 now owns the capacity check, handoff, exit check and warning. No new setting
 or motor input is needed. A controller adopts a destination ticket on entry
 and releases only its exact ticket on exit. Both controllers finish accepted
@@ -1008,16 +1007,16 @@ and motor notifications. Standalone motors have no occupancy obligation.
   cell silently. Spatial reset and changed-ID load retire all registrations
   for that identity. A reentrant registration during snapshot removal now
   stops teardown before the ID can change and strand the replacement.
-  See [occupancy](../site/guides/Navigator.md#heightmaps-and-occupancy),
-  [restore](../site/guides/Serialization.md#transactional-load) and
-  [migration](../MIGRATION.md#check-occupancy-after-accepted-motion).
+  See [occupancy](../../site/guides/Navigator.md#heightmaps-and-occupancy),
+  [restore](../../site/guides/Serialization.md#transactional-load) and
+  [migration](../../MIGRATION.md#check-occupancy-after-accepted-motion).
 
 ### Phase 13 verification
 
 Coverage includes stationary recovery, coincident layers, a map seam, grid
 replacement, suppressed navigation, a sparse hole and reveal, ambiguous
 geometry, removal callbacks, and rejected and successful restores. The
-[Gravitas integration](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.RestoreLifecycle.Tests.cs)
+[Gravitas integration](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.RestoreLifecycle.Tests.cs)
 checks that a blocked registration cannot roll back the resolved body or
 repeat the cell entry on retry.
 
@@ -1056,82 +1055,166 @@ CPU 2 went from 2,831 to 2,873 ns and CPU 3 from 2,819 to 2,810 ns.
 The median paired change was +1.0% with 16 of 24 pairs slower and
 overlapping ranges (2,699–3,642 vs 2,678–3,727 ns). Allocation stayed at
 0 B. The cause and crowd impact remain uncertain. See
-[TRB-Benchmark-029](benchmark-signal-hardening-backlog.md#trb-benchmark-029---isolate-top-down-occupancy-crossings).
+[TRB-Benchmark-029](../benchmark-signal-hardening-backlog.md#trb-benchmark-029---isolate-top-down-occupancy-crossings).
 
 ## Phase 14 — Verify the whole journey
 
-**Run one journey through each supported integration.** Use the existing
-test projects and record the exact inputs and expected outcomes alongside
-the tests. Keep a direct path query as the controller-free control.
+**Complete.** Compare the [motor loop](../../site/guides/NavMotor.md#choose-a-frame-owner),
+[guided journey](../../site/guides/Navigator.md#follow-an-actor-from-a-ferry-to-shore)
+and [shared physics step](../../site/guides/Gravitas.md#one-fixed-frame).
+Each example lives in the test project that exercises the public integration.
 
-1. Leave a moving platform, enter water, climb out and finish a guided
-   action. Block an exit, restore eligibility and retry. Swap profiles at
-   a legal boundary and save at a committed checkpoint. For top-down,
-   use a swim or flight route with a blocked handoff. Compare outcomes
-   that share a contract while respecting native geometry.
-2. Run host-authored intent through standalone motors without maps.
-   Repeat the corresponding route with Navigators using A* and Flow
-   where supported. Include immediate and scheduled acquisition. In
-   Gravitas, prepare both actors, resolve the world once and commit both.
-3. Compare uninterrupted and restored traces frame by frame. Check intent,
-   target, accepted pose and velocity, previous and current conditions,
-   ordered events, support, permissions, guide progress and occupancy.
-   At a mid-action checkpoint verify the documented reacquisition rules.
-   Old stamps stay invalid and host effects run once.
-4. Compare complete warmed frames with the Phase 8 baseline `ee7485c5`
-   and the relevant earlier controls. Separate steady travel, listener
-   dispatch, mantle validation, occupancy crossings and bursts of action
-   completions. Match accepted traces before comparing timings. Reconcile
-   the [Jump and swim signals](benchmark-signal-hardening-backlog.md#active-signals)
-   with their own workloads and reopening criteria.
+### Replay the journey
 
-**Closeout.** Review the full commit range and pending diff independently.
-Remove duplicate state, obsolete entry points and unused helpers. Check
-public signatures, record versions, rebuild guidance and runnable examples.
-Walk the [motor](../site/guides/NavMotor.md), [Navigator](../site/guides/Navigator.md)
-and [Gravitas](../site/guides/Gravitas.md) guides as a new host author.
-Record intentional differences and cumulative time and allocation results.
+Use `UseLocalLsfStack=true`. Filter the core tests by `ShoreJourney`,
+`MaplessMotorReplays`, `ShoreExitIsAvailable`, `CarrierSwimAndBlockedMantleReplay`
+or `TopDownFlightJourney`. Run A* and Flow with immediate and scheduled
+acquisition. Run JSON in both profiles and MemoryPack in Standard.
 
-Reconcile every phase and review finding before archiving. Resolve
-regressions introduced by this work here. Link independent defects to the
-[issue tracker](issue-tracker.md), measured costs to the
-[benchmark backlog](benchmark-signal-hardening-backlog.md) and separate
-design work to an active plan. Preserve outcomes and reopening evidence.
-Move the completed plan to `done/` and update the overview and incoming links.
+- [Spatial](../../../tests/Trailblazer.Tests/Navigation/NavigationTransitionSimulationTests.Journey.cs).
+  The controller-free control acquires each guide at the waterline. At 16 Hz
+  a quarter-unit deck carry puts the actor at (0, −½, 0). Remove Fly between
+  steps, save while swimming, and request the bank one unit right. The host
+  supplies the path out of Liquid. The first bank sample has no usable normal.
+  The held exit succeeds once after support and grip return. Immediate targets,
+  accepted motion, motor velocity, contact history and events also match the
+  map-free motor. Scheduled waits add committed strokes at the source.
+- [Planar](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Journey.cs).
+  In side-view, leave a carrier, swim, install Climb and retry a blocked
+  mantle before a guided entry. In top-down, renew permission to fly and
+  follow four quarter-unit steps. Compare the standalone and composed
+  traces. Refresh physical evidence on planar restore. In both dimensions,
+  a checkpoint at a held action requires a new instruction. Reject the old
+  stamp even when the authored action ID matches.
+- [Gravitas side-view ladder](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
+  and [paired spatial mantles](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.LadderAcceptance.Tests.cs).
+  Prepare both actors, solve once and commit in order. Resume both bodies
+  and Navigators at the checkpoint. Reaching the target over a gap and
+  stopping short on solid ground each fail for different reasons. Compare
+  accepted pose, support, progress and actual GridForge occupancy after retry.
 
-## Checks for each phase
+### Final review
 
-**Compare five things.** How does a host configure the feature, compose it
-with other modules, use it, change it during play and restore it? Record the
-answer, the shared owner, the paths replaced and any intentional difference
-in the phase as it lands.
+Independent review covered the feature range from `959052ea` through
+`3cbf2bd3` and the pending changes. Regressions were reproduced before
+correction. See [Migration](../../MIGRATION.md#unreleased) for the public changes.
 
-- Start with a failing example or a measured baseline. Exercise the smallest
-  shared change through both production callers before expanding it. Review
-  independently at that point and before handoff. Verify standalone motors,
-  Navigators and the Gravitas all-prepare, one-resolve, all-commit batch
-  wherever affected. Keep the host in charge of collision and actions.
-- Check exact fixed-point results, rejected and aborted frames, eligibility
-  on retry, reset, clock lifetime, two actors using the same tuning and
-  transactional load. Replay JSON in both profiles and MemoryPack in Standard.
-  Preserve deterministic ordering and warmed allocation gates. Compare
-  complete fixed-frame timings with the committed baseline, including the
-  [Jump controls](done/benchmark-signal-evidence.md#trb-benchmark-017---settings-only-jump-cost)
-  when relevant.
-- For runtime changes run focused tests first, then build both target
-  frameworks and run Release and ReleaseLean on Windows and Linux with
-  `UseLocalLsfStack=true`. Require the raw 100% line, branch and executable
-  method gates for core and Gravitas. Review changed complexity above 10.
+- [Attachment](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/PlatformDeparture.Tests.cs).
+  With a foot at x = 1, the first ¼-unit shift produced −¾ unit of carry.
+  Seed the rider against the initial deck pose. Aborting and retrying after
+  another shift now yields ½ unit. Returning to the start yields zero.
+  Preserve an explicit initial velocity on unchanged contact.
+- [Contact](../../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/JumpLifetime.Tests.cs).
+  A grounded refresh left Fall active and denied a jump. Walkable refresh
+  ends it silently. A steep ramp ends braking alone. Refresh and commit now
+  share jump replenishment across a missing sample. Only a committed landing
+  reports an impact. The completed drop lives in the event. Removed the
+  unused spatial end elevation and the derived height.
+- [Restore](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotorLifecycle.Tests.cs).
+  Parse both contact samples before installing slots. Both dimensions check
+  every installed child and prevent isolated population from separating a
+  held jump from its allowance. A present [nested motor](../../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorSerialization.Tests.cs)
+  must be initialized. Partial records can still omit the whole motor.
+- [Ownership](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs).
+  A resolver or observer could remove a ticket even though reset or identity
+  replacement threw. Check callback ownership before retiring any registration.
 
-### Teach each change when it lands
+### Phase 14 verification
 
-Update the affected [guides](../site/guides/index.md) and public XML in the
-same phase as the behavior. Start with a task and one small example. Show
-what the host supplies, what the actor actually does and what happens on the
-next frame. Reuse verified inputs and outputs. Link to the exact contract
-for edge cases. Keep proposed APIs and investigation history in this plan.
+Windows and WSL Linux each built both target frameworks with local siblings
+and no warnings. Release passed 4,488 core and 210 adapter tests per OS.
+ReleaseLean passed 4,295 and 190. All four raw gates reported 100% lines,
+branches and executable methods for each assembly. Reviewed the changed
+[complexity exceptions](../../complexity-exceptions.md), including the first
+attachment sample. These are source-stack checks. Package promotion remains
+a release task.
 
-Check snippets against public signatures. Put before-and-after calls, rebuild
-steps and saved-data requirements in [Migration](../MIGRATION.md#unreleased)
-for breaking changes. Build DocFX with warnings as errors, check rendered
-links and anchors, and preview changed guides at wide and narrow widths.
+Ran the Getting Started route and both standalone examples with host
+placeholders supplied in each profile. Compiled the side-view request and
+Gravitas frame excerpts. Formatting and DocFX with warnings as errors passed.
+Checked 524 rendered pages and 36 required files. Previewed the four changed
+guides and Fall reference at 390 and 1,280 pixels.
+
+### Phase 14 timing
+
+**Matched work.** Compared the Phase 8 baseline `ee7485c5` with Phase 14
+using temporary Release drivers, WSL Linux x64, .NET 10.0.7 and
+`UseLocalLsfStack=true`. Sibling binaries matched byte for byte. The
+36 common cases matched all 15,124 trace lines before timing. Extra
+listeners and host validators also preserved motion. All **40** warmed
+cases measured **0 B** on the calling thread. This covers the loops
+below, excluding actor creation, subscription, recording and trace output.
+
+Run four process pairs per CPU, alternating revisions and reversing case
+order. Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll` plus
+the corresponding workload arguments below and repeat on CPU 3. The
+numbers are pooled medians in ns per actor per fixed frame, including
+context simulation and late simulation. Direct lease cycles and individual
+side-view polls time the service call instead. A slash separates cases in
+the stated order. The comparison covers the measured motion paths. The
+final fallback for a manually assigned deck without prior history is
+outside these workloads. Repeating the trace comparison after adding it
+again matched all 15,124 lines.
+
+| Workload | Phase 8 | Phase 14 |
+| --- | ---: | ---: |
+| Spatial walk / jump / jump with listeners | 335 / 292 / 289 | 320 / 270 / 286 |
+| Side-view walk / jump / jump with listeners | 351 / 283 / — | 336 / 293 / 309 |
+| Top-down swim / switch / switch with listeners | 356 / 331 / — | 382 / 353 / 371 |
+| Side-view Jump settings / matched / tuned | 871 / 893 / 1,008 | 854 / 898 / 1,026 |
+| Spatial swim default / tuned / 90° / 180° | 983 / 955 / 1,503 / 1,356 | 1,011 / 962 / 1,531 / 1,424 |
+| Spatial blocked mantle / with validator | 1,174 / 1,149 | 1,170 / 1,204 |
+| Spatial mantle cycle / with validator | 1,160 / 1,145 | 1,147 / 1,155 |
+| Side-view blocked mantle / with validator | 1,101 / — | 1,122 / 1,188 |
+| Side-view mantle cycle / with validator | 1,096 / — | 1,087 / 1,095 |
+| Spatial stationary / crossing | 1,921 / 2,815 | 1,743 / 2,613 |
+| Top-down stationary / crossing | 2,152 / 2,821 | 2,255 / 2,909 |
+| Side-view stationary / crossing | 2,220 / 2,917 | 2,354 / 3,013 |
+| A* / Flow ladder, direct | 12,514 / 20,218 | 12,235 / 19,628 |
+| A* / Flow ladder, complete every frame | 17,193 / 25,128 | 16,784 / 24,529 |
+| A* / Flow ladder, complete every eighth frame | 4,678 / 5,469 | 4,558 / 5,249 |
+| A* / Flow hold | 2,146 / 1,880 | 2,143 / 1,826 |
+| A* / Flow side-view poll | 115 / 113 | 112 / 112 |
+
+- [Phase 11](#phase-11-timing). Run 64 actors, 128 warm steps and
+  `2048 XYZWalk XYZJump XYZJump+ SideWalk SideJump Pool PoolFlip`.
+  Add `SideJump+ PoolFlip+` for planar listeners. Jump every 16 frames.
+  Switch between four swim and four coast frames.
+- [Jump](benchmark-signal-evidence.md#matching-the-arc). At 16 Hz use
+  `2048 settings match tuned` after 128 warm cycles of 32 frames.
+  The tuned peak stays at 26/16. [Spatial Water](#phase-9-timing)
+  uses 32 Hz, 4,096 warm steps and `65536 Pool PoolTuned yaw turned`.
+- [Mantles](#phase-12-timing) and [occupancy](#phase-13-timing).
+  Warm 4,096 steps. Run `32768 XYZ XYZ+ XYZCycle XYZCycle+ Side SideCycle`
+  and add `Side+ SideCycle+` for planar validators. For occupancy use
+  `32768 XYZ XYZCross Top TopCross Side SideCross`.
+- [Ladder](#phase-8-timing). Warm 512 requests before
+  `2048 AStar FlowField`. Compare one completion per step with
+  the eight-step route, a stationary hold and service-only controls.
+
+### What to recheck
+
+Use the [benchmark backlog](../benchmark-signal-hardening-backlog.md#active-signals)
+for the next isolates. These cumulative comparisons cannot assign a cost
+to any single phase. Paired percentages below compare revisions within
+the same process pair before taking the median.
+
+- **Swimming.** Isolate the 64-actor top-down loop with eight pairs per
+  CPU and `4096 Pool PoolFlip`. Steady swimming went from 365 to 373 ns
+  (+2.4%, 12/16 slower). Switching went from 338 to 349 ns (+3.9%, 15/16).
+  Track the repeated group cost under 030. For a single spatial actor,
+  default and quarter-turn cases rose 2.7% and 1.2%. Keep the distinct
+  yaw and tuning comparisons under 024 and 025.
+- **Jump and callbacks.** Tuned single-actor Jump rose 0.9% (6/8).
+  The group jump increased 3.2% without listeners. With listeners,
+  the side-view group cost another 16 ns per actor by pooled median.
+  Keep tuning and notification costs separate under 021 and 027.
+- **Occupancy.** Stationary frames also rose in both planar modes.
+  A preceding pass saw side-view and top-down crossing changes of
+  −2.9% and −0.7%. Compare both modes at rest under 029 before
+  attributing the latest increase to crossing.
+- **Resolved controls.** Isolating `65536 SideCycle Side` over eight
+  pairs per CPU gave +3.1% for blocked retries and −1.1% for cycles.
+  The earlier isolated retry split by CPU. Recheck against the Phase 12
+  baseline before reopening 028. Neither ladder burst showed a repeated
+  increase that warrants reopening 026.

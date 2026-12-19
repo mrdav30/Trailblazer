@@ -164,8 +164,6 @@ public class JumpLocomotion : LocomotionModule
     [Transient]
     internal Fixed64 HoldDuration { get; private set; }
 
-    internal bool HasLoadedRecord { get; private set; }
-
     internal void Retune(JumpLocomotion previous)
     {
         IsJumping = previous.IsJumping;
@@ -278,7 +276,7 @@ public class JumpLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireSpatialLoad();
+            BeginModuleLoad();
         int schemaVersion = 2;
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
         ChronicleGuard.ThrowIfTrue(
@@ -326,7 +324,6 @@ public class JumpLocomotion : LocomotionModule
             IsCoolingDown = isCoolingDown;
             HoldDuration = duration;
             _standalone.Count = spent;
-            HasLoadedRecord = true;
 
             if (!_isEnabled)
                 this.ClearTransientState();

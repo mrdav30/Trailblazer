@@ -343,7 +343,7 @@ public sealed class FlightCommitTests
         {
             Assert.False(motor.TraversalInProgress);
             Assert.Equal(fallStart, height);
-            Assert.Equal(Fixed64.Zero, fall.FallHeight);
+            Assert.Equal(Fixed64.Zero, fall.FallStart);
             throw new InvalidOperationException();
         };
         Prepare(motor, Flight);
@@ -356,7 +356,7 @@ public sealed class FlightCommitTests
         {
             Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(default, position, FixedQuaternion.Identity, Floor));
             Assert.False(motor.TraversalInProgress);
-            Assert.Equal(default, fall.FallHeight);
+            Assert.Equal(default, fall.FallStart);
         }
         Assert.False(fall.IsControlledDescending);
         world.LateSimulate();
@@ -366,7 +366,7 @@ public sealed class FlightCommitTests
         motor.FinalizeTraversal(rise, default, FixedQuaternion.Identity, Air);
         Assert.True(motor.IsFlying);
         Assert.False(fall.IsControlledDescending);
-        Assert.Equal(default, fall.FallHeight);
+        Assert.Equal(default, fall.FallStart);
         world.LateSimulate();
     }
 

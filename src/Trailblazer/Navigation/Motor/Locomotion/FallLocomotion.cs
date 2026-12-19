@@ -97,21 +97,10 @@ public class FallLocomotion : LocomotionModule
     public bool IsControlledDescending { get; set; }
 
     /// <summary>
-    /// The vertical position where the scout started falling.
+    /// Highest accepted elevation during this fall. Read the completed drop from <see cref="NavMotorEventsBase{TGrip}.OnStopFall"/>.
     /// </summary>
     [Transient]
     public Fixed64 FallStart { get; set; }
-
-    /// <summary>
-    /// The stored end elevation. Landing clears the endpoints before notification. Use the OnStopFall payload.
-    /// </summary>
-    [Transient]
-    public Fixed64 FallEnd { get; set; }
-
-    /// <summary>
-    /// The raw difference between <see cref="FallStart"/> and <see cref="FallEnd"/>.
-    /// </summary>
-    public Fixed64 FallHeight => FallStart - FallEnd;
 
     #endregion
 
@@ -119,7 +108,7 @@ public class FallLocomotion : LocomotionModule
     public override void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-            RequireSpatialLoad();
+            BeginModuleLoad();
 
         RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref MaxFallHeight, "MaxFallHeight", DefaultMaxFallHeight);
@@ -132,19 +121,16 @@ public class FallLocomotion : LocomotionModule
         bool isFalling = IsFalling;
         bool isControlledDescending = IsControlledDescending;
         Fixed64 fallStart = FallStart;
-        Fixed64 fallEnd = FallEnd;
 
         RecordValues.Look(chronicler, ref isFalling, "IsFalling", false);
         RecordValues.Look(chronicler, ref isControlledDescending, "IsControlledDescending", false);
         RecordValues.Look(chronicler, ref fallStart, "FallStart", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref fallEnd, "FallEnd", Fixed64.Zero);
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
             IsFalling = isFalling;
             IsControlledDescending = isControlledDescending;
             FallStart = fallStart;
-            FallEnd = fallEnd;
 
             if (!_isEnabled)
                 this.ClearTransientState();

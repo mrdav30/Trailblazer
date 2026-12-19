@@ -894,7 +894,9 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         {
             Assert.Equal(0, stopNotifications);
             Assert.Equal(grounded, navigator.NavigationProfile);
+            var cell = Assert.Single(GridOccupantManager.GetOccupiedIndices(_context.World, navigator));
             Assert.Throws<InvalidOperationException>(navigator.Reset);
+            Assert.Equal(cell, Assert.Single(GridOccupantManager.GetOccupiedIndices(_context.World, navigator)));
             throw new InvalidOperationException("Host committed-cell callback failure.");
         };
 

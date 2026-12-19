@@ -158,7 +158,7 @@ public partial class NavMotor
         CheckJumpStatus(newPosition);
     }
 
-    private void HandleGasExitTransition(ref MotorNotifications notifications)
+    private void HandleRegainedContact(ref MotorNotifications notifications)
     {
         // A ceiling can end the hold before the actor lands with spent jumps.
         if (IsJumping || Handler.JumpCount > 0)
@@ -172,7 +172,7 @@ public partial class NavMotor
         }
 
         // A steep surface can signal contact while the fall continues. Unknown proves neither.
-        if (IsOnSolid)
+        if (WasInGas && IsOnSolid)
             notifications.Signals |= MotorSignal.LandedFall;
     }
 
@@ -335,12 +335,11 @@ public partial class NavMotor
         else if (WasInLiquid)
             WaterModule?.ClearState();
 
-        if (WasInGas && !IsInGas && !IsClimbing && !_pendingMantle)
-        {
-            // A steep ramp can continue the fall, but only Gas permits airborne braking.
+        // A steep ramp can continue the fall, but only Gas permits airborne braking.
+        if (WasInGas && !IsInGas)
             Handler.Fall.IsControlledDescending = false;
-            HandleGasExitTransition(ref notifications);
-        }
+        if (RegainedContact(CurrentState.PreviousMedium) && !IsClimbing && !_pendingMantle)
+            HandleRegainedContact(ref notifications);
 
         if (IsInLiquid && WaterModule is { IsDrowning: true } drowning)
         {

@@ -17,6 +17,69 @@ public sealed class NavMotorLifecycleTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void IncompleteProfileCannotReplaceLiveSlots(bool memoryPack)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(context, new TrekCondition { Medium = TraversalMedium.Gas });
+        var saved = SerializationUtility.SerializeRecord(motor, memoryPack);
+        motor.SetVelocity(Vector3d.Right);
+        var liveMove = motor.Handler.Move;
+
+        foreach (string name in new[] { "Move", "Fall", "Water", "Fly", "Slide", "Jump", "Platform", "Climb" })
+            Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Handler", name));
+        foreach (int mask in new[] { 0, -1 })
+            Reject(SerializationUtility.SetPayloadValue(saved, memoryPack, mask, "Handler", "InstalledKinds"));
+
+        void Reject(object invalid)
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, invalid, memoryPack));
+            Assert.Same(liveMove, motor.Handler.Move);
+            Assert.Equal(Vector3d.Right, liveMove.FrameVelocity);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+#endif
+    public void UndefinedContactMediumCannotReplaceLiveSlots(bool memoryPack, bool previous)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(context, new TrekCondition { Medium = TraversalMedium.Gas });
+        var saved = SerializationUtility.SerializeRecord(motor, memoryPack);
+        var invalid = new TrekCondition { Medium = (TraversalMedium)99 };
+        var malformed = previous
+            ? SerializationUtility.SetPayloadValue<TrekCondition?>(saved, memoryPack, invalid, "PreviousCondition")
+            : SerializationUtility.SetPayloadValue(saved, memoryPack, invalid, "CurrentCondition");
+        var liveMove = motor.Handler.Move;
+
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, malformed, memoryPack));
+        Assert.Same(liveMove, motor.Handler.Move);
+        Assert.Equal(TraversalMedium.Gas, motor.CurrentState.Medium);
+        Assert.Null(motor.CurrentState.PreviousState);
+    }
+
+    [Fact]
+    public void InvalidContactCannotReplaceLiveSlots()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor(context, new TrekCondition { Medium = TraversalMedium.Gas });
+        var saved = SerializationUtility.SerializeRecord(motor, false);
+        var malformed = SerializationUtility.SetPayloadValue(saved, false, "invalid", "CurrentCondition");
+        var liveMove = motor.Handler.Move;
+
+        Assert.Throws<System.Text.Json.JsonException>(() => SerializationUtility.PopulateRecord(motor, malformed, false));
+        Assert.Same(liveMove, motor.Handler.Move);
+    }
+
     [Fact]
     public void FinalizeTraversal_ShouldIgnoreCall_WhenTraversalNotInProgress()
     {

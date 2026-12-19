@@ -136,6 +136,14 @@ Finish or abort traversal before loading a spatial `NavMotor` or its
 `InvalidOperationException` before changing live state. A full `Navigator`
 restore validates the snapshot before discarding the pending request.
 
+Load the whole owner. For example, copying just an installed Jump module could
+give a second actor a held jump without spending its allowance. Direct
+population of an installed slot throws. Each installed module must have a child
+record, even when it uses default tuning. A partial spatial Navigator record can
+omit the motor. If present, the motor must be initialized and include its
+handler. Both contact samples must use defined media. `Unknown` is valid for an
+unsampled motor contact.
+
 For a Gravitas-backed Navigator, restore the authoritative body before the
 Navigator. Successful population discards adapter-local prepared motion and its
 cached contact; the next complete prepare/resolve/commit frame samples support
@@ -161,7 +169,8 @@ Controlled descent restores only when its loaded fall and motor state can admit
 it. Loading clears the active flag when the agent is not falling in Gas, when
 flight, climb, or swim is active, or when controlled descent is disabled or has
 non-positive terminal-speed/deceleration tuning. This normalization does not
-discard the ordinary fall start/end state.
+erase the highest accepted elevation of an active fall. Read the completed drop
+from `motor.Events.OnStopFall` when the actor lands.
 
 Navigator does not serialize or restore:
 

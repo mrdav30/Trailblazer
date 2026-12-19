@@ -604,18 +604,17 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
         }
 
         var loaded = new LocomotionHandler(BuildProfile((LocomotionKind)installedKinds));
+        ChronicleGuard.ThrowIfTrue((int)loaded.InstalledKinds != installedKinds,
+            message: "The saved profile must include the core modules and only known locomotions.");
         loaded.RecordModules(chronicler);
-        ChronicleGuard.ThrowIfTrue(!loaded.Platform.HasLoadedRecord, message: "Missing platform record.");
         if (loaded.Jump is { } jump)
         {
-            ChronicleGuard.ThrowIfTrue(!jump.HasLoadedRecord, message: "Missing jump record.");
             ChronicleGuard.ThrowIfTrue(
                 (jump.IsJumping & spent == 0) | (jump.IsHoldingJump & (!jump.IsJumping | jump.HoldDuration == Fixed64.Zero)),
                 message: "Jump continuation conflicts with the spent allowance or hold window.");
             ChronicleGuard.ThrowIfTrue(jump.IsHoldingJump && _context != null && jump.JumpStartTime > _context.ElapsedTime,
                 message: "The jump started after the restore clock.");
         }
-        ChronicleGuard.ThrowIfTrue(loaded.Climb is { HasLoadedRecord: false }, message: "Missing climb record.");
         loaded.Jumps.Count = spent;
         loaded.IsInControl = control;
         loaded.Forces.Restore(forces);
@@ -633,26 +632,14 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     private void RecordModules(IChronicler chronicler)
     {
-        RecordDeep.Look(chronicler, ref _move, "Move");
-        RecordDeep.Look(chronicler, ref _platform, "Platform");
-        RecordOptionalLocomotion(chronicler, ref _jump, "Jump");
-        RecordDeep.Look(chronicler, ref _fall, "Fall");
-        RecordOptionalLocomotion(chronicler, ref _slide, "Slide");
-        RecordOptionalLocomotion(chronicler, ref _water, "Water");
-        RecordOptionalLocomotion(chronicler, ref _fly, "Fly");
-        RecordOptionalLocomotion(chronicler, ref _climb, "Climb");
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void RecordOptionalLocomotion<T>(
-        IChronicler chronicler,
-        ref T? locomotion,
-        string id)
-        where T : class, ILocomotion, IRecordable
-    {
-        T local = locomotion ?? null!;
-        RecordDeep.Look(chronicler, ref local, id);
-        locomotion = local;
+        LocomotionModule.RecordSlot(chronicler, _move, "Move");
+        LocomotionModule.RecordSlot(chronicler, _platform, "Platform");
+        LocomotionModule.RecordSlot(chronicler, _jump, "Jump");
+        LocomotionModule.RecordSlot(chronicler, _fall, "Fall");
+        LocomotionModule.RecordSlot(chronicler, _slide, "Slide");
+        LocomotionModule.RecordSlot(chronicler, _water, "Water");
+        LocomotionModule.RecordSlot(chronicler, _fly, "Fly");
+        LocomotionModule.RecordSlot(chronicler, _climb, "Climb");
     }
 
     #endregion

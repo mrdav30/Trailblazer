@@ -433,7 +433,7 @@ public class FallLocomotionTests : IDisposable
     }
 
     [Fact]
-    public void Given_AgentFallsZeroDistance_When_Lands_Then_FallHeightShouldBeZero()
+    public void Given_AgentFallsZeroDistance_When_Lands_Then_NoFallShouldBeTracked()
     {
         var agent = MockMotorAgentTestFactory.CreateMockAgent(
             startPosition: new Vector3d(0, 0, 0),
@@ -445,7 +445,7 @@ public class FallLocomotionTests : IDisposable
         TestWorld.Context.Simulate();
         agent.Simulate();
 
-        agent.Motor.Handler.Fall.FallHeight.Should().Be(Fixed64.Zero);
+        agent.Motor.Handler.Fall.FallStart.Should().Be(Fixed64.Zero);
     }
 
     [Fact]
@@ -458,7 +458,7 @@ public class FallLocomotionTests : IDisposable
         {
             height.Should().BeGreaterThan(Fixed64.Zero);
             agent.Motor.IsFalling.Should().BeFalse();
-            agent.Motor.Handler.Fall.FallHeight.Should().Be(Fixed64.Zero);
+            agent.Motor.Handler.Fall.FallStart.Should().Be(Fixed64.Zero);
             eventCalled = true;
         };
 

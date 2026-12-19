@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-030`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-031`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,9 +21,25 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
+### TRB-Benchmark-030 - Isolate top-down swim time for 64 actors
+
+**Low priority.** Against `ee7485c5`, [Phase 14](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing) measured 0 B and identical
+accepted motion. Switching between four swim and four coast frames cost 353 vs 331 ns
+per actor in the mixed run and 349 vs 338 ns in isolation (15/16 pairs slower).
+The isolated difference adds about 0.7 µs per 64-actor frame. Steady swim
+also rose 8 ns in isolation but split by CPU. No listeners were installed.
+
+Repeat the linked WSL .NET 10 Release loop with local siblings on CPUs 2 and 3.
+Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 4096 Pool PoolFlip`.
+Alternate revisions and order. At 16 Hz set speed 4, acceleration 256,
+drag 0 and buoyancy 1. Use `NavigationWaterContact2D.TopDown()` for wet
+contact at the surface. Reverse direction every eight frames.
+Compare one and 64 actors. Separate water sampling and contact publication
+from start/stop dispatch before tuning. Keep unsampled and dry distinct.
+
 ### TRB-Benchmark-021 - Isolate tuned side-view Jump time
 
-**Low priority.** The [Phase 2 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#full-frame-comparison)
+**Low priority.** The [Phase 2 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#full-frame-comparison)
 against `3233abf` kept the tuned arc and 0 B but added 0.4% and 4.0% to
 the two CPU medians. Earlier passes also varied. Settings-only and matched
 impulses showed mixed results. The cause and crowd impact are unproven.
@@ -44,7 +60,7 @@ right at 90° yaw took 1,609 vs 1,581 ns per frame on CPU 2 and 1,586 vs
 ranges, identical motion and 0 B. Straight swimming improved by 25–27%.
 The 180° results varied by CPU. A rotation cost is unconfirmed.
 
-Repeat the [Phase 5 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-5-verification)
+Repeat the [Phase 5 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-5-verification)
 on WSL .NET 10 Release with local sources. Leave Water and drag at defaults.
 Run `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 8192 steady turned yaw`
 and repeat on CPU 3. Compare fixed yaw (quaternion 0, 1, 0, 1) with a
@@ -53,7 +69,7 @@ Isolate local speed selection if the slowdown repeats on both CPUs.
 
 ### TRB-Benchmark-025 - Isolate default swim frame time
 
-**Low priority.** In the [Phase 9 mixed runs](2026-12-16-dimensional-locomotion-parity-plan.md#phase-9-timing)
+**Low priority.** In the [Phase 9 mixed runs](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-9-timing)
 against `83fadd76`, default spatial swimming at identity rotation took
 55 and 29 ns more per frame on CPUs 2 and 3. Tuned swimming stayed within
 1.2%. Top-down swimming varied by CPU. In isolation across 12 pairs per
@@ -61,7 +77,7 @@ CPU, spatial medians fell 1.6–1.9% and top-down fell 1.0–3.6%. Ranges
 overlapped, traces matched and movement allocated 0 B. The cost of rate
 selection is inconclusive. This case needs no turn or guide.
 
-[Phase 10](2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
+[Phase 10](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
 against `e61ab2c9` split the default spatial result across CPUs. Tuned
 swimming took 29 and 20 ns more. Include `PoolTuned` as a control.
 
@@ -73,7 +89,7 @@ then sideways speed, before attributing a difference to rate selection.
 
 ### TRB-Benchmark-027 - Isolate movement notification cost
 
-**Low priority.** In [Phase 11](2026-12-16-dimensional-locomotion-parity-plan.md#phase-11-timing)
+**Low priority.** In [Phase 11](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-11-timing)
 against `dffdc37f`, single-actor side-view jumps and spatial walks with
 no listeners took 14–55 ns more per step. Both increases reversed on one
 CPU with 64 actors. In that batch, side-view jumps with four counter
@@ -88,7 +104,7 @@ transition and steady steps before changing signal collection or dispatch.
 
 ### TRB-Benchmark-029 - Isolate top-down occupancy crossings
 
-**Low priority.** In [Phase 13](2026-12-16-dimensional-locomotion-parity-plan.md#phase-13-timing)
+**Low priority.** In [Phase 13](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-13-timing)
 against `32cd4900`, alternating between two adjacent cells took 0.4% more
 per frame by median paired change. In isolation the difference was +1.0%
 (16 of 24 pairs slower). CPU medians moved in opposite directions. Traces
@@ -97,8 +113,9 @@ matched and both builds allocated 0 B. A repeatable cost is unconfirmed.
 Repeat the linked WSL .NET 10 Release driver with local sources using
 `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 TopCross`
 and CPU 3. Alternate revisions and compare stationary and crossing frames
-for one and 64 actors, with and without a cell listener. Isolate ticket
-transfer from notification cost if the increase persists on both CPUs.
+for one and 64 actors, with and without a cell listener. Include side-view
+as a control. [Phase 14](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing) saw both planar stationary costs rise, too.
+If both CPUs reproduce the increase, time ticket transfer and notification separately.
 
 ## Resolved Signals
 
@@ -107,14 +124,16 @@ transfer from notification cost if the increase persists on both CPUs.
 ### TRB-Benchmark-028 - Blocked side-view mantle cost
 
 **Resolved 2026-12-18.** Before skipping zero-velocity projections, the
-[Phase 12 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-12-timing)
+[Phase 12 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-12-timing)
 against `cc1403d7` showed 1.2–2.3% higher blocked side-view medians without
 a validator. The final isolated run took 1,213 / 1,207 ns on CPUs 2 / 3
 against 1,214 / 1,219 ns at baseline. Opting in cost 1,225 / 1,225 ns.
 The earlier increase did not persist. Timings overlap and warmed steps
 allocated 0 B.
 
-Repeat the linked WSL .NET 10 Release setup with local siblings using
+The [Phase 14](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing)
+blocked retry rose 3.1% against Phase 8 while moving cycles fell 1.1%. The preceding retry split by CPU. Repeat against the original
+Phase 12 baseline with local siblings in WSL .NET 10 Release using
 `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 Side`
 and CPU 3. Reopen if both CPUs consistently show an increase without
 validation. Compare stationary retries with moving steps and isolate
@@ -122,7 +141,7 @@ host callback cost before changing the admission checks.
 
 ### TRB-Benchmark-026 - Guided contact publication
 
-**Resolved 2026-12-18.** The [Phase 10 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
+**Resolved 2026-12-18.** The [Phase 10 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
 against `e61ab2c9` showed 10.0% and 3.3% higher side-view A* frame times
 on CPUs 2 and 3. With guides alone, medians fell from 5,149 / 5,203 to
 4,772 / 5,115 ns for A* and from 5,194 / 5,164 to 4,921 / 5,108 ns for
@@ -137,7 +156,7 @@ from ordinary advancement before changing contact publication.
 
 ### TRB-Benchmark-023 - Spatial platform departure cost
 
-**Resolved 2026-12-17.** Early [Phase 4 runs](2026-12-16-dimensional-locomotion-parity-plan.md#phase-4-verification)
+**Resolved 2026-12-17.** Early [Phase 4 runs](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-4-verification)
 against `1573432` took 2–10% longer to jump from a translating carrier
 and return to the deck. The motor now reuses the transformed anchor and
 skips contact refresh during detached drift. The final comparison restored
@@ -148,7 +167,7 @@ and measure attached and airborne steps separately.
 
 ### TRB-Benchmark-022 - Spatial tap timing
 
-**Resolved 2026-12-17.** The [Phase 3 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-3-verification)
+**Resolved 2026-12-17.** The [Phase 3 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-3-verification)
 against `35deb45` showed a 5.53% tap slowdown on CPU 3 and a 0.26% gain
 on CPU 2. Running taps alone for four times as many frames gave +0.50%
 and −1.38% on CPUs 2 and 3. Paired median changes were −0.89% and −0.63%.

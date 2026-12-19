@@ -162,23 +162,29 @@ public class NavigatorSerializationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, 0)]
-    [InlineData(false, 1)]
-    [InlineData(false, 2)]
+    [InlineData(false, "SchemaVersion")]
+    [InlineData(false, "JumpSchema")]
+    [InlineData(false, "JumpStartTime")]
+    [InlineData(false, "IsInitialized")]
+    [InlineData(false, "Water")]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
-    [InlineData(true, 0)]
-    [InlineData(true, 1)]
-    [InlineData(true, 2)]
+    [InlineData(true, "SchemaVersion")]
+    [InlineData(true, "JumpSchema")]
+    [InlineData(true, "JumpStartTime")]
+    [InlineData(true, "IsInitialized")]
+    [InlineData(true, "Water")]
 #endif
-    public void RetiredTimingRecordsRejectWithoutDiscardingPreparedShellMotion(bool useMemoryPack, int defect)
+    public void InvalidRecordsRejectWithoutDiscardingPreparedShellMotion(bool useMemoryPack, string defect)
     {
         var source = CreateNavigator(new Vector3d(4, 0, 4));
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
         payload = defect switch
         {
-            0 => SerializationUtility.SetPayloadValue(payload, useMemoryPack, 8, "SchemaVersion"),
-            1 => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", "Jump", "SchemaVersion"),
-            _ => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", "Jump", "JumpStartTime")
+            "SchemaVersion" => SerializationUtility.SetPayloadValue(payload, useMemoryPack, 8, "SchemaVersion"),
+            "IsInitialized" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", defect),
+            "Water" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", defect),
+            _ => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", "Jump",
+                defect == "JumpSchema" ? "SchemaVersion" : defect)
         };
         var target = CreateNavigator(new Vector3d(-3, 0, -3));
         try
@@ -1130,10 +1136,7 @@ public class NavigatorSerializationTests : IDisposable
                 sourceFall.IsFalling = false;
                 break;
             case 1:
-                source.Motor.SyncTraversalState(new TrekCondition
-                {
-                    Medium = TraversalMedium.Solid
-                });
+                // Refresh now ends braking immediately. Import the incompatible sample below.
                 break;
             case 2:
                 source.Motor.Handler.Fly!.IsFlying = true;
@@ -1146,6 +1149,9 @@ public class NavigatorSerializationTests : IDisposable
                 break;
         }
         object payload = SerializationUtility.SerializeRecord(source.Motor, useMemoryPack);
+        if (incompatibility == 1)
+            payload = SerializationUtility.SetPayloadValue(payload, useMemoryPack,
+                new TrekCondition { Medium = TraversalMedium.Solid }, "CurrentCondition");
 
         var target = MockMotorAgentTestFactory.CreateFallingAgent();
         SerializationUtility.PopulateRecord(target.Motor, payload, useMemoryPack);
@@ -1232,7 +1238,6 @@ public class NavigatorSerializationTests : IDisposable
         targetFall.IsFalling.Should().BeFalse();
         targetFall.IsControlledDescending.Should().BeFalse();
         targetFall.FallStart.Should().Be(Fixed64.Zero);
-        targetFall.FallEnd.Should().Be(Fixed64.Zero);
 
         targetSlide.IsEnabled.Should().BeFalse();
         targetSlide.IsSliding.Should().BeFalse();
@@ -1324,7 +1329,6 @@ public class NavigatorSerializationTests : IDisposable
         fall.ControlledDescentDeceleration = Fixed64.FromFraction(9, 4);
         fall.ControlledDescentControlMultiplier = Fixed64.FromFraction(7, 8);
         fall.FallStart = (Fixed64)9;
-        fall.FallEnd = (Fixed64)3;
 
         slide.IsSliding = true;
 
@@ -1458,7 +1462,6 @@ public class NavigatorSerializationTests : IDisposable
         actualFall.ControlledDescentDeceleration.Should().Be(expectedFall.ControlledDescentDeceleration);
         actualFall.ControlledDescentControlMultiplier.Should().Be(expectedFall.ControlledDescentControlMultiplier);
         actualFall.FallStart.Should().Be(expectedFall.FallStart);
-        actualFall.FallEnd.Should().Be(expectedFall.FallEnd);
 
         actualSlide.IsSliding.Should().Be(expectedSlide.IsSliding);
 

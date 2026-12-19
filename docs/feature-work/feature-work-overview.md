@@ -22,8 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Dimensional Locomotion Parity](2026-12-16-dimensional-locomotion-parity-plan.md)
-  - Phases 1–13 are complete. Next, verify the full journey across integrations in Phase 14.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down
@@ -45,6 +43,11 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md)
+  - Verified standalone motors, guided controllers and shared Gravitas frames.
+    [Phase 14](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-14--verify-the-whole-journey)
+    links the replay examples and timing comparisons.
 
 - [Planar and Spatial Locomotion Parity](done/2026-12-07-planar-locomotion-profiles-plan.md)
   - Both planar modes support standalone motors, per-actor profiles and guided

@@ -1,5 +1,6 @@
 using FixedMathSharp;
 using FluentAssertions;
+using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
@@ -115,34 +116,42 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         Assert.Equal((1, 0), (first.Starts, first.Stops));
         Assert.Equal((1, 0), (second.Starts, second.Stops));
 
-        // Resume from the clipped pose with a fresh host binding at the same clock.
+        // Restore both actors at the same clock. The first is short of its exit,
+        // the second is at its exit without support. Neither has released its grip.
         using var replay = new GravitasNavigatorScenarioFixture(addWall: false);
         replay.Step();
         replay.Step();
         replay.AddBox(replay.StartFoot - Vector3d.Up / 2, new Vector3d(1, 1, 2), layer: 0);
         using var restored = replay.CreateActor(accepted, FixedQuaternion.Identity, profile: profile,
             supportProbeOffset: Fixed64.Quarter);
+        using var overGap = replay.CreateActor(second.Target, FixedQuaternion.Identity, profile: profile,
+            supportProbeOffset: Fixed64.Quarter);
         GravitasRecordSnapshot.Load(restored.Body, GravitasRecordSnapshot.Save(blocked.Body, memoryPack));
+        GravitasRecordSnapshot.Load(overGap.Body, GravitasRecordSnapshot.Save(unsupported.Body, memoryPack));
         GravitasRecordSnapshot.Load(restored.Navigator, GravitasRecordSnapshot.Save(blocked.Navigator, memoryPack));
+        GravitasRecordSnapshot.Load(overGap.Navigator, GravitasRecordSnapshot.Save(unsupported.Navigator, memoryPack));
         Assert.True(restored.Navigator.Motor!.Handler.Climb!.IsMantling);
         Assert.True(restored.Navigator.Motor.Handler.Climb.ValidateActiveMantleWithHost);
         Assert.Null(restored.Navigator.Motor.Handler.Climb.ClimbResolver);
         var resumed = new Ledge(restored, replay.StartRoot);
+        var resumedGap = new Ledge(overGap, replay.EndRoot);
         // This named grip moved since the save. The exit stayed pinned.
         first.Anchor = resumed.Anchor = accepted;
 
         wall.Deactivate();
         world.AddBox(world.EndFoot - Vector3d.Up / 2, new Vector3d(1, 1, 2), layer: 0);
+        replay.AddBox(replay.EndFoot - Vector3d.Up / 2, new Vector3d(1, 1, 2), layer: 0);
         RequestMantle(blocked);
         RequestMantle(unsupported);
         RequestMantle(restored);
+        RequestMantle(overGap);
         world.Step(blocked, unsupported);
-        replay.Step(restored);
+        replay.Step(restored, overGap);
         Assert.Equal(first.Target, blocked.Navigator.Position);
         Assert.Equal(second.Target, unsupported.Navigator.Position);
-        Assert.Equal(blocked.Navigator.Position, restored.Navigator.Position);
-        Assert.Equal(blocked.Navigator.Velocity, restored.Navigator.Velocity);
-        foreach (var actor in new[] { blocked, unsupported, restored })
+        AssertReplay(blocked, restored);
+        AssertReplay(unsupported, overGap);
+        foreach (var actor in new[] { blocked, unsupported, restored, overGap })
         {
             Assert.Equal(NavigationSupportStatus.Found, actor.Navigator.SupportStatus);
             Assert.False(actor.Navigator.Motor!.IsClimbing);
@@ -150,9 +159,27 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         Assert.Equal((1, 1), (first.Starts, first.Stops));
         Assert.Equal((1, 1), (second.Starts, second.Stops));
         Assert.Equal((0, 1), (resumed.Starts, resumed.Stops));
+        Assert.Equal((0, 1), (resumedGap.Starts, resumedGap.Stops));
         Assert.Equal((3, 2), (first.Samples, first.Approvals));
         Assert.Equal((3, 2), (second.Samples, second.Approvals));
         Assert.Equal((1, 1), (resumed.Samples, resumed.Approvals));
+        Assert.Equal((1, 1), (resumedGap.Samples, resumedGap.Approvals));
+
+        void AssertReplay(GravitasNavigatorActor original, GravitasNavigatorActor copy)
+        {
+            Assert.Equal(original.NavigatorRequestedPosition, copy.NavigatorRequestedPosition);
+            Assert.Equal(original.Navigator.Position, copy.Navigator.Position);
+            Assert.Equal(copy.Body.Position3d, copy.Navigator.Position);
+            Assert.Equal(original.Navigator.Velocity, copy.Navigator.Velocity);
+            var expected = original.Navigator.Motor!.CurrentState;
+            var actual = copy.Navigator.Motor!.CurrentState;
+            Assert.Equal(expected.PreviousState, actual.PreviousState);
+            Assert.Equal(expected.ToTrekCondition(), actual.ToTrekCondition());
+            Assert.Equal(original.Navigator.LastCommittedCell?.Address, copy.Navigator.LastCommittedCell?.Address);
+            var occupied = Assert.Single(GridOccupantManager.GetOccupiedIndices(world.Trailblazer.World, original.Navigator));
+            var resumedCell = Assert.Single(GridOccupantManager.GetOccupiedIndices(replay.Trailblazer.World, copy.Navigator));
+            Assert.Equal(occupied.VoxelIndex, resumedCell.VoxelIndex);
+        }
     }
 
     [Theory]

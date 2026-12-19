@@ -40,12 +40,27 @@ public abstract class LocomotionModule : ILocomotion
     private protected virtual void RequireEnablementChange() =>
         ((LocomotionHandler?)Owner)?.RequireClosedTraversal();
 
-    // Nested loads use fresh slots, so a live controller's modules never need direct population.
-    private protected void RequireSpatialLoad()
+    // A missing or null Chronicler child leaves the fresh slot untouched. Every installed
+    // module must have its own record, even when all its settings match the defaults.
+    private bool _awaitingRecord;
+
+    internal static void RecordSlot(IChronicler chronicler, LocomotionModule? slot, string name)
     {
-        var handler = (LocomotionHandler?)Owner;
-        handler?.Motor?.RequireStandalone();
-        handler?.RequireClosedTraversal();
+        // Only fresh staging modules take this path on load. Keep explicit nulls
+        // for absent spatial slots so the writer preserves the existing record.
+        if (chronicler.Mode == SerializationMode.Loading && slot != null)
+            slot._awaitingRecord = true;
+        var module = slot!;
+        RecordDeep.Look(chronicler, ref module, name);
+        ChronicleGuard.ThrowIfTrue(slot is { _awaitingRecord: true },
+            message: "An installed locomotion module is missing its record.");
+    }
+
+    private protected void BeginModuleLoad()
+    {
+        ChronicleGuard.ThrowIfTrue(Owner != null && !_awaitingRecord,
+            message: "Restore installed modules through their owner.");
+        _awaitingRecord = false;
     }
 
     internal virtual void ClearState() => this.ClearTransientState();
@@ -61,5 +76,6 @@ public abstract class LocomotionModule : ILocomotion
             message: "This module belongs to another handler. Use CreateForActor().");
 
     /// <summary>Records module configuration and continuation for one actor.</summary>
+    /// <remarks>Restore an installed module through its owner so the actor's state is validated together.</remarks>
     public abstract void RecordData(IChronicler chronicler);
 }

@@ -451,9 +451,8 @@ handler owns discovery and retirement. A pooled spatial activation clears even
 retained state. An ordinary profile edit preserves retained slots.
 
 `JumpState2D` stages a candidate launch until the host accepts motion. A blocked
-launch must cost nothing in either dimension. Spatial Jump currently registers
-during traversal. [Dimensional Locomotion Parity](../2026-12-16-dimensional-locomotion-parity-plan.md)
-owns the change to commit on acceptance and the review of shared jump state.
+launch must cost nothing in either dimension. [Phase 1 of Dimensional Locomotion Parity](2026-12-16-dimensional-locomotion-parity-plan.md#phase-1--commit-only-accepted-jumps)
+moved the spatial launch decision to acceptance and covered settings-only Jump.
 
 Planar motor schema 5 introduced child records for Move and installed Jump
 with restore into the existing modules. Navigator schema 4 is unchanged. Tests
@@ -502,8 +501,8 @@ Gravitas covers air control, braking and a landing that accepts 2/16 of a
 requested 3/16 step. [Motor schema 6](../../site/guides/Serialization.md#standalone-planar-motor-records)
 requires vertical continuation and a side-view Fall child. JSON and MemoryPack
 tests cover mid-fall replay, tighter limits and failed population. The outer
-Navigator stays at schema 4. [Partial clipping without support](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
-remains a separate parity question.
+Navigator stays at schema 4. [Partial clipping without support](2026-12-16-dimensional-locomotion-parity-plan.md#phase-2--share-environmental-forces)
+now uses accepted travel in both motors and survives a checkpoint.
 
 Windows package mode and Ubuntu pinned-source mode each passed 4,162
 `Release` and 4,021 `ReleaseLean` tests with full raw coverage for both
@@ -541,7 +540,7 @@ timestep. The shared handler lifecycle owns module lookup and retirement.
 ground condition and medium transitions. Side-view has no gas transition on
 takeoff and uses checked arithmetic on the horizontal anchor displacement.
 Walking off gets no extra velocity. See the
-[parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
+[parity follow-up](2026-12-16-dimensional-locomotion-parity-plan.md#phase-4--carry-momentum-through-takeoff)
 for the lifetime of the airborne contribution.
 
 [Direct motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DPlatform.Tests.cs)
@@ -728,7 +727,7 @@ height. Gravitas samples once at the resolved pose.
 Side-view breach uses the existing launch checks, jump direction and hold
 lifecycle. A jump spends a launch only on a confirmed dry exit beyond the
 unassisted step. A wet result preserves the accepted pose without banking
-a second impulse. The [parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
+a second impulse. The [parity follow-up](2026-12-16-dimensional-locomotion-parity-plan.md#phase-5--enter-water-and-breach-the-surface)
 covers entry speed and breach commitment.
 
 [Direct tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
@@ -800,8 +799,8 @@ the same accepted-segment check as guidance. Reach applies on entry.
 Rechecking exact reach after every rounded step dropped a zero-tolerance
 grip on an incline. Continued travel requires the same kind, ID, lifetime and
 host permission. A displaced rejection releases the grip without spending
-a jump. The [parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
-tracks identity reuse and early shelf contact.
+a jump. The [parity follow-up](2026-12-16-dimensional-locomotion-parity-plan.md#phase-7--validate-grips-and-mantle-exits)
+covers identity reuse and early shelf contact.
 
 [Motor tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
 exercise finite travel, rounding, clipping, detach commitment and reset.
@@ -879,7 +878,7 @@ host completes the exact action with fresh evidence and a resolved cell.
 
 Spatial and planar routes share `NavigationMediumStateRef` and the retained
 lease's transition validation. Spatial `NavSteering` receives the physical
-medium separately. The [parity follow-up](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings)
+medium separately. The [parity follow-up](2026-12-16-dimensional-locomotion-parity-plan.md#phase-8--complete-guided-actions)
 records the accepted-landing comparison. The planar motor record stays at 11.
 [Navigator schema 5 and trek schema 3](../../site/guides/Serialization.md#planar-navigator-records)
 restore current and requested media independently. After a free leg crosses
@@ -964,9 +963,8 @@ Grounding skips the impulse state reset for settings-only Jump. The
 [matched comparison](../benchmark-signal-hardening-backlog.md#trb-benchmark-017---settings-only-jump-cost)
 retained the jump peaks and 0 B per warmed frame. No record shape changed.
 
-The [parity plan](../2026-12-16-dimensional-locomotion-parity-plan.md) owns jump
-commitment, including the settings-only planar comparison, and the remaining
-module and handoff decisions. [TRB-Issue-167](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
+The [parity plan](2026-12-16-dimensional-locomotion-parity-plan.md) records jump
+commitment, the settings-only comparison and the module and handoff decisions. [TRB-Issue-167](../issue-tracker.md#trb-issue-167--spatial-handler-can-remove-jump-during-traversal)
 closed the gap for direct spatial handler edits during traversal. The
 [resolved signals](../benchmark-signal-hardening-backlog.md#closed-signals)
 cover ladder trips, empty occupancy buckets and settings-only Jump timing.
@@ -997,9 +995,8 @@ harness. These timings do not establish a consistent throughput change.
 
 ### Checks for each runtime slice
 
-When a planar slice reveals a better host contract for 3D, capture the
-scenario and proposed verification under [further parity findings](../2026-12-16-dimensional-locomotion-parity-plan.md#further-parity-findings).
-Resolve regressions introduced by the current slice before closing it.
+The [dimensional closeout](2026-12-16-dimensional-locomotion-parity-plan.md#phase-14--verify-the-whole-journey)
+checks the resulting contracts through all three integration choices.
 
 Exercise exact requested and accepted motion through direct `NavMotor2D`,
 `Navigator2D`, and the Gravitas prepare/resolve/commit batch. Where logic is

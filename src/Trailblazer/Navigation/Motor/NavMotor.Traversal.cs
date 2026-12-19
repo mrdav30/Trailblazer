@@ -66,7 +66,7 @@ public partial class NavMotor
             _requestedVerticalTravel = locomotionDisplacement.Y;
             locomotionDisplacement += approachCorrection;
             var platform = PlatformModule;
-            var anchor = platform.SampleVelocity();
+            var anchor = platform.SampleVelocity(request);
             if (platform.HasMotion)
             {
                 ResolvePlatformTraversal(request, anchor, ref platformDisplacement, ref platformRotationDelta);

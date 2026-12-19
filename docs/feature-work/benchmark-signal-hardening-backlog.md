@@ -21,21 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-027 - Isolate movement notification cost
-
-**Low priority.** In [Phase 11](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-11-timing)
-against `dffdc37f`, single-actor side-view jumps and spatial walks with
-no listeners took 14–55 ns more per step. Both increases reversed on one
-CPU with 64 actors. In that batch, side-view jumps with four counter
-callbacks every 16 frames cost 16 / 25 ns more per actor per frame than
-unobserved jumps. Traces matched and warmed steps allocated 0 B.
-
-Repeat the linked WSL .NET 10 Release driver using local sources and
-`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 2048 SideJump XYZWalk`
-for 64 actors on CPUs 2 and 3. Compare untouched motors, an accessed
-`Events` container after unsubscribing and active counters. Separate
-transition and steady steps before changing signal collection or dispatch.
-
 ### TRB-Benchmark-029 - Isolate top-down occupancy crossings
 
 **Low priority.** In [Phase 13](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-13-timing)
@@ -54,6 +39,17 @@ If both CPUs reproduce the increase, time ticket transfer and notification separ
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-027 - Isolate movement notification cost
+
+**Resolved 2026-12-19.** Across 64 side-view jumpers, counters added
+17.4 ns per actor per frame over untouched motors. After unsubscribing,
+15.6 ns remained. The motor still checks for transitions every frame.
+Motion and callback order matched expectations at 0 B after warmup.
+
+Keep lazy event creation. Reopen if a host frequently removes all
+listeners or a cheaper collection path improves the [matched runs](done/benchmark-signal-evidence.md#trb-benchmark-027---isolate-movement-notification-cost)
+without slowing untouched motors or changing callback delivery.
 
 ### TRB-Benchmark-025 - Isolate default swim frame time
 

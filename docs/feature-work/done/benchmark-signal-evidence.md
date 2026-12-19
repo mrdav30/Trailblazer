@@ -4,6 +4,96 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-027 - Isolate movement notification cost
+
+**Resolved 2026-12-19.** Most of the extra time for 64 side-view jumpers
+remained after removing the listeners. Once a host reads `Events`,
+`NavMotor2D.PublishMotion` continues to collect signals on every commit.
+Dispatch costs concentrate on the three frames where control changes.
+Keep lazy creation. Tracking subscriptions across every writable callback
+would add complexity for actors that once had listeners and now have none.
+
+#### Repeat the movement comparison
+
+Use the [Phase 11 workloads](2026-12-16-dimensional-locomotion-parity-plan.md#phase-11-timing)
+on WSL Linux x64, .NET 10.0.7 Release with `UseLocalLsfStack=true`,
+concurrent GC off and identical sibling DLLs (Chronicler `c3158ce9`,
+FixedMathSharp `5bd231eb`, GridForge `9c7c8035`, SwiftCollections `bf4613b9`).
+Run the temporary driver with
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 2048 SideJump XYZWalk`
+and repeat on CPU 3. Share one clock across 64 standalone motors. Warm
+128 frames. For one motor, warm 4,096 and time 65,536 frames instead.
+Time the whole batch from simulation through late simulation. In a
+separate run, time each complete 64-actor frame by position in the cycle.
+
+Build all motors before touching `Events`. Leave it untouched (`OBS=U`),
+install then remove counters before warmup (empty, `OBS=E`), or keep
+them installed (`OBS=L`). Count jump and fall starts and stops plus
+landed falls. Check 32 frames per actor against the baseline before timing.
+
+Use immediate Move and `.WithJump()` for SideJump. Press jump only at
+frame 0 of each 16-frame cycle. Falling starts at 4. At 8, clip the
+requested height of −9/64 to zero and expect jump stop then fall stop,
+with no landed-fall callback. Check the 1/20 jump delay and 35/64 fall
+height. That gives 32,768 callbacks in 384 transition frames per subscribed
+2,048-frame batch. Walking advances 1/4 per frame without callbacks.
+Proposed and accepted motion matched across builds and listener modes.
+All warmed runs allocated 0 B on the measuring thread.
+
+#### What changed with listeners
+
+Balance eight fresh-process groups per CPU, alternating case order.
+Compare untouched motors before and after Phase 11 (`dffdc37f` to
+`cc1403d7`). For one actor, jumping and walking cost 16.6 and 44.9 ns
+more per frame.
+With 64 actors, jumping rose 9.5 ns and walking fell 8.1 ns per actor.
+Subscribing the 64 jumpers added 17.9 ns at Phase 11, consistent with
+the original 16 / 25 ns on CPUs 2 / 3.
+
+At `1f9fcbc2`, values below are median paired differences in ns per
+actor per frame over 16 pairs. Each comparison is independent, so the
+columns need not add up. The repeat uses the identical untouched build.
+
+| Workload | Empty vs untouched | Counters vs empty | Counters vs untouched | Untouched repeat |
+| --- | ---: | ---: | ---: | ---: |
+| One jumper | +0.1 | −10.5 | −3.6 | −9.3 |
+| One walker | −4.7 | +2.2 | +1.6 | +2.4 |
+| 64 jumpers | +15.6 | +2.8 | +17.4 | −0.4 |
+| Jump transition frames | +19.2 | +6.6 | +24.6 | −3.7 |
+| Other 13 jump frames | +4.4 | +2.4 | +8.9 | −2.0 |
+| 64 walkers | +2.0 | +1.5 | +6.9 | −1.8 |
+
+Both empty and subscribed jumps were slower in all 16 batch pairs
+against untouched motors. Single-actor and walk differences were less
+stable. Repeat with 4,096 frames per batch in one process per order,
+discarding an initial untouched batch and using fresh motors for all
+six listener orders on each CPU. Empty and subscribed jumps added
+14.5 and 16.5 ns over untouched. Walks added 5.8 and 9.0 ns despite
+zero callback invocations.
+
+#### Separate collection from dispatch
+
+In a disposable build of `1f9fcbc2`, run 64 jumpers for 4,096 frames
+after each 128-frame warmup. Discard an initial untouched batch. Use two
+switches in the same binary. With an empty container, skip the prior
+control and mantle reads and `CollectNotifications`, then restore them,
+then restore standalone `Dispatch`. Keep jump and fall snapshots, commit
+and reentrancy checks throughout. Include untouched and subscribed
+controls, rotating and reversing the five cases over ten orders per CPU.
+Values are median paired differences in ns per actor per frame.
+
+| Work restored | Whole batch | Transition frames | Other frames |
+| --- | ---: | ---: | ---: |
+| Collect signals | +14.2 | +12.1 | +11.5 |
+| Dispatch to empty container | +3.5 | +14.1 | +0.5 |
+| Run counters | −0.3 | +0.2 | −0.6 |
+
+Collection increased batch time in 20/20 pairs. Empty dispatch added
+time on transitions in 20/20 pairs. The switches change generated code,
+so use these deltas to locate work. The small counter-only difference
+varied across experiments. A future shortcut should preserve live
+callback changes, delivery order and exception handling in both dimensions.
+
 ### TRB-Benchmark-025 - Isolate default swim frame time
 
 **Resolved 2026-12-19.** Keep the current rate and speed calculations.

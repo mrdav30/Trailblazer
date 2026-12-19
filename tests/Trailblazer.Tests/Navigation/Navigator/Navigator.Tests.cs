@@ -786,10 +786,8 @@ public class NavigatorTests : IDisposable
         steering.MovementGroupID.Should().Be(12);
     }
 
-    [Fact]
-    public void Simulate_ShouldContinueGuidedZeroRadiusMovementAfterTheInitialFrame()
+    private static TestNavigator CreateGuidedSurfaceActor(Vector3d start)
     {
-        (Vector3d start, _, Vector3d end) = PublishGraphLine(bakeVersion: 1);
         NavigationAgentProfile defaults = PathTestFactory.DefaultNavigationProfile;
         var profile = new NavigationAgentProfile(
             new KinematicBodyShape(Fixed64.Zero, Fixed64.One, Fixed64.Zero),
@@ -800,8 +798,16 @@ public class NavigatorTests : IDisposable
         TestNavigator navigator = CreateNavigator(start, profile: profile);
         navigator.ConstrainTestMotionToSurface(start.Y);
         navigator.SetGroundContact(start.Y, Vector3d.Up, updateMotorState: true);
+        return navigator;
+    }
+
+    [Fact]
+    public void Simulate_ShouldContinueGuidedZeroRadiusMovementAfterTheInitialFrame()
+    {
+        (Vector3d start, _, Vector3d end) = PublishGraphLine(bakeVersion: 1);
+        TestNavigator navigator = CreateGuidedSurfaceActor(start);
         navigator.ApplyGuidedTrekRequest(
-            CreateSurfaceQuery(start, end, profile, mapId: "navigator-graph"),
+            CreateSurfaceQuery(start, end, navigator.NavigationProfile, mapId: "navigator-graph"),
             rate: TrekRate.Slow,
             isHoldingJump: true);
 
@@ -2742,6 +2748,90 @@ public class NavigatorTests : IDisposable
         navigator.FrameRequest.IsHoldingJump.Should().BeFalse();
         navigator.FrameRequest.CanAffordJump.Should().BeFalse();
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeFalse();
+    }
+
+    [Fact]
+    public void GuidedMovementLeavesExplicitTurnsAndTheirSuccessorsAlone()
+    {
+        (Vector3d start, _, Vector3d end) = PublishGraphLine(bakeVersion: 1);
+        var actor = CreateGuidedSurfaceActor(start);
+        var turn = actor.Turning!;
+        actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, actor.NavigationProfile,
+            mapId: "navigator-graph"), rate: TrekRate.Slow);
+
+        void Advance()
+        {
+            TestWorld.Context.Simulate();
+            actor.Simulate();
+            actor.FrameRequest.Direction.Normalized.Should().Be(Vector3d.Right);
+            actor.ResolveAcceptedFramePosition(actor.RequestedFramePosition);
+            actor.CommitFrameMotion();
+            TestWorld.Context.LateSimulate();
+        }
+
+        try
+        {
+            turn.RequestTurnDirection(actor.Forward, Vector3d.Left, Fixed64.Half);
+            Advance();
+            var left = FixedQuaternion.FromDirection(Vector3d.Left);
+            actor.Rotation.Should().Be(FixedQuaternion.Slerp(FixedQuaternion.Identity, left, Fixed64.Half));
+            turn.HasPendingTurn.Should().BeFalse();
+
+            turn.RequestTurnDirection(actor.Forward, Vector3d.Backward, Fixed64.One);
+            var previous = actor.Rotation;
+            Advance();
+            actor.Rotation.Should().Be(FixedQuaternion.Slerp(previous, left, Fixed64.Half));
+            turn.StopTurn();
+            Advance();
+            actor.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Backward));
+
+            actor.FaceMovement = false;
+            turn.CancelTurn();
+            Advance();
+            turn.HasPendingTurn.Should().BeFalse();
+            turn.TargetReached.Should().BeTrue();
+            actor.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Backward));
+            actor.Position.X.Should().BeGreaterThan(start.X);
+        }
+        finally { actor.Reset(); }
+        actor.FaceMovement.Should().BeTrue();
+    }
+
+    [Fact]
+    public void PausedMovementCannotRefillATurnAndExplicitFacingCanTrackWithoutAutoFacing()
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        var turn = actor.Turning!;
+        turn.TurnRate = (Fixed64)TestWorld.Context.FrameRate;
+
+        void Advance(Vector3d? facing = null)
+        {
+            TestWorld.Context.Simulate();
+            actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, facing);
+            actor.Simulate();
+            actor.CommitFrameMotion();
+            TestWorld.Context.LateSimulate();
+        }
+
+        try
+        {
+            turn.CanTurn = false;
+            Advance();
+            turn.HasPendingTurn.Should().BeFalse();
+            turn.CanTurn = true;
+            actor.FaceMovement = false;
+            turn.RetargetTurnDirection(actor.Forward, Vector3d.Forward);
+            Advance();
+            actor.Rotation.Should().Be(FixedQuaternion.Identity);
+
+            turn.RequestTurnDirection(actor.Forward, Vector3d.Right);
+            Advance(Vector3d.Left);
+            actor.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
+            turn.HasPendingTurn.Should().BeFalse();
+            Advance(Vector3d.Forward);
+            actor.Rotation.Should().Be(FixedQuaternion.Identity);
+        }
+        finally { actor.Reset(); }
     }
 
     [Fact]

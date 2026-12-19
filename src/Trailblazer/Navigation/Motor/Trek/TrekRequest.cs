@@ -61,6 +61,10 @@ public struct TrekRequest : IRecordable
     /// </summary>
     public Vector3d? FacingDirection;
 
+    // Hosts can also populate the public field directly or through a saved frame.
+    internal static bool HasExplicitFacing(in Vector3d? direction) =>
+        direction.HasValue && direction.Value != Vector3d.Zero;
+
     /// <summary>
     /// The speed at which the scout wants to move.
     /// </summary>
@@ -136,7 +140,7 @@ public struct TrekRequest : IRecordable
         bool isHoldingJump = false)
     {
         Direction = direction;
-        FacingDirection = facingDirection.HasValue && facingDirection.Value != Vector3d.Zero
+        FacingDirection = HasExplicitFacing(facingDirection)
             ? facingDirection
             : null;
         Rate = rate;

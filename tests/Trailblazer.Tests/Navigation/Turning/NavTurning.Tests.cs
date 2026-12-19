@@ -10,6 +10,157 @@ namespace Trailblazer.Tests.Navigation.Turning;
 public class NavTurningTests
 {
     [Fact]
+    public void BufferingImmediateSuccessor_ShouldNotAccelerateActiveTurn()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var control = new NavTurning(context, Fixed64.One);
+        var queued = new NavTurning(context, Fixed64.One);
+        foreach (var turn in new[] { control, queued })
+            turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.Half);
+
+        var first = Step(control, FixedQuaternion.Identity);
+        Step(queued, FixedQuaternion.Identity).Should().Be(first);
+        queued.RequestTurnDirection(first.Rotate(Vector3d.Forward), Vector3d.Left, Fixed64.One);
+
+        Step(queued, first).Should().Be(Step(control, first));
+        queued.TargetReached.Should().BeFalse();
+    }
+
+    private static FixedQuaternion Step(NavTurning turn, FixedQuaternion rotation)
+    {
+        turn.TrySimulateTurn(Vector3d.Zero, Vector3d.Zero, rotation.Rotate(Vector3d.Forward),
+            rotation, out var next).Should().BeTrue();
+        return next;
+    }
+
+    [Fact]
+    public void AlignmentUsesAcceptedDirectionsEvenBeforeTheFirstStep()
+    {
+        var turn = new NavTurning(TestWorld.Context, Fixed64.One);
+        turn.RequestTurnDirection(Vector3d.Right, Vector3d.Backward, Fixed64.One);
+
+        // The canonical yaw and pitch quaternions differ by 120 degrees. The two directions are perpendicular.
+        NavTurning.IsAligned(Vector3d.Right * 3, Vector3d.Up * 4, (Fixed64)91).Should().BeTrue();
+        NavTurning.IsAligned(Vector3d.Right, Vector3d.Up, (Fixed64)89).Should().BeFalse();
+        NavTurning.NeedsTurn(Vector3d.Right, Vector3d.Up, (Fixed64)91).Should().BeFalse();
+        NavTurning.NeedsTurn(Vector3d.Right * Fixed64.Epsilon, Vector3d.Up * Fixed64.Epsilon).Should().BeTrue();
+        NavTurning.IsAligned(Vector3d.Right, Vector3d.Right).Should().BeTrue();
+        var tiny = Vector3d.Forward + Vector3d.Right * Fixed64.FromFraction(1, 100000);
+        NavTurning.IsAligned(Vector3d.Forward, tiny, Fixed64.Zero).Should().BeFalse();
+        NavTurning.IsAligned(Vector3d.Forward, tiny).Should().BeTrue();
+        NavTurning.IsAligned(Vector3d.Right, Vector3d.Backward).Should().BeFalse();
+        turn.TargetReached.Should().BeTrue();
+        turn.HasPendingTurn.Should().BeTrue();
+        Step(turn, FixedQuaternion.FromDirection(Vector3d.Right)).Should().Be(FixedQuaternion.FromDirection(Vector3d.Backward));
+    }
+
+    [Fact]
+    public void StopPreservesOnlyTheLatestSuccessorUntilAnEnabledStep()
+    {
+        var turn = new NavTurning(TestWorld.Context, Fixed64.One);
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.Half);
+        var first = Step(turn, FixedQuaternion.Identity);
+        var forward = first.Rotate(Vector3d.Forward);
+        turn.RequestTurnDirection(forward, Vector3d.Left, Fixed64.Half);
+        turn.RequestTurnDirection(forward, Vector3d.Backward, (Fixed64)2);
+        turn.RequestTurnDirection(forward, Vector3d.Backward, (Fixed64)2);
+        turn.CanTurn = false;
+        turn.StopTurn();
+        turn.TargetReached.Should().BeTrue();
+        turn.TrySimulateTurn(default, default, forward, first, out _).Should().BeFalse();
+        turn.HasPendingTurn.Should().BeTrue();
+        turn.CanTurn = true;
+        Step(turn, first).Should().Be(FixedQuaternion.FromDirection(Vector3d.Backward));
+        turn.HasPendingTurn.Should().BeFalse();
+        turn.TargetReached.Should().BeTrue();
+    }
+
+    [Fact]
+    public void RetargetTracksTheLatestHeadingAndStopsWhenItReturnsWithinTolerance()
+    {
+        var turn = new NavTurning(TestWorld.Context, Fixed64.One);
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.Half);
+        var rotation = Step(turn, FixedQuaternion.Identity);
+        var forward = rotation.Rotate(Vector3d.Forward);
+        turn.RequestTurnDirection(forward, Vector3d.Backward, Fixed64.One);
+        turn.RetargetTurnDirection(forward, Vector3d.Left, Fixed64.Quarter);
+        turn.HasPendingTurn.Should().BeFalse();
+        var left = FixedQuaternion.FromDirection(Vector3d.Left);
+        turn.TargetRotation.Should().Be(left);
+        turn.TargetReached.Should().BeFalse();
+        var expected = FixedQuaternion.Slerp(rotation, left, Fixed64.Quarter);
+        rotation = Step(turn, rotation);
+        rotation.Should().Be(expected);
+
+        forward = rotation.Rotate(Vector3d.Forward);
+        turn.RequestTurnDirection(forward, Vector3d.Backward);
+        turn.RetargetTurnDirection(forward, forward + Vector3d.Up * Fixed64.FromFraction(1, 100000));
+        turn.TargetReached.Should().BeTrue();
+        turn.HasPendingTurn.Should().BeFalse();
+        turn.TrySimulateTurn(default, default, forward, rotation, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingDirectionIsNeitherAlignedNorAReplacement(bool missingForward)
+    {
+        var turn = new NavTurning(TestWorld.Context, Fixed64.One);
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.Half);
+        var first = Step(turn, FixedQuaternion.Identity);
+        turn.RequestTurnDirection(Vector3d.Right, Vector3d.Left, Fixed64.One);
+        var current = missingForward ? Vector3d.Zero : Vector3d.Backward;
+        var goal = missingForward ? Vector3d.Backward : Vector3d.Zero;
+        NavTurning.IsAligned(current, goal).Should().BeFalse();
+        NavTurning.NeedsTurn(current, goal).Should().BeFalse();
+        turn.RequestTurnDirection(current, goal);
+        turn.RetargetTurnDirection(current, goal);
+        Step(turn, first).Should().Be(FixedQuaternion.Slerp(first, FixedQuaternion.FromDirection(Vector3d.Right), Fixed64.Half));
+        turn.StopTurn();
+        Step(turn, first).Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
+    }
+
+    [Fact]
+    public void CancelClearsPausedWorkAndDeferredCollision()
+    {
+        var turn = new NavTurning(TestWorld.Context, Fixed64.One);
+        turn.RetargetTurnDirection(Vector3d.Forward, Vector3d.Right);
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Left);
+        turn.NotifyCollision();
+        turn.CanTurn = false;
+        turn.CancelTurn();
+        turn.CanTurn.Should().BeFalse();
+        turn.CanTurn = true;
+        turn.TargetReached.Should().BeTrue();
+        turn.TrySimulateTurn(Vector3d.Right, default, Vector3d.Forward, FixedQuaternion.Identity, out _).Should().BeFalse();
+        turn.HasPendingTurn.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("pause")]
+    [InlineData("request")]
+    public void CollisionPredicateMayChangeThePendingWork(string action)
+    {
+        var turn = new NavTurning(TestWorld.Context, Fixed64.One);
+        turn.NotifyCollision();
+        turn.CanTurnOnCollision = () =>
+        {
+            if (action == "cancel")
+                turn.CancelTurn();
+            else if (action == "pause")
+                turn.CanTurn = false;
+            else
+                turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Left, Fixed64.One);
+            return true;
+        };
+        turn.TrySimulateTurn(Vector3d.Right, default, Vector3d.Forward, FixedQuaternion.Identity, out _).Should().BeFalse();
+        turn.HasPendingTurn.Should().Be(action == "request");
+        if (action == "request")
+            Step(turn, FixedQuaternion.Identity).Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
+    }
+
+    [Fact]
     public void Construction_ShouldRejectUnusableContexts()
     {
         Action missing = () => _ = new NavTurning(null!, Fixed64.One);
@@ -72,7 +223,7 @@ public class NavTurningTests
     }
 
     [Fact]
-    public void NeedsTurn_ShouldCompareAgainstFullPhysicalQuaternionAngle()
+    public void NeedsTurn_ShouldCompareAgainstFullHeadingAngle()
     {
         Fixed64 physicalAngle = (Fixed64)8;
         Vector3d targetDirection = FixedQuaternion.AngleAxis(physicalAngle, Vector3d.Up)
@@ -82,7 +233,7 @@ public class NavTurningTests
                 Vector3d.Forward,
                 targetDirection,
                 minAngle: (Fixed64)5)
-            .Should().BeTrue("the v7 quaternion angle is the full 8-degree physical rotation, not its 4-degree half-angle");
+            .Should().BeTrue("the facing changes by eight degrees");
     }
 
     [Fact]
@@ -247,13 +398,12 @@ public class NavTurningTests
     }
 
     [Theory]
-    [InlineData(0)]
     [InlineData(1)]
     [InlineData(7)]
     public void SimulateTurn_WithMaxInterpolation_ReturnsCanonicalForwardRotation(int targetScale)
     {
         var turning = new NavTurning(TestWorld.Context, Fixed64.One);
-        // A half-turn faces -Z. Zero and positive scaled +Z targets resolve to identity.
+        // A half-turn faces -Z. Positive scaled +Z targets resolve to identity.
         var rotation = new FixedQuaternion(Fixed64.Zero, Fixed64.One, Fixed64.Zero, Fixed64.Zero);
         var target = new Vector3d(0, 0, targetScale);
 

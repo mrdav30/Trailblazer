@@ -221,6 +221,9 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     public bool IsLockedOn { get => _isLockedOn; set => _isLockedOn = value; }
 
+    /// <summary>Allow movement and guidance to suggest a turn when idle. Explicit facing remains available.</summary>
+    public bool FaceMovement { get; set; } = true;
+
     /// <summary>Gets the exact transition action currently awaiting host completion.</summary>
     public NavigationTransitionInstruction? PendingTransition => _pendingTransition;
 
@@ -451,6 +454,7 @@ public abstract partial class Navigator : INavigate, IRecordable
             RetireOccupantIdentity(_context.World);
 
         DiscardPreparedMotion();
+        FaceMovement = true;
         _frameCondition.Reset();
         _motor?.CurrentState.Restore(_frameCondition, null);
         _frameRequest.Reset();
@@ -569,8 +573,7 @@ public abstract partial class Navigator : INavigate, IRecordable
             ApplyRotationDelta(platformRotationDelta);
         }
 
-        if (TryGetTurnDirection(_frameRequest, out Vector3d turnDirection))
-            Turning!.RequestTurnDirection(Forward, turnDirection);
+        RequestFrameTurn();
 
         Vector3d turnPosition = _position;
         Vector3d lastTurnPosition = _lastPosition;

@@ -22,6 +22,10 @@ side-view movement, and `NavMotor` handles spatial movement. Side-view and
 spatial actors inherit [gravity and fall speed](../guides/Gravity.md) from their
 world. Override either value on the actor when needed.
 
+Use [NavTurning](../guides/NavTurning.md) to aim a spatial actor without a motor
+or map. A spatial Navigator exposes the same module through `Turning`. Disable
+`FaceMovement` to keep aiming independently of travel.
+
 The optional `Trailblazer.Gravitas` assembly adds `GravitasNavigator2D` and
 `GravitasNavigator3D`. Read the
 [Gravitas integration guide](../guides/Gravitas.md) for shared-world ownership,

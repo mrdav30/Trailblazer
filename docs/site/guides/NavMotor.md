@@ -22,7 +22,8 @@ composed motor rejects direct frame operations and population. Use the
   `NavigationMotionResult2D` and call `CommitFrameMotion`.
 - **Spatial.** Pass a `TrekRequest` to `TryTraversal`. Resolve the displacements
   and rotation. Call `FinalizeTraversal` with the accepted transform and a
-  `TrekCondition`.
+  `TrekCondition`. A standalone [NavTurning](NavTurning.md) can supply the
+  voluntary rotation. Use the same accepted pose for both components.
 
 ## Drive a planar motor directly
 

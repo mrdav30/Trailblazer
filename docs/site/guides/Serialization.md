@@ -125,6 +125,12 @@ active jump with no launches spent or a hold that starts after the restore clock
 rejects the load before replacing live modules. Send `IsHoldingJump` to continue
 a held jump after restore. A new press can spend a second launch.
 
+A spatial `Navigator` records `FaceMovement` and its `Turning` child. A
+standalone [NavTurning](NavTurning.md) uses the same schema. Version 1 records
+separate active and pending interpolation fractions, targets, pause state and
+the collision signal. A missing child preserves the existing module. An
+unversioned child cannot recover the two fractions and fails validation.
+
 Loading preserves active and buffered turns instead of resetting turning to
 idle. The host must resume from the recorded authoritative rotation with the
 same deterministic timestep. The turning controller's context, body-radius
@@ -244,8 +250,8 @@ The recorded Navigator branch includes:
 - current frame condition/request;
 - durable path-session intent;
 - steering settings/session state;
-- turning settings, active target/completion, buffered target/interpolation, and
-  collision auto-turn signal;
+- automatic facing, turning settings, active and buffered targets with
+  independent interpolation, and the collision signal;
 - motor and built-in locomotion state;
 - heightmap-grounding settings;
 - occupancy group identity.

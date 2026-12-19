@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Keep a spatial turn sequence or track the latest target
+
+Rebuild hosts and adapters together. Regenerate older snapshots containing
+`NavTurning`, including the spatial Navigator's `Turning` child. Schema 1 stores
+each turn's interpolation separately. An unversioned record cannot recover the
+original fraction after a successor overwrote it. A missing optional child still
+preserves the configured shell. Planar saves are unchanged. Keep `TurnRate`
+nonnegative. Standalone loads now enforce the same rule as Navigator loads.
+Pause with `turning.CanTurn = false`.
+
+Keep `turning.RequestTurnDirection(forward, target, fraction)` to buffer one
+successor. Its fraction no longer changes the turn in progress. For continuous
+tracking replace that call with
+`turning.RetargetTurnDirection(forward, target, fraction)`. Replace any
+zero-vector shortcut for positive Z with `Vector3d.Forward`. Angle checks
+compare directions directly, so a change in roll alone cannot start a turn.
+
+On a spatial Navigator, explicit input facing now tracks the latest target.
+Ordinary travel suggests a direction only when the module is enabled and idle
+with no pending turn. Set `navigator.FaceMovement = false` to keep control after
+arrival. Expect replay trajectories to change for these inputs. Upgrade all
+peers together and restart affected replays from a fresh checkpoint. See
+[NavTurning](site/guides/NavTurning.md).
+
 ### Restore complete actors and read the accepted drop
 
 Rebuild hosts and adapters together. Replace reads of spatial

@@ -4,6 +4,20 @@
 locomotion, traversal state, occupancy, and guided semantic actions. It remains
 abstract so hosts can supply their own traversal-state checks and integrations.
 
+## Face a target while moving
+
+A spatial `Navigator` normally faces travel when its turn and buffer are idle.
+To keep watching a target as you move, set `navigator.FaceMovement = false` and
+pass `facingDirection` to `ApplyInputTrekRequest` each frame. For guided travel,
+keep the route and call `navigator.Turning!.RetargetTurnDirection` before
+`Simulate()`. Use `navigator.Forward` and the direction to the target. Turning
+can continue even when you disable automatic facing.
+
+A nonzero explicit facing on the frame request replaces the current goal and any
+successor. To play a sequence instead, leave that input empty and use
+[buffered turns](NavTurning.md#buffered-and-active-state). Turning pauses when
+`CanTurn` is false. `Reset()` restores automatic movement facing.
+
 ## Follow an actor from a ferry to shore
 
 What happens when the route says “climb out” but the actor is still swimming?

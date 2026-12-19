@@ -229,14 +229,26 @@ public abstract partial class Navigator
             : (hints & TraversalTransitionLocomotionHints.PreserveClimbAfterCompletion) != 0;
     }
 
+    private void RequestFrameTurn()
+    {
+        if (!Turning!.CanTurn || !TryGetTurnDirection(_frameRequest, out Vector3d direction))
+            return;
+
+        // Explicit facing tracks the host's latest input. Travel only fills an idle slot.
+        if (TrekRequest.HasExplicitFacing(_frameRequest.FacingDirection))
+            Turning.RetargetTurnDirection(Forward, direction);
+        else if (FaceMovement && Turning.CanStartAutomaticTurn)
+            Turning.RequestTurnDirection(Forward, direction);
+    }
+
     /// <summary>
     /// Attempts to resolve the direction the object should try to face for the current frame.
     /// </summary>
     protected virtual bool TryGetTurnDirection(TrekRequest request, out Vector3d turnDirection)
     {
-        if (request.FacingDirection.HasValue && request.FacingDirection.Value != Vector3d.Zero)
+        if (TrekRequest.HasExplicitFacing(request.FacingDirection))
         {
-            turnDirection = request.FacingDirection.Value;
+            turnDirection = request.FacingDirection.GetValueOrDefault();
             return true;
         }
 

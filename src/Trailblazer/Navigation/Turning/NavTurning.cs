@@ -13,7 +13,7 @@ using FixedMathSharp;
 namespace Trailblazer.Navigation.Turning;
 
 /// <summary>
-/// The Turn class manages the character's rotation and turning functionality.
+/// Turns one actor toward an active spatial target with room for one buffered successor.
 /// </summary>
 public partial class NavTurning : IRecordable
 {
@@ -51,18 +51,14 @@ public partial class NavTurning : IRecordable
     public bool CanTurn = true;
 
     /// <summary>
-    /// The rotation interpolation rate per second, multiplied by the fixed timestep when no positive override is supplied.
+    /// Nonnegative interpolation rate per second, multiplied by the fixed step unless a request overrides it.
+    /// Use <see cref="CanTurn"/> to pause. A record with a negative rate cannot be loaded.
     /// </summary>
     public Fixed64 TurnRate = DefaultTurnRate;
 
-    /// <summary>
-    /// Buffered target rotation quaternion to apply on the next simulation frame.
-    /// </summary>
+    // Zero selects the live, time-scaled TurnRate. Each request owns its override.
+    private Fixed64 _activeInterpolation;
     private FixedQuaternion? _pendingTarget;
-
-    /// <summary>
-    /// Custom interpolation factor to override the default TurnRate for the next turn operation.
-    /// </summary>
     private Fixed64 _pendingInterpolation;
 
     /// <summary>
@@ -82,12 +78,15 @@ public partial class NavTurning : IRecordable
     #region Properties
 
     /// <summary>
-    /// Indicates whether the current turn operation has completed (i.e., the target rotation has been reached).
+    /// True when no interpolation is active, even if a successor is waiting.
     /// </summary>
     public bool TargetReached { get; private set; }
 
+    /// <summary>Whether one request is waiting for the next idle, enabled step.</summary>
+    public bool HasPendingTurn => _pendingTarget.HasValue;
+
     /// <summary>
-    /// The desired target rotation quaternion that the object is turning toward.
+    /// The active or most recent target. A buffered request does not change it.
     /// </summary>
     public FixedQuaternion TargetRotation { get; private set; }
 
@@ -132,12 +131,8 @@ public partial class NavTurning : IRecordable
     internal void OnInitialize(Fixed64 radius)
     {
         _radius = radius;
-        TargetReached = true;
         TargetRotation = FixedQuaternion.Identity;
-
-        _pendingTarget = null;
-        _pendingInterpolation = Fixed64.Zero;
-        _isColliding = false;
+        CancelTurn();
     }
 
     /// <summary>Updates body-radius thresholds without resetting active turn state.</summary>
@@ -159,42 +154,27 @@ public partial class NavTurning : IRecordable
         out FixedQuaternion appliedRotation)
     {
         appliedRotation = FixedQuaternion.Identity;
-        // 1) Preconditions
-        if (!CanTurn) return false;
+        if (!CanTurn)
+            return false;
 
-        // 2) If we’re idle (finished last turn):
         if (TargetReached)
         {
-            // 2a) Phase-2: consume a buffered turn (if any) *and continue* to rotation
-            if (_pendingTarget.HasValue)
+            if (!_pendingTarget.HasValue)
             {
-                TargetRotation = _pendingTarget.Value;
-                _pendingTarget = null;
-                TargetReached = false;
-                // **no return** here — we want to immediately start turning
+                CheckAutoTurn(position, lastPosition, forward);
+                return false;
             }
-            // 2b) Phase-1: no buffer yet, check for collision and buffer, then bail
-            else
-            {
-                CheckAutoTurn(
-                    position,
-                    lastPosition,
-                    forward);
-                return false;    // only here do we exit early
-            }
+
+            StartTurn(_pendingTarget.Value, _pendingInterpolation);
         }
 
-        // 3) Mid-turn (or just consumed buffer): do the Slerp
-        var t = _pendingInterpolation > Fixed64.Zero
-                    ? _pendingInterpolation
-                    : TurnRate * DeltaTime;
-        t = FixedMath.Clamp(t, Fixed64.Zero, Fixed64.One);
-
+        var t = _activeInterpolation > Fixed64.Zero
+            ? _activeInterpolation
+            : FixedMath.Clamp(TurnRate * DeltaTime, Fixed64.Zero, Fixed64.One);
         var next = FixedQuaternion.Slerp(rotation, TargetRotation, t);
 
         if (FixedQuaternion.Angle(next, TargetRotation) <= _arriveThresholdAngle)
         {
-            // we’ve arrived
             appliedRotation = TargetRotation;
             StopTurn();
         }
@@ -214,7 +194,6 @@ public partial class NavTurning : IRecordable
     {
         if (!_isColliding) return;
 
-        // 1) compute delta first
         Vector3d delta = position - lastPosition;
         if (delta.MagnitudeSquared < GetCollisionTurnThreshold())
         {
@@ -222,15 +201,18 @@ public partial class NavTurning : IRecordable
             return;
         }
 
-        Func<bool>? canTurnOnCollision = CanTurnOnCollision;
-        if (canTurnOnCollision != null && !canTurnOnCollision())
+        if (!AllowCollisionTurn())
             return;
 
-        // 2) now we know we’ll actually turn
         _isColliding = false;
-        delta.NormalizeInPlace();
         RequestTurnDirection(curDirection, delta);
     }
+
+    // Recheck after calling the host. It may cancel, pause or submit a higher-priority turn.
+    private bool AllowCollisionTurn() =>
+        (CanTurnOnCollision?.Invoke() ?? true) && _isColliding && CanStartAutomaticTurn;
+
+    internal bool CanStartAutomaticTurn => CanTurn && TargetReached && !HasPendingTurn;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Fixed64 GetCollisionTurnThreshold()
@@ -240,7 +222,8 @@ public partial class NavTurning : IRecordable
     }
 
     /// <summary>
-    /// Buffers a new turn request toward the given target direction if the required angle exceeds the minimum threshold.
+    /// Buffers a direction, replacing only the waiting request. Zero directions and tiny changes are ignored.
+    /// A positive interpolation fraction overrides the per-step rate and is capped at one.
     /// </summary>
     public void RequestTurnDirection(
         Vector3d curDirection,
@@ -250,31 +233,87 @@ public partial class NavTurning : IRecordable
         if (!NeedsTurn(curDirection, targetDirection))
             return;
 
-        _pendingInterpolation = interpolation ?? Fixed64.Zero;
         _pendingTarget = FixedQuaternion.FromDirection(targetDirection);
+        _pendingInterpolation = ClampOverride(interpolation);
     }
 
     /// <summary>
-    /// Determines whether the angular difference between the current forward and a desired target direction exceeds the minimum threshold.
+    /// Replaces the active goal and discards queued and collision intent. An already aligned goal
+    /// ends the turn. Zero directions leave all work intact. Rotation changes only on an enabled step.
     /// </summary>
+    public void RetargetTurnDirection(
+        Vector3d curDirection,
+        Vector3d targetDirection,
+        Fixed64? interpolation = null)
+    {
+        if (!TryMeasureAngle(curDirection, targetDirection, out var angle))
+            return;
+
+        StartTurn(FixedQuaternion.FromDirection(targetDirection), ClampOverride(interpolation));
+        _isColliding = false;
+        if (angle <= _minTurnRequiredAngle)
+            StopTurn();
+    }
+
+    private void StartTurn(FixedQuaternion target, Fixed64 interpolation)
+    {
+        TargetRotation = target;
+        _activeInterpolation = interpolation;
+        TargetReached = false;
+        _pendingTarget = null;
+        _pendingInterpolation = Fixed64.Zero;
+    }
+
+    private static Fixed64 ClampOverride(Fixed64? interpolation) =>
+        FixedMath.Clamp(interpolation.GetValueOrDefault(), Fixed64.Zero, Fixed64.One);
+
+    /// <summary>Whether two nonzero directions differ by more than the minimum angle in degrees.</summary>
     public static bool NeedsTurn(
         Vector3d currentForward,
         Vector3d targetDirection,
-        Fixed64? minAngle = null)
-    {
-        FixedQuaternion currentRotation = FixedQuaternion.FromDirection(currentForward);
-        FixedQuaternion targetRotation = FixedQuaternion.FromDirection(targetDirection);
-
-        Fixed64 angle = FixedQuaternion.Angle(currentRotation, targetRotation);
-        bool withinTurn = angle <= (minAngle ?? _minTurnRequiredAngle);
-
-        return !withinTurn;
-    }
+        Fixed64? minAngle = null) =>
+        TryMeasureAngle(currentForward, targetDirection, out var angle)
+        && angle > (minAngle ?? _minTurnRequiredAngle);
 
     /// <summary>
-    /// Marks the current turn operation as complete, allowing new turns to be requested.
+    /// Checks two nonzero directions against a tolerance in degrees, independent of turn requests.
+    /// Supply the last accepted forward vector. The default is the request threshold.
     /// </summary>
-    public void StopTurn() => TargetReached = true;
+    public static bool IsAligned(
+        Vector3d currentForward, Vector3d targetDirection, Fixed64? toleranceDegrees = null) =>
+        TryMeasureAngle(currentForward, targetDirection, out var angle)
+        && angle <= (toleranceDegrees ?? _minTurnRequiredAngle);
+
+    private static bool TryMeasureAngle(Vector3d forward, Vector3d target, out Fixed64 angle)
+    {
+        angle = default;
+        if (forward == Vector3d.Zero || target == Vector3d.Zero)
+            return false;
+
+        // A dot product alone can round to one for distinct headings. The cross product
+        // retains the small angle without introducing roll from independent rotations.
+        forward = forward.Normalized;
+        target = target.Normalized;
+        angle = FixedMath.RadToDeg(FixedMath.Atan2(
+            Vector3d.Cross(forward, target).Magnitude, Vector3d.Dot(forward, target)));
+        return true;
+    }
+
+    /// <summary>Ends only the active interpolation. A buffered successor can start on the next enabled step.</summary>
+    public void StopTurn()
+    {
+        TargetReached = true;
+        _activeInterpolation = Fixed64.Zero;
+    }
+
+    /// <summary>Stops turning and clears the buffered request and deferred collision signal.</summary>
+    public void CancelTurn()
+    {
+        StopTurn();
+        _pendingTarget = null;
+        _pendingInterpolation = Fixed64.Zero;
+        _isColliding = false;
+    }
 
     /// <summary>
     /// Signals that a collision has occurred and an auto-turn should be evaluated on the next call to <see cref="TrySimulateTurn"/>.
@@ -287,6 +326,8 @@ public partial class NavTurning : IRecordable
     /// <inheritdoc />
     public void RecordData(IChronicler chronicler)
     {
+        int schemaVersion = 1;
+        Fixed64 activeInterpolation = _activeInterpolation;
         bool canTurn = CanTurn;
         Fixed64 turnRate = TurnRate;
         bool targetReached = TargetReached;
@@ -294,6 +335,8 @@ public partial class NavTurning : IRecordable
         FixedQuaternion? pendingTarget = _pendingTarget;
         Fixed64 pendingInterpolation = _pendingInterpolation;
         bool isColliding = _isColliding;
+        RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
+        RecordValues.Look(chronicler, ref activeInterpolation, "ActiveInterpolation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref canTurn, "CanTurn", true);
         RecordValues.Look(chronicler, ref turnRate, "TurnRate", DefaultTurnRate);
         RecordValues.Look(chronicler, ref targetReached, "TargetReached", true);
@@ -303,8 +346,15 @@ public partial class NavTurning : IRecordable
         RecordValues.Look(chronicler, ref isColliding, "IsColliding", false);
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            ChronicleGuard.ThrowIfTrue(schemaVersion != 1,
+                message: "Serialized turn schema is missing or unsupported.");
+            ChronicleGuard.ThrowIfTrue(turnRate < Fixed64.Zero,
+                message: "Serialized turn rate must be non-negative.");
+            ValidateOverride(activeInterpolation, !targetReached);
+            ValidateOverride(pendingInterpolation, pendingTarget.HasValue);
             ChronicleGuard.ThrowIfTrue(targetRotation == FixedQuaternion.Zero || pendingTarget == FixedQuaternion.Zero,
                 message: "Serialized turn rotations must be nonzero.");
+            _activeInterpolation = activeInterpolation;
             CanTurn = canTurn;
             TurnRate = turnRate;
             TargetReached = targetReached;
@@ -314,4 +364,9 @@ public partial class NavTurning : IRecordable
             _isColliding = isColliding;
         }
     }
+
+    private static void ValidateOverride(Fixed64 fraction, bool hasTarget) =>
+        ChronicleGuard.ThrowIfTrue(fraction < Fixed64.Zero || fraction > Fixed64.One
+            || (!hasTarget && fraction != Fixed64.Zero),
+            message: "A turn override must be a fraction in [0, 1] and requires a target.");
 }

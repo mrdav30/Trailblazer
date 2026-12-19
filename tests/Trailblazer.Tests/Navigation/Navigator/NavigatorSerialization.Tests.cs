@@ -101,6 +101,7 @@ public class NavigatorSerializationTests : IDisposable
 
         using JsonDocument document = JsonDocument.Parse(json);
         document.RootElement.GetProperty("SchemaVersion").GetInt32().Should().Be(11);
+        document.RootElement.GetProperty("Turning").GetProperty("SchemaVersion").GetInt32().Should().Be(1);
         JsonElement session = document.RootElement.GetProperty("PathSession");
         session.GetProperty("SchemaVersion").GetInt32().Should().Be(2);
         session.TryGetProperty("ArrivalRadius", out _).Should().BeTrue();
@@ -148,6 +149,39 @@ public class NavigatorSerializationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RestoredZeroFacingCannotPromoteTravelOverAnExplicitTurn(bool useMemoryPack)
+    {
+        var source = CreateNavigator(Vector3d.Zero);
+        var target = CreateNavigator(Vector3d.Right);
+        try
+        {
+            source.FaceMovement = false;
+            source.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, Vector3d.Backward);
+            source.Turning!.RequestTurnDirection(source.Forward, Vector3d.Left, Fixed64.One);
+            var payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
+            payload = SerializationUtility.SetPayloadValue<Vector3d?>(
+                payload, useMemoryPack, Vector3d.Zero, "FrameRequest", "FacingDirection");
+
+            SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
+            TestWorld.Context.Simulate();
+            target.Simulate();
+            target.CommitFrameMotion();
+            TestWorld.Context.LateSimulate();
+
+            target.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
+        }
+        finally
+        {
+            source.Reset();
+            target.Reset();
+        }
+    }
+
+    [Theory]
     [InlineData("TargetRotation")]
     [InlineData("PendingTarget")]
     public void Restore_ShouldRejectZeroTurningRotationsBeforeChangingPose(string field)
@@ -163,12 +197,14 @@ public class NavigatorSerializationTests : IDisposable
 
     [Theory]
     [InlineData(false, "SchemaVersion")]
+    [InlineData(false, "TurningSchema")]
     [InlineData(false, "JumpSchema")]
     [InlineData(false, "JumpStartTime")]
     [InlineData(false, "IsInitialized")]
     [InlineData(false, "Water")]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true, "SchemaVersion")]
+    [InlineData(true, "TurningSchema")]
     [InlineData(true, "JumpSchema")]
     [InlineData(true, "JumpStartTime")]
     [InlineData(true, "IsInitialized")]
@@ -177,10 +213,12 @@ public class NavigatorSerializationTests : IDisposable
     public void InvalidRecordsRejectWithoutDiscardingPreparedShellMotion(bool useMemoryPack, string defect)
     {
         var source = CreateNavigator(new Vector3d(4, 0, 4));
+        source.FaceMovement = false;
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
         payload = defect switch
         {
             "SchemaVersion" => SerializationUtility.SetPayloadValue(payload, useMemoryPack, 8, "SchemaVersion"),
+            "TurningSchema" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Turning", "SchemaVersion"),
             "IsInitialized" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", defect),
             "Water" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", defect),
             _ => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", "Jump",
@@ -196,6 +234,7 @@ public class NavigatorSerializationTests : IDisposable
             NavMotor motor = target.Motor!;
             Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, payload, useMemoryPack));
             Assert.Equal(before, target.Position);
+            Assert.True(target.FaceMovement);
             Assert.Same(motor, target.Motor);
             Assert.True(motor.TraversalInProgress);
             target.CommitFrameMotion();
@@ -746,6 +785,7 @@ public class NavigatorSerializationTests : IDisposable
     public void RoundTrip_ShouldContinueActiveTurningAfterNavigatorLoad(bool useMemoryPack)
     {
         var source = CreateNavigator(new Vector3d(2, 0, 2));
+        source.FaceMovement = false;
         NavTurning sourceTurning = TestRequire.NotNull(source.Turning);
         sourceTurning.TurnRate = Fixed64.FromFraction(7, 20);
         sourceTurning.RequestTurnDirection(source.Forward, Vector3d.Right, interpolation: Fixed64.Half);
@@ -754,11 +794,13 @@ public class NavigatorSerializationTests : IDisposable
 
         sourceTurning.TargetReached.Should().BeFalse();
         sourceTurning.TargetRotation.Should().NotBe(FixedQuaternion.Identity);
+        sourceTurning.RequestTurnDirection(source.Forward, Vector3d.Left, interpolation: Fixed64.One);
 
         var target = CreateNavigator(new Vector3d(-4, 0, -4), profile: source.NavigationProfile);
         SerializationUtility.PopulateRecord(target, SerializationUtility.SerializeRecord(source, useMemoryPack), useMemoryPack);
         NavTurning targetTurning = TestRequire.NotNull(target.Turning);
 
+        target.FaceMovement.Should().BeFalse();
         AssertTurningStateMatches(sourceTurning, targetTurning);
         target.Rotation.Should().Be(source.Rotation);
         FixedQuaternion restoredRotation = target.Rotation;
@@ -773,6 +815,8 @@ public class NavigatorSerializationTests : IDisposable
             target.Forward.Should().Be(source.Forward);
             AssertTurningStateMatches(sourceTurning, targetTurning);
         }
+        targetTurning.TargetReached.Should().BeFalse("the buffered turn must not accelerate the active turn");
+        targetTurning.HasPendingTurn.Should().BeTrue();
         target.Rotation.Should().NotBe(restoredRotation, "restoring an active turn must not leave it idle");
     }
 
@@ -1508,6 +1552,7 @@ public class NavigatorSerializationTests : IDisposable
         actual.CanTurn.Should().Be(expected.CanTurn);
         actual.TurnRate.Should().Be(expected.TurnRate);
         actual.TargetReached.Should().Be(expected.TargetReached);
+        actual.HasPendingTurn.Should().Be(expected.HasPendingTurn);
         actual.TargetRotation.Should().Be(expected.TargetRotation);
     }
 }

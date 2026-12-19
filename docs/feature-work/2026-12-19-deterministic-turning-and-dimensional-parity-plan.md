@@ -1,6 +1,6 @@
 # Deterministic Turning and Dimensional Parity
 
-**Planned.** Start with [Phase 1](#phase-1--separate-active-and-buffered-requests).
+**Phase 1 in review.** Next, [commit the accepted spatial turn](#phase-2--commit-the-accepted-spatial-turn).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -71,33 +71,64 @@ first voluntary movement on step 18. Use fixed-point inputs throughout.
 
 ## Phase 1 — Separate active and buffered requests
 
-Start in [NavTurning](../../src/Trailblazer/Navigation/Turning/NavTurning.cs).
-Today the active interpolation reads `_pendingInterpolation`. Buffering a
-successor can change the current turn's rate. The existing
-[round-trip test](../../tests/Trailblazer.Tests/Navigation/Turning/NavTurningSerialization.Tests.cs)
-even expects the first target to finish immediately after a faster request.
+[NavTurning](../../src/Trailblazer/Navigation/Turning/NavTurning.cs) now
+keeps a separate interpolation override for each request. On `5598884f`,
+queuing an immediate left turn after a half-step right accelerated the
+next rightward step to 90° instead of 67.5°. The direct control and
+[paused replay](../../tests/Trailblazer.Tests/Navigation/Turning/NavTurningSerialization.Tests.cs)
+now agree through arrival. The successor starts on the next enabled step.
 
-- First reproduce with two identical half-interpolated right turns. Queue
-  an immediate left turn on only one. Their next rightward steps should
-  match exactly, including after restore. Update the old expectation with
-  the intentional behavior change.
-- Keep at most one active request and one successor. Capture each target
-  and its interpolation override together. Preserve buffered sequencing
-  for existing requests. A newer buffered request replaces only the
-  successor. An explicit retarget replaces the active goal and clears
-  obsolete queued intent. Use retargeting for continuous tracking.
-  Verify that ordinary guidance cannot overwrite an explicit host turn
-  or silently refill a cancelled queue while automatic facing is disabled.
-- Distinguish active, pending and aligned. Preserve the documented meaning
-  of `TargetReached` for existing callers. Pausing freezes progress.
-  `StopTurn()` ends the active turn and preserves its successor. Provide
-  one clear cancellation operation that also clears deferred collision intent.
-- Test a target that moves back into tolerance, identical requests, tiny
-  changes, zero direction and a paused or cancelled turn. A rejected input
-  must leave valid work intact. A successor starts on the next eligible step.
+- Use [buffering](../site/guides/NavTurning.md#buffered-and-active-state)
+  for a sequence and retarget for tracking. Stop preserves a successor.
+  Cancel drops both requests and deferred collision work. A zero direction
+  leaves valid work intact. An aligned retarget retires obsolete intent.
+- `TargetReached` means no active interpolation. Check `HasPendingTurn`
+  separately. `IsAligned` uses the supplied headings, independent of the
+  queue. Comparing canonical rotations gave 120° for perpendicular Right
+  and Up. Using only a cosine lost a 1/100,000 sideways offset at zero
+  tolerance. The cross and dot products retain both angle and quadrant.
+- [Navigator](../site/guides/Navigator.md#face-a-target-while-moving)
+  tracks explicit facing. Ordinary travel suggests a goal only while
+  enabled and idle with no successor. `FaceMovement = false` lets a
+  host hold a heading while following a route. A restored zero facing
+  follows the same rule as a zero supplied by the host.
+- [Migration](../MIGRATION.md#unreleased) covers the new turning record
+  and trajectory changes. Phase 2 still owns the gap between interpolation
+  finishing and physics accepting the result. Extract shared request
+  state and validation when the second dimension consumes them.
 
-Use the spatial caller first. Extract shared request state and validation
-as the second dimension consumes them. Keep native orientation math local.
+### Phase 1 verification
+
+- The live control and both transports reproduced the accelerated turn.
+  Independent reviews also exposed the perpendicular and tiny angle cases
+  and the restored zero-facing bypass. The regressions passed after fixes.
+- With the develop CI source pins, Windows and Linux each passed 4,521 core
+  and 210 adapter tests in Release, 4,326 and 190 in ReleaseLean. Both
+  targets built and both assemblies passed all four raw 100% coverage
+  gates. The new turning methods stay at or below complexity 10.
+- The [turret example](../site/guides/NavTurning.md#request-then-simulate)
+  produced identical output in both profiles. DocFX with warnings as errors,
+  Pages validation, repository links and formatting passed.
+
+### Phase 1 frame costs
+
+Compared `5598884f` with the final source on Windows x64, .NET 10 Release,
+32 Hz, with the same CI pins. Each scenario used 64 paired batches of
+4,096 actor-frames, alternating build order and reversing load order.
+All warm samples allocated 0 B. Median paired time changes for **one /
+64 actors** were −14.1% / −15.2% for immediate tracking, −16.5% / −15.8%
+across the seam, −13.7% / −15.2% for blocked travel, −6.8% / −8.7% walking
+and −10.1% / −15.7% swimming at a quarter turn. Disabled turning skipped
+work. Idle and direct motor yaw controls varied with run or load order.
+
+For alternating left/right facing at one eighth per step, the old controller
+kept chasing a stale heading. Following the latest input cost 12.8% more
+per 64-actor frame than that different trajectory (12.7% on repeat).
+Calling `StopTurn()` before each old request reproduced the new trajectory.
+Against that matched control, tracking took 7.4% / 8.9% less time
+(6.2% / 8.5% less over 56 longer pairs). Retain both comparisons in
+Phase 8. Recheck accepted rotation, active targets and allocations when
+Phase 2 changes the commit boundary.
 
 ## Phase 2 — Commit the accepted spatial turn
 

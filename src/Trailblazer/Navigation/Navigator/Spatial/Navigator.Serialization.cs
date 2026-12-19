@@ -82,6 +82,7 @@ public abstract partial class Navigator
         Vector3d acceleration = isLoading ? Vector3d.Zero : _acceleration;
         Guid globalId = isLoading ? Guid.Empty : _globalId;
         byte occupantGroupId = isLoading ? (byte)1 : _occupantGroupId;
+        bool faceMovement = FaceMovement;
         bool isLockedOn = !isLoading && _isLockedOn;
         Fixed64 stuckThresholdSpeed = isLoading ? Fixed64.Zero : _stuckThresholdSpeed;
         bool isGuided = !isLoading && _isGuided;
@@ -97,6 +98,7 @@ public abstract partial class Navigator
         RecordValues.Look(chronicler, ref acceleration, "Acceleration", Vector3d.Zero);
         RecordValues.Look(chronicler, ref globalId, "GlobalId", Guid.Empty);
         RecordValues.Look(chronicler, ref occupantGroupId, "OccupantGroupId", (byte)1);
+        RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", true);
         RecordValues.Look(chronicler, ref isLockedOn, "IsLockedOn", false);
         RecordValues.Look(chronicler, ref stuckThresholdSpeed, "StuckThresholdSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref isGuided, "IsGuided", false);
@@ -136,6 +138,7 @@ public abstract partial class Navigator
             _acceleration = acceleration;
             _globalId = globalId;
             _occupantGroupId = occupantGroupId;
+            FaceMovement = faceMovement;
             _isLockedOn = isLockedOn;
             _stuckThresholdSpeed = stuckThresholdSpeed;
             _isGuided = isGuided;
@@ -196,9 +199,6 @@ public abstract partial class Navigator
         {
             var turning = new NavTurning(context, Radius);
             RecordDeep.Look(chronicler, ref turning, "Turning");
-            ChronicleGuard.ThrowIfTrue(
-                turning.TurnRate < Fixed64.Zero,
-                message: "Serialized turn rate must be non-negative.");
         }
 
         if (_motor != null)

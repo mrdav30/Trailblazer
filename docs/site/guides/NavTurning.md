@@ -1,54 +1,52 @@
 # NavTurning
 
-`NavTurning` converts a desired direction into deterministic fixed-step
-rotation. It buffers one requested target, interpolates toward it, detects
-arrival, and can optionally create a turn after a collision.
-
-Most applications should let `Navigator` drive turning. Use `NavTurning`
-directly only when the host needs facing control without the full Navigator
-lifecycle.
+A turret can track a scout without a motor or a navigation map. Give
+`NavTurning` the turret's current facing, update the aim each fixed step and
+apply the returned rotation. A spatial [Navigator](Navigator.md) owns the same
+module when you want to combine aiming with travel.
 
 ## What the host supplies
 
-Turning works from snapshots rather than an engine interface. Each update uses:
-
-- current world position;
-- previous world position;
-- current forward direction;
-- current rotation.
-
-If `TrySimulateTurn(...)` returns `true`, apply the returned quaternion. A
-`false` result means no rotation should be applied for that frame.
+Supply the current rotation and forward direction from the same accepted pose.
+Supply the current and previous positions so a collision response can use actual
+displacement. A stationary turret can use zero for both.
 
 ## Request, then simulate
 
-A turn request is buffered. It does not rotate the body immediately.
+Run this example in a .NET console project with Trailblazer installed. The
+turret tracks a moving target for eight fixed frames. The host accepts each turn
+in full.
 
 ```csharp
-var turning = new NavTurning(context, bodyRadius);
+using System;
+using FixedMathSharp;
+using Trailblazer;
+using Trailblazer.Navigation.Turning;
 
-turning.RequestTurnDirection(currentForward, desiredForward);
+using var context = TrailblazerWorldContext.CreateOwned();
+var turning = new NavTurning(context, Fixed64.One);
+var rotation = FixedQuaternion.Identity;
 
-if (turning.TrySimulateTurn(
-        position,
-        lastPosition,
-        currentForward,
-        currentRotation,
-        out FixedQuaternion appliedRotation))
+for (int frame = 0; frame < 8; frame++)
 {
-    currentRotation = appliedRotation;
+    context.Simulate();
+    var forward = rotation.Rotate(Vector3d.Forward);
+    var toScout = new Vector3d(frame + 1, 0, 4);
+    turning.RetargetTurnDirection(forward, toScout, Fixed64.Half);
+    if (turning.TrySimulateTurn(Vector3d.Zero, Vector3d.Zero, forward,
+        rotation, out var next))
+        rotation = next;
+    context.LateSimulate();
+    Console.WriteLine(rotation.Rotate(Vector3d.Forward));
 }
 ```
 
-The example variables are host snapshots. In a real integration, call
-`TrySimulateTurn(...)` once per fixed step and apply the returned rotation to
-the authoritative body.
-
-`RequestTurnDirection(...)` accepts an optional interpolation override. When no
-positive override is supplied, turning uses `TurnRate * context.DeltaTime`.
-Interpolation is clamped to the closed range `[0, 1]`. `TurnRate` controls the
-fraction of the remaining turn applied over time; it is not an angular speed in
-degrees per second.
+A `false` result means keep your rotation. The example turns halfway through the
+remaining angle each step. Pass `Fixed64.One` to finish on the next enabled
+step. Both request methods cap a positive override at one. With no positive
+override, each step uses `TurnRate * context.DeltaTime` clamped to [0, 1]. The
+default rate is one eighth per second. It controls a fraction of the remaining
+rotation rather than a speed in degrees per second.
 
 ## Simulation turning versus visual smoothing
 
@@ -57,11 +55,10 @@ quaternion interpolation determines authoritative facing, so it is part of the
 deterministic simulation. The same inputs and interpolation settings must be
 used on every peer.
 
-A host may separately interpolate a visual transform between committed
-simulation snapshots to smooth rendering. Keep that presentation state separate:
-do not feed it back as Navigator position/rotation, motor finalization input, or
-collision-turn movement. Render-frame timing must not control simulation turning
-or platform motion.
+A host can interpolate a visual transform between committed simulation snapshots
+to smooth rendering. Keep presentation separate. Use only simulation snapshots
+for Navigator position and rotation, motor finalization and collision movement.
+Render timing must never control turning or platform motion.
 
 The distinction is what interpolation changes: smoothing a displayed pose is
 host presentation; changing an authoritative pose is simulation behavior and
@@ -69,33 +66,48 @@ must follow the fixed-step contract.
 
 ## Small changes are ignored
 
-`NeedsTurn(...)` compares current and requested facing and ignores differences
-within the minimum angle. This prevents tiny steering changes from producing
-visible jitter or endless turn requests.
+Use `NavTurning.IsAligned(forward, toScout, (Fixed64)5)` to check whether your
+**accepted** facing is within five degrees of the target. This works before the
+first turn and ignores queued work. You can use the result to decide when to
+move or fire. Both directions must be nonzero. Their lengths can differ.
 
-You can call the static helper before coordinating your own facing logic:
-
-```csharp
-if (NavTurning.NeedsTurn(currentForward, desiredForward))
-    turning.RequestTurnDirection(currentForward, desiredForward);
-```
-
-`RequestTurnDirection(...)` already performs the same check, so the extra call
-is needed only when the host wants to make another decision from the result.
+By default, `IsAligned` and `NeedsTurn` compare the angle between headings
+against the same small threshold (about 0.036°). With a zero direction both
+queries return false and both request methods leave existing work intact. Use
+`Vector3d.Forward` to ask for positive Z.
 
 ## Buffered and active state
 
-`TargetReached` means no interpolation is currently active. It does not promise
-that no buffered request is waiting to start.
+Use `RequestTurnDirection` for a sequence. In this fragment, a second request
+arrives **during** a right turn.
 
-When an idle update finds a buffered target, that same update promotes it and
-begins interpolation. `TargetRotation` then exposes the active target.
+```csharp
+turning.RequestTurnDirection(forward, Vector3d.Right, Fixed64.Half);
+if (turning.TrySimulateTurn(position, lastPosition, forward, rotation, out var next))
+{
+    rotation = next;
+    forward = rotation.Rotate(Vector3d.Forward);
+}
+turning.RequestTurnDirection(forward, Vector3d.Left, Fixed64.One);
+```
 
-`StopTurn()` marks the active interpolation complete. It does not clear a
-buffered request that has not started yet, so a later update may still consume
-that request.
+The right turn keeps its half steps. The left turn starts on the first enabled
+step after the right turn finishes and completes in one step. Another valid
+buffered request replaces only the waiting turn. Requests inside the threshold
+leave the buffer alone.
 
-Only one target is buffered. `NavTurning` is not a queue.
+Use `RetargetTurnDirection` for tracking. It replaces the active goal and clears
+the buffer and deferred collision. If the target comes back within the
+threshold, the actor stops turning immediately.
+
+| Read or change    | Effect                                                             |
+| ----------------- | ------------------------------------------------------------------ |
+| `TargetReached`   | No interpolation is active. This can also mean a turn was stopped. |
+| `TargetRotation`  | The active or most recent goal. Buffering leaves it unchanged.     |
+| `HasPendingTurn`  | One request is waiting to start.                                   |
+| `CanTurn = false` | Pause progress. Direct requests can still edit the work.           |
+| `StopTurn()`      | End the active turn and keep its successor.                        |
+| `CancelTurn()`    | Clear active, waiting and deferred collision work.                 |
 
 ## Collision-driven turning
 
@@ -105,7 +117,7 @@ not rotate immediately.
 On a later idle update, turning compares the frame's actual movement with a
 radius- and frame-rate-derived threshold. When the movement is large enough, it
 buffers a turn toward that movement direction. The following update may then
-begin rotation.
+begin rotation. This fragment uses the same host snapshots as a manual turn.
 
 ```csharp
 turning.NotifyCollision();
@@ -129,22 +141,29 @@ the notification remains at the host-facing orchestration boundary.
 
 ## Navigator integration
 
-Navigator owns the normal order:
+Let the controller advance turning once in `Simulate()`. Follow with
+`CommitFrameMotion()` and read the resulting pose. Never step the same module
+again yourself.
 
-1. steering produces a desired movement direction;
-2. Navigator buffers that direction on `Turning`;
-3. Navigator advances turning once;
-4. `CommitFrameMotion()` applies the frame's rotation state.
+- A nonzero `facingDirection` on an input request retargets every enabled frame.
+  Use it for backpedaling or tracking.
+- Ordinary movement and route guidance suggest a turn only when enabled and idle
+  with no waiting request. They do not queue past headings.
+- Set `navigator.FaceMovement = false` to hold a heading after arrival while
+  continuing to move. Explicit aiming and collision responses still work. Veto
+  collision turns separately if needed.
 
-Do not independently simulate `navigator.Turning` in the same frame. Use
-`navigator.Simulate()` and `navigator.CommitFrameMotion()` so steering, motor,
-and turning remain coordinated.
+A host that can reject rotation should test alignment against the accepted
+forward vector after commit. `TargetReached` describes interpolation and can be
+true even when the body did not accept the final turn.
 
 ## Serialization
 
-Navigator persistence records public turning configuration and state through
-Chronicler. The owning context is restored separately and must already be
-available when the existing Navigator shell is populated.
+Restore into an initialized module with the same fixed clock and accepted pose.
+For a Navigator, restore the owning controller once. See
+[serialization](Serialization.md#transactional-load) for the saved fields and
+[migration](https://github.com/mrdav30/Trailblazer/blob/main/docs/MIGRATION.md#unreleased)
+for older saves.
 
 ## Common mistakes
 

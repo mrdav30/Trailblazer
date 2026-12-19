@@ -23,9 +23,9 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
-  - Run turning independently or through either Navigator. Start by
-    separating active and buffered requests, then verify accepted facing
-    and show how a host can turn before moving without losing its route.
+  - Spatial turns now keep separate active and buffered requests. Next,
+    commit the accepted orientation before advancing a successor. Then
+    bring the same standalone and controller choices to planar actors.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

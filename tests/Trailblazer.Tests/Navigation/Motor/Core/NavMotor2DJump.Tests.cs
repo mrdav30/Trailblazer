@@ -148,6 +148,31 @@ public sealed class NavMotor2DJumpTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReleasingMoveBrakesToRestWithoutInterruptingAHeldJump(bool capped)
+    {
+        using var context = CreateContext(16);
+        context.Forces.TerminalVelocity = capped ? (Fixed64)53 : null;
+        var profile = new LocomotionProfile2D(Settings)
+            .WithMove(new MoveLocomotion2D((Fixed64)32, (Fixed64)16, maxGroundBraking: (Fixed64)16))
+            .WithJump(new JumpLocomotion2D(Fixed64.One, Fixed64.Half, Fixed64.Zero));
+        var motor = new NavMotor2D(context, NavigationMode2D.SideView, Floor(default), profile);
+        Step(context, motor, new TrekRequest2D(Vector2d.Right, false));
+
+        // Release at speed two. The launch still travels one braking step before X comes to rest.
+        int[] heights = { 4, 8, 12, 16, 20, 23, 25, 26, 26, 25, 23, 20, 16, 11, 5, 0, 0 };
+        for (int frame = 0; frame < heights.Length; frame++)
+        {
+            Step(context, motor, frame == 0 ? Launch : frame <= 4 ? Hold : default);
+            Assert.Equal(frame == 0 ? Vector2d.Right : Vector2d.Zero, motor.Handler.MoveVelocity);
+            Assert.Equal(Fixed64.FromFraction(3, 16), motor.Pose.Center.X);
+            Assert.Equal(Fixed64.FromFraction(heights[frame], 16), motor.Pose.Center.Y);
+            Assert.Equal(frame >= 15, motor.IsGrounded);
+        }
+    }
+
+    [Theory]
     [InlineData(false, 17)]
     [InlineData(true, 33)]
     public void TunedJumpMatchesTheSpatialArc(bool held, int peakSixteenths)

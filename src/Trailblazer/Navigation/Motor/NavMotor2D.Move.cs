@@ -27,9 +27,9 @@ public sealed partial class NavMotor2D
     private Vector2d PrepareMove(Vector2d center, in TrekRequest2D input, bool controlled,
         bool hasGuidance, MoveLocomotion2D tuning, Fixed64 deltaTime)
     {
-        if (hasGuidance && !input.Move.HasValue)
+        if (!input.Move.HasValue && (hasGuidance || Handler.MoveVelocity == Vector2d.Zero))
         {
-            // The guide already bounded and proved this displacement. Waiting and arrival stay still.
+            // A guide already bounded this step. Without guidance, only a moving actor needs to brake.
             if (center == Pose.Center)
                 _preparedMove = default;
             return center;

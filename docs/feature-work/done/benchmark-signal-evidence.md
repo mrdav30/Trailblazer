@@ -4,6 +4,113 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-021 - Isolate tuned side-view Jump time
+
+**Resolved 2026-12-19.** A tuned jump with no horizontal input still paid
+for gradual Move on every frame. The same work appeared on a short jump
+when gradual Move was enabled. This cost predates shared world forces.
+
+#### Reproduce the comparison
+
+Run the [three jump profiles](#matching-the-arc) on WSL Linux x64 with
+.NET 10.0.7 Release, `UseLocalLsfStack=true` and concurrent GC off. Use
+the same sibling builds for every revision. Warm 128 cycles of 32 frames
+at 16 Hz and gravity 16. Use a single timer around complete cycles,
+including one simulation and late simulation per frame for the whole
+group. Give each actor its own modules. Reverse case order and alternate
+revisions on CPUs 2 and 3.
+
+- Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 4096 settings match tuned`
+  for one actor. Use 256 cycles for 64 actors (524,288 actor-frames).
+- In a separate pass, time launch, airborne motion, landing and grounded
+  idle in four contiguous blocks per cycle. For tuned Jump these are
+  indices 0, 1–14, 15 and 16–31. Include cooldown in the idle measurement.
+- Compare uncapped fall with a limit of 53. Set it on Fall in `3233abff`
+  and on the world from Phase 2 onward. This switches between checked
+  gravity integration and saturating integration with a clamp. Neither
+  hits the limit. Keep the peak at 26/16 and clip the requested −2/16
+  landing to the floor at zero.
+
+#### Historical results
+
+The [Phase 2 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#full-frame-comparison)
+saw a single tuned actor slow by 0.4% and 4.0% across CPUs. Repeating
+`3233abff` against `35deb45c` in eight pairs per CPU gave 962 to 955 ns
+per actor per frame (−0.7% paired). Settings and matched impulse changed
+by +0.1% and +0.2%. With 64 actors the increases spanned all three cases.
+Settings rose 1.7%, matched impulse 2.9% and tuned 1.9% (289 to 296 ns,
+15/16 pairs slower).
+
+In four pairs per CPU the tuned crowd rose from 304 to 311 ns airborne
+and 264 to 268 ns grounded. Switching only the cap within Phase 2 changed
+airborne time by −0.4% paired and idle by +0.1%. Both revisions already
+used checked arithmetic for uncapped gravity. The small historical
+difference could not be isolated to that operation. With a single timer
+around the entire Phase 2 cycle, capped and uncapped both took 295 ns.
+
+#### Isolating gradual Move
+
+On `9d88ee80`, four processes per CPU with 64 actors gave 297 ns tuned
+and 295 ns capped. Keeping the same held jump and removing only
+`WithMove()` brought the uncapped cost to 226 ns. Conversely, enabling
+gradual Move on the matched impulse raised it from 207 to 276 ns.
+The tuned difference appeared both airborne (319 vs 249 ns) and at
+rest (262 vs 193 ns). Enabling gradual Move also raised the same tuned
+cost by 31% on each historical revision. No voluntary displacement was
+requested.
+
+[Planar Move](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.Move.cs)
+now skips speed selection, vector bounds and acceleration when there is
+no Move request and no voluntary velocity. A guide keeps its certified
+step. A released input still brakes, and explicit stops retain their
+Navigator semantics. An earlier check for zero input and velocity
+slowed some moving controls by 1–2%. The final check tests for omitted
+input first.
+
+[Jump](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.Jump.cs)
+also skips horizontal travel and clipping calculations when the impulse
+has no X component, independently of voluntary motion and carry.
+Against the Move change alone, five pairs per CPU saved another 1.6%
+on 64 tuned jumps and 1.8% while moving. The
+[braking and jump tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DJump.Tests.cs)
+cover a released input through takeoff, the full held arc and clipping
+of directed impulses.
+
+#### Results against `9d88ee80`
+
+Pooled medians in ns per actor per frame. Changes are medians of paired
+percentages across six process pairs per CPU. Both tuned cases improved
+in every pair for each actor count.
+
+| Workload | One actor before → after | Paired | 64 actors before → after | Paired |
+| --- | ---: | ---: | ---: | ---: |
+| Settings | 833.0 → 840.3 | +0.1% | 189.0 → 189.9 | +0.6% |
+| Matched impulse | 849.8 → 849.8 | +0.2% | 207.4 → 201.7 | −1.8% |
+| Tuned hold | 959.0 → 881.8 | −7.9% | 294.5 → 226.7 | −22.8% |
+| Tuned hold, cap 53 | 962.2 → 884.9 | −7.7% | 293.2 → 227.0 | −22.8% |
+
+Four instrumented pairs per CPU showed savings both airborne and
+grounded. Uncapped airborne and idle steps went from 1,011 / 898 to
+924 / 851 ns for one actor and from 315 / 258 to 246 / 196 ns for 64.
+
+For the moving controls use 64 actors, speed 4 and acceleration and
+braking 16. Reverse X every 16 frames. For braking, omit input during
+the last eight of each 16. Across four pairs per CPU, side-view and
+top-down walking changed +0.2% and +0.3%, braking −3.1% and −4.0%,
+and idle −21.5% and −23.5%. A held jump while moving saved 1.8%.
+
+The settings-only crowd was slower in 11/12 mixed pairs. Running only
+`settings` for 768 cycles per process and eight pairs per CPU split
+evenly (−0.1% paired). The JIT listing for that run's workload showed
+none of the three changed methods executing. Repeating just side-view
+and top-down walking for 384 cycles and six pairs per CPU gave 0.0%
+and −0.4% paired. Neither control showed a consistent slowdown.
+
+All timed loops allocated **0 B** after warmup. All 49,472 before/after
+trace rows matched, including both cap settings and two cycles of each
+moving control. The host still receives the same requested and accepted
+positions, velocities and grounding.
+
 ### TRB-Benchmark-030 - Isolate top-down swim time for 64 actors
 
 **Resolved 2026-12-19.** [Phase 14](2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing)

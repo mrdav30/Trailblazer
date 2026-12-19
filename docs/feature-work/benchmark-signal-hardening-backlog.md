@@ -21,21 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-021 - Isolate tuned side-view Jump time
-
-**Low priority.** The [Phase 2 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#full-frame-comparison)
-against `3233abf` kept the tuned arc and 0 B but added 0.4% and 4.0% to
-the two CPU medians. Earlier passes also varied. Settings-only and matched
-impulses showed mixed results. The cause and crowd impact are unproven.
-
-Repeat the [three Jump controls](done/benchmark-signal-evidence.md#matching-the-arc)
-in a temporary standalone .NET 10 Release driver on WSL with local sources.
-Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 4096 settings match tuned`
-and repeat on CPU 3. Alternate revisions and case order. Set gravity 16
-and an uncapped world on Phase 2. Compare one and 64 actors with a single
-batch timer, separating airborne and idle frames. Vary only the cap next
-to isolate checked uncapped integration. Preserve the tuned 26/16 peak.
-
 ### TRB-Benchmark-024 - Check swim cost at a quarter turn
 
 **Low priority.** With default Water and drag, a spatial swimmer moving
@@ -104,6 +89,19 @@ If both CPUs reproduce the increase, time ticket transfer and notification separ
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-021 - Isolate tuned side-view Jump time
+
+**Resolved 2026-12-19.** Gradual Move was still calculating travel at
+rest. Skipping that work and zero horizontal jump contributions reduced
+tuned Jump from 959 to 882 ns for one actor and 294.5 to 226.7 ns per actor
+for 64 (7.9% and 22.8% paired). The 26/16 peak, landing and 0 B held.
+A nonbinding cap gave similar results. The smaller historical Phase 2
+difference appeared across profiles and remains unattributed.
+
+Reopen if the [matched comparison](done/benchmark-signal-evidence.md#trb-benchmark-021---isolate-tuned-side-view-jump-time)
+shows a repeatable airborne slowdown on both CPUs with identical Move
+tuning. Compare capped and uncapped steps before changing gravity math.
 
 ### TRB-Benchmark-030 - Isolate top-down swim time for 64 actors
 

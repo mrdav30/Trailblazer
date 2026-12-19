@@ -69,7 +69,9 @@ public sealed partial class NavMotor2D
             velocity = PrepareLaunch(velocity, tuning.PerpendicularJumpAmount, settings.JumpSpeed, deltaTime);
 
         _preparedVertical = velocity.Y;
-        return Add(center, new Vector2d(Multiply(velocity.X, deltaTime), Multiply(velocity.Y, deltaTime)));
+        // A vertical impulse contributes no X travel even when Move or a carrier does.
+        Fixed64 travelX = velocity.X == Fixed64.Zero ? Fixed64.Zero : Multiply(velocity.X, deltaTime);
+        return Add(center, new Vector2d(travelX, Multiply(velocity.Y, deltaTime)));
     }
 
     private Vector2d PrepareLaunch(Vector2d velocity, Fixed64 amount, Fixed64 speed, Fixed64 deltaTime)
@@ -107,8 +109,9 @@ public sealed partial class NavMotor2D
             _jump.HoldDuration = profile.Jump!.ExtraJumpHeight / profile.Settings.JumpSpeed;
             _jump.Start = _context.ElapsedTime;
         }
-        _jump.Horizontal = MotionAcceptance.Component(_jump.Horizontal, target.X - PreparedCarry.X - Pose.Center.X,
-            accepted.X - Pose.Center.X - PreparedCarry.X);
+        if (_jump.Horizontal != Fixed64.Zero)
+            _jump.Horizontal = MotionAcceptance.Component(_jump.Horizontal, target.X - PreparedCarry.X - Pose.Center.X,
+                accepted.X - Pose.Center.X - PreparedCarry.X);
         if (vertical <= Fixed64.Zero)
             _jump.HoldDuration = default;
         if (_jump.HoldDuration == Fixed64.Zero)

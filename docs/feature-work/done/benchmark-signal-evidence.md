@@ -4,6 +4,134 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-024 - Check swim cost at a quarter turn
+
+**Resolved 2026-12-19.** The driver sets orientation directly on
+`TrekRequest`. It never calls `NavTurning`. At 90° the same world-right
+input becomes local forward, so the motor applies the forward swim
+limit and transforms the velocity back to world space. The
+[spatial motor](../../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
+keeps the general inverse. A faster yaw path imposed a repeatable cost
+on a three-axis rotation. The precision tests remain for future attempts.
+
+#### Match the swimmer
+
+Use one spatial motor on the liquid surface at 32 Hz with gravity 8.
+Set Move fast and sideways speed to 8 and ground acceleration to 1,024.
+Leave Water and drag at defaults (forward 3/2, sideways 1, acceleration 5,
+drag 1/16). Request fast swimming to world right. Accept each step at
+surface height, updating origin and foot position. Time complete frames
+from `Simulate` through `LateSimulate` in one batch.
+
+On WSL Linux x64, .NET 10.0.7 Release, use the same local sibling DLLs
+and concurrent GC off. Warm 64 cycles of 64 frames, then time 8,192 cycles
+with a disposable driver. Run
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 8192 steady turned yaw change sweep`
+and repeat on CPU 3. Alternate revision order and reverse case order
+across six process pairs per CPU. Report pooled medians in ns/frame and
+the median of paired percentage changes.
+
+- Use identity, 180° and 90° yaw for the first three cases. The last two
+  fixed quaternions are (0, 1, 0, 0) and (0, 1, 0, 1).
+- Alternate 90° and 180° each frame for `change`. For `sweep` cycle through
+  64 precomputed (0, (i − 32)/32, 0, 1) rotations starting at i = 0.
+
+#### Separate orientation from speed selection
+
+With default Water the [Phase 5 comparison](2026-12-16-dimensional-locomotion-parity-plan.md#phase-5-verification)
+at 90° rose from 1,581 to 1,609 ns on CPU 2 and 1,554 to 1,586 on CPU 3.
+Ranges overlapped, 180° split by CPU and identity improved 25–27%.
+Motion matched at 0 B. Repeating `f41e972a` against
+`716b3b4e` gave 1,371 to 1,420 ns at 90° (+3.0%, 11/12 slower).
+Identity improved 26%, 180° rose 1.0%, alternating rose 0.5% and the
+sweep fell 0.1%. Both changing cases split evenly.
+
+In four pairs per CPU at 1,024 cycles, holding local forward fixed gave
+1,381 to 1,095 ns facing forward with forward input and 1,375 to 1,409 ns
+facing right with right input. Holding local right fixed gave the same
+pattern, 1,256 to 968 ns at identity and 1,238 to 1,283 ns at 90° with
+world-backward input. Only identity skipped both transforms.
+
+After one committed swim frame, warm 4,096 calls to
+`MaxHoritzontalSpeedInDirection` at Fast, then sum 1,048,576 raw results
+per process. Five processes per CPU returned exactly 1 on X and 3/2 on Z.
+X rose from 52 to 61 ns/call and Z from 166 to 178. On `b93d0cd2` they
+took 62 and 168 ns. Speed selection costs more along Z, but its historical
+increase on both axes explains only part of the quarter-turn difference.
+
+#### Candidate and precision checks
+
+An experimental [TrekRequest](../../../src/Trailblazer/Navigation/Motor/Trek/TrekRequest.cs)
+helper used the transpose for pure yaw with an exact unit determinant.
+Always transposing changed the raw X step from 4,027,624,016 to 4,027,624,017
+at 1 Hz with rotation (0, 1, 0, 64) and water acceleration 32. Falling
+back to the full inverse in rounded yaw cases slowed an isolated swim
+at (0, ½, 0, 1) by 6.5% across ten pairs.
+
+To reproduce, use the helper in horizontal steering and flight. For pure
+yaw let a = M11 and b = M31. Set d = a² + b². When d differs from one,
+compute r = 1/d once. Set M11 and M33 to a × r, M13 to b × r, M31 to
+−M13 and M22 to d × r in the transpose. This preserves the rounding of
+`Fixed3x3.Invert`. All nine entries matched across 131,241 inputs.
+Sweep (0, i/32768, 0, 1) for i from
+−65,536 to 65,536. Also try all Y/W pairs except (0, 0) from these raw values
+with Q = 2³² and min/max the signed 64-bit limits.
+`min, min+1, -2Q, -Q, -1, 0, 1, Q/2-1, Q/2, Q, 2Q, 2Q+1, max`.
+Pitch and roll retain the general inverse.
+The [swim tests](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/WaterEntry.Tests.cs)
+compare displacement and committed velocity against the full inverse.
+
+An earlier motor helper improved 90° by 15.5% but slowed isolated
+unrotated right and forward input by 4.7% and 2.1%. The candidate skipped
+ellipse scaling for normalized horizontal input with local Z zero.
+Scaling cannot change that component. Keep the division for forward
+travel. Passing the matrix by value also slowed two tilted walking
+controls 4–5%. The final helper took the matrix by readonly reference and used
+`AggressiveInlining`.
+
+#### Candidate results
+
+Against `b93d0cd2`, switch only the Trailblazer DLL in each driver.
+Add `angled` with rotation (0, ½, 0, 1) to the 8,192-cycle comparison.
+
+| Heading | Before (ns/frame) | Candidate | Paired change |
+| --- | ---: | ---: | ---: |
+| Identity | 891 | 843 | −5.6% |
+| 180° | 1,249 | 1,054 | −16.5% |
+| 90° | 1,392 | 1,217 | −12.7% |
+| Alternating | 1,448 | 1,261 | −12.9% |
+| Sweep | 1,696 | 1,535 | −9.3% |
+| Angled | 1,498 | 1,347 | −9.6% |
+
+Each yaw workload improved in all 12 pairs. Isolating the angled swim
+at default Move gave −3.6% (1,415 to 1,364 ns, 262,144 frames per run,
+five pairs per CPU). With four pairs per CPU at 2,048 cycles, swimming
+forward at identity improved 3.6%, alternating ±90° improved 14.1% and
+world-backward input at 90° improved 11.9%.
+
+In five pairs per CPU with default Move and 98,304 timed frames, quarter
+turns improved 9.5% swimming, 11.6% walking and 15.1% flying. Enable
+flight in Gas and walk with an upward support normal on Solid. In four
+pairs per CPU, two tilted walking controls changed by −6.2% and +0.4%.
+Use (½, ½, 0, 1) and (0, ½, ½, 1) on flat ground at 32 Hz, Fast, gravity
+8, 4,096 warm frames and 65,536 timed frames.
+
+The three-axis rotation (½, ½, ½, ½) also maps local forward to world
+right, but uses the full inverse. Swimming rose 3.1% in four pairs per
+CPU at 2,048 cycles and walking rose 0.7% in the mixed run. Isolated
+runs at 262,144 frames per process confirmed a cost on both CPUs.
+
+| Three-axis control | Before (ns/frame) | Candidate | Paired change | Slower pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Swim | 1,290 | 1,361 | +4.7% | 12/12 |
+| Walk | 1,403 | 1,435 | +2.8% | 11/12 |
+
+Across four drivers, 2,560 preflight frames matched exactly, including
+128 yaw samples (0, i/64, 0, 1) at 1 Hz. Compare raw requested steps and
+committed velocities, accepted swim positions, liquid state and breach
+counts. All timed movement allocated 0 B. These are single-actor motor
+measurements. They exclude pathfinding and host collision resolution.
+
 ### TRB-Benchmark-021 - Isolate tuned side-view Jump time
 
 **Resolved 2026-12-19.** A tuned jump with no horizontal input still paid

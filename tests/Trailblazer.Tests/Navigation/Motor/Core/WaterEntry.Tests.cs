@@ -445,6 +445,41 @@ public sealed class WaterEntryTests
     }
 
     [Theory]
+    [InlineData(1, 0, 1)]  // Quarter turn, world right is local forward.
+    [InlineData(1, 0, 0)]  // Half turn, world right is local left.
+    [InlineData(-1, 0, 4)] // Oblique yaw with an exact unit determinant.
+    [InlineData(1, 0, 2)]  // The rounded determinant falls just below one.
+    [InlineData(2, 0, 9, true)] // Exercise the other row of the rounded inverse.
+    [InlineData(1, 0, 64)] // Transposing this rounded basis changes the step by one raw unit.
+    [InlineData(0, 1, 1)]  // Roll takes the input off the local swim plane.
+    public void RotatedSwimMatchesTheFullInverseAtFixedPointPrecision(int y, int z, int w, bool forward = false)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(1);
+        var motor = new NavMotor(world, Pool());
+        motor.Handler.Water!.MaxWaterAcceleration = (Fixed64)32;
+        var request = new TrekRequest
+        {
+            Rotation = new FixedQuaternion(default, (Fixed64)y, (Fixed64)z, (Fixed64)w),
+            Direction = forward ? Vector3d.Forward : Vector3d.Right,
+            Rate = TrekRate.Fast,
+            IsRequestingSwim = true
+        };
+
+        world.Simulate();
+        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        var basis = request.Rotation.ToMatrix3x3();
+        var local = Fixed3x3.InverseTransformDirection(basis, request.Direction);
+        var speed = motor.MaxHoritzontalSpeedInDirection(local, request.Rate);
+        var expected = Fixed3x3.TransformDirection(basis, local * speed)
+            * (Fixed64.One - motor.Handler.Move.WaterDragFactor);
+        Assert.Equal(expected, step);
+        motor.FinalizeTraversal(step, default, request.Rotation, Pool(), step);
+        Assert.Equal(expected, motor.Handler.Move.FrameVelocity);
+        world.LateSimulate();
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

@@ -21,21 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-024 - Check swim cost at a quarter turn
-
-**Low priority.** With default Water and drag, a spatial swimmer moving
-right at 90° yaw took 1,609 vs 1,581 ns per frame on CPU 2 and 1,586 vs
-1,554 on CPU 3. Six process pairs per CPU against `f41e972` had overlapping
-ranges, identical motion and 0 B. Straight swimming improved by 25–27%.
-The 180° results varied by CPU. A rotation cost is unconfirmed.
-
-Repeat the [Phase 5 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-5-verification)
-on WSL .NET 10 Release with local sources. Leave Water and drag at defaults.
-Run `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 8192 steady turned yaw`
-and repeat on CPU 3. Compare fixed yaw (quaternion 0, 1, 0, 1) with a
-changing heading, keeping input and traces matched across revisions.
-Isolate local speed selection if the slowdown repeats on both CPUs.
-
 ### TRB-Benchmark-025 - Isolate default swim frame time
 
 **Low priority.** In the [Phase 9 mixed runs](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-9-timing)
@@ -89,6 +74,17 @@ If both CPUs reproduce the increase, time ticket transfer and notification separ
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-024 - Check swim cost at a quarter turn
+
+**Resolved 2026-12-19.** The historical 90° slowdown repeated in 11 of
+12 pairs. Speed selection accounted for part of it. A specialized yaw
+inverse cut quarter-turn time 12.7% and alternating turns 12.9%, but a
+three-axis rotation slowed swimming 4.7% and walking 2.8%. Motion matched
+at 0 B. Keep the existing runtime and the new precision tests.
+
+Reopen when a candidate can avoid the general inverse without adding cost
+to the [matched three-axis controls](done/benchmark-signal-evidence.md#trb-benchmark-024---check-swim-cost-at-a-quarter-turn).
 
 ### TRB-Benchmark-021 - Isolate tuned side-view Jump time
 

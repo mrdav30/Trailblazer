@@ -21,26 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-025 - Isolate default swim frame time
-
-**Low priority.** In the [Phase 9 mixed runs](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-9-timing)
-against `83fadd76`, default spatial swimming at identity rotation took
-55 and 29 ns more per frame on CPUs 2 and 3. Tuned swimming stayed within
-1.2%. Top-down swimming varied by CPU. In isolation across 12 pairs per
-CPU, spatial medians fell 1.6–1.9% and top-down fell 1.0–3.6%. Ranges
-overlapped, traces matched and movement allocated 0 B. The cost of rate
-selection is inconclusive. This case needs no turn or guide.
-
-[Phase 10](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
-against `e61ab2c9` split the default spatial result across CPUs. Tuned
-swimming took 29 and 20 ns more. Include `PoolTuned` as a control.
-
-Use the linked WSL .NET 10 Release drivers with local siblings. Compare
-`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 131072 Pool`
-and `dotnet Probe.dll 32768 Swim` under the same settings on both CPUs.
-Alternate builds. Repeat after warming flight first. Vary drag alone,
-then sideways speed, before attributing a difference to rate selection.
-
 ### TRB-Benchmark-027 - Isolate movement notification cost
 
 **Low priority.** In [Phase 11](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-11-timing)
@@ -74,6 +54,18 @@ If both CPUs reproduce the increase, time ticket transfer and notification separ
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-025 - Isolate default swim frame time
+
+**Resolved 2026-12-19.** The Phase 9 spatial slowdown appeared after flight
+and reversed in isolation. Fast rate selection alone did not explain
+it. Equal speed limits saved 4.7% with identical rightward travel.
+Two shortcuts for unequal limits saved about 5% on default swimming
+but slowed tuned swimming 1.9–3.9% in isolation. Keep the existing motor.
+
+Reopen if a [matched comparison](done/benchmark-signal-evidence.md#trb-benchmark-025---isolate-default-swim-frame-time)
+shows a consistent rate cost across run orders and profiles, or a
+shortcut preserves tuned and partial-input performance.
 
 ### TRB-Benchmark-024 - Check swim cost at a quarter turn
 

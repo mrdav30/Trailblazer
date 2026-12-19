@@ -4,6 +4,143 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-025 - Isolate default swim frame time
+
+**Resolved 2026-12-19.** Keep the current rate and speed calculations.
+World-right input exposed a cost in directional speed selection. Both
+shortcuts slowed the isolated tuned swim. These runs excluded the
+[quarter-turn optimization](#trb-benchmark-024---check-swim-cost-at-a-quarter-turn).
+
+The [Phase 9 mixed run](2026-12-16-dimensional-locomotion-parity-plan.md#phase-9-timing)
+added 55 and 29 ns/frame to default spatial swimming on CPUs 2 and 3.
+Tuned swimming stayed within 1.2% and top-down split by CPU. In isolation
+across 12 pairs per CPU, spatial time fell 1.6–1.9% and top-down fell
+1.0–3.6%. Ranges overlapped. [Phase 10](2026-12-16-dimensional-locomotion-parity-plan.md#phase-10-timing)
+split the default spatial result and added 29 and 20 ns to tuned swimming.
+Motion matched at 0 B.
+
+#### Reproduce the rate controls
+
+Use WSL Linux x64, .NET 10.0.7 Release and `UseLocalLsfStack=true`.
+Match the sibling DLLs across builds (Chronicler `c3158ce9`,
+FixedMathSharp `5bd231eb`, GridForge `9c7c8035`, SwiftCollections `bf4613b9`).
+Disable concurrent GC and tiered compilation. Time one motor from
+`Simulate` through `LateSimulate` with one timer around the batch.
+Alternate build order across six process pairs per CPU. Run
+`DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll` with the
+arguments below and repeat on CPU 3.
+
+- Spatial `131072 Pool`, then a fresh process with `131072 Air Pool PoolTuned`.
+  Reverse the two pool cases on alternate blocks. At 32 Hz and gravity 8,
+  warm 4,096 frames. Request Fast to world right at identity and hold
+  swimmers at surface height zero. For `PoolTuned`, set Move fast and
+  sideways speeds to 8, drag to zero, both swim speeds to 2 and water
+  acceleration to 8.
+- Planar `32768 Swim`, then `32768 Fly Swim`. Warm 512 eight-frame
+  cycles at 16 Hz and gravity 16. Use side-view flight and top-down
+  swimming with speed 4 and acceleration 256. Set top-down turn rate to
+  4, drag to zero and buoyancy to one. Reverse half input every four
+  frames and reject the second step of each four. Keep default Fast.
+- Compare `83fadd76`, `e61ab2c9`, `dffdc37f` and `37a30bf6`. For a direct
+  check on Phase 9 and `37a30bf6`, build disposable copies with only
+  two substitutions. Pass one as the control multiplier in
+  `GetLiquidHorizontalSpeed` and use `water.MaxSwimSpeed` directly in
+  `NavMotor2D.PrepareWater`. Only Fast is equivalent in these controls.
+
+All six builds matched across 512 spatial and 32 planar preflight frames,
+including proposed and accepted motion. Warm movement allocated 0 B.
+Times are pooled medians. Changes are median paired differences in
+percent across both CPUs. Positive means slower.
+
+#### Phase comparisons
+
+| Whole frame | Phase 9 vs baseline | Phase 10 vs 9 |
+| --- | ---: | ---: |
+| Spatial alone | −0.6% | +1.5% |
+| Spatial after flight | +1.7% | −0.9% |
+| Tuned spatial after flight | −1.5% | +0.2% |
+| Top-down alone | −0.3% | +1.8% |
+| Top-down after flight | −0.2% | +1.2% |
+
+The Phase 9 spatial increase appeared in 10 of 12 flight-first pairs
+and only 3 of 12 in isolation. It was +1.0% immediately after flight
+and +2.0% when tuned swimming ran between flight and default swimming.
+Phase 10 changed contact history while keeping the swim-rate calculation.
+Its top-down increase appeared in
+11 of 12 isolated pairs and 10 of 12 flight-first pairs.
+
+At `37a30bf6` isolated and flight-first top-down frames were 4.4% and
+4.6% faster than before Phase 9. Spatial frames took 0.5% and 1.2% more.
+
+#### Remove only rate selection
+
+With Fast input, the x64 JIT code for Phase 9 and `37a30bf6` skipped
+the reduced-rate helpers. The spatial motor supplied one and the planar
+motor used maximum speed directly. Compare the regular build with its
+Fast-only copy, measuring complete frames.
+
+| Regular vs fixed Fast | Phase 9 | `37a30bf6` |
+| --- | ---: | ---: |
+| Spatial alone | +1.9% | +3.7% |
+| Spatial after flight | +0.6% | +3.0% |
+| Tuned spatial after flight | −1.4% | −3.1% |
+| Top-down alone | −0.8% | −5.5% |
+| Top-down after flight | 0.0% | −5.1% |
+
+Switching only the Trailblazer DLL under the same driver confirmed the
+opposing results. Fixed Fast saved 2.5% on `Pool` and cost 6.2% on
+`Swim` (262,144 frames, six and five pairs per CPU respectively).
+
+For a narrower test, commit a default swim, warm 4,096 calls to
+`MaxHoritzontalSpeedInDirection` at Fast and sum 1,048,576 raw results
+per process. Five pairs per CPU at unit right returned exactly one
+and took 61.6 ns/call with rate selection and 61.4 ns with fixed Fast.
+The speed query did not reproduce the whole-frame difference. The
+direction of the change depends on the workload, so a single cost
+per Fast selection cannot explain these results.
+
+#### Separate drag from directional speed
+
+On `37a30bf6`, run `131072 Pool DryDrag Side DryEqual Circle PoolTuned`
+and reverse the order in half the processes. Starting from 924 ns/frame,
+removing drag alone changed time by +0.7% and raising sideways speed
+from 1 to 3/2 by −8.6%. Together they gave −7.8%. Full tuning gave
+−7.3%. Each changes the accepted speed.
+
+Instead, lower **forward** speed from 3/2 to 1 for `Circle`. Lateral
+speed remains 1. Every recorded step matched `Pool` and both settled
+at 15/512 units per frame. Time fell to 876 ns (−4.7%, 12/12 faster).
+The same control saved 4.0% on Phase 9. Equal limits let
+[the spatial motor](../../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
+skip normalization and magnitude for unit horizontal input.
+
+#### Test the sideways shortcut separately
+
+In disposable copies of `37a30bf6`, extend the early return in
+`GetEllipticalHorizontalSpeed` in two ways. First allow any normalized
+horizontal projection with local Z zero. Then try only X equal to ±1
+and Z zero before the circular check. Swap only the Trailblazer DLL.
+Run each case alone in six pairs per CPU, 196,608 frames per process.
+
+| Spatial frame | Normalized lateral | Exact ±1 |
+| --- | ---: | ---: |
+| Default | −5.2% | −4.7% |
+| Tuned | +3.9% | +1.9% |
+| Half input | +1.1% | −0.9% |
+| Three-axis rotation | −0.3% | −0.7% |
+
+Use default Move for half input and the (½, ½, ½, ½) rotation.
+Both candidates improved all 12 default pairs. Tuned slowed in 11/12
+and 12/12 respectively. The speed query alone improved 62% and 77%
+for unit right. Mixed frames gave less consistent results. Run
+`131072 Air Pool PoolTuned DryDrag Side Circle` in four pairs per CPU,
+reversing the order in half. Tuned changed +1.1% and −1.0%.
+The exact check also slowed angled swimming 4.7% in a mixed control
+at 65,536 frames with rotation (0, ½, 0, 1).
+
+All 2,944 preflight frames matched per candidate, including walking,
+partial input and changing headings. All timed frames allocated 0 B.
+
 ### TRB-Benchmark-024 - Check swim cost at a quarter turn
 
 **Resolved 2026-12-19.** The driver sets orientation directly on

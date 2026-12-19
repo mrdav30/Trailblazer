@@ -57,27 +57,45 @@ overwrite files as authored source. Never edit or commit generated
 
 ## Repository Map
 
-| Path                                                                   | Purpose                                                                               |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [`src/Trailblazer/Runtime`](src/Trailblazer/Runtime)                   | World context, clock, settings, and lifecycle ownership                               |
-| [`src/Trailblazer/Pathing/Map`](src/Trailblazer/Pathing/Map)           | Immutable maps, cells, connections, transitions, overlays, and publication operations |
-| [`src/Trailblazer/Pathing/Graph`](src/Trailblazer/Pathing/Graph)       | Immutable graph composition, dependencies, topology traversal, and diagnostics        |
-| [`src/Trailblazer/Pathing/Query`](src/Trailblazer/Pathing/Query)       | Public queries, endpoints, profiles, budgets, statuses, and query records             |
+| Path                                                                     | Purpose                                                                               |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| [`src/Trailblazer/Runtime`](src/Trailblazer/Runtime)                     | World context, clock, settings, and lifecycle ownership                               |
+| [`src/Trailblazer/Pathing/Map`](src/Trailblazer/Pathing/Map)             | Immutable maps, cells, connections, transitions, overlays, and publication operations |
+| [`src/Trailblazer/Pathing/Graph`](src/Trailblazer/Pathing/Graph)         | Immutable graph composition, dependencies, topology traversal, and diagnostics        |
+| [`src/Trailblazer/Pathing/Query`](src/Trailblazer/Pathing/Query)         | Public queries, endpoints, profiles, budgets, statuses, and query records             |
 | [`src/Trailblazer/Pathing/Traversal`](src/Trailblazer/Pathing/Traversal) | Area policies, traversal media, and medium masks                                      |
-| [`src/Trailblazer/Pathing/Search`](src/Trailblazer/Pathing/Search)     | Endpoint admission, A\*, Flow, guide leases, and internal navigation rays             |
-| [`src/Trailblazer/Navigation`](src/Trailblazer/Navigation)             | Navigator, steering, turning, motor, locomotion, occupancy, and controller records    |
-| [`src/Trailblazer/Heightmaps`](src/Trailblazer/Heightmaps)             | Context-owned deterministic ground-height storage and sampling                        |
-| [`src/Trailblazer.Gravitas`](src/Trailblazer.Gravitas)                 | Optional collision-backed 2D and 3D Navigator adapters                                |
-| [`tests/Trailblazer.Tests`](tests/Trailblazer.Tests)                   | xUnit v3 behavior, determinism, allocation, serialization, and API coverage           |
-| [`tests/Trailblazer.Gravitas.Tests`](tests/Trailblazer.Gravitas.Tests) | Adapter behavior and snapshot continuation                                            |
-| [`tests/Trailblazer.Benchmarks`](tests/Trailblazer.Benchmarks)         | BenchmarkDotNet performance and semantic preflight scenarios                          |
-| [`docs/site`](docs/site)                                               | DocFX configuration, branded landing content, namespace overrides, and theme          |
-| [`docs/site/guides`](docs/site/guides)                                 | Behavioral and integration guides published by DocFX                                  |
-| [`docs/feature-work`](docs/feature-work)                               | Active plans plus evergreen issue and benchmark-signal trackers                       |
+| [`src/Trailblazer/Pathing/Search`](src/Trailblazer/Pathing/Search)       | Endpoint admission, A\*, Flow, guide leases, and internal navigation rays             |
+| [`src/Trailblazer/Navigation`](src/Trailblazer/Navigation)               | Navigator, steering, turning, motor, locomotion, occupancy, and controller records    |
+| [`src/Trailblazer/Heightmaps`](src/Trailblazer/Heightmaps)               | Context-owned deterministic ground-height storage and sampling                        |
+| [`src/Trailblazer.Gravitas`](src/Trailblazer.Gravitas)                   | Optional collision-backed 2D and 3D Navigator adapters                                |
+| [`tests/Trailblazer.Tests`](tests/Trailblazer.Tests)                     | xUnit v3 behavior, determinism, allocation, serialization, and API coverage           |
+| [`tests/Trailblazer.Gravitas.Tests`](tests/Trailblazer.Gravitas.Tests)   | Adapter behavior and snapshot continuation                                            |
+| [`tests/Trailblazer.Benchmarks`](tests/Trailblazer.Benchmarks)           | BenchmarkDotNet performance and semantic preflight scenarios                          |
+| [`docs/site`](docs/site)                                                 | DocFX configuration, branded landing content, namespace overrides, and theme          |
+| [`docs/site/guides`](docs/site/guides)                                   | Behavioral and integration guides published by DocFX                                  |
+| [`docs/feature-work`](docs/feature-work)                                 | Active plans plus evergreen issue and benchmark-signal trackers                       |
 
-The graph directory groups publication, seams, transitions, and traversal by
-ownership. Map operation admission and candidates have separate folders, and
-each search algorithm keeps its retained payloads beside its own work types.
+Use the [contributor walkthrough](CONTRIBUTING.md#trace-a-flow-request) to
+follow a request from admission to a disposable lease.
+
+- Keep authored rules in
+  [Map/Transitions](src/Trailblazer/Pathing/Map/Transitions) and published edges
+  in [Graph/Transitions](src/Trailblazer/Pathing/Graph/Transitions). Graph owns
+  published dependencies.
+  [Search/Dependencies](src/Trailblazer/Pathing/Search/Dependencies) collects
+  the evidence used to validate retained work.
+- Start spatial A* and Flow endpoint changes in
+  [Search/Admission](src/Trailblazer/Pathing/Search/Admission). The guide
+  service and scheduler live in
+  [Search/Guide](src/Trailblazer/Pathing/Search/Guide). Check
+  [TopDown](src/Trailblazer/Pathing/Search/TopDown) and
+  [SideView](src/Trailblazer/Pathing/Search/SideView) for their native entry
+  points.
+- [Motor](src/Trailblazer/Navigation/Motor) and
+  [Navigator](src/Trailblazer/Navigation/Navigator) group implementations under
+  `Spatial` and `Planar`. Both 2D modes use the planar owners. Compare
+  [locomotion](src/Trailblazer/Navigation/Motor/Locomotion) by behavior, with
+  shared rules beside the dimensional modules.
 
 ## Composition And Dimensional Parity
 
@@ -426,7 +444,10 @@ diagnostics project; standard and Lean builds use the same diagnostics package.
 
 Keep each namespace-level type or delegate in its own file. Put public and
 internal nested types in companion files that preserve their declaring type.
-Private nested helpers can stay with their owner. Summarize the primary type in
-each file and use `<content>` to describe a secondary partial file. Use the
-existing MIT header with the filename in authored `src` C# files. Test and
-benchmark C# files omit the header.
+Private nested helpers can stay with their owner. Keep construction, lifecycle
+and the main operation sequence in the primary file. Name companion files for a
+cohesive responsibility, such as `NavSteering.Validation.cs`. Keep a resumable
+algorithm with its cursor when a split would obscure ordering or budget use.
+Summarize the primary type in each file and use `<content>` to describe a
+secondary partial file. Use the existing MIT header with the filename in
+authored `src` C# files. Test and benchmark C# files omit the header.

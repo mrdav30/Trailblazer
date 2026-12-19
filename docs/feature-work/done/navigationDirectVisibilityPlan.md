@@ -237,7 +237,7 @@ speculative result types or a new tracing API in advance.
 - [x] Capture current source identities and the unchanged complete-ray outcomes,
   meter categories, dependency evidence and controller state table. Read the
   [benchmark README](../../../tests/Trailblazer.Benchmarks/README.md),
-  [publication](../../wiki/MapPublication.md) and [serialization](../../wiki/Serialization.md)
+  [publication](../../site/guides/MapPublication.md) and [serialization](../../site/guides/Serialization.md)
   boundaries before touching state or lifecycle.
 - [x] Build one bounded, ignored diagnostic against the complete ray. Record
   actual candidate visits/prism evaluations, interval output/sorting and map

@@ -6,7 +6,7 @@
 and their independent local reviews are complete. The approved acquisition
 follow-up is closed in [Deterministic Guide Acquisition Scheduling](navigationSchedulingPlan.md).
 Unrun CI and final released-package checks remain explicit
-[coordinated release gates](../feature-work-overview.md#coordinated-release-gates);
+[coordinated release gates](../../RELEASING.md#branch-validation-and-dependency-order);
 archival does not claim those gates passed.
 
 **Source baseline:** `cb0d744b76a377807a253f0efa1c480ba169a7e9`
@@ -154,8 +154,8 @@ successful accepted motion, and that invalid profiles fail explicitly.
   [adapter behavior tests](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs).
   Extend scenario setup deliberately; do not duplicate the adapter lifecycle in
   a second fixture.
-- Update [Transitions](../../wiki/Transitions.md), [Navigator](../../wiki/Navigator.md),
-  [NavMotor](../../wiki/NavMotor.md), or [Path guides](../../wiki/PathGuides.md) only
+- Update [Transitions](../../site/guides/Transitions.md), [Navigator](../../site/guides/Navigator.md),
+  [NavMotor](../../site/guides/NavMotor.md), or [Path guides](../../site/guides/PathGuides.md) only
   where the scenarios reveal missing integration guidance.
 
 ### Acceptance scenarios
@@ -284,15 +284,15 @@ without reconstructing the Navigator or leaving dependent state inconsistent.
   owns replacement and coordinates geometry, foot position, and guidance.
 - [NavTurning.cs](../../../src/Trailblazer/Navigation/Turning/NavTurning.cs),
   [steering](../../../src/Trailblazer/Navigation/Steering), and
-  [Navigator occupancy](../../../src/Trailblazer/Navigation/Navigator/Occupancy)
+  [Navigator occupancy](../../../src/Trailblazer/Navigation/Navigator/NavigatorOccupancyTracker.cs)
   contain dependent state to inspect and update where affected.
 - [Navigator.Serialization.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Serialization.cs)
   and [NavigationAgentProfileRecord.cs](../../../src/Trailblazer/Pathing/Query/Records/NavigationAgentProfileRecord.cs)
   define the existing persistence boundary.
 - Extend [Navigator.Tests.cs](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs),
   [NavigatorSerialization.Tests.cs](../../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorSerialization.Tests.cs),
-  and the Phase 1 scenarios. Update [Navigator](../../wiki/Navigator.md),
-  [Serialization](../../wiki/Serialization.md), affected public XML, and runnable
+  and the Phase 1 scenarios. Update [Navigator](../../site/guides/Navigator.md),
+  [Serialization](../../site/guides/Serialization.md), affected public XML, and runnable
   examples with the final contract.
 
 ### Replacement contract
@@ -506,7 +506,7 @@ it were acquisition.
 These are Windows/local-source results. Windows/Linux CI for the eventual tested
 commit and validation against the final released dependency chain were not run
 for this closeout. They are retained as unchecked
-[coordinated release gates](../feature-work-overview.md#coordinated-release-gates).
+[coordinated release gates](../../RELEASING.md#branch-validation-and-dependency-order).
 Engine-host visual playtesting belongs to future engine-specific adapter work.
 
 Use the [contributor guide](../../../AGENTS.md) and

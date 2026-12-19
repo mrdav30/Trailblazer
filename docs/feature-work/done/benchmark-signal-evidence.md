@@ -1192,7 +1192,7 @@ that the existing scheduler settings or shared destinations cannot meet.
 ### TRB-Benchmark-007 - Heightmap fallback allocation depends on executed codegen
 
 - **Discovered:** 2026-11-25 during the
-  [SwiftCollections adoption baseline](done/swiftCollectionsV9AdoptionPlan.md#phase-0-result--retain-scanning-2026-11-25).
+  [SwiftCollections adoption baseline](swiftCollectionsV9AdoptionPlan.md#phase-0-result--retain-scanning-2026-11-25).
 - **Historical baseline:** Trailblazer `47cdd5692c55`, Windows x64,
   .NET 10.0.10 with normal tiering/PGO. The plan preserves provider revisions,
   host identities, and full-frame observations.
@@ -1219,14 +1219,14 @@ that the existing scheduler settings or shared destinations cannot meet.
   exposed `ICollection<T>` and boxed its struct enumerator. Both enumerators
   visit the same live slots in order, and the existing distance, priority, and
   registration-order rules still decide the winner. The
-  [regression](../../tests/Trailblazer.Tests/Heightmaps/TrailblazerHeightmapService.Tests.cs)
+  [regression](../../../tests/Trailblazer.Tests/Heightmaps/TrailblazerHeightmapService.Tests.cs)
   reproduced 48 B on a fallback hit and miss at `4c45f4ce2d67` and measures
   zero with the fix. The tie test also verifies selection after removing and
   re-registering the first layer.
 
 #### Matched allocation and replay checks
 
-Build the benchmark host using the [heightmap capture protocol](../benchmarking.md#heightmap-baseline-frames)
+Build the benchmark host using the [heightmap capture protocol](../../benchmarking.md#heightmap-baseline-frames)
 and freeze the output. Replace only `Trailblazer.dll` in the candidate host.
 The core SHA-256 prefixes were `421b43e31b29` (baseline) and
 `a9a8150bbc0b` (candidate).
@@ -1270,12 +1270,12 @@ preferred-hit controls and record the runtime and tiering configuration.
 ### TRB-Benchmark-008 - Movement-group updates allocate membership records
 
 - **Discovered 2026-11-25.** The
-  [dense-member adoption pilot](done/swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25)
+  [dense-member adoption pilot](swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25)
   traced 56 B per owner update to `MovementGroupCoordinatorState.UpdateMembership`.
   The pilot retained SlotMap. The isolated dense prototype used the same
   membership update and also allocated 56 B.
 - **Reproduced 2026-12-06.** On Trailblazer `c31fb705faee`, a warmed
-  [coordinator regression](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs)
+  [coordinator regression](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs)
   allocated 56 B while refreshing an existing member. The full-frame
   baseline reproduced 5,600 B at 100 controllers and 28,000 B at 500.
 - **Fix.** The coordinator finds the existing record by owner ID and
@@ -1292,7 +1292,7 @@ Build the benchmark project in Release with `UseLocalLsfStack=true`,
 `BuildInParallel=false`. Freeze the baseline output and replace only
 `Trailblazer.dll` in the candidate host. Run `group-capture 5` and `8` on the
 baseline and `6` and `7` on the candidate in that order (5, 6, 7, 8). Follow
-the [movement-group capture protocol](../benchmarking.md#movement-group-storage-frames).
+the [movement-group capture protocol](../../benchmarking.md#movement-group-storage-frames).
 
 The capture ran on Windows x64, .NET 10.0.11, with an Intel Core i7-9700K.
 The local stack used Chronicler `59569c4d0b7c`, FixedMathSharp
@@ -1418,7 +1418,7 @@ and query budgets, and child exit.
   [Workload, sampling and both package families](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/done/grid-coordinate-ranges-and-sectors-plan.md#measuring-the-window)
 #### Slot matrix, 2026-12-06
 
-The [slot capture](../benchmarking.md#query-slot-reservation) ran on
+The [slot capture](../../benchmarking.md#query-slot-reservation) ran on
 Trailblazer `87feca08bc8a`, Windows x64, .NET 10.0.11 (SDK 10.0.400),
 on an Intel Core i7-9700K. Local dependencies were Chronicler `59569c4d0b7c`,
 FixedMathSharp `c2d7b88e1e6d`, SwiftCollections `6c5efc63cca4`,
@@ -1457,7 +1457,7 @@ this capture it saves about **54.38 MB** (51.86 MiB) per attached context
 relative to eight slots. Each additional slot costs about **7.41 MiB** in
 up-front allocation. Both admission gates prepare their bounded workspace
 arrays during attachment, keeping those allocations out of first acquisition.
-The [pathing guide](../site/guides/Pathing.md#sizing-concurrent-acquisitions)
+The [pathing guide](../../site/guides/Pathing.md#sizing-concurrent-acquisitions)
 explains how to size the ceiling independently of held leases.
 
 Reopen when a representative host requires overlapping acquisitions and
@@ -1486,7 +1486,7 @@ with both worlds live before proposing a different reservation strategy.
   is relaxed and no historical miss is relabelled as a pass.
 - **Retained limits:** Acquisition/recovery latency and total-work tradeoffs,
   explicit control-target exceptions, and unexplained setup failures remain
-  recorded in this tracker, the [recovery plan](done/navigationRecoveryPlan.md),
+  recorded in this tracker, the [recovery plan](navigationRecoveryPlan.md),
   and their owning issue entries. This steady-state result does not measure
   cold acquisition, physics, rendering or networking. Coordinated release gates
   remain pending; closure does not establish release readiness.
@@ -2941,7 +2941,7 @@ shared owners rather than bypassed for the measured case:
   accounting charged 32. Correct the common formula, the default single-payload
   ceilings for the same workspace envelopes, and exact-fit/one-byte-short tests.
   Actual struct-size assertions now protect the formula. The original semantic
-  determinism digests remain unchanged. See the [issue tracker](issue-tracker.md)
+  determinism digests remain unchanged. See the [issue tracker](../issue-tracker.md)
   for failure evidence and verification.
 
 The new full-key workspace table has wider elements than the address-only table;
@@ -3082,7 +3082,7 @@ Ignored evidence under `artifacts/benchmark005`: `dependency-final-profile-*`,
 #### Follow-up: explicit periodic LOS phase plan
 
 On 2026-09-14, the agreed next direction was promoted into the
-[Deterministic LOS Phase Spreading plan](done/navigationLineOfSightPhasePlan.md).
+[Deterministic LOS Phase Spreading plan](navigationLineOfSightPhasePlan.md).
 That plan owns contract review, shared steering implementation, lifecycle/load
 hardening and distinct phase-aware full-frame evidence. At creation, Phase 0
 was next; drafting alone claimed no implementation or new benchmark result.
@@ -3294,7 +3294,7 @@ new benchmark project, CI machinery or production instrumentation is retained.
 
 #### Follow-up: retain certified direct-visibility rejection
 
-The [completed direct-visibility plan](done/navigationDirectVisibilityPlan.md)
+The [completed direct-visibility plan](navigationDirectVisibilityPlan.md)
 consolidates proof, implementation, all measurements and the corrected history
 of the premature calibration-only no-go. GridForge `4a6b1bd` adds complete slab
 observation; Trailblazer `4a1f94d` adds a narrow negative certificate with
@@ -3408,7 +3408,7 @@ unrelated types. Neither shortcut is implemented. The collector's small
 invariant-arithmetic hoist remains unmeasured, not a proven next win.
 
 The follow-up is captured in the
-[Navigator Acquisition And Recovery plan](done/navigationRecoveryPlan.md), implemented
+[Navigator Acquisition And Recovery plan](navigationRecoveryPlan.md), implemented
 on `codex/navigator-recovery` and approved for squash integration on 2026-09-18.
 The user approved opt-in scheduling and requires compatible-work sharing and
 multiple requests per frame through the existing queue. Waiting movement,
@@ -3497,7 +3497,7 @@ intermittent interval-sort exception remains unresolved after a bounded native
 diagnostic non-reproduction. A live-validated occupancy-ticket experiment did
 not justify its added state and was removed; all unfavorable measurements remain.
 Current verification and diagnostic details
-remain in the [archived investigation](done/navigationRecoveryPlan.md#blocking-branch-regressions).
+remain in the [archived investigation](navigationRecoveryPlan.md#blocking-branch-regressions).
 **TRB-Benchmark-005 stays open**: reduce avoidable
 work, measure complete frames and useful-guidance latency, and do not treat
 deferring the same work as a total-cost improvement or a 2 ms solution.
@@ -4206,7 +4206,7 @@ diagnostic changed tiering. Child jobs used concurrent workstation GC.
 Every launch used Monitoring, one operation per invocation and no unrolling.
 The exact filter `'*ColdPublicFlow*Plane100?)'` selected only 100 nodes, unlike
 the historical `Plane100*` filter that also selects 10K/100K. Commands are in
-the [benchmark guide](../benchmarking.md#cold-caches-versus-runtime-warmup).
+the [benchmark guide](../../benchmarking.md#cold-caches-versus-runtime-warmup).
 For the diagnostic, add `--envVars DOTNET_TieredCompilation:0` to the 1-warmup,
 100-actual command. Repeat the original short command afterwards.
 
@@ -4301,7 +4301,7 @@ under a matched protocol or if a specific host needs causal/tail investigation.
 - **Initial reproduction:** Use the cold command and supplemental protocol recorded
   below. The existing `navigation-volume-routing` benchmark selection contains
   both volume cases; use its out-of-process configuration from the
-  [benchmark guide](../../tests/Trailblazer.Benchmarks/README.md) for the next
+  [benchmark guide](../../../tests/Trailblazer.Benchmarks/README.md) for the next
   timing decision. Ten diagnostic warmups did not establish steady state in
   every case, so do not use the pooled supplemental deltas as a speedup gate.
 - **Exit gate:** Record either a matched improvement with unchanged semantic,
@@ -4463,7 +4463,7 @@ Do not add a prefix cache or weaken deterministic budgets speculatively.
   configuration with **8,848/8,848 lines, 3,777/3,777 branches and 1,114/1,114
   fully covered methods**. Existing coverage settings/exclusions are unchanged.
 - The first covered Trailblazer Release run failed one exact-node allocation
-  guard at 1,992 bytes. [TRB-Issue-118](issue-tracker.md#trb-issue-118---rebaserejoin-allocation-guards-use-different-warmup-and-measurement-bodies)
+  guard at 1,992 bytes. [TRB-Issue-118](../issue-tracker.md#trb-issue-118---rebaserejoin-allocation-guards-use-different-warmup-and-measurement-bodies)
   records the confirmed duplicate warmup/measurement-body inconsistency, shared
   helper alignment and deliberate 22,528-byte mutation failure. The original
   allocation remains unattributed; no allocator fix or cured-flakiness claim is
@@ -4631,7 +4631,7 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
 
 - **Discovered:** 2026-09-08
 - **Status:** Closed locally on 2026-09-09; focused optimizations and the approved
-  [deterministic scheduling plan](done/navigationSchedulingPlan.md) are implemented,
+  [deterministic scheduling plan](navigationSchedulingPlan.md) are implemented,
   verified and independently reviewed. CI/released-package validation remains
   part of the coordinated release gates, not a claim of this local closeout.
 - **Evidence:** The Phase 3 out-of-process `SlowAcquisition` protocol measures
@@ -4641,20 +4641,20 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   Every large cold sample exceeds the full 31.25 ms frame. The canonical 100K
   four-warm-request frame also exceeds the 2 ms allowance in all 300 samples
   (minimum 2.535 ms; sample P99 2.810 ms). Distributions, counters and artifacts are in
-  [the acquisition execution record](done/navigationHardeningPlan.md#phase-3---measurement-protocol-and-baseline).
+  [the acquisition execution record](navigationHardeningPlan.md#phase-3---measurement-protocol-and-baseline).
 - **Budget:** Provisional 32 Hz headless host, 2 ms navigation allowance, 100
   existing Navigators and bursts of one or four requests. Finite query work
   limits do not bound elapsed time to one frame.
 - **Reproduction:** Run the cold guide/frame and canonical-control commands in the
-  [benchmark guide](../benchmarking.md#cold-public-acquisition-and-containing-frames)
+  [benchmark guide](../../benchmarking.md#cold-public-acquisition-and-containing-frames)
   against the recorded local source stack without competing builds or load.
-- **Investigation:** The [request-root profile and source audit](done/navigationSchedulingPlan.md)
+- **Investigation:** The [request-root profile and source audit](navigationSchedulingPlan.md)
   attributes about 91-92% of sampled cold Flow/A* time to the simple surface-route
   path, including unused Release diagnostic geometry. Warm 100K acquisition
   spends about 95-97% in dependency validation; six full passes visit 9,378 page
   entries per successful acquisition in this workload. These overlapping sampled
   shares are attribution, not predicted speedups. `TRB-Issue-114` is closed as
-  an inconclusive investigation in the [issue tracker](issue-tracker.md); its
+  an inconclusive investigation in the [issue tracker](../issue-tracker.md); its
   unattributed covered-test observation does not confound these separate
   acquisition traces, and no production allocator fix is claimed.
 - **Focused fix result:** After resolving `TRB-Issue-115`, matched cold public
@@ -4663,7 +4663,7 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   median reductions against the retained historical baseline, with unchanged
   allocations and reported reference counters. Every selected sample still
   exceeds the full frame allowance. Warm/frame performance was not remeasured;
-  the [execution record](done/navigationSchedulingPlan.md#cpu-cost-improvements)
+  the [execution record](navigationSchedulingPlan.md#cpu-cost-improvements)
   retains the distributions, provenance limits and remaining decision.
 - **Further focused result:** Guarded rectangular portal reuse and method-local
   dependency-proof reuse reduce cold Flow medians to 293.612 ms / 3,225.761 ms
@@ -4671,7 +4671,7 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   still exceed 31.25 ms. The directly measured 100K four-warm-request frame now
   has observed P99 1.870 ms and maximum 1.915 ms across 300 samples, with
   unchanged allocations and reference counters. See the
-  [full follow-up evidence](done/navigationSchedulingPlan.md#cpu-cost-improvements).
+  [full follow-up evidence](navigationSchedulingPlan.md#cpu-cost-improvements).
 - **Final result:** The scheduler-enabled build's four-warm-request P99 is
   1.940 ms across 300 observations, with one 2.129 ms excursion. All 81 scheduled
   actual operations have observed containing-frame P99 below 2 ms (highest
@@ -4685,7 +4685,7 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
   deterministic ownership and bounds continuation work but has substantial FIFO
   latency: 100K Flow takes about 6 simulated minutes for one request and 24.25
   minutes for the fourth at these conservative defaults. The
-  [complete results and limits](done/navigationSchedulingPlan.md#final-disposition)
+  [complete results and limits](navigationSchedulingPlan.md#final-disposition)
   retain every phase, outlier, completion frame and binary identity. No universal
   timing guarantee, automatic Navigator queuing or further speculative search
   optimization is implied by closure.
@@ -4695,7 +4695,7 @@ diagnostics, not causal improvements, regressions or steady-state latency gates.
 ### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution
 
 - **Discovered:** 2026-11-25 in the
-  [dense-member pilot](done/swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25);
+  [dense-member pilot](swiftCollectionsV9AdoptionPlan.md#phase-2-result--retain-slotmap-2026-11-25);
   follow-up options recorded 2026-11-26 after consultation with the
   [SwiftCollections feature owner](codex://threads/01a1ecc9-e5c4-7062-be1d-731b88753800).
 - **Resolved 2026-12-07.** Measured the cost of scanning unused slots in the
@@ -4720,8 +4720,8 @@ again to update formation offsets and bound spread when at least two members
 are eligible. SwiftSlotMap checks each slot through its high-water mark. The
 frame fixture uses a 100×100 map, 32 Hz, and 100 or 500 guided controllers.
 Sparse cases leave holes before the live members.
-[Coordinator](../../src/Trailblazer/Navigation/MovementGroups/MovementGroupCoordinatorState.cs)
-and [frame capture protocol](../benchmarking.md#movement-group-storage-frames).
+[Coordinator](../../../src/Trailblazer/Navigation/MovementGroups/MovementGroupCoordinatorState.cs)
+and [frame capture protocol](../../benchmarking.md#movement-group-storage-frames).
 
 Use a clean copy of `d7732c8c5817` and build the benchmark project with
 `-c Release -p:UseLocalLsfStack=false -m:1`. The Windows x64 capture used

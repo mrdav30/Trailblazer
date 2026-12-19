@@ -13,7 +13,7 @@ real-body movement, shape changes, restore/replay, optional standard/Lean packag
 behavioral test examples, Windows/Linux verification, exact coverage,
 and independent review. Publication and final released-dependency validation
 remain explicitly pending in the
-[coordinated release gates](../feature-work-overview.md#coordinated-release-gates)
+[coordinated release gates](../../RELEASING.md#branch-validation-and-dependency-order)
 until all active feature work is complete. Private-package evidence below does
 not substitute for those gates. Trailblazer resolves
 [`TRB-Issue-102`](../issue-tracker.md#trb-issue-102---ground-contact-conflates-the-support-normal-with-platform-orientation),
@@ -95,7 +95,7 @@ Existing Trailblazer source and tests to reuse:
   contact normal, stable surface identity, carry, and transfer semantics.
 - [Navigator tests](../../../tests/Trailblazer.Tests/Navigation/Navigator),
   [GuidedPathTestScene.cs](../../../tests/Trailblazer.Tests/Support/GuidedPathTestScene.cs),
-  [Navigator guide](../../wiki/Navigator.md), and [motor guide](../../wiki/NavMotor.md).
+  [Navigator guide](../../site/guides/Navigator.md), and [motor guide](../../site/guides/NavMotor.md).
 
 In the Gravitas checkout, read `AGENTS.md`, `docs/wiki/HOST_INTEGRATION.md`,
 `docs/wiki/DIMENSIONS.md`, and `docs/wiki/SERIALIZATION.md`, then inspect:

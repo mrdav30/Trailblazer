@@ -63,6 +63,9 @@ channel webhook uses the repository Actions secret `WEBHOOK_URL`.
 
 The [local archive script](../.assets/scripts/set-version-and-build.ps1) uses
 GitVersion and writes ZIPs of the core build outputs under `artifacts/releases`.
+Run it from a checkout named `Trailblazer` with `UseLocalLsfStack=false` and
+check the outputs for both profiles. See
+[the checkout name issue](feature-work/issue-tracker.md#trb-issue-168--local-zip-creation-depends-on-the-checkout-name).
 NuGet is the distribution path for the adapter and its dependency closure.
 
 ## Pages and coverage

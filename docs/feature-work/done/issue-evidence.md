@@ -1,6 +1,6 @@
 # Trailblazer Issue Evidence
 
-Detailed reproductions, fixes, and verification for entries in the [issue tracker](issue-tracker.md).
+Detailed reproductions, fixes, and verification for entries in the [issue tracker](../issue-tracker.md).
 
 ## Closed Investigations
 
@@ -195,7 +195,7 @@ alone do not justify renewed open-ended investigation.
   allocation defect or 16-cycle storage-growth threshold has been established.
 - **Earlier mitigation:** Aligned warmup with the adjacent guards at 256
   iterations. The
-  [acquisition cost audit](done/navigationSchedulingPlan.md#issue-114---separate-allocation-guard-investigation)
+  [acquisition cost audit](navigationSchedulingPlan.md#issue-114---separate-allocation-guard-investigation)
   records the earlier passing matrices and separates this covered
   acquire/attach/sample/dispose signal from acquisition-only timing.
 - **2026-09-10 investigation:** Temporary preallocated phase counters reproduced
@@ -390,7 +390,7 @@ logical addresses, body profile, and the first failing status.
   Both searches return `Stale` in both directions on an unchanged world.
   Liquid/Swim reproduces the same outcome.
 - **Cause.** In
-  [NavigationVolumeAnchorEvaluator.Trace](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.cs),
+  [NavigationVolumeAnchorEvaluator.Trace](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.cs),
   the candidate body trace classifies incomplete coverage as `Unavailable`.
   Its mapped grid generation and change sequence match. A required missing
   cell at (2,0,3) has no semantic slot. The subsequent `TryGetNodeRef` failure
@@ -410,7 +410,7 @@ logical addresses, body profile, and the first failing status.
   dependency per map, keyed by its bake, slot layout, grid spawn token, and
   grid change sequence. It does not allocate slots for vacant addresses.
   Physically present witnesses still require published semantics.
-- **Verification.** The [public regression](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSparseVolumeCoverageTests.cs)
+- **Verification.** The [public regression](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSparseVolumeCoverageTests.cs)
   reproduced `Stale` for A* and Flow in Gas and Liquid on Trailblazer
   `ce237ba` with GridForge `7aa6a3e`. Both disconnected controls passed.
   With the fix, Release and ReleaseLean pass the open and disconnected queries
@@ -419,7 +419,7 @@ logical addresses, body profile, and the first failing status.
   A* route and a Flow request with the opposite goal. An explicit-only
   map's coverage stamp also changes when an unauthored cell appears while its
   existing cell page remains current. The
-  [volume edge test](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs)
+  [volume edge test](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationVolumeEdgeTests.cs)
   verifies that the dispatcher still reports `Stale` when a swept union uses
   a newer physical snapshot than the retained graph.
 - **Build and coverage.** With released GridForge 12.0.0 packages, Windows
@@ -441,13 +441,13 @@ admission before their traversal or anchor assertion. The same cases fail on
 the subsequent local named-registration build. These tests cover two
 coordinate boundaries:
 
-- In [side-view anchor tests](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
+- In [side-view anchor tests](../../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
   `normal-y` and `half-axis` put a unit-grid singleton at
   `Z = Fixed64.MaxValue - Fixed64.Half`. Outward snapping the maximum center
   would require 2,147,483,648 world units. `TryAddGrid` returns false.
   `normal-x` remains an admitted control.
-- In the [native portal template](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
-  and [both traversal directions](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs),
+- In the [native portal template](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
+  and [both traversal directions](../../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs),
   the X corners are −1,073,741,824 and +1,073,741,824 at spacing 1,073,741,824.
   The center span exceeds Fixed64. GridForge rejects normalization/admission
   before the native-portal behavior from TRB-Issue-117 can execute.
@@ -469,9 +469,9 @@ provider cannot produce the former saturated rectangular pair.
 **Verification.** Filter the local-stack Release or ReleaseLean tests on
 `AnchorRejectsAnUnrepresentableCapsuleCenter`, `NativePortalTemplate_Should`
 and `SaturatedNativeCenterSpacing`. The relevant tests live in
-[side-view geometry](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
-[native templates](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
-and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs).
+[side-view geometry](../../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Geometry.cs),
+[native templates](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
+and [traversal](../../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs).
 
 ### TRB-Issue-161 - Native 2D kinematic yaw drifts at rest
 
@@ -509,7 +509,7 @@ and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTe
 - **Integration:** Gravitas and Gravitas.Lean `2.0.1` ship the fix from the
   hosted source pin `cd1b8322`. The exact replay passed on Windows and Ubuntu
   in JSON and MemoryPack in `Release`, and in JSON in `ReleaseLean`.
-  [Package verification](done/twoDimensionalNavigationPlan.md#2026-11-14---released-package-verification-and-closeout)
+  [Package verification](twoDimensionalNavigationPlan.md#2026-11-14---released-package-verification-and-closeout)
 
 ### TRB-Issue-160 - Arrival radius belongs to the request
 
@@ -842,7 +842,7 @@ and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTe
   No silent clamping, wrappers, or general tuning redesign was introduced.
 - **Compatibility:** Normal assignment and initializer syntax is unchanged.
   Field-specific references/reflection need migration and compiled consumers
-  need rebuilding; see [steering range validation](../MIGRATION.md#steering-range-validation).
+  need rebuilding; see [steering range validation](../../MIGRATION.md#steering-range-validation).
 - **Regression evidence:** Before the fix, 12 new cases failed because negative
   assignments, direct radius arguments, and standalone JSON/MemoryPack loads
   were accepted. The replacement tests cover rejection without factor mutation,
@@ -878,7 +878,7 @@ and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTe
   GridForge suites pass 1,162 tests in each configuration; downstream Gravitas,
   Trailblazer and adapter suites also pass against the source-built
   dependencies. See the
-  [cross-stack verification record](done/twoDimensionalNavigationPlan.md#2026-09-22---upstream-contact-and-hex-defects-resolved).
+  [cross-stack verification record](twoDimensionalNavigationPlan.md#2026-09-22---upstream-contact-and-hex-defects-resolved).
 - **Boundary:** The inverse requires unsaturated intermediate arithmetic.
   Previously affected inputs can produce corrected dimensions/configuration
   keys; rebuild derived data from authored inputs. Native planar tracing keeps
@@ -907,7 +907,7 @@ and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTe
   witnesses pass. Gravitas collision, overlap and sweep consumers pass their
   owning regressions in both configurations. Full cross-stack suite counts and
   source-DLL checks are recorded in the
-  [verification record](done/twoDimensionalNavigationPlan.md#2026-09-22---upstream-contact-and-hex-defects-resolved).
+  [verification record](twoDimensionalNavigationPlan.md#2026-09-22---upstream-contact-and-hex-defects-resolved).
 - **Boundary:** This closes the contact defect, not the remaining bounded
   support/posture implementation, native controller acceptance or
   package-release gates.
@@ -935,9 +935,9 @@ and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTe
   52 checks with zero witness gaps. This resolves the query defect, not the
   remaining 2D geometry/controller gates or package-release verification.
 - **Evidence:**
-  [Original reproduction](done/twoDimensionalNavigationPlan.md#2026-09-21---source-development-and-native-2d-preflight)
+  [Original reproduction](twoDimensionalNavigationPlan.md#2026-09-21---source-development-and-native-2d-preflight)
   and
-  [fix/slope follow-up](done/twoDimensionalNavigationPlan.md#2026-09-21---correct-witnesses-and-slope-anchor-proof).
+  [fix/slope follow-up](twoDimensionalNavigationPlan.md#2026-09-21---correct-witnesses-and-slope-anchor-proof).
 
 ### TRB-Issue-146 - Guided action approaches can oscillate across exact entry
 
@@ -955,7 +955,7 @@ and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTe
   docking was removed. Both core and real-adapter ladder sequences pass,
   including blocked entry, retry, and exact action ownership.
 - **Evidence record:**
-  [Joint Phase 2 record](done/gravitasIntegrationPlan.md#2026-09-20---joint-movement-hardening).
+  [Joint Phase 2 record](gravitasIntegrationPlan.md#2026-09-20---joint-movement-hardening).
 
 ### TRB-Issue-147 - Navigator restore discards pending and active turning
 
@@ -1005,7 +1005,7 @@ and [traversal](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTe
 All four fixes pass the final local-stack matrix: 3,164/3,081 core and 84/80
 adapter tests in Release/ReleaseLean, with exact 100% line, branch, and fully
 covered method coverage in both assemblies. The shared
-[Phase 2 evidence record](done/gravitasIntegrationPlan.md#2026-09-20---joint-movement-hardening)
+[Phase 2 evidence record](gravitasIntegrationPlan.md#2026-09-20---joint-movement-hardening)
 retains commands, traces, cross-library verification, and review findings.
 
 ### TRB-Issue-144 - Identical ordinary A\* cache hits dropped newly admitted endpoint dependencies
@@ -1430,7 +1430,7 @@ retains commands, traces, cross-library verification, and review findings.
   Forward/reverse rejection now passes. Covered Release passes 2,405 core + 65
   adapter tests; ReleaseLean passes 2,343 core + 65 adapter tests, both with
   exact 100% line/branch/method coverage. See the
-  [follow-up record](done/navigationSchedulingPlan.md#native-portal-and-warm-validation-follow-up).
+  [follow-up record](navigationSchedulingPlan.md#native-portal-and-warm-validation-follow-up).
 
 ### TRB-Issue-116 - Profiling provenance inferred dependency origins from one runtime fingerprint
 
@@ -1445,7 +1445,7 @@ retains commands, traces, cross-library verification, and review findings.
   FixedMathSharp assemblies report 7.1.0.0, but have different informational
   versions and hashes.
 - **Resolution:** Corrected the
-  [investigation record](done/navigationSchedulingPlan.md#source-and-diagnostic-boundary),
+  [investigation record](navigationSchedulingPlan.md#source-and-diagnostic-boundary),
   recorded separate parent/child fingerprints, and qualified the historical
   baseline's missing complete binary manifest. The FixedMathSharp core source is
   unchanged between the two commits and all 3,570 normalized method bodies
@@ -1473,7 +1473,7 @@ retains commands, traces, cross-library verification, and review findings.
 - **Verification:** Focused Release 191/191 and Debug 61/61; covered Release
   2,395 core + 65 adapter and ReleaseLean 2,333 core + 65 adapter pass. Both
   configurations retain exact 100% line/branch/method coverage. The
-  [follow-up execution record](done/navigationSchedulingPlan.md#issue-115---diagnostic-work-removal)
+  [follow-up execution record](navigationSchedulingPlan.md#issue-115---diagnostic-work-removal)
   records the bounded remeasurement. The broader `TRB-Benchmark-001`
   subsequently closed with the completed scheduling scope and its explicit
   timing limits.

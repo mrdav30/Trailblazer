@@ -4,9 +4,16 @@ Trailblazer turns GridForge world geometry plus host-authored navigation
 semantics into deterministic A* and flow-field guidance. Rendering, physics,
 animation, terrain classification, and action execution remain host owned.
 
-The short version is: GridForge says what physically exists, the host says what
-that space means, and Trailblazer turns those two truths into guidance that can
-be replayed exactly.
+## Choose an entry point
+
+- **I need a route.** Use [path queries](Pathing.md) and acquire a
+  [guide](PathGuides.md) directly. Your host decides how to follow it.
+- **I already have movement input.** Run a [standalone motor](NavMotor.md) with
+  your own collision resolver. No map or guide is required.
+- **I want an agent to follow a route.** Use [Navigator](Navigator.md) for
+  spatial motion or `Navigator2D` for top-down and side-view motion. Each
+  controller feeds guidance into the same motor you can use on its own. The
+  [Gravitas adapter](Gravitas.md) can resolve motion in either dimension.
 
 ## One world, one context
 
@@ -165,13 +172,13 @@ GridForge committed changes enter the same graph maintenance authority.
 
 `Navigator` owns one exact `NavigationAgentProfile`, current host-reported
 `TrekCondition`, one guided session, and at most one surfaced pending action.
-The normal frame is:
+After `context.Simulate()`, update physical contacts and prepare movement. Use
+`Navigator.Simulate()` in 3D. In 2D, use `Navigator2D.PrepareFrameMotion(...)`
+for ordinary motion or `PrepareActionFrameMotion(...)` for a held action.
 
-1. update host contacts and traversal state;
-2. call `Navigator.Simulate()`;
-3. let steering, turning, motor, and locomotion accumulate deterministic deltas;
-4. call `Navigator.CommitFrameMotion()`;
-5. consume `LastCommittedCell` or `CommittedCellChanged` after motion commits.
+Resolve movement before calling `CommitFrameMotion()` on each successfully
+prepared controller. Read `LastCommittedCell` from the accepted pose. Finish the
+shared frame with `context.LateSimulate()` after all commits.
 
 Both Navigators publish the cell entered after motion. A version-only graph
 refresh updates metadata without repeating an entry event. To react to a jump,

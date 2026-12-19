@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-168`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-169`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -21,7 +21,23 @@ design work.
 
 Highest priority first. Break ties by reproducibility and then age.
 
-No active issues.
+### TRB-Issue-168 — Local ZIP creation depends on the checkout name
+
+**P3 · Open · Confirmed at `500b4128` in Release and ReleaseLean.**
+The [local archive script](../../.assets/scripts/set-version-and-build.ps1)
+uses the checkout directory name as the project name. In a checkout named
+`Trailblazer-review`, it looks under `src/Trailblazer-review/bin` and skips
+ZIP creation for both profiles even when `src/Trailblazer/bin` contains valid outputs.
+NuGet CI uses a separate path.
+
+- **Reproduce** by running the script in a renamed checkout and checking
+  `artifacts/releases`. An isolated path check with GitVersion and build
+  calls stubbed and both `src/Trailblazer/bin/<profile>/net10.0` directories
+  present produced two missing-directory warnings and no ZIPs.
+- **Next** resolve the core project independently of the checkout name and
+  fail on missing output. Verify both target frameworks per profile in a
+  renamed checkout. Check that inherited `UseLocalLsfStack=true` cannot put
+  local assemblies in archives labeled with a release version.
 
 ## Resolved Issues
 

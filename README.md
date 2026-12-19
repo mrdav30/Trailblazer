@@ -20,9 +20,12 @@ both in a Navigator.
 
 ## Install
 
-```bash
-dotnet add package Trailblazer
-```
+Choose one package for your project.
+
+| Profile                   | Install                               |
+| ------------------------- | ------------------------------------- |
+| Standard                  | `dotnet add package Trailblazer`      |
+| Lean (without MemoryPack) | `dotnet add package Trailblazer.Lean` |
 
 Trailblazer targets .NET Standard 2.1 and .NET 10. Compare the Standard and Lean
 profiles and their optional Gravitas adapters in the
@@ -35,7 +38,7 @@ profiles and their optional Gravitas adapters in the
 - [Integrate Gravitas collision and movement](https://mrdav30.github.io/Trailblazer/guides/Gravitas.html)
 - [API reference](https://mrdav30.github.io/Trailblazer/api/Trailblazer.html)
 - [Migration guide](https://github.com/mrdav30/Trailblazer/blob/main/docs/MIGRATION.md)
-- [Contributing](https://github.com/mrdav30/Trailblazer/blob/main/CONTRIBUTING.md)
+- [Contributing and finding the code](https://github.com/mrdav30/Trailblazer/blob/main/CONTRIBUTING.md#find-the-code)
 
 Trailblazer is available under the
 [MIT License](https://github.com/mrdav30/Trailblazer/blob/main/LICENSE). See the

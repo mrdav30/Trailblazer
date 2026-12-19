@@ -1,11 +1,16 @@
 # Path Guides
 
-Trailblazer exposes three lease types over immutable graph payloads:
+Choose a lease for your movement mode and search algorithm.
 
-- `NavigationGuideLease` for ordered A* movement/action steps;
-- `NavigationFlowFieldLease` for destination-centric Flow sampling;
-- `NavigationTopDownGuideLease` for A* or Flow routes over canonical top-down
-  centers. See [retained top-down guides](Pathing.md#retained-top-down-guides).
+- Spatial A* returns `NavigationGuideLease` for ordered movement and action
+  steps.
+- Spatial Flow returns `NavigationFlowFieldLease` for sampling toward a
+  destination.
+- [Top-down A* and Flow](Pathing.md#retained-top-down-guides) return
+  `NavigationTopDownGuideLease` for routes over canonical cell centers.
+- [Side-view A* and Flow](Pathing.md#immediate-side-view-guides) return
+  `NavigationSideViewGuideLease` for capsule waypoints, including bends and
+  authored actions.
 
 The leased payload is immutable. Cursor, current medium, and pending-action
 state belong to one lease acquisition and are never shared between consumers.
@@ -34,6 +39,12 @@ the call returns. `NavigationWorkBudget` limits total deterministic work; it is
 not a time allowance and does not spread that work across frames. A large cold
 Flow field can therefore exceed a fixed frame even though its query budget is
 finite and the request succeeds.
+
+Two agents heading to the same destination can share a Flow field. Each agent
+still needs a valid start and its own lease. A current, compatible field that
+covers the second start can save a reverse search. Moving one agent's cursor
+never advances the other. Contributors can
+[trace this request through the source and tests](https://github.com/mrdav30/Trailblazer/blob/main/CONTRIBUTING.md#trace-a-flow-request).
 
 Measure cold acquisition and expected request bursts separately from warm lease
 reuse on your target host. Prepare expensive routes at an explicit loading or

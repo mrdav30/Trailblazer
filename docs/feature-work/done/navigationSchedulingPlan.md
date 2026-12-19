@@ -18,7 +18,7 @@ This plan also condenses the former `navigationAcquisitionInvestigation.md`.
 The original Phase 3 measurement protocol and baseline are retained in the
 [hardening plan](navigationHardeningPlan.md#phase-3---measurement-protocol-and-baseline).
 Windows/Linux CI and final released-package validation remain unchecked
-[coordinated release gates](../feature-work-overview.md#coordinated-release-gates),
+[coordinated release gates](../../RELEASING.md#branch-validation-and-dependency-order),
 not implied by this local feature closeout.
 
 ## Design and global constraints

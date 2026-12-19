@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System.Runtime.CompilerServices;
 using FixedMathSharp;
 
 namespace Trailblazer.Navigation.Motor;
@@ -17,18 +18,21 @@ namespace Trailblazer.Navigation.Motor;
 public readonly struct TrekCondition2D
 {
     /// <summary>Pairs a support result with an optional water sample for the same movement mode.</summary>
+    // Inlining lets top-down callers discard support validation and its large temporary.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TrekCondition2D(NavigationSupportStatus supportStatus,
         NavigationSupport2D? support = null, NavigationWaterContact2D? water = null)
     {
         ChronicleGuard.ThrowIfArgument(supportStatus > NavigationSupportStatus.Unavailable
             || (supportStatus == NavigationSupportStatus.Found) != support.HasValue, nameof(supportStatus));
-        support?.Validate();
+        _support = support.GetValueOrDefault();
+        if (support.HasValue)
+            _support.Validate();
         if (water is { IsWet: true } contact)
             ChronicleGuard.ThrowIfArgument(contact.IsSideView == (supportStatus == NavigationSupportStatus.NotApplicable),
                 nameof(water), "Liquid and support samples must describe the same planar mode.");
 
         SupportStatus = supportStatus;
-        _support = support.GetValueOrDefault();
         _water = water.GetValueOrDefault();
         _hasWater = water.HasValue;
     }

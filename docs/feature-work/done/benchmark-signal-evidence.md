@@ -4,6 +4,83 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-030 - Isolate top-down swim time for 64 actors
+
+**Resolved 2026-12-19.** [Phase 14](2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing)
+measured 331 to 353 ns per actor per frame in a mixed run. With swimming
+alone, switching rose from 338 to 349 ns (15/16 pairs slower) and steady
+swimming from 365 to 373 ns. The original switch cost about 0.7 µs more
+per 64-actor frame. This occurred without a subscription or access to
+`Events`. The actor stays wet through every switch.
+
+#### Reproduce the surface loop
+
+Use a temporary .NET 10 Release driver on WSL Linux x64 (runtime 10.0.7)
+with `UseLocalLsfStack=true`. Compare `ee7485c5` (Phase 8), `4a6f5752`
+(before tuning) and the change here. Sibling binaries matched byte for
+byte. The [swim-and-coast test](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
+shows the 16-frame cycle. Create one context at 16 Hz and one or 64
+standalone top-down motors, each with its own Water module. Use speed 4,
+acceleration 256, drag 0 and buoyancy 1. Commit the requested pose with
+`NotApplicable` support and `NavigationWaterContact2D.TopDown()` every step.
+
+- In `Pool`, swim along X and reverse every eight frames. In `PoolFlip`,
+  replace the last four requests of each eight with a default request.
+  An explicit zero swim direction would keep swim control active.
+- Warm 128 frames. Time the entire batch, including one `Simulate` and
+  one `LateSimulate` per frame. Use
+  `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 4096 Pool PoolFlip`.
+  For one actor use 131072 frames. Alternate revision order and reverse
+  case order across eight process pairs each on CPUs 2 and 3.
+
+#### What changed the cost
+
+Replaying Phase 8 against the untuned build reproduced the 64-actor
+increase. Steady swimming rose from 366 to 380 ns and switching from
+343 to 356 ns. One actor also slowed, from 1,040 to 1,073 ns steady and
+1,056 to 1,076 ns switching. Four diagnostic pairs per CPU helped
+separate the work.
+
+- Omitting history publication in a disposable surface-only build gave
+  mixed results across cases. Replacing the entire water sample update
+  with just wet, swimming and velocity writes reduced switching by 5.3%
+  paired. This also bypassed validation and exposure. Keep both checks.
+- The JIT passed a large optional support witness to the
+  [condition constructor](../../../src/Trailblazer/Navigation/Motor/Trek/TrekCondition2D.cs)
+  even on top-down steps. Inlining and validating the stored witness
+  directly removed that call in the measured loop. In a six-pair-per-CPU
+  repeat this change alone reduced switching by 2.6% paired. Adding the
+  [shared surface check](../../../src/Trailblazer/Navigation/Motor/Locomotion/WaterControl.cs)
+  brought the combined reduction to 3.7%. The timer change alone was
+  inconclusive. It preserves the spatial rule that only diving or
+  outstanding exposure needs the clock.
+- In a separate 64-actor control, switching with untouched `Events`,
+  an accessed empty container and start/stop counters took 349.5 / 366.2 /
+  366.5 ns before and 344.2 / 351.0 / 358.5 ns after. Each actor with
+  counters reported two starts and two stops per cycle. Side-view walk
+  and jump controls went from 336 / 289 to 319 / 280 ns. No dispatch
+  changes were needed.
+
+#### Verification
+
+Pooled median ns per actor per frame. Percentages are medians of paired
+changes against `4a6f5752`. Compare within a run because host load varies.
+
+| Actors | Workload | Before | After | Paired change | Faster pairs |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Steady | 1,040 | 1,010 | −2.5% | 12/16 |
+| 1 | Switch | 1,030 | 988 | −4.3% | 12/16 |
+| 64 | Steady | 374 | 361 | −2.9% | 16/16 |
+| 64 | Switch | 349 | 341 | −1.6% | 12/16 |
+
+All timed loops allocated **0 B** after warmup. Across both sizes the
+32-frame traces matched all 8,320 rows for the two swim cases and both
+side-view controls, including targets, poses, velocities, grounding and
+swimming. A separate 64-actor comparison against Phase 8 still showed
+354 to 357 ns steady (+0.6% paired) and 330 to 339 ns switching (+2.0%,
+11/16 slower). Retain full contact history and exposure rules. A missing
+sample preserves elapsed time and confirmed dry contact clears it.
+
 ### TRB-Benchmark-017 - Settings-only Jump cost
 
 **Resolved 2026-12-17.** The [ownership change](2026-12-07-planar-locomotion-profiles-plan.md#3-move-jump-and-fall)

@@ -21,22 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-### TRB-Benchmark-030 - Isolate top-down swim time for 64 actors
-
-**Low priority.** Against `ee7485c5`, [Phase 14](done/2026-12-16-dimensional-locomotion-parity-plan.md#phase-14-timing) measured 0 B and identical
-accepted motion. Switching between four swim and four coast frames cost 353 vs 331 ns
-per actor in the mixed run and 349 vs 338 ns in isolation (15/16 pairs slower).
-The isolated difference adds about 0.7 µs per 64-actor frame. Steady swim
-also rose 8 ns in isolation but split by CPU. No listeners were installed.
-
-Repeat the linked WSL .NET 10 Release loop with local siblings on CPUs 2 and 3.
-Use `DOTNET_TieredCompilation=0 taskset -c 2 dotnet Probe.dll 4096 Pool PoolFlip`.
-Alternate revisions and order. At 16 Hz set speed 4, acceleration 256,
-drag 0 and buoyancy 1. Use `NavigationWaterContact2D.TopDown()` for wet
-contact at the surface. Reverse direction every eight frames.
-Compare one and 64 actors. Separate water sampling and contact publication
-from start/stop dispatch before tuning. Keep unsampled and dry distinct.
-
 ### TRB-Benchmark-021 - Isolate tuned side-view Jump time
 
 **Low priority.** The [Phase 2 comparison](done/2026-12-16-dimensional-locomotion-parity-plan.md#full-frame-comparison)
@@ -120,6 +104,20 @@ If both CPUs reproduce the increase, time ticket transfer and notification separ
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-030 - Isolate top-down swim time for 64 actors
+
+**Resolved 2026-12-19.** Inlining planar contact construction and skipping
+recovery at full breath reduced steady swimming from 374 to 361 ns and
+swim/coast switching from 349 to 341 ns per actor per frame at 64 actors.
+Motion matched and warmed frames allocated 0 B. The original case never
+dispatched callbacks. A separate comparison still put switching 2.0%
+above Phase 8 by paired median.
+
+Reopen if the [matched surface loop](done/benchmark-signal-evidence.md#trb-benchmark-030---isolate-top-down-swim-time-for-64-actors)
+again shows the original ~4% switching penalty on both CPUs. Compare
+freshly constructed and prebuilt conditions before changing history or
+dispatch.
 
 ### TRB-Benchmark-028 - Blocked side-view mantle cost
 

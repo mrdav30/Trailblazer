@@ -120,7 +120,7 @@ public sealed partial class NavMotor2D
             Swimming = advance ? _swimRequested : water.IsSwimming,
             Diving = diving,
             Velocity = velocity,
-            Timer = advance ? WaterControl.AdvanceTimer(timer, diving, _context.DeltaTime, water.BreathRegenerateIncrement) : timer
+            Timer = advance ? WaterControl.AdvanceTimer(timer, diving, _context, water.BreathRegenerateIncrement) : timer
         };
     }
 }

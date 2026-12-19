@@ -15,6 +15,57 @@ public sealed class NavMotor2DWaterTests
     private static readonly NavigationWaterContact2D Dry = NavigationWaterContact2D.Dry;
     private static readonly NavigationMotorSettings2D Settings = NavigationMotorSettings2D.SideView((Fixed64)4, (Fixed64)4);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TopDownSwimAndCoastRetainWetContactWithoutAllocating(bool subscribe)
+    {
+        using var context = World();
+        var speed = (Fixed64)4;
+        var water = new WaterLocomotion2D(speed, (Fixed64)256, Fixed64.Zero, Fixed64.One);
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(speed, speed)).WithWater(water);
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Pool(default), profile, TraversalCapability.Swim);
+        int starts = 0, stops = 0;
+        if (subscribe)
+        {
+            motor.Events.OnStartSwim = () => starts++;
+            motor.Events.OnStopSwim = () => stops++;
+        }
+
+        Cycle(verify: true);
+        starts = stops = 0;
+        Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(() => Cycle(verify: false)));
+        Assert.Equal(subscribe ? 2 : 0, starts);
+        Assert.Equal(subscribe ? 2 : 0, stops);
+        Assert.Equal(Vector2d.Zero, motor.Pose.Center);
+
+        void Cycle(bool verify)
+        {
+            for (int i = 0; i < 16; i++)
+            {
+                var direction = i < 8 ? Vector2d.Right : -Vector2d.Right;
+                bool active = i % 8 < 4;
+                context.Simulate();
+                var target = motor.PrepareFrameMotion(active ? Swim(direction) : default).Target;
+                motor.CommitFrameMotion(Pool(target));
+                context.LateSimulate();
+                if (verify)
+                {
+                    Assert.True(motor.IsInLiquid && motor.WasInLiquid);
+                    Assert.False(motor.CurrentState.IsSubmerged);
+                    Assert.Equal(Fixed64.Zero, water.UnderwaterTimer);
+                    Assert.Equal(active, water.IsSwimming);
+                    Assert.Equal(active ? direction * speed : Vector2d.Zero, motor.Velocity);
+                    if (!active)
+                        Assert.Equal(i < 8 ? Fixed64.One : Fixed64.Zero, motor.Pose.Center.X);
+                }
+            }
+        }
+
+        static NavigationMotionResult2D Pool(NavigationPose2D pose) =>
+            new(pose, NavigationSupportStatus.NotApplicable, water: NavigationWaterContact2D.TopDown());
+    }
+
     [Fact]
     public void BreachWaitsForAcceptedExitAndStopsOnReturnToLiquid()
     {

@@ -5,7 +5,6 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using System;
 using Chronicler;
 using FixedMathSharp;
 using Trailblazer.Support;
@@ -179,18 +178,12 @@ public class WaterLocomotion : LocomotionModule
 
     #endregion
 
-    private TrailblazerWorldContext RequireContext() =>
-        _context ?? throw new InvalidOperationException("WaterLocomotion requires an explicit TrailblazerWorldContext.");
-
-    private Fixed64 DeltaTime => RequireContext().DeltaTime;
-
     /// <summary>
     /// Updates the dive timer, tracking underwater duration and regenerating breath when resurfacing.
     /// </summary>
     public void UpdateDiveTime()
     {
-        if (IsDiving || UnderwaterTimer != Fixed64.Zero)
-            UnderwaterTimer = WaterControl.AdvanceTimer(UnderwaterTimer, IsDiving, DeltaTime, BreathRegenerateIncrement);
+        UnderwaterTimer = WaterControl.AdvanceTimer(UnderwaterTimer, IsDiving, _context, BreathRegenerateIncrement);
     }
 
     internal void Retune(WaterLocomotion previous)

@@ -53,15 +53,22 @@ public class WaterLocomotionTests : IDisposable
     }
 
     [Fact]
-    public void UpdateDiveTime_ShouldRejectStandaloneDivingStateWithoutWorldContext()
+    public void UpdateDiveTimeRequiresAWorldOnlyForDivingOrRecovery()
     {
-        var swim = new WaterLocomotion { IsDiving = true };
+        var swim = new WaterLocomotion();
+        swim.UpdateDiveTime();
+        swim.UnderwaterTimer.Should().Be(Fixed64.Zero);
 
+        swim.IsDiving = true;
         swim.Invoking(value => value.UpdateDiveTime())
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*TrailblazerWorldContext*");
-
         swim.UnderwaterTimer.Should().Be(Fixed64.Zero);
+
+        swim.IsDiving = false;
+        swim.UnderwaterTimer = Fixed64.One;
+        swim.Invoking(value => value.UpdateDiveTime()).Should().Throw<InvalidOperationException>();
+        swim.UnderwaterTimer.Should().Be(Fixed64.One);
     }
 
     [Fact]

@@ -101,7 +101,7 @@ as the second dimension consumes them. Keep native orientation math local.
 
 ## Phase 2 — Commit the accepted spatial turn
 
-Today [Navigator.Simulate](../../src/Trailblazer/Navigation/Navigator/Navigator.cs)
+Today [Navigator.Simulate](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs)
 can advance turning and write rotation before
 [GravitasNavigator3D](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs)
 returns the accepted rotation. Prove the rejected-final-step case first.
@@ -163,7 +163,7 @@ the next representable step is zero. Never spin to force convergence.
 
 ## Phase 5 — Compose turning with planar motion
 
-Replace the turning calculation in [NavMotor2D](../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs)
+Replace the turning calculation in [NavMotor2D](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.cs)
 and audit every facing producer. Let the planar motor's direct path use
 one turning instance. Expose that same instance through `Navigator2D.Turning`.
 The frame owner advances it once. Keep the spatial motor usable with a
@@ -198,7 +198,7 @@ repeated contacts, cancellation and changes in radius or frame rate.
 
 Use the relevant movement plane. Falling straight down must never flip
 a side-view actor. Distinguish carrier travel and physical clipping from
-ordinary steering. In [GravitasNavigator2D](../../src/Trailblazer.Gravitas/Planar/GravitasNavigator2D.cs)
+ordinary steering. In [GravitasNavigator2D](../../src/Trailblazer.Gravitas/GravitasNavigator2D.cs)
 compare requested and accepted motion in the adapter's native convention.
 Avoid treating angle wrapping or conversion rounding as a collision.
 Exercise both adapters through all-prepare, one-resolve, all-commit with

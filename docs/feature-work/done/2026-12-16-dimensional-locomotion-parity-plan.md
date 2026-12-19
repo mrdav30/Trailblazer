@@ -41,14 +41,14 @@ jump on the upward motion left from the first.
 
 ### What counts as a launch
 
-[Spatial Jump](../../../src/Trailblazer/Navigation/Motor/NavMotor.Jump.cs)
+[Spatial Jump](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Jump.cs)
 stages the proposal on the motor. Use `HasPendingLaunch` to check separation
 from support. Finalization excludes accepted host travel, requires an airborne
 result (Gas) and commits the launch before notifying observers. A rejected
 proposal still advances an existing cooldown. Aborting discards the timer
 step and proposal. A stale frame or clock lifetime cannot commit either.
 
-- Both motors use [JumpAllowance](../../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs)
+- Both motors use [JumpAllowance](../../../src/Trailblazer/Navigation/Motor/Locomotion/Jump/JumpAllowance.cs)
   to require positive travel beyond the unassisted ascent. One fixed-point
   increment suffices. Carrier lift, slope correction and lateral motion alone
   do not. A horizontal climb detach requires extra outward travel and grants
@@ -129,7 +129,7 @@ clearing the diver's override gives 2, 2 and 2½ on step five.
 
 ### Accepted motion and replay
 
-- Both motors use [FallSpeed](../../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
+- Both motors use [FallSpeed](../../../src/Trailblazer/Navigation/Motor/Locomotion/Fall/FallSpeed.cs)
   after held input. Keep planar fused rounding and spatial step rounding.
   Full acceptance retains integrated speed even when travel rounds to zero.
   Halving a 1/16 fall without support yields speed 1½ on the next step,
@@ -190,7 +190,7 @@ a press at the apex could add a launch and removing Jump could refund it.
   [Navigators](../../site/guides/Navigator.md#manual-input) use separate inputs.
   Affordability and capability govern new launches. Blocking ascent ends
   the hold even without a ceiling sample. Abort discards a proposed release.
-- Both handlers use the same [actor allowance](../../../src/Trailblazer/Navigation/Motor/Locomotion/JumpAllowance.cs).
+- Both handlers use the same [actor allowance](../../../src/Trailblazer/Navigation/Motor/Locomotion/Jump/JumpAllowance.cs).
   Extra airborne launches require positive accepted ascent after a launch.
   Exhaustion or crossing into descent starts a positive cooldown, even
   without Fall reporting. Landing restores launches without cancelling
@@ -987,7 +987,7 @@ address. The [side-view case](../../../tests/Trailblazer.Tests/Navigation/Naviga
 retired the ticket silently and recovered when a slot opened. Throwing from
 the spatial warning interrupted the commit before cell publication.
 
-[NavigatorOccupancyTracker](../../../src/Trailblazer/Navigation/Navigator/Occupancy/NavigatorOccupancyTracker.cs)
+[NavigatorOccupancyTracker](../../../src/Trailblazer/Navigation/Navigator/NavigatorOccupancyTracker.cs)
 now owns the capacity check, handoff, exit check and warning. No new setting
 or motor input is needed. A controller adopts a destination ticket on entry
 and releases only its exact ticket on exit. Both controllers finish accepted

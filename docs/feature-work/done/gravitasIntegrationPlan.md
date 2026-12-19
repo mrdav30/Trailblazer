@@ -85,10 +85,10 @@ plan does not imply that 2D support exists, and 2D does not gate its closeout.
 
 Existing Trailblazer source and tests to reuse:
 
-- [Navigator.cs](../../../src/Trailblazer/Navigation/Navigator/Navigator.cs): protected
+- [Navigator.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs): protected
   pending motion, virtual simulation/commit, occupancy, and committed-cell state.
-- [NavMotor.Traversal.cs](../../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
-  and [NavMotor.Finalization.cs](../../../src/Trailblazer/Navigation/Motor/NavMotor.Finalization.cs):
+- [NavMotor.Traversal.cs](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Traversal.cs)
+  and [NavMotor.Finalization.cs](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Finalization.cs):
   requested displacement and same-frame accepted-motion finalization.
 - [GroundCondition.cs](../../../src/Trailblazer/Navigation/Motor/Surface/GroundCondition.cs)
   and [PlatformSnapshot.cs](../../../src/Trailblazer/Navigation/Motor/Surface/PlatformSnapshot.cs):

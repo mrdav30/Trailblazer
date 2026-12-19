@@ -280,14 +280,14 @@ without reconstructing the Navigator or leaving dependent state inconsistent.
 
 - [NavigationAgentProfile.cs](../../../src/Trailblazer/Pathing/Query/NavigationAgentProfile.cs)
   remains the immutable geometry/capability value.
-- [Navigator.cs](../../../src/Trailblazer/Navigation/Navigator/Navigator.cs)
+- [Navigator.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs)
   owns replacement and coordinates geometry, foot position, and guidance.
 - [NavTurning.cs](../../../src/Trailblazer/Navigation/Turning/NavTurning.cs),
   [steering](../../../src/Trailblazer/Navigation/Steering), and
   [Navigator occupancy](../../../src/Trailblazer/Navigation/Navigator/Occupancy)
   contain dependent state to inspect and update where affected.
-- [Navigator.Serialization.cs](../../../src/Trailblazer/Navigation/Navigator/Navigator.Serialization.cs)
-  and [NavigationAgentProfileRecord.cs](../../../src/Trailblazer/Navigation/Serialization/NavigationAgentProfileRecord.cs)
+- [Navigator.Serialization.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Serialization.cs)
+  and [NavigationAgentProfileRecord.cs](../../../src/Trailblazer/Pathing/Query/Records/NavigationAgentProfileRecord.cs)
   define the existing persistence boundary.
 - Extend [Navigator.Tests.cs](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs),
   [NavigatorSerialization.Tests.cs](../../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorSerialization.Tests.cs),

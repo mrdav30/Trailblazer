@@ -348,7 +348,7 @@ logical addresses, body profile, and the first failing status.
   can lead callers to expect the adapter to sample a heightmap. The opt-in
   helper belongs to concrete heightmap-driven navigators. The 3D adapter gets
   contact from Gravitas and commits its accepted body pose.
-  [Grounding hook](../../../src/Trailblazer/Navigation/Navigator/Navigator.HeightmapGrounding.cs)
+  [Grounding hook](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.HeightmapGrounding.cs)
   and [adapter commit](../../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
 - **Reproduced 2026-12-07 on `b80ad33`.** The stationary 3D contact fixture
   registers a one-cell heightmap at the actor's foot X/Z with sample Y = 1

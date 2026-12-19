@@ -62,7 +62,8 @@ overwrite files as authored source. Never edit or commit generated
 | [`src/Trailblazer/Runtime`](src/Trailblazer/Runtime)                   | World context, clock, settings, and lifecycle ownership                               |
 | [`src/Trailblazer/Pathing/Map`](src/Trailblazer/Pathing/Map)           | Immutable maps, cells, connections, transitions, overlays, and publication operations |
 | [`src/Trailblazer/Pathing/Graph`](src/Trailblazer/Pathing/Graph)       | Immutable graph composition, dependencies, topology traversal, and diagnostics        |
-| [`src/Trailblazer/Pathing/Query`](src/Trailblazer/Pathing/Query)       | Public query, endpoint, profile, budget, status, and medium contracts                 |
+| [`src/Trailblazer/Pathing/Query`](src/Trailblazer/Pathing/Query)       | Public queries, endpoints, profiles, budgets, statuses, and query records             |
+| [`src/Trailblazer/Pathing/Traversal`](src/Trailblazer/Pathing/Traversal) | Area policies, traversal media, and medium masks                                      |
 | [`src/Trailblazer/Pathing/Search`](src/Trailblazer/Pathing/Search)     | Endpoint admission, A\*, Flow, guide leases, and internal navigation rays             |
 | [`src/Trailblazer/Navigation`](src/Trailblazer/Navigation)             | Navigator, steering, turning, motor, locomotion, occupancy, and controller records    |
 | [`src/Trailblazer/Heightmaps`](src/Trailblazer/Heightmaps)             | Context-owned deterministic ground-height storage and sampling                        |

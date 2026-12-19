@@ -325,7 +325,7 @@ Instead, lower **forward** speed from 3/2 to 1 for `Circle`. Lateral
 speed remains 1. Every recorded step matched `Pool` and both settled
 at 15/512 units per frame. Time fell to 876 ns (−4.7%, 12/12 faster).
 The same control saved 4.0% on Phase 9. Equal limits let
-[the spatial motor](../../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
+[the spatial motor](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Traversal.cs)
 skip normalization and magnitude for unit horizontal input.
 
 #### Test the sideways shortcut separately
@@ -361,7 +361,7 @@ partial input and changing headings. All timed frames allocated 0 B.
 `TrekRequest`. It never calls `NavTurning`. At 90° the same world-right
 input becomes local forward, so the motor applies the forward swim
 limit and transforms the velocity back to world space. The
-[spatial motor](../../../src/Trailblazer/Navigation/Motor/NavMotor.Traversal.cs)
+[spatial motor](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Traversal.cs)
 keeps the general inverse. A faster yaw path imposed a repeatable cost
 on a three-axis rotation. The precision tests remain for future attempts.
 
@@ -538,7 +538,7 @@ rest (262 vs 193 ns). Enabling gradual Move also raised the same tuned
 cost by 31% on each historical revision. No voluntary displacement was
 requested.
 
-[Planar Move](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.Move.cs)
+[Planar Move](../../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Move.cs)
 now skips speed selection, vector bounds and acceleration when there is
 no Move request and no voluntary velocity. A guide keeps its certified
 step. A released input still brakes, and explicit stops retain their
@@ -546,7 +546,7 @@ Navigator semantics. An earlier check for zero input and velocity
 slowed some moving controls by 1–2%. The final check tests for omitted
 input first.
 
-[Jump](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.Jump.cs)
+[Jump](../../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Jump.cs)
 also skips horizontal travel and clipping calculations when the impulse
 has no X component, independently of voluntary motion and carry.
 Against the Move change alone, five pairs per CPU saved another 1.6%
@@ -636,7 +636,7 @@ separate the work.
   even on top-down steps. Inlining and validating the stored witness
   directly removed that call in the measured loop. In a six-pair-per-CPU
   repeat this change alone reduced switching by 2.6% paired. Adding the
-  [shared surface check](../../../src/Trailblazer/Navigation/Motor/Locomotion/WaterControl.cs)
+  [shared surface check](../../../src/Trailblazer/Navigation/Motor/Locomotion/Water/WaterControl.cs)
   brought the combined reduction to 3.7%. The timer change alone was
   inconclusive. It preserves the spatial rule that only diving or
   outstanding exposure needs the clock.
@@ -672,7 +672,7 @@ sample preserves elapsed time and confirmed dry contact clears it.
 **Resolved 2026-12-17.** The [ownership change](2026-12-07-planar-locomotion-profiles-plan.md#3-move-jump-and-fall)
 did not consistently slow settings-only Jump. Later revisions spent more time
 preparing airborne steps in **both** profiles. A separate cost in
-[NavMotor2D](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs)
+[NavMotor2D](../../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.cs)
 predates ownership. Without vertical carry, the motor subtracted zero and
 repeated the same checked multiplication it had just used for world velocity.
 It now reuses that result. A rising or descending carrier still requires

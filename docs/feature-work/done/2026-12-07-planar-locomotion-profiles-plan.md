@@ -147,7 +147,7 @@ The extraction established one internal `NavMotor2D` step for both planar modes.
 It combined native target synthesis and accepted-motion reconciliation over the
 same per-actor `LocomotionHandler2D`. `Navigator2D` initially stored the motor
 inline. This was the starting point for the public motor phase.
-[Planar motor](../../../src/Trailblazer/Navigation/Motor/NavMotor2D.cs).
+[Planar motor](../../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.cs).
 
 At extraction, `Navigator2D` retained the fixed-frame transaction, host callbacks,
 guide selection and proofs, authored-action tokens, accepted pose and velocity
@@ -490,7 +490,7 @@ retains signed vertical motion and Move controls horizontal response. Fall
 derives `IsFalling` from that continuation and publishes the controlled flag
 on commit. The ordinary cap remains physical when Fall is disabled.
 
-Both motors use [FallSpeed.Clamp](../../../src/Trailblazer/Navigation/Motor/Locomotion/FallSpeed.cs)
+Both motors use [FallSpeed.Clamp](../../../src/Trailblazer/Navigation/Motor/Locomotion/Fall/FallSpeed.cs)
 after gravity and held-jump compensation. Planar gravity keeps its single fused
 rounding. Spatial gravity keeps its rounded speed step. The old spatial check mixed
 travel and velocity. At `6c796e3`, lowering the limit to 2 while falling at −10
@@ -575,7 +575,7 @@ are under `artifacts/carrier`.
 [Side-view Slide](../../site/guides/Navigator.md#slide-down-a-steep-ramp)
 is opt-in. A stationary or descending rider uses the latest steep, upward
 witness within host probe range. A walkable floor wins. The
-[Gravitas adapter](../../../src/Trailblazer.Gravitas/Planar/GravitasNavigator2D.cs)
+[Gravitas adapter](../../../src/Trailblazer.Gravitas/GravitasNavigator2D.cs)
 only broadens the normal threshold on a completed miss. Both passes share
 the work allowance. Incomplete sampling clears evidence.
 
@@ -642,7 +642,7 @@ carrier sampling. A denied or unavailable grant leaves ordinary input and
 guidance in effect. Admitted flight cancels the route without completing a
 held action. Guided Gas proofs landed in [phase 9](#9-navigator-integration-across-modules).
 
-[FlightControl](../../../src/Trailblazer/Navigation/Motor/Locomotion/FlightControl.cs)
+[FlightControl](../../../src/Trailblazer/Navigation/Motor/Locomotion/Flight/FlightControl.cs)
 replaces the spatial motor's inline vertical speed and gravity compensation
 calculations and serves side-view flight. Spatial rotation and trek rate stay
 local. Both planar modes reuse Move acceleration, facing and clipped velocity
@@ -717,7 +717,7 @@ over manual flight and guidance. A stale or absent sample cannot drive
 the next swim. Unknown contact suspends elapsed exposure and a dry result
 clears it. Guided Liquid traversal landed in [phase 9](#9-navigator-integration-across-modules).
 
-[WaterControl](../../../src/Trailblazer/Navigation/Motor/Locomotion/WaterControl.cs)
+[WaterControl](../../../src/Trailblazer/Navigation/Motor/Locomotion/Water/WaterControl.cs)
 owns drag, buoyancy and exposure timing for both dimensions, replacing inline
 math in spatial traversal and `WaterLocomotion.UpdateDiveTime`. Spatial exit
 clears Water once. Planar Move, Fly and Water share bounded acceleration and
@@ -792,7 +792,7 @@ priority over Climb, then Fly. A grip bypasses ordinary travel and carry.
 An active mantle needs fresh clearance to the pinned target and ends on exact
 accepted arrival with walkable support.
 
-[`ClimbControl`](../../../src/Trailblazer/Navigation/Motor/Climbing/ClimbControl.cs)
+[`ClimbControl`](../../../src/Trailblazer/Navigation/Motor/Locomotion/Climb/ClimbControl.cs)
 replaces inline spatial descent filtering, ledge eligibility and detach
 direction calculations. Planar travel reuses the motor's step limit and
 the same accepted-segment check as guidance. Reach applies on entry.

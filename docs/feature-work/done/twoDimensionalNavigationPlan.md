@@ -128,8 +128,8 @@ world's back or reuse a 3D traversal proof whose geometry means something else.
 
 Review these existing contracts before selecting the 2D files:
 
-- [Navigator.cs](../../../src/Trailblazer/Navigation/Navigator/Navigator.cs) and
-  [INavigate.cs](../../../src/Trailblazer/Navigation/Navigator/INavigate.cs): current
+- [Navigator.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs) and
+  [INavigate.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/INavigate.cs): current
   Vector3d/quaternion state, Y foot offset, frame lifecycle, and committed cells.
 - [KinematicBodyShape.cs](../../../src/Trailblazer/Pathing/Query/KinematicBodyShape.cs),
   [NavigationAgentProfile.cs](../../../src/Trailblazer/Pathing/Query/NavigationAgentProfile.cs),
@@ -144,7 +144,7 @@ Review these existing contracts before selecting the 2D files:
   [navigation tests](../../../tests/Trailblazer.Tests/Navigation): preserve existing
   costs, stale handling, transition ownership, and 3D regression coverage.
 - [Serialization guide](../../site/guides/Serialization.md) and
-  [NavigationAgentProfileRecord.cs](../../../src/Trailblazer/Navigation/Serialization/NavigationAgentProfileRecord.cs):
+  [NavigationAgentProfileRecord.cs](../../../src/Trailblazer/Pathing/Query/Records/NavigationAgentProfileRecord.cs):
   dimensional identity and staged population cannot be inferred from a shell.
 
 In Gravitas, read `AGENTS.md`, `docs/api/guides/DIMENSIONS.md`,

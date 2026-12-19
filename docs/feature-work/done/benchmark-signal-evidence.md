@@ -325,7 +325,7 @@ Instead, lower **forward** speed from 3/2 to 1 for `Circle`. Lateral
 speed remains 1. Every recorded step matched `Pool` and both settled
 at 15/512 units per frame. Time fell to 876 ns (−4.7%, 12/12 faster).
 The same control saved 4.0% on Phase 9. Equal limits let
-[the spatial motor](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Traversal.cs)
+[the spatial motor](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
 skip normalization and magnitude for unit horizontal input.
 
 #### Test the sideways shortcut separately
@@ -361,7 +361,7 @@ partial input and changing headings. All timed frames allocated 0 B.
 `TrekRequest`. It never calls `NavTurning`. At 90° the same world-right
 input becomes local forward, so the motor applies the forward swim
 limit and transforms the velocity back to world space. The
-[spatial motor](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Traversal.cs)
+[spatial motor](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
 keeps the general inverse. A faster yaw path imposed a repeatable cost
 on a three-axis rotation. The precision tests remain for future attempts.
 
@@ -672,7 +672,7 @@ sample preserves elapsed time and confirmed dry contact clears it.
 **Resolved 2026-12-17.** The [ownership change](2026-12-07-planar-locomotion-profiles-plan.md#3-move-jump-and-fall)
 did not consistently slow settings-only Jump. Later revisions spent more time
 preparing airborne steps in **both** profiles. A separate cost in
-[NavMotor2D](../../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.cs)
+[NavMotor2D](../../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.SideView.cs)
 predates ownership. Without vertical carry, the motor subtracted zero and
 repeated the same checked multiplication it had just used for world velocity.
 It now reuses that result. A rising or descending carrier still requires

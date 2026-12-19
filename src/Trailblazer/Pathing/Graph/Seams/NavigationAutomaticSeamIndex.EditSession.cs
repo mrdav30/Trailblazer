@@ -1,5 +1,5 @@
 //=======================================================================
-// EditSession.cs
+// NavigationAutomaticSeamIndex.EditSession.cs
 //=======================================================================
 // MIT License, Copyright (c) 2024-present David Oravsky (mrdav30)
 // See LICENSE file in the project root for full license information.
@@ -7,7 +7,7 @@
 
 namespace Trailblazer.Pathing;
 
-/// <content>Contains the EditSession companion type.</content>
+/// <content>Stages copy-on-write changes to the automatic seam index.</content>
 internal sealed partial class NavigationAutomaticSeamIndex
 {
     /// <summary>Stages copy-on-write automatic seam index edits for publication.</summary>

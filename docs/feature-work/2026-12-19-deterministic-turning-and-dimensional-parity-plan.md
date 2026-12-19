@@ -163,7 +163,7 @@ the next representable step is zero. Never spin to force convergence.
 
 ## Phase 5 — Compose turning with planar motion
 
-Replace the turning calculation in [NavMotor2D](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.cs)
+Replace the turning calculation in [NavMotor2D](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Frame.cs)
 and audit every facing producer. Let the planar motor's direct path use
 one turning instance. Expose that same instance through `Navigator2D.Turning`.
 The frame owner advances it once. Keep the spatial motor usable with a

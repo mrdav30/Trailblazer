@@ -5,12 +5,10 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using System;
 using FixedMathSharp;
 using FixedMathSharp.Geometry;
 using GridForge.Grids;
 using GridForge.Grids.Topology;
-using GridForge.Utility;
 
 namespace Trailblazer.Pathing;
 
@@ -117,257 +115,6 @@ internal sealed partial class NavigationRayWork
         if (mapStatus != NavigationRayStatus.Pending)
             return Finish(mapStatus);
         return EvaluateChain(queryMeter, ref guideMeter, useGuideMeter);
-    }
-
-    private NavigationRayStatus Trace(
-        NavigationWorkMeter? queryMeter,
-        ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter)
-    {
-        if (!_request.TryGetTraceEndpoints(out Vector3d traceStart, out Vector3d traceEnd))
-            return NavigationRayStatus.CostOverflow;
-
-        int gridLimit = useGuideMeter
-            ? _workspace.MapCapacity
-            : Math.Min(_workspace.MapCapacity, queryMeter!.RemainingLookupProbes);
-        int addressLimit = useGuideMeter
-            ? _workspace.CoveredAddressCapacity
-            : Math.Min(
-                _workspace.CoveredAddressCapacity,
-                queryMeter!.RemainingCoveredVoxelIntervals);
-        int outputLimit = Math.Min(
-            _workspace.TraceIntervalCapacity,
-            useGuideMeter
-                ? guideMeter.GetTraceIntervalAllowance()
-                : queryMeter!.RemainingTraceIntervals);
-        long candidateWorkLimit = useGuideMeter
-            ? guideMeter.GetCurrentNodeLookupAllowance()
-            : queryMeter!.RemainingGridCandidateWork;
-        ulong before = _request.World.ChangeSequence;
-        GridTraceIntervalReport report = GridTracer.TraceIntervalsInto(
-            _request.World,
-            traceStart,
-            traceEnd,
-            _workspace.TraceIntervals,
-            _workspace.TraceScratch,
-            gridLimit,
-            addressLimit,
-            outputLimit,
-            candidateWorkLimit);
-        ulong after = _request.World.ChangeSequence;
-
-        int traceIntervals = report.Status == GridTraceIntervalStatus.OutputLimitExceeded
-            ? outputLimit
-            : report.IntervalCount;
-        if (useGuideMeter)
-        {
-            guideMeter.TryConsumeCurrentNodeLookupProbes(
-                checked(report.GridCandidateCount + report.AddressCandidateCount));
-            guideMeter.TryConsumeTraceIntervals(traceIntervals);
-        }
-        else
-        {
-            queryMeter!.TryConsumeLookupProbes(report.GridCandidateCount);
-            queryMeter.TryConsumeCoveredVoxelIntervals(report.AddressCandidateCount);
-            queryMeter.TryConsumeTraceIntervals(traceIntervals);
-        }
-        _worldChangeSequence = after;
-        return ResolveTraceStatus(
-            before,
-            after,
-            report.Status,
-            gridLimit,
-            _workspace.MapCapacity,
-            addressLimit,
-            _workspace.CoveredAddressCapacity,
-            outputLimit,
-            _workspace.TraceIntervalCapacity);
-    }
-
-    internal static NavigationRayStatus ResolveTraceStatus(
-        ulong worldSequenceBefore,
-        ulong worldSequenceAfter,
-        GridTraceIntervalStatus status,
-        int gridLimit,
-        int mapCapacity,
-        int addressLimit,
-        int coveredAddressCapacity,
-        int outputLimit,
-        int traceIntervalCapacity)
-    {
-        if (worldSequenceBefore != worldSequenceAfter)
-            return NavigationRayStatus.Stale;
-        return status switch
-        {
-            GridTraceIntervalStatus.Complete => NavigationRayStatus.Pending,
-            GridTraceIntervalStatus.UnrepresentableGeometry => NavigationRayStatus.CostOverflow,
-            GridTraceIntervalStatus.GridCandidateLimitExceeded =>
-                gridLimit < mapCapacity
-                    ? NavigationRayStatus.BudgetExceeded
-                    : NavigationRayStatus.CapacityExceeded,
-            GridTraceIntervalStatus.AddressCandidateLimitExceeded =>
-                addressLimit < coveredAddressCapacity
-                    ? NavigationRayStatus.BudgetExceeded
-                    : NavigationRayStatus.CapacityExceeded,
-            GridTraceIntervalStatus.CandidateWorkLimitExceeded =>
-                NavigationRayStatus.BudgetExceeded,
-            _ => outputLimit < traceIntervalCapacity
-                ? NavigationRayStatus.BudgetExceeded
-                : NavigationRayStatus.CapacityExceeded
-        };
-    }
-
-    private NavigationRayStatus MapIntervals(
-        NavigationWorkMeter? queryMeter,
-        ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter)
-    {
-        ReadOnlySpan<GridTraceInterval> intervals = _workspace.TraceIntervals.AsReadOnlySpan();
-        for (int ordinal = 0; ordinal < intervals.Length; ordinal++)
-        {
-            NavigationRayStatus status = MapOne(ordinal, intervals[ordinal],
-                queryMeter, ref guideMeter, useGuideMeter);
-            if (status != NavigationRayStatus.Pending)
-                return status;
-        }
-        return NavigationRayStatus.Pending;
-    }
-
-    internal NavigationRayStatus MapOne(
-        int ordinal,
-        in GridTraceInterval interval,
-        NavigationWorkMeter? queryMeter,
-        ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter)
-    {
-        NavigationWorldGraph graph = _request.ExpectedGraph;
-        ref NavigationRayChainRecord record = ref _workspace.ChainRecords[ordinal];
-        record = default;
-        record.PredecessorOrdinal = -1;
-        record.RootOrdinal = -1;
-        if (!TryConsumeLookup(
-                queryMeter,
-                ref guideMeter,
-                useGuideMeter,
-                1))
-            return NavigationRayStatus.BudgetExceeded;
-        if (_request.World.MayHaveOverlappingRegistrations)
-        {
-            int limit = useGuideMeter ? guideMeter.GetCurrentNodeLookupAllowance() : queryMeter!.RemainingLookupProbes;
-            var visibility = _request.World.GetCellVisibility(interval.Cell, limit, out int probes);
-            TryConsumeLookup(queryMeter, ref guideMeter, useGuideMeter, probes);
-            if (visibility == GridCellVisibility.Stale)
-                return NavigationRayStatus.Stale;
-            if (visibility == GridCellVisibility.ProbeLimitReached)
-                return NavigationRayStatus.BudgetExceeded;
-            if (visibility == GridCellVisibility.UnsupportedGeometry)
-                return NavigationRayStatus.Blocked;
-            if (visibility == GridCellVisibility.Masked)
-            {
-                // Recovery may waive exterior distance at one end. A positive-length
-                // interval masking a published spatial grid is still inside that domain.
-                if (_request.EndpointAllowance != NavigationRayEndpointAllowance.None
-                    && interval.TEnter < interval.TExit
-                    && graph.TryGetMapId(interval.ConfigurationKey, interval.Cell.GridIndex,
-                        interval.Cell.GridSpawnToken, out string maskedMap)
-                    && !graph.IsPlanarMap(maskedMap))
-                {
-                    _maskedSpatialLimit = _request.EndpointAllowance == NavigationRayEndpointAllowance.StartPrefix
-                        ? FixedMath.Min(_maskedSpatialLimit, interval.TEnter)
-                        : FixedMath.Max(_maskedSpatialLimit, interval.TExit);
-                }
-                return NavigationRayStatus.Pending;
-            }
-        }
-        // Resolve the physical registration first. An unmapped winner blocks its part of
-        // the ray, while a replacement of an existing binding makes the graph stale.
-        if (!_request.World.TryGetGrid(interval.Cell, out VoxelGrid? grid))
-            return NavigationRayStatus.Stale;
-        if (!graph.TryGetMapId(grid!, out string mapId))
-            return NavigationRayStatus.Pending;
-        bool hasInstance = graph.TryGetMap(
-            mapId,
-            out NavigationMapInstance instance);
-        System.Diagnostics.Debug.Assert(
-            hasInstance,
-            "the immutable configuration index and map directory are built and replaced together");
-        if (!instance.Map.IsSpatial || !instance.IsMaterialized)
-            return NavigationRayStatus.Pending;
-        if (!IsTraceIntervalCurrent(
-                instance.GridIdentity.Matches(
-                    interval.Cell.WorldSpawnToken,
-                    interval.Cell.GridIndex,
-                    interval.Cell.GridSpawnToken),
-                instance.GridIdentity.ConfigurationKey == interval.ConfigurationKey,
-                instance.GridLastChangeSequence == interval.GridLastChangeSequence))
-        {
-            return NavigationRayStatus.Stale;
-        }
-        if (!interval.IsPhysicallyPresent)
-            return NavigationRayStatus.Pending;
-
-        NavigationRayMappingSnapshot snapshot = default;
-        bool cached = _activeMappingMemo != null
-            && _activeMappingMemo.TryGet(interval.Cell.VoxelIndex, out snapshot);
-        NavigationNodeRef node = snapshot.Node;
-        NavigationCellAddress address = default;
-        if (!cached)
-        {
-            address = new NavigationCellAddress(mapId, interval.Cell.VoxelIndex);
-            if (!graph.TryGetNodeRef(address, out node))
-                return NavigationRayStatus.Pending;
-        }
-        if (!_workspace.Dependencies.TryRecordPage(
-                mapId,
-                node.CellSlot / NavigationSemanticPage.SlotCount))
-        {
-            return NavigationRayStatus.CapacityExceeded;
-        }
-        NavigationSurfaceComponentKey component = snapshot.Component;
-        if (!cached && !graph.TryGetSurfaceComponent(
-                address,
-                Medium,
-                out component,
-                out _))
-        {
-            return NavigationRayStatus.Pending;
-        }
-        if (!_workspace.Dependencies.TryRecordComponent(component))
-            return NavigationRayStatus.CapacityExceeded;
-        // The trace proves representable geometry. Reuse structural lookup facts,
-        // but read the effective cell directly rather than retaining a second copy.
-        if (!cached && graph.IsSurfaceComponentClosed(component))
-            return NavigationRayStatus.Pending;
-        bool hasCell = instance.TryGetEffectiveCell(node.CellSlot, out NavigationCell cell);
-        System.Diagnostics.Debug.Assert(hasCell,
-            "an open structural component contains only effective cells supporting its medium");
-        byte obstacleCount = snapshot.ObstacleCount;
-        if (!cached)
-        {
-            bool hasPhysicalState = instance.TryGetPhysicalState(
-                node.CellSlot, out bool isPresent, out obstacleCount);
-            System.Diagnostics.Debug.Assert(hasPhysicalState && isPresent,
-                "a present trace interval with the exact captured grid identity and sequence has published physical state");
-            if (_activeMappingMemo != null)
-            {
-                _activeMappingMemo.GetSlot(interval.Cell.VoxelIndex) = new NavigationRayMappingSnapshot
-                {
-                    Index = interval.Cell.VoxelIndex,
-                    Node = node,
-                    Component = component,
-                    ObstacleCount = obstacleCount,
-                    IsValid = true
-                };
-            }
-        }
-        // Positive immutable facts never cache this request's passability decision.
-        if (obstacleCount != 0 || !_evaluator.IsCellPassable(cell, out _))
-            return NavigationRayStatus.Pending;
-
-        record.Node = node;
-        record.State = NavigationRayChainRecordState.Unreached;
-        record.IsSemanticCostNeutral = true;
-        return NavigationRayStatus.Pending;
     }
 
     internal NavigationRayStatus EvaluateChain(
@@ -874,192 +621,6 @@ internal sealed partial class NavigationRayWork
         return -1;
     }
 
-    private NavigationRayStatus EvaluateExplicitEdge(
-        int sourceOrdinal,
-        NavigationNodeRef source,
-        in NavigationGraphEdge edge,
-        in GridNavigationPortal incomingPortal,
-        NavigationWorkMeter? queryMeter,
-        ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter,
-        ref bool unequalPortal,
-        out Fixed64 cost,
-        out int targetOrdinal,
-        out Fixed64 targetParameter)
-    {
-        cost = Fixed64.Zero;
-        targetOrdinal = -1;
-        targetParameter = default;
-        TraversalExplicitEdgeStatus status = _evaluator.BeginExplicitEdge(
-            source,
-            edge,
-            out TraversalExplicitEdgeWork work);
-        if (status != TraversalExplicitEdgeStatus.Pending)
-            return MapExplicitStatus(status);
-
-        NavigationExplicitConnectionRecord record = edge.ExplicitConnection;
-        NavigationConnection connection = record.Definition;
-        var path = new FixedSegment(_request.Start, _request.End);
-        bool geometryPassable = path.Contains(connection.EntryAnchor)
-            && path.Contains(connection.ExitAnchor);
-        int currentOrdinal = sourceOrdinal;
-        Fixed64 currentParameter =
-            _workspace.ChainRecords[sourceOrdinal].ArrivalParameter;
-        GridNavigationPortal currentIncoming = incomingPortal;
-        int portalOrdinal = 0;
-        while (status == TraversalExplicitEdgeStatus.Pending)
-        {
-            if (!TryConsumeConnectionLeg(
-                    queryMeter,
-                    ref guideMeter,
-                    useGuideMeter))
-                return NavigationRayStatus.BudgetExceeded;
-            status = _evaluator.AdvanceExplicitEdge(
-                ref work,
-                out TraversalEdgeEvidence evidence);
-            if (status == TraversalExplicitEdgeStatus.CostOverflow)
-                return MapExplicitStatus(status);
-            System.Diagnostics.Debug.Assert(
-                evidence.DependencyNode.IsValid,
-                "every advanced explicit corridor leg identifies its immutable dependency node");
-            if (!TryRecordDependencyNode(evidence.DependencyNode))
-                return NavigationRayStatus.CapacityExceeded;
-            if (status == TraversalExplicitEdgeStatus.Impassable)
-                return NavigationRayStatus.Blocked;
-
-            cost = evidence.Cost;
-            if (!geometryPassable)
-                continue;
-            if (!TryConsumePortal(queryMeter, ref guideMeter, useGuideMeter))
-            {
-                geometryPassable = false;
-                continue;
-            }
-            bool hasPortalParameters =
-                GridCellGeometry.TryGetNavigationPortalTraversalParameters(
-                    evidence.SourcePrism,
-                    evidence.TargetPrism,
-                    evidence.Portal,
-                    _request.Start,
-                    _request.End,
-                    _request.Profile.Shape.Radius,
-                    _request.Profile.Shape.Height,
-                    out Fixed64 sourceParameter,
-                    out Fixed64 nextParameter);
-            GridTraceInterval currentInterval =
-                _workspace.TraceIntervals[currentOrdinal];
-            if (!IsExplicitPortalProgressValid(
-                    hasPortalParameters,
-                    sourceParameter,
-                    currentParameter,
-                    currentInterval.TEnter,
-                    currentInterval.TExit))
-            {
-                geometryPassable = false;
-                continue;
-            }
-            int nextOrdinal = FindMapped(
-                _workspace,
-                evidence.DependencyNode,
-                nextParameter);
-            if (nextOrdinal < 0)
-            {
-                geometryPassable = false;
-                continue;
-            }
-            Vector3d currentPoint = Vector3d.Lerp(
-                _request.Start,
-                _request.End,
-                currentParameter);
-            Vector3d outgoingPoint = Vector3d.Lerp(
-                _request.Start,
-                _request.End,
-                sourceParameter);
-            if (portalOrdinal == 0)
-            {
-                var firstLeg = new FixedSegment(currentPoint, outgoingPoint);
-                NavigationExplicitConnectionRecord prior =
-                    _workspace.ChainRecords[sourceOrdinal].IncomingExplicitConnection;
-                if (!IsExplicitFirstLegValid(
-                        firstLeg,
-                        connection.EntryAnchor,
-                        prior,
-                        _request.Start,
-                        _request.End))
-                {
-                    geometryPassable = false;
-                    continue;
-                }
-            }
-            if (!TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter))
-            {
-                geometryPassable = false;
-                continue;
-            }
-            var allowance = portalOrdinal == 0
-                ? GetEndpointAllowance(sourceOrdinal, _workspace.ChainRecords[sourceOrdinal], isFinalSegment: false)
-                : GridNavigationBodySegmentEndpointAllowance.None;
-            if (!GridCellGeometry.IsNavigationBodySegmentValid(
-                    evidence.SourcePrism,
-                    currentPoint,
-                    outgoingPoint,
-                    _request.Profile.Shape.Radius,
-                    _request.Profile.Shape.Height,
-                    currentIncoming,
-                    evidence.Portal,
-                    allowance))
-            {
-                geometryPassable = false;
-                continue;
-            }
-
-            NavigationRayStatus legStatus = CertifySurfaceLeg(_workspace.ChainRecords[currentOrdinal].Node,
-                evidence.DependencyNode, allowance == GridNavigationBodySegmentEndpointAllowance.None ? currentPoint : outgoingPoint,
-                nextParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal);
-            if (legStatus != NavigationRayStatus.Success)
-                return legStatus;
-            currentOrdinal = nextOrdinal;
-            currentParameter = nextParameter;
-            currentIncoming = evidence.Portal;
-            portalOrdinal++;
-        }
-
-        if (_meterBlocked)
-            return NavigationRayStatus.BudgetExceeded;
-        if (!geometryPassable)
-            return NavigationRayStatus.Blocked;
-        System.Diagnostics.Debug.Assert(
-            _workspace.ChainRecords[currentOrdinal].Node.Equals(edge.Target)
-            && _workspace.ChainRecords[currentOrdinal].State
-                != NavigationRayChainRecordState.Unavailable,
-            "a successful explicit replay ends on the final passable dependency node mapped by FindMapped");
-        targetOrdinal = currentOrdinal;
-        targetParameter = currentParameter;
-        return NavigationRayStatus.Success;
-    }
-
-    private static NavigationRayStatus MapExplicitStatus(
-        TraversalExplicitEdgeStatus status) =>
-        status == TraversalExplicitEdgeStatus.CostOverflow
-            ? NavigationRayStatus.CostOverflow
-            : NavigationRayStatus.Blocked;
-
-    internal static bool IsExplicitFirstLegValid(
-        in FixedSegment firstLeg,
-        Vector3d entryAnchor,
-        NavigationExplicitConnectionRecord prior,
-        Vector3d rayStart,
-        Vector3d rayEnd)
-    {
-        if (!firstLeg.Contains(entryAnchor))
-            return false;
-        if (prior == null)
-            return true;
-        Vector3d priorExit = prior.Definition.ExitAnchor;
-        return firstLeg.Contains(priorExit)
-            && CompareAlongRay(rayStart, rayEnd, priorExit, entryAnchor) <= 0;
-    }
-
     private bool IsEarlierContinuation(
         in NavigationRayChainRecord current,
         Fixed64 candidateArrivalParameter,
@@ -1136,16 +697,6 @@ internal sealed partial class NavigationRayWork
         && ContainsParameter(intervalEnter, intervalExit, sourceParameter)
             ? targetOrdinal
             : -1;
-
-    internal static bool IsExplicitPortalProgressValid(
-        bool hasPortalParameters,
-        Fixed64 sourceParameter,
-        Fixed64 currentParameter,
-        Fixed64 intervalEnter,
-        Fixed64 intervalExit) =>
-        hasPortalParameters
-        && sourceParameter >= currentParameter
-        && ContainsParameter(intervalEnter, intervalExit, sourceParameter);
 
     internal static bool ShouldAcceptContinuation(
         NavigationRayChainRecordState currentState,
@@ -1421,14 +972,6 @@ internal sealed partial class NavigationRayWork
             _ => NavigationRayStatus.Pending
         };
 
-    internal static bool IsTraceIntervalCurrent(
-        bool identityMatches,
-        bool configurationMatches,
-        bool sequenceMatches) =>
-        identityMatches
-        && configurationMatches
-        && sequenceMatches;
-
     internal static bool ShouldAdvanceFarthestExit(
         NavigationRayChainRecordState state,
         Fixed64 candidateExit,
@@ -1586,24 +1129,6 @@ internal sealed partial class NavigationRayWork
             && rule.AdditionalEnterCost == Fixed64.Zero;
     }
 
-    private bool TryRecordDependencyNode(NavigationNodeRef node)
-    {
-        NavigationWorldGraph graph = _request.ExpectedGraph;
-        graph.TryGetNodeAddress(node, out NavigationCellAddress address);
-        if (!_workspace.Dependencies.TryRecordPage(
-                address.MapId,
-                node.CellSlot / NavigationSemanticPage.SlotCount))
-        {
-            return false;
-        }
-        graph.TryGetSurfaceComponent(
-            address,
-            Medium,
-            out NavigationSurfaceComponentKey component,
-            out _);
-        return _workspace.Dependencies.TryRecordComponent(component);
-    }
-
     // The provider certifies one local leg at a time. Both ordinary portals and authored
     // witness chains supply the actual next prism and the arrival parameter on this ray.
     private NavigationRayStatus CertifySurfaceLeg(NavigationNodeRef source, NavigationNodeRef target,
@@ -1715,31 +1240,6 @@ internal sealed partial class NavigationRayWork
         return _request.World.ChangeSequence == _worldChangeSequence;
     }
 
-    private bool TryConsumeLookup(
-        NavigationWorkMeter? queryMeter,
-        ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter,
-        int count)
-    {
-        bool consumed = useGuideMeter
-            ? guideMeter.TryConsumeCurrentNodeLookupProbes(count)
-            : queryMeter!.TryConsumeLookupProbes(count);
-        _meterBlocked |= !consumed;
-        return consumed;
-    }
-
-    private bool TryConsumeConnectionLeg(
-        NavigationWorkMeter? queryMeter,
-        ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter)
-    {
-        bool consumed = useGuideMeter
-            ? guideMeter.TryConsumeCursorLegScans(1)
-            : queryMeter!.TryConsumeConnectionLegs(1);
-        _meterBlocked |= !consumed;
-        return consumed;
-    }
-
     private bool TryConsumePortal(
         NavigationWorkMeter? queryMeter,
         ref GuideSampleWorkMeter guideMeter,
@@ -1780,15 +1280,5 @@ internal sealed partial class NavigationRayWork
         _evaluator = default;
         _begun = false;
         return status;
-    }
-
-    private void ReleaseExplicitConnectionReferences()
-    {
-        NavigationRayChainRecord[] records = _workspace.ChainRecords;
-        for (int ordinal = 0; ordinal < _workspace.TraceIntervals.Count; ordinal++)
-        {
-            if (records[ordinal].IncomingExplicitConnection != null)
-                records[ordinal].IncomingExplicitConnection = null!;
-        }
     }
 }

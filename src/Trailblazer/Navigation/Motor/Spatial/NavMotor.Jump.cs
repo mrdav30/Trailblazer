@@ -27,6 +27,14 @@ public partial class NavMotor
     /// Wait for finalization before treating the proposal as an accepted launch.</remarks>
     public bool HasPendingLaunch => _launch != Launch.None;
 
+    /// <summary>
+    /// Computes the vertical jump speed required to reach the desired jump height (apex).
+    /// </summary>
+    /// <returns>The initial vertical velocity needed for the jump.</returns>
+    public Fixed64 GetVerticalJumpSpeed() => JumpModule == null
+        ? Fixed64.Zero
+        : JumpModule.LaunchSpeed(Handler.Forces.GravityForce);
+
     private void PrepareLaunch(Vector3d correction)
     {
         JumpLocomotion jump = JumpModule!;

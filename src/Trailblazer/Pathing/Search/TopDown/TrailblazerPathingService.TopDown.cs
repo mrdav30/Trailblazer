@@ -7,13 +7,11 @@
 
 using System;
 using FixedMathSharp;
-using GridForge.Grids;
 using GridForge.Spatial;
-using Trailblazer.Navigation;
 
 namespace Trailblazer.Pathing;
 
-/// <content>Proves top-down placement and ordinary legs against the current publication.</content>
+/// <content>Resolves top-down placement, controller anchors and ordinary legs against the current publication.</content>
 public sealed partial class TrailblazerPathingService
 {
     /// <summary>Checks whether a top-down circle fits at the exact center and resolves its cell in the named map.</summary>
@@ -162,6 +160,18 @@ public sealed partial class TrailblazerPathingService
         string preferredMapId, Fixed64 axisLength = default) =>
         RunTopDownQuery(mapId, null, center, default, radius, policy, medium, capabilities, budget, out address,
             controllerBinding: binding, preferredMaps: (preferredMapId, null), axisLength: axisLength);
+
+    internal bool TryGetTopDownCenter(NavigationCellAddress address, NavigationPlanarBinding plane, out Vector2d center)
+    {
+        center = default;
+        using var lease = TryAcquireNavigationGraph();
+        if (lease == null || address.MapId == null || !lease.Graph.TryGetMap(address.MapId, out var map)
+            || !NavigationPlanarWork.TryGetControllerLayer(map, plane, out var layer) || address.Index.y != layer.LayerIndex
+            || !map.Map.GridBinding.TryGetCellPrism(address.Index, out var prism))
+            return false;
+        center = prism.Center.ToVector2d();
+        return true;
+    }
 
     internal static bool IsTopDownProfileValid(Fixed64 radius, TraversalMedia media, TraversalCapability capabilities) =>
         radius > Fixed64.Zero && media != TraversalMedia.None && (capabilities & ~NavigationCell.KnownCapabilities) == 0;

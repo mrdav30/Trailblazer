@@ -11,208 +11,18 @@ using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <content>Owns the planar motor frame transaction and accepted state.</content>
+/// <content>Stages a fixed frame, reconciles the accepted displacement and publishes committed motion.</content>
 public sealed partial class NavMotor2D
 {
-    private readonly TrailblazerWorldContext _context;
-    private (object? Clock, long Frame, long Spawn, ulong WorldReset) _preparedEpoch;
-    private (object Clock, long Spawn, ulong WorldReset) _stateLifetime;
-    private NavigationMotionRequest2D? _pending;
-    private Fixed64 _minimumSupportNormalDot;
-    private TraversalCapability _capabilities;
-    private bool _recording;
-    internal bool NavigatorOwned { get; set; }
-    private bool _navigatorBusy;
-    internal bool NavigatorBusy
-    {
-        get => _navigatorBusy || _events?.IsDispatching == true;
-        set => _navigatorBusy = value;
-    }
+    private Fixed64 _preparedInvDelta;
+    private Fixed64 _preparedVertical;
+    private Fixed64 _preparedTransfer;
+    private Vector2d _preparedFacing;
+    private bool _preparedJump;
+    private bool _preparedControlled;
+    private bool _preparedSlide;
 
-    /// <summary>Creates a context-bound motor at a host-accepted pose.</summary>
-    /// <remarks>Top-down uses in-plane rotation and no support. Side-view stays upright and uses the supplied support.</remarks>
-    public NavMotor2D(TrailblazerWorldContext context, NavigationMode2D mode, NavigationMotionResult2D initialState,
-        LocomotionProfile2D? profile = null, TraversalCapability capabilities = TraversalCapability.Jump,
-        Fixed64? minimumSupportNormalDot = null)
-    {
-        TrailblazerWorldContext.ThrowIfUnusable(context);
-        ChronicleGuard.ThrowIfArgument(mode is not NavigationMode2D.TopDown and not NavigationMode2D.SideView, nameof(mode));
-        ChronicleGuard.ThrowIfArgument((capabilities & ~NavigationCell.KnownCapabilities) != 0, nameof(capabilities));
-        var threshold = minimumSupportNormalDot ?? (mode == NavigationMode2D.SideView ? Fixed64.Half : Fixed64.Zero);
-        ChronicleGuard.ThrowIfArgument(mode == NavigationMode2D.SideView
-            ? threshold <= Fixed64.Zero || threshold > Fixed64.One : threshold != Fixed64.Zero, nameof(minimumSupportNormalDot));
-        var tuning = profile ?? new LocomotionProfile2D(mode == NavigationMode2D.TopDown
-            ? NavigationMotorSettings2D.TopDown(Fixed64.One, Fixed64.One)
-            : NavigationMotorSettings2D.SideView(Fixed64.One, (Fixed64)4));
-
-        _context = context;
-        _capabilities = capabilities;
-        _minimumSupportNormalDot = threshold;
-        _stateLifetime = CaptureLifetime();
-        ValidateMotionResult(initialState, mode);
-        Handler = new LocomotionHandler2D(this, mode, tuning, context.Forces);
-        Pose = initialState.Accepted;
-        SampleWater(initialState, default, advance: false);
-        _waterFrame = _context.FrameCount;
-        RefreshGrounding(initialState);
-    }
-
-    /// <summary>Gets the planar mode selected at construction.</summary>
-    public NavigationMode2D Mode => Handler.Mode;
-
-    /// <summary>Gets the most recently accepted pose.</summary>
-    public NavigationPose2D Pose { get; private set; }
-
-    /// <summary>Gets velocity derived from accepted displacement and the prepared timestep.</summary>
-    public Vector2d Velocity { get; private set; }
-
-    /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
-    public Vector2d Facing => Mode == NavigationMode2D.SideView ? Handler.Facing
-        : Vector2d.Rotate(Vector2d.Right, Pose.RotationRadians);
-
-    /// <summary>Gets this motor's current and previous physical observations, independent of route progress.</summary>
-    public TransitState2D CurrentState { get; } = new();
-
-    /// <summary>Gets whether the actor is grounded on usable side-view support.</summary>
-    public bool IsGrounded => CurrentState.IsGrounded;
-
-    /// <summary>Gets whether the current and previous physical media are both known and differ.</summary>
-    public bool StateChanged => TransitMedium.Changed(CurrentState.Medium, CurrentState.PreviousMedium);
-
-    /// <summary>Gets whether the actor has a support witness outside liquid.</summary>
-    public bool IsOnSolid => CurrentState.Medium == TraversalMedium.Solid;
-
-    /// <summary>Gets whether the last accepted step started with a support witness outside liquid.</summary>
-    public bool WasOnSolid => CurrentState.PreviousMedium == TraversalMedium.Solid;
-
-    /// <summary>Gets whether the actor has a completed side-view support miss outside liquid.</summary>
-    public bool IsInGas => CurrentState.Medium == TraversalMedium.Gas;
-
-    /// <summary>Gets whether the last accepted step started with a completed side-view support miss outside liquid.</summary>
-    public bool WasInGas => CurrentState.PreviousMedium == TraversalMedium.Gas;
-
-    /// <summary>Gets whether the actor has wet contact even without Water installed.</summary>
-    public bool IsInLiquid => CurrentState.Medium == TraversalMedium.Liquid;
-
-    /// <summary>Gets whether the last accepted step started with wet contact even without Water installed.</summary>
-    public bool WasInLiquid => CurrentState.PreviousMedium == TraversalMedium.Liquid;
-
-    /// <summary>Gets this actor's profile and committed locomotion state.</summary>
-    public LocomotionHandler2D Handler { get; }
-
-    /// <summary>Gets this actor's committed movement notifications. Subscriptions stay with the live motor.</summary>
-    public NavMotorEvents2D Events => _events ??= new();
-    private NavMotorEvents2D? _events;
-
-    /// <summary>Gets whether a host motion request is pending.</summary>
-    public bool HasPreparedMotion => _pending.HasValue;
-
-    /// <summary>Prepares one absolute motion target in the current advanced fixed frame.</summary>
-    /// <remarks>
-    /// Omitted Move is neutral. The optional carry is the already-sampled displacement of the attached carrier's
-    /// anchor for this frame, in world units. Supply nonzero carry only while grounded on a carrier.
-    /// Water control, climbing, admitted flight or disabled Platform ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
-    /// </remarks>
-    public NavigationMotionRequest2D PrepareFrameMotion(in TrekRequest2D input, Vector2d carrierDisplacement = default)
-    {
-        RequireStandalone();
-        EnsureIdle();
-        ValidateInput(input);
-        var epoch = CaptureUnpreparedFrame();
-        ChronicleGuard.ThrowIfArgument(carrierDisplacement != Vector2d.Zero
-            && (!IsGrounded || CurrentState.Support!.Value.Carrier == null), nameof(carrierDisplacement));
-        BeginFrame(epoch);
-        if (!TryPrepareManualMotion(input, out var target))
-        {
-            target = PrepareTarget(Pose.Center, input);
-            if (Handler.Platform is { IsEnabled: true })
-                PreparedCarry = carrierDisplacement;
-        }
-        var request = CreateRequest(new NavigationPose2D(ApplyPreparedCarry(target.Center), target.RotationRadians));
-        _pending = request;
-        return request;
-    }
-
-    /// <summary>Consumes the prepared request and publishes the host's accepted result for that frame.</summary>
-    /// <remarks>
-    /// Supply the accepted result for this motor's exact pending request. A rejected result consumes the request.
-    /// Ordinary jumps spend an allowance only for accepted ascent beyond the motion remaining after gravity and carry.
-    /// Advance the context before preparing another step.
-    /// </remarks>
-    public void CommitFrameMotion(in NavigationMotionResult2D result)
-    {
-        RequireStandalone();
-        EnsureAvailable();
-        var request = ConsumeRequest();
-        ValidatePreparedFrame();
-        var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
-        PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
-        Dispatch(notifications);
-    }
-
-    /// <summary>Discards pending motion while preserving the last accepted state and the one-prepare-per-frame limit.</summary>
-    public void AbortFrameMotion()
-    {
-        RequireStandalone();
-        EnsureNotRecording();
-        _pending = null;
-    }
-
-    /// <summary>Changes locomotion tuning for future frames after the context's late step.</summary>
-    public void SetLocomotionProfile(LocomotionProfile2D profile)
-    {
-        RequireStandalone();
-        ReplaceProfile(profile);
-    }
-
-    internal void ReplaceProfile(LocomotionProfile2D profile)
-    {
-        RequireClosedFrame();
-        var active = Handler.ActiveControl;
-        Handler.ApplyProfile(profile);
-        Dispatch(Handler.LostControl(active));
-    }
-
-    internal void RequireIdleActor()
-    {
-        EnsureIdle();
-        LocomotionProfileLifecycle.RequireClosedFrame(NavigatorBusy);
-    }
-
-    internal void RequireClosedFrame()
-    {
-        EnsureAvailable();
-        LocomotionProfileLifecycle.RequireClosedFrame(_context.IsFixedFrameOpen || HasPreparedMotion || NavigatorBusy);
-    }
-
-    /// <summary>Refreshes support and water contact at the current pose without advancing breath time.</summary>
-    public void RefreshSupport(in NavigationMotionResult2D result)
-    {
-        RequireStandalone();
-        RefreshContact(result);
-    }
-
-    internal void RefreshContact(in NavigationMotionResult2D result)
-    {
-        EnsureIdle();
-        ValidateMotionResult(result, Mode);
-        ChronicleGuard.ThrowIfArgument(result.Accepted.Center != Pose.Center
-            || result.Accepted.RotationRadians != Pose.RotationRadians, nameof(result),
-            "Support refresh must sample the motor's accepted pose.");
-        ResetIfLifetimeChanged(CaptureLifetime());
-        SampleWater(result, Velocity, advance: false);
-        _waterFrame = _context.FrameCount;
-        RefreshGrounding(result);
-    }
-
-    private void RefreshGrounding(in NavigationMotionResult2D result)
-    {
-        bool grounded = CanGround(result, Handler.VerticalVelocity);
-        CurrentState.Refresh(result, Handler.RefreshSupport(grounded));
-    }
-
-    private bool CanGround(in NavigationMotionResult2D result, Fixed64 verticalVelocity) =>
-        result.Condition.HasWalkableSupport(_minimumSupportNormalDot) && verticalVelocity <= Fixed64.Zero;
+    internal Vector2d PreparedCarry { get; set; }
 
     internal (object Clock, long Frame, long Spawn, ulong WorldReset) CaptureFrame() =>
         (_context.ClockLifetime, _context.FrameCount, _context.World.SpawnToken, _context.WorldResetCount);
@@ -237,6 +47,30 @@ public sealed partial class NavMotor2D
     {
         _preparedEpoch = epoch;
         BeginMotorStep(_context.InvDeltaTime);
+    }
+
+    private void BeginMotorStep(Fixed64 invDeltaTime)
+    {
+        _preparedInvDelta = invDeltaTime;
+        _preparedFacing = Handler.Facing;
+        PreparedCarry = Vector2d.Zero;
+        _preparedTransfer = default;
+        _preparedVertical = Handler.VerticalVelocity;
+        _preparedJump = false;
+        _preparedControlled = false;
+        _preparedSlide = false;
+        _preparedFlight = false;
+        _preparedWater = false;
+        _gripPrepared = false;
+        _pendingMantle = false;
+        _lostGrip = false;
+        _horizontalDetach = false;
+        _swimRequested = false;
+        _preparedMove = default;
+        // Cooldown advances before admission, even on certified steps and authored actions.
+        _jump = default;
+        if (Handler.Jump?.State.Cooldown is Fixed64 elapsed)
+            _jump.Cooldown = JumpTiming.AdvanceCooldown(elapsed, _context.DeltaTime, Handler.Jump.CooldownTime);
     }
 
     internal void ValidatePreparedFrame() =>
@@ -290,10 +124,48 @@ public sealed partial class NavMotor2D
             : new NavigationPose2D(PrepareSideViewCenter(center, input, deltaTime, guidedStagePrepared, controlled), Fixed64.Zero);
     }
 
+    private Fixed64 MoveDistance(Fixed64 deltaTime, TrekRate rate, bool controlled = false)
+    {
+        var profile = Handler.Profile;
+        Fixed64 speed = TrekSpeed.Scale(profile.Settings.MoveSpeed, rate);
+        if (controlled)
+            speed *= profile.ControlledDescentControlMultiplier;
+        return Multiply(speed, deltaTime);
+    }
+
+    private static Vector2d FacingIntent(in TrekRequest2D input, Vector2d target, Vector2d origin) =>
+        input.Facing ?? input.Move ?? (target - origin);
+
+    private NavigationPose2D PrepareTopDownTarget(Vector2d center, Vector2d intent, Fixed64 deltaTime)
+    {
+        Fixed64 rotation = Pose.RotationRadians;
+        Fixed64 turnRate = Handler.Profile.Settings.TurnRateRadians;
+        if (intent != Vector2d.Zero && turnRate > Fixed64.Zero)
+        {
+            Fixed64 angle = FixedMath.Atan2(intent.Y, intent.X);
+            Fixed64 difference = new NavigationPose2D(default, angle - rotation).RotationRadians;
+            Fixed64 limit = Multiply(turnRate, deltaTime);
+            rotation += FixedMath.Clamp(difference, -limit, limit);
+        }
+        return new NavigationPose2D(center, rotation);
+    }
+
     internal Vector2d Reconcile(in NavigationMotionResult2D result, Fixed64 targetY, bool actionFrame, out Fixed64 motorVertical)
     {
         ValidateMotionResult(result, Mode);
         return Reconcile(Pose.Center, result.Accepted.Center, actionFrame, result.Accepted.Center.Y == targetY, out motorVertical);
+    }
+
+    private Vector2d Reconcile(Vector2d previousCenter, Vector2d acceptedCenter, bool actionFrame, bool acceptedTargetY,
+        out Fixed64 motorVertical)
+    {
+        if (!Vector2d.TrySubtract(acceptedCenter, previousCenter, out Vector2d displacement)
+            || !Fixed64.TryMultiplyAdd(displacement.X, _preparedInvDelta, Fixed64.Zero, out Fixed64 x)
+            || !Fixed64.TryMultiplyAdd(displacement.Y, _preparedInvDelta, Fixed64.Zero, out Fixed64 y))
+            throw new OverflowException("The accepted displacement or velocity is outside the representable plane.");
+
+        motorVertical = ResolveVertical(displacement.Y, y, actionFrame, acceptedTargetY);
+        return new Vector2d(x, y);
     }
 
     internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity,
@@ -337,55 +209,6 @@ public sealed partial class NavMotor2D
             CollectNotifications(active, wasMantling, hadJump, fallStart, launched, ref notifications);
     }
 
-    internal void ReplaceBodyPolicy(NavigationPose2D pose, TraversalCapability capabilities, Fixed64 minimumSupportNormalDot)
-    {
-        Pose = pose;
-        Handler.Climb?.ClearState();
-        if ((capabilities & TraversalCapability.Fly) == 0)
-            Handler.Fly?.ClearState();
-        if (Handler.Water is { } water)
-            water.State = new WaterState2D { Timer = water.UnderwaterTimer };
-        _capabilities = capabilities;
-        _minimumSupportNormalDot = minimumSupportNormalDot;
-    }
-
-    private void RestoreMotion(NavigationPose2D pose, Vector2d velocity, in LocomotionProfile2D modules, Vector2d facing,
-        Fixed64 verticalVelocity, int jumpCount,
-        (int Id, NavigationPose2D Pose, Vector2d Anchor)? carrier)
-    {
-        _stateLifetime = CaptureLifetime();
-        Pose = pose;
-        Velocity = velocity;
-        Handler.Move.Restore(modules.Move);
-        Handler.Jump?.Restore(modules.Jump!);
-        Handler.Fall?.Restore(modules.Fall!);
-        Handler.Platform?.Restore(modules.Platform!);
-        Handler.Slide?.Restore(modules.Slide!);
-        Handler.Fly?.Restore(modules.Fly!);
-        Handler.Water?.Restore(modules.Water!);
-        Handler.Climb?.Restore(modules.Climb!);
-        Handler.RestoreMotion(facing, verticalVelocity, jumpCount);
-        CurrentState.Reset(Mode, carrier);
-    }
-
-    internal void ResetState()
-    {
-        _pending = null;
-        Velocity = default;
-        Handler.ResetMotion();
-        CurrentState.Reset(Mode);
-    }
-
-    private (object Clock, long Spawn, ulong WorldReset) CaptureLifetime() =>
-        (_context.ClockLifetime, _context.World.SpawnToken, _context.WorldResetCount);
-
-    private void ResetIfLifetimeChanged((object Clock, long Spawn, ulong WorldReset) lifetime)
-    {
-        if (!_stateLifetime.Equals(lifetime))
-            ResetState();
-        _stateLifetime = lifetime;
-    }
-
     internal void ValidateInput(in TrekRequest2D input)
     {
         ChronicleGuard.ThrowIfArgument(input.Move is Vector2d move && OutsideUnitDisk(move), nameof(input));
@@ -407,30 +230,27 @@ public sealed partial class NavMotor2D
             nameof(result));
     }
 
-    private void RequireStandalone() =>
-        ChronicleGuard.ThrowIfTrue(NavigatorOwned, message: "Use the owning Navigator2D for this operation.");
-
-    private void EnsureIdle()
+    private static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)
     {
-        EnsureAvailable();
-        ChronicleGuard.ThrowIfTrue(HasPreparedMotion, message: "Commit or abort the prepared motion before starting another operation.");
+        if (Vector2d.CompareMagnitudeSquared(step, new Vector2d(distance, Fixed64.Zero)) > 0)
+        {
+            // One final rounding can enlarge each component by at most half a raw unit.
+            step -= Vector2d.Sign(step) * Fixed64.MinIncrement;
+        }
+        return step;
     }
 
-    private void EnsureAvailable()
+    private static Fixed64 Multiply(Fixed64 value, Fixed64 factor)
     {
-        EnsureNotRecording();
-        TrailblazerWorldContext.ThrowIfUnusable(_context);
+        if (!Fixed64.TryMultiplyAdd(value, factor, Fixed64.Zero, out Fixed64 result))
+            throw new OverflowException("The motor target is outside the representable plane.");
+        return result;
     }
 
-    internal void Dispatch(in MotorNotifications notifications)
+    private static Vector2d Add(Vector2d left, Vector2d right)
     {
-        if (notifications.Signals != MotorSignal.None)
-            _events?.Dispatch(notifications, Handler.Climb?.Sample ?? default);
-    }
-
-    private void EnsureNotRecording()
-    {
-        _events?.RequireIdle();
-        ChronicleGuard.ThrowIfTrue(_recording || _resolvingClimb, message: "The motor is recording, loading or sampling a climb.");
+        if (!Vector2d.TryAdd(left, right, out Vector2d result))
+            throw new OverflowException("The motor target is outside the representable plane.");
+        return result;
     }
 }

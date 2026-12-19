@@ -1,5 +1,5 @@
 //=======================================================================
-// NavMotor.ProfileReplacement.cs
+// NavMotor.CapabilityLoss.cs
 //=======================================================================
 // MIT License, Copyright (c) 2024-present David Oravsky (mrdav30)
 // See LICENSE file in the project root for full license information.
@@ -9,7 +9,7 @@ using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
 
-/// <content>Stages and applies motor state for locomotion profile replacement.</content>
+/// <content>Releases active locomotion and gathers notifications when navigation capabilities are revoked.</content>
 public partial class NavMotor
 {
     internal MotorNotifications ApplyNavigationCapabilityLoss(

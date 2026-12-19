@@ -17,6 +17,22 @@ public abstract partial class Navigator
     #region Heightmap Grounding
 
     /// <summary>
+    /// Configures explicit heightmap grounding for concrete navigators that opt in during traversal checks.
+    /// </summary>
+    /// <param name="mode">Heightmap grounding behavior to use when <see cref="TryApplyHeightmapGrounding"/> is called.</param>
+    /// <param name="layerName">Optional initial layer preference used before an active layer is established.</param>
+    /// <param name="groundOffset">Optional extra root offset above the sampled ground Y.</param>
+    /// <param name="snapTolerance">Optional maximum root-Y correction allowed for positional projection.</param>
+    public virtual void ConfigureHeightmapGrounding(
+        HeightmapGroundingMode mode,
+        string? layerName = null,
+        Fixed64? groundOffset = null,
+        Fixed64? snapTolerance = null)
+    {
+        _heightmapGrounding.Configure(mode, layerName, groundOffset, snapTolerance);
+    }
+
+    /// <summary>
     /// Applies configured heightmap grounding when a concrete navigator chooses to opt in.
     /// </summary>
     /// <remarks>

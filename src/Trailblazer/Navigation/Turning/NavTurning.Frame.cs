@@ -43,7 +43,7 @@ public partial class NavTurning
         RequireNoProposal();
         ChronicleGuard.ThrowIfArgument(rotation == FixedQuaternion.Zero, nameof(rotation),
             "Supply a nonzero rotation for the committed pose.");
-        _frame = new StandaloneTurnFrame(RequireContext());
+        _frame.Capture(RequireContext());
         Prepare(position, lastPosition, forward, rotation, default, false);
         return _proposal;
     }
@@ -80,7 +80,6 @@ public partial class NavTurning
     internal void Discard()
     {
         _step = Step.None;
-        _frame = default;
     }
 
     internal FixedQuaternion Proposal => _proposal;

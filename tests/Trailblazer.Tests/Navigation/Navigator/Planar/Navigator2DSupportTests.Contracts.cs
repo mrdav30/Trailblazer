@@ -73,6 +73,45 @@ public sealed partial class Navigator2DSupportTests
     }
 
     [Fact]
+    public void SideViewCommitsFacingDespiteBlockedTravelAndLossOfSupport()
+    {
+        using var context = Scene();
+        using var host = new Host(context);
+        host.Sample(Ground);
+        host.RefreshSupport();
+        var motor = new NavMotor2D(context, Profile.Mode, host.Result, host.Motor.Handler.Profile.CreateForActor());
+        foreach (var actor in new[] { motor, host.Motor })
+            actor.Turning.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
+
+        Frame(new TrekRequest2D(-Vector2d.Right, false, Vector2d.Right), Vector2d.Right);
+        Assert.False(host.Turning.HasPendingTurn);
+        foreach (var actor in new[] { motor, host.Motor })
+            actor.Turning.RetargetTurnDirection(Vector2d.Right, -Vector2d.Right);
+        Frame(new TrekRequest2D(null, false, Vector2d.Right), Vector2d.Right);
+        Assert.True(host.Turning.TargetReached);
+        Frame(new TrekRequest2D(Vector2d.Right, false, -Vector2d.Right), -Vector2d.Right);
+        host.Turning.CanTurn = motor.Turning.CanTurn = false;
+        Frame(new TrekRequest2D(Vector2d.Right, false), -Vector2d.Right);
+
+        void Frame(TrekRequest2D input, Vector2d expected)
+        {
+            context.Simulate();
+            var request = motor.PrepareFrameMotion(input);
+            host.PrepareFrameMotion(input);
+            Assert.Equal(request.Target, host.Request.Target);
+            Assert.Equal(Fixed64.Zero, request.Target.RotationRadians);
+            Assert.Equal(motor.Facing, host.Facing);
+            host.Accept(Vector2d.Zero, null);
+            host.CommitFrameMotion();
+            motor.CommitFrameMotion(host.Result);
+            Assert.False(host.IsGrounded);
+            Assert.Equal(expected, host.Facing);
+            Assert.Equal(expected, motor.Facing);
+            context.LateSimulate();
+        }
+    }
+
+    [Fact]
     public void ComposedMotorCannotBypassTheNavigatorFrame()
     {
         using var context = Scene();

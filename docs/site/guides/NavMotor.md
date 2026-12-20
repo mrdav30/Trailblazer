@@ -30,8 +30,10 @@ composed motor rejects direct frame operations and population. Use the
   steps.
 
 For an independently aimed turret or sprite, step
-[NavTurning2D](NavTurning.md#aim-a-top-down-turret) separately. The planar motor
-still computes its own body facing. Give each orientation one owner.
+[NavTurning2D](NavTurning.md#aim-a-top-down-turret) separately. For the body,
+configure [`motor.Turning`](NavTurning.md#turn-with-planar-motion). The motor
+steps that module with each motion request. Replacing locomotion leaves the turn
+settings and queue intact.
 
 ## Drive a planar motor directly
 
@@ -86,8 +88,8 @@ brakes with [gradual movement](Navigator.md#tune-planar-movement). Facing, jump,
 and descent inputs still apply where supported. For a shared physics world,
 prepare all motors, resolve once, then commit every accepted result within the
 same context frame. Call `AbortFrameMotion()` if the host discards the prepared
-frame. The motor's preparation turn stays consumed. A prepared request belongs
-to one context frame and can be consumed once.
+frame. Abort preserves the turn queue. Wait until the next fixed step before
+preparing again.
 
 Discard pending motion after a context or world reset. Refresh side-view support
 at the accepted pose before preparing the first step after reset.

@@ -23,7 +23,7 @@ public sealed partial class NavMotor2D
     internal bool HasFreshWater =>
         CurrentState.WaterContact is { IsWet: true } && _context.FrameCount - _waterFrame <= 1;
 
-    internal bool TryPrepareManualMotion(in TrekRequest2D input, out NavigationPose2D target, bool deferPassiveWater = false)
+    internal bool TryPrepareManualMotion(in TrekRequest2D input, out Vector2d target, bool deferPassiveWater = false)
     {
         // Contact is evidence for the next step only. A saved velocity alone never admits swimming.
         if (Handler.Water is { IsEnabled: true } water)
@@ -49,16 +49,16 @@ public sealed partial class NavMotor2D
     private bool CanBreach(in TrekRequest2D input, WaterLocomotion2D water, NavigationWaterContact2D contact) =>
         AllowsLaunch(input) && water.CanBreachWater && !contact.IsSubmerged(Pose.Center);
 
-    private NavigationPose2D PrepareWater(in TrekRequest2D input, WaterLocomotion2D water,
+    private Vector2d PrepareWater(in TrekRequest2D input, WaterLocomotion2D water,
         NavigationWaterContact2D contact)
     {
         var delta = _context.DeltaTime;
         var direction = _swimRequested ? input.SwimDirection.GetValueOrDefault() : default;
-        var facing = input.Facing ?? direction;
+        TravelHeading = direction;
         var current = CurrentWaterVelocity(water);
         var desired = direction * TrekSpeed.Scale(water.MaxSwimSpeed, input.Rate) * WaterControl.RetainedSpeed(water.WaterDragFactor);
         if (Mode == NavigationMode2D.TopDown)
-            return SteerTopDown(current, desired, facing, water.MaxSwimSpeed, water.MaxSwimAcceleration, delta);
+            return SteerTopDown(current, desired, water.MaxSwimSpeed, water.MaxSwimAcceleration, delta);
 
         var settings = Handler.Profile.Settings;
         var velocity = Accelerate(current, desired, water.MaxSwimAcceleration, delta);
@@ -72,7 +72,7 @@ public sealed partial class NavMotor2D
             var speed = Multiply(settings.JumpSpeed, water.BreachJumpMultiplier);
             _preparedMove.Y = PrepareLaunch(new Vector2d(default, _preparedMove.Y), default, speed, delta).Y;
         }
-        return SteerSideView(facing, delta);
+        return SteerSideView(delta);
     }
 
     private Vector2d CurrentWaterVelocity(WaterLocomotion2D water)

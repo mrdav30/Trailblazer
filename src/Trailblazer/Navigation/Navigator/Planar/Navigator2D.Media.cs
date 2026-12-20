@@ -51,7 +51,7 @@ public abstract partial class Navigator2D
     private bool HasVolumeIntent =>
         _hasIntent && !HasArrived && (_medium != TraversalMedium.Solid || _heldTransition.HasValue);
 
-    private NavigationPose2D PrepareVolumeFrame(in TrekRequest2D input)
+    private Vector2d PrepareVolumeFrame(in TrekRequest2D input)
     {
         AdvanceAcquisition();
         // Gravity or buoyancy can displace a waiting actor. Re-approach the
@@ -68,7 +68,7 @@ public abstract partial class Navigator2D
             ? passive : PrepareMotorTarget(Pose.Center, input, carrierSampled: false);
     }
 
-    private bool TryPrepareVolumeStep(NavigationGuideLease guide, in TrekRequest2D input, out NavigationPose2D target)
+    private bool TryPrepareVolumeStep(NavigationGuideLease guide, in TrekRequest2D input, out Vector2d target)
     {
         target = default;
         var status = guide.TryGetCurrentStep(out var step);
@@ -88,9 +88,9 @@ public abstract partial class Navigator2D
             return false;
 
         target = _motor.PrepareVolumeTarget(input, waypoint, _medium == TraversalMedium.Liquid);
-        if (target.Center != Pose.Center && (!_requiresConnector || target.Center != waypoint))
+        if (target != Pose.Center && (!_requiresConnector || target != waypoint))
         {
-            status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target.Center,
+            status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target,
                 NavigationProfile.Radius, _policy, _medium, NavigationProfile.Capabilities, _budget,
                 (CurrentMapId, map), NavigationProfile.AxisLength);
         }
@@ -101,7 +101,7 @@ public abstract partial class Navigator2D
             return false;
         }
         _volumePrepared = true;
-        _mayAdvance = target.Center == waypoint;
+        _mayAdvance = target == waypoint;
         if (_mayAdvance)
             _preparedDestinationMap = map;
         if (_arrivalRadius.HasValue && guide.CurrentStepIndex == guide.StepCount - 1)

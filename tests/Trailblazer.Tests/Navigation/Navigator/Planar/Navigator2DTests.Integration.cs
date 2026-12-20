@@ -424,13 +424,16 @@ public sealed partial class Navigator2DTests
             context.LateSimulate();
         }
 
+        navigator.Turning.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward, Fixed64.One);
         for (int i = 1; i <= 8; i++)
         {
             context.Simulate();
-            var target = new NavigationPose2D(new Vector2d(Fixed64.One + i * Fixed64.Quarter, Fixed64.Zero), Fixed64.Zero);
+            var target = new NavigationPose2D(new Vector2d(Fixed64.One + i * Fixed64.Quarter, Fixed64.Zero), Fixed64.Quarter);
             navigator.PrepareActionFrameMotion(action, target).Should().Be(NavigationGuideStatus.Success);
+            navigator.Request.Target.Should().Be(target);
             navigator.Accept(target.Center);
             navigator.CommitFrameMotion();
+            navigator.Turning.HasPendingTurn.Should().BeTrue();
             context.LateSimulate();
             if (i < 8)
                 navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);

@@ -9,6 +9,7 @@ using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -234,8 +235,10 @@ public sealed partial class Navigator2DSupportTests
         var root = document.RootElement;
         root.GetProperty("SchemaVersion").GetInt32().Should().Be(5);
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(14);
-        foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(15);
+        motor.GetProperty("Turning").GetProperty("PlanarTurnSchemaVersion").GetInt32().Should().Be(2);
+        motor.TryGetProperty("TurnRateRadians", out _).Should().BeFalse();
+        foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount", "Turning", "FaceMovement" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();
             root.TryGetProperty(field, out _).Should().BeFalse();
@@ -302,37 +305,50 @@ public sealed partial class Navigator2DSupportTests
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero,
             TraversalMedia.Solid, TraversalCapability.None);
-        var motor = NavigationMotorSettings2D.TopDown(Fixed64.One, Fixed64.Two);
+        var motor = NavigationMotorSettings2D.TopDown(Fixed64.One);
         using var source = new Host(new LocomotionProfile2D(motor), sourceContext, profile);
         using var target = new Host(targetContext, profile, motor);
         using var incompatible = new Host(incompatibleContext);
         source.OccupantGroupId = 9;
+        source.FaceMovement = false;
+        source.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
+        source.Turning.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
         Turn(sourceContext, source);
+        source.Turning.RequestTurnDirection(source.Pose.RotationRadians, -Vector2d.Right, (Fixed64)64);
         targetContext.Simulate();
         targetContext.LateSimulate();
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
         int notifications = 0;
         target.CommittedCellChanged += _ => notifications++;
+        var turning = target.Motor.Turning;
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
+        target.Turning.Should().BeSameAs(turning);
+        target.FaceMovement.Should().BeFalse();
+        turning.TargetReached.Should().BeFalse();
+        turning.HasPendingTurn.Should().BeTrue();
         target.Pose.RotationRadians.Should().Be(Fixed64.FromFraction(1, 8));
         target.OccupantGroupId.Should().Be(9);
         target.LastCommittedCell.Should().Be(source.LastCommittedCell);
         GridOccupantManager.GetOccupiedIndices(targetContext.World, target).Should().ContainSingle();
         notifications.Should().Be(0);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(incompatible, payload, memoryPack));
-        for (int i = 0; i < 5; i++)
+        // At 16 Hz the first goal finishes on step 13. The successor turns on step 14.
+        for (int i = 1; i < 14; i++)
         {
             Turn(sourceContext, source);
             Turn(targetContext, target);
             target.Pose.Should().Be(source.Pose);
             target.Facing.Should().Be(source.Facing);
         }
+        target.Pose.RotationRadians.Should().Be(-Fixed64.Pi);
+        turning.TargetReached.Should().BeTrue();
+        turning.HasPendingTurn.Should().BeFalse();
         notifications.Should().Be(0);
 
         static void Turn(TrailblazerWorldContext context, Host host)
         {
             context.Simulate();
-            host.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Forward));
+            host.PrepareFrameMotion();
             host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NotApplicable);
             host.CommitFrameMotion();
             context.LateSimulate();
@@ -467,6 +483,10 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 11, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 12, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 13, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 14, "Motor", "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Turning"),
+            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "FaceMovement"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Motor", "Turning", "PlanarTurnSchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Forces"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Move", "MaxAirSpeed"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Fall", "ControlledDescentControlMultiplier"),
@@ -488,6 +508,9 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, -2, "Trek", "MovementGroupId"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, "missing", "Trek", "DestinationMap")
         ];
+        host.FaceMovement = false;
+        host.Turning.CanTurn = false;
+        host.Turning.RequestTurnDirection(host.Facing, -host.Facing);
         context.Simulate();
         host.PrepareFrameMotion();
         var before = host.Pose;
@@ -503,6 +526,9 @@ public sealed partial class Navigator2DSupportTests
             host.Pose.Should().Be(before);
             host.Velocity.Should().Be(beforeVelocity);
             host.Facing.Should().Be(beforeFacing);
+            host.FaceMovement.Should().BeFalse();
+            host.Turning.CanTurn.Should().BeFalse();
+            host.Turning.HasPendingTurn.Should().BeTrue();
             host.Motor.Handler.Profile.Should().Be(beforeProfile);
             host.LastCommittedCell.Should().Be(priorCell);
             host.GuideCost.Should().Be(priorCost);
@@ -526,6 +552,9 @@ public sealed partial class Navigator2DSupportTests
         host.PrepareFrameMotion();
         SerializationUtility.PopulateRecord(host, payload, memoryPack);
         host.Motor.Handler.Should().BeSameAs(locomotion);
+        host.FaceMovement.Should().BeTrue();
+        host.Turning.CanTurn.Should().BeTrue();
+        host.Turning.HasPendingTurn.Should().BeFalse();
         host.Pose.Should().Be(before);
         host.Support.Should().BeNull();
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Pending);

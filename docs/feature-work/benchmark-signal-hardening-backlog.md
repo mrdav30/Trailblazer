@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-031`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-032`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -26,6 +26,27 @@ No active signals.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-031 - Remove first-use allocation on a blocked mantle
+
+**Resolved 2026-12-20.** On Windows x64, .NET 10 ReleaseLean, the first
+spatial mantle renewal allocated 88 B in `TryTraversal`. It broke the
+[zero-allocation guard](../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs#L267)
+during planar turning work. Run the method alone in a fresh process to
+reproduce on `0cda03ee`. A full class run can initialize the comparer earlier.
+
+```powershell
+$env:UseLocalLsfStack = 'true'
+dotnet test tests/Trailblazer.Tests/Trailblazer.Tests.csproj -c ReleaseLean --filter FullyQualifiedName~RenewingBlockedClearanceUsesOneSamplePerStepWithoutAllocations
+```
+
+Eight blocked frames measured 0, 88, then six zeros. Calling
+`Nullable.Equals<Vector3d>` first moved all 88 B into that call.
+[Compare the actual vectors](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Climb.cs#L60)
+after checking that the host still has a pinned target. A cleared target
+must still reject a sample at the origin. All eight frames then allocated 0 B.
+The unchanged guard passed in three fresh processes per profile.
+Reopen if the first renewal allocates again.
 
 ### TRB-Benchmark-029 - Isolate top-down occupancy crossings
 

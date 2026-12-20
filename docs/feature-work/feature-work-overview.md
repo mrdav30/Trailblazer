@@ -24,7 +24,8 @@ instead of burying it in notes.
 
 - [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
   - Spatial and top-down actors share immediate, interpolated and angular
-    speed turning. Next, compose turning with planar motion.
+    speed turning. `Navigator2D` now exposes the motor’s turning module.
+    Next, respond to accepted collision motion.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

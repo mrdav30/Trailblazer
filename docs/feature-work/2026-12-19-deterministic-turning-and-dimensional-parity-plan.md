@@ -1,6 +1,6 @@
 # Deterministic Turning and Dimensional Parity
 
-**Phase 4 in review.** Next, [compose turning with planar motion](#phase-5--compose-turning-with-planar-motion).
+**Phase 5 in review.** Next, [respond to accepted collision motion](#phase-6--respond-to-accepted-collision-motion).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -13,7 +13,7 @@ component the Navigator uses. The host decides when facing limits travel.
 | Host choice | Who advances the turn | Where orientation comes from |
 | --- | --- | --- |
 | Turning alone | The host steps `NavTurning` or `NavTurning2D` once per fixed frame. | Host snapshots and the accepted result. |
-| Standalone motor | The host coordinates turning with motor input and resolution. A planar motor can still produce a turned target directly. | The same accepted body pose used for locomotion. |
+| Standalone motor | The host supplies spatial rotation. `NavMotor2D` prepares its own `Turning` module with locomotion. | The same accepted body pose used for locomotion. |
 | Integrated controller | `Navigator` or `Navigator2D` advances its exposed `Turning` module once. | The controller commits host or Gravitas results. |
 
 Keep pathfinding independent. Turning needs a world clock and actor
@@ -366,29 +366,91 @@ measuring planar composition in Phase 5.
 
 ## Phase 5 — Compose turning with planar motion
 
-Replace the turning calculation in [NavMotor2D](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Frame.cs)
-and audit every facing producer. Let the planar motor's direct path use
-one turning instance. Expose that same instance through `Navigator2D.Turning`.
-The frame owner advances it once. Keep the spatial motor usable with a
-host-supplied rotation. Prove direct and integrated parity in each mode.
+[NavMotor2D](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Frame.cs)
+owns the [planar turn](../site/guides/NavTurning.md#turn-with-planar-motion).
+`Navigator2D.Turning` and `FaceMovement` forward to it. The spatial motor
+still takes host-supplied rotation. Use `Turning.Settings` after construction.
+[Rebuild peers and recreate planar snapshots](../MIGRATION.md#configure-planar-turning-on-the-motor).
 
-- Move turning tuning out of locomotion settings. Give callers a direct
-  replacement for `NavigationMotorSettings2D.TopDown(speed, turnRateRadians)`.
-  Replacing a locomotion profile must no longer overwrite an independent
-  turning configuration. Update collision radius on body replacement while
-  preserving valid turn state. Verify two actors using the same tuning.
-- Preserve explicit facing over ordinary travel, including strafing,
-  backpedaling, lock-on and guided movement. Check gradual Move, sliding,
-  swimming, flight, grip facing, mantling and platform carry. Keep
-  host-authored action rotations authoritative. Passive displacement alone
-  must not manufacture a voluntary turn.
-- Keep movement and turning independently controllable. Test a disabled
-  motor with active turning and disabled turning with active motion.
-  Preserve spatial body-relative speed limits and the orientation used
-  for this frame's locomotion. Avoid applying rotation twice.
-- Verify direct motor and controller traces through profile replacement,
-  loss of support, abort, failed submission, accepted pose and next frame.
-  Remove superseded calculations and redundant mutable facing state.
+- Movement modules supply centers. Stage one turn after selecting the
+  final movement, including when the guide discarded a volume candidate.
+  A grip or authored action keeps priority without consuming a request.
+  A manual heading or a certified guide leg supplies intent before speed
+  limiting. Carry, gravity, sliding and braking alone supply none.
+- Explicit facing replaces requests on commit. Otherwise finish the active
+  turn and then the waiting one before starting a travel turn. Disabled
+  turning and zero-rate travel preserve the queue. Top-down commits accepted
+  radians. Side-view commits logical facing independently of translation.
+- An abort, a failed submission or a failed read drops only the proposal.
+  Direct motors check clock and world lifetime before accepting a new
+  request after reset. Profile replacement preserves turning. A successful
+  body change updates the radius. Motor schema 15 stages the one version 2
+  `Turning` child and `FaceMovement` before publishing restored state.
+
+### Phase 5 verification
+
+Independent review exposed three [Gravitas cases](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs).
+Aiming at (2, 1) reached a different raw angle after conversion. A one-unit
+final step could also encode the prior quaternion, so Gravitas retained the
+previous scalar. Both blocked the next request. Check the exact submitted
+representation only for a final proposal. Keep the body's actual angle.
+At 16 Hz, interpolating at one per second toward (3, 7) or (−21, 10) could
+stall earlier. Correct the encoding error once for tiny intermediate steps.
+This adds no persistent state or extra physics pass.
+
+The Windows ReleaseLean allocation guard exposed a separate first-use
+cost on a spatial mantle. [TRB-Benchmark-031](benchmark-signal-hardening-backlog.md#trb-benchmark-031---remove-first-use-allocation-on-a-blocked-mantle)
+records the baseline reproduction and the exact vector comparison fix.
+
+With the develop CI source pins, Windows and Linux each passed 4,581
+core and 223 adapter tests in Release and 4,379 core and 202 adapter
+tests in ReleaseLean. Both assemblies reached 100% reported line, branch
+and executable-method coverage in all four runs. Five guide examples
+matched across profiles. DocFX built without warnings and the assembled
+site passed checks for 530 pages and 36 required files. Formatting passed
+with sibling metadata warnings from `dotnet format`.
+
+### Phase 5 frame costs
+
+Compared `0cda03ee` with the same source pins on Windows x64, .NET 10
+Release at 32 Hz. The local probe (`artifacts/turn5perf/final10.ps1`)
+alternated execution and assembly load order for 48 pairs of 4,096
+actor-frames per case. Each frame included the clock, preparation,
+acceptance or rejection and late step.
+
+A first version added work when aiming in place. A longer check with
+64 motors and 128 pairs of 16,384 actor-frames confirmed +2.5% thread
+cycles on rejection and +3.1% while aiming with Move disabled. The
+motor now reads clock identity once per validation. Inlining aim selection
+and using a single wrap for a bounded step also helped. Both endpoints
+are canonical, so a clamped shortest-arc step can cross ±π only once.
+
+All 74 cases with one or 64 actors matched the baseline over 128 pose
+snapshots apiece and allocated **0 B** in every warmed batch. Times are
+median nanoseconds for a complete frame of 64 actors. The last column
+uses the median change in thread cycles within each pair.
+
+| Workload | Before | Phase 5 | Paired cycles |
+| --- | ---: | ---: | ---: |
+| Direct motor, walking | 13,798 | 12,795 | −5.7% |
+| Direct motor, tracking across ±π | 16,225 | 14,796 | −8.6% |
+| Direct motor, rejected turn | 9,664 | 9,783 | +0.8% |
+| Direct motor, aiming with Move disabled | 10,507 | 10,570 | +0.7% |
+| Direct motor, side-view flip | 11,658 | 11,286 | −2.8% |
+| Navigator2D, tracking | 72,564 | 73,489 | +0.8% |
+| Navigator2D, rejected turn | 71,272 | 72,800 | +2.4% |
+| Spatial Navigator, rotated swimming | 86,059 | 84,725 | −0.9% |
+
+Standalone top-down turns used 5.3–6.7% fewer cycles across the three
+modes. In a 128-pair repeat (`measure.ps1 -tag run10b -count 16384
+-loops 8` with `MANY=yes`), walking and seam crossing used 6.9% and
+7.1% fewer motor cycles. Rejection and aiming with Move disabled changed
+by +0.4% and +0.2%. The corresponding Navigator2D cases measured +2.1%
+and +2.5%, then −0.2% and +0.6% when running just the controller cases
+in reversed load order (`run10c`). Single-actor figures were −1.5% and
+−0.1%. The controller differences remain inconclusive. Repeat with
+separate processes and fixed CPU frequency when measuring the additional
+collision response in Phase 6.
 
 ## Phase 6 — Respond to accepted collision motion
 

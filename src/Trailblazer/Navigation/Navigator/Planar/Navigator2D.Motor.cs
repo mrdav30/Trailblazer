@@ -70,7 +70,7 @@ public abstract partial class Navigator2D
         ClearHostSupport();
     }
 
-    private NavigationPose2D PrepareMotorTarget(Vector2d center, in TrekRequest2D input, bool carrierSampled)
+    private Vector2d PrepareMotorTarget(Vector2d center, in TrekRequest2D input, bool carrierSampled)
     {
         var target = _motor.PrepareTarget(center, input, _sideViewStagePrepared, _hasIntent);
         if (input.Move.HasValue && _motor.Handler.Move.IsEnabled)
@@ -81,7 +81,7 @@ public abstract partial class Navigator2D
         // Free motion checks its native target before host I/O. A rejected guide already sampled carry.
         if (!carrierSampled)
             _motor.PreparedCarry = ReadCarrierDisplacement();
-        return new NavigationPose2D(_motor.ApplyPreparedCarry(target.Center), target.RotationRadians);
+        return _motor.ApplyPreparedCarry(target);
     }
 
     private Vector2d ReadCarrierDisplacement()

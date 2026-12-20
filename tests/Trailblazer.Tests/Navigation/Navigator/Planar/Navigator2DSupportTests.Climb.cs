@@ -68,6 +68,7 @@ public sealed partial class Navigator2DSupportTests
         host.SetLocomotionProfile(host.Motor.Handler.Profile.WithClimb());
         host.Motor.Handler.Climb!.ClimbResolver = new Ladder { Available = true };
         host.RefreshSupport();
+        host.Turning.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
         context.Simulate();
         host.PrepareFrameMotion(default(TrekRequest2D).WithClimb(Fixed64.Zero));
         host.CommitFrameMotion();
@@ -75,14 +76,25 @@ public sealed partial class Navigator2DSupportTests
         var climb = host.Motor.Handler.Climb!;
         climb.IsClimbing.Should().BeTrue();
 
-        var compact = Posture(Fixed64.Zero, TraversalCapability.Climb);
+        host.Facing.Should().Be(Vector2d.Right);
+        host.Turning.HasPendingTurn.Should().BeTrue();
+        var compact = new NavigationAgentProfile2D(Profile.Mode, Fixed64.FromFraction(1, 8), default, Profile.MaxStepUp,
+            Profile.MaxDropDown, Profile.MinimumSupportNormalDot, Profile.AllowedMedia, TraversalCapability.Climb);
         host.AcceptReplacement = false;
         host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.PhysicalFitRejected);
         climb.AttachmentId.Should().Be(19);
+        host.Turning.CollisionRadius.Should().Be(Profile.Radius);
         host.AcceptReplacement = true;
         host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.Applied);
         climb.IsClimbing.Should().BeFalse();
         climb.AttachmentId.Should().BeNull();
+        host.Turning.CollisionRadius.Should().Be(compact.Radius);
+        host.Turning.HasPendingTurn.Should().BeTrue();
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.Facing.Should().Be(-Vector2d.Right);
     }
 
     private sealed class Ladder : IClimbAffordanceResolver2D

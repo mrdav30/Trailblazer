@@ -14,10 +14,22 @@ namespace Trailblazer.Navigation.Turning;
 /// <content>Restores planar turn intent between steps. The host owns the accepted pose and clock.</content>
 public sealed partial class NavTurning2D
 {
+    // Missing or null deep records leave a fresh staging instance untouched.
+    internal bool HasLoadedRecord { get; private set; }
+
+    internal void RestoreValidatedTurn(NavTurning2D staged)
+    {
+        Settings = staged.Settings;
+        CanTurn = staged.CanTurn;
+        _requests = staged._requests;
+    }
+
     /// <inheritdoc />
     public void RecordData(IChronicler chronicler)
     {
         RequireNoProposal();
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireStandalone();
         int version = 2;
         var mode = Mode;
         bool canTurn = CanTurn;
@@ -39,16 +51,21 @@ public sealed partial class NavTurning2D
 
         ChronicleGuard.ThrowIfTrue(version != 2 || mode != Mode,
             message: "The saved planar turn requires a supported schema and a matching mode.");
-        ValidateRecordedTarget(requests.Target);
-        if (requests.PendingTarget is Fixed64 pending)
-            ValidateRecordedTarget(pending);
-        bool topDown = mode == NavigationMode2D.TopDown;
-        ValidateRecordedRate(requests.ActiveRate, topDown && !requests.TargetReached);
-        ValidateRecordedRate(requests.PendingRate, topDown && requests.PendingTarget.HasValue);
-
+        ValidateRecordedRequests(requests);
         Settings = settings;
         CanTurn = canTurn;
         _requests = requests;
+        HasLoadedRecord = true;
+    }
+
+    private void ValidateRecordedRequests(in TurnRequests<Fixed64> requests)
+    {
+        ValidateRecordedTarget(requests.Target);
+        if (requests.PendingTarget is Fixed64 pending)
+            ValidateRecordedTarget(pending);
+        bool topDown = Mode == NavigationMode2D.TopDown;
+        ValidateRecordedRate(requests.ActiveRate, topDown && !requests.TargetReached);
+        ValidateRecordedRate(requests.PendingRate, topDown && requests.PendingTarget.HasValue);
     }
 
     private void ValidateRecordedTarget(Fixed64 target) =>

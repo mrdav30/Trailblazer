@@ -57,7 +57,10 @@ public partial class NavMotor
         // Named anchors can move and rotate. An anonymous grip must remain within one step.
         if (!_grip.AffordanceId.HasValue && !MatchesAnonymousGrip(climb))
             return false;
-        return !climb.IsMantling || (OffersExit && Nullable.Equals(_grip.MantleTargetPosition, climb.MantleTargetPosition));
+        // OffersExit proves the sample has a target. The host can clear the
+        // retained one. Compare values directly without initializing a comparer.
+        return !climb.IsMantling || (OffersExit && climb.MantleTargetPosition is Vector3d pinned
+            && _grip.MantleTargetPosition.GetValueOrDefault() == pinned);
     }
 
     private bool MatchesAnonymousGrip(ClimbLocomotion climb)

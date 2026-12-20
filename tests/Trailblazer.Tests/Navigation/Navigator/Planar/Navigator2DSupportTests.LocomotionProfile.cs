@@ -1,5 +1,6 @@
 using System;
 using FixedMathSharp;
+using Trailblazer.Navigation.Turning;
 using FluentAssertions;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -104,7 +105,7 @@ public sealed partial class Navigator2DSupportTests
         var body = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
         var initial = NavigationMotorSettings2D.TopDown(Fixed64.One);
-        var faster = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.Two, Fixed64.Two));
+        var faster = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.Two));
         using var host = new Host(context, body, initial);
         var command = new TrekRequest2D(Vector2d.Right, false, Vector2d.Forward);
         using var late = context.RegisterOnLateSimulate("late-profile-replacement", 0,
@@ -123,6 +124,7 @@ public sealed partial class Navigator2DSupportTests
         var cell = host.LastCommittedCell;
         Assert.Throws<ArgumentException>(() => host.SetLocomotionProfile(new LocomotionProfile2D(Settings)));
         host.Motor.Handler.Profile.Settings.Should().Be(initial);
+        host.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
         host.SetLocomotionProfile(faster);
         host.Pose.Should().Be(accepted);
         host.LastCommittedCell.Should().Be(cell);

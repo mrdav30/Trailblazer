@@ -31,6 +31,7 @@ public sealed class NavMotor2DSlideTests
         Assert.InRange(motor.CurrentState.SlopeAngle.m_rawValue, ((Fixed64)53).m_rawValue, ((Fixed64)54).m_rawValue);
         Step(context, motor, ramp);
         AssertVelocity(motor, new Vector2d(3 * direction, -4));
+        Assert.Equal(Vector2d.Right, motor.Facing);
         Step(context, motor, ramp, input.WithRate(TrekRate.Stationary));
         AssertVelocity(motor, new Vector2d(3 * direction, -4));
         Step(context, motor, ramp, input);

@@ -10,6 +10,7 @@ using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -79,6 +80,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
         _motor = new NavMotor2D(context, profile.Mode, new NavigationMotionResult2D(initialPose, initialSupport),
             locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot) { NavigatorOwned = true };
+        Turning.CollisionRadius = profile.Radius;
         _medium = medium;
         GlobalId = globalId;
         try
@@ -111,6 +113,16 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     /// <summary>Gets the controller-owned motor. Use the Navigator for frame operations and profile replacement.</summary>
     public NavMotor2D Motor => _motor;
+
+    /// <summary>The motor's live turning module. Advance it only through this controller.</summary>
+    public NavTurning2D Turning => _motor.Turning;
+
+    /// <summary>Allow voluntary movement to start an idle turn. Explicit facing still takes priority.</summary>
+    public bool FaceMovement
+    {
+        get => _motor.FaceMovement;
+        set => _motor.FaceMovement = value;
+    }
 
     /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
     public Vector2d Facing => _motor.Facing;
@@ -165,7 +177,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                     ReleaseRequest();
                 else
                     ResetGuidance();
-                SubmitPreparedTarget(manual, isAction: false);
+                SubmitPreparedTarget(_motor.CreateRequest(manual, input.Facing), isAction: false);
                 return;
             }
 
@@ -177,7 +189,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                     ResetGuidance();
                 else if (volume)
                 {
-                    SubmitPreparedTarget(PrepareVolumeFrame(input), isAction: false);
+                    SubmitPreparedTarget(_motor.CreateRequest(PrepareVolumeFrame(input), input.Facing), isAction: false);
                     return;
                 }
                 else
@@ -196,8 +208,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 }
             }
 
-            NavigationPose2D target = PrepareMotorTarget(center, input, carrierSampled);
-            SubmitPreparedTarget(target, isAction: false);
+            Vector2d target = PrepareMotorTarget(center, input, carrierSampled);
+            SubmitPreparedTarget(_motor.CreateRequest(target, input.Facing), isAction: false);
         }
         finally
         {
@@ -217,6 +229,10 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         {
             _motor.ValidatePreparedFrame();
             NavigationMotionResult2D result = ReadAcceptedMotion(request);
+            var rotation = result.Accepted.RotationRadians;
+            var proposed = request.Target.RotationRadians;
+            if (rotation != proposed && PreparedTurnGoal == proposed && IsRepresentedRotationAccepted(rotation))
+                rotation = proposed;
             _motor.ValidatePreparedFrame();
             NavigationPose2D accepted = result.Accepted;
             Vector2d velocity = _motor.Reconcile(result, request.Target.Center.Y, _actionFrame, out Fixed64 motorVertical);
@@ -231,7 +247,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 _guide.HasValue ? _policy : null, request.Frame, out var grid, out var voxel, out var cell,
                 out var acceptedMapId, CurrentMapId, preferredMap);
             Vector2d previousCenter = Pose.Center;
-            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
+            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, rotation, out var notifications);
             CommitActionMotion(actionMap != null && cell.HasValue);
             CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
                 acceptedGuidedSegment);
@@ -252,8 +268,16 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         finally
         {
+            Turning.DiscardStep();
             _motor.NavigatorBusy = false;
         }
+    }
+
+    /// <summary>Discard an unresolved frame without spending its turn. The host must cancel its own submission.</summary>
+    public void AbortFrameMotion()
+    {
+        EnsureAvailable();
+        _motor.DiscardMotion();
     }
 
     /// <summary>Submits the absolute request to the host motion resolver.</summary>
@@ -261,6 +285,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     /// <summary>Reads accepted pose, support and water after resolution. A null request samples the current pose.</summary>
     protected abstract NavigationMotionResult2D ReadAcceptedMotion(NavigationMotionRequest2D? request);
+
+    /// <summary>Gets the staged goal in top-down radians or a side-view sign. Null during idle, grips and actions.</summary>
+    /// <remarks>Use during submission to distinguish an intermediate step from the final orientation.</remarks>
+    protected Fixed64? PreparedTurnGoal => Turning.PreparedGoal;
+
+    /// <summary>Recognizes an exact host representation of a final top-down angle that changed during conversion.</summary>
+    /// <remarks>Override only for lossy pose formats. Compare the accepted angle against the submitted representation
+    /// exactly. The accepted pose remains authoritative even when this completes the turn.</remarks>
+    protected virtual bool IsRepresentedRotationAccepted(Fixed64 acceptedRotation) => false;
 
     private void BeginPrepareFrame()
     {
@@ -274,12 +307,20 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _preparedVisibleAnchor = null;
     }
 
-    private void SubmitPreparedTarget(NavigationPose2D target, bool isAction)
+    private void SubmitPreparedTarget(in NavigationMotionRequest2D request, bool isAction)
     {
-        var request = _motor.CreateRequest(target);
         _actionFrame = isAction;
-        SubmitMotionTarget(request);
-        _motor.MarkSubmitted(request);
+        try
+        {
+            _motor.ValidatePreparedFrame();
+            SubmitMotionTarget(request);
+            _motor.MarkSubmitted(request);
+        }
+        catch
+        {
+            Turning.DiscardStep();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -326,13 +367,14 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 return waypoint;
             }
         }
-        if (!TryGetStepTarget(waypoint, rate, out Vector2d target, out _))
+        if (!TryGetStepTarget(waypoint, rate, out Vector2d target, out _, out var heading))
         {
             GuidanceStatus = NavigationGuideStatus.CostOverflow;
             return Pose.Center;
         }
         if (visible && target == Pose.Center)
         {
+            _motor.TravelHeading = heading;
             mayAdvance = true;
             _preparedDestinationMap = currentWaypointMap;
             return target;
@@ -347,6 +389,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         ApplyGuideStatus(status);
         if (status != NavigationGuideStatus.Success)
             return Pose.Center;
+        _motor.TravelHeading = heading;
         if (visible)
             _preparedVisibleAnchor = waypoint;
         bool reachedCenter = target == waypoint;
@@ -359,11 +402,11 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         return target;
     }
 
-    private bool TryGetStepTarget(Vector2d waypoint, TrekRate rate, out Vector2d target, out Fixed64 distance)
+    private bool TryGetStepTarget(Vector2d waypoint, TrekRate rate, out Vector2d target, out Fixed64 distance, out Vector2d delta)
     {
         target = Pose.Center;
         distance = default;
-        if (!Vector2d.TrySubtract(waypoint, Pose.Center, out Vector2d delta)
+        if (!Vector2d.TrySubtract(waypoint, Pose.Center, out delta)
             || !delta.TryGetMagnitudeCeiling(out Fixed64 length))
             return false;
         distance = _motor.PrepareGuideDistance(delta, length, _context.DeltaTime, rate);

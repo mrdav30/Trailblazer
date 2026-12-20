@@ -1,5 +1,6 @@
 using System;
 using FixedMathSharp;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
@@ -32,11 +33,12 @@ public sealed partial class NavMotor2DFlightTests
     public void HoverBrakesFromAcceptedTravelAndResetClearsFlight(bool gradual)
     {
         using var context = CreateContext();
-        var settings = NavigationMotorSettings2D.TopDown((Fixed64)4, Fixed64.One);
+        var settings = NavigationMotorSettings2D.TopDown((Fixed64)4);
         var profile = new LocomotionProfile2D(settings).WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)16));
         if (gradual)
             profile = profile.WithMove(new MoveLocomotion2D((Fixed64)64, Fixed64.One));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Top, profile, Capabilities);
+        motor.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.One);
         Step(context, motor, new TrekRequest2D(Vector2d.Right, false));
         Assert.Equal((Fixed64)4, motor.Velocity.X);
         Step(context, motor, Fly(default));

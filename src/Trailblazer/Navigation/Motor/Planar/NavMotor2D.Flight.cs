@@ -23,7 +23,7 @@ public sealed partial class NavMotor2D
             ? OutsideUnitDisk(direction)
             : direction.X.Abs() > Fixed64.One || direction.Y.Abs() > Fixed64.One, nameof(direction));
 
-    private bool TryPrepareFlight(in TrekRequest2D input, out NavigationPose2D target)
+    private bool TryPrepareFlight(in TrekRequest2D input, out Vector2d target)
     {
         target = default;
         if (input.FlightDirection is not Vector2d direction || input.FlightGranted != true
@@ -34,20 +34,20 @@ public sealed partial class NavMotor2D
         return true;
     }
 
-    private NavigationPose2D PrepareFlight(in TrekRequest2D input, Vector2d direction, FlyLocomotion2D fly)
+    private Vector2d PrepareFlight(in TrekRequest2D input, Vector2d direction, FlyLocomotion2D fly)
     {
         // Move and Fly are mutually exclusive. Reuse the same clipped-component reconciliation.
         _preparedFlight = true;
         var delta = _context.DeltaTime;
-        var facing = input.Facing ?? direction;
+        TravelHeading = direction;
         if (input.Rate != TrekRate.Fast)
             direction *= TrekSpeed.Scale(Fixed64.One, input.Rate);
         var current = fly.IsFlying ? fly.FrameVelocity : Velocity;
         if (Mode == NavigationMode2D.TopDown)
-            return SteerTopDown(current, direction * fly.MaxFlySpeed, facing, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
+            return SteerTopDown(current, direction * fly.MaxFlySpeed, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
 
         _preparedMove = SideViewFlightVelocity(direction, current, fly, delta);
-        return SteerSideView(facing, delta);
+        return SteerSideView(delta);
     }
 
     private Vector2d SideViewFlightVelocity(Vector2d direction, Vector2d current, FlyLocomotion2D fly, Fixed64 delta)

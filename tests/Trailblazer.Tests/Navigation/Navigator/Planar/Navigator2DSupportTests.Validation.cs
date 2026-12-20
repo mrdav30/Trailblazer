@@ -3,6 +3,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -142,7 +143,8 @@ public sealed partial class Navigator2DSupportTests
         using var context = Scene(NavigationMode2D.TopDown);
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter, Fixed64.Zero,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
-        using var host = new Host(context, profile, NavigationMotorSettings2D.TopDown((Fixed64)4, (Fixed64)4));
+        using var host = new Host(context, profile, NavigationMotorSettings2D.TopDown((Fixed64)4));
+        host.Turning.Settings = TurnSettings.AngularSpeed((Fixed64)4);
         context.Simulate();
         host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right, false, Vector2d.Forward));
         host.Request.Target.RotationRadians.Should().Be(Fixed64.Quarter);
@@ -167,7 +169,6 @@ public sealed partial class Navigator2DSupportTests
     public void MotorSettingsRejectNegativeValues()
     {
         Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.TopDown(-Fixed64.One));
-        Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.TopDown(default, -Fixed64.One));
         Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.SideView(-Fixed64.One));
         Assert.Throws<ArgumentException>(() => NavigationMotorSettings2D.SideView(default, -Fixed64.One));
     }
@@ -199,7 +200,7 @@ public sealed partial class Navigator2DSupportTests
     public void ModeSpecificMotorSettingsAndZeroFacingReject()
     {
         using var context = Scene();
-        Action create = () => new Host(context, settings: NavigationMotorSettings2D.TopDown(Fixed64.One, Fixed64.One));
+        Action create = () => new Host(context, settings: NavigationMotorSettings2D.TopDown(Fixed64.One));
         create.Should().Throw<ArgumentException>();
         using var host = new Host(context);
         context.Simulate();

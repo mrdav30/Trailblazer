@@ -45,7 +45,7 @@ public sealed partial class NavTurning2D
     }
 
     private static Fixed64 Difference(Fixed64 current, Fixed64 target) =>
-        FixedMath.Abs(NavigationPose2D.WrapRadians(target - NavigationPose2D.WrapRadians(current)));
+        FixedMath.Abs(NavigationPose2D.WrapDelta(target - NavigationPose2D.WrapRadians(current)));
 
     private static Fixed64 Angle(Vector2d direction) =>
         NavigationPose2D.WrapRadians(FixedMath.Atan2(direction.Y, direction.X));
@@ -80,6 +80,7 @@ public sealed partial class NavTurning2D
 
     private void SetGoal(Fixed64 target, Fixed64 rate, bool replace, bool aligned)
     {
+        _owner?.SyncLifetime();
         if (replace)
         {
             _requests.Start(target, rate);

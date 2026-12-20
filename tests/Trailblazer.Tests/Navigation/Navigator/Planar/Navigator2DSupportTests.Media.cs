@@ -8,6 +8,7 @@ using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -26,6 +27,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedScene(MediaMap(NavigationMode2D.TopDown, TraversalMedium.Gas));
         using var host = MediaHost(context, NavigationMode2D.TopDown, TraversalMedium.Gas, Vector2d.Right);
+        host.Turning.Settings = TurnSettings.Immediate;
         host.ApplyGuidedTrekRequest(UpperVolume, SideViewPolicy, PathAlgorithm.AStar, MediaBudget,
             arrivalRadius: Fixed64.Quarter).Should().Be(NavigationGuideStatus.Success);
         Advance(default);
@@ -37,6 +39,7 @@ public sealed partial class Navigator2DSupportTests
         for (int frame = 0; frame < 8 && host.Pose.Center.Y < Fixed64.Half; frame++)
             Advance(grant);
         host.Pose.Center.Y.Should().Be(Fixed64.Half);
+        host.Pose.RotationRadians.Should().Be(Fixed64.HalfPi);
         host.HasArrived.Should().BeFalse();
         var accepted = Vector2d.Right + Vector2d.Forward * Fixed64.FromFraction(3, 4);
         if (deflect)

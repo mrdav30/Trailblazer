@@ -5,27 +5,30 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using FixedMathSharp;
+
 namespace Trailblazer.Navigation.Turning;
 
 /// <summary>Guards a host-resolved turn across fixed steps and clock resets.</summary>
-internal readonly struct StandaloneTurnFrame
+internal struct StandaloneTurnFrame
 {
-    private readonly long _frame;
-    private readonly object? _lifetime;
+    private long _frame;
+    private object? _lifetime;
 
-    internal StandaloneTurnFrame(TrailblazerWorldContext context)
+    internal Fixed64 Capture(TrailblazerWorldContext context)
     {
-        TrailblazerWorldContext.ThrowIfUnusable(context);
-        _frame = context.FrameCount;
-        _lifetime = context.ClockLifetime;
+        var delta = context.CaptureClock(out _frame, out var lifetime);
+        // The owning module tracks whether a proposal is open. Reuse the
+        // clock token until reset rather than clearing it on every commit.
+        if (!ReferenceEquals(_lifetime, lifetime))
+            _lifetime = lifetime;
+        return delta;
     }
-
-    internal bool IsPrepared => _lifetime != null;
 
     internal void Validate(TrailblazerWorldContext context)
     {
-        TrailblazerWorldContext.ThrowIfUnusable(context);
-        ChronicleGuard.ThrowIfTrue(_frame != context.FrameCount || !ReferenceEquals(_lifetime, context.ClockLifetime),
+        context.CaptureClock(out long frame, out var lifetime);
+        ChronicleGuard.ThrowIfTrue(_frame != frame || !ReferenceEquals(_lifetime, lifetime),
             message: "The prepared turn belongs to a different fixed frame or clock lifetime.");
     }
 }

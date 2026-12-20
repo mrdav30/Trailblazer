@@ -28,8 +28,10 @@ angles and upright side-view flips. Neither requires a motor or map.
 [Choose immediate, interpolated or angular-speed turning](../guides/NavTurning.md#choose-how-to-turn)
 through `TurnSettings`. Side-view flips are immediate. Accept the full step with
 `TrySimulateTurn` or pair `PrepareTurn` with `CommitTurn` when a host resolves
-the pose. A spatial Navigator owns these steps for its `Turning` module and
-publishes facing at commit. Disable `FaceMovement` to keep aiming independently
+the pose. A spatial Navigator or a
+[planar motor](../guides/NavTurning.md#turn-with-planar-motion) owns these steps
+for its `Turning` module and publishes facing at commit. `Navigator2D.Turning`
+exposes the motor's module. Disable `FaceMovement` to keep aiming independently
 of travel.
 
 The optional `Trailblazer.Gravitas` assembly adds `GravitasNavigator2D` and

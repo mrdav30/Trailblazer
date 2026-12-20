@@ -144,6 +144,15 @@ public sealed class TrailblazerWorldContext : IDisposable
         }
     }
 
+    // Read both parts of a turn's frame identity under one world-lifetime check.
+    internal Fixed64 CaptureClock(out long frame, out object lifetime)
+    {
+        ThrowIfDisposed();
+        frame = _clock.FrameCount;
+        lifetime = _clock.Lifetime;
+        return _clock.DeltaTime;
+    }
+
     internal object ClockLifetime
     {
         get

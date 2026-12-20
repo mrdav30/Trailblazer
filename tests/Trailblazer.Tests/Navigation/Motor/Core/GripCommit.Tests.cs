@@ -239,6 +239,31 @@ public sealed class GripCommitTests
     }
 
     [Fact]
+    public void ClearingThePinnedExitPreventsRenewalEvenWhenTheSampleIsAtTheOrigin()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var ledge = new ValidatingLedge { Exit = Vector3d.Zero };
+        var motor = Create(world, ledge);
+        var climb = motor.Handler.Climb!;
+        climb.ValidateActiveMantleWithHost = true;
+        Hold(world, motor);
+        world.Simulate();
+        Prepare(motor, Grip);
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+        Assert.True(climb.IsMantling);
+
+        climb.MantleTargetPosition = null;
+        world.Simulate();
+        Prepare(motor, Grip);
+        Assert.False(motor.HasPendingClimb);
+        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+        Assert.False(motor.IsClimbing);
+        Assert.Equal(1, ledge.Checks);
+    }
+
+    [Fact]
     public void RenewingBlockedClearanceUsesOneSamplePerStepWithoutAllocations()
     {
         using var world = TrailblazerWorldContext.CreateOwned();

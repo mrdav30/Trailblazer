@@ -6,6 +6,7 @@
 //=======================================================================
 
 using FixedMathSharp;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
@@ -46,7 +47,7 @@ public sealed partial class NavMotor2D
         ChronicleGuard.ThrowIfArgument(mode == NavigationMode2D.SideView
             ? threshold <= Fixed64.Zero || threshold > Fixed64.One : threshold != Fixed64.Zero, nameof(minimumSupportNormalDot));
         var tuning = profile ?? new LocomotionProfile2D(mode == NavigationMode2D.TopDown
-            ? NavigationMotorSettings2D.TopDown(Fixed64.One, Fixed64.One)
+            ? NavigationMotorSettings2D.TopDown(Fixed64.One)
             : NavigationMotorSettings2D.SideView(Fixed64.One, (Fixed64)4));
 
         _context = context;
@@ -54,6 +55,9 @@ public sealed partial class NavMotor2D
         _minimumSupportNormalDot = threshold;
         _stateLifetime = CaptureLifetime();
         ValidateMotionResult(initialState, mode);
+        Turning = new NavTurning2D(context, mode, this);
+        if (!profile.HasValue && mode == NavigationMode2D.TopDown)
+            Turning.Settings = TurnSettings.AngularSpeed(Fixed64.One);
         Handler = new LocomotionHandler2D(this, mode, tuning, context.Forces);
         Pose = initialState.Accepted;
         SampleWater(initialState, default, advance: false);
@@ -104,6 +108,13 @@ public sealed partial class NavMotor2D
     /// <summary>Gets this actor's profile and committed locomotion state.</summary>
     public LocomotionHandler2D Handler { get; }
 
+    /// <summary>Owns facing requests and tuning. This motor prepares and commits its turn with motion.</summary>
+    /// <remarks>Top-down starts at one radian per second without a profile and zero with a profile.</remarks>
+    public NavTurning2D Turning { get; }
+
+    /// <summary>Allow voluntary travel to start a turn when no facing or turn request takes priority.</summary>
+    public bool FaceMovement { get; set; } = true;
+
     /// <summary>Gets this actor's committed movement notifications. Subscriptions stay with the live motor.</summary>
     public NavMotorEvents2D Events => _events ??= new();
     private NavMotorEvents2D? _events;
@@ -132,7 +143,7 @@ public sealed partial class NavMotor2D
             if (Handler.Platform is { IsEnabled: true })
                 PreparedCarry = carrierDisplacement;
         }
-        var request = CreateRequest(new NavigationPose2D(ApplyPreparedCarry(target.Center), target.RotationRadians));
+        var request = CreateRequest(ApplyPreparedCarry(target), input.Facing);
         _pending = request;
         return request;
     }
@@ -148,10 +159,17 @@ public sealed partial class NavMotor2D
         RequireStandalone();
         EnsureAvailable();
         var request = ConsumeRequest();
-        ValidatePreparedFrame();
-        var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
-        PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
-        Dispatch(notifications);
+        try
+        {
+            ValidatePreparedFrame();
+            var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
+            PublishMotion(request.Target.Center, result, velocity, motorVertical, result.Accepted.RotationRadians, out var notifications);
+            Dispatch(notifications);
+        }
+        finally
+        {
+            Turning.DiscardStep();
+        }
     }
 
     /// <summary>Discards pending motion while preserving the last accepted state and the one-prepare-per-frame limit.</summary>
@@ -159,7 +177,13 @@ public sealed partial class NavMotor2D
     {
         RequireStandalone();
         EnsureNotRecording();
+        DiscardMotion();
+    }
+
+    internal void DiscardMotion()
+    {
         _pending = null;
+        Turning.DiscardStep();
     }
 
     /// <summary>Changes locomotion tuning for future frames after the context's late step.</summary>
@@ -251,7 +275,8 @@ public sealed partial class NavMotor2D
 
     internal void ResetState()
     {
-        _pending = null;
+        DiscardMotion();
+        Turning.CancelTurn();
         Velocity = default;
         Handler.ResetMotion();
         CurrentState.Reset(Mode);
@@ -260,10 +285,16 @@ public sealed partial class NavMotor2D
     private (object Clock, long Spawn, ulong WorldReset) CaptureLifetime() =>
         (_context.ClockLifetime, _context.World.SpawnToken, _context.WorldResetCount);
 
+    // Direct motors do not subscribe to world reset. Expire old motion before
+    // accepting fresh turn requests between reset and the first new frame.
+    internal void SyncLifetime() => ResetIfLifetimeChanged(CaptureLifetime());
+
     private void ResetIfLifetimeChanged((object Clock, long Spawn, ulong WorldReset) lifetime)
     {
-        if (!_stateLifetime.Equals(lifetime))
-            ResetState();
+        if (ReferenceEquals(_stateLifetime.Clock, lifetime.Clock)
+            && _stateLifetime.Spawn == lifetime.Spawn && _stateLifetime.WorldReset == lifetime.WorldReset)
+            return;
+        ResetState();
         _stateLifetime = lifetime;
     }
 

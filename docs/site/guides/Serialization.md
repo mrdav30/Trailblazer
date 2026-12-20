@@ -290,12 +290,19 @@ immediate turning with a zero stored rate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 14 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 15 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
 checks controlled descent, Move rates, optional air speed cap, Jump tuning,
 Platform transfer policy, and optional Slide, Fly, Water and Climb tuning before
-applying any state. It rejects motor schemas 1 through 13.
+applying any state. It rejects motor schemas 1 through 14.
+
+The motor saves `FaceMovement` and one
+[`Turning` child](#standalone-planar-turns). The child restores its mode,
+tuning, enabled state and both requests into the same live module. A missing or
+invalid child rejects the whole record. Save the owning motor or Navigator
+between frames. Prepared proposals and body radius are not part of the turn
+record. A Navigator supplies the radius from its matching body profile.
 
 For side-view, match the Fall module's `MaxFallHeight` on the restore shell.
 `TrackingFall` distinguishes a drop in progress from rest, even when a collision
@@ -377,7 +384,7 @@ show how to populate a motor in both planar modes and refresh side-view support.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 5 for
-every profile. Its required `Motor` record uses the same schema 14
+every profile. Its required `Motor` record uses the same schema 15
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The optional `Trek` uses schema 3 and records the destination, its
 `DestinationMedium` and the optional arrival radius. The reader rejects older
@@ -409,14 +416,13 @@ posture's envelope.
 The outer record preserves group and acquisition settings and durable
 destination intent. A ranged trek reacquires a reachable approach to its
 original requested destination after load. The selected route endpoint is
-transient. Turning follows the host's ordered per-frame facing inputs from the
-restored accepted angle. After a successful population, refresh side-view
-support before the first frame's commands. A fresh carrier sample at the
-recorded prior pose with the recorded stable ID rebinds the saved local anchor
-to its new runtime registration. For Solid side-view guidance saved between
-anchors, the refreshed support witness can identify the current authored
-support. The fresh route proves the return to its first anchor before advancing
-the cursor.
+transient. Turning resumes from the accepted orientation and saved requests.
+After a successful population, refresh side-view support before the first
+frame's commands. A fresh carrier sample at the recorded prior pose with the
+recorded stable ID rebinds the saved local anchor to its new runtime
+registration. For Solid side-view guidance saved between anchors, the refreshed
+support witness can identify the current authored support. The fresh route
+proves the return to its first anchor before advancing the cursor.
 
 Gas and Liquid routes reacquire from the cell containing the restored center in
 either planar mode. For swimming, call `RefreshSupport` with fresh water contact

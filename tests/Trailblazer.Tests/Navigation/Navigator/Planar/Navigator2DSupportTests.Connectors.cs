@@ -2,6 +2,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -154,6 +155,9 @@ public sealed partial class Navigator2DSupportTests
         using var context = GuidedStepScene(flat: true);
         using var host = new Host(context);
         StartMovedSideViewConnector(context, host, Vector2d.Zero, Vector2d.Right * Fixed64.FromFraction(1, 8));
+        // A stationary frame has no fresh connector proof. Don't turn toward the stale anchor.
+        Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        host.Facing.Should().Be(Vector2d.Right);
         context.Simulate();
         host.PrepareFrameMotion();
         host.Request.Target.Center.Should().Be(Vector2d.Zero);

@@ -80,12 +80,14 @@ controller can approach the first canonical center from a clear off-axis
 position. Each nonzero guided target requires a swept-circle proof from the last
 accepted center. The budget applies separately to acquisition and each movement
 proof. An explicit analog move replaces guidance and delegates motion clearance
-to the host. Set the motor’s `TurnRateRadians` to zero to preserve the accepted
-rotation. A positive value limits turning in radians per second. The target
-turns toward `Facing` when supplied and toward the movement direction otherwise.
-Use [NavTurning2D](NavTurning.md#aim-a-top-down-turret) for a turret that aims
-independently of the moving body. `Navigator2D` continues to own body motion
-through its motor.
+to the host.
+
+For [planar turning](NavTurning.md#turn-with-planar-motion), configure
+`navigator.Turning.Settings`. Supply `Facing` to look away from the route while
+continuing to follow it. Omit `Facing` to let voluntary travel start an idle
+turn. Set `FaceMovement = false` to keep a heading while strafing. The motor
+commits the resolved pose. Use a separate
+[NavTurning2D](NavTurning.md#aim-a-top-down-turret) for an independent turret.
 
 Immediate acquisition is the default. Set `ConfigureAcquisitionMode` to
 `Scheduled` to use the context queue. A pending controller submits a held target
@@ -463,7 +465,7 @@ inputs and guidance in effect. Omit `WithFlight` to release flight. A zero
 direction actively brakes toward hover.
 
 - **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
-  flies across the plane. The usual turn rate applies.
+  flies across the plane. The same turning settings apply.
 - **Side-view** uses independent horizontal and vertical inputs from −1 to 1.
   Forward ascends. Move and Facing stay horizontal. Both flight axes share one
   acceleration budget. As in 3D, the motor applies the uncanceled fraction of

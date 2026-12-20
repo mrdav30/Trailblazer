@@ -37,11 +37,17 @@ public readonly struct NavigationPose2D
         return angle;
     }
 
+    // Subtracting two canonical angles can cross the seam at most once.
+    // Keep arbitrary host angles on WrapRadians before taking a difference.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Fixed64 WrapDelta(Fixed64 delta) =>
+        delta >= Fixed64.Pi ? delta - Fixed64.TwoPi : delta < -Fixed64.Pi ? delta + Fixed64.TwoPi : delta;
+
     // The canonical interval sends an exact half turn toward decreasing angles.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Fixed64 TurnTowards(Fixed64 rotation, Fixed64 target, Fixed64 limit)
     {
-        Fixed64 difference = WrapRadians(target - rotation);
+        Fixed64 difference = WrapDelta(target - rotation);
         return rotation + FixedMath.Clamp(difference, -limit, limit);
     }
 

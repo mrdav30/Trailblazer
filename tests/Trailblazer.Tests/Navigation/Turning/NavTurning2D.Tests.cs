@@ -81,9 +81,10 @@ public sealed class NavTurning2DTests
         var target = new Vector2d(-4, -sign);
         var start = new NavigationPose2D(new Vector2d(4, 7), angle);
         var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.One) };
-        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One, turn.Settings.Rate));
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One));
         var motor = new NavMotor2D(context, turn.Mode,
             new NavigationMotionResult2D(start, NavigationSupportStatus.NotApplicable), profile);
+        motor.Turning.Settings = turn.Settings;
         var input = new TrekRequest2D(null, false, target).WithRate(TrekRate.Stationary);
         turn.RequestTurnDirection(angle, target);
         for (int frame = 0; frame < 3; frame++)

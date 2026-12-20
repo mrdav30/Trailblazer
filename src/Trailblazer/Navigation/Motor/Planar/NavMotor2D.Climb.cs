@@ -21,7 +21,7 @@ public sealed partial class NavMotor2D
     private bool _horizontalDetach;
     private bool _resolvingClimb;
 
-    private bool TryPrepareClimb(in TrekRequest2D input, out NavigationPose2D target)
+    private bool TryPrepareClimb(in TrekRequest2D input, out Vector2d target)
     {
         target = default;
         if ((_capabilities & TraversalCapability.Climb) == 0
@@ -29,7 +29,11 @@ public sealed partial class NavMotor2D
             return false;
 
         var direction = input.Rate == TrekRate.Stationary ? default : input.ClimbDirection.GetValueOrDefault();
-        if (climb.ClimbResolver is not { } resolver || !TryResolveGrip(climb, resolver, input, direction, out bool detach))
+        bool detach = false;
+        bool resolved = climb.ClimbResolver is { } resolver && TryResolveGrip(climb, resolver, input, direction, out detach);
+        // The resolver can reset the world even when it declines the grip.
+        ValidatePreparedFrame();
+        if (!resolved)
         {
             _lostGrip = climb.IsClimbing;
             return false;
@@ -87,22 +91,22 @@ public sealed partial class NavMotor2D
         && validator.TryValidateActiveMantle(CurrentState, new ActiveMantleState2D(sample), out var result)
         && result.CanContinueMantle;
 
-    private NavigationPose2D PrepareClimbTravel(ClimbLocomotion2D climb, in ClimbAffordanceSnapshot2D sample,
+    private Vector2d PrepareClimbTravel(ClimbLocomotion2D climb, in ClimbAffordanceSnapshot2D sample,
         Fixed64 direction)
     {
         var amount = ClimbControl.AlongAxis(direction, sample.AllowDescent);
         // Within an end cap never reverse input just to reach the end of the segment.
         if (amount == Fixed64.Zero || (amount > Fixed64.Zero ? Pose.Center.Y > sample.Top.Y : Pose.Center.Y < sample.Bottom.Y))
-            return Pose;
+            return Pose.Center;
         return StepClimb(climb, amount > Fixed64.Zero ? sample.Top : sample.Bottom, amount.Abs());
     }
 
-    private NavigationPose2D StepClimb(ClimbLocomotion2D climb, Vector2d end, Fixed64 amount)
+    private Vector2d StepClimb(ClimbLocomotion2D climb, Vector2d end, Fixed64 amount)
     {
         if (!Vector2d.TrySubtract(end, Pose.Center, out var offset) || !offset.TryGetMagnitudeCeiling(out var length))
             throw new OverflowException("The climb destination is outside the representable plane.");
         if (length == Fixed64.Zero)
-            return Pose;
+            return Pose.Center;
 
         // Only forward travel on this grip can supply momentum. Entry and reversals start from rest.
         var delta = _context.DeltaTime;
@@ -111,10 +115,10 @@ public sealed partial class NavMotor2D
             ? Velocity.Magnitude : Fixed64.Zero;
         var limit = ClimbControl.SpeedLimit(speed, climb.MaxClimbAcceleration, delta, current);
         var travel = FixedMath.Max(Fixed64.MinIncrement, Multiply(limit, delta));
-        return new NavigationPose2D(Add(Pose.Center, LimitStep(offset, length, travel)), default);
+        return Add(Pose.Center, LimitStep(offset, length, travel));
     }
 
-    private NavigationPose2D PrepareDetach()
+    private Vector2d PrepareDetach()
     {
         var jump = Handler.Jump!;
         var normal = new Vector3d(-_preparedFacing.X, default, default);
@@ -124,12 +128,12 @@ public sealed partial class NavMotor2D
         // Classify the representable step. An impulse can round to horizontal or disappear entirely.
         var step = velocity * _context.DeltaTime;
         if (step == Vector2d.Zero)
-            return Pose;
+            return Pose.Center;
         _horizontalDetach = step.Y == Fixed64.Zero;
         _preparedVertical = _horizontalDetach ? default : velocity.Y;
         _preparedJump = true;
         _launch = (direction, velocity.X, default);
-        return new NavigationPose2D(Add(Pose.Center, step), default);
+        return Add(Pose.Center, step);
     }
 
     private void CommitClimb(ClimbLocomotion2D climb, Vector2d target, in NavigationMotionResult2D result,

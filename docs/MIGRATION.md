@@ -16,9 +16,9 @@ These assignments replace the old tuning members.
 | `turn.TurnRate = context.FrameRate` for a full step | `turn.Settings = TurnSettings.Immediate`                     |
 
 Read `Settings.Mode` before interpreting `Settings.Rate`. Standalone side-view
-turns always use `Immediate`. Planar motor settings are unchanged. Omit zero or
-negative spatial interpolation overrides on `RequestTurnDirection` and
-`RetargetTurnDirection`. Explicit nonpositive overrides now throw.
+turns always use `Immediate`. Omit zero or negative spatial interpolation
+overrides on `RequestTurnDirection` and `RetargetTurnDirection`. Explicit
+nonpositive overrides now throw.
 
 Recreate snapshots containing `NavTurning` or `NavTurning2D`, including a
 Navigator's `Turning` child. Their version 2 records require a mode and rate.
@@ -27,11 +27,30 @@ turns now follow the same arc for either quaternion sign, zero steps hold their
 pose and rejecting a small final step can delay a successor.
 `GravitasNavigator3D` ignores quaternion sign changes when detecting deflection.
 
+### Configure planar turning on the motor
+
+Replace `NavigationMotorSettings2D.TopDown(speed, turnRateRadians)` with
+`NavigationMotorSettings2D.TopDown(speed)`. After construction, assign
+`motor.Turning.Settings = TurnSettings.AngularSpeed(turnRateRadians)`. Use
+`navigator.Turning.Settings` for the same module on `Navigator2D` or
+`GravitasNavigator2D`. The `TurnRateRadians` property is gone. Replacing a
+locomotion profile no longer changes how the body turns.
+
+Rebuild all peers and adapters together. Regenerate replay baselines. An
+ordinary travel turn now finishes before the next travel turn starts. To track a
+changing direction every frame, send `TrekRequest2D.Facing`. The
+[owning motor](site/guides/NavTurning.md#turn-with-planar-motion) advances the
+turn once and retries rejected angles. Remove any extra host step for the same
+body.
+
+Recreate planar snapshots. `NavMotor2D` schema 15 requires `FaceMovement` and a
+version 2 `Turning` child, including inside `Navigator2D` schema 5. Restore the
+motor or Navigator once. The accepted pose and the turn queue must come from the
+same frame.
+
 ### Aim a planar actor without a controller
 
-`NavTurning2D` is an optional standalone module. Existing `NavMotor2D`,
-`Navigator2D` and `GravitasNavigator2D` callers can keep their current calls and
-saves. For independent aiming, replace a host-written angle update with
+For independent aiming, replace a host-written angle update with
 [`PrepareTurn` and `CommitTurn`](site/guides/NavTurning.md#aim-a-top-down-turret)
 or use `TrySimulateTurn` for full acceptance. Rebuild callers that adopt the
 API. Save the module separately alongside its accepted orientation. Its new
@@ -127,7 +146,7 @@ at the start of the sample govern the whole proposal. A throwing climb probe
 leaves no mantle proposal to commit. See
 [retrying a blocked ledge](site/guides/NavMotor.md#retry-a-blocked-ledge).
 
-- **Planar.** Recreate standalone and nested motor records for schema 14. Match
+- **Planar.** Recreate standalone and nested motor records for schema 15. Match
   `ValidateActiveMantleWithHost` on the restore shell when Climb is installed.
   If a renewed climb has no resolver, handle `OnClimbSlip` before `OnStopClimb`.
 - **Spatial.** Recreate records containing Climb, including default-profile
@@ -450,8 +469,9 @@ navigator.Motor.Handler.Forces.GravityForce = (Fixed64)10;
 navigator.Motor.Handler.Forces.TerminalVelocity = null;
 ```
 
-- Use `NavigationMotorSettings2D.TopDown(moveSpeed, turnRateRadians)` for
-  top-down actors. They have no vertical gravity.
+- Use `NavigationMotorSettings2D.TopDown(moveSpeed)` for top-down actors.
+  [Configure turning separately](#configure-planar-turning-on-the-motor). They
+  have no vertical gravity.
 - Omit both overrides to inherit the world defaults of about 9.8 units/s² and 53
   units/s. Replace `WithFall(speed)` or `new FallLocomotion2D(speed)` with
   assignment to `TerminalVelocity`. Fall now owns braking and reporting.
@@ -466,7 +486,7 @@ Recreate earlier motor and controller snapshots. Save
 [`context.Forces` alongside the clock](site/guides/Serialization.md#restore-the-environment-before-actors).
 Spatial motors require `Handler.Forces` with explicit override choices. A
 partial spatial Navigator payload can still omit the entire motor. Planar motor
-schema 14 replaces the old gravity and Fall limit fields with `Forces`,
+schema 15 replaces the old gravity and Fall limit fields with `Forces`,
 including in nested records.
 
 ### Check side-view platform settings
@@ -585,8 +605,8 @@ requested medium under `Trek.DestinationMedium`. For a converted single-medium
 trek, set the destination medium to the recorded current medium. Restore fresh
 support, water contact or flight permission before resuming guidance.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 14.
-Recreate development snapshots that used motor schemas 1 through 13. Restore the
+Both standalone and nested `NavMotor2D` records now require motor schema 15.
+Recreate development snapshots that used motor schemas 1 through 14. Restore the
 same `InstalledKinds` and matching Move, Jump, Fall, Platform, and optional
 Slide, Fly, Water and Climb tuning. The side-view `Platform` child stores the
 transfer policy, enablement, and inherited speed. Save inspectors should read

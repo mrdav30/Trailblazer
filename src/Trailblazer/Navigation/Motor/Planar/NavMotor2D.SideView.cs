@@ -18,9 +18,8 @@ public sealed partial class NavMotor2D
         && Handler.VerticalVelocity <= Fixed64.Zero && support.Normal.Y > Fixed64.Zero
         && support.Normal.Y < _minimumSupportNormalDot && support.Normal.X != Fixed64.Zero;
 
-    private NavigationPose2D PrepareSlide(in TrekRequest2D input, SlideLocomotion2D slide)
+    private Vector2d PrepareSlide(in TrekRequest2D input, SlideLocomotion2D slide)
     {
-        PrepareSideViewFacing(FacingIntent(input, Pose.Center, Pose.Center));
         var support = CurrentState.Support!.Value;
         var normal = support.Normal;
         Fixed64 direction = (Fixed64)normal.X.Sign();
@@ -33,20 +32,13 @@ public sealed partial class NavMotor2D
         _preparedVertical = Multiply(speed, -normal.X.Abs());
         Fixed64 distance = Multiply(speed, _context.DeltaTime);
         var step = new Vector2d(direction * normal.Y, -normal.X.Abs()) * distance;
-        return new NavigationPose2D(Add(Pose.Center, LimitVelocity(step, distance)), Fixed64.Zero);
-    }
-
-    private void PrepareSideViewFacing(Vector2d intent)
-    {
-        if (intent.X != Fixed64.Zero)
-            _preparedFacing = intent.X < Fixed64.Zero ? -Vector2d.Right : Vector2d.Right;
+        return Add(Pose.Center, LimitVelocity(step, distance));
     }
 
     private Vector2d PrepareSideViewCenter(Vector2d center, in TrekRequest2D input,
         Fixed64 deltaTime, bool guidedStagePrepared, bool controlled)
     {
         Vector2d previousCenter = Pose.Center;
-        PrepareSideViewFacing(FacingIntent(input, center, Pose.Center));
         if (guidedStagePrepared)
         {
             _preparedVertical = Fixed64.Zero;

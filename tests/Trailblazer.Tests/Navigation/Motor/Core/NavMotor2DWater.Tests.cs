@@ -1,5 +1,6 @@
 using System;
 using FixedMathSharp;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
@@ -23,8 +24,9 @@ public sealed class NavMotor2DWaterTests
         using var context = World();
         var speed = (Fixed64)4;
         var water = new WaterLocomotion2D(speed, (Fixed64)256, Fixed64.Zero, Fixed64.One);
-        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(speed, speed)).WithWater(water);
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(speed)).WithWater(water);
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Pool(default), profile, TraversalCapability.Swim);
+        motor.Turning.Settings = TurnSettings.AngularSpeed(speed);
         int starts = 0, stops = 0;
         if (subscribe)
         {
@@ -55,6 +57,8 @@ public sealed class NavMotor2DWaterTests
                     Assert.False(motor.CurrentState.IsSubmerged);
                     Assert.Equal(Fixed64.Zero, water.UnderwaterTimer);
                     Assert.Equal(active, water.IsSwimming);
+                    if (i == 8)
+                        Assert.Equal(-speed * context.DeltaTime, motor.Pose.RotationRadians);
                     Assert.Equal(active ? direction * speed : Vector2d.Zero, motor.Velocity);
                     if (!active)
                         Assert.Equal(i < 8 ? Fixed64.One : Fixed64.Zero, motor.Pose.Center.X);

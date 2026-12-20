@@ -51,7 +51,7 @@ public sealed partial class NavMotor2D
     private static bool FitsVelocity(Vector2d velocity) =>
         Vector2d.CompareMagnitudeSquared(velocity, new Vector2d(Fixed64.MaxValue, default)) <= 0;
 
-    private NavigationPose2D SteerTopDown(Vector2d current, Vector2d desired, Vector2d facing, Fixed64 speed,
+    private Vector2d SteerTopDown(Vector2d current, Vector2d desired, Fixed64 speed,
         Fixed64 acceleration, Fixed64 delta)
     {
         desired = LimitRoundedStep(desired, speed);
@@ -64,16 +64,15 @@ public sealed partial class NavMotor2D
                 speed = VelocityLength(current);
             _preparedMove = Accelerate(current, desired, acceleration, delta, speed);
         }
-        return PrepareTopDownTarget(BoundedMoveTarget(speed, delta), facing, delta);
+        return BoundedMoveTarget(speed, delta);
     }
 
-    private NavigationPose2D SteerSideView(Vector2d facing, Fixed64 delta)
+    private Vector2d SteerSideView(Fixed64 delta)
     {
         if (!FitsVelocity(_preparedMove))
             throw new OverflowException("The requested velocity is outside the representable plane.");
         var step = new Vector2d(Multiply(_preparedMove.X, delta), Multiply(_preparedMove.Y, delta));
-        PrepareSideViewFacing(facing);
-        return new NavigationPose2D(Add(Pose.Center, step), Fixed64.Zero);
+        return Add(Pose.Center, step);
     }
 
     private Vector2d BoundedMoveTarget(Fixed64 speed, Fixed64 deltaTime)

@@ -10,6 +10,7 @@ using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 using static Trailblazer.Gravitas.Tests.Support.GravitasPlanarPhysicsFixture;
@@ -125,6 +126,100 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         navigator.Velocity.Should().Be(Vector2d.Right * (Fixed64)48);
         navigator.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
         navigator.LastCommittedCell!.Value.Address.Should().Be(new NavigationCellAddress(MapId, new VoxelIndex(15, 0, 16)));
+    }
+
+    [Fact]
+    public void TopDownRejectedTurnRetriesBeforeItsSuccessorWhileTravelResolvesIndependently()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishPlanarMap(world, navigation, physics);
+        AddBox(physics, new Vector2d(2, 0), new Vector2d(1, 4), HostY);
+        var body = CreateCircle(physics, Vector2d.Zero);
+        using var navigator = CreateNavigator(navigation, body,
+            new Guid("d42827f4-46e6-41d6-86ba-145eeec65a41"), (Fixed64)16);
+        navigator.FaceMovement = false;
+        var turn = navigator.Turning;
+        turn.RetargetTurnDirection(Fixed64.Zero, new Vector2d(2, 1));
+        turn.RequestTurnDirection(Fixed64.Zero, -Vector2d.Forward);
+
+        navigation.Simulate();
+        physics.Simulate();
+        navigator.PrepareFrameMotion(Vector2d.Right);
+        body.Agent.Transform.WorldRotationXZRadians.Should().BeGreaterThan(Fixed64.Zero);
+        // The host allows travel to the wall but holds the actor's orientation.
+        body.Agent.Transform.LocalRotation = FixedQuaternion.Identity;
+        physics.LateSimulate();
+        navigator.CommitFrameMotion();
+        navigation.LateSimulate();
+        navigator.Pose.Should().Be(new NavigationPose2D(Vector2d.Right, Fixed64.Zero));
+        turn.TargetReached.Should().BeFalse();
+        turn.HasPendingTurn.Should().BeTrue();
+
+        // A non-cardinal yaw passes through Gravitas's quaternion conversion.
+        AssertHorizontalStep(navigation, physics, navigator, default, requested: 0, accepted: 0);
+        navigator.Pose.RotationRadians.Should().Be(body.Rotation);
+        body.Rotation.Should().BeGreaterThan(Fixed64.Zero);
+        turn.TargetReached.Should().BeTrue();
+        turn.HasPendingTurn.Should().BeTrue();
+
+        AssertHorizontalStep(navigation, physics, navigator, new TrekRequest2D(Vector2d.Right, false),
+            requested: 16, accepted: 0);
+        navigator.Pose.RotationRadians.Should().Be(body.Rotation);
+        body.Rotation.Should().BeLessThan(Fixed64.Zero);
+        turn.HasPendingTurn.Should().BeFalse();
+        turn.TargetReached.Should().BeTrue();
+    }
+
+    [Fact]
+    public void FinalStepWithTheSameQuaternionAsThePriorAngleReleasesTheQueue()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishPlanarMap(world, navigation, physics);
+        var body = CreateCircle(physics, Vector2d.Zero);
+        using var navigator = CreateNavigator(navigation, body,
+            new Guid("ac3b5d10-65e1-4e31-bc74-038fad66a61f"), Fixed64.One);
+        var turn = navigator.Turning;
+        // This first step projects to one raw unit below the goal. Both angles
+        // encode the same quaternion, so Gravitas retains its preceding scalar.
+        turn.RetargetTurnDirection(Fixed64.Zero, new Vector2d(2, 1), Fixed64.FromRaw(1991358294L * 16));
+        turn.RequestTurnDirection(Fixed64.Zero, -Vector2d.Forward);
+        AssertHorizontalStep(navigation, physics, navigator, default, 0, 0);
+        Assert.False(turn.TargetReached);
+        var previous = body.Rotation;
+        Assert.Equal(previous + Fixed64.MinIncrement, turn.TargetRotationRadians);
+        AssertHorizontalStep(navigation, physics, navigator, default, 0, 0);
+        Assert.Equal(previous, body.Rotation);
+        Assert.Equal(previous, navigator.Pose.RotationRadians);
+        Assert.True(turn.TargetReached);
+        AssertHorizontalStep(navigation, physics, navigator, default, 0, 0);
+        Assert.False(turn.HasPendingTurn);
+        Assert.True(body.Rotation < Fixed64.Zero);
+    }
+
+    [Theory]
+    [InlineData(3, 7)]
+    [InlineData(-21, 10)]
+    public void InterpolatedTurnCanFinishWhenItsLastStepsAreSmallerThanQuaternionConversionError(int x, int y)
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishPlanarMap(world, navigation, physics);
+        var body = CreateCircle(physics, Vector2d.Zero);
+        using var navigator = CreateNavigator(navigation, body,
+            new Guid("27442969-37c5-4db4-8c7d-9ebb726881bd"), Fixed64.One);
+        navigator.Turning.Settings = TurnSettings.Interpolated(Fixed64.One);
+        navigator.Turning.RetargetTurnDirection(Fixed64.Zero, new Vector2d(x, y));
+        // At 16 Hz, (15/16)^256 of the initial angle is below the final snap.
+        for (int frame = 0; frame < 256 && !navigator.Turning.TargetReached; frame++)
+            AssertHorizontalStep(navigation, physics, navigator, default, 0, 0);
+        Assert.True(navigator.Turning.TargetReached);
+        Assert.Equal(body.Rotation, navigator.Pose.RotationRadians);
+        Assert.True(NavTurning2D.IsAligned(body.Rotation, new Vector2d(x, y)));
     }
 
     [Fact]
@@ -363,6 +458,11 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         CreateKinematic(context, center, HostY, new LSCircleCollider2D(CircleProfile.Radius));
 
     private static GravitasNavigator2D CreateNavigator(TrailblazerWorldContext context, SolidBody2D body, Guid id,
-        Fixed64 speed) => new(context, body, MapId, id, CircleProfile,
-            NavigationMotorSettings2D.TopDown(speed, Fixed64.Pi * (Fixed64)16));
+        Fixed64 speed)
+    {
+        var navigator = new GravitasNavigator2D(context, body, MapId, id, CircleProfile,
+            NavigationMotorSettings2D.TopDown(speed));
+        navigator.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Pi * (Fixed64)16);
+        return navigator;
+    }
 }

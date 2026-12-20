@@ -5,7 +5,9 @@ for [top-down angles](#aim-a-top-down-turret) or
 [horizontal facing](#flip-a-side-view-character). Use `NavTurning` for
 [spatial rotation](#request-then-simulate). Each module belongs to one actor.
 The host owns the accepted pose. [Choose a turning mode](#choose-how-to-turn) to
-snap, ease into a turn or limit angular speed.
+snap, ease into a turn or limit angular speed. For a moving body, start with
+[planar motion](#turn-with-planar-motion) or
+[spatial navigation](#navigator-integration).
 
 ## Aim a top-down turret
 
@@ -97,8 +99,8 @@ zero targets.
 Finish every preparation, including an idle step. Use `AbortTurn()` when the
 host discards a proposal. Pending requests survive. Edit requests and save
 [turn state](Serialization.md#standalone-planar-turns) between steps. These
-examples drive independent actors. `NavMotor2D` and `Navigator2D` continue to
-handle their own facing.
+examples drive independent actors. For a body controlled by a motor, use
+[its turning module](#turn-with-planar-motion).
 
 ## Choose how to turn
 
@@ -292,6 +294,74 @@ Trailblazer.
 When driving a full controller, call `navigator.NotifyCollision()` instead so
 the notification remains at the host-facing orchestration boundary.
 
+## Turn with planar motion
+
+A guard can follow a patrol route while watching a doorway. Set
+`navigator.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Pi)` for a
+top-down guard that can turn half a revolution per second. Send a
+`TrekRequest2D` with a null `Move` and the direction to the doorway as `Facing`.
+Update that direction each frame to track a moving target. A zero `Move` would
+replace the route.
+
+`navigator.Turning` is the very same `NavTurning2D` as
+`navigator.Motor.Turning`. With a standalone
+[planar motor](NavMotor.md#drive-a-planar-motor-directly), configure
+`motor.Turning` instead. Share `TurnSettings` across actors. Each actor keeps
+its own requests, even when you replace its locomotion profile.
+
+Here a guard backs away from a threat. This standalone example accepts the whole
+step. In a game, pass the resolved pose to `CommitFrameMotion`.
+
+```csharp
+using System;
+using FixedMathSharp;
+using Trailblazer;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Turning;
+using Trailblazer.Pathing;
+
+using var context = TrailblazerWorldContext.CreateOwned();
+var start = new NavigationMotionResult2D(
+    default, NavigationSupportStatus.NotApplicable);
+var motor = new NavMotor2D(context, NavigationMode2D.TopDown, start);
+motor.Turning.Settings = TurnSettings.Immediate;
+
+context.Simulate();
+var input = new TrekRequest2D(-Vector2d.Forward, false, Vector2d.Forward);
+var request = motor.PrepareFrameMotion(input);
+motor.CommitFrameMotion(new NavigationMotionResult2D(
+    request.Target, NavigationSupportStatus.NotApplicable));
+context.LateSimulate();
+Console.WriteLine($"Moving {motor.Velocity}, facing {motor.Facing}");
+```
+
+1. Call `PrepareFrameMotion` once. Explicit facing takes priority. Otherwise an
+   active turn finishes before a queued request starts. When both slots are
+   free, voluntary travel can start a turn. The guide supplies its heading
+   before speed limiting, so you can turn in place with `TrekRate.Stationary`.
+2. Resolve the target and call `CommitFrameMotion`. Top-down uses the accepted
+   angle. Blocking a final turn keeps the goal active even when the body moved.
+   In side-view, a horizontal flip commits independently of translation and the
+   collider stays upright. A grip supplies its own facing through a mantle.
+   Host-authored action poses also take priority. Both leave queued turns
+   intact.
+3. If the host discards the submission, cancel it in the host and call
+   `AbortFrameMotion`. Retry next frame. A failed submission already drops the
+   proposal. Never step or restore the owned module separately.
+
+Set `FaceMovement = false` to strafe without starting a travel turn. An existing
+goal still runs. Set `Turning.CanTurn = false` to pause voluntary turning, or
+disable Move and keep aiming. Braking, downhill slide, buoyancy, gravity and
+platform carry alone supply no new heading.
+
+Top-down starts at zero radians per second when you supply a profile or use a
+Navigator. A direct motor constructed without a profile starts at one. At a zero
+rate, frame headings hold the pose without installing a new goal. An explicit
+queued request can still supply its own positive speed. Side-view flips
+immediately. See
+[saving the motor](Serialization.md#standalone-planar-motor-records) for replay.
+
 ## Navigator integration
 
 Let the spatial controller prepare the turn in `Simulate()`. The current
@@ -326,7 +396,8 @@ for older saves.
 ### Expecting an immediate turn
 
 `RequestTurnDirection(...)` buffers a target. Rotation happens during
-`TrySimulateTurn(...)`, `CommitTurn(...)` or the owning Navigator's commit.
+`TrySimulateTurn(...)`, `CommitTurn(...)` or the owning motor or Navigator’s
+commit.
 
 ### Using `TargetReached` as “nothing is pending”
 
@@ -339,8 +410,9 @@ turn.
 
 ### Simulating Navigator-owned turning twice
 
-Navigator already advances its turning controller. Calling the lower-level
-method again can make frame behavior diverge from the intended lifecycle.
+Send requests to `Turning` and let the Navigator step it. A standalone
+`NavMotor2D` also steps its own module. Calling `PrepareTurn`, `CommitTurn`,
+`TrySimulateTurn` or `AbortTurn` directly on an owned module throws.
 
 ## Related guides
 

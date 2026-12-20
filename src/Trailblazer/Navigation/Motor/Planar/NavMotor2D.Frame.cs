@@ -18,18 +18,26 @@ public sealed partial class NavMotor2D
     private Fixed64 _preparedVertical;
     private Fixed64 _preparedTransfer;
     private Vector2d _preparedFacing;
+    internal Vector2d TravelHeading { get; set; }
     private bool _preparedJump;
     private bool _preparedControlled;
     private bool _preparedSlide;
 
     internal Vector2d PreparedCarry { get; set; }
 
-    internal (object Clock, long Frame, long Spawn, ulong WorldReset) CaptureFrame() =>
-        (_context.ClockLifetime, _context.FrameCount, _context.World.SpawnToken, _context.WorldResetCount);
+    internal (object Clock, long Frame, long Spawn, ulong WorldReset) CaptureFrame()
+    {
+        _context.CaptureClock(out long frame, out var lifetime);
+        return (lifetime, frame, _context.World.SpawnToken, _context.WorldResetCount);
+    }
 
-    internal bool IsCurrentFrame((object? Clock, long Frame, long Spawn, ulong WorldReset) epoch) =>
-        !_context.IsDisposed && epoch.Spawn == _context.World.SpawnToken && ReferenceEquals(epoch.Clock, _context.ClockLifetime)
-        && epoch.Frame == _context.FrameCount && epoch.WorldReset == _context.WorldResetCount;
+    internal bool IsCurrentFrame(in (object? Clock, long Frame, long Spawn, ulong WorldReset) epoch)
+    {
+        if (_context.IsDisposed || epoch.Spawn != _context.World.SpawnToken)
+            return false;
+        _context.CaptureClock(out long frame, out var lifetime);
+        return ReferenceEquals(epoch.Clock, lifetime) && epoch.Frame == frame && epoch.WorldReset == _context.WorldResetCount;
+    }
 
     internal void BeginFrame() => BeginFrame(CaptureUnpreparedFrame());
 
@@ -53,6 +61,7 @@ public sealed partial class NavMotor2D
     {
         _preparedInvDelta = invDeltaTime;
         _preparedFacing = Handler.Facing;
+        TravelHeading = default;
         PreparedCarry = Vector2d.Zero;
         _preparedTransfer = default;
         _preparedVertical = Handler.VerticalVelocity;
@@ -77,9 +86,24 @@ public sealed partial class NavMotor2D
         ChronicleGuard.ThrowIfTrue(!IsCurrentFrame(_preparedEpoch),
             message: "The prepared motion belongs to a different frame or lifetime.");
 
-    internal NavigationMotionRequest2D CreateRequest(NavigationPose2D target)
+    internal NavigationMotionRequest2D CreateRequest(Vector2d center, Vector2d? facing)
     {
-        ValidatePreparedFrame();
+        // Volume validation can discard a provisional target. Only the final
+        // submission gets a turn. An accepted grip supplies its own facing.
+        Fixed64 rotation = default;
+        var heading = FaceMovement ? TravelHeading : default;
+        if (Mode == NavigationMode2D.TopDown)
+            rotation = Turning.PrepareMotion(Pose.RotationRadians, facing, heading);
+        else if (_gripPrepared)
+            Turning.HoldStep();
+        else
+            _preparedFacing = new Vector2d(Turning.PrepareMotion(_preparedFacing.X, facing, heading), default);
+        return new NavigationMotionRequest2D(_preparedEpoch.Frame, new NavigationPose2D(center, rotation));
+    }
+
+    internal NavigationMotionRequest2D CreateActionRequest(NavigationPose2D target)
+    {
+        Turning.HoldStep();
         return new NavigationMotionRequest2D(_preparedEpoch.Frame, target);
     }
 
@@ -97,9 +121,11 @@ public sealed partial class NavMotor2D
         return request;
     }
 
-    internal NavigationPose2D PrepareTarget(Vector2d center, in TrekRequest2D input,
+    internal Vector2d PrepareTarget(Vector2d center, in TrekRequest2D input,
         bool guidedStagePrepared = false, bool hasGuidance = false)
     {
+        if (input.Move.HasValue)
+            TravelHeading = input.Move.Value;
         if (!guidedStagePrepared && Handler.Slide is { IsEnabled: true } slide && HasSlideSupport)
             return PrepareSlide(input, slide);
 
@@ -120,8 +146,8 @@ public sealed partial class NavMotor2D
         }
 
         return Mode == NavigationMode2D.TopDown
-            ? PrepareTopDownTarget(center, FacingIntent(input, center, Pose.Center), deltaTime)
-            : new NavigationPose2D(PrepareSideViewCenter(center, input, deltaTime, guidedStagePrepared, controlled), Fixed64.Zero);
+            ? center
+            : PrepareSideViewCenter(center, input, deltaTime, guidedStagePrepared, controlled);
     }
 
     private Fixed64 MoveDistance(Fixed64 deltaTime, TrekRate rate, bool controlled = false)
@@ -131,21 +157,6 @@ public sealed partial class NavMotor2D
         if (controlled)
             speed *= profile.ControlledDescentControlMultiplier;
         return Multiply(speed, deltaTime);
-    }
-
-    private static Vector2d FacingIntent(in TrekRequest2D input, Vector2d target, Vector2d origin) =>
-        input.Facing ?? input.Move ?? (target - origin);
-
-    private NavigationPose2D PrepareTopDownTarget(Vector2d center, Vector2d intent, Fixed64 deltaTime)
-    {
-        Fixed64 rotation = Pose.RotationRadians;
-        Fixed64 turnRate = Handler.Profile.Settings.TurnRateRadians;
-        if (intent != Vector2d.Zero && turnRate > Fixed64.Zero)
-        {
-            Fixed64 angle = FixedMath.Atan2(intent.Y, intent.X);
-            rotation = NavigationPose2D.TurnTowards(rotation, angle, Multiply(turnRate, deltaTime));
-        }
-        return new NavigationPose2D(center, rotation);
     }
 
     internal Vector2d Reconcile(in NavigationMotionResult2D result, Fixed64 targetY, bool actionFrame, out Fixed64 motorVertical)
@@ -167,7 +178,7 @@ public sealed partial class NavMotor2D
     }
 
     internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity,
-        Fixed64 motorVertical, out MotorNotifications notifications)
+        Fixed64 motorVertical, Fixed64 acceptedRotation, out MotorNotifications notifications)
     {
         var active = _events == null ? MotorSignal.None : Handler.ActiveControl;
         bool wasMantling = _events != null && Handler.Climb?.IsMantling == true;
@@ -198,6 +209,7 @@ public sealed partial class NavMotor2D
             Handler.Platform!.Velocity = AcceptedTransfer(target.X, result.Accepted.Center.X, launched);
         }
         Pose = result.Accepted;
+        Turning.CommitStep(Mode == NavigationMode2D.TopDown ? acceptedRotation : _preparedFacing.X);
         Velocity = velocity;
         _waterFrame = _preparedEpoch.Frame;
         bool grounded = Handler.Commit(motorVertical, CanGround(result, motorVertical), _preparedFacing, launched);

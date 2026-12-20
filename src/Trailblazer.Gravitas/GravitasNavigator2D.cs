@@ -33,6 +33,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     private readonly Func<LSCollider2D, (int StableId, long Lifetime)?>? _carrierIdentity;
     private readonly Func<NavigationPose2D, NavigationWaterContact2D?>? _waterContact;
     private Physics2DSupportHit _carrierHit;
+    private FixedQuaternion _submittedRotation;
     private long _preparedPhysicsFrame;
     private ChronicleTimestamp _preparedPhysicsTime;
     private uint _expectedDistributionVersion;
@@ -122,13 +123,52 @@ public sealed class GravitasNavigator2D : Navigator2D
         var transform = Body.Agent.Transform;
         var target = request.Target;
         var position = target.Center.ToVector3d(transform.WorldPosition.Y);
-        var rotation = FixedQuaternion.FromAxisAngle(Vector3d.Up, -target.RotationRadians);
+        var rotation = EncodeRotation(target.RotationRadians);
         ChronicleGuard.ThrowIfTrue(!transform.TrySetWorldPose(position, rotation),
             message: "The Gravitas host transform cannot represent the planar target.");
+        _submittedRotation = transform.WorldRotation;
         _preparedPhysicsFrame = physics.FrameCount;
         _preparedPhysicsTime = physics.ElapsedTime;
         _expectedDistributionVersion = unchecked(physics.Collisions2D.Version + 1u);
     }
+
+    // Include the complete quaternion-to-atan2 round trip. A bound on a
+    // single sine or cosine misses stalls inside the 0.0001 degree snap band.
+    private static readonly Fixed64 SmallStep = FixedMath.DegToRad(Fixed64.FromFraction(1, 10000));
+
+    private FixedQuaternion EncodeRotation(Fixed64 angle)
+    {
+        var rotation = FixedQuaternion.FromAxisAngle(Vector3d.Up, -angle);
+        // A tiny intermediate step can decode back to the same angle indefinitely.
+        // Correct the round-trip error once, without accumulating hidden replay
+        // state or changing the goal, an authored action, or a stationary pose.
+        if (angle != Pose.RotationRadians && PreparedTurnGoal is Fixed64 goal && angle != goal
+            && FixedMath.Abs(Wrap(angle - Pose.RotationRadians)) <= SmallStep)
+        {
+            var error = Wrap(angle - DecodeRotation(rotation.Normalized));
+            return FixedQuaternion.FromAxisAngle(Vector3d.Up, -Wrap(angle + error));
+        }
+        return rotation;
+    }
+
+    /// <inheritdoc/>
+    protected override bool IsRepresentedRotationAccepted(Fixed64 acceptedRotation)
+    {
+        // SolidBody2D retains its scalar if the submitted orientation still
+        // represents that scalar. Otherwise it decodes the submitted world yaw.
+        var prior = FixedQuaternion.FromAxisAngle(Vector3d.Up, -Pose.RotationRadians).Normalized;
+        if ((_submittedRotation == prior) | (_submittedRotation == -prior))
+            return acceptedRotation == Pose.RotationRadians;
+        return acceptedRotation == DecodeRotation(_submittedRotation);
+    }
+
+    private static Fixed64 DecodeRotation(FixedQuaternion rotation)
+    {
+        var right = rotation.Rotate(Vector3d.Right);
+        return Wrap(FixedMath.Atan2(right.Z, right.X));
+    }
+
+    private static Fixed64 Wrap(Fixed64 angle) => new NavigationPose2D(default, angle).RotationRadians;
 
     /// <inheritdoc/>
     protected override NavigationMotionResult2D ReadAcceptedMotion(NavigationMotionRequest2D? request)

@@ -8,6 +8,7 @@
 using System.Runtime.CompilerServices;
 using Chronicler;
 using FixedMathSharp;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Turning;
@@ -24,7 +25,13 @@ public sealed partial class NavTurning2D : IRecordable
     private TurnRequests<Fixed64> _requests;
     private TurnSettings _settings;
     private StandaloneTurnFrame _frame;
-    private bool _advancing;
+    private readonly NavMotor2D? _owner;
+
+    internal NavTurning2D(TrailblazerWorldContext context, NavigationMode2D mode, NavMotor2D owner)
+        : this(context, mode) => _owner = owner;
+
+    /// <summary>Current body radius supplied by the owning Navigator, or zero without a navigation body.</summary>
+    public Fixed64 CollisionRadius { get; internal set; }
 
     /// <summary>Creates an idle controller facing Right. Top-down angular speed starts at zero.</summary>
     public NavTurning2D(TrailblazerWorldContext context, NavigationMode2D mode)
@@ -64,7 +71,7 @@ public sealed partial class NavTurning2D : IRecordable
     public bool HasPendingTurn => _requests.PendingTarget.HasValue;
 
     /// <summary>Whether a proposal, including an idle step, awaits acceptance or abort.</summary>
-    public bool IsTurnPrepared => _frame.IsPrepared;
+    public bool IsTurnPrepared => _step != Step.None;
 
     /// <summary>Active or last target rotation in [-π, π). Side-view colliders stay at zero.</summary>
     public Fixed64 TargetRotationRadians => Mode == NavigationMode2D.TopDown ? _requests.Target : Fixed64.Zero;
@@ -77,6 +84,7 @@ public sealed partial class NavTurning2D : IRecordable
     /// <summary>Rebinds the fixed clock between proposals without changing requests.</summary>
     public void BindContext(TrailblazerWorldContext context)
     {
+        RequireStandalone();
         RequireNoProposal();
         TrailblazerWorldContext.ThrowIfUnusable(context);
         _context = context;
@@ -125,22 +133,39 @@ public sealed partial class NavTurning2D : IRecordable
     {
         RequireMode(NavigationMode2D.TopDown);
         var rotation = NavigationPose2D.WrapRadians(rotationRadians);
-        if (!BeginStep())
+        var delta = BeginStep();
+        return Propose(rotation, delta);
+    }
+
+    private Fixed64 StepRate => _step switch
+    {
+        Step.Active => _requests.ActiveRate,
+        Step.Start => _requests.PendingRate,
+        _ => default
+    };
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Fixed64 Propose(Fixed64 rotation, Fixed64 delta)
+    {
+        if (_step is Step.Idle or Step.Aligned)
             return rotation;
+        Fixed64 rate = StepRate;
+        if (rate == Fixed64.Zero)
+        {
+            if (_settings.Mode != TurnMode.AngularSpeed)
+                return Interpolate(rotation, _nextTarget, _settings.Fraction(delta));
+            rate = _settings.Rate;
+        }
 
-        Fixed64 rate = TargetReached ? _requests.PendingRate : _requests.ActiveRate;
-        if (rate == Fixed64.Zero && _settings.Mode != TurnMode.AngularSpeed)
-            return Interpolate(rotation, StepTarget, _settings.Fraction(_context.DeltaTime));
-
-        var limit = (rate > Fixed64.Zero ? rate : _settings.Rate) * _context.DeltaTime;
-        return NavigationPose2D.WrapRadians(NavigationPose2D.TurnTowards(rotation, StepTarget, limit));
+        var limit = rate * delta;
+        return NavigationPose2D.WrapDelta(NavigationPose2D.TurnTowards(rotation, _nextTarget, limit));
     }
 
     private static Fixed64 Interpolate(Fixed64 rotation, Fixed64 target, Fixed64 fraction)
     {
         if (fraction == Fixed64.One)
             return target;
-        var difference = NavigationPose2D.WrapRadians(target - rotation);
+        var difference = NavigationPose2D.WrapDelta(target - rotation);
         var step = difference * fraction;
         if (step == Fixed64.Zero)
             return rotation;
@@ -153,7 +178,8 @@ public sealed partial class NavTurning2D : IRecordable
     {
         RequireMode(NavigationMode2D.SideView);
         var current = HorizontalSign(facing);
-        return new Vector2d(BeginStep() ? StepTarget : current, Fixed64.Zero);
+        BeginStep();
+        return new Vector2d(_step == Step.Idle ? current : _nextTarget, Fixed64.Zero);
     }
 
     /// <summary>Commits the actual top-down angle. Clipped or rejected turns keep their target.</summary>
@@ -171,50 +197,46 @@ public sealed partial class NavTurning2D : IRecordable
     }
 
     /// <summary>Discards a proposal without consuming either request, even after a clock reset.</summary>
-    public void AbortTurn() => _frame = default;
+    public void AbortTurn()
+    {
+        RequireStandalone();
+        DiscardStep();
+    }
 
     /// <summary>Accepts a full top-down step. Returns false when idle or paused and outputs the current angle.</summary>
     public bool TrySimulateTurn(Fixed64 rotationRadians, out Fixed64 appliedRotationRadians)
     {
         appliedRotationRadians = PrepareTurn(rotationRadians);
-        Accept(appliedRotationRadians);
-        return _advancing;
+        return Accept(appliedRotationRadians);
     }
 
     /// <summary>Accepts a full side-view step. Returns false when idle or paused and outputs the current facing.</summary>
     public bool TrySimulateTurn(Vector2d facing, out Vector2d appliedFacing)
     {
         appliedFacing = PrepareTurn(facing);
-        Accept(appliedFacing.X);
-        return _advancing;
+        return Accept(appliedFacing.X);
     }
-
-    private Fixed64 StepTarget => TargetReached ? _requests.PendingTarget.GetValueOrDefault() : _requests.Target;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool BeginStep()
+    private Fixed64 BeginStep()
     {
+        RequireStandalone();
         RequireNoProposal();
-        _frame = new StandaloneTurnFrame(_context);
-        _advancing = CanTurn && (!TargetReached || HasPendingTurn);
-        return _advancing;
+        var delta = _frame.Capture(_context);
+        _step = CanTurn ? SelectRequest() : Step.Idle;
+        return delta;
     }
 
-    private void Accept(Fixed64 accepted)
+    private bool Accept(Fixed64 accepted)
     {
+        RequireStandalone();
         ChronicleGuard.ThrowIfTrue(!IsTurnPrepared, message: "Prepare a turn before committing it.");
         _frame.Validate(_context);
-        _frame = default;
-        if (!_advancing)
-            return;
-
-        // Promote only on acceptance. A rejected final step keeps its active
-        // target, and the waiting rate cannot influence the current step.
-        if (TargetReached)
-            _requests.Start(StepTarget, _requests.PendingRate);
-        if (accepted == _requests.Target)
-            _requests.Stop();
+        return CommitStep(accepted);
     }
+
+    private void RequireStandalone() =>
+        ChronicleGuard.ThrowIfTrue(_owner != null, message: "Step and restore this turn through its owning motor or Navigator.");
 
     private void RequireNoProposal() =>
         ChronicleGuard.ThrowIfTrue(IsTurnPrepared,

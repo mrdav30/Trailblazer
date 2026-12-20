@@ -8,6 +8,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -29,6 +30,7 @@ public sealed partial class Navigator2DTests
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown,
             new NavigationMotionResult2D(navigator.Pose, NavigationSupportStatus.NotApplicable),
             navigator.Motor.Handler.Profile.CreateForActor());
+        motor.Turning.Settings = navigator.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
 
         foreach (var move in new[] { Vector2d.Right, Vector2d.Zero, -Vector2d.Right })
         {
@@ -744,6 +746,11 @@ public sealed partial class Navigator2DTests
 
         internal NavigationMotionRequest2D Request { get; private set; }
         internal Action? OnSubmit { get; set; }
+        internal Fixed64? RepresentedRotation { get; set; }
+
+        protected override bool IsRepresentedRotationAccepted(Fixed64 acceptedRotation) =>
+            RepresentedRotation.HasValue ? RepresentedRotation == acceptedRotation : base.IsRepresentedRotationAccepted(acceptedRotation);
+
         internal Action? OnRead { get; set; }
         private NavigationPose2D _accepted;
 

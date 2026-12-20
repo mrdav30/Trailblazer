@@ -123,6 +123,7 @@ public abstract partial class Navigator2D
             var active = _motor.Handler.ActiveControl;
             _motor.ReplaceBodyPolicy(new NavigationPose2D(center, Pose.RotationRadians), replacement.Capabilities,
                 replacement.MinimumSupportNormalDot);
+            Turning.CollisionRadius = replacement.Radius;
             ReleaseGuide();
             ReleaseRequest();
             if (_hasIntent && !HasArrived)

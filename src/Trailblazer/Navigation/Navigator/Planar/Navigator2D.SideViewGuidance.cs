@@ -151,10 +151,12 @@ public abstract partial class Navigator2D
         bool exactOrigin = NavMotor2D.IsOnSegment(start, end, Pose.Center);
         if ((requiresSupport && !IsGrounded) || (!exactOrigin && !_sideViewContinuesStage))
             return RejectPlanarStage(NavigationGuideStatus.InvalidStart);
-        if (!TryGetStepTarget(end, rate, out var bounded, out var distance))
+        if (!TryGetStepTarget(end, rate, out var bounded, out var distance, out var heading))
             return RejectPlanarStage(NavigationGuideStatus.CostOverflow);
         if (bounded == Pose.Center && bounded != end)
         {
+            if (!_requiresConnector)
+                _motor.TravelHeading = heading;
             GuidanceStatus = NavigationGuideStatus.Pending;
             return false;
         }
@@ -192,6 +194,7 @@ public abstract partial class Navigator2D
         }
 
         GuidanceStatus = NavigationGuideStatus.Success;
+        _motor.TravelHeading = heading;
         center = bounded;
         _mayAdvance = center == end;
         if (_mayAdvance && !target.IsSideViewStepBend)

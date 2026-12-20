@@ -131,6 +131,11 @@ separate active and pending interpolation fractions, targets, pause state and
 the collision signal. A missing child preserves the existing module. An
 unversioned child cannot recover the two fractions and fails validation.
 
+Save between steps. Turn proposals never enter the record. Commit or abort a
+standalone proposal before loading. Restore a Navigator-owned turn through the
+Navigator. A successful load discards any prepared frame. A rejected load leaves
+the live proposal available for its original frame.
+
 Loading preserves active and buffered turns instead of resetting turning to
 idle. The host must resume from the recorded authoritative rotation with the
 same deterministic timestep. The turning controller's context, body-radius

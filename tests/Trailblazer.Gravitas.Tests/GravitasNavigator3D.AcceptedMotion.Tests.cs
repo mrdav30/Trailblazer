@@ -11,6 +11,59 @@ namespace Trailblazer.Gravitas.Tests;
 
 public sealed class GravitasNavigator3DAcceptedMotionTests
 {
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RejectedFinalTurnRetriesBeforeStartingItsSuccessor(bool memoryPack)
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = fixture.CreateActor(rotation: FixedQuaternion.Identity);
+        var navigator = actor.Navigator;
+        var turn = navigator.Turning!;
+        var right = FixedQuaternion.FromDirection(Vector3d.Right);
+        turn.RetargetTurnDirection(navigator.Forward, Vector3d.Right, Fixed64.One);
+        turn.RequestTurnDirection(navigator.Forward, Vector3d.Left, Fixed64.One);
+        navigator.AddPositionDelta(Vector3d.Right / 8);
+
+        fixture.Prepare(actor);
+        Assert.Equal(right, actor.Body.RotationTransform.WorldRotation);
+        Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+        Assert.Equal(Vector3d.Forward, navigator.Forward);
+        Assert.False(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+        // The host locks orientation but allows travel.
+        actor.Body.RotationTransform.LocalRotation = FixedQuaternion.Identity;
+        fixture.Resolve(actor);
+        Assert.Equal(fixture.StartRoot + Vector3d.Right / 8, navigator.Position);
+        Assert.Equal(FixedQuaternion.Identity, actor.Body.Rotation);
+        Assert.Equal(actor.Body.Rotation, navigator.Rotation);
+        Assert.Equal(Vector3d.Forward, navigator.Forward);
+        Assert.False(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+
+        using var replay = new GravitasNavigatorScenarioFixture(addWall: false);
+        replay.Step();
+        using var restored = replay.CreateActor(navigator.Position, FixedQuaternion.Identity);
+        GravitasRecordSnapshot.Load(restored.Body, GravitasRecordSnapshot.Save(actor.Body, memoryPack));
+        GravitasRecordSnapshot.Load(restored.Navigator, GravitasRecordSnapshot.Save(navigator, memoryPack));
+
+        fixture.Step(actor);
+        replay.Step(restored);
+        Assert.Equal(right, navigator.Rotation);
+        Assert.Equal(right, restored.Navigator.Rotation);
+        Assert.True(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+        Assert.True(restored.Navigator.Turning!.HasPendingTurn);
+        fixture.Step(actor);
+        replay.Step(restored);
+        Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Left), navigator.Rotation);
+        Assert.Equal(navigator.Rotation, restored.Navigator.Rotation);
+        Assert.False(turn.HasPendingTurn);
+        Assert.False(restored.Navigator.Turning.HasPendingTurn);
+    }
+
     [Fact]
     public void AcceptedAscentShouldLeaveNearbyFloorInsideProbeRange()
     {
@@ -106,12 +159,17 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         motor.Handler.Jump.MaxJumpCount = 2;
         int starts = 0;
         var failure = new InvalidOperationException("Jump subscriber failed.");
+        navigator.Turning!.RetargetTurnDirection(navigator.Forward, Vector3d.Forward, Fixed64.One);
         motor.Events.OnStartJump = _ =>
         {
             starts++;
             Assert.Equal(1, motor.Handler.Jump.JumpCount);
             Assert.Equal(actor.Body.Position3d, navigator.Position);
+            Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+            Assert.Equal(Vector3d.Forward, navigator.Forward);
+            Assert.True(navigator.Turning.TargetReached);
             Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            Assert.Throws<InvalidOperationException>(navigator.AbortFrameMotion);
             throw failure;
         };
 
@@ -224,14 +282,15 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         var tiny = new FixedQuaternion(Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, Fixed64.MinIncrement);
         using GravitasNavigatorActor actor = fixture.CreateActor(rotation: tiny);
         Vector3d position = actor.Body.PositionTransform.WorldPosition;
+        Vector3d lastPosition = actor.Navigator.LastPosition;
         FixedQuaternion rotation = actor.Body.PositionTransform.WorldRotation;
         actor.Navigator.AddPositionDelta(Vector3d.Right);
         actor.Navigator.ApplyRotationDelta(tiny);
 
         Assert.Throws<InvalidOperationException>(() => actor.Navigator.Simulate());
-        // The motor prepared, but the adapter could not submit the rotation.
-        Assert.True(actor.Navigator.Motor!.TraversalInProgress);
-        Assert.Throws<InvalidOperationException>(actor.Navigator.ClearSupportQueryBudget);
+        Assert.False(actor.Navigator.Motor!.TraversalInProgress);
+        Assert.Equal(lastPosition, actor.Navigator.LastPosition);
+        actor.Navigator.ClearSupportQueryBudget();
         actor.Body.PositionTransform.WorldPosition.Should().Be(position);
         actor.Body.PositionTransform.WorldRotation.Should().Be(rotation);
     }
@@ -263,6 +322,7 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
             wallCenterX: Fixed64.FromFraction(5, 8));
         using GravitasNavigatorActor actor = fixture.CreateActor();
         actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
+        actor.Navigator.Turning!.RetargetTurnDirection(actor.Navigator.Forward, Vector3d.Forward, Fixed64.One);
 
         fixture.Step(actor);
 
@@ -270,6 +330,8 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         actor.Navigator.Position.Should().Be(fixture.StartRoot);
         actor.Navigator.LastPosition.Should().Be(fixture.StartRoot);
         actor.Navigator.Velocity.Should().Be(Vector3d.Zero);
+        actor.Navigator.Rotation.Should().Be(FixedQuaternion.Identity);
+        actor.Navigator.Turning.TargetReached.Should().BeTrue();
         actor.Navigator.LastCommittedCell!.Value.Address.Should().Be(
             new NavigationCellAddress("gravitas-wall", new VoxelIndex(4, 4, 4)));
         actor.Navigator.Motor!.TraversalInProgress.Should().BeFalse();

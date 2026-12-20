@@ -9,6 +9,154 @@ namespace Trailblazer.Tests.Navigation.Turning;
 
 public class NavTurningTests
 {
+    private static FixedQuaternion Prepare(NavTurning turn, FixedQuaternion pose) =>
+        turn.PrepareTurn(Vector3d.Zero, Vector3d.Zero, pose.Rotate(Vector3d.Forward), pose);
+
+    [Fact]
+    public void FullAcceptanceMatchesTheShortcutAcrossActiveBufferedAndIdleFrames()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var split = new NavTurning(context, Fixed64.One);
+        var direct = new NavTurning(context, Fixed64.One);
+        var pose = FixedQuaternion.Identity;
+        foreach (var turn in new[] { split, direct })
+        {
+            turn.RetargetTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.Half);
+            turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Left, Fixed64.One);
+        }
+
+        for (int frame = 0; frame < 40; frame++)
+        {
+            context.Simulate();
+            var proposed = Prepare(split, pose);
+            Assert.Equal(direct.TargetReached, split.TargetReached);
+            Assert.Equal(direct.HasPendingTurn, split.HasPendingTurn);
+            Assert.Equal(direct.TargetRotation, split.TargetRotation);
+            bool moved = direct.TrySimulateTurn(default, default, pose.Rotate(Vector3d.Forward), pose, out var applied);
+            Assert.Equal(moved ? applied : pose, proposed);
+            split.CommitTurn(proposed);
+            pose = proposed;
+            context.LateSimulate();
+        }
+        Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Left), pose);
+        Assert.True(split.TargetReached);
+        Assert.False(split.HasPendingTurn);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void AClippedTurnResumesFromTheAcceptedPoseAndRestoresItsOwnFraction(bool memoryPack)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning(context, Fixed64.One);
+        var right = FixedQuaternion.FromDirection(Vector3d.Right);
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.Half);
+        var first = Prepare(turn, FixedQuaternion.Identity);
+        var clipped = FixedQuaternion.Slerp(FixedQuaternion.Identity, first, Fixed64.Half);
+        turn.CommitTurn(clipped);
+        turn.RequestTurnDirection(clipped.Rotate(Vector3d.Forward), Vector3d.Left, Fixed64.One);
+
+        var saved = SerializationUtility.SerializeRecord(turn, memoryPack);
+        var replay = new NavTurning(context, Fixed64.One);
+        SerializationUtility.PopulateRecord(replay, saved, memoryPack);
+        foreach (var controller in new[] { turn, replay })
+        {
+            var proposal = Prepare(controller, clipped);
+            Assert.Equal(FixedQuaternion.Slerp(clipped, right, Fixed64.Half), proposal);
+            Assert.False(controller.TargetReached);
+            Assert.True(controller.HasPendingTurn);
+            // A deflection can also reach the target earlier than proposed.
+            controller.CommitTurn(right);
+            Assert.True(controller.TargetReached);
+            Assert.True(controller.HasPendingTurn);
+            Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Left), Step(controller, right));
+        }
+    }
+
+    [Fact]
+    public void OnlyOneProposalCanSpendABufferedTurn()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning(context, Fixed64.One);
+        var pose = FixedQuaternion.Identity;
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.One);
+        Assert.Throws<ArgumentException>(() => turn.PrepareTurn(default, default, Vector3d.Forward, FixedQuaternion.Zero));
+        var proposal = Prepare(turn, pose);
+        Assert.Throws<InvalidOperationException>(() => Prepare(turn, pose));
+        Assert.Throws<InvalidOperationException>(turn.CancelTurn);
+        Assert.Throws<InvalidOperationException>(() => turn.BindContext(context));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(turn, false));
+        Assert.Throws<ArgumentException>(() => turn.CommitTurn(FixedQuaternion.Zero));
+        Assert.True(turn.IsTurnPrepared);
+        Assert.True(turn.HasPendingTurn);
+        Assert.True(turn.TargetReached);
+        turn.AbortTurn();
+        Assert.False(turn.IsTurnPrepared);
+        Assert.True(turn.HasPendingTurn);
+        Assert.Equal(proposal, Prepare(turn, pose));
+        turn.CommitTurn(pose);
+        Assert.False(turn.HasPendingTurn);
+        Assert.False(turn.TargetReached);
+        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        Assert.Equal(proposal, Step(turn, pose));
+    }
+
+    [Fact]
+    public void StaleProposalsCanOnlyBeDiscarded()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning(context, Fixed64.One);
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.One);
+        var pose = FixedQuaternion.Identity;
+        var proposal = Prepare(turn, pose);
+        context.Reset();
+        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        turn.AbortTurn();
+        Assert.Equal(proposal, Prepare(turn, pose));
+        context.Simulate();
+        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        turn.AbortTurn();
+        Assert.Equal(proposal, Prepare(turn, pose));
+        context.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => turn.CommitTurn(proposal));
+        turn.AbortTurn();
+        Assert.True(turn.HasPendingTurn);
+    }
+
+    [Fact]
+    public void CollisionEvidenceSurvivesAbortAndCannotBeConsumedByAReentrantOrStaleStep()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning(context, Fixed64.One);
+        turn.NotifyCollision();
+        var pose = FixedQuaternion.Identity;
+        turn.CanTurnOnCollision = () =>
+        {
+            Assert.Throws<InvalidOperationException>(() => Prepare(turn, pose));
+            Assert.Throws<InvalidOperationException>(turn.AbortTurn);
+            context.Reset();
+            return true;
+        };
+        Assert.Throws<InvalidOperationException>(() =>
+            turn.TrySimulateTurn(Vector3d.Right, default, Vector3d.Forward, pose, out _));
+        Assert.False(turn.IsTurnPrepared);
+        turn.CanTurnOnCollision = null;
+        turn.PrepareTurn(Vector3d.Right, default, Vector3d.Forward, pose);
+        turn.AbortTurn();
+        Assert.False(turn.HasPendingTurn);
+        turn.PrepareTurn(Vector3d.Right, default, Vector3d.Forward, pose);
+        turn.CommitTurn(pose);
+        Assert.True(turn.HasPendingTurn);
+        turn.CancelTurn();
+        turn.NotifyCollision();
+        turn.PrepareTurn(Vector3d.Forward, default, Vector3d.Forward, pose);
+        turn.CommitTurn(pose);
+        Assert.False(turn.HasPendingTurn);
+    }
+
     [Fact]
     public void BufferingImmediateSuccessor_ShouldNotAccelerateActiveTurn()
     {
@@ -49,6 +197,8 @@ public class NavTurningTests
         NavTurning.IsAligned(Vector3d.Forward, tiny, Fixed64.Zero).Should().BeFalse();
         NavTurning.IsAligned(Vector3d.Forward, tiny).Should().BeTrue();
         NavTurning.IsAligned(Vector3d.Right, Vector3d.Backward).Should().BeFalse();
+        Assert.True(NavTurning.IsAligned(Vector3d.Right, Vector3d.Left, (Fixed64)181));
+        Assert.False(NavTurning.IsAligned(Vector3d.Right, Vector3d.Left, (Fixed64)170));
         turn.TargetReached.Should().BeTrue();
         turn.HasPendingTurn.Should().BeTrue();
         Step(turn, FixedQuaternion.FromDirection(Vector3d.Right)).Should().Be(FixedQuaternion.FromDirection(Vector3d.Backward));

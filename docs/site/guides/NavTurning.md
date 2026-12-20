@@ -48,6 +48,34 @@ override, each step uses `TurnRate * context.DeltaTime` clamped to [0, 1]. The
 default rate is one eighth per second. It controls a fraction of the remaining
 rotation rather than a speed in degrees per second.
 
+## When a host can block a turn
+
+A hatch stops the turret just short of its target. The gunner has already queued
+a second shot to the left. Keep the first turn active until the turret actually
+reaches it.
+
+Use this fragment in place of the shortcut inside the loop above. Here the hatch
+blocks the first frame. In a game, read the rotation back from the resolved
+body.
+
+```csharp
+var proposed = turning.PrepareTurn(Vector3d.Zero, Vector3d.Zero, forward, rotation);
+var accepted = frame == 0 ? rotation : proposed;
+turning.CommitTurn(accepted);
+rotation = accepted;
+```
+
+Supply a nonzero rotation. Even an idle step returns the current pose and opens
+a proposal. While `IsTurnPrepared` is true, finish the step before editing
+requests or saving. A clipped turn starts its next step from the accepted pose.
+A rejected turn keeps its goal. The successor waits until the first enabled step
+after arrival.
+
+If the host cannot submit a proposal, call `AbortTurn()` to discard it. The
+active and queued requests survive. A frame advance or clock reset makes a
+proposal stale. Abort it before preparing again. If the host already moved the
+body, it also owns restoring that pose.
+
 ## Simulation turning versus visual smoothing
 
 Not every interpolation belongs in the renderer. NavTurning's fixed-step
@@ -141,9 +169,11 @@ the notification remains at the host-facing orchestration boundary.
 
 ## Navigator integration
 
-Let the controller advance turning once in `Simulate()`. Follow with
-`CommitFrameMotion()` and read the resulting pose. Never step the same module
-again yourself.
+Let the controller prepare the turn in `Simulate()`. The current rotation,
+forward vector and turn state still describe the last commit. Call
+`CommitFrameMotion()` to publish the accepted pose. Use `AbortFrameMotion()` if
+submission fails. You can command the exposed module, but only its Navigator can
+step or restore it.
 
 - A nonzero `facingDirection` on an input request retargets every enabled frame.
   Use it for backpedaling or tracking.
@@ -153,9 +183,10 @@ again yourself.
   continuing to move. Explicit aiming and collision responses still work. Veto
   collision turns separately if needed.
 
-A host that can reject rotation should test alignment against the accepted
-forward vector after commit. `TargetReached` describes interpolation and can be
-true even when the body did not accept the final turn.
+Check `IsAligned` against the accepted forward vector after commit to decide
+when to fire. A blocked final turn stays active even when translation succeeded.
+Conversely, a stationary body can finish turning. See the
+[custom adapter workflow](Navigator.md#resolve-a-spatial-turn).
 
 ## Serialization
 
@@ -170,7 +201,7 @@ for older saves.
 ### Expecting an immediate turn
 
 `RequestTurnDirection(...)` buffers a target. Rotation happens during
-`TrySimulateTurn(...)` or the owning Navigator's simulation.
+`TrySimulateTurn(...)`, `CommitTurn(...)` or the owning Navigator's commit.
 
 ### Using `TargetReached` as “nothing is pending”
 

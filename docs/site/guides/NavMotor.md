@@ -23,7 +23,10 @@ composed motor rejects direct frame operations and population. Use the
 - **Spatial.** Pass a `TrekRequest` to `TryTraversal`. Resolve the displacements
   and rotation. Call `FinalizeTraversal` with the accepted transform and a
   `TrekCondition`. A standalone [NavTurning](NavTurning.md) can supply the
-  voluntary rotation. Use the same accepted pose for both components.
+  voluntary rotation. Call `PrepareTurn` from the committed pose, compose the
+  result with the platform delta in that order and resolve once. Pass the same
+  accepted rotation to `CommitTurn` and `FinalizeTraversal`. If submission
+  fails, abort both open steps.
 
 ## Drive a planar motor directly
 

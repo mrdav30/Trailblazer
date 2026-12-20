@@ -1,6 +1,6 @@
 # Deterministic Turning and Dimensional Parity
 
-**Phase 1 in review.** Next, [commit the accepted spatial turn](#phase-2--commit-the-accepted-spatial-turn).
+**Phase 2 in review.** Next, [run NavTurning2D independently](#phase-3--run-navturning2d-independently).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -132,26 +132,70 @@ Phase 2 changes the commit boundary.
 
 ## Phase 2 — Commit the accepted spatial turn
 
-Today [Navigator.Simulate](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs)
-can advance turning and write rotation before
-[GravitasNavigator3D](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs)
-returns the accepted rotation. Prove the rejected-final-step case first.
+On `13fa40d9`, blocking the last right turn left the body facing forward
+while the controller reported arrival. With a queued left turn, the next
+accepted frame turned left. The [Gravitas regression](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs)
+now observes forward, right, then left without reissuing the goal.
 
-1. Prepare a proposed orientation from committed snapshots. Keep the
-   committed rotation, forward vector, arrival and successor observable
-   together until resolution. Give adapters access to the proposed pose.
-2. Commit the accepted orientation once. Recompute remaining error from
-   that result. A clipped or deflected turn resumes from the accepted
-   orientation. Rejected travel can still allow a turn, and vice versa.
-3. Abort discards proposed progress. Cover stale clock, reset, disposal,
-   duplicate preparation or commit, callback reentry and failure before
-   versus after publication. A failed submission must leave a usable retry.
-4. Keep `TrySimulateTurn` as a convenient prepare-and-accept path for
-   standalone hosts. Compare it step for step with full acceptance.
+- [NavTurning](../site/guides/NavTurning.md#when-a-host-can-block-a-turn)
+  prepares a proposal from accepted snapshots. Full acceptance matches
+  `TrySimulateTurn`. Clipping and deflection resume from the returned pose.
+  Abort preserves active, buffered and deferred collision intent.
+- [Navigator](../site/guides/Navigator.md#resolve-a-spatial-turn) owns its
+  module's frame. Adapters submit voluntary rotation multiplied by platform
+  delta. Commit publishes rotation, forward, arrival and queue together.
+  Travel can succeed while facing is held, or the reverse.
+- [Gravitas](../site/guides/Gravitas.md) uses the resolved body rotation.
+  Failed submissions release the proposal. A failed lookup can retry.
+  Once the pose is published an observer exception cannot reopen that frame.
+  The host owns rollback of an abandoned physics submission.
+- Proposals are transient. The [migration guide](../MIGRATION.md#unreleased)
+  covers controller read timing, ownership and adapter calls. The turn
+  record remains at version 1.
 
-Preserve the order of voluntary rotation and platform rotation. Test a
-rotating carrier, return to identity, a blocked final turn and a buffered
-successor. A callback must see a coherent committed pose and facing.
+### Phase 2 verification
+
+- Independent review found two clock changes outside the motor's normal
+  validation window. A steering reset could still submit a turn. A surface
+  lookup reset could publish support on a rejected commit. Both regressions
+  failed before the fixes and now pass in both profiles.
+- The develop CI source pins built for both library targets on Windows and
+  Linux. Each OS passed 4,531 core and 217 adapter tests in Release and
+  4,335 core and 196 adapter tests in ReleaseLean. Both assemblies passed
+  all four raw 100% line, branch and executable-method gates.
+- The full-acceptance turret and the blocked-step example each produced
+  identical output across profiles. DocFX with warnings as errors, rendered
+  Pages checks, repository links and formatting passed. `dotnet format`
+  reported workspace metadata warnings for project references and no edits.
+
+### Phase 2 frame costs
+
+Compared `13fa40d9` with the final core on Windows x64, .NET 10 Release,
+32 Hz and the develop CI pins. Measured complete warmed frames in 64
+paired batches of 4,096 actor-frames, alternating execution order and
+reversing assembly load order. Every sample allocated **0 B**.
+
+The first implementation added 3.5% to a 64-actor idle frame, 4.9% on
+repeat. Idle turns now skip collision work, and foot coordinates only
+need a Y offset. Full steps take the target directly. For the small
+default threshold, a negative normalized dot product already rules out
+alignment. Wider host tolerances still use the full angle.
+
+| Workload | Median paired time change, 1 actor | 64 actors |
+| --- | ---: | ---: |
+| Disabled / idle | −3.6% / −3.5% | −3.9% / −2.5% |
+| Immediate tracking / angle seam | −22.5% / −21.8% | −30.1% / −26.8% |
+| One-eighth tracking / buffered turn | −9.8% / −6.8% | −11.6% / −6.9% |
+| Blocked translation / travel and rotation both blocked | −3.5% / −22.2% | −1.9% / −32.0% |
+| Three rejected turns before acceptance / buffered successor | −20.1% / −21.8% | −26.0% / −27.9% |
+| Walking / quarter-turn swimming | −2.9% / −6.1% | −3.3% / −2.6% |
+
+Position, rotation, forward, target and queue traces matched over 32 frames.
+For rejected turns the baseline host had to reissue intent to match the
+new retry behavior. The unmodified host reproduction above shows why.
+The unchanged direct motor yaw control varied by −2.3% / −0.5%, so treat
+small changes cautiously. These timings cover core controllers. The
+adapter tests verify resolved poses and ordering separately.
 
 ## Phase 3 — Run NavTurning2D independently
 

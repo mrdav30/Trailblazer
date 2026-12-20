@@ -27,6 +27,7 @@ public abstract partial class Navigator
     /// <inheritdoc />
     public virtual void RecordData(IChronicler chronicler)
     {
+        RequireOutsideFrame();
         bool isLoading = chronicler.Mode == SerializationMode.Loading;
         int schemaVersion = isLoading ? 0 : CurrentSerializationSchemaVersion;
         var navigationProfileRecord = isLoading
@@ -46,6 +47,7 @@ public abstract partial class Navigator
         RecordDeepStruct.Look(chronicler, ref frameCondition, "FrameCondition");
         RecordDeep.Look(chronicler, ref pathSession, "PathSession");
 
+        NavTurning? stagedTurn = null;
         NavMotor? stagedMotor = null;
         PathQuery? restoredQuery = null;
         if (isLoading)
@@ -72,7 +74,7 @@ public abstract partial class Navigator
                 || (restoredQuery.HasValue && _steering == null),
                 message: "Serialized Navigator path session is missing, invalid, or unsupported.");
 
-            stagedMotor = ValidateNestedRecords(chronicler, frameCondition);
+            stagedMotor = ValidateNestedRecords(chronicler, frameCondition, out stagedTurn);
         }
 
         Vector3d lastPosition = isLoading ? Vector3d.Zero : _lastPosition;
@@ -130,6 +132,7 @@ public abstract partial class Navigator
                 Occupancy = default;
             }
             DiscardPreparedMotion();
+            _motionConsumed = false;
             _position = position;
             _lastPosition = lastPosition;
             _rotation = rotation;
@@ -149,7 +152,9 @@ public abstract partial class Navigator
 
         if (_steering != null)
             RecordDeep.Look(chronicler, ref _steering, "Steering");
-        if (_turning != null)
+        if (stagedTurn != null)
+            _turning!.RestoreValidatedTurn(stagedTurn);
+        else if (!isLoading && _turning != null)
             RecordDeep.Look(chronicler, ref _turning, "Turning");
         if (stagedMotor != null)
             _motor!.RestoreValidatedMotor(stagedMotor);
@@ -174,7 +179,7 @@ public abstract partial class Navigator
 
             _motor?.BindMotorContext(context);
 
-            _turning?.BindContext(context);
+            _turning?.BindTurnContext(context);
             _turning?.UpdateRadius(Radius);
 
             _lastCommittedCell = null;
@@ -182,7 +187,8 @@ public abstract partial class Navigator
         }
     }
 
-    private NavMotor? ValidateNestedRecords(IChronicler chronicler, TrekCondition frameCondition)
+    private NavMotor? ValidateNestedRecords(IChronicler chronicler, TrekCondition frameCondition,
+        out NavTurning? stagedTurn)
     {
         TrailblazerWorldContext context = RequireContext();
         if (_steering != null)
@@ -195,10 +201,13 @@ public abstract partial class Navigator
                 message: "Serialized steering limits must be non-negative.");
         }
 
+        stagedTurn = null;
         if (_turning != null)
         {
             var turning = new NavTurning(context, Radius);
             RecordDeep.Look(chronicler, ref turning, "Turning");
+            if (turning.HasLoadedRecord)
+                stagedTurn = turning;
         }
 
         if (_motor != null)

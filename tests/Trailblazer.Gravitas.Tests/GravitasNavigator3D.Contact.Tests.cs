@@ -190,6 +190,41 @@ public sealed class GravitasNavigator3DContactTests
     }
 
     [Fact]
+    public void CarrierYawFollowsVoluntaryPitchAndKeepsTheDeflectedGoalActive()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        using var actor = fixture.CreateActor(rotation: FixedQuaternion.Identity, carrierIdResolver: _ => 11);
+        var navigator = actor.Navigator;
+        fixture.Step(actor);
+        fixture.SupportTransform!.LocalRotation = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.PiOver4);
+        fixture.Step(actor);
+
+        // The sampled yaw drives this frame. Pitch makes reversing the product observable.
+        var platform = navigator.Motor!.Handler.Platform;
+        platform.GetPlatformInfluence(navigator.FootPosition, navigator.Rotation, out _, out var yaw);
+        var direction = Vector3d.Forward + Vector3d.Up;
+        var pitch = FixedQuaternion.FromDirection(direction);
+        navigator.Turning!.RetargetTurnDirection(navigator.Forward, direction, Fixed64.One);
+        var composed = (pitch * yaw).Normalized;
+        Assert.NotEqual((yaw * pitch).Normalized, composed);
+
+        fixture.Prepare(actor);
+        Assert.Equal(composed, actor.Body.RotationTransform.WorldRotation);
+        Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+        fixture.Resolve(actor);
+        Assert.Equal(actor.Body.Rotation, navigator.Rotation);
+        Assert.Equal(composed.Rotate(Vector3d.Forward), navigator.Forward);
+        Assert.False(navigator.Turning.TargetReached);
+
+        fixture.Step(actor);
+        // Reattaching in carrier space can round quaternion components by one fixed-point unit.
+        Assert.Equal(actor.Body.Rotation, navigator.Rotation);
+        FixedQuaternion.Angle(navigator.Rotation, pitch)
+            .Should().BeLessThan(Fixed64.FromFraction(1, 1000));
+        Assert.True(navigator.Turning.TargetReached);
+    }
+
+    [Fact]
     public void SupportedInputTurn_ShouldCommitTheTurnedPoseAndRefreshContact()
     {
         using var fixture = new GravitasNavigatorScenarioFixture(

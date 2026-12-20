@@ -34,6 +34,78 @@ public sealed class GravitasNavigator3DLifecycleTests
         actor.Navigator.Position.Should().Be(before);
         actor.Navigator.Velocity.Should().Be(Vector3d.Zero);
         actor.Navigator.Motor!.TraversalInProgress.Should().BeTrue();
+        actor.Navigator.AbortFrameMotion();
+        actor.Navigator.Motor.TraversalInProgress.Should().BeFalse();
+        commit.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void ClockResetDuringSteeringCannotSubmitATurnFromTheInterruptedFrame()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        using var actor = fixture.CreateActor(rotation: FixedQuaternion.Identity);
+        var navigator = actor.Navigator;
+        navigator.Steering!.CanPathfind = false;
+        navigator.Steering.Events.OnInvalidPath += fixture.Trailblazer.Reset;
+        navigator.Turning!.RequestTurnDirection(navigator.Forward, Vector3d.Right, Fixed64.One);
+        navigator.ApplyGuidedTrekRequest(fixture.CreateQuery());
+
+        Assert.Throws<InvalidOperationException>(() => fixture.Prepare(actor));
+        Assert.Equal(FixedQuaternion.Identity, actor.Body.RotationTransform.WorldRotation);
+        Assert.True(navigator.Turning.HasPendingTurn);
+        Assert.False(navigator.Motor!.TraversalInProgress);
+    }
+
+    [Fact]
+    public void ClockResetDuringCollisionDecisionCannotSubmitAStaleBodyPose()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = fixture.CreateActor();
+        var navigator = actor.Navigator;
+        navigator.FaceMovement = false;
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        fixture.Step(actor);
+        Assert.NotEqual(navigator.LastPosition, navigator.Position);
+
+        var committed = actor.Body.PositionTransform.WorldPosition;
+        navigator.NotifyCollision();
+        navigator.Turning!.CanTurnOnCollision = () =>
+        {
+            fixture.Trailblazer.Reset();
+            return true;
+        };
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        Assert.Throws<InvalidOperationException>(() => fixture.Prepare(actor));
+        Assert.Equal(committed, actor.Body.PositionTransform.WorldPosition);
+        Assert.False(navigator.Turning.IsTurnPrepared);
+        Assert.False(navigator.Motor!.TraversalInProgress);
+        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+    }
+
+    [Fact]
+    public void AbortPreservesCommittedSupportAndLeavesHostRollbackToTheCaller()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        using var actor = fixture.CreateActor(rotation: FixedQuaternion.Identity);
+        var navigator = actor.Navigator;
+        fixture.Step(actor);
+        Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
+        navigator.Turning!.RetargetTurnDirection(navigator.Forward, Vector3d.Right, Fixed64.Half);
+        fixture.Prepare(actor);
+        var proposal = actor.Body.RotationTransform.WorldRotation;
+        Assert.NotEqual(FixedQuaternion.Identity, proposal);
+
+        navigator.AbortFrameMotion();
+        Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+        Assert.False(navigator.Turning.TargetReached);
+        Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
+        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        Assert.Equal(proposal, actor.Body.RotationTransform.WorldRotation);
+        actor.Body.RotationTransform.LocalRotation = navigator.Rotation;
+        fixture.Resolve();
+
+        fixture.Step(actor);
+        Assert.Equal(proposal, navigator.Rotation);
     }
 
     [Fact]
@@ -196,10 +268,12 @@ public sealed class GravitasNavigator3DLifecycleTests
     }
 
     [Fact]
-    public void Prepare_ShouldRejectAWorldPoseThatTheHostTransformCannotRepresent()
+    public void FailedHostSubmissionCanRetryTheSameTurnAfterRepairingTheTransform()
     {
         using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
-        using GravitasNavigatorActor actor = fixture.CreateActor();
+        using GravitasNavigatorActor actor = fixture.CreateActor(rotation: FixedQuaternion.Identity);
+        actor.Navigator.Turning!.RetargetTurnDirection(actor.Navigator.Forward, Vector3d.Right, Fixed64.One);
+        fixture.Prepare();
         var singularParent = new FixedTransform(
             Vector3d.Zero,
             FixedQuaternion.Identity,
@@ -209,9 +283,16 @@ public sealed class GravitasNavigator3DLifecycleTests
         Action prepare = actor.Navigator.Simulate;
 
         prepare.Should().Throw<InvalidOperationException>();
-        actor.Navigator.Motor!.TraversalInProgress.Should().BeTrue();
-        actor.Navigator.Reset();
-        actor.Navigator.Motor.TraversalInProgress.Should().BeFalse();
+        actor.Navigator.Motor!.TraversalInProgress.Should().BeFalse();
+        actor.Navigator.Turning.TargetReached.Should().BeFalse();
+        actor.Navigator.Rotation.Should().Be(FixedQuaternion.Identity);
+        Assert.Throws<InvalidOperationException>(actor.Navigator.CommitFrameMotion);
+
+        actor.Body.PositionTransform.SetParentKeepingLocal(null);
+        actor.Navigator.Simulate();
+        fixture.Resolve(actor);
+        actor.Navigator.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
+        actor.Navigator.Turning.TargetReached.Should().BeTrue();
     }
 
     [Fact]

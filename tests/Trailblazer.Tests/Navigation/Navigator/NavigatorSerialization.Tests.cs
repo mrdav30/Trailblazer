@@ -477,15 +477,17 @@ public class NavigatorSerializationTests : IDisposable
         Vector3d shellPosition = target.Position;
         FixedQuaternion shellRotation = target.Rotation;
 
+        target.Simulate();
+        Assert.True(turning.IsTurnPrepared);
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<InvalidOperationException>();
         target.Position.Should().Be(shellPosition);
         target.Rotation.Should().Be(shellRotation);
         target.Turning.Should().BeSameAs(turning);
-        turning.TrySimulateTurn(target.Position, target.LastPosition, target.Forward,
-            target.Rotation, out FixedQuaternion applied).Should().BeTrue();
-        applied.Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
+        Assert.True(turning.IsTurnPrepared);
+        target.CommitFrameMotion();
+        target.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
         turning.TargetReached.Should().BeTrue();
     }
 

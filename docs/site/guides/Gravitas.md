@@ -76,10 +76,15 @@ displacement by delta time again. Do not first commit the requested pose and
 then overwrite it with a collision correction. The accepted position, rotation,
 velocity, and committed navigation cell must describe the same movement.
 
-A spatial [turn request](NavTurning.md#navigator-integration) can finish
-interpolating during preparation even if physics later blocks that rotation. Use
-the body's accepted forward vector after commit for `NavTurning.IsAligned`. If
-needed, retarget from that pose on the next frame.
+For a spatial [turn request](NavTurning.md#navigator-integration), the adapter
+submits the proposed rotation to the body. Commit publishes the exact rotation
+Gravitas accepted. A clipped or rejected turn retries from that pose, even if
+the body reached its requested position. A queued successor waits for arrival.
+Use the committed forward vector for `NavTurning.IsAligned`.
+
+A failed pose submission releases the proposal for retry. If you abandon a
+submitted step, `AbortFrameMotion()` clears the adapter and controller requests.
+Restore the corresponding host transform and physics state yourself.
 
 For `GravitasNavigator3D`, duplicate prepare, commit without prepare, duplicate
 commit, and commit after the Trailblazer frame advances or its clock resets

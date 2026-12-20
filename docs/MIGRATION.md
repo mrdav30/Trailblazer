@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Commit the accepted spatial rotation
+
+Rebuild controllers and adapters together and upgrade all lockstep peers. A
+blocked final turn now retries before its queued successor. This can change
+replay order. There is no further save migration beyond the version 1 turn
+record below.
+
+- Move reads of `Navigator.Rotation`, `Forward` and turn completion from
+  immediately after `Simulate()` to after `CommitFrameMotion()`. Commit or abort
+  each preparation once. Use the Navigator to step, bind and restore its
+  `Turning` module.
+- Custom spatial adapters should submit `GetPendingFrameRotation()` in place of
+  `Rotation`. Replace a pose overwrite and `CommitResolvedMotion(root, carry)`
+  with `CommitResolvedMotion(root, carry, acceptedRotation, notifyCollision)`.
+  Report a collision at commit or afterward. Call `AbortFrameMotion()` if
+  submission fails. `GravitasNavigator3D` already handles these steps.
+- Standalone hosts can keep `TrySimulateTurn` for full acceptance. Supply a
+  nonzero pose, using `FixedQuaternion.Identity` for no rotation. For partial
+  acceptance,
+  [prepare and commit](site/guides/NavTurning.md#when-a-host-can-block-a-turn)
+  the resolved pose. Finish the proposal before saving or editing requests.
+
 ### Keep a spatial turn sequence or track the latest target
 
 Rebuild hosts and adapters together. Regenerate older snapshots containing

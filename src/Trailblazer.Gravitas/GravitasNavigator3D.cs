@@ -43,10 +43,10 @@ public sealed class GravitasNavigator3D : Navigator
     private GravitasContact _contact;
     private Vector3d _requestedPosition;
     private FixedQuaternion _requestedRotation = FixedQuaternion.Identity;
-    private long _preparedFrame = -1;
-    private bool _hasPreparedFrame;
-    private bool _preparingFrame;
+    private bool _processingFrame;
     private SupportQueryPolicy _supportQuery;
+
+    private bool HasPreparedFrame => Motor?.TraversalInProgress == true;
 
     /// <summary>
     /// Creates an adapter bound to contexts that share the same GridForge world.
@@ -159,53 +159,85 @@ public sealed class GravitasNavigator3D : Navigator
     public override void Simulate()
     {
         ChronicleGuard.ThrowIfTrue(
-            _preparingFrame || _hasPreparedFrame,
+            _processingFrame || HasPreparedFrame,
             nameof(GravitasNavigator3D),
-            "The current frame is already prepared and must be committed or reset.");
+            "The current frame is already in progress. Commit or abort before preparing another frame.");
         ValidateBody();
 
         // Steering can invoke host callbacks before motor traversal opens.
-        _preparingFrame = true;
+        _processingFrame = true;
         try
         {
             base.Simulate();
+            SubmitPose();
         }
         finally
         {
-            _preparingFrame = false;
+            _processingFrame = false;
         }
-        Vector3d requestedPosition = Position + _positionDelta + _locomotionDisplacement;
-        FixedQuaternion requestedRotation = GetPendingFrameRotation();
-        ChronicleGuard.ThrowIfTrue(
-            !_body.PositionTransform.TrySetWorldPose(requestedPosition, requestedRotation),
-            nameof(FixedTransform),
-            "The Gravitas host transform cannot represent the requested world pose.");
+    }
+
+    private void SubmitPose()
+    {
+        try
+        {
+            // A steering or collision predicate can advance the clock.
+            // Validate again before writing to the host transform.
+            ValidatePendingFrameMotion();
+            Vector3d requestedPosition = Position + _positionDelta + _locomotionDisplacement;
+            FixedQuaternion requestedRotation = GetPendingFrameRotation();
+            ChronicleGuard.ThrowIfTrue(
+                !_body.PositionTransform.TrySetWorldPose(requestedPosition, requestedRotation),
+                nameof(FixedTransform),
+                "The Gravitas host transform cannot represent the requested world pose.");
+        }
+        catch
+        {
+            // No pose reached the host. Release the proposal so it can be prepared again.
+            DiscardPreparedMotion();
+            throw;
+        }
         _requestedPosition = _body.PositionTransform.WorldPosition;
         _requestedRotation = _body.RotationTransform.WorldRotation;
-        _preparedFrame = Context!.FrameCount;
-        _hasPreparedFrame = true;
+    }
+
+    /// <summary>Discards the prepared navigation step without advancing the turn.</summary>
+    /// <remarks>The host owns rollback of the submitted transform and any resolved physics state.</remarks>
+    public override void AbortFrameMotion()
+    {
+        RequireOutsideMotionCallback();
+        base.AbortFrameMotion();
     }
 
     /// <inheritdoc/>
     public override void CommitFrameMotion()
     {
+        RequireOutsideMotionCallback();
         ChronicleGuard.ThrowIfTrue(
-            !_hasPreparedFrame,
+            !HasPreparedFrame,
             nameof(GravitasNavigator3D),
             "The current frame must be prepared before it can be committed.");
-        ChronicleGuard.ThrowIfTrue(
-            Context!.FrameCount != _preparedFrame,
-            nameof(GravitasNavigator3D),
-            "Prepared motion cannot be committed after the Trailblazer frame advances.");
         ValidatePendingFrameMotion();
         ValidateBody();
 
+        _processingFrame = true;
+        try
+        {
+            AcceptBodyPose();
+        }
+        finally
+        {
+            _processingFrame = false;
+        }
+    }
+
+    private void AcceptBodyPose()
+    {
         Vector3d acceptedPosition = _body.Position3d;
         FixedQuaternion acceptedRotation = _body.Rotation;
 
-        // Sample before publishing the accepted pose so a failed lookup can retry this commit.
         var surface = _waterSurface?.Invoke(acceptedPosition);
-        _contact = GravitasContactTranslator.Sample(
+        var contact = GravitasContactTranslator.Sample(
             _body,
             acceptedPosition,
             BodyShape.RootToFootOffsetY,
@@ -216,6 +248,10 @@ public sealed class GravitasNavigator3D : Navigator
             _carrierIdResolver,
             ref _supportQuery,
             out var supportStatus);
+        // Both host lookups can invalidate the frame. Publish neither sample
+        // until the motor still owns the same clock and step.
+        ValidatePendingFrameMotion();
+        _contact = contact;
         _acceptedSurface = surface;
         SupportStatus = supportStatus;
 
@@ -226,24 +262,9 @@ public sealed class GravitasNavigator3D : Navigator
             _contact = default;
             SupportStatus = NavigationSupportStatus.NoSupport;
         }
-        _rotation = acceptedRotation;
-        _rotationDelta = FixedQuaternion.Identity;
 
-        if (clipped || acceptedRotation != _requestedRotation)
-            NotifyCollision();
-
-        try
-        {
-            CommitResolvedMotion(acceptedPosition, external);
-        }
-        finally
-        {
-            if (!Motor!.TraversalInProgress)
-            {
-                _hasPreparedFrame = false;
-                _preparedFrame = -1;
-            }
-        }
+        CommitResolvedMotion(acceptedPosition, external, acceptedRotation,
+            notifyCollision: clipped || acceptedRotation != _requestedRotation);
     }
 
     private Vector3d ResolveExternalTravel(Vector3d accepted)
@@ -335,7 +356,7 @@ public sealed class GravitasNavigator3D : Navigator
         clearanceStatus = null;
         work = default;
         ChronicleGuard.ThrowIfNull(scratch, nameof(scratch));
-        if (_preparingFrame || _hasPreparedFrame)
+        if (_processingFrame || HasPreparedFrame)
             return NavigationProfileReplacementStatus.UnsafeLifecycle;
 
         PhysicsQueryBudget limits = budget;
@@ -393,6 +414,7 @@ public sealed class GravitasNavigator3D : Navigator
     /// <inheritdoc/>
     public override void Reset()
     {
+        RequireOutsideMotionCallback();
         base.Reset();
         ClearPreparedMotion();
     }
@@ -400,6 +422,8 @@ public sealed class GravitasNavigator3D : Navigator
     /// <inheritdoc/>
     public override void RecordData(IChronicler chronicler)
     {
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireOutsideMotionCallback();
         base.RecordData(chronicler);
         // A rejected base population must leave the live prepared frame intact.
         // The body is restored by the host; do not sample or mutate it here.
@@ -415,8 +439,6 @@ public sealed class GravitasNavigator3D : Navigator
         _supportQuery.ResetDiagnostics();
         _requestedPosition = Vector3d.Zero;
         _requestedRotation = FixedQuaternion.Identity;
-        _hasPreparedFrame = false;
-        _preparedFrame = -1;
     }
 
     private void ValidateBody()
@@ -431,7 +453,11 @@ public sealed class GravitasNavigator3D : Navigator
             "GravitasNavigator3D requires a kinematic body.");
     }
 
+    private void RequireOutsideMotionCallback() => ChronicleGuard.ThrowIfTrue(
+        _processingFrame,
+        message: "Finish the current motion callback before changing the frame.");
+
     private void EnsureSupportQueryPolicyMutable() => ChronicleGuard.ThrowIfTrue(
-        _preparingFrame || _hasPreparedFrame || Motor?.TraversalInProgress == true,
+        _processingFrame || HasPreparedFrame,
         message: "Commit the prepared motion before changing the support query policy.");
 }

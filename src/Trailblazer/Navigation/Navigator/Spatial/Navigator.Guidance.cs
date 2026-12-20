@@ -229,16 +229,63 @@ public abstract partial class Navigator
             : (hints & TraversalTransitionLocomotionHints.PreserveClimbAfterCompletion) != 0;
     }
 
-    private void RequestFrameTurn()
+    private Vector3d PrepareGuidance()
     {
-        if (!Turning!.CanTurn || !TryGetTurnDirection(_frameRequest, out Vector3d direction))
-            return;
+        // Steering can call the host before the motor captures its frame.
+        var context = RequireContext();
+        var stamp = (context.FrameCount, context.ClockLifetime);
+        Vector3d heading = default;
+        if (_pendingTransition is NavigationTransitionInstruction pending)
+        {
+            if (Steering!.PendingTransitionGuideStatus == NavigationGuideStatus.Stale)
+                Steering.StopMove();
+            else
+                ApplyTransitionLocomotionHints(pending.LocomotionHints, pending: true);
+        }
+        else
+        {
+            heading = Steering!.GetHeading(this, out NavigationTransitionInstruction? transition);
+            if (transition.HasValue)
+            {
+                _pendingTransition = transition;
+                _acceptedTransitionLanding = false;
+                ApplyTransitionLocomotionHints(transition.Value.LocomotionHints, pending: true);
+                heading = default;
+            }
+        }
 
-        // Explicit facing tracks the host's latest input. Travel only fills an idle slot.
-        if (TrekRequest.HasExplicitFacing(_frameRequest.FacingDirection))
-            Turning.RetargetTurnDirection(Forward, direction);
-        else if (FaceMovement && Turning.CanStartAutomaticTurn)
-            Turning.RequestTurnDirection(Forward, direction);
+        ChronicleGuard.ThrowIfTrue(!stamp.Equals((context.FrameCount, context.ClockLifetime)),
+            message: "The fixed frame changed while preparing guidance.");
+        return heading;
+    }
+
+    private void PrepareFrameTurn()
+    {
+        var turn = Turning!;
+        bool explicitFacing = TrekRequest.HasExplicitFacing(_frameRequest.FacingDirection);
+        var direction = FrameFacing(explicitFacing);
+        if (direction == default && turn.IsIdle)
+        {
+            turn.PrepareIdle(_rotation);
+            return;
+        }
+
+        // Account for carry without changing accepted history if this frame is aborted.
+        var last = _lastPosition;
+        if (turn.HasCollision)
+        {
+            last += _positionDelta;
+            if (!UsesThreeDimensionalFacing())
+                last.Y = _position.Y;
+        }
+        turn.Prepare(_position, last, Forward, _rotation, direction, explicitFacing);
+    }
+
+    private Vector3d FrameFacing(bool explicitFacing)
+    {
+        // Travel only fills an idle slot. Explicit facing replaces both slots on acceptance.
+        bool allowed = explicitFacing ? Turning!.CanTurn : FaceMovement && Turning!.CanStartAutomaticTurn;
+        return allowed && TryGetTurnDirection(_frameRequest, out var direction) ? direction : default;
     }
 
     /// <summary>

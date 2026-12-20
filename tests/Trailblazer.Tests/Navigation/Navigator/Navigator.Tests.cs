@@ -71,6 +71,9 @@ public class NavigatorTests : IDisposable
             var events = motor.Events;
             var state = motor.CurrentState;
             var record = SerializationUtility.SerializeRecord(actor, memoryPack);
+            var turning = actor.Turning!;
+            var turnRecord = SerializationUtility.SerializeRecord(turning, memoryPack);
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(turning, turnRecord, memoryPack));
             var motorRecord = SerializationUtility.SerializeRecord(motor, memoryPack);
             var handlerRecord = SerializationUtility.SerializeRecord(motor.Handler, memoryPack);
             foreach (var module in handler.GetLocomotions())
@@ -84,6 +87,7 @@ public class NavigatorTests : IDisposable
             Assert.Null(motor.Handler.Jump);
             SerializationUtility.PopulateRecord(actor, record, memoryPack);
             Assert.Same(motor, actor.Motor);
+            Assert.Same(turning, actor.Turning);
             Assert.Same(handler, motor.Handler);
             Assert.Same(events, motor.Events);
             Assert.Same(state, motor.CurrentState);
@@ -216,7 +220,7 @@ public class NavigatorTests : IDisposable
             Assert.False(navigator.Motor.TraversalInProgress);
             Assert.True(navigator.Motor.IsFalling);
             var accepted = navigator.Position;
-            navigator.CommitFrameMotion();
+            Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
             Assert.Equal(accepted, navigator.Position);
             Assert.False(navigator.FrameRequest.IsRequestingJump);
             TestWorld.Context.LateSimulate();
@@ -381,6 +385,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
+        navigator.CommitFrameMotion();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right),
             "omitting optional water locomotion must not pitch surface-facing movement vertically");
     }
@@ -401,6 +406,37 @@ public class NavigatorTests : IDisposable
 
         turnDirection.Should().Be(Vector3d.Right,
             "losing support during a surface route must not pitch a world-Y-up body into the terrain");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CollisionFacingUsesVerticalTravelOnlyWhenFlying(bool flying)
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        try
+        {
+            var turn = actor.Turning!;
+            var travel = Vector3d.Up + Vector3d.Right;
+            actor.FaceMovement = false;
+            actor.SetAirborne(updateMotorState: true);
+            actor.SetTestPosition(travel, syncLastPosition: false);
+            actor.NotifyCollision();
+            actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, isRequestingFlight: flying);
+            TestWorld.Context.Simulate();
+            actor.Simulate();
+            Assert.False(turn.HasPendingTurn);
+            actor.CommitFrameMotion();
+            Assert.True(turn.HasPendingTurn);
+            TestWorld.Context.LateSimulate();
+
+            TestWorld.Context.Simulate();
+            actor.Simulate();
+            actor.CommitFrameMotion();
+            Assert.Equal(FixedQuaternion.FromDirection(flying ? travel : Vector3d.Right), turn.TargetRotation);
+            TestWorld.Context.LateSimulate();
+        }
+        finally { actor.Reset(); }
     }
 
     [Fact]
@@ -425,8 +461,8 @@ public class NavigatorTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => navigator.ReplaceTrekCondition(
             new TrekCondition { Medium = TraversalMedium.Solid }, updateMotorState: true));
         Assert.Equal(TraversalMedium.Gas, navigator.FrameCondition.Medium);
-        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(flightDirection));
         navigator.CommitFrameMotion();
+        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(flightDirection));
         TestWorld.Context.LateSimulate();
         motor.HasPendingFlight.Should().BeFalse();
         motor.IsFlying.Should().BeTrue();
@@ -461,8 +497,8 @@ public class NavigatorTests : IDisposable
 
         motor.IsFlying.Should().BeTrue();
         motor.HasPendingFlight.Should().BeFalse();
-        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
         navigator.CommitFrameMotion();
+        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
         TestWorld.Context.LateSimulate();
         motor.IsFlying.Should().BeFalse();
         navigator.Reset();
@@ -494,8 +530,8 @@ public class NavigatorTests : IDisposable
 
         motor.IsClimbing.Should().BeFalse();
         motor.HasPendingClimb.Should().BeTrue();
-        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(climbDirection));
         navigator.CommitFrameMotion();
+        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(climbDirection));
         TestWorld.Context.LateSimulate();
         motor.HasPendingClimb.Should().BeFalse();
         motor.IsClimbing.Should().BeTrue();
@@ -530,8 +566,8 @@ public class NavigatorTests : IDisposable
 
         motor.IsClimbing.Should().BeTrue();
         motor.HasPendingClimb.Should().BeFalse();
-        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
         navigator.CommitFrameMotion();
+        turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
         TestWorld.Context.LateSimulate();
         motor.IsClimbing.Should().BeFalse();
         navigator.Reset();
@@ -638,6 +674,7 @@ public class NavigatorTests : IDisposable
         navigator.Simulate();
 
         motor.Handler.Water!.IsSwimming.Should().BeTrue();
+        navigator.CommitFrameMotion();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(swimDirection));
     }
 
@@ -666,6 +703,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
+        navigator.CommitFrameMotion();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
     }
 
@@ -683,6 +721,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
+        navigator.CommitFrameMotion();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(facingDirection));
     }
 
@@ -1068,6 +1107,7 @@ public class NavigatorTests : IDisposable
         navigator.ApplyGuidedTrekRequest(query);
         navigator.Simulate();
         NavigationTransitionInstruction pending = navigator.PendingTransition!.Value;
+        navigator.CommitFrameMotion();
         int leaseLimit = TrailblazerWorldContextSettings.Default.MaxConcurrentSnapshotLeases;
         var pressure = new NavigationWorldGraphLease[leaseLimit];
         try
@@ -2751,6 +2791,106 @@ public class NavigatorTests : IDisposable
     }
 
     [Fact]
+    public void AbortingAnExplicitRetargetLeavesTheActiveTurnAndSuccessorIntact()
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        var turn = actor.Turning!;
+        try
+        {
+            var right = FixedQuaternion.FromDirection(Vector3d.Right);
+            turn.RetargetTurnDirection(actor.Forward, Vector3d.Right, Fixed64.One);
+            turn.RequestTurnDirection(actor.Forward, Vector3d.Left, Fixed64.One);
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Fast, Vector3d.Backward);
+            actor.Simulate();
+            Assert.NotEqual(actor.Rotation, actor.ProposedRotation);
+            Assert.Equal(FixedQuaternion.Identity, actor.Rotation);
+            Assert.Equal(Vector3d.Forward, actor.Forward);
+            Assert.Equal(right, turn.TargetRotation);
+            Assert.False(turn.TargetReached);
+            Assert.True(turn.HasPendingTurn);
+            Assert.Throws<InvalidOperationException>(actor.Simulate);
+            Assert.Throws<InvalidOperationException>(turn.AbortTurn);
+            Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(actor.ProposedRotation));
+            actor.AbortFrameMotion();
+            actor.AbortFrameMotion();
+            Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion);
+            Assert.False(turn.IsTurnPrepared);
+            Assert.False(actor.Motor!.TraversalInProgress);
+            Assert.Equal(right, turn.TargetRotation);
+            Assert.True(turn.HasPendingTurn);
+
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Fast);
+            actor.Simulate();
+            Assert.Equal(right, actor.ProposedRotation);
+            Assert.Throws<ArgumentException>(() => actor.AcceptRotation(FixedQuaternion.Zero));
+            Assert.True(turn.IsTurnPrepared);
+            actor.AcceptRotation(FixedQuaternion.Identity, collision: true);
+            Assert.False(turn.TargetReached);
+            Assert.True(turn.HasPendingTurn);
+            actor.Simulate();
+            actor.CommitFrameMotion();
+            Assert.True(turn.TargetReached);
+            Assert.True(turn.HasPendingTurn);
+            actor.AbortFrameMotion();
+            Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion);
+            actor.Simulate();
+            actor.CommitFrameMotion();
+            Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Left), actor.Rotation);
+        }
+        finally { actor.Reset(); }
+    }
+
+    [Fact]
+    public void PreparationFailureCanRetryButAPublishedPoseCannotCommitAgain()
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        var turn = actor.Turning!;
+        try
+        {
+            actor.SetTestPosition(Vector3d.Right, syncLastPosition: false);
+            actor.NotifyCollision();
+            var failure = new InvalidOperationException("host callback");
+            turn.CanTurnOnCollision = () =>
+            {
+                Assert.Throws<InvalidOperationException>(actor.Simulate);
+                Assert.Throws<InvalidOperationException>(actor.AbortFrameMotion);
+                throw failure;
+            };
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(actor.Simulate));
+            Assert.False(actor.Motor!.TraversalInProgress);
+            turn.CanTurnOnCollision = null;
+            actor.Simulate();
+            Assert.False(turn.HasPendingTurn);
+            actor.CommitFrameMotion();
+            Assert.True(turn.HasPendingTurn);
+            turn.TurnRate = (Fixed64)TestWorld.Context.FrameRate;
+            actor.Simulate();
+            var right = FixedQuaternion.FromDirection(Vector3d.Right);
+            actor.OnCheckCondition = () =>
+            {
+                Assert.Equal(right, actor.Rotation);
+                Assert.Equal(right.Rotate(Vector3d.Forward), actor.Forward);
+                Assert.True(turn.TargetReached);
+                Assert.False(turn.HasPendingTurn);
+                Assert.False(turn.IsTurnPrepared);
+                Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion);
+                Assert.Throws<InvalidOperationException>(actor.Reset);
+                Assert.Throws<InvalidOperationException>(() => actor.AddPositionDelta(Vector3d.Right));
+                Assert.Throws<InvalidOperationException>(() => actor.Initialize(new TrekCondition()));
+                throw failure;
+            };
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion));
+            Assert.Equal(right, actor.Rotation);
+            Assert.False(actor.Motor.TraversalInProgress);
+            Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion);
+            actor.OnCheckCondition = null;
+            actor.Simulate();
+            actor.CommitFrameMotion();
+        }
+        finally { actor.Reset(); }
+    }
+
+    [Fact]
     public void GuidedMovementLeavesExplicitTurnsAndTheirSuccessorsAlone()
     {
         (Vector3d start, _, Vector3d end) = PublishGraphLine(bakeVersion: 1);
@@ -2848,6 +2988,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
+        navigator.CommitFrameMotion();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
     }
 
@@ -2863,6 +3004,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
+        navigator.CommitFrameMotion();
         navigator.Rotation.Should().Be(FixedQuaternion.Identity);
         turning.TargetReached.Should().BeTrue();
     }
@@ -2879,6 +3021,7 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
+        navigator.CommitFrameMotion();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
     }
 
@@ -2923,9 +3066,9 @@ public class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
         navigator.Simulate();
 
+        navigator.CommitFrameMotion();
         turning.TargetReached.Should().BeFalse();
         turning.TargetRotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Right));
-        navigator.CommitFrameMotion();
     }
 
     [Fact]
@@ -3461,7 +3604,7 @@ public class NavigatorTests : IDisposable
         observed.Value.AreaPolicy.Should().Be(new NavigationAreaPolicyKey("navigator-test", 1));
         observed.Value.SimulationFrame.Should().Be(TestWorld.Context.FrameCount);
 
-        navigator.CommitFrameMotion();
+        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
         notifications.Should().Be(1);
 
         navigator.AddPositionDelta(middle - start);

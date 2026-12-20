@@ -209,7 +209,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <summary>
     /// Gets the derived world-space foot point used by navigation and locomotion.
     /// </summary>
-    public Vector3d FootPosition => Position + Vector3d.Down * BodyShape.RootToFootOffsetY;
+    public Vector3d FootPosition => new(_position.X, _position.Y - BodyShape.RootToFootOffsetY, _position.Z);
 
     /// <summary>
     /// Gets the opt-in heightmap grounding settings owned by this navigator.
@@ -277,7 +277,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         _context = context;
         _steering?.BindContext(context);
         _motor?.BindMotorContext(context);
-        _turning?.BindContext(context);
+        _turning?.BindTurnContext(context);
     }
 
     /// <summary>
@@ -402,6 +402,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     public virtual void Initialize(TrekCondition condition)
     {
+        RequireOutsideFrame();
         TrailblazerWorldContext context = RequireContext();
         _motor?.Handler.RequireClosedTraversal();
 
@@ -419,7 +420,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         }
         _motor.InitializeVelocity(Velocity);
 
-        _turning = new NavTurning(context, Radius);
+        _turning = new NavTurning(context, Radius) { NavigatorOwned = true };
 
         CheckVoxelOccupancy(true);
 
@@ -450,10 +451,15 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <exception cref="InvalidOperationException">Reset was requested during a traversal callback or notification or a removal callback registered the retiring identity again.</exception>
     public virtual void Reset()
     {
+        // A direct occupancy retry has no pending motor or turn. GridForge's
+        // registration diagnostic can still retire that actor synchronously.
+        if (_motionPhase != MotionPhase.DirectOccupancy)
+            RequireOutsideFrame();
         if (_context != null && !_context.IsDisposed && _context.World.IsActive)
             RetireOccupantIdentity(_context.World);
 
         DiscardPreparedMotion();
+        _motionConsumed = false;
         FaceMovement = true;
         _frameCondition.Reset();
         _motor?.CurrentState.Restore(_frameCondition, null);
@@ -483,9 +489,27 @@ public abstract partial class Navigator : INavigate, IRecordable
             message: "A callback registered the retiring Navigator again. Clear its registrations before retrying.");
     }
 
-    private void DiscardPreparedMotion()
+    private enum MotionPhase : byte { Idle, Preparing, Committing, DirectOccupancy }
+
+    private MotionPhase _motionPhase;
+    private bool _motionConsumed;
+
+    private void RequireOutsideFrame() =>
+        ChronicleGuard.ThrowIfTrue(_motionPhase != MotionPhase.Idle, message: "Cannot reenter a Navigator frame callback.");
+
+    /// <summary>Discards queued motion and the turn proposal. Hosts own rollback of external physics.</summary>
+    public virtual void AbortFrameMotion()
+    {
+        RequireOutsideFrame();
+        DiscardPreparedMotion();
+    }
+
+    /// <summary>Releases the prepared frame if an adapter cannot submit its requested pose.</summary>
+    protected void DiscardPreparedMotion()
     {
         _motor?.DiscardTraversal();
+        _motionConsumed |= _turning?.IsTurnPrepared == true;
+        _turning?.Discard();
         _positionDelta = Vector3d.Zero;
         _locomotionDisplacement = Vector3d.Zero;
         _rotationDelta = FixedQuaternion.Identity;
@@ -517,7 +541,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     #region Simulation Lifecycle
 
     /// <summary>
-    /// Runs simulation logic for this object (input handling, steering, etc.).
+    /// Prepares guidance, motor displacement and a turn without publishing the proposed pose.
     /// </summary>
     public virtual void Simulate()
     {
@@ -525,32 +549,30 @@ public abstract partial class Navigator : INavigate, IRecordable
             !IsActive,
             message: "Navigator must be Setup and Initialized before Simulate().");
 
-        // A motor callback must not advance guidance or turning a second time during commit.
-        ValidatePendingFrameMotion();
-
-        Vector3d heading = Vector3d.Zero;
-        if (IsGuided)
+        RequireOutsideFrame();
+        Motor!.RequireIdleEvents();
+        ChronicleGuard.ThrowIfTrue(Motor.TraversalInProgress,
+            message: "Commit or abort the prepared Navigator frame before preparing another.");
+        _motionPhase = MotionPhase.Preparing;
+        try
         {
-            if (_pendingTransition is NavigationTransitionInstruction pending)
-            {
-                if (Steering!.PendingTransitionGuideStatus == NavigationGuideStatus.Stale)
-                    Steering.StopMove();
-                else
-                    ApplyTransitionLocomotionHints(pending.LocomotionHints, pending: true);
-            }
-            else
-            {
-                heading = Steering!.GetHeading(this, out NavigationTransitionInstruction? transition);
-                if (transition.HasValue)
-                {
-                    _pendingTransition = transition;
-                    _acceptedTransitionLanding = false;
-                    ApplyTransitionLocomotionHints(transition.Value.LocomotionHints, pending: true);
-                    heading = Vector3d.Zero;
-                }
-            }
+            PrepareMotion();
+            _motionConsumed = false;
         }
+        catch
+        {
+            DiscardPreparedMotion();
+            throw;
+        }
+        finally
+        {
+            _motionPhase = MotionPhase.Idle;
+        }
+    }
 
+    private void PrepareMotion()
+    {
+        Vector3d heading = IsGuided ? PrepareGuidance() : Vector3d.Zero;
         _frameRequest.SetTransientState(
              origin: Position,
              footPosition: FootPosition,
@@ -560,32 +582,20 @@ public abstract partial class Navigator : INavigate, IRecordable
 
         MaskUnsupportedNavigationRequests();
 
-        if (Motor!.TryTraversal(
-                _frameRequest,
-                IsGuided && !_pendingTransition.HasValue
-                    ? Steering!.TransitionApproachTarget : null,
-                out Vector3d locomotionDisplacement,
-                out Vector3d platformDisplacement,
-                out FixedQuaternion platformRotationDelta))
-        {
-            AddLocomotionDisplacement(locomotionDisplacement);
-            AddPositionDelta(platformDisplacement);
-            ApplyRotationDelta(platformRotationDelta);
-        }
+        // The initialized, idle motor belongs to this Navigator. Duplicate
+        // preparation was rejected before guidance could advance.
+        Motor!.TryTraversal(
+            _frameRequest,
+            IsGuided && !_pendingTransition.HasValue
+                ? Steering!.TransitionApproachTarget : null,
+            out Vector3d locomotionDisplacement,
+            out Vector3d platformDisplacement,
+            out FixedQuaternion platformRotationDelta);
+        AddLocomotionDisplacement(locomotionDisplacement);
+        AddPositionDelta(platformDisplacement);
+        ApplyRotationDelta(platformRotationDelta);
 
-        RequestFrameTurn();
-
-        Vector3d turnPosition = _position;
-        Vector3d lastTurnPosition = _lastPosition;
-        if (!UsesThreeDimensionalFacing())
-            lastTurnPosition.Y = turnPosition.Y;
-        if (Turning!.TrySimulateTurn(
-                turnPosition,
-                lastTurnPosition,
-                Forward,
-                _rotation,
-                out FixedQuaternion appliedRotation))
-            _rotation = appliedRotation;
+        PrepareFrameTurn();
     }
 
     /// <summary>
@@ -599,7 +609,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// If a voxel is full, the accepted pose and cell stand. The exited ticket is released
     /// and registration retries on the next commit, including at rest.
     /// Hosts resolving collisions can pass the accepted pose and external contribution to
-    /// <see cref="CommitResolvedMotion"/> from their override.
+    /// <see cref="CommitResolvedMotion(Vector3d, Vector3d, FixedQuaternion, bool)"/> from their override.
     /// </remarks>
     public virtual void CommitFrameMotion() =>
         CommitResolvedMotion(_position + (_positionDelta + _locomotionDisplacement), _positionDelta);
@@ -612,29 +622,57 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </param>
     /// <remarks>Call once in place of the base commit. A jump notification failure propagates after commitment.</remarks>
     protected void CommitResolvedMotion(Vector3d acceptedPosition, Vector3d acceptedExternalDisplacement)
+        => CommitResolvedMotion(acceptedPosition, acceptedExternalDisplacement, GetPendingFrameRotation());
+
+    /// <summary>
+    /// Publishes the accepted position and rotation together. Supply accepted external travel separately
+    /// from motor travel. A collision signal applies to the next step. Observer failures do not undo acceptance.
+    /// </summary>
+    protected void CommitResolvedMotion(Vector3d acceptedPosition, Vector3d acceptedExternalDisplacement,
+        FixedQuaternion acceptedRotation, bool notifyCollision = false)
     {
-        ChronicleGuard.ThrowIfTrue(
-            !IsActive,
+        RequireOutsideFrame();
+        ChronicleGuard.ThrowIfTrue(!IsActive,
             message: "Navigator must be Setup and Initialized before CommitFrameMotion().");
-
+        ChronicleGuard.ThrowIfTrue(_motionConsumed,
+            message: "This prepared frame was already committed or aborted.");
         ValidatePendingFrameMotion();
-
-        FixedQuaternion rotation = GetPendingFrameRotation();
-
-        _lastPosition = _position;
-        _position = acceptedPosition;
-        _rotation = rotation;
-        _rotationDelta = FixedQuaternion.Identity;
-
-        if (_rotation != FixedQuaternion.Identity)
-            Forward = _rotation.Rotate(Vector3d.Forward);
-        else
-            Forward = Vector3d.Forward;
-
-        CheckTrekCondition();
-
-        Vector3d previousVelocity = _velocity;
         TrailblazerWorldContext context = RequireContext();
+        ChronicleGuard.ThrowIfArgument(acceptedRotation == FixedQuaternion.Zero, nameof(acceptedRotation),
+            "The accepted rotation must be nonzero.");
+
+        _motionPhase = MotionPhase.Committing;
+        try
+        {
+            _motionConsumed = Turning!.IsTurnPrepared;
+            if (_motionConsumed)
+                Turning.Accept(acceptedRotation);
+            _lastPosition = _position;
+            _position = acceptedPosition;
+            _rotation = acceptedRotation;
+            _rotationDelta = FixedQuaternion.Identity;
+            Forward = _rotation == FixedQuaternion.Identity ? Vector3d.Forward : _rotation.Rotate(Vector3d.Forward);
+            if (notifyCollision)
+                NotifyCollision();
+
+            CheckTrekCondition();
+            CompleteMotion(context, acceptedExternalDisplacement);
+        }
+        finally
+        {
+            _motionPhase = MotionPhase.Idle;
+            // A throwing host condition can leave the motor open after the pose was published.
+            if (Motor!.TraversalInProgress)
+            {
+                DiscardPreparedMotion();
+                _motionConsumed = true;
+            }
+        }
+    }
+
+    private void CompleteMotion(TrailblazerWorldContext context, Vector3d acceptedExternalDisplacement)
+    {
+        Vector3d previousVelocity = _velocity;
         Fixed64 invDelta = context.InvDeltaTime;
         _velocity = (Position - LastPosition) * invDelta;
         _speed = _velocity != Vector3d.Zero ? _velocity.Magnitude : Fixed64.Zero;
@@ -680,6 +718,8 @@ public abstract partial class Navigator : INavigate, IRecordable
                 && medium == held.DestinationMedium
                 && (medium != TraversalMedium.Solid || Motor!.HasWalkableSupport);
 
+        if (!_motionConsumed)
+            _motionPhase = MotionPhase.DirectOccupancy;
         PublishCommittedCell(medium);
     }
 
@@ -695,13 +735,14 @@ public abstract partial class Navigator : INavigate, IRecordable
     }
 
     /// <summary>Computes the orientation that the pending frame would publish.</summary>
-    /// <returns>The current orientation composed with the queued rotation delta.</returns>
+    /// <returns>The proposed voluntary orientation multiplied by the queued rotation delta.</returns>
     /// <exception cref="InvalidOperationException">The resulting quaternion is zero.</exception>
     protected FixedQuaternion GetPendingFrameRotation()
     {
+        var voluntary = _turning?.IsTurnPrepared == true ? _turning.Proposal : _rotation;
         FixedQuaternion rotation = _rotationDelta == FixedQuaternion.Identity
-            ? _rotation
-            : _rotation * _rotationDelta;
+            ? voluntary
+            : voluntary * _rotationDelta;
         ChronicleGuard.ThrowIfTrue(rotation == FixedQuaternion.Zero,
             message: "The pending rotation cannot be represented as a nonzero quaternion.");
         return rotation;
@@ -736,8 +777,8 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         if (delta == Vector3d.Zero) return;
 
+        BeginQueuedMotion();
         _positionDelta += delta;
-        _lastPosition += delta;
     }
 
     /// <summary>
@@ -755,6 +796,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         FixedQuaternion accumulated = _rotationDelta * delta;
         ChronicleGuard.ThrowIfArgument(accumulated == FixedQuaternion.Zero, nameof(delta),
             "The rotation delta must compose to a nonzero quaternion.");
+        BeginQueuedMotion();
         _rotationDelta = accumulated;
     }
 
@@ -771,7 +813,15 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         if (displacement == Vector3d.Zero) return;
 
+        BeginQueuedMotion();
         _locomotionDisplacement += displacement;
+    }
+
+    private void BeginQueuedMotion()
+    {
+        ChronicleGuard.ThrowIfTrue(_motionPhase >= MotionPhase.Committing,
+            message: "Queue motion outside a commit callback.");
+        _motionConsumed = false;
     }
 
     #endregion

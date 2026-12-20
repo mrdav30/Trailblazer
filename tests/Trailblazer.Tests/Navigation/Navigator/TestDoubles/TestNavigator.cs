@@ -46,6 +46,13 @@ internal sealed class TestNavigator : Navigator
     {
     }
 
+    public FixedQuaternion ProposedRotation => GetPendingFrameRotation();
+
+    public Action? OnCheckCondition { get; set; }
+
+    public void AcceptRotation(FixedQuaternion accepted, bool collision = false) =>
+        CommitResolvedMotion(RequestedFramePosition, _positionDelta, accepted, collision);
+
     public TrekRequest FrameRequest => _frameRequest;
 
     public TrekCondition FrameCondition => _frameCondition;
@@ -105,6 +112,7 @@ internal sealed class TestNavigator : Navigator
 
     public override void CheckTrekCondition()
     {
+        OnCheckCondition?.Invoke();
         if (_acceptedTestSurfaceLevel is not Fixed64 surfaceLevel)
             return;
 

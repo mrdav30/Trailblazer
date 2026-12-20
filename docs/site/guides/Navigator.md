@@ -18,6 +18,27 @@ successor. To play a sequence instead, leave that input empty and use
 [buffered turns](NavTurning.md#buffered-and-active-state). Turning pauses when
 `CanTurn` is false. `Reset()` restores automatic movement facing.
 
+## Resolve a spatial turn
+
+Read `Rotation`, `Forward` and `Turning` together after `CommitFrameMotion()`.
+During `Simulate()` the controller prepares one proposal. A host can accept the
+position while blocking rotation or do the reverse. A blocked final turn retries
+before the next queued turn starts.
+
+The base controller accepts the proposed rotation in full. In a custom adapter,
+submit `GetPendingFrameRotation()` after `base.Simulate()`. This already
+includes the carrier rotation, composed as voluntary rotation multiplied by
+platform delta. In your commit override, call `ValidatePendingFrameMotion()`
+before changing host state, then
+`CommitResolvedMotion(position, externalTravel, rotation, notifyCollision)` with
+the accepted values. Use the two-argument overload only if the entire proposed
+rotation was accepted.
+
+Commit once. If submission fails, call `AbortFrameMotion()` before retrying.
+This discards the turn and queued motion. The host owns any external rollback. A
+movement observer that throws has already seen the accepted pose. Do not commit
+it again.
+
 ## Follow an actor from a ferry to shore
 
 What happens when the route says “climb out” but the actor is still swimming?

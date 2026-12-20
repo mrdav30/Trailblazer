@@ -10,14 +10,53 @@ namespace Trailblazer.Gravitas.Tests;
 public sealed class GravitasNavigator3DWaterTests
 {
     [Fact]
+    public void ClockResetDuringSurfaceLookupCannotPublishSupportOrFacing()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        using var actor = world.CreateActor(profile: Swimmer(world), waterSurface: root =>
+        {
+            world.Trailblazer.Reset();
+            return root.Y;
+        });
+        var navigator = actor.Navigator;
+        var committed = navigator.Rotation;
+        var support = navigator.SupportStatus;
+        navigator.Turning!.RetargetTurnDirection(navigator.Forward, Vector3d.Forward, Fixed64.One);
+        world.Prepare(actor);
+        world.Gravitas.LateSimulate();
+
+        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        navigator.AbortFrameMotion();
+        Assert.Equal(support, navigator.SupportStatus);
+        Assert.Equal(committed, navigator.Rotation);
+        Assert.False(navigator.Turning.TargetReached);
+    }
+
+    [Fact]
     public void FailedSurfaceLookupCanRetryTheSameResolvedMotion()
     {
         using var world = new GravitasNavigatorScenarioFixture(addWall: false);
         var failure = new InvalidOperationException("Pool lookup failed.");
-        bool unavailable = true;
+        Action? beforeLookup = null;
         using var actor = world.CreateActor(profile: Swimmer(world),
-            waterSurface: root => unavailable ? throw failure : root.Y);
+            waterSurface: root =>
+            {
+                beforeLookup?.Invoke();
+                return root.Y;
+            });
         var navigator = actor.Navigator;
+        var initial = navigator.Rotation;
+        var snapshot = GravitasRecordSnapshot.Save(navigator, memoryPack: false);
+        beforeLookup = () =>
+        {
+            beforeLookup = null;
+            Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            Assert.Throws<InvalidOperationException>(navigator.AbortFrameMotion);
+            Assert.Throws<InvalidOperationException>(navigator.Reset);
+            Assert.Throws<InvalidOperationException>(() => GravitasRecordSnapshot.Load(navigator, snapshot));
+            throw failure;
+        };
+        navigator.Turning!.RetargetTurnDirection(navigator.Forward, Vector3d.Forward, Fixed64.One);
         navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
         world.Prepare(actor);
         world.Gravitas.LateSimulate();
@@ -25,12 +64,15 @@ public sealed class GravitasNavigator3DWaterTests
         Assert.NotEqual(Vector3d.Zero, travel);
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
         Assert.Equal(world.StartRoot, navigator.Position);
+        Assert.Equal(initial, navigator.Rotation);
+        Assert.False(navigator.Turning.TargetReached);
         Assert.True(navigator.Motor!.TraversalInProgress);
 
-        unavailable = false;
         navigator.CommitFrameMotion();
         world.Trailblazer.LateSimulate();
         Assert.Equal(actor.Body.Position3d, navigator.Position);
+        Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+        Assert.True(navigator.Turning.TargetReached);
         Assert.Equal(travel * 32, navigator.Velocity);
         Assert.True(navigator.Motor.IsInLiquid);
         Assert.False(navigator.Motor.TraversalInProgress);

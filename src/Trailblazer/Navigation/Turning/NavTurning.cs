@@ -115,6 +115,13 @@ public partial class NavTurning : IRecordable
     /// </summary>
     public void BindContext(TrailblazerWorldContext context)
     {
+        RequireStandalone();
+        BindTurnContext(context);
+    }
+
+    internal void BindTurnContext(TrailblazerWorldContext context)
+    {
+        RequireNoProposal();
         TrailblazerWorldContext.ThrowIfUnusable(context);
         _context = context;
     }
@@ -153,59 +160,11 @@ public partial class NavTurning : IRecordable
         FixedQuaternion rotation,
         out FixedQuaternion appliedRotation)
     {
-        appliedRotation = FixedQuaternion.Identity;
-        if (!CanTurn)
-            return false;
-
-        if (TargetReached)
-        {
-            if (!_pendingTarget.HasValue)
-            {
-                CheckAutoTurn(position, lastPosition, forward);
-                return false;
-            }
-
-            StartTurn(_pendingTarget.Value, _pendingInterpolation);
-        }
-
-        var t = _activeInterpolation > Fixed64.Zero
-            ? _activeInterpolation
-            : FixedMath.Clamp(TurnRate * DeltaTime, Fixed64.Zero, Fixed64.One);
-        var next = FixedQuaternion.Slerp(rotation, TargetRotation, t);
-
-        if (FixedQuaternion.Angle(next, TargetRotation) <= _arriveThresholdAngle)
-        {
-            appliedRotation = TargetRotation;
-            StopTurn();
-        }
-        else
-            appliedRotation = next;
-
-        return true;
-    }
-
-    /// <summary>
-    /// Checks if a recent collision and sufficient movement warrant buffering an auto-turn, and buffers it if so.
-    /// </summary>
-    private void CheckAutoTurn(
-        Vector3d position,
-        Vector3d lastPosition,
-        Vector3d curDirection)
-    {
-        if (!_isColliding) return;
-
-        Vector3d delta = position - lastPosition;
-        if (delta.MagnitudeSquared < GetCollisionTurnThreshold())
-        {
-            // keep _isColliding true so we retry next frame
-            return;
-        }
-
-        if (!AllowCollisionTurn())
-            return;
-
-        _isColliding = false;
-        RequestTurnDirection(curDirection, delta);
+        var proposal = PrepareTurn(position, lastPosition, forward, rotation);
+        bool turning = _step is Step.Active or Step.Start;
+        appliedRotation = turning ? proposal : FixedQuaternion.Identity;
+        Accept(proposal);
+        return turning;
     }
 
     // Recheck after calling the host. It may cancel, pause or submit a higher-priority turn.
@@ -230,6 +189,7 @@ public partial class NavTurning : IRecordable
         Vector3d targetDirection,
         Fixed64? interpolation = null)
     {
+        RequireNoProposal();
         if (!NeedsTurn(curDirection, targetDirection))
             return;
 
@@ -246,12 +206,13 @@ public partial class NavTurning : IRecordable
         Vector3d targetDirection,
         Fixed64? interpolation = null)
     {
-        if (!TryMeasureAngle(curDirection, targetDirection, out var angle))
+        RequireNoProposal();
+        if (!TryCheckAlignment(curDirection, targetDirection, _minTurnRequiredAngle, out bool aligned))
             return;
 
         StartTurn(FixedQuaternion.FromDirection(targetDirection), ClampOverride(interpolation));
         _isColliding = false;
-        if (angle <= _minTurnRequiredAngle)
+        if (aligned)
             StopTurn();
     }
 
@@ -272,8 +233,8 @@ public partial class NavTurning : IRecordable
         Vector3d currentForward,
         Vector3d targetDirection,
         Fixed64? minAngle = null) =>
-        TryMeasureAngle(currentForward, targetDirection, out var angle)
-        && angle > (minAngle ?? _minTurnRequiredAngle);
+        TryCheckAlignment(currentForward, targetDirection, minAngle ?? _minTurnRequiredAngle, out bool aligned)
+        && !aligned;
 
     /// <summary>
     /// Checks two nonzero directions against a tolerance in degrees, independent of turn requests.
@@ -281,27 +242,33 @@ public partial class NavTurning : IRecordable
     /// </summary>
     public static bool IsAligned(
         Vector3d currentForward, Vector3d targetDirection, Fixed64? toleranceDegrees = null) =>
-        TryMeasureAngle(currentForward, targetDirection, out var angle)
-        && angle <= (toleranceDegrees ?? _minTurnRequiredAngle);
+        TryCheckAlignment(currentForward, targetDirection, toleranceDegrees ?? _minTurnRequiredAngle, out bool aligned)
+        && aligned;
 
-    private static bool TryMeasureAngle(Vector3d forward, Vector3d target, out Fixed64 angle)
+    private static bool TryCheckAlignment(Vector3d forward, Vector3d target, Fixed64 tolerance, out bool aligned)
     {
-        angle = default;
+        aligned = false;
         if (forward == Vector3d.Zero || target == Vector3d.Zero)
             return false;
 
-        // A dot product alone can round to one for distinct headings. The cross product
-        // retains the small angle without introducing roll from independent rotations.
         forward = forward.Normalized;
         target = target.Normalized;
-        angle = FixedMath.RadToDeg(FixedMath.Atan2(
-            Vector3d.Cross(forward, target).Magnitude, Vector3d.Dot(forward, target)));
+        var dot = Vector3d.Dot(forward, target);
+        // Opposite hemispheres cannot be within the tiny request threshold.
+        // A host can supply a wider tolerance, including angles beyond 90 degrees.
+        if (dot < Fixed64.Zero && tolerance == _minTurnRequiredAngle)
+            return true;
+
+        // A dot product alone can round to one for distinct headings.
+        aligned = FixedMath.RadToDeg(FixedMath.Atan2(
+            Vector3d.Cross(forward, target).Magnitude, dot)) <= tolerance;
         return true;
     }
 
     /// <summary>Ends only the active interpolation. A buffered successor can start on the next enabled step.</summary>
     public void StopTurn()
     {
+        RequireNoProposal();
         TargetReached = true;
         _activeInterpolation = Fixed64.Zero;
     }
@@ -320,12 +287,16 @@ public partial class NavTurning : IRecordable
     /// </summary>
     public void NotifyCollision()
     {
+        RequireNoProposal();
         _isColliding = true;
     }
 
     /// <inheritdoc />
     public void RecordData(IChronicler chronicler)
     {
+        RequireNoProposal();
+        if (chronicler.Mode == SerializationMode.Loading)
+            RequireStandalone();
         int schemaVersion = 1;
         Fixed64 activeInterpolation = _activeInterpolation;
         bool canTurn = CanTurn;
@@ -354,6 +325,7 @@ public partial class NavTurning : IRecordable
             ValidateOverride(pendingInterpolation, pendingTarget.HasValue);
             ChronicleGuard.ThrowIfTrue(targetRotation == FixedQuaternion.Zero || pendingTarget == FixedQuaternion.Zero,
                 message: "Serialized turn rotations must be nonzero.");
+            HasLoadedRecord = true;
             _activeInterpolation = activeInterpolation;
             CanTurn = canTurn;
             TurnRate = turnRate;
@@ -363,6 +335,20 @@ public partial class NavTurning : IRecordable
             _pendingInterpolation = pendingInterpolation;
             _isColliding = isColliding;
         }
+    }
+
+    internal bool HasLoadedRecord { get; private set; }
+
+    internal void RestoreValidatedTurn(NavTurning staged)
+    {
+        CanTurn = staged.CanTurn;
+        TurnRate = staged.TurnRate;
+        TargetReached = staged.TargetReached;
+        TargetRotation = staged.TargetRotation;
+        _activeInterpolation = staged._activeInterpolation;
+        _pendingTarget = staged._pendingTarget;
+        _pendingInterpolation = staged._pendingInterpolation;
+        _isColliding = staged._isColliding;
     }
 
     private static void ValidateOverride(Fixed64 fraction, bool hasTarget) =>

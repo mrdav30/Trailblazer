@@ -40,6 +40,10 @@ public readonly partial struct TurnSettings
     /// <summary>Limit travel to a nonnegative speed in radians per second. Zero holds orientation.</summary>
     public static TurnSettings AngularSpeed(Fixed64 radiansPerSecond) => new(TurnMode.AngularSpeed, radiansPerSecond);
 
+    // A paused rate must not install a stale heading or spend a waiting request.
+    // Persistent requests may still supply their own positive speed override.
+    internal bool AcceptsFrameAim => Mode == TurnMode.Immediate || Rate > Fixed64.Zero;
+
     internal static Fixed64 OverrideRate(Fixed64? rate)
     {
         ChronicleGuard.ThrowIfArgument(rate <= Fixed64.Zero, nameof(rate),

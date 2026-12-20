@@ -205,13 +205,14 @@ rotation turns from Right toward Forward. The adapter preserves the physics
 transform's world Y, while navigation uses the map's embedding Y for occupancy.
 
 Set [`navigator.Turning.Settings`](NavTurning.md#turn-with-planar-motion) on the
-chassis. Gravitas represents the submitted angle as a quaternion. Reading it
-back can change the low bits. The adapter checks the exact represented angle on
-a final step, including when two angles encode the same orientation. On a tiny
-intermediate step (at most 0.0001°), the adapter measures conversion error and
-corrects the input once. This keeps a slow approach from repeatedly asking for
-the same representable angle. It never adds an extra physics step. The committed
-pose still uses `Body.Rotation`. A deflection retries from that angle.
+controller. It combines motor travel and turning in one submission. Gravitas
+represents the submitted angle as a quaternion. Reading it back can change the
+low bits. The adapter checks the exact represented angle on a final step,
+including when two angles encode the same orientation. On a tiny intermediate
+step (at most 0.0001°), the adapter measures conversion error and corrects the
+input once. This keeps a slow approach from repeatedly asking for the same
+representable angle. It never adds an extra physics step. The committed pose
+still uses `Body.Rotation`. A deflection retries from that angle.
 
 For a separate [planar turret](NavTurning.md#aim-a-top-down-turret), commit its
 own resolved angle. Let `GravitasNavigator2D` commit the chassis once. An

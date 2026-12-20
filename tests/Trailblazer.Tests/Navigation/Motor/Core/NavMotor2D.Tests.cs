@@ -12,35 +12,58 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotor2DTests
 {
     [Fact]
-    public void MotorOwnsTheTurnFrameAndKeepsOnlyFreshRequestsAfterReset()
+    public void MotorAloneHoldsRotationAndCommitsHostAimWithoutAWorldGuide()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default));
-        var turn = motor.Turning;
-        Assert.Equal(TurnSettings.AngularSpeed(Fixed64.One), turn.Settings);
-        Assert.Throws<InvalidOperationException>(() => turn.BindContext(context));
-        Assert.Throws<InvalidOperationException>(() => turn.TrySimulateTurn(Fixed64.Zero, out _));
-        turn.RetargetTurnDirection(Fixed64.Zero, -Vector2d.Forward);
-        context.Reset();
-        turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
+        var input = new TrekRequest2D(Vector2d.Right, false, Vector2d.Forward);
         context.Simulate();
-        var request = motor.PrepareFrameMotion(default);
-        Assert.Equal(context.DeltaTime, request.Target.RotationRadians);
-        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(Fixed64.Zero));
-        Assert.Throws<InvalidOperationException>(turn.AbortTurn);
-        motor.AbortFrameMotion();
-        Assert.True(turn.HasPendingTurn);
-        Assert.False(turn.IsTurnPrepared);
+        var request = motor.PrepareFrameMotion(input);
+        Assert.Equal(Vector2d.Right, motor.PreparedTravelHeading);
+        Assert.Null(motor.PreparedGripFacing);
+        Assert.Equal(Fixed64.Zero, request.Target.RotationRadians);
+        var resolved = new NavigationMotionResult2D(new NavigationPose2D(default, Fixed64.One),
+            NavigationSupportStatus.NotApplicable);
+        Assert.Throws<ArgumentException>(() => motor.CommitFrameMotion(resolved, Vector2d.Right));
+        motor.CommitFrameMotion(resolved);
+        Assert.Equal(Vector2d.Zero, motor.PreparedTravelHeading);
         context.LateSimulate();
 
-        turn.CanTurn = false;
         context.Simulate();
-        request = motor.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right, false));
-        Assert.True(request.Target.Center.X > Fixed64.Zero);
-        Assert.Equal(Fixed64.Zero, request.Target.RotationRadians);
-        motor.CommitFrameMotion(TopDown(request.Target.Center));
-        Assert.True(turn.HasPendingTurn);
+        Assert.Equal(Fixed64.One, motor.PrepareFrameMotion(input).Target.RotationRadians);
+        motor.AbortFrameMotion();
+        Assert.Equal(Vector2d.Zero, motor.PreparedTravelHeading);
         context.LateSimulate();
+    }
+
+    [Fact]
+    public void AbortedFrameAimLeavesBothIndependentRequestsForRetry()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default));
+        var turn = new NavTurning2D(context, motor.Mode) { Settings = TurnSettings.Immediate };
+        turn.RetargetTurnDirection(Fixed64.Zero, Vector2d.Forward);
+        turn.RequestTurnDirection(Fixed64.Zero, -Vector2d.Right);
+        context.Simulate();
+        motor.PrepareFrameMotion(default);
+        Assert.Equal(Fixed64.Zero, turn.PrepareTurn(motor.Pose.RotationRadians, Vector2d.Right));
+        motor.AbortFrameMotion();
+        turn.AbortTurn();
+        context.LateSimulate();
+
+        foreach (bool blocked in new[] { true, false })
+        {
+            context.Simulate();
+            var request = motor.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right, false));
+            var proposed = turn.PrepareTurn(motor.Pose.RotationRadians, null, motor.PreparedTravelHeading);
+            Assert.Equal(FixedMath.Atan2(Fixed64.One, Fixed64.Zero), proposed);
+            var pose = new NavigationPose2D(request.Target.Center, blocked ? Fixed64.Zero : proposed);
+            turn.CommitTurn(pose.RotationRadians);
+            motor.CommitFrameMotion(new NavigationMotionResult2D(pose, NavigationSupportStatus.NotApplicable));
+            Assert.Equal(!blocked, turn.TargetReached);
+            Assert.True(turn.HasPendingTurn);
+            context.LateSimulate();
+        }
     }
 
     [Fact]
@@ -49,19 +72,21 @@ public sealed class NavMotor2DTests
         using var context = TrailblazerWorldContext.CreateOwned();
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default));
         var direction = new Vector2d(Fixed64.One, Fixed64.FromFraction(1, 10000));
-        motor.Turning.Settings = TurnSettings.Immediate;
+        var turn = new NavTurning2D(context, motor.Mode) { Settings = TurnSettings.Immediate };
         context.Simulate();
-        Assert.Equal(default, motor.PrepareFrameMotion(new TrekRequest2D(null, false, direction)).Target);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(new NavigationPose2D(default, Fixed64.One),
-            NavigationSupportStatus.NotApplicable));
+        motor.PrepareFrameMotion(default);
+        Assert.Equal(Fixed64.Zero, turn.PrepareTurn(motor.Pose.RotationRadians, direction));
+        var deflected = new NavigationPose2D(default, Fixed64.One);
+        turn.CommitTurn(deflected.RotationRadians);
+        motor.CommitFrameMotion(new NavigationMotionResult2D(deflected, NavigationSupportStatus.NotApplicable));
         context.LateSimulate();
-        Assert.False(motor.Turning.TargetReached);
+        Assert.False(turn.TargetReached);
         context.Simulate();
-        var retry = motor.PrepareFrameMotion(default);
-        Assert.Equal(FixedMath.Atan2(direction.Y, direction.X), retry.Target.RotationRadians);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(retry.Target, NavigationSupportStatus.NotApplicable));
+        var retry = turn.PrepareTurn(motor.Pose.RotationRadians);
+        Assert.Equal(FixedMath.Atan2(direction.Y, direction.X), retry);
+        turn.CommitTurn(retry);
         context.LateSimulate();
-        Assert.True(motor.Turning.TargetReached);
+        Assert.True(turn.TargetReached);
     }
 
     [Fact]
@@ -72,13 +97,15 @@ public sealed class NavMotor2DTests
         var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.Two))
             .WithMove(new MoveLocomotion2D((Fixed64)8, Fixed64.One, maxGroundBraking: Fixed64.One));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
+        var turn = new NavTurning2D(context, motor.Mode);
+        bool faceMovement = true;
         Frame(new TrekRequest2D(Vector2d.Forward, false));
-        Assert.True(motor.Turning.TargetReached);
-        motor.Turning.Settings = TurnSettings.Immediate;
+        Assert.True(turn.TargetReached);
+        turn.Settings = TurnSettings.Immediate;
         Frame(default);
         Assert.True(motor.Velocity.Y > Fixed64.Zero);
         Assert.Equal(Fixed64.Zero, motor.Pose.RotationRadians);
-        motor.FaceMovement = false;
+        faceMovement = false;
         Frame(new TrekRequest2D(Vector2d.Forward, false));
         Assert.Equal(Fixed64.Zero, motor.Pose.RotationRadians);
         Frame(new TrekRequest2D(Vector2d.Forward, false, -Vector2d.Forward));
@@ -89,7 +116,11 @@ public sealed class NavMotor2DTests
         {
             context.Simulate();
             var request = motor.PrepareFrameMotion(input);
-            motor.CommitFrameMotion(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NotApplicable));
+            var angle = turn.PrepareTurn(motor.Pose.RotationRadians, input.Facing,
+                faceMovement ? motor.PreparedTravelHeading : default);
+            var pose = new NavigationPose2D(request.Target.Center, angle);
+            turn.CommitTurn(angle);
+            motor.CommitFrameMotion(new NavigationMotionResult2D(pose, NavigationSupportStatus.NotApplicable));
             context.LateSimulate();
         }
     }
@@ -136,13 +167,15 @@ public sealed class NavMotor2DTests
         var settings = NavigationMotorSettings2D.TopDown((Fixed64)10);
         var profile = new LocomotionProfile2D(settings).WithMove(new MoveLocomotion2D((Fixed64)20, Fixed64.One));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
-        motor.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.One);
+        var turn = new NavTurning2D(context, motor.Mode) { Settings = TurnSettings.AngularSpeed(Fixed64.One) };
         var diagonal = new TrekRequest2D(new Vector2d(Fixed64.FromFraction(3, 8), Fixed64.Half), false);
         context.Simulate();
         var request = motor.PrepareFrameMotion(diagonal);
-        request.Target.RotationRadians.Should().Be(Fixed64.Quarter);
+        turn.PrepareTurn(motor.Pose.RotationRadians, null, motor.PreparedTravelHeading).Should().Be(Fixed64.Quarter);
         request.Target.Center.Should().Be(new Vector2d(Fixed64.FromFraction(3, 4), Fixed64.One));
-        motor.CommitFrameMotion(TopDown(new Vector2d(-Fixed64.One, Fixed64.Two)));
+        var result = TopDown(new Vector2d(-Fixed64.One, Fixed64.Two));
+        turn.CommitTurn(result.Accepted.RotationRadians);
+        motor.CommitFrameMotion(result);
         context.LateSimulate();
         motor.Velocity.Should().Be(new Vector2d(-4, 8));
         motor.Handler.MoveVelocity.Should().Be(new Vector2d(0, 4));
@@ -218,19 +251,21 @@ public sealed class NavMotor2DTests
         context.SetFrameRate(4);
         var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.Two));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
-        motor.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
+        var turn = new NavTurning2D(context, motor.Mode) { Settings = TurnSettings.AngularSpeed(Fixed64.Two) };
         var input = new TrekRequest2D(Vector2d.Forward, false);
         Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(input));
 
         context.Simulate();
         var request = motor.PrepareFrameMotion(input);
         request.Target.Center.Should().Be(Vector2d.Forward * Fixed64.Half);
-        request.Target.RotationRadians.Should().Be(Fixed64.Half);
+        turn.PrepareTurn(motor.Pose.RotationRadians, null, motor.PreparedTravelHeading).Should().Be(Fixed64.Half);
         motor.Pose.Should().Be(default(NavigationPose2D));
         Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(input));
         Assert.Throws<InvalidOperationException>(() => motor.SetLocomotionProfile(profile));
         context.SetFrameRate(8);
-        motor.CommitFrameMotion(TopDown(Vector2d.Forward * Fixed64.FromFraction(1, 8)));
+        var result = TopDown(Vector2d.Forward * Fixed64.FromFraction(1, 8));
+        turn.CommitTurn(result.Accepted.RotationRadians);
+        motor.CommitFrameMotion(result);
         motor.Pose.RotationRadians.Should().Be(Fixed64.Zero);
         motor.Velocity.Should().Be(Vector2d.Forward * Fixed64.Half);
         Assert.Throws<InvalidOperationException>(() => motor.CommitFrameMotion(TopDown(default)));

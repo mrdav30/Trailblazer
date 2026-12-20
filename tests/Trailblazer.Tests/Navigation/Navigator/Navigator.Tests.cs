@@ -2791,6 +2791,56 @@ public class NavigatorTests : IDisposable
     }
 
     [Fact]
+    public void WorldResetInvalidatesSpatialMotionBeforePublishingPositionOrFacing()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var actor = CreateNavigator(Vector3d.Zero, context: context);
+        try
+        {
+            context.Simulate();
+            actor.Turning!.RequestTurnDirection(actor.Forward, Vector3d.Right, Fixed64.One);
+            actor.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Fast);
+            actor.Simulate();
+            context.World.Reset();
+            Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion);
+            actor.AbortFrameMotion();
+            Assert.Equal(Vector3d.Zero, actor.Position);
+            Assert.Equal(FixedQuaternion.Identity, actor.Rotation);
+            Assert.True(actor.Turning.HasPendingTurn);
+            Assert.False(actor.Motor!.TraversalInProgress);
+            context.LateSimulate();
+        }
+        finally { actor.Reset(); }
+    }
+
+    [Fact]
+    public void ZeroRateFrameAimPreservesTheActiveTurnAndWaitingOverride()
+    {
+        var actor = CreateNavigator(Vector3d.Zero);
+        try
+        {
+            var turn = actor.Turning!;
+            turn.Settings = TurnSettings.AngularSpeed(Fixed64.Zero);
+            turn.RetargetTurnDirection(actor.Forward, Vector3d.Right, Fixed64.One);
+            turn.RequestTurnDirection(actor.Forward, Vector3d.Left, Fixed64.One);
+
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Stationary, Vector3d.Backward);
+            actor.Simulate();
+            actor.CommitFrameMotion();
+            Assert.Equal(FixedQuaternion.Identity, actor.Rotation);
+            Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Right), turn.TargetRotation);
+            Assert.True(turn.HasPendingTurn);
+
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Stationary);
+            actor.Simulate();
+            actor.CommitFrameMotion();
+            Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Right), actor.Rotation);
+            Assert.True(turn.HasPendingTurn);
+        }
+        finally { actor.Reset(); }
+    }
+
+    [Fact]
     public void AbortingAnExplicitRetargetLeavesTheActiveTurnAndSuccessorIntact()
     {
         var actor = CreateNavigator(Vector3d.Zero);

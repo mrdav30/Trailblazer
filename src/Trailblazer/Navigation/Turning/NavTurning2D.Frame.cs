@@ -41,11 +41,11 @@ public sealed partial class NavTurning2D
         return Step.Idle;
     }
 
-    internal Fixed64 PrepareMotion(Fixed64 current, Vector2d? facing, Vector2d travel)
+    internal Fixed64 PrepareMotion(Fixed64 current, Vector2d? facing, Vector2d travel, Fixed64 delta)
     {
         _step = CanTurn ? ChooseStep(current, facing, travel) : Step.Idle;
         if (Mode == NavigationMode2D.TopDown)
-            return Propose(current, _context.DeltaTime);
+            return Propose(current, delta);
         return _step == Step.Idle ? current : _nextTarget;
     }
 
@@ -60,7 +60,7 @@ public sealed partial class NavTurning2D
             if (request != Step.Idle)
                 return request;
         }
-        if (_settings.Rate == Fixed64.Zero && _settings.Mode != TurnMode.Immediate)
+        if (!_settings.AcceptsFrameAim)
             return Step.Idle;
 
         var direction = facing ?? travel;

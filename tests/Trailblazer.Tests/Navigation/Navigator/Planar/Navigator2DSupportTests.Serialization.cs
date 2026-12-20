@@ -220,7 +220,7 @@ public sealed partial class Navigator2DSupportTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NavigatorSnapshotStoresCommittedMotionInVersionedMotorChild(bool controlledDescent)
+    public void NavigatorRecordsTurningAndMotorOnceAsSiblingModules(bool controlledDescent)
     {
         using var context = Scene();
         var profile = new LocomotionProfile2D(Settings);
@@ -233,12 +233,15 @@ public sealed partial class Navigator2DSupportTests
 
         using var document = JsonDocument.Parse((string)SerializationUtility.SerializeRecord(host, useMemoryPack: false));
         var root = document.RootElement;
-        root.GetProperty("SchemaVersion").GetInt32().Should().Be(5);
+        root.GetProperty("SchemaVersion").GetInt32().Should().Be(6);
+        root.GetProperty("Turning").GetProperty("PlanarTurnSchemaVersion").GetInt32().Should().Be(2);
+        root.GetProperty("FaceMovement").GetBoolean().Should().BeTrue();
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(15);
-        motor.GetProperty("Turning").GetProperty("PlanarTurnSchemaVersion").GetInt32().Should().Be(2);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(16);
+        motor.TryGetProperty("Turning", out _).Should().BeFalse();
+        motor.TryGetProperty("FaceMovement", out _).Should().BeFalse();
         motor.TryGetProperty("TurnRateRadians", out _).Should().BeFalse();
-        foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount", "Turning", "FaceMovement" })
+        foreach (string field in new[] { "Center", "Velocity", "Facing", "VerticalVelocity", "JumpCount" })
         {
             motor.TryGetProperty(field, out _).Should().BeTrue();
             root.TryGetProperty(field, out _).Should().BeFalse();
@@ -320,7 +323,11 @@ public sealed partial class Navigator2DSupportTests
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
         int notifications = 0;
         target.CommittedCellChanged += _ => notifications++;
-        var turning = target.Motor.Turning;
+        var turning = target.Turning;
+        object turnRecord = SerializationUtility.SerializeRecord(source.Turning, memoryPack);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(turning, turnRecord, memoryPack));
+        turning.TargetReached.Should().BeTrue();
+        turning.HasPendingTurn.Should().BeFalse();
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
         target.Turning.Should().BeSameAs(turning);
         target.FaceMovement.Should().BeFalse();
@@ -464,6 +471,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 2, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 3, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 4, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 5, "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Medium"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, TraversalMedium.Gas, "Medium"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, "Trailblazer.Navigator", "Kind"),
@@ -484,9 +492,12 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 12, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 13, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 14, "Motor", "SchemaVersion"),
-            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Turning"),
-            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "FaceMovement"),
-            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Motor", "Turning", "PlanarTurnSchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 15, "Motor", "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Turning"),
+            SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "FaceMovement"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Turning", "PlanarTurnSchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, Fixed64.Zero, "Turning", "Target"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, NavigationMode2D.TopDown, "Turning", "Mode"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Forces"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Move", "MaxAirSpeed"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Fall", "ControlledDescentControlMultiplier"),

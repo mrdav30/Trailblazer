@@ -45,7 +45,8 @@ public abstract partial class Navigator2D
         BeginPrepareFrame();
         try
         {
-            SubmitPreparedTarget(_motor.CreateActionRequest(target), isAction: true);
+            Turning.HoldStep();
+            SubmitPreparedTarget(_motor.CreateRequest(target), isAction: true);
             return NavigationGuideStatus.Success;
         }
         finally

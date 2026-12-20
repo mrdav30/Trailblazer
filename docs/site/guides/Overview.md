@@ -11,9 +11,9 @@ animation, terrain classification, and action execution remain host owned.
 - **I only need to aim.** Run [standalone turning](NavTurning.md) with the
   actor's accepted orientation and the world clock.
 - **I already have movement input.** Run a [standalone motor](NavMotor.md) with
-  your own collision resolver. No map or guide is required. The planar motor
-  [turns the body](NavTurning.md#turn-with-planar-motion) as part of the same
-  step.
+  your own collision resolver. No map or guide is required. Choose the accepted
+  orientation yourself or
+  [compose a turn](NavTurning.md#turn-with-planar-motion).
 - **I want an agent to follow a route.** Use [Navigator](Navigator.md) for
   spatial motion or `Navigator2D` for top-down and side-view motion. Each
   controller feeds guidance into the same motor you can use on its own. The

@@ -280,7 +280,7 @@ values fail validation before installation.
 
 Save a standalone [NavTurning2D](NavTurning.md#aim-a-top-down-turret) between
 steps alongside the host's accepted angle or horizontal facing. Restore into a
-controller of the same mode with the intended world clock. The version 2 planar
+turn module of the same mode with the intended world clock. The version 2 planar
 turn record stores the planar mode, turning mode, rate, enabled state, active
 and buffered targets and their separate speed overrides. The proposal and clock
 stay local. A rejected load leaves the live requests intact. Spatial and planar
@@ -290,19 +290,17 @@ immediate turning with a zero stored rate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 15 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 16 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
 checks controlled descent, Move rates, optional air speed cap, Jump tuning,
 Platform transfer policy, and optional Slide, Fly, Water and Climb tuning before
-applying any state. It rejects motor schemas 1 through 14.
+applying any state. It rejects motor schemas 1 through 15.
 
-The motor saves `FaceMovement` and one
-[`Turning` child](#standalone-planar-turns). The child restores its mode,
-tuning, enabled state and both requests into the same live module. A missing or
-invalid child rejects the whole record. Save the owning motor or Navigator
-between frames. Prepared proposals and body radius are not part of the turn
-record. A Navigator supplies the radius from its matching body profile.
+If you also run a [standalone turn](#standalone-planar-turns), save it
+separately at the same frame boundary. Restore both records with the matching
+clock and host pose before resuming. The motor has no turn queue. Keep your
+travel-facing policy with the host.
 
 For side-view, match the Fall module's `MaxFallHeight` on the restore shell.
 `TrackingFall` distinguishes a drop in progress from rest, even when a collision
@@ -383,8 +381,11 @@ show how to populate a motor in both planar modes and refresh side-view support.
 
 ## Planar Navigator Records
 
-`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 5 for
-every profile. Its required `Motor` record uses the same schema 15
+`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 6 for
+every profile. It records `FaceMovement` and one required
+[`Turning` child](#standalone-planar-turns) at version 2. The controller
+validates both siblings before updating either module. The matching body profile
+supplies the radius. Its required `Motor` record uses the same schema 16
 [planar motor payload](#standalone-planar-motor-records) as standalone
 `NavMotor2D`. The optional `Trek` uses schema 3 and records the destination, its
 `DestinationMedium` and the optional arrival radius. The reader rejects older

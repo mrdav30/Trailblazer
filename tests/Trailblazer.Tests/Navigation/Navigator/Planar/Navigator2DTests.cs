@@ -30,7 +30,8 @@ public sealed partial class Navigator2DTests
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown,
             new NavigationMotionResult2D(navigator.Pose, NavigationSupportStatus.NotApplicable),
             navigator.Motor.Handler.Profile.CreateForActor());
-        motor.Turning.Settings = navigator.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
+        navigator.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
+        var turn = new NavTurning2D(context, motor.Mode) { Settings = navigator.Turning.Settings };
 
         foreach (var move in new[] { Vector2d.Right, Vector2d.Zero, -Vector2d.Right })
         {
@@ -38,12 +39,14 @@ public sealed partial class Navigator2DTests
             var input = new TrekRequest2D(move, false);
             var request = motor.PrepareFrameMotion(input);
             navigator.PrepareFrameMotion(input);
-            navigator.Request.Target.Should().Be(request.Target);
-            var accepted = new NavigationPose2D((motor.Pose.Center + request.Target.Center) * Fixed64.Half,
-                request.Target.RotationRadians);
+            var angle = turn.PrepareTurn(motor.Pose.RotationRadians, input.Facing, motor.PreparedTravelHeading);
+            navigator.Request.Target.Should().Be(new NavigationPose2D(request.Target.Center, angle));
+            var accepted = new NavigationPose2D((motor.Pose.Center + request.Target.Center) * Fixed64.Half, angle);
             navigator.Accept(accepted.Center, accepted.RotationRadians);
             navigator.CommitFrameMotion();
             motor.CommitFrameMotion(new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable));
+            turn.CommitTurn(accepted.RotationRadians);
+            navigator.Turning.TargetReached.Should().Be(turn.TargetReached);
             navigator.Pose.Should().Be(motor.Pose);
             navigator.Velocity.Should().Be(motor.Velocity);
             context.LateSimulate();

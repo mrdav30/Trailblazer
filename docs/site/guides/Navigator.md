@@ -17,8 +17,9 @@ keep the route and call `navigator.Turning!.RetargetTurnDirection` before
 `Simulate()`. Use `navigator.Forward` and the direction to the target. Turning
 can continue even when you disable automatic facing.
 
-A nonzero explicit facing on the frame request replaces the current goal and any
-successor. To play a sequence instead, leave that input empty and use
+In immediate mode or at a positive rate, a nonzero frame aim replaces the
+current goal and any successor on commit. At zero rate it holds both requests.
+To play a sequence, leave that input empty and use
 [buffered turns](NavTurning.md#buffered-and-active-state). Turning pauses when
 `CanTurn` is false. `Reset()` restores automatic movement facing.
 
@@ -85,8 +86,8 @@ to the host.
 For [planar turning](NavTurning.md#turn-with-planar-motion), configure
 `navigator.Turning.Settings`. Supply `Facing` to look away from the route while
 continuing to follow it. Omit `Facing` to let voluntary travel start an idle
-turn. Set `FaceMovement = false` to keep a heading while strafing. The motor
-commits the resolved pose. Use a separate
+turn. Set `FaceMovement = false` to keep a heading while strafing. The
+controller commits the accepted facing and motor pose together. Use a separate
 [NavTurning2D](NavTurning.md#aim-a-top-down-turret) for an independent turret.
 
 Immediate acquisition is the default. Set `ConfigureAcquisitionMode` to

@@ -8,7 +8,6 @@
 using System.Runtime.CompilerServices;
 using Chronicler;
 using FixedMathSharp;
-using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Turning;
@@ -25,10 +24,7 @@ public sealed partial class NavTurning2D : IRecordable
     private TurnRequests<Fixed64> _requests;
     private TurnSettings _settings;
     private StandaloneTurnFrame _frame;
-    private readonly NavMotor2D? _owner;
-
-    internal NavTurning2D(TrailblazerWorldContext context, NavigationMode2D mode, NavMotor2D owner)
-        : this(context, mode) => _owner = owner;
+    internal bool NavigatorOwned { get; set; }
 
     /// <summary>Current body radius supplied by the owning Navigator, or zero without a navigation body.</summary>
     public Fixed64 CollisionRadius { get; internal set; }
@@ -137,6 +133,16 @@ public sealed partial class NavTurning2D : IRecordable
         return Propose(rotation, delta);
     }
 
+    /// <summary>Stages a top-down turn for this frame without changing committed requests.</summary>
+    /// <remarks>At a positive rate or in immediate mode, a nonzero facing replaces both requests
+    /// on commit. Without explicit aim, only an idle actor follows the voluntary travel heading.
+    /// Omit travel to strafe. Abort if resolution fails.</remarks>
+    public Fixed64 PrepareTurn(Fixed64 rotationRadians, Vector2d? facing, Vector2d travelHeading = default)
+    {
+        RequireMode(NavigationMode2D.TopDown);
+        return PrepareStandaloneMotion(NavigationPose2D.WrapRadians(rotationRadians), facing, travelHeading);
+    }
+
     private Fixed64 StepRate => _step switch
     {
         Step.Active => _requests.ActiveRate,
@@ -177,9 +183,29 @@ public sealed partial class NavTurning2D : IRecordable
     public Vector2d PrepareTurn(Vector2d facing)
     {
         RequireMode(NavigationMode2D.SideView);
-        var current = HorizontalSign(facing);
+        var current = NavigationPose2D.HorizontalSign(facing);
         BeginStep();
         return new Vector2d(_step == Step.Idle ? current : _nextTarget, Fixed64.Zero);
+    }
+
+    /// <summary>Stages a logical side-view flip. The collider stays upright.</summary>
+    /// <remarks>Use a horizontal facing to override travel for this frame. Only the horizontal
+    /// component of travel can start a flip. Leave the turn idle while a grip controls facing.</remarks>
+    public Vector2d PrepareTurn(Vector2d currentFacing, Vector2d? facing, Vector2d travelHeading = default)
+    {
+        RequireMode(NavigationMode2D.SideView);
+        ChronicleGuard.ThrowIfArgument(facing is Vector2d aim && aim.Y != Fixed64.Zero, nameof(facing));
+        var sign = PrepareStandaloneMotion(NavigationPose2D.HorizontalSign(currentFacing), facing, travelHeading);
+        return new Vector2d(sign, Fixed64.Zero);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Fixed64 PrepareStandaloneMotion(Fixed64 current, Vector2d? facing, Vector2d travelHeading)
+    {
+        RequireStandalone();
+        RequireNoProposal();
+        var delta = _frame.Capture(_context);
+        return PrepareMotion(current, facing == Vector2d.Zero ? null : facing, travelHeading, delta);
     }
 
     /// <summary>Commits the actual top-down angle. Clipped or rejected turns keep their target.</summary>
@@ -193,7 +219,7 @@ public sealed partial class NavTurning2D : IRecordable
     public void CommitTurn(Vector2d acceptedFacing)
     {
         RequireMode(NavigationMode2D.SideView);
-        Accept(HorizontalSign(acceptedFacing));
+        Accept(NavigationPose2D.HorizontalSign(acceptedFacing));
     }
 
     /// <summary>Discards a proposal without consuming either request, even after a clock reset.</summary>
@@ -227,6 +253,7 @@ public sealed partial class NavTurning2D : IRecordable
         return delta;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool Accept(Fixed64 accepted)
     {
         RequireStandalone();
@@ -236,7 +263,7 @@ public sealed partial class NavTurning2D : IRecordable
     }
 
     private void RequireStandalone() =>
-        ChronicleGuard.ThrowIfTrue(_owner != null, message: "Step and restore this turn through its owning motor or Navigator.");
+        ChronicleGuard.ThrowIfTrue(NavigatorOwned, message: "Step and restore this turn through its owning Navigator2D.");
 
     private void RequireNoProposal() =>
         ChronicleGuard.ThrowIfTrue(IsTurnPrepared,

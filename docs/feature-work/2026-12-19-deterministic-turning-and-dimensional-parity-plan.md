@@ -1,7 +1,8 @@
 # Deterministic Turning and Dimensional Parity
 
-**Phase 5 committed at `60fd733c`.** Next, [separate motor and turn ownership](#phase-5b--compose-independent-motors-and-turns).
-[Optional modules](#phase-5c--choose-controller-modules) follow before collision response.
+**[Phase 5B](#phase-5b--compose-independent-motors-and-turns) in review.**
+Prove [standalone steering](2026-12-20-standalone-navsteering2d-plan.md)
+before [optional controller modules](#phase-5c--choose-controller-modules).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -11,9 +12,9 @@ component the Navigator uses. The host decides when facing limits travel.
 
 ## What the host controls
 
-Target after 5B and 5C. The [Phase 5 record](#phase-5--compose-turning-with-planar-motion)
-and [current guide](../site/guides/NavTurning.md#turn-with-planar-motion)
-describe the motor-owned planar turn available today.
+[Phase 5](#phase-5--compose-turning-with-planar-motion) put planar turning
+inside the motor. [Phase 5B](../site/guides/NavTurning.md#turn-with-planar-motion)
+separates the modules. Integrated controllers still install both until 5C.
 
 | Host choice | Who advances the turn | Where orientation comes from |
 | --- | --- | --- |
@@ -377,11 +378,10 @@ measuring planar composition in Phase 5.
 This is the baseline for 5B. It proved shared behavior but coupled the
 planar motor's construction, frame and record to turning.
 
-[NavMotor2D](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Frame.cs)
-owns the [planar turn](../site/guides/NavTurning.md#turn-with-planar-motion).
-`Navigator2D.Turning` and `FaceMovement` forward to it. The spatial motor
-still takes host-supplied rotation. Use `Turning.Settings` after construction.
-[Rebuild peers and recreate planar snapshots](../MIGRATION.md#configure-planar-turning-on-the-motor).
+At `60fd733c`, `NavMotor2D` owned the planar turn.
+`Navigator2D.Turning` and `FaceMovement` forwarded to it. The spatial motor
+took host-supplied rotation. See [Phase 5B](#phase-5b--compose-independent-motors-and-turns)
+for the current ownership and migration.
 
 - Movement modules supply centers. Stage one turn after selecting the
   final movement, including when the guide discarded a volume candidate.
@@ -465,75 +465,113 @@ collision response in Phase 6.
 
 ## Phase 5B — Compose independent motors and turns
 
-**First prove the choice Phase 5 removed.** A host with its own aim should
-be able to run a planar motor without constructing, advancing or saving
-a turn. A second host should be able to add lock-on without rewriting
-the Navigator's priority rules. Keep the spatial motor independent too.
+A host can now run either motor alone, supply its own facing, or add a
+standalone turn without a map. Each Navigator owns the turn, queue, radius
+and `FaceMovement` policy beside its motor. Commands and settings stay
+public. The controller alone steps and restores installed modules.
 
-### Start with an abort
+### How to compose the frame
 
-Capture the [Phase 5 controller traces](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Turning.cs)
-and the direct motor equivalents before changing ownership. Buffer a
-successor while turning, aim elsewhere for one frame, then fail submission.
-The original active and waiting turns must survive. Repeat with a bad read,
-explicit abort, rejected final angle and accepted retry. Public
-`RetargetTurnDirection` changes requests immediately. Calling it before
-submission would spend state too early.
+- Start movement from the accepted basis, including swim and flight.
+  Pass explicit aim and voluntary travel before speed limiting to
+  [`PrepareTurn`](../site/guides/NavTurning.md#turn-with-planar-motion).
+  The turn stages explicit aim ahead of active, buffered and idle travel
+  requests. Public `RetargetTurnDirection` replaces requests immediately
+  and cannot roll back a failed submission.
+- For planar travel read `PreparedTravelHeading`. Braking, carry, gravity
+  and slide alone supply no heading. A grip or mantle supplies its own
+  `PreparedGripFacing`. Leave requests alone on these and authored actions.
+  Otherwise a side-view actor can flip while blocked, with an upright
+  collider. Commit the accepted sign or keep the last one.
+- Combine spatial rotation as `voluntary * queuedDelta` and resolve once.
+  [The rider test](../../tests/Trailblazer.Tests/Navigation/Turning/SpatialTurnComposition.Tests.cs)
+  checks noncommuting turns at a moving off-center anchor. A deck can land
+  a rider on a world goal or rotate an accepted turn away from it.
+  [Top-down carriers](2026-12-20-top-down-platforms-plan.md) can reuse
+  that boundary independently of steering.
+- Check the result before committing either peer. Publish the turn before
+  standalone motor notifications. A clipped pose is a commit. Discard
+  both proposals on failure. The
+  [controller tests](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Turning.cs)
+  cover failed submission, bad reads, abort, rejection and retry.
+- [Rebuild and recreate planar saves](../MIGRATION.md#compose-planar-turning-with-movement).
+  Motor 16 owns only movement. Navigator2D 6 restores the motor, turn 2
+  and `FaceMovement` together after validation. Independent hosts save
+  both peers at the same boundary. A default top-down turn holds its
+  angle. Choose one radian per second for the old profile-free behavior.
 
-1. **Prove public composition.** Give direct callers the same staged
-   operation as the controller for a one-frame facing and a voluntary
-   travel heading. Reuse [planar selection](../../src/Trailblazer/Navigation/Turning/NavTurning2D.Frame.cs)
-   and compare [spatial selection](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Guidance.cs).
-   Keep persistent commands distinct from transient intent. Demonstrate
-   both modes and spatial with no Navigator, map or internal test access.
-2. **Separate ownership.** Move the live `NavTurning2D` and `FaceMovement`
-   policy from `NavMotor2D` to `Navigator2D` for integrated actors. Remove
-   the reverse motor reference from the turn. Keep one queue, one radius
-   update and one frame owner. The direct host owns independently created
-   modules. Prevent double stepping or loading an installed module.
-   Preserve tuning and queues across locomotion replacement. Check two
-   actors sharing settings and a failed body replacement.
-3. **Compose one target.** Start from accepted pose. Let the motor
-   calculate movement using the original body basis, including spatial
-   swim and flight limits. Capture voluntary heading before speed limiting,
-   even when stationary. Apply grip, mantle and authored action authority
-   before selecting a turn. Otherwise explicit aim wins, then active,
-   buffered and finally eligible travel. Preserve lock-on, zero-rate and
-   paused behavior. Keep platform carry, sliding and gravity out of travel
-   intent. Side-view must expose and commit a logical sign independently
-   of translation while keeping the collider upright, including motor alone.
-4. **Resolve once.** Preserve [spatial composition](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs)
-   as `voluntary * queuedDelta`. The host can supply orientation in place
-   of a turn. Prove the order with noncommuting rotations and a moving
-   off-center anchor. Send the same accepted pose to each participant,
-   then publish occupancy and notifications. Clipping and rejection are
-   committed outcomes. Aborts cancel only staged work. Preserve exact
-   Gravitas final-angle recognition, tiny steps and quaternion sign
-   equivalence. Compare the combined proposal with the result to detect
-   deflection. Compare accepted facing with the active world-space goal
-   to judge completion. Test a deck carrying a rider onto that goal and
-   a fully accepted composite rotation that still misses it. A passive
-   delta must never spend a waiting request.
-   [Top-down carriers](2026-12-20-top-down-platforms-plan.md)
-   use this boundary later.
+### Phase 5B verification
 
-### Phase 5B exit checks
+Two defects reproduced against `60fd733c` with the develop source pins.
+A zero-rate spatial frame aim replaced active and buffered requests.
+The shared settings check now holds aim without consuming them. A raw
+`GridWorld.Reset()` between prepare and commit left spatial traversal
+and standalone turns valid. Both motors and turns now check frame, clock
+lifetime and world reset. Independent review also caught a reentrant
+side-view commit that could write the sign before the busy guard.
 
-- Compare direct, controller and Gravitas runs through backpedaling,
-  moving aim, side-view flips, blocked travel, profile replacement,
-  clock reset and mid-turn restore. Test both existing top-down startup
-  rates. Document the equivalent explicit setup for former motor users.
-- Move the planar `Turning` child and `FaceMovement` out of motor schema
-  15. Bump affected motor and Navigator schemas together. Save standalone
-  peers separately and installed peers once under their controller. Stage
-  every child before publishing. Reject old shapes and mismatched snapshots
-  without changing the live shell. Show the replacement for `motor.Turning`
-  and how to recreate saves and replays in the migration guide.
-- Apply the [verification matrix](#phase-8--verify-replay-cost-and-migration)
-  against `60fd733c`. Compare motor alone, direct composition and default
-  controllers. Revisit the load-order-sensitive Phase 5 cases. Get an
-  independent review of the first direct and integrated pair before
-  expanding the change.
+Windows and Linux (WSL) each passed 4,591 core and 223 Gravitas tests in
+Release and 4,389 core and 202 Gravitas tests in ReleaseLean. Both targets
+built. All four raw gates reported 100% line, branch and executable-method
+coverage in both assemblies. Six guide examples and fragments agreed across
+profiles, using host stubs for the direct motor. DocFX passed with warnings
+as errors. The assembled site check passed for 530 pages and 36 required
+files. Reviewed the guides at 390 and 1,280 pixels. C# formatting, Prettier
+and [complexity review](../complexity-exceptions.md) passed.
+
+### Phase 5B frame costs
+
+On Windows x64, .NET 10 Release, compare `60fd733c` with the same pinned
+siblings at 32 Hz. Alternate the build and load order for one and 64
+actors. Include context simulation, preparation, resolution, commitment
+and late simulation. The local probe (`artifacts/turn5bperf/final3.csv`)
+matched 128 snapshots in each of 74 cases. All 296 warmed allocation
+batches reported **0 B**.
+
+Initially direct composition added 3–8% in several 64-actor cases.
+The generated code repeatedly called small sign, proposal and clock
+helpers. Inlining those helpers kept both modules' independent validity
+checks. Here are median nanoseconds per full 64-actor frame and median
+paired thread-cycle changes across 48 pairs of 4,096 actor-frames.
+
+| Workload | Before | Phase 5B | Paired cycles |
+| --- | ---: | ---: | ---: |
+| Motor alone, walking | 12,746 | 11,434 | −10.3% |
+| Motor alone, side-view walking | 15,861 | 14,040 | −9.7% |
+| Direct composition, walking | 13,650 | 13,437 | −2.8% |
+| Direct composition, crossing ±π | 15,884 | 15,475 | −2.9% |
+| Direct composition, rejected turn | 10,444 | 9,873 | −5.1% |
+| Direct composition, aiming with Move disabled | 11,375 | 11,055 | −2.6% |
+| Direct composition, side-view flip | 12,547 | 12,163 | −3.7% |
+| Navigator2D, side-view flip | 86,448 | 85,143 | +1.3% |
+| Spatial Navigator, rotated swim | 91,702 | 95,750 | +0.5% |
+
+A separate-process repeat (80 pairs of 8,192 actor-frames) put the
+Navigator flip at −0.7% and rotated swim at −1.8%. Concurrent work
+affected some runs. Treat small changes that reverse across repeats as
+inconclusive.
+
+**Accepted tradeoff.** On a quiet machine, a batch of one side-view
+actor cost +3.8% for flips and +3.9% for blocked motion with motor-first
+commit. Repeating with the documented turn-first order and local accepted
+results gave the following figures. This comparison includes the host
+loop and both modules. It does not isolate any one check.
+
+| Direct side-view composition | Before | Phase 5B | Paired cycles |
+| --- | ---: | ---: | ---: |
+| One actor, flip | 880 ns | 885 ns | +2.1% |
+| One actor, blocked | 912 ns | 925 ns | +1.7% |
+| 64 actors, flip | 12,638 ns | 12,373 ns | −0.6% |
+| 64 actors, blocked | 15,636 ns | 15,638 ns | +0.3% |
+
+Keep independent preparation and stale-frame checks in both modules.
+The small single-actor cost was accepted in review. Recheck if either
+guard or the side-view composition changes. The quiet comparison used
+the local `artifacts/turn5bperf/processes.ps1` probe (`3quiet` and
+`3guide`), 96 pairs of 4,096 actor-frames across four cores in both
+process orders. Alternate the horizontal aim each frame at rest for
+flips. For blocked travel alternate horizontal movement and accept the
+prior pose on flat support. Both use a 32 Hz clock with zero gravity.
 
 ## Phase 5C — Choose controller modules
 

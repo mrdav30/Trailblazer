@@ -17,7 +17,7 @@ public sealed partial class NavMotor2D
     private Fixed64 _preparedInvDelta;
     private Fixed64 _preparedVertical;
     private Fixed64 _preparedTransfer;
-    private Vector2d _preparedFacing;
+    internal Vector2d PreparedFacing { get; set; }
     internal Vector2d TravelHeading { get; set; }
     private bool _preparedJump;
     private bool _preparedControlled;
@@ -35,8 +35,7 @@ public sealed partial class NavMotor2D
     {
         if (_context.IsDisposed || epoch.Spawn != _context.World.SpawnToken)
             return false;
-        _context.CaptureClock(out long frame, out var lifetime);
-        return ReferenceEquals(epoch.Clock, lifetime) && epoch.Frame == frame && epoch.WorldReset == _context.WorldResetCount;
+        return _context.MatchesMotionFrame(epoch.Frame, epoch.Clock, epoch.WorldReset);
     }
 
     internal void BeginFrame() => BeginFrame(CaptureUnpreparedFrame());
@@ -60,7 +59,7 @@ public sealed partial class NavMotor2D
     private void BeginMotorStep(Fixed64 invDeltaTime)
     {
         _preparedInvDelta = invDeltaTime;
-        _preparedFacing = Handler.Facing;
+        PreparedFacing = Handler.Facing;
         TravelHeading = default;
         PreparedCarry = Vector2d.Zero;
         _preparedTransfer = default;
@@ -70,7 +69,7 @@ public sealed partial class NavMotor2D
         _preparedSlide = false;
         _preparedFlight = false;
         _preparedWater = false;
-        _gripPrepared = false;
+        GripPrepared = false;
         _pendingMantle = false;
         _lostGrip = false;
         _horizontalDetach = false;
@@ -86,26 +85,7 @@ public sealed partial class NavMotor2D
         ChronicleGuard.ThrowIfTrue(!IsCurrentFrame(_preparedEpoch),
             message: "The prepared motion belongs to a different frame or lifetime.");
 
-    internal NavigationMotionRequest2D CreateRequest(Vector2d center, Vector2d? facing)
-    {
-        // Volume validation can discard a provisional target. Only the final
-        // submission gets a turn. An accepted grip supplies its own facing.
-        Fixed64 rotation = default;
-        var heading = FaceMovement ? TravelHeading : default;
-        if (Mode == NavigationMode2D.TopDown)
-            rotation = Turning.PrepareMotion(Pose.RotationRadians, facing, heading);
-        else if (_gripPrepared)
-            Turning.HoldStep();
-        else
-            _preparedFacing = new Vector2d(Turning.PrepareMotion(_preparedFacing.X, facing, heading), default);
-        return new NavigationMotionRequest2D(_preparedEpoch.Frame, new NavigationPose2D(center, rotation));
-    }
-
-    internal NavigationMotionRequest2D CreateActionRequest(NavigationPose2D target)
-    {
-        Turning.HoldStep();
-        return new NavigationMotionRequest2D(_preparedEpoch.Frame, target);
-    }
+    internal NavigationMotionRequest2D CreateRequest(NavigationPose2D target) => new(_preparedEpoch.Frame, target);
 
     internal void MarkSubmitted(in NavigationMotionRequest2D request)
     {
@@ -178,7 +158,7 @@ public sealed partial class NavMotor2D
     }
 
     internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity,
-        Fixed64 motorVertical, Fixed64 acceptedRotation, out MotorNotifications notifications)
+        Fixed64 motorVertical, out MotorNotifications notifications)
     {
         var active = _events == null ? MotorSignal.None : Handler.ActiveControl;
         bool wasMantling = _events != null && Handler.Climb?.IsMantling == true;
@@ -209,10 +189,9 @@ public sealed partial class NavMotor2D
             Handler.Platform!.Velocity = AcceptedTransfer(target.X, result.Accepted.Center.X, launched);
         }
         Pose = result.Accepted;
-        Turning.CommitStep(Mode == NavigationMode2D.TopDown ? acceptedRotation : _preparedFacing.X);
         Velocity = velocity;
         _waterFrame = _preparedEpoch.Frame;
-        bool grounded = Handler.Commit(motorVertical, CanGround(result, motorVertical), _preparedFacing, launched);
+        bool grounded = Handler.Commit(motorVertical, CanGround(result, motorVertical), PreparedFacing, launched);
         CurrentState.Advance(result, grounded);
         notifications = default;
         if (_events != null)

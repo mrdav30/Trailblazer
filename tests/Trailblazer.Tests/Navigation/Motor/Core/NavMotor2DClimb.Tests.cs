@@ -324,6 +324,28 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     }
 
     [Fact]
+    public void OnlyAnAdmittedGripCanOverrideHostFacing()
+    {
+        var motor = Motor();
+        _sample = default;
+        _onSample = () => Assert.Throws<InvalidOperationException>(() => motor.CommitFrameMotion(default, -Right));
+        Step(motor, Ascend);
+        Assert.Equal(Right, motor.Facing);
+        Assert.Null(motor.PreparedGripFacing);
+
+        _onSample = null;
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, motor.Pose.Center, motor.Pose.Center + Up, faceRight: false);
+        _context.Simulate();
+        var motion = motor.PrepareFrameMotion(Ascend);
+        Assert.Equal(-Right, motor.PreparedGripFacing);
+        var resolved = new NavigationMotionResult2D(motion.Target, NavigationSupportStatus.NoSupport);
+        motor.CommitFrameMotion(resolved, Right);
+        Assert.Equal(-Right, motor.Facing);
+        Assert.Null(motor.PreparedGripFacing);
+        _context.LateSimulate();
+    }
+
+    [Fact]
     public void InvalidGeometryCannotBecomeAnAttachment()
     {
         Assert.Throws<ArgumentException>(() => new ClimbAffordanceSnapshot2D(ClimbAffordanceKind.Surface, 1, 1, default, Up));

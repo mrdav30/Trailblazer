@@ -37,6 +37,14 @@ public readonly struct NavigationPose2D
         return angle;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Fixed64 HorizontalSign(Vector2d direction)
+    {
+        ChronicleGuard.ThrowIfArgument(direction.Y != Fixed64.Zero || direction.X == Fixed64.Zero,
+            nameof(direction), "Side-view facing must be horizontal and nonzero.");
+        return direction.X < Fixed64.Zero ? -Fixed64.One : Fixed64.One;
+    }
+
     // Subtracting two canonical angles can cross the seam at most once.
     // Keep arbitrary host angles on WrapRadians before taking a difference.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

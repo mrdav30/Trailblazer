@@ -84,13 +84,16 @@ public sealed class NavTurning2DTests
         var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One));
         var motor = new NavMotor2D(context, turn.Mode,
             new NavigationMotionResult2D(start, NavigationSupportStatus.NotApplicable), profile);
-        motor.Turning.Settings = turn.Settings;
+        var composed = new NavTurning2D(context, motor.Mode) { Settings = turn.Settings };
         var input = new TrekRequest2D(null, false, target).WithRate(TrekRate.Stationary);
         turn.RequestTurnDirection(angle, target);
         for (int frame = 0; frame < 3; frame++)
         {
             context.Simulate();
-            var proposed = motor.PrepareFrameMotion(input).Target;
+            var motion = motor.PrepareFrameMotion(input);
+            var rotation = composed.PrepareTurn(motor.Pose.RotationRadians, input.Facing, motor.PreparedTravelHeading);
+            var proposed = new NavigationPose2D(motion.Target.Center, rotation);
+            composed.CommitTurn(rotation);
             Assert.Equal(start.Center, proposed.Center);
             Assert.True(turn.TrySimulateTurn(angle, out angle));
             Assert.Equal(proposed.RotationRadians, angle);
@@ -220,6 +223,25 @@ public sealed class NavTurning2DTests
     }
 
     [Fact]
+    public void TransientAimRequiresAValidSideViewSignAndTheOriginalWorld()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning2D(context, NavigationMode2D.SideView);
+        var left = -Vector2d.Right;
+        Assert.Throws<ArgumentException>(() => turn.PrepareTurn(left, Vector2d.Forward));
+        Assert.False(turn.IsTurnPrepared);
+        Assert.Equal(left, turn.PrepareTurn(left, null, Vector2d.Forward));
+        turn.CommitTurn(left);
+        var sign = turn.PrepareTurn(left, Vector2d.Zero, Vector2d.Right);
+        Assert.Equal(Vector2d.Right, sign);
+        context.World.Reset();
+        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(sign));
+        turn.AbortTurn();
+        Assert.False(turn.HasPendingTurn);
+        Assert.True(turn.TargetReached);
+    }
+
+    [Fact]
     public void SideViewFlipsAgainstABlockedStepWithoutRotatingTheCollider()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
@@ -231,12 +253,12 @@ public sealed class NavTurning2DTests
         context.Simulate();
         turn.RequestTurnDirection(right * (Fixed64)2, left * (Fixed64)4);
         var proposedFacing = turn.PrepareTurn(right);
-        var request = motor.PrepareFrameMotion(new TrekRequest2D(left, false, proposedFacing));
+        var request = motor.PrepareFrameMotion(new TrekRequest2D(left, false));
         Assert.NotEqual(pose.Center, request.Target.Center);
         Assert.Equal(right, turn.TargetFacing);
         Assert.Equal(Fixed64.Zero, request.Target.RotationRadians);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
         turn.CommitTurn(proposedFacing);
+        motor.CommitFrameMotion(new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport), proposedFacing);
         context.LateSimulate();
 
         Assert.Equal(pose.Center, motor.Pose.Center);

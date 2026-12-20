@@ -39,13 +39,43 @@ public partial class NavTurning
     public FixedQuaternion PrepareTurn(
         Vector3d position, Vector3d lastPosition, Vector3d forward, FixedQuaternion rotation)
     {
+        BeginStep(rotation);
+        Prepare(position, lastPosition, forward, rotation, default, false);
+        return _proposal;
+    }
+
+    /// <summary>
+    /// Stages voluntary facing for one frame without changing either request until commit.
+    /// Supply the accepted pose and forward vector from the start of the step.
+    /// </summary>
+    /// <remarks>
+    /// A nonzero world-space <paramref name="facing"/> overrides active and buffered turns.
+    /// Otherwise <paramref name="travelHeading"/> can start a turn when both slots are free.
+    /// Supply voluntary travel before speed limiting, excluding passive carry. Omit it for strafing.
+    /// A zero configured rate holds frame aim without replacing requests.
+    /// Compose the proposal with any platform delta in that order and pass the resolved
+    /// orientation to <see cref="CommitTurn"/>. Call <see cref="AbortTurn"/> if submission fails.
+    /// </remarks>
+    public FixedQuaternion PrepareTurn(
+        Vector3d position, Vector3d lastPosition, Vector3d forward, FixedQuaternion rotation,
+        Vector3d? facing, Vector3d travelHeading = default)
+    {
+        BeginStep(rotation);
+        var direction = facing.GetValueOrDefault();
+        bool explicitFacing = direction != Vector3d.Zero;
+        if (!explicitFacing && CanStartAutomaticTurn)
+            direction = travelHeading;
+        Prepare(position, lastPosition, forward, rotation, direction, explicitFacing);
+        return _proposal;
+    }
+
+    private void BeginStep(in FixedQuaternion rotation)
+    {
         RequireStandalone();
         RequireNoProposal();
         ChronicleGuard.ThrowIfArgument(rotation == FixedQuaternion.Zero, nameof(rotation),
             "Supply a nonzero rotation for the committed pose.");
         _frame.Capture(RequireContext());
-        Prepare(position, lastPosition, forward, rotation, default, false);
-        return _proposal;
     }
 
     /// <summary>
@@ -109,7 +139,7 @@ public partial class NavTurning
     {
         if (TryCheckAlignment(forward, direction, TurnSettings.MinimumTurnDegrees, out bool aligned)
             && (explicitFacing || !aligned))
-            return Aim(direction, explicitFacing, aligned);
+            return Settings.AcceptsFrameAim ? Aim(direction, explicitFacing, aligned) : Step.Idle;
 
         if (!TargetReached)
         {

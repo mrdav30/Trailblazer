@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 /// <content>Prepares one side-view grip, detach or ledge exit and reconciles the accepted segment.</content>
 public sealed partial class NavMotor2D
 {
-    private bool _gripPrepared;
+    internal bool GripPrepared { get; private set; }
     private bool _pendingMantle;
     private bool _lostGrip;
     private bool _horizontalDetach;
@@ -40,8 +40,8 @@ public sealed partial class NavMotor2D
         }
 
         ref readonly var sample = ref climb.Sample;
-        _gripPrepared = true;
-        _preparedFacing = sample.FaceRight ? Vector2d.Right : -Vector2d.Right;
+        GripPrepared = true;
+        PreparedFacing = sample.FaceRight ? Vector2d.Right : -Vector2d.Right;
         _preparedVertical = default;
         if (detach)
             target = PrepareDetach();
@@ -121,7 +121,7 @@ public sealed partial class NavMotor2D
     private Vector2d PrepareDetach()
     {
         var jump = Handler.Jump!;
-        var normal = new Vector3d(-_preparedFacing.X, default, default);
+        var normal = new Vector3d(-PreparedFacing.X, default, default);
         var axis = ClimbControl.DetachDirection(Vector3d.Up, normal, jump.PerpendicularJumpAmount);
         var direction = new Vector2d(axis.X, axis.Y);
         var velocity = direction * Handler.Profile.Settings.JumpSpeed;
@@ -140,7 +140,7 @@ public sealed partial class NavMotor2D
         Fixed64 vertical)
     {
         var accepted = result.Accepted.Center;
-        if (!_gripPrepared)
+        if (!GripPrepared)
         {
             climb.State = default;
             return;

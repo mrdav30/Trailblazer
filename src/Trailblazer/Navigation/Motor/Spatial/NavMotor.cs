@@ -111,6 +111,9 @@ public partial class NavMotor : IRecordable
 
     private object? _pendingTraversalLifetime;
 
+    // GridWorld.Reset can discard attachments without advancing the fixed clock.
+    private ulong _pendingWorldReset;
+
     #endregion
 
     #region State Status

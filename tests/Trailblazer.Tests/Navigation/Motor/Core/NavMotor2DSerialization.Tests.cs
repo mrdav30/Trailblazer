@@ -72,13 +72,17 @@ public sealed class NavMotor2DSerializationTests
         var target = new NavMotor2D(targetContext, NavigationMode2D.SideView, OnGround(default), SideViewProfile);
         var input = new TrekRequest2D(-Vector2d.Right, true).WithControlledDescent();
 
-        Step(sourceContext, source, input, NavigationSupportStatus.Unavailable);
+        // The motor accepts host facing with no turn installed.
+        sourceContext.Simulate();
+        var jump = source.PrepareFrameMotion(input);
+        source.CommitFrameMotion(new NavigationMotionResult2D(jump.Target, NavigationSupportStatus.Unavailable), -Vector2d.Right);
+        sourceContext.LateSimulate();
         source.Handler.JumpCount.Should().Be(1);
         source.Handler.Facing.Should().Be(-Vector2d.Right);
         source.Handler.VerticalVelocity.Should().Be(Fixed64.Two);
-        source.FaceMovement = false;
-        source.Turning.CanTurn = false;
-        source.Turning.RequestTurnDirection(source.Handler.Facing, Vector2d.Right);
+        var sourceTurn = new NavTurning2D(sourceContext, NavigationMode2D.SideView) { CanTurn = false };
+        var targetTurn = new NavTurning2D(targetContext, NavigationMode2D.SideView);
+        sourceTurn.RequestTurnDirection(source.Facing, Vector2d.Right);
 
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
@@ -86,8 +90,11 @@ public sealed class NavMotor2DSerializationTests
         target.Velocity.Should().Be(source.Velocity);
         target.Handler.JumpCount.Should().Be(1);
         target.Handler.Facing.Should().Be(-Vector2d.Right);
-        target.Turning.CanTurn.Should().BeFalse();
-        target.Turning.HasPendingTurn.Should().BeTrue();
+        targetTurn.CanTurn.Should().BeTrue();
+        targetTurn.HasPendingTurn.Should().BeFalse();
+        SerializationUtility.PopulateRecord(targetTurn, SerializationUtility.SerializeRecord(sourceTurn, memoryPack), memoryPack);
+        targetTurn.CanTurn.Should().BeFalse();
+        targetTurn.HasPendingTurn.Should().BeTrue();
         target.CurrentState.SupportStatus.Should().Be(NavigationSupportStatus.Unavailable);
         target.CurrentState.Support.Should().BeNull();
 
@@ -95,11 +102,11 @@ public sealed class NavMotor2DSerializationTests
         {
             if (i == 1)
             {
-                source.Turning.CanTurn = true;
-                target.Turning.CanTurn = true;
+                sourceTurn.CanTurn = true;
+                targetTurn.CanTurn = true;
             }
-            Step(sourceContext, source, input, NavigationSupportStatus.Unavailable);
-            Step(targetContext, target, input, NavigationSupportStatus.Unavailable);
+            Advance(sourceContext, source, sourceTurn);
+            Advance(targetContext, target, targetTurn);
             target.Pose.Should().Be(source.Pose);
             target.Handler.Facing.Should().Be(i == 0 ? -Vector2d.Right : Vector2d.Right);
             target.Handler.Facing.Should().Be(source.Handler.Facing);
@@ -124,6 +131,16 @@ public sealed class NavMotor2DSerializationTests
         Step(targetContext, target, input, NavigationSupportStatus.NoSupport);
         target.Pose.Should().Be(source.Pose);
         target.Velocity.Should().Be(new Vector2d(-Fixed64.Quarter, -Fixed64.One));
+
+        void Advance(TrailblazerWorldContext context, NavMotor2D motor, NavTurning2D turn)
+        {
+            context.Simulate();
+            var motion = motor.PrepareFrameMotion(input);
+            var facing = turn.PrepareTurn(motor.Facing);
+            turn.CommitTurn(facing);
+            motor.CommitFrameMotion(new NavigationMotionResult2D(motion.Target, NavigationSupportStatus.Unavailable), facing);
+            context.LateSimulate();
+        }
     }
 
     [Theory]
@@ -131,7 +148,7 @@ public sealed class NavMotor2DSerializationTests
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
-    public void TopDownSnapshotRestoresPoseWithoutReopeningTheFixedFrame(bool memoryPack)
+    public void TopDownPeerSnapshotsRestorePoseAndQueueWithoutReopeningTheFixedFrame(bool memoryPack)
     {
         using var context = CreateContext();
         var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One));
@@ -139,37 +156,34 @@ public sealed class NavMotor2DSerializationTests
         var source = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile);
         var target = new NavMotor2D(context, NavigationMode2D.TopDown, initial, profile.CreateForActor());
         var input = new TrekRequest2D(Vector2d.Forward, false);
-        var turning = target.Turning;
-        turning.Settings = TurnSettings.Interpolated(Fixed64.One);
+        var turning = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.Interpolated(Fixed64.One) };
         turning.RequestTurnDirection(Fixed64.Zero, -Vector2d.Forward);
-        source.FaceMovement = false;
-        source.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
-        source.Turning.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
+        var sourceTurn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.Two) };
+        sourceTurn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
 
         context.Simulate();
-        var sourceStep = source.PrepareFrameMotion(input);
-        source.CommitFrameMotion(new NavigationMotionResult2D(sourceStep.Target, NavigationSupportStatus.NotApplicable));
+        var sourceStep = Prepare(source, sourceTurn, input);
+        Commit(source, sourceTurn, sourceStep);
         source.Pose.RotationRadians.Should().Be(Fixed64.Half);
-        source.Turning.RequestTurnDirection(source.Pose.RotationRadians, -Vector2d.Right, (Fixed64)64);
+        sourceTurn.RequestTurnDirection(source.Pose.RotationRadians, -Vector2d.Right, (Fixed64)64);
         object payload = SerializationUtility.SerializeRecord(source, memoryPack);
-        object turnRecord = SerializationUtility.SerializeRecord(source.Turning, memoryPack);
-        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(turning, turnRecord, memoryPack));
+        object turnRecord = SerializationUtility.SerializeRecord(sourceTurn, memoryPack);
         object invalidPose = SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Pi, "Rotation");
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, invalidPose, memoryPack));
         turning.TargetReached.Should().BeTrue();
         turning.HasPendingTurn.Should().BeTrue();
         turning.Settings.Should().Be(TurnSettings.Interpolated(Fixed64.One));
-        target.FaceMovement.Should().BeTrue();
 
-        var targetStep = target.PrepareFrameMotion(default);
-        targetStep.Target.RotationRadians.Should().BeLessThan(Fixed64.Zero);
+        var targetStep = Prepare(target, turning, default);
+        targetStep.RotationRadians.Should().BeLessThan(Fixed64.Zero);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(target, memoryPack));
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, payload, memoryPack));
-        target.CommitFrameMotion(new NavigationMotionResult2D(targetStep.Target, NavigationSupportStatus.NotApplicable));
+        Commit(target, turning, targetStep);
         SerializationUtility.PopulateRecord(target, payload, memoryPack);
-        target.Turning.Should().BeSameAs(turning);
-        target.FaceMovement.Should().BeFalse();
-        turning.Settings.Should().Be(source.Turning.Settings);
+        turning.Settings.Should().Be(TurnSettings.Interpolated(Fixed64.One));
+        turning.HasPendingTurn.Should().BeFalse();
+        SerializationUtility.PopulateRecord(turning, turnRecord, memoryPack);
+        turning.Settings.Should().Be(sourceTurn.Settings);
         turning.TargetReached.Should().BeFalse();
         turning.HasPendingTurn.Should().BeTrue();
         target.Pose.Should().Be(source.Pose);
@@ -182,16 +196,27 @@ public sealed class NavMotor2DSerializationTests
         foreach (var expected in new[] { Fixed64.One, Fixed64.One + Fixed64.Half, Fixed64.HalfPi, -Fixed64.Pi })
         {
             context.Simulate();
-            var next = source.PrepareFrameMotion(default);
-            target.PrepareFrameMotion(default).Target.Should().Be(next.Target);
-            next.Target.RotationRadians.Should().Be(expected);
-            var accepted = new NavigationMotionResult2D(next.Target, NavigationSupportStatus.NotApplicable);
-            source.CommitFrameMotion(accepted);
-            target.CommitFrameMotion(accepted);
+            var next = Prepare(source, sourceTurn, default);
+            Prepare(target, turning, default).Should().Be(next);
+            next.RotationRadians.Should().Be(expected);
+            Commit(source, sourceTurn, next);
+            Commit(target, turning, next);
             context.LateSimulate();
         }
         turning.TargetReached.Should().BeTrue();
         turning.HasPendingTurn.Should().BeFalse();
+
+        static NavigationPose2D Prepare(NavMotor2D motor, NavTurning2D turn, TrekRequest2D request)
+        {
+            var motion = motor.PrepareFrameMotion(request);
+            return new NavigationPose2D(motion.Target.Center, turn.PrepareTurn(motor.Pose.RotationRadians));
+        }
+
+        static void Commit(NavMotor2D motor, NavTurning2D turn, NavigationPose2D accepted)
+        {
+            turn.CommitTurn(accepted.RotationRadians);
+            motor.CommitFrameMotion(new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable));
+        }
     }
 
     [Theory]
@@ -225,9 +250,7 @@ public sealed class NavMotor2DSerializationTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 12, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 13, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 14, "SchemaVersion"),
-            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Turning"),
-            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "FaceMovement"),
-            SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.Zero, "Turning", "Target"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 15, "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Forces"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Fall"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move"),

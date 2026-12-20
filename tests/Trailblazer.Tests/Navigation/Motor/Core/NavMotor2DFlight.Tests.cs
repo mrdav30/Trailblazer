@@ -16,6 +16,32 @@ public sealed partial class NavMotor2DFlightTests
     private const TraversalCapability Capabilities = TraversalCapability.Fly | TraversalCapability.Jump;
 
     [Fact]
+    public void AcceptedTurnIsVisibleWhenAFlightObserverThrowsAfterPublication()
+    {
+        using var context = CreateContext();
+        var profile = new LocomotionProfile2D(default).WithFly();
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Top, profile, Capabilities);
+        var turn = new NavTurning2D(context, motor.Mode) { Settings = TurnSettings.Immediate };
+        motor.Events.OnStartFlight = () =>
+        {
+            Assert.False(turn.IsTurnPrepared);
+            Assert.Equal(turn.TargetRotationRadians, motor.Pose.RotationRadians);
+            throw new ApplicationException();
+        };
+        context.Simulate();
+        var motion = motor.PrepareFrameMotion(Fly(Vector2d.Forward));
+        var yaw = turn.PrepareTurn(motor.Pose.RotationRadians, null, motor.PreparedTravelHeading);
+        var accepted = new NavigationPose2D(motion.Target.Center, yaw);
+        Assert.True(yaw > Fixed64.One);
+        turn.CommitTurn(yaw);
+        var result = new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable);
+        Assert.Throws<ApplicationException>(() => motor.CommitFrameMotion(result));
+        Assert.Equal(accepted, motor.Pose);
+        Assert.False(motor.HasPreparedMotion);
+        context.LateSimulate();
+    }
+
+    [Fact]
     public void TopDownFlightBoundsTheRoundedStepAtTinyScales()
     {
         using var context = CreateContext();
@@ -38,7 +64,6 @@ public sealed partial class NavMotor2DFlightTests
         if (gradual)
             profile = profile.WithMove(new MoveLocomotion2D((Fixed64)64, Fixed64.One));
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Top, profile, Capabilities);
-        motor.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.One);
         Step(context, motor, new TrekRequest2D(Vector2d.Right, false));
         Assert.Equal((Fixed64)4, motor.Velocity.X);
         Step(context, motor, Fly(default));
@@ -63,7 +88,13 @@ public sealed partial class NavMotor2DFlightTests
         profile.Move.IsEnabled = false;
         var direction = new Vector2d(-1, input);
         var command = new TrekRequest2D(Vector2d.Right, true).WithFlight(direction, true).WithJumpHeld().WithControlledDescent();
-        Step(context, planar, command);
+        var turn = new NavTurning2D(context, planar.Mode);
+        context.Simulate();
+        var target = planar.PrepareFrameMotion(command).Target;
+        var facing = turn.PrepareTurn(planar.Facing, command.Facing, planar.PreparedTravelHeading);
+        turn.CommitTurn(facing);
+        planar.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport), facing);
+        context.LateSimulate();
         Assert.Equal(new Vector2d((Fixed64)(-4), Fixed64.FromFraction(expectedHalves, 2)), planar.Velocity);
         Assert.Equal(-Vector2d.Right, planar.Facing);
         Assert.False(profile.Fall!.IsFalling);

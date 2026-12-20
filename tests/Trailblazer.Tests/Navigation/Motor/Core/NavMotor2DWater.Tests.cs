@@ -26,7 +26,7 @@ public sealed class NavMotor2DWaterTests
         var water = new WaterLocomotion2D(speed, (Fixed64)256, Fixed64.Zero, Fixed64.One);
         var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(speed)).WithWater(water);
         var motor = new NavMotor2D(context, NavigationMode2D.TopDown, Pool(default), profile, TraversalCapability.Swim);
-        motor.Turning.Settings = TurnSettings.AngularSpeed(speed);
+        var turn = new NavTurning2D(context, motor.Mode) { Settings = TurnSettings.AngularSpeed(speed) };
         int starts = 0, stops = 0;
         if (subscribe)
         {
@@ -49,7 +49,9 @@ public sealed class NavMotor2DWaterTests
                 bool active = i % 8 < 4;
                 context.Simulate();
                 var target = motor.PrepareFrameMotion(active ? Swim(direction) : default).Target;
-                motor.CommitFrameMotion(Pool(target));
+                var angle = turn.PrepareTurn(motor.Pose.RotationRadians, null, motor.PreparedTravelHeading);
+                turn.CommitTurn(angle);
+                motor.CommitFrameMotion(Pool(new NavigationPose2D(target.Center, angle)));
                 context.LateSimulate();
                 if (verify)
                 {

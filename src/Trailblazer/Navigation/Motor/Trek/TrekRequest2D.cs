@@ -48,6 +48,7 @@ public readonly struct TrekRequest2D
             SwimDirection, ClimbDirection);
 
     /// <summary>Gets the optional nonzero facing override.</summary>
+    /// <remarks>Navigator2D applies this override. Direct motor callers can pass it to a separate turn.</remarks>
     public Vector2d? Facing { get; }
 
     /// <summary>Gets whether the host denies a jump this frame.</summary>

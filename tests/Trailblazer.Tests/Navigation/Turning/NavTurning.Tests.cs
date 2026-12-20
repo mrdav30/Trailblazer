@@ -13,6 +13,57 @@ public class NavTurningTests
         turn.PrepareTurn(Vector3d.Zero, Vector3d.Zero, pose.Rotate(Vector3d.Forward), pose);
 
     [Fact]
+    public void FrameAimOverridesTravelOnlyOnCommitAndTravelWaitsForBothRequests()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning(context, Fixed64.One) { Settings = TurnSettings.Immediate };
+        var pose = FixedQuaternion.Identity;
+        var right = FixedQuaternion.FromDirection(Vector3d.Right);
+        var left = FixedQuaternion.FromDirection(Vector3d.Left);
+        var rear = FixedQuaternion.FromDirection(Vector3d.Backward);
+
+        FixedQuaternion Propose(Vector3d? facing)
+        {
+            context.Simulate();
+            return turn.PrepareTurn(default, default, pose.Rotate(Vector3d.Forward), pose,
+                facing, travelHeading: Vector3d.Backward);
+        }
+        void Accept(FixedQuaternion resolved)
+        {
+            turn.CommitTurn(resolved);
+            pose = resolved;
+            context.LateSimulate();
+        }
+
+        turn.RetargetTurnDirection(Vector3d.Forward, Vector3d.Right);
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Left);
+        Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Up), Propose(Vector3d.Up));
+        turn.AbortTurn();
+        context.LateSimulate();
+        Assert.Equal(right, turn.TargetRotation);
+        Assert.True(turn.HasPendingTurn);
+
+        Assert.Equal(right, Propose(null));
+        Accept(pose);
+        Assert.False(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+        Assert.Equal(right, Propose(null));
+        Accept(-right);
+        Assert.True(turn.TargetReached);
+        Assert.Equal(left, Propose(null));
+        Accept(left);
+        Assert.Equal(rear, Propose(Vector3d.Zero));
+        Accept(rear);
+
+        turn.RequestTurnDirection(Vector3d.Backward, Vector3d.Right);
+        Assert.Equal(left, Propose(Vector3d.Left));
+        Accept(pose);
+        Assert.False(turn.HasPendingTurn);
+        Assert.False(turn.TargetReached);
+        Assert.Equal(left, turn.TargetRotation);
+    }
+
+    [Fact]
     public void FullAcceptanceMatchesTheShortcutAcrossActiveBufferedAndIdleFrames()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
@@ -112,6 +163,11 @@ public class NavTurningTests
         turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.One);
         var pose = FixedQuaternion.Identity;
         var proposal = Prepare(turn, pose);
+        context.World.Reset();
+        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        turn.AbortTurn();
+        Assert.True(turn.HasPendingTurn);
+        Assert.Equal(proposal, Prepare(turn, pose));
         context.Reset();
         Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
         turn.AbortTurn();

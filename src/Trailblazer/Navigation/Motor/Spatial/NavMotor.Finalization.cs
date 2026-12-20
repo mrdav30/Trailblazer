@@ -111,10 +111,8 @@ public partial class NavMotor
     internal void ValidatePendingTraversalFrame()
     {
         RequireOutsideTraversalCallback();
-        ChronicleGuard.ThrowIfTrue(
-            FrameCount != _pendingTraversalFrame
-                || !ReferenceEquals(_pendingTraversalLifetime, RequireContext().ClockLifetime),
-            message: $"NavMotor traversal opened on frame {_pendingTraversalFrame} cannot be finalized on frame {FrameCount} after a clock change or contact publication. Reset the owning Navigator or call AbortTraversalFrame() on a standalone motor.");
+        ChronicleGuard.ThrowIfTrue(!IsPendingTraversalCurrent(),
+            message: $"NavMotor traversal opened on frame {_pendingTraversalFrame} cannot be finalized on frame {FrameCount} after a clock change, world reset or contact publication. Reset the owning Navigator or call AbortTraversalFrame() on a standalone motor.");
     }
 
     private void RefreshTraversalState(

@@ -29,11 +29,9 @@ composed motor rejects direct frame operations and population. Use the
   to `CommitTurn` and `FinalizeTraversal`. If submission fails, abort both open
   steps.
 
-For an independently aimed turret or sprite, step
-[NavTurning2D](NavTurning.md#aim-a-top-down-turret) separately. For the body,
-configure [`motor.Turning`](NavTurning.md#turn-with-planar-motion). The motor
-steps that module with each motion request. Replacing locomotion leaves the turn
-settings and queue intact.
+Both motors accept host orientation. For automatic facing,
+[compose a turn](NavTurning.md#turn-with-planar-motion) alongside the motor.
+Replacing locomotion leaves the turn settings and queue intact.
 
 ## Drive a planar motor directly
 
@@ -84,11 +82,16 @@ cleared exit.
 radians. `motor.Pose` and `motor.Velocity` describe committed motion. Velocity
 is the accepted displacement divided by the prepared step, in world units per
 second. A null `Move` requests a stop. The motor stops immediately by default or
-brakes with [gradual movement](Navigator.md#tune-planar-movement). Facing, jump,
-and descent inputs still apply where supported. For a shared physics world,
-prepare all motors, resolve once, then commit every accepted result within the
-same context frame. Call `AbortFrameMotion()` if the host discards the prepared
-frame. Abort preserves the turn queue. Wait until the next fixed step before
+brakes with [gradual movement](Navigator.md#tune-planar-movement). Jump and
+descent inputs still apply where supported. A direct motor leaves `Facing`
+intent to you. Top-down holds the last angle until you supply a different
+resolved pose. In side-view, pass the accepted horizontal sign to
+`CommitFrameMotion(result, sign)` or omit it to keep facing. A prepared grip
+overrides that sign.
+
+For a shared physics world, prepare all motors, resolve once, then commit every
+accepted result within the same context frame. Call `AbortFrameMotion()` if the
+host discards the prepared frame. Wait until the next fixed step before
 preparing again.
 
 Discard pending motion after a context or world reset. Refresh side-view support

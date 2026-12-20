@@ -80,7 +80,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
         _motor = new NavMotor2D(context, profile.Mode, new NavigationMotionResult2D(initialPose, initialSupport),
             locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot) { NavigatorOwned = true };
-        Turning.CollisionRadius = profile.Radius;
+        Turning = new NavTurning2D(context, profile.Mode) { NavigatorOwned = true, CollisionRadius = profile.Radius };
         _medium = medium;
         GlobalId = globalId;
         try
@@ -114,15 +114,11 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     /// <summary>Gets the controller-owned motor. Use the Navigator for frame operations and profile replacement.</summary>
     public NavMotor2D Motor => _motor;
 
-    /// <summary>The motor's live turning module. Advance it only through this controller.</summary>
-    public NavTurning2D Turning => _motor.Turning;
+    /// <summary>Gets this actor's turn. Issue requests here and step it through the controller.</summary>
+    public NavTurning2D Turning { get; }
 
     /// <summary>Allow voluntary movement to start an idle turn. Explicit facing still takes priority.</summary>
-    public bool FaceMovement
-    {
-        get => _motor.FaceMovement;
-        set => _motor.FaceMovement = value;
-    }
+    public bool FaceMovement { get; set; } = true;
 
     /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
     public Vector2d Facing => _motor.Facing;
@@ -177,7 +173,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                     ReleaseRequest();
                 else
                     ResetGuidance();
-                SubmitPreparedTarget(_motor.CreateRequest(manual, input.Facing), isAction: false);
+                SubmitMotion(manual, input.Facing);
                 return;
             }
 
@@ -189,7 +185,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                     ResetGuidance();
                 else if (volume)
                 {
-                    SubmitPreparedTarget(_motor.CreateRequest(PrepareVolumeFrame(input), input.Facing), isAction: false);
+                    SubmitMotion(PrepareVolumeFrame(input), input.Facing);
                     return;
                 }
                 else
@@ -209,7 +205,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             }
 
             Vector2d target = PrepareMotorTarget(center, input, carrierSampled);
-            SubmitPreparedTarget(_motor.CreateRequest(target, input.Facing), isAction: false);
+            SubmitMotion(target, input.Facing);
         }
         finally
         {
@@ -247,7 +243,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 _guide.HasValue ? _policy : null, request.Frame, out var grid, out var voxel, out var cell,
                 out var acceptedMapId, CurrentMapId, preferredMap);
             Vector2d previousCenter = Pose.Center;
-            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, rotation, out var notifications);
+            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
+            Turning.CommitStep(_binding.Mode == NavigationMode2D.TopDown ? rotation : _motor.PreparedFacing.X);
             CommitActionMotion(actionMap != null && cell.HasValue);
             CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
                 acceptedGuidedSegment);
@@ -278,6 +275,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         EnsureAvailable();
         _motor.DiscardMotion();
+        Turning.DiscardStep();
     }
 
     /// <summary>Submits the absolute request to the host motion resolver.</summary>
@@ -305,6 +303,25 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _preparedDestinationMap = null;
         _preparedRegionalMap = null;
         _preparedVisibleAnchor = null;
+    }
+
+    private void SubmitMotion(Vector2d center, Vector2d? facing)
+    {
+        // Wait for the final target before staging a turn. A grip owns the
+        // side-view sign, so neither grip nor mantle spends a queued turn.
+        var heading = FaceMovement ? _motor.TravelHeading : default;
+        Fixed64 rotation = default;
+        if (_binding.Mode == NavigationMode2D.TopDown)
+            rotation = Turning.PrepareMotion(Pose.RotationRadians, facing, heading, _context.DeltaTime);
+        else if (_motor.GripPrepared)
+            Turning.HoldStep();
+        else
+        {
+            var sign = Turning.PrepareMotion(_motor.PreparedFacing.X, facing, heading, default);
+            _motor.PreparedFacing = new Vector2d(sign, default);
+        }
+
+        SubmitPreparedTarget(_motor.CreateRequest(new NavigationPose2D(center, rotation)), isAction: false);
     }
 
     private void SubmitPreparedTarget(in NavigationMotionRequest2D request, bool isAction)
@@ -527,6 +544,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _acceptedMapId = null;
         LastCommittedCell = null;
         _motor.ResetState();
+        Turning.DiscardStep();
+        Turning.CancelTurn();
         ClearHostSupport();
         if (releaseOccupancy)
             _occupancy.Release(_context.World, this);

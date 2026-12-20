@@ -7,7 +7,6 @@
 
 using Chronicler;
 using FixedMathSharp;
-using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
@@ -16,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 15;
+    private const int RecordSchemaVersion = 16;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -28,8 +27,6 @@ public sealed partial class NavMotor2D : IRecordable
 
     internal void RestoreRecordedState(NavMotor2D loaded)
     {
-        Turning.RestoreValidatedTurn(loaded.Turning);
-        FaceMovement = loaded.FaceMovement;
         Handler.Forces.Restore(loaded.Handler.Forces);
         RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Handler.Profile, loaded.Handler.Facing,
             loaded.Handler.VerticalVelocity, loaded.Handler.JumpCount, loaded.CurrentState.CaptureCarrier());
@@ -59,7 +56,6 @@ public sealed partial class NavMotor2D : IRecordable
         else
             ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         RecordShell(chronicler, loading);
-        var (turning, faceMovement) = RecordTurning(chronicler, loading);
         var forces = Handler.Forces.RecordOverrides(chronicler);
         // Deep records populate existing instances. Stage into fresh modules until every field passes.
         var modules = loading ? Handler.Profile.CreateForActor() : Handler.Profile;
@@ -133,8 +129,6 @@ public sealed partial class NavMotor2D : IRecordable
             | (carrierId == 0 & (carrierCenter != Vector2d.Zero | carrierAnchor != Vector2d.Zero
                 | carrierRotation != Fixed64.Zero)), message: "Serialized planar carrier continuation is invalid.");
 
-        Turning.RestoreValidatedTurn(turning);
-        FaceMovement = faceMovement;
         // Physical support and carrier registration lifetime come from a fresh host sample.
         Handler.Forces.Restore(forces);
         RestoreMotion(new NavigationPose2D(center.GetValueOrDefault(), rotation), velocity.GetValueOrDefault(),
@@ -171,18 +165,6 @@ public sealed partial class NavMotor2D : IRecordable
         ChronicleGuard.ThrowIfTrue(state.Start > _context.ElapsedTime
             | (state.Direction != default & count <= 0) | (state.HoldDuration > Fixed64.Zero & vertical <= Fixed64.Zero),
             message: "Jump continuation must match the motor's clock and accepted ascent.");
-
-    private (NavTurning2D, bool) RecordTurning(IChronicler chronicler, bool loading)
-    {
-        // A later motor validation can fail. Keep the live queue and its owner intact until publication.
-        var turning = loading ? new NavTurning2D(_context, Mode) : Turning;
-        RecordDeep.Look(chronicler, ref turning, "Turning");
-        bool? faceMovement = FaceMovement;
-        RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", null);
-        ChronicleGuard.ThrowIfTrue(loading && (!turning.HasLoadedRecord || !faceMovement.HasValue),
-            message: "Serialized NavMotor2D requires Turning and FaceMovement.");
-        return (turning, faceMovement.GetValueOrDefault());
-    }
 
     private void RecordShell(IChronicler chronicler, bool loading)
     {

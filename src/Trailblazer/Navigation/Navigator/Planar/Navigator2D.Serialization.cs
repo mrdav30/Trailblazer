@@ -10,6 +10,7 @@ using Chronicler;
 using FixedMathSharp;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -18,11 +19,11 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.Navigator2D";
-    private const int RecordSchemaVersion = 5;
+    private const int RecordSchemaVersion = 6;
 
     private bool _resumeSideView;
 
-    /// <summary>Records accepted planar motion and durable guidance, or populates a matching existing shell.</summary>
+    /// <summary>Records accepted planar motion, turn intent and durable guidance, or populates a matching existing shell.</summary>
     /// <remarks>
     /// Restore the host body and world before population. Successful population restores the current and
     /// requested media and retires old guidance. Supply fresh physical evidence when resuming motion.
@@ -41,17 +42,13 @@ public abstract partial class Navigator2D : IRecordable
             RecordShell(chronicler, loading);
             var frame = loading ? default : CaptureRecordedFrame();
             NavMotor2D motor;
+            NavTurning2D turning;
             try
             {
                 frame.Look(chronicler);
-                motor = loading ? _motor.CreateRecordLoadTarget() : _motor;
-                RecordDeep.Look(chronicler, ref motor, "Motor");
+                (motor, turning) = RecordModules(chronicler, loading);
                 if (loading)
-                {
-                    ChronicleGuard.ThrowIfTrue(!motor.HasLoadedRecord,
-                        message: "Serialized Navigator2D requires a Motor record.");
                     ValidateRecordedFrame(frame);
-                }
             }
             catch (ArgumentException exception) when (loading)
             {
@@ -62,13 +59,25 @@ public abstract partial class Navigator2D : IRecordable
             {
                 ChronicleGuard.ThrowIfTrue(!_motor.IsCurrentFrame(epoch),
                     message: "The Navigator2D world changed during population.");
-                PopulateRecordedFrame(frame, motor);
+                PopulateRecordedFrame(frame, motor, turning);
             }
         }
         finally
         {
             _motor.NavigatorBusy = false;
         }
+    }
+
+    private (NavMotor2D, NavTurning2D) RecordModules(IChronicler chronicler, bool loading)
+    {
+        // A pending frame stays live until both peers and the restored cell validate.
+        var motor = loading ? _motor.CreateRecordLoadTarget() : _motor;
+        var turning = loading ? new NavTurning2D(_context, _binding.Mode) : Turning;
+        RecordDeep.Look(chronicler, ref motor, "Motor");
+        RecordDeep.Look(chronicler, ref turning, "Turning");
+        ChronicleGuard.ThrowIfTrue(loading && (!motor.HasLoadedRecord || !turning.HasLoadedRecord),
+            message: "Serialized Navigator2D requires Motor and Turning records.");
+        return (motor, turning);
     }
 
     private void RecordShell(IChronicler chronicler, bool loading)
@@ -119,6 +128,7 @@ public abstract partial class Navigator2D : IRecordable
         return new RecordedFrame
         {
             Medium = _medium,
+            FaceMovement = FaceMovement,
             OccupantGroup = OccupantGroupId,
             AcceptedMap = _acceptedMapId,
             AcquisitionMode = AcquisitionMode,
@@ -147,6 +157,7 @@ public abstract partial class Navigator2D : IRecordable
     private void ValidateRecordedFrame(in RecordedFrame frame)
     {
         bool sideView = _binding.Mode == NavigationMode2D.SideView;
+        ChronicleGuard.ThrowIfTrue(!frame.FaceMovement.HasValue, message: "Serialized Navigator2D requires FaceMovement.");
         ChronicleGuard.ThrowIfTrue((NavigationProfile.AllowedMedia & NavigationCell.ToMedia(frame.Medium)) == 0,
             message: "Serialized Navigator2D medium is outside its configured profile.");
         ChronicleGuard.ThrowIfTrue(frame.AcquisitionMode != NavigationAcquisitionMode.Immediate
@@ -165,7 +176,7 @@ public abstract partial class Navigator2D : IRecordable
         }
     }
 
-    private void PopulateRecordedFrame(in RecordedFrame frame, NavMotor2D motor)
+    private void PopulateRecordedFrame(in RecordedFrame frame, NavMotor2D motor, NavTurning2D turning)
     {
         var pathing = _context.Pathing;
         var world = _context.World;
@@ -198,6 +209,8 @@ public abstract partial class Navigator2D : IRecordable
 
         ResetNavigation(releaseOccupancy: false);
         _motor.RestoreRecordedState(motor);
+        Turning.RestoreValidatedTurn(turning);
+        FaceMovement = frame.FaceMovement.GetValueOrDefault();
         _medium = frame.Medium;
         OccupantGroupId = frame.OccupantGroup;
         AcquisitionMode = frame.AcquisitionMode;
@@ -237,6 +250,7 @@ public abstract partial class Navigator2D : IRecordable
     private struct RecordedFrame
     {
         internal TraversalMedium Medium;
+        internal bool? FaceMovement;
         internal int VisibilityInterval;
         internal int? VisibilityPhase;
         internal byte OccupantGroup;
@@ -247,6 +261,7 @@ public abstract partial class Navigator2D : IRecordable
         internal void Look(IChronicler chronicler)
         {
             RecordValues.Look(chronicler, ref Medium, "Medium", TraversalMedium.Unknown);
+            RecordValues.Look(chronicler, ref FaceMovement, "FaceMovement", null);
             RecordValues.Look(chronicler, ref OccupantGroup, "OccupantGroup", (byte)0);
             RecordValues.Look(chronicler, ref AcceptedMap, "AcceptedMap", null);
             RecordValues.Look(chronicler, ref AcquisitionMode, "AcquisitionMode", NavigationAcquisitionMode.Immediate);

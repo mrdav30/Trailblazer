@@ -5,8 +5,8 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System.Runtime.CompilerServices;
 using FixedMathSharp;
-using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
@@ -55,9 +55,6 @@ public sealed partial class NavMotor2D
         _minimumSupportNormalDot = threshold;
         _stateLifetime = CaptureLifetime();
         ValidateMotionResult(initialState, mode);
-        Turning = new NavTurning2D(context, mode, this);
-        if (!profile.HasValue && mode == NavigationMode2D.TopDown)
-            Turning.Settings = TurnSettings.AngularSpeed(Fixed64.One);
         Handler = new LocomotionHandler2D(this, mode, tuning, context.Forces);
         Pose = initialState.Accepted;
         SampleWater(initialState, default, advance: false);
@@ -108,12 +105,16 @@ public sealed partial class NavMotor2D
     /// <summary>Gets this actor's profile and committed locomotion state.</summary>
     public LocomotionHandler2D Handler { get; }
 
-    /// <summary>Owns facing requests and tuning. This motor prepares and commits its turn with motion.</summary>
-    /// <remarks>Top-down starts at one radian per second without a profile and zero with a profile.</remarks>
-    public NavTurning2D Turning { get; }
+    /// <summary>Voluntary heading before speed limiting, or zero outside a pending motion.</summary>
+    /// <remarks>Use this for travel-facing. Passive displacement alone supplies no heading.</remarks>
+    public Vector2d PreparedTravelHeading => HasPreparedMotion ? TravelHeading : default;
 
-    /// <summary>Allow voluntary travel to start a turn when no facing or turn request takes priority.</summary>
-    public bool FaceMovement { get; set; } = true;
+    /// <summary>Gets the horizontal facing required by a prepared climb or mantle, otherwise null.</summary>
+    public Vector2d? PreparedGripFacing
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => HasPreparedMotion && GripPrepared ? PreparedFacing : null;
+    }
 
     /// <summary>Gets this actor's committed movement notifications. Subscriptions stay with the live motor.</summary>
     public NavMotorEvents2D Events => _events ??= new();
@@ -124,8 +125,10 @@ public sealed partial class NavMotor2D
 
     /// <summary>Prepares one absolute motion target in the current advanced fixed frame.</summary>
     /// <remarks>
-    /// Omitted Move is neutral. The optional carry is the already-sampled displacement of the attached carrier's
-    /// anchor for this frame, in world units. Supply nonzero carry only while grounded on a carrier.
+    /// The motor holds its current rotation. The host resolves facing independently, using the
+    /// request's facing intent and prepared travel heading if desired. Omitted Move is neutral.
+    /// Optional carry is the sampled displacement of the attached carrier's anchor for this frame,
+    /// in world units. Supply nonzero carry only while grounded on a carrier.
     /// Water control, climbing, admitted flight or disabled Platform ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
     /// </remarks>
     public NavigationMotionRequest2D PrepareFrameMotion(in TrekRequest2D input, Vector2d carrierDisplacement = default)
@@ -143,7 +146,7 @@ public sealed partial class NavMotor2D
             if (Handler.Platform is { IsEnabled: true })
                 PreparedCarry = carrierDisplacement;
         }
-        var request = CreateRequest(ApplyPreparedCarry(target), input.Facing);
+        var request = CreateRequest(new NavigationPose2D(ApplyPreparedCarry(target), Pose.RotationRadians));
         _pending = request;
         return request;
     }
@@ -157,19 +160,28 @@ public sealed partial class NavMotor2D
     public void CommitFrameMotion(in NavigationMotionResult2D result)
     {
         RequireStandalone();
+        CommitStandalone(result, default);
+    }
+
+    private void CommitStandalone(in NavigationMotionResult2D result, Fixed64 facingSign)
+    {
         EnsureAvailable();
         var request = ConsumeRequest();
-        try
-        {
-            ValidatePreparedFrame();
-            var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
-            PublishMotion(request.Target.Center, result, velocity, motorVertical, result.Accepted.RotationRadians, out var notifications);
-            Dispatch(notifications);
-        }
-        finally
-        {
-            Turning.DiscardStep();
-        }
+        ValidatePreparedFrame();
+        var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
+        if (facingSign != Fixed64.Zero && !GripPrepared)
+            PreparedFacing = new Vector2d(facingSign, Fixed64.Zero);
+        PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
+        Dispatch(notifications);
+    }
+
+    /// <summary>Commits an upright side-view result with the host's accepted horizontal facing.</summary>
+    /// <remarks>Omit facing to retain the prior sign. A prepared grip supplies its own sign.</remarks>
+    public void CommitFrameMotion(in NavigationMotionResult2D result, Vector2d acceptedFacing)
+    {
+        RequireStandalone();
+        ChronicleGuard.ThrowIfArgument(Mode != NavigationMode2D.SideView, nameof(acceptedFacing));
+        CommitStandalone(result, NavigationPose2D.HorizontalSign(acceptedFacing));
     }
 
     /// <summary>Discards pending motion while preserving the last accepted state and the one-prepare-per-frame limit.</summary>
@@ -180,11 +192,7 @@ public sealed partial class NavMotor2D
         DiscardMotion();
     }
 
-    internal void DiscardMotion()
-    {
-        _pending = null;
-        Turning.DiscardStep();
-    }
+    internal void DiscardMotion() => _pending = null;
 
     /// <summary>Changes locomotion tuning for future frames after the context's late step.</summary>
     public void SetLocomotionProfile(LocomotionProfile2D profile)
@@ -276,7 +284,6 @@ public sealed partial class NavMotor2D
     internal void ResetState()
     {
         DiscardMotion();
-        Turning.CancelTurn();
         Velocity = default;
         Handler.ResetMotion();
         CurrentState.Reset(Mode);
@@ -284,10 +291,6 @@ public sealed partial class NavMotor2D
 
     private (object Clock, long Spawn, ulong WorldReset) CaptureLifetime() =>
         (_context.ClockLifetime, _context.World.SpawnToken, _context.WorldResetCount);
-
-    // Direct motors do not subscribe to world reset. Expire old motion before
-    // accepting fresh turn requests between reset and the first new frame.
-    internal void SyncLifetime() => ResetIfLifetimeChanged(CaptureLifetime());
 
     private void ResetIfLifetimeChanged((object Clock, long Spawn, ulong WorldReset) lifetime)
     {

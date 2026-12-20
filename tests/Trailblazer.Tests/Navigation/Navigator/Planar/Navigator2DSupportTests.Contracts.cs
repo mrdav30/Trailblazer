@@ -3,6 +3,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -80,30 +81,33 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(Ground);
         host.RefreshSupport();
         var motor = new NavMotor2D(context, Profile.Mode, host.Result, host.Motor.Handler.Profile.CreateForActor());
-        foreach (var actor in new[] { motor, host.Motor })
-            actor.Turning.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
+        var turn = new NavTurning2D(context, motor.Mode);
+        foreach (var module in new[] { turn, host.Turning })
+            module.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
 
         Frame(new TrekRequest2D(-Vector2d.Right, false, Vector2d.Right), Vector2d.Right);
         Assert.False(host.Turning.HasPendingTurn);
-        foreach (var actor in new[] { motor, host.Motor })
-            actor.Turning.RetargetTurnDirection(Vector2d.Right, -Vector2d.Right);
+        foreach (var module in new[] { turn, host.Turning })
+            module.RetargetTurnDirection(Vector2d.Right, -Vector2d.Right);
         Frame(new TrekRequest2D(null, false, Vector2d.Right), Vector2d.Right);
         Assert.True(host.Turning.TargetReached);
         Frame(new TrekRequest2D(Vector2d.Right, false, -Vector2d.Right), -Vector2d.Right);
-        host.Turning.CanTurn = motor.Turning.CanTurn = false;
+        host.Turning.CanTurn = turn.CanTurn = false;
         Frame(new TrekRequest2D(Vector2d.Right, false), -Vector2d.Right);
 
         void Frame(TrekRequest2D input, Vector2d expected)
         {
             context.Simulate();
             var request = motor.PrepareFrameMotion(input);
+            var facing = turn.PrepareTurn(motor.Facing, input.Facing, motor.PreparedTravelHeading);
             host.PrepareFrameMotion(input);
             Assert.Equal(request.Target, host.Request.Target);
             Assert.Equal(Fixed64.Zero, request.Target.RotationRadians);
             Assert.Equal(motor.Facing, host.Facing);
             host.Accept(Vector2d.Zero, null);
             host.CommitFrameMotion();
-            motor.CommitFrameMotion(host.Result);
+            motor.CommitFrameMotion(host.Result, facing);
+            turn.CommitTurn(motor.Facing);
             Assert.False(host.IsGrounded);
             Assert.Equal(expected, host.Facing);
             Assert.Equal(expected, motor.Facing);

@@ -17,7 +17,10 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         var turn = host.Turning;
-        Assert.Same(host.Motor.Turning, turn);
+        Assert.Throws<InvalidOperationException>(() => turn.BindContext(context));
+        Assert.Throws<InvalidOperationException>(() => turn.TrySimulateTurn(Fixed64.Zero, out _));
+        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(Fixed64.Zero));
+        Assert.Throws<InvalidOperationException>(turn.AbortTurn);
         turn.Settings = TurnSettings.Immediate;
         turn.RetargetTurnDirection(Fixed64.Zero, Vector2d.Forward);
         turn.RequestTurnDirection(Fixed64.Zero, -Vector2d.Right);
@@ -163,6 +166,6 @@ public sealed partial class Navigator2DTests
         context.LateSimulate();
         Assert.True(turn.TargetReached);
         Assert.False(turn.HasPendingTurn);
-        Assert.False(host.Motor.FaceMovement);
+        Assert.False(host.FaceMovement);
     }
 }

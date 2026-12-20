@@ -17,6 +17,25 @@ public sealed class NavMotorLifecycleTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    [Fact]
+    public void WorldResetInvalidatesSpatialTraversalUntilAbort()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var condition = new TrekCondition { Medium = TraversalMedium.Gas };
+        var motor = new NavMotor(context, condition);
+        context.Simulate();
+        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        context.World.Reset();
+        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(
+            Vector3d.Right, Vector3d.Zero, FixedQuaternion.Identity, condition));
+        Assert.Throws<InvalidOperationException>(() => motor.TryTraversal(default, out _, out _, out _));
+        motor.AbortTraversalFrame();
+        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        motor.FinalizeTraversal(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, condition);
+        Assert.False(motor.TraversalInProgress);
+        context.LateSimulate();
+    }
+
     [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK

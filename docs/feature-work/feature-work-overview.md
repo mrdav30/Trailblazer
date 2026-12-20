@@ -23,14 +23,13 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
-  - Phase 5 composed planar turning. Next, separate motor and turn
-    ownership in 5B and prove optional controller modules in 5C before
-    adding collision response.
+  - Phase 5B separates motors and turns. Prove standalone steering next,
+    then optional controller modules in 5C before adding collision response.
 - [Standalone NavSteering2D and Spatial Steering Parity](2026-12-20-standalone-navsteering2d-plan.md)
   - Prove steering without a motor in both dimensions before Phase 5C
     exposes steering-only controllers.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
-  - After Phase 5B, add host-supplied attachment, anchor travel and
+  - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a

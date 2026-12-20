@@ -2,6 +2,7 @@ using System;
 using FixedMathSharp;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -39,7 +40,13 @@ public sealed class NavMotor2DSlideTests
         Assert.Equal(0, motor.Handler.JumpCount);
         Assert.False(profile.Fall!.IsControlledDescending);
         Assert.Equal(Vector2d.Zero, motor.Handler.MoveVelocity);
-        Step(context, motor, ramp, new TrekRequest2D(-downhill, false));
+        var turn = new NavTurning2D(context, motor.Mode);
+        context.Simulate();
+        var target = motor.PrepareFrameMotion(new TrekRequest2D(-downhill, false)).Target;
+        var facing = turn.PrepareTurn(motor.Facing, null, motor.PreparedTravelHeading);
+        turn.CommitTurn(facing);
+        motor.CommitFrameMotion(Result(target, ramp), facing);
+        context.LateSimulate();
         AssertVelocity(motor, new Vector2d(3 * direction, -4) * Fixed64.Half);
         Assert.Equal(-downhill, motor.Facing);
         profile.Move.IsEnabled = false;

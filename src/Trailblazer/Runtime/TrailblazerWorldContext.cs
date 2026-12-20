@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using System.Runtime.CompilerServices;
 using Chronicler.Timing;
 using FixedMathSharp;
 using GridForge.Grids;
@@ -144,13 +145,25 @@ public sealed class TrailblazerWorldContext : IDisposable
         }
     }
 
-    // Read both parts of a turn's frame identity under one world-lifetime check.
+    // Independent motors and turns each guard the same fixed step. Keep
+    // the clock reads together under a single disposal check per module.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Fixed64 CaptureClock(out long frame, out object lifetime)
     {
         ThrowIfDisposed();
         frame = _clock.FrameCount;
         lifetime = _clock.Lifetime;
         return _clock.DeltaTime;
+    }
+
+    // A direct GridWorld reset invalidates prepared motion even when frame
+    // and clock identity are unchanged. Every resolving peer checks all three.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool MatchesMotionFrame(long frame, object? lifetime, ulong worldReset)
+    {
+        ThrowIfDisposed();
+        return _clock.FrameCount == frame && ReferenceEquals(_clock.Lifetime, lifetime)
+            && WorldResetCount == worldReset;
     }
 
     internal object ClockLifetime

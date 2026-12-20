@@ -30,12 +30,12 @@ public sealed partial class NavTurning2D
     /// <summary>Whether two nonzero horizontal side-view directions point the same way.</summary>
     public static bool IsAligned(Vector2d currentFacing, Vector2d targetDirection) =>
         currentFacing != Vector2d.Zero && targetDirection != Vector2d.Zero
-        && HorizontalSign(currentFacing) == HorizontalSign(targetDirection);
+        && NavigationPose2D.HorizontalSign(currentFacing) == NavigationPose2D.HorizontalSign(targetDirection);
 
     /// <summary>Whether two nonzero horizontal side-view directions point in opposite directions.</summary>
     public static bool NeedsTurn(Vector2d currentFacing, Vector2d targetDirection) =>
         currentFacing != Vector2d.Zero && targetDirection != Vector2d.Zero
-        && HorizontalSign(currentFacing) != HorizontalSign(targetDirection);
+        && NavigationPose2D.HorizontalSign(currentFacing) != NavigationPose2D.HorizontalSign(targetDirection);
 
     private static bool WithinTolerance(Fixed64 rotation, Vector2d direction, Fixed64? tolerance)
     {
@@ -49,13 +49,6 @@ public sealed partial class NavTurning2D
 
     private static Fixed64 Angle(Vector2d direction) =>
         NavigationPose2D.WrapRadians(FixedMath.Atan2(direction.Y, direction.X));
-
-    private static Fixed64 HorizontalSign(Vector2d direction)
-    {
-        ChronicleGuard.ThrowIfArgument(direction.Y != Fixed64.Zero || direction.X == Fixed64.Zero,
-            nameof(direction), "Side-view facing must be horizontal and nonzero.");
-        return direction.X < Fixed64.Zero ? -Fixed64.One : Fixed64.One;
-    }
 
     private void Aim(Fixed64 rotation, Vector2d direction, Fixed64? rate, bool replace)
     {
@@ -74,13 +67,12 @@ public sealed partial class NavTurning2D
         RequireNoProposal();
         if (current == Vector2d.Zero || direction == Vector2d.Zero)
             return;
-        Fixed64 target = HorizontalSign(direction);
-        SetGoal(target, default, replace, HorizontalSign(current) == target);
+        Fixed64 target = NavigationPose2D.HorizontalSign(direction);
+        SetGoal(target, default, replace, NavigationPose2D.HorizontalSign(current) == target);
     }
 
     private void SetGoal(Fixed64 target, Fixed64 rate, bool replace, bool aligned)
     {
-        _owner?.SyncLifetime();
         if (replace)
         {
             _requests.Start(target, rate);

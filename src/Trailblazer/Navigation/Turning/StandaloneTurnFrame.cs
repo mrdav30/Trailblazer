@@ -13,11 +13,13 @@ namespace Trailblazer.Navigation.Turning;
 internal struct StandaloneTurnFrame
 {
     private long _frame;
+    private ulong _worldReset;
     private object? _lifetime;
 
     internal Fixed64 Capture(TrailblazerWorldContext context)
     {
         var delta = context.CaptureClock(out _frame, out var lifetime);
+        _worldReset = context.WorldResetCount;
         // The owning module tracks whether a proposal is open. Reuse the
         // clock token until reset rather than clearing it on every commit.
         if (!ReferenceEquals(_lifetime, lifetime))
@@ -27,8 +29,7 @@ internal struct StandaloneTurnFrame
 
     internal void Validate(TrailblazerWorldContext context)
     {
-        context.CaptureClock(out long frame, out var lifetime);
-        ChronicleGuard.ThrowIfTrue(_frame != frame || !ReferenceEquals(_lifetime, lifetime),
-            message: "The prepared turn belongs to a different fixed frame or clock lifetime.");
+        ChronicleGuard.ThrowIfTrue(!context.MatchesMotionFrame(_frame, _lifetime, _worldReset),
+            message: "The prepared turn belongs to a different fixed frame, clock lifetime or world reset.");
     }
 }

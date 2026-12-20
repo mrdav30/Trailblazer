@@ -143,9 +143,7 @@ public sealed partial class NavMotor2D
         if (intent != Vector2d.Zero && turnRate > Fixed64.Zero)
         {
             Fixed64 angle = FixedMath.Atan2(intent.Y, intent.X);
-            Fixed64 difference = new NavigationPose2D(default, angle - rotation).RotationRadians;
-            Fixed64 limit = Multiply(turnRate, deltaTime);
-            rotation += FixedMath.Clamp(difference, -limit, limit);
+            rotation = NavigationPose2D.TurnTowards(rotation, angle, Multiply(turnRate, deltaTime));
         }
         return new NavigationPose2D(center, rotation);
     }

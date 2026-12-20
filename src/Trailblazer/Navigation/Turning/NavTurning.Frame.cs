@@ -24,8 +24,7 @@ public partial class NavTurning
     private FixedQuaternion _nextTarget;
     private FixedQuaternion _proposal;
     private bool _preparing;
-    private long _frame;
-    private object? _lifetime;
+    private StandaloneTurnFrame _frame;
 
     internal bool NavigatorOwned { get; set; }
 
@@ -43,10 +42,7 @@ public partial class NavTurning
         RequireNoProposal();
         ChronicleGuard.ThrowIfArgument(rotation == FixedQuaternion.Zero, nameof(rotation),
             "Supply a nonzero rotation for the committed pose.");
-        var context = RequireContext();
-        TrailblazerWorldContext.ThrowIfUnusable(context);
-        _frame = context.FrameCount;
-        _lifetime = context.ClockLifetime;
+        _frame = new StandaloneTurnFrame(RequireContext());
         Prepare(position, lastPosition, forward, rotation, default, false);
         return _proposal;
     }
@@ -59,7 +55,7 @@ public partial class NavTurning
     {
         RequireStandalone();
         ChronicleGuard.ThrowIfTrue(!IsTurnPrepared, message: "Prepare a turn before committing it.");
-        ValidateFrame();
+        _frame.Validate(RequireContext());
         ChronicleGuard.ThrowIfArgument(acceptedRotation == FixedQuaternion.Zero, nameof(acceptedRotation),
             "The accepted rotation must be nonzero.");
         Accept(acceptedRotation);
@@ -83,15 +79,7 @@ public partial class NavTurning
     internal void Discard()
     {
         _step = Step.None;
-        _lifetime = null;
-    }
-
-    private void ValidateFrame()
-    {
-        var context = RequireContext();
-        TrailblazerWorldContext.ThrowIfUnusable(context);
-        ChronicleGuard.ThrowIfTrue(_frame != context.FrameCount || !ReferenceEquals(_lifetime, context.ClockLifetime),
-            message: "The prepared turn belongs to a different fixed frame or clock lifetime.");
+        _frame = default;
     }
 
     internal FixedQuaternion Proposal => _proposal;
@@ -119,20 +107,20 @@ public partial class NavTurning
     private Step ChooseStep(in Vector3d position, in Vector3d lastPosition, Vector3d forward,
         Vector3d direction, bool explicitFacing)
     {
-        if (TryCheckAlignment(forward, direction, _minTurnRequiredAngle, out bool aligned)
+        if (TryCheckAlignment(forward, direction, MinimumTurnDegrees, out bool aligned)
             && (explicitFacing || !aligned))
             return Aim(direction, explicitFacing, aligned);
 
         if (!TargetReached)
         {
-            Interpolate(TargetRotation, _activeInterpolation);
+            Interpolate(TargetRotation, _requests.ActiveRate);
             return Step.Active;
         }
 
-        if (_pendingTarget is FixedQuaternion waiting)
+        if (_requests.PendingTarget is FixedQuaternion waiting)
         {
             _nextTarget = waiting;
-            Interpolate(waiting, _pendingInterpolation);
+            Interpolate(waiting, _requests.PendingRate);
             return Step.Start;
         }
 
@@ -175,7 +163,7 @@ public partial class NavTurning
         {
             bool allowed = AllowCollisionTurn();
             if (!NavigatorOwned)
-                ValidateFrame();
+                _frame.Validate(RequireContext());
             if (!allowed)
                 return Step.Idle;
             if (!NeedsTurn(forward, delta))
@@ -216,16 +204,16 @@ public partial class NavTurning
     {
         _isColliding = false;
         if (step == Step.BufferCollision)
-            _pendingTarget = _nextTarget;
+            _requests.Buffer(_nextTarget, default);
     }
 
     private void ActivateTarget(Step step)
     {
         if (step == Step.Start)
-            StartTurn(_nextTarget, _pendingInterpolation);
+            _requests.Start(_nextTarget, _requests.PendingRate);
         else
         {
-            StartTurn(_nextTarget, default);
+            _requests.Start(_nextTarget, default);
             _isColliding = false;
         }
     }

@@ -1,0 +1,209 @@
+//=======================================================================
+// NavTurning2D.cs
+//=======================================================================
+// MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
+// See LICENSE file in the project root for full license information.
+//=======================================================================
+
+using Chronicler;
+using FixedMathSharp;
+using Trailblazer.Pathing;
+
+namespace Trailblazer.Navigation.Turning;
+
+/// <summary>
+/// Turns one top-down actor in radians or flips an upright side-view actor horizontally.
+/// The host supplies the accepted orientation each step. No motor or map is required.
+/// </summary>
+public sealed partial class NavTurning2D : IRecordable
+{
+    private TrailblazerWorldContext _context;
+    // Top-down goals are canonical radians. Side-view goals are horizontal signs,
+    // independent of the collider's rotation, which stays zero.
+    private TurnRequests<Fixed64> _requests;
+    private Fixed64 _turnRateRadians;
+    private StandaloneTurnFrame _frame;
+    private bool _advancing;
+
+    /// <summary>Creates an idle controller facing Right. Top-down angular speed starts at zero.</summary>
+    public NavTurning2D(TrailblazerWorldContext context, NavigationMode2D mode)
+    {
+        TrailblazerWorldContext.ThrowIfUnusable(context);
+        ChronicleGuard.ThrowIfArgument(mode is not NavigationMode2D.TopDown and not NavigationMode2D.SideView, nameof(mode));
+        _context = context;
+        Mode = mode;
+        _requests.TargetReached = true;
+        _requests.Target = mode == NavigationMode2D.TopDown ? Fixed64.Zero : Fixed64.One;
+    }
+
+    /// <summary>The fixed orientation convention selected at construction.</summary>
+    public NavigationMode2D Mode { get; }
+
+    /// <summary>Set false to pause future steps without clearing either request.</summary>
+    public bool CanTurn { get; set; } = true;
+
+    /// <summary>
+    /// Top-down angular speed in radians per second. Zero holds the current angle.
+    /// Side-view flips are immediate and only accept the default zero setting.
+    /// </summary>
+    public Fixed64 TurnRateRadians
+    {
+        get => _turnRateRadians;
+        set
+        {
+            ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero
+                || Mode == NavigationMode2D.SideView && value != Fixed64.Zero, nameof(value));
+            _turnRateRadians = value;
+        }
+    }
+
+    /// <summary>True when no turn is active. A successor can still be waiting.</summary>
+    public bool TargetReached => _requests.TargetReached;
+
+    /// <summary>Whether a turn is waiting for the next idle, enabled step.</summary>
+    public bool HasPendingTurn => _requests.PendingTarget.HasValue;
+
+    /// <summary>Whether a proposal, including an idle step, awaits acceptance or abort.</summary>
+    public bool IsTurnPrepared => _frame.IsPrepared;
+
+    /// <summary>Active or last target rotation in [-π, π). Side-view colliders stay at zero.</summary>
+    public Fixed64 TargetRotationRadians => Mode == NavigationMode2D.TopDown ? _requests.Target : Fixed64.Zero;
+
+    /// <summary>The active or most recent target direction. A buffered request leaves it unchanged.</summary>
+    public Vector2d TargetFacing => Mode == NavigationMode2D.TopDown
+        ? Vector2d.Rotate(Vector2d.Right, _requests.Target)
+        : new Vector2d(_requests.Target, Fixed64.Zero);
+
+    /// <summary>Rebinds the fixed clock between proposals without changing requests.</summary>
+    public void BindContext(TrailblazerWorldContext context)
+    {
+        RequireNoProposal();
+        TrailblazerWorldContext.ThrowIfUnusable(context);
+        _context = context;
+    }
+
+    /// <summary>
+    /// Buffers a top-down direction. An optional positive radians-per-second override
+    /// belongs to this request. Zero directions and already aligned requests are ignored.
+    /// </summary>
+    public void RequestTurnDirection(Fixed64 currentRotationRadians, Vector2d targetDirection,
+        Fixed64? turnRateRadians = null) =>
+        Aim(currentRotationRadians, targetDirection, turnRateRadians, replace: false);
+
+    /// <summary>Replaces both top-down requests, stopping if aligned. A zero direction leaves both intact.</summary>
+    public void RetargetTurnDirection(Fixed64 currentRotationRadians, Vector2d targetDirection,
+        Fixed64? turnRateRadians = null) =>
+        Aim(currentRotationRadians, targetDirection, turnRateRadians, replace: true);
+
+    /// <summary>Buffers a horizontal side-view flip. Zero and same-facing requests are ignored.</summary>
+    public void RequestTurnDirection(Vector2d currentFacing, Vector2d targetDirection) =>
+        AimHorizontal(currentFacing, targetDirection, replace: false);
+
+    /// <summary>Replaces both side-view requests with a horizontal facing, stopping if aligned.</summary>
+    public void RetargetTurnDirection(Vector2d currentFacing, Vector2d targetDirection) =>
+        AimHorizontal(currentFacing, targetDirection, replace: true);
+
+    /// <summary>Stops the active turn while preserving the buffered successor.</summary>
+    public void StopTurn()
+    {
+        RequireNoProposal();
+        _requests.Stop();
+    }
+
+    /// <summary>Stops the active turn and clears the buffered successor.</summary>
+    public void CancelTurn()
+    {
+        RequireNoProposal();
+        _requests.Cancel();
+    }
+
+    /// <summary>Proposes top-down radians from the accepted angle. Commit or abort even when idle.</summary>
+    public Fixed64 PrepareTurn(Fixed64 rotationRadians)
+    {
+        RequireMode(NavigationMode2D.TopDown);
+        var rotation = NavigationPose2D.WrapRadians(rotationRadians);
+        if (!BeginStep())
+            return rotation;
+
+        Fixed64 rate = TargetReached ? _requests.PendingRate : _requests.ActiveRate;
+        if (rate == Fixed64.Zero)
+            rate = TurnRateRadians;
+        var next = NavigationPose2D.TurnTowards(rotation, StepTarget, rate * _context.DeltaTime);
+        return NavigationPose2D.WrapRadians(next);
+    }
+
+    /// <summary>Proposes a horizontal unit facing from the accepted nonzero side-view direction.</summary>
+    public Vector2d PrepareTurn(Vector2d facing)
+    {
+        RequireMode(NavigationMode2D.SideView);
+        var current = HorizontalSign(facing);
+        return new Vector2d(BeginStep() ? StepTarget : current, Fixed64.Zero);
+    }
+
+    /// <summary>Commits the actual top-down angle. Clipped or rejected turns keep their target.</summary>
+    public void CommitTurn(Fixed64 acceptedRotationRadians)
+    {
+        RequireMode(NavigationMode2D.TopDown);
+        Accept(NavigationPose2D.WrapRadians(acceptedRotationRadians));
+    }
+
+    /// <summary>Commits the accepted nonzero horizontal facing independently of translation.</summary>
+    public void CommitTurn(Vector2d acceptedFacing)
+    {
+        RequireMode(NavigationMode2D.SideView);
+        Accept(HorizontalSign(acceptedFacing));
+    }
+
+    /// <summary>Discards a proposal without consuming either request, even after a clock reset.</summary>
+    public void AbortTurn() => _frame = default;
+
+    /// <summary>Accepts a full top-down step. Returns false when idle or paused and outputs the current angle.</summary>
+    public bool TrySimulateTurn(Fixed64 rotationRadians, out Fixed64 appliedRotationRadians)
+    {
+        appliedRotationRadians = PrepareTurn(rotationRadians);
+        Accept(appliedRotationRadians);
+        return _advancing;
+    }
+
+    /// <summary>Accepts a full side-view step. Returns false when idle or paused and outputs the current facing.</summary>
+    public bool TrySimulateTurn(Vector2d facing, out Vector2d appliedFacing)
+    {
+        appliedFacing = PrepareTurn(facing);
+        Accept(appliedFacing.X);
+        return _advancing;
+    }
+
+    private Fixed64 StepTarget => TargetReached ? _requests.PendingTarget.GetValueOrDefault() : _requests.Target;
+
+    private bool BeginStep()
+    {
+        RequireNoProposal();
+        _frame = new StandaloneTurnFrame(_context);
+        _advancing = CanTurn && (!TargetReached || HasPendingTurn);
+        return _advancing;
+    }
+
+    private void Accept(Fixed64 accepted)
+    {
+        ChronicleGuard.ThrowIfTrue(!IsTurnPrepared, message: "Prepare a turn before committing it.");
+        _frame.Validate(_context);
+        _frame = default;
+        if (!_advancing)
+            return;
+
+        // Promote only on acceptance. A rejected final step keeps its active
+        // target, and the waiting rate cannot influence the current step.
+        if (TargetReached)
+            _requests.Start(StepTarget, _requests.PendingRate);
+        if (accepted == _requests.Target)
+            _requests.Stop();
+    }
+
+    private void RequireNoProposal() =>
+        ChronicleGuard.ThrowIfTrue(IsTurnPrepared,
+            message: "Commit or abort the prepared turn before changing turn intent or recording state.");
+
+    private void RequireMode(NavigationMode2D expected) =>
+        ChronicleGuard.ThrowIfTrue(Mode != expected,
+            message: "Use radians for top-down turns and horizontal vectors for side-view turns.");
+}

@@ -78,7 +78,10 @@ accepted center. The budget applies separately to acquisition and each movement
 proof. An explicit analog move replaces guidance and delegates motion clearance
 to the host. Set `TurnRateRadians` to zero to preserve the accepted rotation. A
 positive value limits turning in radians per second. The target turns toward
-`Facing` when supplied and toward the movement direction otherwise.
+`Facing` when supplied and toward the movement direction otherwise. Use
+[NavTurning2D](NavTurning.md#aim-a-top-down-turret) for a turret that aims
+independently of the moving body. `Navigator2D` continues to own body motion
+through its motor.
 
 Immediate acquisition is the default. Set `ConfigureAcquisitionMode` to
 `Scheduled` to use the context queue. A pending controller submits a held target

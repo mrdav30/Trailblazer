@@ -275,6 +275,16 @@ world limit after restore affects only the scout. An explicitly uncapped actor
 stays uncapped. Missing choices, negative magnitudes and contradictory uncapped
 values fail validation before installation.
 
+## Standalone planar turns
+
+Save a standalone [NavTurning2D](NavTurning.md#aim-a-top-down-turret) between
+steps alongside the host's accepted angle or horizontal facing. Restore into a
+controller of the same mode with the intended world clock. The version 1 planar
+turn record stores the mode, enabled state, angular speed, active and buffered
+targets and their separate speed overrides. The proposal and clock stay local. A
+rejected load leaves the live requests intact. Spatial and planar turn records
+are distinct.
+
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its

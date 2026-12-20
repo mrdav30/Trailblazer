@@ -16,6 +16,8 @@ both in a Navigator.
 
 - Find an A\* route for one agent or share a flow field across a crowd.
 - Guide walking, flying, and swimming agents on the same map.
+- [Aim a turret or turn a character](https://mrdav30.github.io/Trailblazer/guides/NavTurning.html)
+  without a map or motor.
 - Use your own collision resolver or connect Gravitas for 2D and 3D movement.
 
 ## Install

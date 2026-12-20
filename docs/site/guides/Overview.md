@@ -8,6 +8,8 @@ animation, terrain classification, and action execution remain host owned.
 
 - **I need a route.** Use [path queries](Pathing.md) and acquire a
   [guide](PathGuides.md) directly. Your host decides how to follow it.
+- **I only need to aim.** Run [standalone turning](NavTurning.md) with the
+  actor's accepted orientation and the world clock.
 - **I already have movement input.** Run a [standalone motor](NavMotor.md) with
   your own collision resolver. No map or guide is required.
 - **I want an agent to follow a route.** Use [Navigator](Navigator.md) for

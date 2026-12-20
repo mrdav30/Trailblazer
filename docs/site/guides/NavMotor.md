@@ -28,6 +28,10 @@ composed motor rejects direct frame operations and population. Use the
   accepted rotation to `CommitTurn` and `FinalizeTraversal`. If submission
   fails, abort both open steps.
 
+For an independently aimed turret or sprite, step
+[NavTurning2D](NavTurning.md#aim-a-top-down-turret) separately. The planar motor
+still computes its own body facing. Give each orientation one owner.
+
 ## Drive a planar motor directly
 
 Create one motor per body. Begin with the body's accepted pose and physical

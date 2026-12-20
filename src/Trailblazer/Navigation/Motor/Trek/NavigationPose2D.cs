@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System.Runtime.CompilerServices;
 using FixedMathSharp;
 
 namespace Trailblazer.Navigation;
@@ -13,15 +14,35 @@ namespace Trailblazer.Navigation;
 public readonly struct NavigationPose2D
 {
     /// <summary>Creates a pose with rotation in the interval [-π, π).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public NavigationPose2D(Vector2d center, Fixed64 rotationRadians)
     {
+        Center = center;
+        RotationRadians = WrapRadians(rotationRadians);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Fixed64 WrapRadians(Fixed64 rotationRadians)
+    {
+        // Most poses already carry the accepted angle. Avoid a remainder on
+        // every motor step, while still mapping positive π to negative π.
+        if (rotationRadians >= -Fixed64.Pi && rotationRadians < Fixed64.Pi)
+            return rotationRadians;
+
         Fixed64 angle = rotationRadians % Fixed64.TwoPi;
         if (angle >= Fixed64.Pi)
             angle -= Fixed64.TwoPi;
         if (angle < -Fixed64.Pi)
             angle += Fixed64.TwoPi;
-        Center = center;
-        RotationRadians = angle;
+        return angle;
+    }
+
+    // The canonical interval sends an exact half turn toward decreasing angles.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Fixed64 TurnTowards(Fixed64 rotation, Fixed64 target, Fixed64 limit)
+    {
+        Fixed64 difference = WrapRadians(target - rotation);
+        return rotation + FixedMath.Clamp(difference, -limit, limit);
     }
 
     /// <summary>Gets the collider center in world X/Z.</summary>

@@ -1,15 +1,108 @@
 # NavTurning
 
-A turret can track a scout without a motor or a navigation map. Give
-`NavTurning` the turret's current facing, update the aim each fixed step and
-apply the returned rotation. A spatial [Navigator](Navigator.md) owns the same
-module when you want to combine aiming with travel.
+Aim a turret or flip a character without a motor or a map. Use `NavTurning2D`
+for [top-down angles](#aim-a-top-down-turret) or
+[horizontal facing](#flip-a-side-view-character). Use `NavTurning` for
+[spatial rotation](#request-then-simulate). Each module belongs to one actor.
+The host owns the accepted pose.
+
+## Aim a top-down turret
+
+This console example turns from Right toward Forward at π/2 radians per second.
+The hatch blocks step 16. A firing decision made at the start of each frame
+first sees the turret within five degrees on step 18.
+
+```csharp
+using System;
+using FixedMathSharp;
+using Trailblazer;
+using Trailblazer.Navigation.Turning;
+using Trailblazer.Pathing;
+
+using var context = TrailblazerWorldContext.CreateOwned();
+context.SetFrameRate(16);
+var turret = new NavTurning2D(context, NavigationMode2D.TopDown)
+{
+    TurnRateRadians = Fixed64.HalfPi
+};
+var angle = Fixed64.Zero;
+var aim = Vector2d.Forward;
+turret.RequestTurnDirection(angle, aim);
+
+for (int step = 1; step <= 18; step++)
+{
+    context.Simulate();
+    if (NavTurning2D.IsAligned(angle, aim, Fixed64.Deg2Rad * 5))
+        Console.WriteLine($"Ready on step {step}");
+
+    var proposed = turret.PrepareTurn(angle);
+    var accepted = step == 16 ? angle : proposed;
+    turret.CommitTurn(accepted);
+    angle = accepted;
+    context.LateSimulate();
+}
+```
+
+In a game, pass the body's accepted `NavigationPose2D.RotationRadians` to
+`CommitTurn`. If the host always accepts the proposal, use
+`turret.TrySimulateTurn(angle, out angle)` instead of the prepare and commit
+pair. Positive angles turn from Right toward Forward. Each step follows the
+shortest arc in `[-π, π)`. An exact half turn takes the negative arc.
+
+Set `TurnRateRadians` to a positive angular speed to start turning. The default
+zero holds the angle. A positive third argument on a request overrides that
+speed for just that goal. For a moving target, call
+`RetargetTurnDirection(angle, aim)` before preparing each step. Use
+`RequestTurnDirection` to buffer a successor instead.
+
+`IsAligned` and `NeedsTurn` take a tolerance in **radians**. The default matches
+the spatial request threshold (about 0.036°). It filters small differences when
+you convert an angle to a direction and back. A stricter tolerance affects the
+query only. Repeatedly retargeting inside the request threshold can leave an
+exact check waiting. Let an active turn finish to reach the exact target angle.
+Rounding can leave a small final step even when the actor can already fire.
+
+## Flip a side-view character
+
+A character can face a wall even when the wall blocks every step. This console
+example accepts the flip while the upright collider stays still.
+
+```csharp
+using System;
+using FixedMathSharp;
+using Trailblazer;
+using Trailblazer.Navigation.Turning;
+using Trailblazer.Pathing;
+
+using var context = TrailblazerWorldContext.CreateOwned();
+var sprite = new NavTurning2D(context, NavigationMode2D.SideView);
+var facing = Vector2d.Right;
+
+context.Simulate();
+sprite.RequestTurnDirection(facing, -Vector2d.Right);
+facing = sprite.PrepareTurn(facing);
+sprite.CommitTurn(facing);
+context.LateSimulate();
+Console.WriteLine(facing == -Vector2d.Right);
+```
+
+Pass a nonzero horizontal vector as the current and accepted facing. The module
+uses its sign and returns a unit direction. The flip is immediate, so leave the
+angular speed at zero. If the host rejects a flip, commit the previous facing
+and retry next frame. Vertical travel supplies no facing request. Keep a grip's
+required facing while climbing. Both planar modes ignore zero targets.
+
+Finish every preparation, including an idle step. Use `AbortTurn()` when the
+host discards a proposal. Pending requests survive. Edit requests and save
+[turn state](Serialization.md#standalone-planar-turns) between steps. These
+examples drive independent actors. `NavMotor2D` and `Navigator2D` continue to
+handle their own facing.
 
 ## What the host supplies
 
-Supply the current rotation and forward direction from the same accepted pose.
-Supply the current and previous positions so a collision response can use actual
-displacement. A stationary turret can use zero for both.
+For spatial turning, supply the current rotation and forward direction from the
+same accepted pose. Supply the current and previous positions so a collision
+response can use actual displacement. A stationary turret can use zero for both.
 
 ## Request, then simulate
 
@@ -139,8 +232,8 @@ threshold, the actor stops turning immediately.
 
 ## Collision-driven turning
 
-`NotifyCollision()` records that an automatic turn should be considered. It does
-not rotate immediately.
+On spatial `NavTurning`, `NotifyCollision()` records that an automatic turn
+should be considered. It does not rotate immediately.
 
 On a later idle update, turning compares the frame's actual movement with a
 radius- and frame-rate-derived threshold. When the movement is large enough, it
@@ -169,8 +262,8 @@ the notification remains at the host-facing orchestration boundary.
 
 ## Navigator integration
 
-Let the controller prepare the turn in `Simulate()`. The current rotation,
-forward vector and turn state still describe the last commit. Call
+Let the spatial controller prepare the turn in `Simulate()`. The current
+rotation, forward vector and turn state still describe the last commit. Call
 `CommitFrameMotion()` to publish the accepted pose. Use `AbortFrameMotion()` if
 submission fails. You can command the exposed module, but only its Navigator can
 step or restore it.

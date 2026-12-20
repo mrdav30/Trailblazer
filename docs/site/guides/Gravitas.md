@@ -201,6 +201,10 @@ Planar `Vector2d.X` and `Vector2d.Y` map to world X and Z. Positive planar
 rotation turns from Right toward Forward. The adapter preserves the physics
 transform's world Y, while navigation uses the map's embedding Y for occupancy.
 
+For a separate [planar turret](NavTurning.md#aim-a-top-down-turret), commit its
+own resolved angle. Let `GravitasNavigator2D` commit the chassis once. An
+upright side-view body keeps zero rotation even when a sprite flips.
+
 ### Move a top-down circle
 
 Use the shared frame order above. The following excerpt assumes both contexts

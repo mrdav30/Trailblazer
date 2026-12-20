@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Aim a planar actor without a controller
+
+`NavTurning2D` is an optional standalone module. Existing `NavMotor2D`,
+`Navigator2D` and Gravitas callers can keep their current calls and saves. For
+independent aiming, replace a host-written angle update with
+[`PrepareTurn` and `CommitTurn`](site/guides/NavTurning.md#aim-a-top-down-turret)
+or use `TrySimulateTurn` for full acceptance. Rebuild callers that adopt the
+API. Save the module separately alongside its accepted orientation. Its new
+planar turn record requires the same mode on restore.
+
 ### Commit the accepted spatial rotation
 
 Rebuild controllers and adapters together and upgrade all lockstep peers. A

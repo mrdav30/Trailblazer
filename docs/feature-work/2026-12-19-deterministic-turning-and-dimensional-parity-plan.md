@@ -1,6 +1,6 @@
 # Deterministic Turning and Dimensional Parity
 
-**Phase 2 in review.** Next, [run NavTurning2D independently](#phase-3--run-navturning2d-independently).
+**Phase 3 in review.** Next, [align turning modes](#phase-4--offer-the-same-turning-modes).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -199,10 +199,11 @@ adapter tests verify resolved poses and ordering separately.
 
 ## Phase 3 — Run NavTurning2D independently
 
-Add public `NavTurning2D` beside `NavTurning`. Give both the same
-request, retarget, stop, cancel, alignment, prepare, commit and direct-step
-choices. Use native planar snapshots. A direct caller needs no controller
-shell. Make the following differences visible in the public contract.
+[NavTurning2D](../site/guides/NavTurning.md#aim-a-top-down-turret) runs
+without a controller shell. Both dimensions share active and buffered
+request ownership and the standalone clock guard. They expose request,
+retarget, stop, cancel, alignment, prepare, commit, abort and direct steps.
+Each keeps its own geometry and accepted orientation.
 
 | Mode | Authoritative orientation | Native behavior |
 | --- | --- | --- |
@@ -210,10 +211,70 @@ shell. Make the following differences visible in the public contract.
 | Side-view | Committed horizontal facing | Flip left or right immediately. Keep collider rotation zero. Vertical travel alone preserves facing. |
 | Spatial | Accepted `FixedQuaternion` | Preserve ground projection and full flight, swimming and climb orientation where applicable. |
 
-Check the wrap in both directions, an exact half turn, non-unit directions,
-zero input, explicit facing while stationary, a rejected last step and a
-side-view turn with blocked translation. Keep grip-required facing and
-horizontal input validation. Timed sprite flips remain outside this plan.
+Use the host's accepted angle or horizontal direction on every step.
+Top-down speed defaults to zero. A positive request override belongs to
+its own target. Side-view accepts horizontal directions and flips without
+waiting for translation. Existing motors retain their own frame ownership,
+including grip facing. Composition belongs to Phase 5 and collision
+responses to Phase 6. Timed sprite flips remain outside this plan.
+
+An early implementation compared reconstructed directions exactly. After
+aiming at (2, 1), requesting `TargetFacing` could queue the same turn again.
+Sharing the spatial request threshold in radians resolved the regression.
+The default check passed for all 960 nonzero integer directions in
+[-15, 15]². Committing an active turn still uses exact accepted radians.
+Phase 4 should preserve the distinction between filtering a new request,
+finishing existing work and the host's independent alignment tolerance.
+
+### Phase 3 verification
+
+- The focused turning, planar motor and Navigator runs passed 642 Release
+  and 583 ReleaseLean tests. Independent review checked the wrap, request
+  filtering and rejected final steps. No new complexity exception was needed.
+- Both targets built with the develop CI pins on Windows and Linux. Each
+  OS passed 4,553 core and 217 adapter tests in Release and 4,353 core and
+  196 adapter tests in ReleaseLean. Both assemblies passed all four raw
+  100% line, branch and executable-method coverage gates.
+- The four turning examples produced identical output across profiles.
+  DocFX with warnings as errors, the assembled Pages checks, guide links
+  and formatting passed. `dotnet format` reported sibling project metadata
+  warnings and no edits.
+
+### Phase 3 frame costs
+
+Compared `c03fa08a` with Phase 3 on Windows x64, .NET 10 Release at
+32 Hz using the develop CI pins. Ran two local probes from the repository root,
+`./artifacts/turn3perf/measure.ps1 -tag run2 -order A4,B4,B6,A6` and
+`./artifacts/turn3perf/planar.ps1 -tag run2 -cores 4,5,6,7`.
+Each case used 64 warmed batches of 4,096
+actor-frames, alternating execution and reversing assembly load order
+for comparisons. All 64 workload and actor-count combinations allocated
+**0 B**. Existing paths matched their 32-frame traces and final poses.
+
+The first shared angle helper slowed 64-actor motor tracking by 6.1%.
+Inlining recovered that loss. Skipping the remainder for angles already
+in range reduced median paired frame time further. Idle, tracking and
+seam crossings improved by 14.9%, 19.8% and 4.3%. A repeat with 56
+batches of 8,192 actor-frames measured 14.6%, 19.4% and 5.4%. One
+actor crossing the seam went from 7.1% slower to 3.0% faster on repeat.
+
+Standalone planar medians below include the whole frame. Tracking
+alternates Forward and back at π radians per second. Seam targets use
+(-1, ±1/32). The rejection case holds the initial pose on each retry.
+
+| Workload | 1 actor (ns) | 64 actors (ns) |
+| --- | ---: | ---: |
+| Idle / tracking | 666 / 701 | 1,788 / 3,262 |
+| Seam / rejected rotation | 823 / 688 | 10,749 / 2,357 |
+| Side-view flip / rejected flip | 654 / 674 | 2,363 / 2,093 |
+
+Spatial buffered aiming for one Navigator measured +8.4%, +1.6% and
++6.8% under varying machine load. After the test suites finished, we
+alternated Right and Left with `RequestTurnDirection` and a full-step
+override. In 128 pairs of 16,384 actor-frames, the median changed by
++1.0% (66 slower pairs) for one actor and −0.9% for 64. The larger
+slowdown did not reproduce. Recheck alongside idle, explicit facing
+and one-eighth interpolation when Phase 4 changes how rates are applied.
 
 ## Phase 4 — Offer the same turning modes
 
@@ -230,6 +291,10 @@ the required behavior. Avoid projecting planar work through quaternions.
 
 Keep the spatial default of one eighth per second, top-down turning
 disabled by default and side-view upright. Label units in names and XML.
+When comparing defaults, distinguish standalone `NavTurning2D` and
+`NavigationMotorSettings2D.TopDown(speed)` (zero) from the existing
+`NavMotor2D` constructor without a profile (one radian per second).
+Account for that difference when migrating motor callers in Phase 5.
 Separate request jitter filtering from arrival tolerance and host alignment.
 Treat equivalent quaternion signs as the same orientation. Test a fixed
 quarter turn at two frame rates, mid-turn rate changes, antipodal inputs,

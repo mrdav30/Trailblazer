@@ -100,20 +100,34 @@ follow a request from admission to a disposable lease.
 ## Composition And Dimensional Parity
 
 Treat top-down, side-view, and spatial as first-class integration modes across
-Trailblazer. Design for the same three integration choices in each mode.
+Trailblazer. Preserve these integration choices in each mode.
 
 - **Pathfinding.** Query paths and acquire guides through `context.Pathing` and
   `context.Guides` without creating a controller.
-- **Standalone motor.** Run locomotion with host-supplied intent, physical
-  evidence, and accepted motion without a navigation map or guide.
-- **Integrated controller.** Use `Navigator` or `Navigator2D` to compose the
-  same pathfinding and motor implementations with guidance and occupancy.
+- **Independent modules.** Design steering, locomotion and turning as peers.
+  Hosts should be able to use each alone or compose them directly. A motor needs
+  intent, physical evidence and accepted motion. Turning needs a clock and actor
+  snapshots. Neither should require a map or guide.
+- **Integrated controller.** `Navigator` and `Navigator2D` coordinate those same
+  modules with guidance, action handling and occupancy. Keep sequencing and
+  distribution of the accepted result with the controller or direct host.
 
 Give each component an explicit entry point, state owner, and lifecycle. Check
 parity in both directions. Compare what a host can discover, configure, run
 independently, replace, and restore. Use the stronger behavior wherever the
 contracts match, even when the newer implementation establishes it. Review
 existing callers and examples for the same improvement.
+
+Before extending a dependency, trace a host that omits the other module. Flag
+lost choices and ownership conflicts early, even when the plan calls for the
+current arrangement. For example, a paused turn still owns its queue. A
+motor-only host should need no turn instance or turn record. Prove direct and
+composed paths through prepare, accept, abort and restore. Report any remaining
+differences and their rationale at phase handoff.
+
+These are design goals. Check the [turning](docs/site/guides/NavTurning.md) and
+[steering](docs/site/guides/NavSteering.md) guides for the current API before
+promising a standalone or optional combination.
 
 Share matching enums, policies, validation, and algorithms at their closest
 common owner, as with `JumpAllowance` and `ControlledDescent`. Keep geometry,

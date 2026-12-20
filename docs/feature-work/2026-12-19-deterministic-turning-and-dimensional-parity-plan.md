@@ -1,6 +1,7 @@
 # Deterministic Turning and Dimensional Parity
 
-**Phase 5 in review.** Next, [respond to accepted collision motion](#phase-6--respond-to-accepted-collision-motion).
+**Phase 5 committed at `60fd733c`.** Next, [separate motor and turn ownership](#phase-5b--compose-independent-motors-and-turns).
+[Optional modules](#phase-5c--choose-controller-modules) follow before collision response.
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -10,11 +11,16 @@ component the Navigator uses. The host decides when facing limits travel.
 
 ## What the host controls
 
+Target after 5B and 5C. The [Phase 5 record](#phase-5--compose-turning-with-planar-motion)
+and [current guide](../site/guides/NavTurning.md#turn-with-planar-motion)
+describe the motor-owned planar turn available today.
+
 | Host choice | Who advances the turn | Where orientation comes from |
 | --- | --- | --- |
 | Turning alone | The host steps `NavTurning` or `NavTurning2D` once per fixed frame. | Host snapshots and the accepted result. |
-| Standalone motor | The host supplies spatial rotation. `NavMotor2D` prepares its own `Turning` module with locomotion. | The same accepted body pose used for locomotion. |
-| Integrated controller | `Navigator` or `Navigator2D` advances its exposed `Turning` module once. | The controller commits host or Gravitas results. |
+| Motor alone | The host supplies orientation. Neither motor requires a turning module. | The accepted body pose and, in side-view, logical facing. |
+| Direct composition | The host steps the same independent motor and turn used by the controller. | One resolved result goes to both. |
+| Integrated controller | `Navigator` or `Navigator2D` advances each installed module once. | The controller commits host or Gravitas results. |
 
 Keep pathfinding independent. Turning needs a world clock and actor
 snapshots. It has no dependency on a guide, terrain, physics engine or
@@ -65,6 +71,8 @@ first voluntary movement on step 18. Use fixed-point inputs throughout.
 | [3. Planar turning](#phase-3--run-navturning2d-independently) | Run a top-down turret or a side-view flip without a Navigator. |
 | [4. Turning modes](#phase-4--offer-the-same-turning-modes) | Choose immediate, interpolated or constant angular motion where physically meaningful. |
 | [5. Composition](#phase-5--compose-turning-with-planar-motion) | Direct motors and Navigators produce the same facing from equivalent input. |
+| [5B. Independent modules](#phase-5b--compose-independent-motors-and-turns) | Direct hosts and controllers can combine turning and motion without either module owning the other. |
+| [5C. Optional installation](#phase-5c--choose-controller-modules) | Install only the required modules and prove the host contract for each combination. |
 | [6. Collisions](#phase-6--respond-to-accepted-collision-motion) | Drive automatic turning from accepted motion in both adapters. |
 | [7. Host workflows](#phase-7--prove-the-host-workflows) | Demonstrate independent aiming, guided travel and host-controlled alignment. |
 | [8. Closeout](#phase-8--verify-replay-cost-and-migration) | Verify replay, performance and migration across all entry points. |
@@ -366,6 +374,9 @@ measuring planar composition in Phase 5.
 
 ## Phase 5 — Compose turning with planar motion
 
+This is the baseline for 5B. It proved shared behavior but coupled the
+planar motor's construction, frame and record to turning.
+
 [NavMotor2D](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Frame.cs)
 owns the [planar turn](../site/guides/NavTurning.md#turn-with-planar-motion).
 `Navigator2D.Turning` and `FaceMovement` forward to it. The spatial motor
@@ -452,6 +463,153 @@ in reversed load order (`run10c`). Single-actor figures were −1.5% and
 separate processes and fixed CPU frequency when measuring the additional
 collision response in Phase 6.
 
+## Phase 5B — Compose independent motors and turns
+
+**First prove the choice Phase 5 removed.** A host with its own aim should
+be able to run a planar motor without constructing, advancing or saving
+a turn. A second host should be able to add lock-on without rewriting
+the Navigator's priority rules. Keep the spatial motor independent too.
+
+### Start with an abort
+
+Capture the [Phase 5 controller traces](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Turning.cs)
+and the direct motor equivalents before changing ownership. Buffer a
+successor while turning, aim elsewhere for one frame, then fail submission.
+The original active and waiting turns must survive. Repeat with a bad read,
+explicit abort, rejected final angle and accepted retry. Public
+`RetargetTurnDirection` changes requests immediately. Calling it before
+submission would spend state too early.
+
+1. **Prove public composition.** Give direct callers the same staged
+   operation as the controller for a one-frame facing and a voluntary
+   travel heading. Reuse [planar selection](../../src/Trailblazer/Navigation/Turning/NavTurning2D.Frame.cs)
+   and compare [spatial selection](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Guidance.cs).
+   Keep persistent commands distinct from transient intent. Demonstrate
+   both modes and spatial with no Navigator, map or internal test access.
+2. **Separate ownership.** Move the live `NavTurning2D` and `FaceMovement`
+   policy from `NavMotor2D` to `Navigator2D` for integrated actors. Remove
+   the reverse motor reference from the turn. Keep one queue, one radius
+   update and one frame owner. The direct host owns independently created
+   modules. Prevent double stepping or loading an installed module.
+   Preserve tuning and queues across locomotion replacement. Check two
+   actors sharing settings and a failed body replacement.
+3. **Compose one target.** Start from accepted pose. Let the motor
+   calculate movement using the original body basis, including spatial
+   swim and flight limits. Capture voluntary heading before speed limiting,
+   even when stationary. Apply grip, mantle and authored action authority
+   before selecting a turn. Otherwise explicit aim wins, then active,
+   buffered and finally eligible travel. Preserve lock-on, zero-rate and
+   paused behavior. Keep platform carry, sliding and gravity out of travel
+   intent. Side-view must expose and commit a logical sign independently
+   of translation while keeping the collider upright, including motor alone.
+4. **Resolve once.** Preserve [spatial composition](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs)
+   as `voluntary * queuedDelta`. The host can supply orientation in place
+   of a turn. Prove the order with noncommuting rotations and a moving
+   off-center anchor. Send the same accepted pose to each participant,
+   then publish occupancy and notifications. Clipping and rejection are
+   committed outcomes. Aborts cancel only staged work. Preserve exact
+   Gravitas final-angle recognition, tiny steps and quaternion sign
+   equivalence. Compare the combined proposal with the result to detect
+   deflection. Compare accepted facing with the active world-space goal
+   to judge completion. Test a deck carrying a rider onto that goal and
+   a fully accepted composite rotation that still misses it. A passive
+   delta must never spend a waiting request.
+   [Top-down carriers](2026-12-20-top-down-platforms-plan.md)
+   use this boundary later.
+
+### Phase 5B exit checks
+
+- Compare direct, controller and Gravitas runs through backpedaling,
+  moving aim, side-view flips, blocked travel, profile replacement,
+  clock reset and mid-turn restore. Test both existing top-down startup
+  rates. Document the equivalent explicit setup for former motor users.
+- Move the planar `Turning` child and `FaceMovement` out of motor schema
+  15. Bump affected motor and Navigator schemas together. Save standalone
+  peers separately and installed peers once under their controller. Stage
+  every child before publishing. Reject old shapes and mismatched snapshots
+  without changing the live shell. Show the replacement for `motor.Turning`
+  and how to recreate saves and replays in the migration guide.
+- Apply the [verification matrix](#phase-8--verify-replay-cost-and-migration)
+  against `60fd733c`. Compare motor alone, direct composition and default
+  controllers. Revisit the load-order-sensitive Phase 5 cases. Get an
+  independent review of the first direct and integrated pair before
+  expanding the change.
+
+## Phase 5C — Choose controller modules
+
+A vehicle can follow a route while host physics supplies propulsion. A
+player can use the motor with host aim. Both need the same frame and
+accepted-pose guarantees as a fully equipped NPC.
+
+### Establish the controller boundary first
+
+- Trace spatial `_motionConsumed`, `Motor.TraversalInProgress` and
+  `Steering.ShouldMove`, planar pose and pending motion on `_motor`, and
+  [Gravitas 3D readiness](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
+  None can establish whether an arbitrary controller has a prepared frame.
+  Give the controller its own frame and lifetime checks, accepted state,
+  busy guard, commit and abort. Keep standalone guards local. Preserve
+  any host-only commits supported today and distinguish them from retries.
+- Use one installation choice at initialization in both dimensions. Start
+  with a shared flags proposal (`Steering`, `Motor`, `Turning`, default
+  `All`). Prove it against the table before fixing names or signatures.
+  The proposed contract rejects unknown bits and an empty set before
+  registration. Keep the set fixed until teardown or reinitialization.
+  A missing module has no instance, hooks, work or child record. Pausing
+  an installed module preserves its state. Expose absence clearly and
+  reject unsupported commands before mutating another module.
+- First test the default controller, then manual travel with steering
+  omitted. Complete the [standalone steering journey](2026-12-20-standalone-navsteering2d-plan.md)
+  before shipping combinations that depend on independently installable
+  steering. Avoid a temporary second implementation of guidance.
+
+### Installation matrix to prove
+
+| Installed | Host exercise and observable outcome |
+| --- | --- |
+| Motor | Manual movement with host aim. No guide requests or automatic turns. |
+| Turning | Aim on a host-positioned body. External motion still updates occupancy. |
+| Steering | Read a certified leg or action, submit host travel and report the resolved pose. A blocked step cannot advance. |
+| Motor + Turning | Backpedal and aim without a guide. Manual input never touches absent steering. |
+| Steering + Motor | Follow a route while host aim and passive rotation remain authoritative. |
+| Steering + Turning | Aim along a route while host propulsion brakes or deflects. Advance only on accepted evidence. |
+| All | Replay existing manual, scheduled and guided traces with default setup. |
+
+A controller still owns its world binding and occupancy. For map-free
+use, run the peers directly. With no motor, specify where velocity,
+support, movement limits, medium and landing evidence come from. Give
+the host one opportunity to supply movement before resolution. Replace
+the assumption in `UsesThreeDimensionalFacing` that an absent motor
+permits pitch. Prove horizontal aim for a grounded vehicle and full aim
+for an airborne one using explicit host evidence. With no steering,
+reject guided requests without acquiring tickets. With no turning,
+retain external orientation and skip collision-turn work.
+
+### Phase 5C exit checks
+
+- Exercise each row in top-down, side-view and spatial through public
+  callers. Include duplicate or stale frames, failed submission and read,
+  callbacks throwing after commit, cancellation, reset, replacement,
+  disposal and reuse. Prove exactly one occupancy handoff and no stale
+  subscriptions, tickets or pooled state.
+- Check both adapters for motor-dependent support, slide, jump and flight
+  evidence. Implement supported combinations through the shared-world
+  barrier. Demonstrate a host-propelled vehicle through a motorless
+  controller after the direct steering proof. If an adapter lacks the
+  required evidence, reject that setup before registration and explain
+  the constraint. Include mixed actors.
+- Validate installed kinds against the restore shell and stage only
+  installed records. Replace `_isInitialized = Motor != null` on spatial
+  restore with a check of the configured shell. Preserve
+  [spatial partial-load semantics](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Serialization.cs).
+  An omitted child in a supported partial payload does not uninstall it.
+  Reject malformed required records atomically. Test omitted, paused and
+  active instances separately. Compare startup allocations and warmed
+  frame costs per row against full composition and direct calls.
+- Run the [phase gates](#phase-8--verify-replay-cost-and-migration).
+  Publish the supported matrix, defaults, replacement calls and measured
+  differences. Flag lost integration choices before starting Phase 6.
+
 ## Phase 6 — Respond to accepted collision motion
 
 Expose the same host notification and veto choices in both dimensions.
@@ -461,9 +619,11 @@ frame-rate threshold. Buffer an eligible response for the next update.
 Explicit requests take priority. Test veto and retry, negligible movement,
 repeated contacts, cancellation and changes in radius or frame rate.
 
-Use the relevant movement plane. Falling straight down must never flip
-a side-view actor. Distinguish carrier travel and physical clipping from
-ordinary steering. In [GravitasNavigator2D](../../src/Trailblazer.Gravitas/GravitasNavigator2D.cs)
+Exercise installed, paused and omitted turning. A motorless host must
+be able to report accepted external motion. Use the relevant movement
+plane. Falling straight down must never flip a side-view actor.
+Distinguish carrier travel and physical clipping from ordinary steering.
+In [GravitasNavigator2D](../../src/Trailblazer.Gravitas/GravitasNavigator2D.cs)
 compare requested and accepted motion in the adapter's native convention.
 Avoid treating angle wrapping or conversion rounding as a collision.
 Exercise both adapters through all-prepare, one-resolve, all-commit with
@@ -492,11 +652,11 @@ change across standalone, integrated and adapter callers.
 - **Replay.** Record each module once through Chronicler. Persist tuning,
   active and pending targets with their own overrides, pause state and
   deferred collision evidence. Follow the existing deep-record pattern.
-  The planar Navigator delegates to its motor's record for the shared
-  instance. Never serialize a second copy through the forwarding property.
-  Restore into existing shells. Keep clocks,
-  callbacks and host bindings local. Reject invalid or incompatible data
-  before mutating live actors. Verify JSON and standard-profile MemoryPack
+  After 5B each Navigator records its own installed turn once, alongside
+  the motor when present. Direct hosts record their peers separately.
+  Restore into existing shells. Keep clocks, callbacks and host
+  bindings local. Reject invalid or incompatible data before mutating
+  live actors. Verify JSON and standard-profile MemoryPack
   from mid-turn, buffered and collision-veto checkpoints. Compare the next
   accepted frame and completion order against uninterrupted runs.
 - **Cost.** Capture a committed baseline before each hot-path change.

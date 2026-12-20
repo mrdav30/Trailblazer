@@ -4,7 +4,8 @@ Aim a turret or flip a character without a motor or a map. Use `NavTurning2D`
 for [top-down angles](#aim-a-top-down-turret) or
 [horizontal facing](#flip-a-side-view-character). Use `NavTurning` for
 [spatial rotation](#request-then-simulate). Each module belongs to one actor.
-The host owns the accepted pose.
+The host owns the accepted pose. [Choose a turning mode](#choose-how-to-turn) to
+snap, ease into a turn or limit angular speed.
 
 ## Aim a top-down turret
 
@@ -23,7 +24,7 @@ using var context = TrailblazerWorldContext.CreateOwned();
 context.SetFrameRate(16);
 var turret = new NavTurning2D(context, NavigationMode2D.TopDown)
 {
-    TurnRateRadians = Fixed64.HalfPi
+    Settings = TurnSettings.AngularSpeed(Fixed64.HalfPi)
 };
 var angle = Fixed64.Zero;
 var aim = Vector2d.Forward;
@@ -49,9 +50,9 @@ In a game, pass the body's accepted `NavigationPose2D.RotationRadians` to
 pair. Positive angles turn from Right toward Forward. Each step follows the
 shortest arc in `[-π, π)`. An exact half turn takes the negative arc.
 
-Set `TurnRateRadians` to a positive angular speed to start turning. The default
-zero holds the angle. A positive third argument on a request overrides that
-speed for just that goal. For a moving target, call
+Top-down aiming starts with angular speed zero. Set the speed as above or choose
+[another mode](#choose-how-to-turn). A positive third argument on a request
+supplies radians per second for that goal alone. For a moving target, call
 `RetargetTurnDirection(angle, aim)` before preparing each step. Use
 `RequestTurnDirection` to buffer a successor instead.
 
@@ -87,16 +88,49 @@ Console.WriteLine(facing == -Vector2d.Right);
 ```
 
 Pass a nonzero horizontal vector as the current and accepted facing. The module
-uses its sign and returns a unit direction. The flip is immediate, so leave the
-angular speed at zero. If the host rejects a flip, commit the previous facing
-and retry next frame. Vertical travel supplies no facing request. Keep a grip's
-required facing while climbing. Both planar modes ignore zero targets.
+uses its sign and returns a unit direction. The flip is immediate. Side-view
+accepts only `TurnSettings.Immediate`. If the host rejects a flip, commit the
+previous facing and retry next frame. Vertical travel supplies no facing
+request. Keep a grip's required facing while climbing. Both planar modes ignore
+zero targets.
 
 Finish every preparation, including an idle step. Use `AbortTurn()` when the
 host discards a proposal. Pending requests survive. Edit requests and save
 [turn state](Serialization.md#standalone-planar-turns) between steps. These
 examples drive independent actors. `NavMotor2D` and `Navigator2D` continue to
 handle their own facing.
+
+## Choose how to turn
+
+Set `Settings` on a top-down `NavTurning2D` or a spatial `NavTurning`. For a
+spatial Navigator, use `navigator.Turning!.Settings`. Here’s how each choice
+behaves at 16 Hz.
+
+- **Snap to a target.** `TurnSettings.Immediate` proposes the whole turn this
+  step. A wall can still block it.
+- **Ease toward a subject.** `TurnSettings.Interpolated((Fixed64)8)` covers half
+  the remaining angle each step.
+- **Limit a turret’s speed.** `TurnSettings.AngularSpeed(Fixed64.HalfPi)`
+  travels up to 5.625° per step along the shortest arc.
+
+Share the immutable settings across actors. Each actor owns its own requests.
+Replacing `Settings` changes the next proposal, even mid-turn. A request with an
+explicit override keeps it until that goal ends. Omit the override to follow
+live settings. If supplied, it must be positive.
+
+The spatial default is `TurnSettings.Interpolated(Fixed64.One / 8)`.
+Interpolation multiplies the rate by the fixed timestep and caps the fraction at
+one. It can snap the last 0.0001° to the goal. Angular speed uses radians per
+second and can leave a final rounding step. Zero rates hold orientation. Outside
+the final interpolation snap, a step that rounds to zero leaves the request
+active. Raise the rate or change modes to make progress. Use `CanTurn = false`
+to pause even a turn with an override.
+
+Spatial turns treat a quaternion and its negative as the same pose. For an exact
+half turn, both gradual modes choose the same arc by giving each endpoint a
+positive first nonzero component in W, X, Y, Z order. Top-down half turns keep
+the negative arc. In every mode, commit the orientation the actor actually
+reached.
 
 ## What the host supplies
 
@@ -136,10 +170,8 @@ for (int frame = 0; frame < 8; frame++)
 
 A `false` result means keep your rotation. The example turns halfway through the
 remaining angle each step. Pass `Fixed64.One` to finish on the next enabled
-step. Both request methods cap a positive override at one. With no positive
-override, each step uses `TurnRate * context.DeltaTime` clamped to [0, 1]. The
-default rate is one eighth per second. It controls a fraction of the remaining
-rotation rather than a speed in degrees per second.
+step. The spatial override is a fraction per step, capped at one. Omit it to use
+the [actor's settings](#choose-how-to-turn).
 
 ## When a host can block a turn
 
@@ -221,14 +253,14 @@ Use `RetargetTurnDirection` for tracking. It replaces the active goal and clears
 the buffer and deferred collision. If the target comes back within the
 threshold, the actor stops turning immediately.
 
-| Read or change    | Effect                                                             |
-| ----------------- | ------------------------------------------------------------------ |
-| `TargetReached`   | No interpolation is active. This can also mean a turn was stopped. |
-| `TargetRotation`  | The active or most recent goal. Buffering leaves it unchanged.     |
-| `HasPendingTurn`  | One request is waiting to start.                                   |
-| `CanTurn = false` | Pause progress. Direct requests can still edit the work.           |
-| `StopTurn()`      | End the active turn and keep its successor.                        |
-| `CancelTurn()`    | Clear active, waiting and deferred collision work.                 |
+| Read or change    | Effect                                                         |
+| ----------------- | -------------------------------------------------------------- |
+| `TargetReached`   | No turn is active. This can also mean a turn was stopped.      |
+| `TargetRotation`  | The active or most recent goal. Buffering leaves it unchanged. |
+| `HasPendingTurn`  | One request is waiting to start.                               |
+| `CanTurn = false` | Pause progress. Direct requests can still edit the work.       |
+| `StopTurn()`      | End the active turn and keep its successor.                    |
+| `CancelTurn()`    | Clear active, waiting and deferred collision work.             |
 
 ## Collision-driven turning
 
@@ -298,7 +330,7 @@ for older saves.
 
 ### Using `TargetReached` as “nothing is pending”
 
-It describes active interpolation only. One buffered target may still exist.
+It describes the active turn only. One buffered target may still exist.
 
 ### Expecting collision turning on the notification frame
 

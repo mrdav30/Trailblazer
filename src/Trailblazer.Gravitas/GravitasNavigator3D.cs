@@ -263,8 +263,9 @@ public sealed class GravitasNavigator3D : Navigator
             SupportStatus = NavigationSupportStatus.NoSupport;
         }
 
-        CommitResolvedMotion(acceptedPosition, external, acceptedRotation,
-            notifyCollision: clipped || acceptedRotation != _requestedRotation);
+        // A resolver may return the opposite quaternion sign for the same pose.
+        bool deflected = acceptedRotation != _requestedRotation && acceptedRotation != -_requestedRotation;
+        CommitResolvedMotion(acceptedPosition, external, acceptedRotation, notifyCollision: clipped || deflected);
     }
 
     private Vector3d ResolveExternalTravel(Vector3d accepted)

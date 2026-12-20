@@ -78,9 +78,12 @@ velocity, and committed navigation cell must describe the same movement.
 
 For a spatial [turn request](NavTurning.md#navigator-integration), the adapter
 submits the proposed rotation to the body. Commit publishes the exact rotation
-Gravitas accepted. A clipped or rejected turn retries from that pose, even if
-the body reached its requested position. A queued successor waits for arrival.
-Use the committed forward vector for `NavTurning.IsAligned`.
+Gravitas accepted. A change in quaternion sign alone leaves facing unchanged and
+does not signal a collision. A clipped or rejected turn retries from that pose,
+even if the body reached its requested position. A queued successor waits for
+arrival. Choose the [turning mode](NavTurning.md#choose-how-to-turn) on
+`Turning.Settings` before preparing the batch. Even an immediate turn waits for
+the resolved pose. Use the committed forward vector for `NavTurning.IsAligned`.
 
 A failed pose submission releases the proposal for retry. If you abandon a
 submitted step, `AbortFrameMotion()` clears the adapter and controller requests.

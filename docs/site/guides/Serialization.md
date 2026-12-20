@@ -126,10 +126,11 @@ rejects the load before replacing live modules. Send `IsHoldingJump` to continue
 a held jump after restore. A new press can spend a second launch.
 
 A spatial `Navigator` records `FaceMovement` and its `Turning` child. A
-standalone [NavTurning](NavTurning.md) uses the same schema. Version 1 records
-separate active and pending interpolation fractions, targets, pause state and
-the collision signal. A missing child preserves the existing module. An
-unversioned child cannot recover the two fractions and fails validation.
+standalone [NavTurning](NavTurning.md) uses the same schema. Version 2 stores
+the [turning mode and rate](NavTurning.md#choose-how-to-turn), separate active
+and pending interpolation overrides, targets, pause state and the collision
+signal. A missing child preserves the existing module. Unversioned and version 1
+turn records are rejected before changing the live controller.
 
 Save between steps. Turn proposals never enter the record. Commit or abort a
 standalone proposal before loading. Restore a Navigator-owned turn through the
@@ -256,7 +257,7 @@ The recorded Navigator branch includes:
 - durable path-session intent;
 - steering settings/session state;
 - automatic facing, turning settings, active and buffered targets with
-  independent interpolation, and the collision signal;
+  independent interpolation overrides, and the collision signal;
 - motor and built-in locomotion state;
 - heightmap-grounding settings;
 - occupancy group identity.
@@ -279,11 +280,12 @@ values fail validation before installation.
 
 Save a standalone [NavTurning2D](NavTurning.md#aim-a-top-down-turret) between
 steps alongside the host's accepted angle or horizontal facing. Restore into a
-controller of the same mode with the intended world clock. The version 1 planar
-turn record stores the mode, enabled state, angular speed, active and buffered
-targets and their separate speed overrides. The proposal and clock stay local. A
-rejected load leaves the live requests intact. Spatial and planar turn records
-are distinct.
+controller of the same mode with the intended world clock. The version 2 planar
+turn record stores the planar mode, turning mode, rate, enabled state, active
+and buffered targets and their separate speed overrides. The proposal and clock
+stay local. A rejected load leaves the live requests intact. Spatial and planar
+turn records are distinct. Recreate version 1 snapshots. Side-view accepts only
+immediate turning with a zero stored rate.
 
 ## Standalone planar motor records
 

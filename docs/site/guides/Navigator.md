@@ -6,6 +6,10 @@ abstract so hosts can supply their own traversal-state checks and integrations.
 
 ## Face a target while moving
 
+Choose the [turning mode](NavTurning.md#choose-how-to-turn) through
+`navigator.Turning!.Settings`. For example, assign
+`TurnSettings.AngularSpeed(Fixed64.HalfPi)` to limit turns to 90° per second.
+
 A spatial `Navigator` normally faces travel when its turn and buffer are idle.
 To keep watching a target as you move, set `navigator.FaceMovement = false` and
 pass `facingDirection` to `ApplyInputTrekRequest` each frame. For guided travel,
@@ -76,10 +80,10 @@ controller can approach the first canonical center from a clear off-axis
 position. Each nonzero guided target requires a swept-circle proof from the last
 accepted center. The budget applies separately to acquisition and each movement
 proof. An explicit analog move replaces guidance and delegates motion clearance
-to the host. Set `TurnRateRadians` to zero to preserve the accepted rotation. A
-positive value limits turning in radians per second. The target turns toward
-`Facing` when supplied and toward the movement direction otherwise. Use
-[NavTurning2D](NavTurning.md#aim-a-top-down-turret) for a turret that aims
+to the host. Set the motor’s `TurnRateRadians` to zero to preserve the accepted
+rotation. A positive value limits turning in radians per second. The target
+turns toward `Facing` when supplied and toward the movement direction otherwise.
+Use [NavTurning2D](NavTurning.md#aim-a-top-down-turret) for a turret that aims
 independently of the moving body. `Navigator2D` continues to own body motion
 through its motor.
 

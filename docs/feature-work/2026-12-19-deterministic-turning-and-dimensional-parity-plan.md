@@ -1,6 +1,6 @@
 # Deterministic Turning and Dimensional Parity
 
-**Phase 3 in review.** Next, [align turning modes](#phase-4--offer-the-same-turning-modes).
+**Phase 4 in review.** Next, [compose turning with planar motion](#phase-5--compose-turning-with-planar-motion).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -278,28 +278,91 @@ and one-eighth interpolation when Phase 4 changes how rates are applied.
 
 ## Phase 4 — Offer the same turning modes
 
-Share mode selection, rate validation, arrival rules and request lifetime.
-Use FixedMathSharp for fixed-point vector, angle and quaternion operations.
-Only add reusable math there if the existing operations cannot express
-the required behavior. Avoid projecting planar work through quaternions.
+[TurnSettings](../site/guides/NavTurning.md#choose-how-to-turn) is an
+immutable value shared by top-down and spatial callers. A replacement
+applies at the next proposal unless the request owns an override. Spatial
+overrides remain per-step fractions and top-down overrides remain radians
+per second. Both require a positive value. See the
+[migration steps](../MIGRATION.md#choose-a-turning-mode) for the replaced
+rate members and the version 2 turning records.
 
-| Choice | Rule | Existing behavior to preserve |
-| --- | --- | --- |
-| Immediate | Propose the target this step. Completion still requires acceptance. | Side-view flip and full spatial interpolation. |
-| Interpolated | Clamp the per-step fraction of remaining rotation to [0, 1]. | Spatial `TurnRate * DeltaTime` and the positive per-request fraction override. |
-| Angular speed | Limit the shortest rotation by radians per second times the fixed step. | Top-down `TurnRateRadians`. Zero preserves orientation. |
+| Choice | Fixed-step rule |
+| --- | --- |
+| Immediate | Propose the target. Side-view supports only this mode. |
+| Interpolated | Multiply the rate by the fixed timestep, cap at one, then take that fraction of the remaining shortest arc. Snap the final 0.0001° in the proposal. |
+| Angular speed | Limit travel to radians per second times the fixed timestep. A final rounding step can remain. |
 
-Keep the spatial default of one eighth per second, top-down turning
-disabled by default and side-view upright. Label units in names and XML.
-When comparing defaults, distinguish standalone `NavTurning2D` and
-`NavigationMotorSettings2D.TopDown(speed)` (zero) from the existing
-`NavMotor2D` constructor without a profile (one radian per second).
-Account for that difference when migrating motor callers in Phase 5.
-Separate request jitter filtering from arrival tolerance and host alignment.
-Treat equivalent quaternion signs as the same orientation. Test a fixed
-quarter turn at two frame rates, mid-turn rate changes, antipodal inputs,
-rounding near arrival, invalid rates and overflow. Define what happens when
-the next representable step is zero. Never spin to force convergence.
+Request filtering and host alignment stay independent of completion.
+Both gradual modes hold orientation when a step rounds to zero. A clipped
+final turn keeps its place ahead of the successor. The spatial default
+remains interpolated at one eighth per second. For Phase 5, distinguish
+standalone `NavTurning2D` and `NavigationMotorSettings2D.TopDown(speed)`
+(zero angular speed) from the existing `NavMotor2D` constructor without
+a profile (one radian per second).
+
+### Phase 4 verification
+
+- At `18a89070` a half turn from Backward toward Forward went through
+  Right or Left depending on the quaternion sign. Both gradual modes now
+  choose the same arc. A sign change alone also caused a false collision
+  callback in Gravitas. The regression observed one call instead of zero.
+- Zero interpolation could change the identity quaternion's W component to
+  1.0000002477. A step too small to represent now holds the accepted pose.
+  The quarter-turn test compares each orientation directly with a reference
+  rotation at 16, 32 and 60 Hz. This avoids subtracting independently
+  approximated large angles.
+- The focused Release run passed 376 core and 16 adapter tests.
+  ReleaseLean passed 299 and 14. Independent review checked replay,
+  override lifetime, the half-turn tie and collision notification.
+  Request priority is unchanged. No new complexity exception was needed.
+- Both library targets built on Windows and Linux with the develop CI
+  pins. Each OS passed 4,570 core and 219 adapter tests in Release and
+  4,368 core and 198 adapter tests in ReleaseLean. Both assemblies reached
+  100% raw line, branch and executable-method coverage in each lane.
+  Windows ReleaseLean needed a fresh full run after the unrelated
+  [Flow race missed one branch](issue-tracker.md#trb-issue-169--flow-transition-race-can-miss-the-final-stale-check).
+- The four guide examples matched across profiles. DocFX with warnings
+  as errors, 530 rendered pages, guide links and formatting passed.
+  `dotnet format` reported sibling metadata warnings and no edits.
+
+### Phase 4 frame costs
+
+Compared `18a89070` to Phase 4 with the develop CI pins on Windows x64,
+.NET 10 Release, 32 Hz. Local probes under `artifacts/turn4perf` ran
+`measure.ps1 -tag run2 -order A4,B4,B6,A6` and `modes.ps1 -tag run2`.
+Each case used 64 warm batches of 4,096 actor-frames. Comparisons
+alternated execution and assembly load order. All 64 existing workload
+and actor-count combinations matched 32-frame traces and final poses.
+Every measured case allocated **0 B** after warmup.
+
+Standalone actors alternated quarter-turn targets each frame. The
+medians below include the clock, retarget, proposal and full acceptance.
+Spatial callers also derived the next forward vector. Settings change the
+distance traveled, so these numbers describe the cost of each behavior.
+
+| Setting | Top-down ns/frame, 1 / 64 actors | Spatial ns/frame, 1 / 64 actors |
+| --- | ---: | ---: |
+| Immediate | 688 / 2,837 | 1,087 / 24,145 |
+| Interpolated at 4 per second | 703 / 3,531 | 2,768 / 109,297 |
+| Angular speed π rad/s | 685 / 3,111 | 1,674 / 51,991 |
+
+Early samples suggested slower planar tracking and spatial facing.
+Inlining `NavTurning2D.BeginStep` and `NavTurning.Propose` helped more
+than inlining their larger callers or the full interpolation routine.
+With 64 actors, final planar tracking changed by +2.4% then −3.6%
+in a 56-pair repeat with 8,192 actor-frames. Full-step buffered spatial
+aiming changed by +3.3% then −0.6%. The one-eighth override measured
++6.2% then +4.1% elapsed time but only +0.4% in a 48-pair thread-cycle
+check. Other work on the machine overlapped part of the repeats.
+
+After the coverage recheck, `measure64.ps1 -tag isolated -count 16384
+-loops 8 -order A2,B2,B4,A4,A6,B6,B3,A3 -filters tracking,aim,slew,s-queue,p-track,p-direct,m-track`
+compared another 128 pairs. The one-eighth override measured +1.0%
+(+3.6% and −2.3% by load order), full-step aim −0.5% and spatial tracking
+−2.7%. Top-down tracking and direct steps measured +2.4% and +3.1%,
+against +2.2% for the unchanged motor control. The small differences
+remain inconclusive. Repeat these controls at fixed CPU frequency when
+measuring planar composition in Phase 5.
 
 ## Phase 5 — Compose turning with planar motion
 

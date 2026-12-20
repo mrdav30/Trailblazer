@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System.Runtime.CompilerServices;
 using Chronicler;
 using FixedMathSharp;
 
@@ -107,20 +108,20 @@ public partial class NavTurning
     private Step ChooseStep(in Vector3d position, in Vector3d lastPosition, Vector3d forward,
         Vector3d direction, bool explicitFacing)
     {
-        if (TryCheckAlignment(forward, direction, MinimumTurnDegrees, out bool aligned)
+        if (TryCheckAlignment(forward, direction, TurnSettings.MinimumTurnDegrees, out bool aligned)
             && (explicitFacing || !aligned))
             return Aim(direction, explicitFacing, aligned);
 
         if (!TargetReached)
         {
-            Interpolate(TargetRotation, _requests.ActiveRate);
+            Propose(TargetRotation, _requests.ActiveRate);
             return Step.Active;
         }
 
         if (_requests.PendingTarget is FixedQuaternion waiting)
         {
             _nextTarget = waiting;
-            Interpolate(waiting, _requests.PendingRate);
+            Propose(waiting, _requests.PendingRate);
             return Step.Start;
         }
 
@@ -132,25 +133,81 @@ public partial class NavTurning
         _nextTarget = FixedQuaternion.FromDirection(direction);
         if (aligned)
             return Step.Aligned;
-        Interpolate(_nextTarget, default);
+        Propose(_nextTarget, default);
         return explicitFacing ? Step.Retarget : Step.Start;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Propose(FixedQuaternion target, Fixed64 fraction)
+    {
+        // Overrides are per-step fractions even when the live mode changes.
+        if (fraction == Fixed64.Zero)
+        {
+            if (Settings.Mode == TurnMode.AngularSpeed)
+            {
+                _proposal = AdvanceAngle(_proposal, target, Settings.Rate * DeltaTime);
+                return;
+            }
+            fraction = Settings.Fraction(DeltaTime);
+        }
+        Interpolate(target, fraction);
     }
 
     private void Interpolate(FixedQuaternion target, Fixed64 fraction)
     {
-        var t = fraction > Fixed64.Zero
-            ? fraction
-            : FixedMath.Clamp(TurnRate * DeltaTime, Fixed64.Zero, Fixed64.One);
-        // A full step lands exactly on the authored quaternion. Avoid a
-        // trigonometric round trip and a second physical-angle measurement.
-        if (t == Fixed64.One)
+        // Avoid trigonometric drift on both exact endpoints.
+        if (fraction == Fixed64.One)
         {
             _proposal = target;
             return;
         }
+        if (fraction == Fixed64.Zero || BelowResolution(_proposal, target, fraction))
+            return;
 
-        var next = FixedQuaternion.Slerp(_proposal, target, t);
-        _proposal = FixedQuaternion.Angle(next, target) <= _arriveThresholdAngle ? target : next;
+        var next = FixedQuaternion.Slerp(Canonical(_proposal), Canonical(target), fraction);
+        _proposal = FixedQuaternion.Angle(next, target) <= TurnSettings.ArrivalDegrees ? target : next;
+    }
+
+    // Slerp works with half angles. Below a single raw bit of rotation its
+    // sine ratio can change the quaternion magnitude without changing facing.
+    // Outside the arrival tolerance only tiny fractions need the extra check.
+    private static readonly Fixed64 ResolutionFraction = Fixed64.FromRaw(2) / TurnSettings.ArrivalRadians;
+
+    private static bool BelowResolution(FixedQuaternion current, FixedQuaternion target, Fixed64 fraction) =>
+        fraction < ResolutionFraction &&
+        FixedMath.DegToRad(FixedQuaternion.Angle(current, target)) * fraction <= Fixed64.FromRaw(1);
+
+    private static FixedQuaternion AdvanceAngle(FixedQuaternion current, FixedQuaternion target, Fixed64 limit)
+    {
+        if (limit <= Fixed64.FromRaw(1))
+            return current;
+
+        // The relative quaternion gives both the shortest axis and half-angle.
+        // Step around that axis directly to avoid accumulating Slerp fraction error.
+        current = Canonical(current);
+        var delta = current.Conjugate() * Canonical(target);
+        if (delta.W < Fixed64.Zero)
+            delta = -delta;
+        var axis = new Vector3d(delta.X, delta.Y, delta.Z);
+        Vector3d.TryGetMagnitude(axis, out var sine);
+        var remaining = FixedMath.Atan2(sine, delta.W) * Fixed64.Two;
+        if (limit >= remaining)
+            return target;
+        return (current * FixedQuaternion.FromAxisAngle(axis, limit)).Normalized;
+    }
+
+    // At a half turn both arcs have equal length. Pick the same representative
+    // for q and -q so a host's choice of quaternion sign cannot decide the arc.
+    private static FixedQuaternion Canonical(FixedQuaternion rotation)
+    {
+        var sign = rotation.W;
+        if (sign == Fixed64.Zero)
+            sign = rotation.X;
+        if (sign == Fixed64.Zero)
+            sign = rotation.Y;
+        if (sign == Fixed64.Zero)
+            sign = rotation.Z;
+        return sign < Fixed64.Zero ? -rotation : rotation;
     }
 
     private Step ConsiderCollision(Vector3d delta, Vector3d forward)
@@ -194,8 +251,8 @@ public partial class NavTurning
         if (step != Step.Active)
             ActivateTarget(step);
 
-        // Full acceptance already ran the snap test. Only a different pose
-        // (including carrier rotation) needs another physical angle check.
+        // Snap only proposals. A host that rejects even the last small step
+        // must keep the active target ahead of its successor.
         if (Reached(accepted, step))
             StopTurn();
     }
@@ -218,8 +275,12 @@ public partial class NavTurning
         }
     }
 
-    private bool Reached(FixedQuaternion accepted, Step step) =>
-        accepted == _proposal
-            ? step == Step.Aligned || accepted == TargetRotation
-            : FixedQuaternion.Angle(accepted, TargetRotation) <= _arriveThresholdAngle;
+    private bool Reached(FixedQuaternion accepted, Step step)
+    {
+        if (accepted == _proposal || accepted == -_proposal)
+            return step == Step.Aligned || _proposal == TargetRotation || _proposal == -TargetRotation;
+
+        // A carrier or resolver can independently land on the same orientation.
+        return FixedQuaternion.Angle(accepted, TargetRotation) == Fixed64.Zero;
+    }
 }

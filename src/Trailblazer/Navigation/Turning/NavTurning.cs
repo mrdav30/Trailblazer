@@ -17,44 +17,11 @@ namespace Trailblazer.Navigation.Turning;
 /// </summary>
 public partial class NavTurning : IRecordable
 {
-    #region Constants
-
-    /// <summary>
-    /// The minimum physical angular difference (in degrees) required to initiate a turn.
-    /// </summary>
-    internal static readonly Fixed64 MinimumTurnDegrees =
-        Fixed64.FromRaw(0x9520000L); // 0.036407470703125f * 2^32;
-
-    /// <summary>
-    /// The physical angular threshold (in degrees) below which a turn is considered complete.
-    /// </summary>
-    private static readonly Fixed64 _arriveThresholdAngle =
-        Fixed64.FromRaw(0x68DB9L); // 0.0001M;
-
-    /// <summary>
-    /// The default time-scaled rotation interpolation rate, equal to one eighth per second.
-    /// </summary>
-    /// <remarks>
-    /// Without a positive interpolation override, the per-step interpolation fraction is
-    /// <see cref="TurnRate"/> multiplied by the fixed timestep and clamped to [0, 1].
-    /// This is not an angle or a fixed angular speed.
-    /// </remarks>
-    public static readonly Fixed64 DefaultTurnRate = Fixed64.One / 8;
-
-    #endregion
-
-    #region Fields
-
-    /// <summary>
-    /// Whether this turning controller is currently allowed to perform turns.
-    /// </summary>
+    /// <summary>Whether the controller can advance a request on the next step.</summary>
     public bool CanTurn = true;
 
-    /// <summary>
-    /// Nonnegative interpolation rate per second, multiplied by the fixed step unless a request overrides it.
-    /// Use <see cref="CanTurn"/> to pause. A record with a negative rate cannot be loaded.
-    /// </summary>
-    public Fixed64 TurnRate = DefaultTurnRate;
+    /// <summary>Live policy for requests without an interpolation override. Defaults to one eighth per second.</summary>
+    public TurnSettings Settings { get; set; } = TurnSettings.Interpolated(Fixed64.One / 8);
 
     private TurnRequests<FixedQuaternion> _requests;
 
@@ -70,12 +37,10 @@ public partial class NavTurning : IRecordable
     /// </summary>
     private bool _isColliding;
 
-    #endregion
-
     #region Properties
 
     /// <summary>
-    /// True when no interpolation is active, even if a successor is waiting.
+    /// True when no turn is active, even if a successor is waiting.
     /// </summary>
     public bool TargetReached => _requests.TargetReached;
 
@@ -187,15 +152,17 @@ public partial class NavTurning : IRecordable
         Fixed64? interpolation = null)
     {
         RequireNoProposal();
+        var fraction = ClampOverride(interpolation);
         if (!NeedsTurn(curDirection, targetDirection))
             return;
 
-        _requests.Buffer(FixedQuaternion.FromDirection(targetDirection), ClampOverride(interpolation));
+        _requests.Buffer(FixedQuaternion.FromDirection(targetDirection), fraction);
     }
 
     /// <summary>
     /// Replaces the active goal and discards queued and collision intent. An already aligned goal
     /// ends the turn. Zero directions leave all work intact. Rotation changes only on an enabled step.
+    /// An optional positive per-step fraction overrides Settings and is capped at one.
     /// </summary>
     public void RetargetTurnDirection(
         Vector3d curDirection,
@@ -203,24 +170,25 @@ public partial class NavTurning : IRecordable
         Fixed64? interpolation = null)
     {
         RequireNoProposal();
-        if (!TryCheckAlignment(curDirection, targetDirection, MinimumTurnDegrees, out bool aligned))
+        var fraction = ClampOverride(interpolation);
+        if (!TryCheckAlignment(curDirection, targetDirection, TurnSettings.MinimumTurnDegrees, out bool aligned))
             return;
 
-        _requests.Start(FixedQuaternion.FromDirection(targetDirection), ClampOverride(interpolation));
+        _requests.Start(FixedQuaternion.FromDirection(targetDirection), fraction);
         _isColliding = false;
         if (aligned)
             StopTurn();
     }
 
     private static Fixed64 ClampOverride(Fixed64? interpolation) =>
-        FixedMath.Clamp(interpolation.GetValueOrDefault(), Fixed64.Zero, Fixed64.One);
+        FixedMath.Min(TurnSettings.OverrideRate(interpolation), Fixed64.One);
 
     /// <summary>Whether two nonzero directions differ by more than the minimum angle in degrees.</summary>
     public static bool NeedsTurn(
         Vector3d currentForward,
         Vector3d targetDirection,
         Fixed64? minAngle = null) =>
-        TryCheckAlignment(currentForward, targetDirection, minAngle ?? MinimumTurnDegrees, out bool aligned)
+        TryCheckAlignment(currentForward, targetDirection, minAngle ?? TurnSettings.MinimumTurnDegrees, out bool aligned)
         && !aligned;
 
     /// <summary>
@@ -229,7 +197,7 @@ public partial class NavTurning : IRecordable
     /// </summary>
     public static bool IsAligned(
         Vector3d currentForward, Vector3d targetDirection, Fixed64? toleranceDegrees = null) =>
-        TryCheckAlignment(currentForward, targetDirection, toleranceDegrees ?? MinimumTurnDegrees, out bool aligned)
+        TryCheckAlignment(currentForward, targetDirection, toleranceDegrees ?? TurnSettings.MinimumTurnDegrees, out bool aligned)
         && aligned;
 
     private static bool TryCheckAlignment(Vector3d forward, Vector3d target, Fixed64 tolerance, out bool aligned)
@@ -243,7 +211,7 @@ public partial class NavTurning : IRecordable
         var dot = Vector3d.Dot(forward, target);
         // Opposite hemispheres cannot be within the tiny request threshold.
         // A host can supply a wider tolerance, including angles beyond 90 degrees.
-        if (dot < Fixed64.Zero && tolerance == MinimumTurnDegrees)
+        if (dot < Fixed64.Zero && tolerance == TurnSettings.MinimumTurnDegrees)
             return true;
 
         // A dot product alone can round to one for distinct headings.
@@ -252,7 +220,7 @@ public partial class NavTurning : IRecordable
         return true;
     }
 
-    /// <summary>Ends only the active interpolation. A buffered successor can start on the next enabled step.</summary>
+    /// <summary>Ends only the active turn. A buffered successor can start on the next enabled step.</summary>
     public void StopTurn()
     {
         RequireNoProposal();
@@ -282,15 +250,14 @@ public partial class NavTurning : IRecordable
         RequireNoProposal();
         if (chronicler.Mode == SerializationMode.Loading)
             RequireStandalone();
-        int schemaVersion = 1;
+        int schemaVersion = 2;
         var requests = _requests;
         bool canTurn = CanTurn;
-        Fixed64 turnRate = TurnRate;
         bool isColliding = _isColliding;
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
         RecordValues.Look(chronicler, ref requests.ActiveRate, "ActiveInterpolation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref canTurn, "CanTurn", true);
-        RecordValues.Look(chronicler, ref turnRate, "TurnRate", DefaultTurnRate);
+        var settings = Settings.Record(chronicler);
         RecordValues.Look(chronicler, ref requests.TargetReached, "TargetReached", true);
         RecordValues.Look(chronicler, ref requests.Target, "TargetRotation", FixedQuaternion.Identity);
         RecordValues.Look(chronicler, ref requests.PendingTarget, "PendingTarget", null);
@@ -298,10 +265,8 @@ public partial class NavTurning : IRecordable
         RecordValues.Look(chronicler, ref isColliding, "IsColliding", false);
         if (chronicler.Mode == SerializationMode.Loading)
         {
-            ChronicleGuard.ThrowIfTrue(schemaVersion != 1,
+            ChronicleGuard.ThrowIfTrue(schemaVersion != 2,
                 message: "Serialized turn schema is missing or unsupported.");
-            ChronicleGuard.ThrowIfTrue(turnRate < Fixed64.Zero,
-                message: "Serialized turn rate must be non-negative.");
             ValidateOverride(requests.ActiveRate, !requests.TargetReached);
             ValidateOverride(requests.PendingRate, requests.PendingTarget.HasValue);
             ChronicleGuard.ThrowIfTrue(requests.Target == FixedQuaternion.Zero || requests.PendingTarget == FixedQuaternion.Zero,
@@ -309,7 +274,7 @@ public partial class NavTurning : IRecordable
             HasLoadedRecord = true;
             _requests = requests;
             CanTurn = canTurn;
-            TurnRate = turnRate;
+            Settings = settings;
             _isColliding = isColliding;
         }
     }
@@ -319,7 +284,7 @@ public partial class NavTurning : IRecordable
     internal void RestoreValidatedTurn(NavTurning staged)
     {
         CanTurn = staged.CanTurn;
-        TurnRate = staged.TurnRate;
+        Settings = staged.Settings;
         _requests = staged._requests;
         _isColliding = staged._isColliding;
     }

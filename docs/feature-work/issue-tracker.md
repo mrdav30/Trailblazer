@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-169`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-170`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -20,6 +20,23 @@ design work.
 ## Active Issues
 
 Highest priority first. Break ties by reproducibility and then age.
+
+### TRB-Issue-169 — Flow transition race can miss the final stale check
+
+**P2 · Open · Intermittent coverage failure.** On Windows ReleaseLean
+during turning Phase 4 (base `18a89070`), all 4,368 core tests passed but
+raw coverage missed [the transition stale return](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldGuideLease.cs#L208)
+(38,721/38,722 lines and 18,102/18,103 branches). The other three lanes
+covered it. A separate full run on the same Windows sources passed all
+38,722 lines and 18,103 branches. The Flow implementation and test were unchanged.
+
+- **Reproduce** with the full Windows ReleaseLean Coverlet run under
+  concurrent load. [Flow_ShouldRetainTheExactSelectedTransitionAction](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs#L1473)
+  waits for the guide lock, then changes the grid. An earlier stale check
+  can satisfy the assertion before the transition ray starts.
+- **Next** confirm the worker is waiting on the held ray workspace before
+  invalidation. Verify sticky staleness and the final check across repeated
+  runs without weakening the raw gate.
 
 ### TRB-Issue-168 — Local ZIP creation depends on the checkout name
 

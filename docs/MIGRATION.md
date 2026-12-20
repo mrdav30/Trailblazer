@@ -2,11 +2,36 @@
 
 ## Unreleased
 
+### Choose a turning mode
+
+Rebuild hosts and adapters together. Use the same
+[turning settings](site/guides/NavTurning.md#choose-how-to-turn) on all peers.
+These assignments replace the old tuning members.
+
+| Previous code                                       | Replacement                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------ |
+| `turn.TurnRate = rate`                              | `turn.Settings = TurnSettings.Interpolated(rate)`            |
+| `NavTurning.DefaultTurnRate`                        | `Fixed64.One / 8` for the default spatial interpolation rate |
+| `turret.TurnRateRadians = speed`                    | `turret.Settings = TurnSettings.AngularSpeed(speed)`         |
+| `turn.TurnRate = context.FrameRate` for a full step | `turn.Settings = TurnSettings.Immediate`                     |
+
+Read `Settings.Mode` before interpreting `Settings.Rate`. Standalone side-view
+turns always use `Immediate`. Planar motor settings are unchanged. Omit zero or
+negative spatial interpolation overrides on `RequestTurnDirection` and
+`RetargetTurnDirection`. Explicit nonpositive overrides now throw.
+
+Recreate snapshots containing `NavTurning` or `NavTurning2D`, including a
+Navigator's `Turning` child. Their version 2 records require a mode and rate.
+Older turn records are rejected. Start a new replay after upgrading. Exact half
+turns now follow the same arc for either quaternion sign, zero steps hold their
+pose and rejecting a small final step can delay a successor.
+`GravitasNavigator3D` ignores quaternion sign changes when detecting deflection.
+
 ### Aim a planar actor without a controller
 
 `NavTurning2D` is an optional standalone module. Existing `NavMotor2D`,
-`Navigator2D` and Gravitas callers can keep their current calls and saves. For
-independent aiming, replace a host-written angle update with
+`Navigator2D` and `GravitasNavigator2D` callers can keep their current calls and
+saves. For independent aiming, replace a host-written angle update with
 [`PrepareTurn` and `CommitTurn`](site/guides/NavTurning.md#aim-a-top-down-turret)
 or use `TrySimulateTurn` for full acceptance. Rebuild callers that adopt the
 API. Save the module separately alongside its accepted orientation. Its new
@@ -16,8 +41,7 @@ planar turn record requires the same mode on restore.
 
 Rebuild controllers and adapters together and upgrade all lockstep peers. A
 blocked final turn now retries before its queued successor. This can change
-replay order. There is no further save migration beyond the version 1 turn
-record below.
+replay order. The turn record migration above applies.
 
 - Move reads of `Navigator.Rotation`, `Forward` and turn completion from
   immediately after `Simulate()` to after `CommitFrameMotion()`. Commit or abort
@@ -36,13 +60,9 @@ record below.
 
 ### Keep a spatial turn sequence or track the latest target
 
-Rebuild hosts and adapters together. Regenerate older snapshots containing
-`NavTurning`, including the spatial Navigator's `Turning` child. Schema 1 stores
-each turn's interpolation separately. An unversioned record cannot recover the
-original fraction after a successor overwrote it. A missing optional child still
-preserves the configured shell. Planar saves are unchanged. Keep `TurnRate`
-nonnegative. Standalone loads now enforce the same rule as Navigator loads.
-Pause with `turning.CanTurn = false`.
+The spatial turn record stores each request's interpolation separately. A
+missing optional `Turning` child preserves the configured shell. Pause with
+`turning.CanTurn = false`.
 
 Keep `turning.RequestTurnDirection(forward, target, fraction)` to buffer one
 successor. Its fraction no longer changes the turn in progress. For continuous

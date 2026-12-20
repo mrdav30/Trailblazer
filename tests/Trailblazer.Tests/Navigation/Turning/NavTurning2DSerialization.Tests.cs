@@ -17,7 +17,10 @@ public class NavTurning2DSerializationTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
-        var source = new NavTurning2D(context, NavigationMode2D.TopDown) { TurnRateRadians = Fixed64.One };
+        var source = new NavTurning2D(context, NavigationMode2D.TopDown)
+        {
+            Settings = TurnSettings.Interpolated(Fixed64.One)
+        };
         source.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward, (Fixed64)8);
         Assert.True(source.TrySimulateTurn(Fixed64.Zero, out var rotation));
         Assert.Equal(Fixed64.Half, rotation);
@@ -27,7 +30,7 @@ public class NavTurning2DSerializationTests
         var restored = new NavTurning2D(context, NavigationMode2D.TopDown);
         SerializationUtility.PopulateRecord(restored, saved, memoryPack);
 
-        Assert.Equal(Fixed64.One, restored.TurnRateRadians);
+        Assert.Equal(TurnSettings.Interpolated(Fixed64.One), restored.Settings);
         Assert.False(restored.CanTurn);
         Assert.False(restored.TrySimulateTurn(rotation, out _));
         Assert.False(restored.TargetReached);
@@ -49,6 +52,12 @@ public class NavTurning2DSerializationTests
         }
         Assert.True(restored.TargetReached);
         Assert.False(restored.TrySimulateTurn(rotation, out _));
+
+        // The two angular speed overrides are spent. A fresh request must
+        // follow the saved interpolation setting again.
+        restored.RequestTurnDirection(rotation, -Vector2d.Forward);
+        Assert.True(restored.TrySimulateTurn(rotation, out var next));
+        Assert.Equal(rotation + Fixed64.HalfPi * context.DeltaTime, next);
     }
 
     [Theory]
@@ -119,7 +128,7 @@ public class NavTurning2DSerializationTests
         object top = SerializationUtility.SerializeRecord(topDown, memoryPack);
         object side = SerializationUtility.SerializeRecord(sideView, memoryPack);
         topDown.CanTurn = true;
-        topDown.TurnRateRadians = Fixed64.One;
+        topDown.Settings = TurnSettings.Interpolated(Fixed64.One);
         topDown.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward, (Fixed64)128);
         sideView.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
 
@@ -129,17 +138,23 @@ public class NavTurning2DSerializationTests
         Reject(topDown, side);
         Reject(sideView, top);
         Reject(topDown, SerializationUtility.RemovePayloadEntry(top, memoryPack, "PlanarTurnSchemaVersion"));
+        Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, 1, "PlanarTurnSchemaVersion"));
+        Reject(topDown, SerializationUtility.RemovePayloadEntry(top, memoryPack, "TurnRate"));
+        Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, (TurnMode)255, "TurnMode"));
         Reject(topDown, SerializationUtility.RemovePayloadEntry(top, memoryPack, "Target"));
         Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, Fixed64.Pi, "Target"));
         Reject(topDown, SerializationUtility.SetPayloadValue<Fixed64?>(top, memoryPack, -Fixed64.Pi - Fixed64.One, "BufferedTarget"));
-        Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, -Fixed64.One, "TurnRateRadians"));
+        Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, -Fixed64.One, "TurnRate"));
+        Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, -Fixed64.One, "ActiveRateRadians"));
         Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, Fixed64.One, "ActiveRateRadians"));
         Reject(topDown, SerializationUtility.SetPayloadValue(top, memoryPack, Fixed64.One, "BufferedRateRadians"));
         Reject(sideView, SerializationUtility.SetPayloadValue(side, memoryPack, Fixed64.Zero, "Target"));
-        Reject(sideView, SerializationUtility.SetPayloadValue(side, memoryPack, Fixed64.One, "TurnRateRadians"));
+        Reject(sideView, SerializationUtility.SetPayloadValue<Fixed64?>(side, memoryPack, Fixed64.Two, "BufferedTarget"));
+        Reject(sideView, SerializationUtility.SetPayloadValue(side, memoryPack, Fixed64.One, "TurnRate"));
+        Reject(sideView, SerializationUtility.SetPayloadValue(side, memoryPack, TurnMode.AngularSpeed, "TurnMode"));
 
         Assert.True(topDown.CanTurn);
-        Assert.Equal(Fixed64.One, topDown.TurnRateRadians);
+        Assert.Equal(TurnSettings.Interpolated(Fixed64.One), topDown.Settings);
         Assert.True(topDown.TrySimulateTurn(Fixed64.Zero, out var angle));
         Assert.Equal(Fixed64.HalfPi, angle);
         Assert.True(sideView.TrySimulateTurn(Vector2d.Right, out var facing));

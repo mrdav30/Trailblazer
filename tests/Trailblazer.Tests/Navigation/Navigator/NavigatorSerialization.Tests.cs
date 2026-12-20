@@ -101,7 +101,7 @@ public class NavigatorSerializationTests : IDisposable
 
         using JsonDocument document = JsonDocument.Parse(json);
         document.RootElement.GetProperty("SchemaVersion").GetInt32().Should().Be(11);
-        document.RootElement.GetProperty("Turning").GetProperty("SchemaVersion").GetInt32().Should().Be(1);
+        document.RootElement.GetProperty("Turning").GetProperty("SchemaVersion").GetInt32().Should().Be(2);
         JsonElement session = document.RootElement.GetProperty("PathSession");
         session.GetProperty("SchemaVersion").GetInt32().Should().Be(2);
         session.TryGetProperty("ArrivalRadius", out _).Should().BeTrue();
@@ -198,6 +198,8 @@ public class NavigatorSerializationTests : IDisposable
     [Theory]
     [InlineData(false, "SchemaVersion")]
     [InlineData(false, "TurningSchema")]
+    [InlineData(false, "RetiredTurningSchema")]
+    [InlineData(false, "TurnMode")]
     [InlineData(false, "JumpSchema")]
     [InlineData(false, "JumpStartTime")]
     [InlineData(false, "IsInitialized")]
@@ -205,6 +207,8 @@ public class NavigatorSerializationTests : IDisposable
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true, "SchemaVersion")]
     [InlineData(true, "TurningSchema")]
+    [InlineData(true, "RetiredTurningSchema")]
+    [InlineData(true, "TurnMode")]
     [InlineData(true, "JumpSchema")]
     [InlineData(true, "JumpStartTime")]
     [InlineData(true, "IsInitialized")]
@@ -219,6 +223,8 @@ public class NavigatorSerializationTests : IDisposable
         {
             "SchemaVersion" => SerializationUtility.SetPayloadValue(payload, useMemoryPack, 8, "SchemaVersion"),
             "TurningSchema" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Turning", "SchemaVersion"),
+            "RetiredTurningSchema" => SerializationUtility.SetPayloadValue(payload, useMemoryPack, 1, "Turning", "SchemaVersion"),
+            "TurnMode" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Turning", "TurnMode"),
             "IsInitialized" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", defect),
             "Water" => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", defect),
             _ => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", "Jump",
@@ -570,7 +576,7 @@ public class NavigatorSerializationTests : IDisposable
         Fixed64 waypointTolerance = shellSteering.WaypointTolerance;
         Fixed64 groupFactor = shellSteering.GroupFactor;
         Fixed64 avoidFactor = shellSteering.AvoidFactor;
-        Fixed64 turnRate = shellTurning.TurnRate;
+        TurnSettings turnSettings = shellTurning.Settings;
         MoveLocomotion move = shellMotor.Handler.Move;
         Fixed64 maxSlowSpeed = move.MaxSlowSpeed;
         Fixed64 maxModerateSpeed = move.MaxModerateSpeed;
@@ -590,7 +596,7 @@ public class NavigatorSerializationTests : IDisposable
         shellSteering.WaypointTolerance.Should().Be(waypointTolerance);
         shellSteering.GroupFactor.Should().Be(groupFactor);
         shellSteering.AvoidFactor.Should().Be(avoidFactor);
-        shellTurning.TurnRate.Should().Be(turnRate);
+        shellTurning.Settings.Should().Be(turnSettings);
         move.MaxSlowSpeed.Should().Be(maxSlowSpeed);
         move.MaxModerateSpeed.Should().Be(maxModerateSpeed);
         move.MaxSidewaysSpeed.Should().Be(maxSidewaysSpeed);
@@ -789,7 +795,7 @@ public class NavigatorSerializationTests : IDisposable
         var source = CreateNavigator(new Vector3d(2, 0, 2));
         source.FaceMovement = false;
         NavTurning sourceTurning = TestRequire.NotNull(source.Turning);
-        sourceTurning.TurnRate = Fixed64.FromFraction(7, 20);
+        sourceTurning.Settings = TurnSettings.AngularSpeed(Fixed64.FromFraction(7, 20));
         sourceTurning.RequestTurnDirection(source.Forward, Vector3d.Right, interpolation: Fixed64.Half);
         source.Simulate();
         source.CommitFrameMotion();
@@ -937,7 +943,7 @@ public class NavigatorSerializationTests : IDisposable
         NavTurning targetTurning = TestRequire.NotNull(target.Turning);
         NavMotor targetMotor = TestRequire.NotNull(target.Motor);
         targetSteering.WaypointTolerance = (Fixed64)0.33f;
-        targetTurning.TurnRate = (Fixed64)0.72f;
+        targetTurning.Settings = TurnSettings.AngularSpeed(Fixed64.FromFraction(72, 100));
         targetMotor.Handler.Move.MaxFastSpeed = (Fixed64)8;
 
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
@@ -947,7 +953,7 @@ public class NavigatorSerializationTests : IDisposable
         // regardless of the source and target values before population
         target.OccupantGroupId.Should().Be(1);
         targetSteering.WaypointTolerance.Should().Be((Fixed64)0.33f);
-        targetTurning.TurnRate.Should().Be((Fixed64)0.72f);
+        targetTurning.Settings.Should().Be(TurnSettings.AngularSpeed(Fixed64.FromFraction(72, 100)));
         targetMotor.Handler.Move.MaxFastSpeed.Should().Be((Fixed64)8);
     }
 
@@ -1443,7 +1449,7 @@ public class NavigatorSerializationTests : IDisposable
         climb.AttachedSurfaceNormal = Vector3d.Left;
         climb.AttachedUpDirection = Vector3d.Up;
         turning.CanTurn = false;
-        turning.TurnRate = (Fixed64)0.35f;
+        turning.Settings = TurnSettings.Interpolated(Fixed64.FromFraction(7, 20));
 
         return source;
     }
@@ -1552,7 +1558,7 @@ public class NavigatorSerializationTests : IDisposable
     private static void AssertTurningStateMatches(NavTurning expected, NavTurning actual)
     {
         actual.CanTurn.Should().Be(expected.CanTurn);
-        actual.TurnRate.Should().Be(expected.TurnRate);
+        actual.Settings.Should().Be(expected.Settings);
         actual.TargetReached.Should().Be(expected.TargetReached);
         actual.HasPendingTurn.Should().Be(expected.HasPendingTurn);
         actual.TargetRotation.Should().Be(expected.TargetRotation);

@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System.Runtime.CompilerServices;
 using Chronicler;
 using FixedMathSharp;
 using Trailblazer.Pathing;
@@ -21,7 +22,7 @@ public sealed partial class NavTurning2D : IRecordable
     // Top-down goals are canonical radians. Side-view goals are horizontal signs,
     // independent of the collider's rotation, which stays zero.
     private TurnRequests<Fixed64> _requests;
-    private Fixed64 _turnRateRadians;
+    private TurnSettings _settings;
     private StandaloneTurnFrame _frame;
     private bool _advancing;
 
@@ -32,6 +33,8 @@ public sealed partial class NavTurning2D : IRecordable
         ChronicleGuard.ThrowIfArgument(mode is not NavigationMode2D.TopDown and not NavigationMode2D.SideView, nameof(mode));
         _context = context;
         Mode = mode;
+        if (mode == NavigationMode2D.TopDown)
+            _settings = TurnSettings.AngularSpeed(Fixed64.Zero);
         _requests.TargetReached = true;
         _requests.Target = mode == NavigationMode2D.TopDown ? Fixed64.Zero : Fixed64.One;
     }
@@ -42,18 +45,15 @@ public sealed partial class NavTurning2D : IRecordable
     /// <summary>Set false to pause future steps without clearing either request.</summary>
     public bool CanTurn { get; set; } = true;
 
-    /// <summary>
-    /// Top-down angular speed in radians per second. Zero holds the current angle.
-    /// Side-view flips are immediate and only accept the default zero setting.
-    /// </summary>
-    public Fixed64 TurnRateRadians
+    /// <summary>Live policy for requests without a speed override. Side-view accepts only immediate flips.</summary>
+    public TurnSettings Settings
     {
-        get => _turnRateRadians;
+        get => _settings;
         set
         {
-            ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero
-                || Mode == NavigationMode2D.SideView && value != Fixed64.Zero, nameof(value));
-            _turnRateRadians = value;
+            ChronicleGuard.ThrowIfArgument(Mode == NavigationMode2D.SideView && value.Mode != TurnMode.Immediate,
+                nameof(value), "Side-view facing can only flip immediately.");
+            _settings = value;
         }
     }
 
@@ -90,7 +90,10 @@ public sealed partial class NavTurning2D : IRecordable
         Fixed64? turnRateRadians = null) =>
         Aim(currentRotationRadians, targetDirection, turnRateRadians, replace: false);
 
-    /// <summary>Replaces both top-down requests, stopping if aligned. A zero direction leaves both intact.</summary>
+    /// <summary>
+    /// Replaces both top-down requests, stopping if aligned. A zero direction leaves both intact.
+    /// An optional positive radians-per-second override belongs only to this goal.
+    /// </summary>
     public void RetargetTurnDirection(Fixed64 currentRotationRadians, Vector2d targetDirection,
         Fixed64? turnRateRadians = null) =>
         Aim(currentRotationRadians, targetDirection, turnRateRadians, replace: true);
@@ -126,10 +129,23 @@ public sealed partial class NavTurning2D : IRecordable
             return rotation;
 
         Fixed64 rate = TargetReached ? _requests.PendingRate : _requests.ActiveRate;
-        if (rate == Fixed64.Zero)
-            rate = TurnRateRadians;
-        var next = NavigationPose2D.TurnTowards(rotation, StepTarget, rate * _context.DeltaTime);
-        return NavigationPose2D.WrapRadians(next);
+        if (rate == Fixed64.Zero && _settings.Mode != TurnMode.AngularSpeed)
+            return Interpolate(rotation, StepTarget, _settings.Fraction(_context.DeltaTime));
+
+        var limit = (rate > Fixed64.Zero ? rate : _settings.Rate) * _context.DeltaTime;
+        return NavigationPose2D.WrapRadians(NavigationPose2D.TurnTowards(rotation, StepTarget, limit));
+    }
+
+    private static Fixed64 Interpolate(Fixed64 rotation, Fixed64 target, Fixed64 fraction)
+    {
+        if (fraction == Fixed64.One)
+            return target;
+        var difference = NavigationPose2D.WrapRadians(target - rotation);
+        var step = difference * fraction;
+        if (step == Fixed64.Zero)
+            return rotation;
+        return FixedMath.Abs(difference - step) <= TurnSettings.ArrivalRadians
+            ? target : NavigationPose2D.WrapRadians(rotation + step);
     }
 
     /// <summary>Proposes a horizontal unit facing from the accepted nonzero side-view direction.</summary>
@@ -175,6 +191,7 @@ public sealed partial class NavTurning2D : IRecordable
 
     private Fixed64 StepTarget => TargetReached ? _requests.PendingTarget.GetValueOrDefault() : _requests.Target;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool BeginStep()
     {
         RequireNoProposal();

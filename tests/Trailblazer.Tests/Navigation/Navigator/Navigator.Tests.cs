@@ -2863,7 +2863,7 @@ public class NavigatorTests : IDisposable
             Assert.False(turn.HasPendingTurn);
             actor.CommitFrameMotion();
             Assert.True(turn.HasPendingTurn);
-            turn.TurnRate = (Fixed64)TestWorld.Context.FrameRate;
+            turn.Settings = TurnSettings.Immediate;
             actor.Simulate();
             var right = FixedQuaternion.FromDirection(Vector3d.Right);
             actor.OnCheckCondition = () =>
@@ -2942,7 +2942,7 @@ public class NavigatorTests : IDisposable
     {
         var actor = CreateNavigator(Vector3d.Zero);
         var turn = actor.Turning!;
-        turn.TurnRate = (Fixed64)TestWorld.Context.FrameRate;
+        turn.Settings = TurnSettings.Immediate;
 
         void Advance(Vector3d? facing = null)
         {

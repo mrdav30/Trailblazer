@@ -132,7 +132,7 @@ public class NavTurningSerializationTests
 
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, invalid, false));
 
-        target.TurnRate.Should().Be(NavTurning.DefaultTurnRate);
+        target.Settings.Should().Be(TurnSettings.Interpolated(Fixed64.One / 8));
         target.TrySimulateTurn(Vector3d.Zero, Vector3d.Zero, Vector3d.Forward,
             FixedQuaternion.Identity, out FixedQuaternion applied).Should().BeTrue();
         applied.Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
@@ -147,7 +147,11 @@ public class NavTurningSerializationTests
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         bool allowTurn = false;
-        var source = new NavTurning(context, Fixed64.One) { CanTurnOnCollision = () => allowTurn };
+        var source = new NavTurning(context, Fixed64.One)
+        {
+            CanTurnOnCollision = () => allowTurn,
+            Settings = TurnSettings.AngularSpeed(Fixed64.HalfPi)
+        };
         source.NotifyCollision();
         source.TrySimulateTurn(Vector3d.Right, Vector3d.Zero, Vector3d.Forward,
             FixedQuaternion.Identity, out _).Should().BeFalse();
@@ -164,6 +168,7 @@ public class NavTurningSerializationTests
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.CanTurnOnCollision.Should().BeSameAs(predicate);
+        target.Settings.Should().Be(source.Settings);
         target.TrySimulateTurn(Vector3d.Right, Vector3d.Zero, Vector3d.Forward,
             FixedQuaternion.Identity, out _).Should().BeFalse();
         target.TargetReached.Should().BeTrue();

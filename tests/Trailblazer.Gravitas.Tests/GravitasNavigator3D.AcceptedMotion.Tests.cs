@@ -4,6 +4,7 @@ using FluentAssertions;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -62,6 +63,60 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         Assert.Equal(navigator.Rotation, restored.Navigator.Rotation);
         Assert.False(turn.HasPendingTurn);
         Assert.False(restored.Navigator.Turning.HasPendingTurn);
+    }
+
+    [Fact]
+    public void EquivalentResolvedRotationDoesNotSignalACollision()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = fixture.CreateActor(rotation: FixedQuaternion.Identity);
+        var navigator = actor.Navigator;
+        var turn = navigator.Turning!;
+        int checks = 0;
+        turn.CanTurnOnCollision = () => { checks++; return true; };
+        turn.Settings = TurnSettings.Immediate;
+        turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right);
+        navigator.AddPositionDelta(Vector3d.Forward / 8);
+        fixture.Prepare(actor);
+        var requested = actor.Body.RotationTransform.WorldRotation;
+        actor.Body.RotationTransform.LocalRotation = -requested;
+        fixture.Resolve(actor);
+        Assert.Equal(-requested, navigator.Rotation);
+        Assert.True(turn.TargetReached);
+        fixture.Step(actor);
+        Assert.Equal(0, checks);
+        Assert.False(turn.HasPendingTurn);
+    }
+
+    [Fact]
+    public void AngularSpeedTracksStandaloneProposalsFromTheResolvedPose()
+    {
+        using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = fixture.CreateActor(rotation: FixedQuaternion.Identity);
+        var navigator = actor.Navigator;
+        var turning = navigator.Turning!;
+        var control = new NavTurning(fixture.Trailblazer, Fixed64.One);
+        control.Settings = turning.Settings = TurnSettings.AngularSpeed(Fixed64.TwoPi * 4);
+        control.RequestTurnDirection(Vector3d.Forward, Vector3d.Right);
+        turning.RequestTurnDirection(Vector3d.Forward, Vector3d.Right);
+
+        for (int frame = 0; frame < 4; frame++)
+        {
+            var pose = navigator.Rotation;
+            fixture.Prepare(actor);
+            var expected = control.PrepareTurn(default, default, navigator.Forward, pose);
+            Assert.Equal(expected, actor.Body.RotationTransform.WorldRotation);
+            if (frame == 0)
+                actor.Body.RotationTransform.LocalRotation = pose;
+            fixture.Resolve(actor);
+            control.CommitTurn(actor.Body.Rotation);
+            Assert.Equal(actor.Body.Rotation, navigator.Rotation);
+            Assert.Equal(control.TargetReached, turning.TargetReached);
+            if (frame == 0)
+                Assert.False(turning.TargetReached);
+        }
+        Assert.True(turning.TargetReached);
+        Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Right), navigator.Rotation);
     }
 
     [Fact]

@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
-  - Standalone spatial and planar turns now wait for acceptance before
-    starting a queued successor. Next, align the available turning modes.
+  - Spatial and top-down actors share immediate, interpolated and angular
+    speed turning. Next, compose turning with planar motion.
 - [Destination Probes Before Path Requests](2026-12-07-navigation-destination-probes-plan.md)
   - Use GridForge voxel lookup and Trailblazer placement checks to resolve a
     bounded destination vector before issuing a trek. Start with top-down

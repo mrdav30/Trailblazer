@@ -18,18 +18,17 @@ public sealed partial class NavTurning2D
     public void RecordData(IChronicler chronicler)
     {
         RequireNoProposal();
-        int version = 1;
+        int version = 2;
         var mode = Mode;
         bool canTurn = CanTurn;
-        var rate = TurnRateRadians;
         var requests = _requests;
 
-        // Spatial turns also use version 1. A distinct key prevents either reader
+        // Spatial turns also use version 2. A distinct key prevents either reader
         // from accepting the other dimension's record through missing-field defaults.
         RecordValues.Look(chronicler, ref version, "PlanarTurnSchemaVersion", 0);
         RecordValues.Look(chronicler, ref mode, "Mode", default);
         RecordValues.Look(chronicler, ref canTurn, "CanTurn", true);
-        RecordValues.Look(chronicler, ref rate, "TurnRateRadians", Fixed64.Zero);
+        var settings = Settings.Record(chronicler, immediateOnly: Mode == NavigationMode2D.SideView);
         RecordValues.Look(chronicler, ref requests.TargetReached, "TargetReached", true);
         RecordValues.Look(chronicler, ref requests.Target, "Target", Fixed64.MinValue);
         RecordValues.Look(chronicler, ref requests.ActiveRate, "ActiveRateRadians", Fixed64.Zero);
@@ -38,17 +37,16 @@ public sealed partial class NavTurning2D
         if (chronicler.Mode != SerializationMode.Loading)
             return;
 
-        ChronicleGuard.ThrowIfTrue(version != 1 || mode != Mode,
+        ChronicleGuard.ThrowIfTrue(version != 2 || mode != Mode,
             message: "The saved planar turn requires a supported schema and a matching mode.");
         ValidateRecordedTarget(requests.Target);
         if (requests.PendingTarget is Fixed64 pending)
             ValidateRecordedTarget(pending);
         bool topDown = mode == NavigationMode2D.TopDown;
-        ValidateRecordedRate(rate, topDown);
         ValidateRecordedRate(requests.ActiveRate, topDown && !requests.TargetReached);
         ValidateRecordedRate(requests.PendingRate, topDown && requests.PendingTarget.HasValue);
 
-        TurnRateRadians = rate;
+        Settings = settings;
         CanTurn = canTurn;
         _requests = requests;
     }

@@ -33,7 +33,7 @@ public sealed class NavTurning2DTests
     public void ReusingANonCardinalFacingDoesNotQueueAnotherTurn()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
-        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { TurnRateRadians = Fixed64.MaxValue };
+        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.MaxValue) };
         var direction = new Vector2d(2, 1);
         turn.RequestTurnDirection(Fixed64.Zero, direction);
         Assert.True(turn.TrySimulateTurn(Fixed64.Zero, out var rotation));
@@ -49,7 +49,7 @@ public sealed class NavTurning2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
-        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { TurnRateRadians = Fixed64.HalfPi };
+        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.HalfPi) };
         var rotation = Fixed64.Zero;
         var tolerance = Fixed64.Deg2Rad * 5;
         turn.RequestTurnDirection(rotation, Vector2d.Forward * (Fixed64)7);
@@ -80,8 +80,8 @@ public sealed class NavTurning2DTests
         var angle = sign * (Fixed64.Pi - Fixed64.FromFraction(1, 16));
         var target = new Vector2d(-4, -sign);
         var start = new NavigationPose2D(new Vector2d(4, 7), angle);
-        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { TurnRateRadians = Fixed64.One };
-        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One, turn.TurnRateRadians));
+        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.One) };
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.One, turn.Settings.Rate));
         var motor = new NavMotor2D(context, turn.Mode,
             new NavigationMotionResult2D(start, NavigationSupportStatus.NotApplicable), profile);
         var input = new TrekRequest2D(null, false, target).WithRate(TrekRate.Stationary);
@@ -107,7 +107,7 @@ public sealed class NavTurning2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(4);
-        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { TurnRateRadians = Fixed64.One };
+        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.One) };
         turn.RetargetTurnDirection(Fixed64.TwoPi, -Vector2d.Right);
         Assert.Equal(-Fixed64.Pi, turn.TargetRotationRadians);
         Assert.Equal(-Fixed64.Quarter, turn.PrepareTurn(Fixed64.Zero));
@@ -127,7 +127,7 @@ public sealed class NavTurning2DTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(4);
-        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { TurnRateRadians = Fixed64.Two };
+        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.Two) };
         turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
         Assert.Equal(Fixed64.Half, turn.PrepareTurn(Fixed64.Zero));
         Assert.True(turn.TargetReached);
@@ -174,7 +174,7 @@ public sealed class NavTurning2DTests
         Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(Fixed64.Zero));
 
         turn.BindContext(replacement);
-        turn.TurnRateRadians = Fixed64.Two;
+        turn.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
         Assert.Equal(Fixed64.Quarter, turn.PrepareTurn(Fixed64.Zero));
         replacement.Reset();
         Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(Fixed64.Quarter));
@@ -326,13 +326,13 @@ public sealed class NavTurning2DTests
         Assert.Throws<ArgumentException>(() => new NavTurning2D(context, default));
         var turn = new NavTurning2D(context, NavigationMode2D.TopDown);
         var side = new NavTurning2D(context, NavigationMode2D.SideView);
-        Assert.Throws<ArgumentException>(() => turn.TurnRateRadians = -Fixed64.One);
-        Assert.Throws<ArgumentException>(() => side.TurnRateRadians = Fixed64.One);
+        Assert.Throws<ArgumentException>(() => turn.Settings = TurnSettings.AngularSpeed(-Fixed64.One));
+        Assert.Throws<ArgumentException>(() => side.Settings = TurnSettings.AngularSpeed(Fixed64.One));
         Assert.Throws<ArgumentException>(() => turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward, Fixed64.Zero));
         Assert.Throws<InvalidOperationException>(() => side.PrepareTurn(Fixed64.Zero));
         Assert.Throws<InvalidOperationException>(() => turn.PrepareTurn(Vector2d.Right));
 
-        turn.TurnRateRadians = Fixed64.MaxValue;
+        turn.Settings = TurnSettings.AngularSpeed(Fixed64.MaxValue);
         turn.RequestTurnDirection(Fixed64.MaxValue, Vector2d.Forward);
         Assert.Equal(Fixed64.HalfPi, turn.PrepareTurn(Fixed64.MinValue));
         Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(Vector2d.Right));
@@ -344,7 +344,7 @@ public sealed class NavTurning2DTests
     public void WarmedCompleteFramesAllocateNothingAcrossFlipsAndChangingHeadings()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
-        var turret = new NavTurning2D(context, NavigationMode2D.TopDown) { TurnRateRadians = Fixed64.MaxValue };
+        var turret = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.AngularSpeed(Fixed64.MaxValue) };
         var sprite = new NavTurning2D(context, NavigationMode2D.SideView);
         var facing = Vector2d.Right;
         var angle = Fixed64.Zero;

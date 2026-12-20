@@ -15,7 +15,7 @@ public sealed partial class NavTurning2D
 {
     // Match the spatial request threshold. Turning a direction into radians and
     // back can lose low bits. Arrival still compares the actual accepted angle.
-    private static readonly Fixed64 MinimumTurnRadians = FixedMath.DegToRad(NavTurning.MinimumTurnDegrees);
+    private static readonly Fixed64 MinimumTurnRadians = FixedMath.DegToRad(TurnSettings.MinimumTurnDegrees);
 
     /// <summary>Tests a top-down direction against the accepted angle with a nonnegative tolerance in radians.</summary>
     public static bool IsAligned(Fixed64 currentRotationRadians, Vector2d targetDirection,
@@ -61,12 +61,11 @@ public sealed partial class NavTurning2D
     {
         RequireMode(NavigationMode2D.TopDown);
         RequireNoProposal();
-        ChronicleGuard.ThrowIfArgument(rate <= Fixed64.Zero, nameof(rate),
-            "Supply a positive angular speed override or omit it to follow TurnRateRadians.");
+        var speed = TurnSettings.OverrideRate(rate);
         if (direction == Vector2d.Zero)
             return;
         Fixed64 target = Angle(direction);
-        SetGoal(target, rate.GetValueOrDefault(), replace, Difference(rotation, target) <= MinimumTurnRadians);
+        SetGoal(target, speed, replace, Difference(rotation, target) <= MinimumTurnRadians);
     }
 
     private void AimHorizontal(Vector2d current, Vector2d direction, bool replace)

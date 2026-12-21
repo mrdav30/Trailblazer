@@ -8,6 +8,8 @@ animation, terrain classification, and action execution remain host owned.
 
 - **I need a route.** Use [path queries](Pathing.md) and acquire a
   [guide](PathGuides.md) directly. Your host decides how to follow it.
+- **I already move my own vehicle.** Use [standalone steering](NavSteering.md)
+  to follow a route and report where the vehicle actually moved.
 - **I only need to aim.** Run [standalone turning](NavTurning.md) with the
   actor's accepted orientation and the world clock.
 - **I already have movement input.** Run a [standalone motor](NavMotor.md) with

@@ -310,6 +310,20 @@ public sealed partial class Navigator2DSupportTests
         }
         host.HasArrived.Should().BeTrue();
         host.Pose.Center.Should().Be(Vector2d.Right);
+
+        // Changing posture at the goal must not turn a completed trek back into a pending one.
+        var cost = host.GuideCost;
+        host.TryReplaceNavigationProfile(profiles[0]).Should().Be(NavigationProfileReplacementStatus.Applied);
+        host.Steering.NavigationProfile.Should().Be(profiles[0]);
+        host.Steering.Pose.Should().Be(host.Pose);
+        host.RefreshSupport();
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        host.HasArrived.Should().BeTrue();
+        host.GuideCost.Should().Be(cost);
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
     }
 

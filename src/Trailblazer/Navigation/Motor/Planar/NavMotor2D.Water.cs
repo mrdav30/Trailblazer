@@ -21,7 +21,7 @@ public sealed partial class NavMotor2D
     internal bool PreparedPassiveWater => _preparedWater && !_swimRequested && !_preparedJump;
 
     internal bool HasFreshWater =>
-        CurrentState.WaterContact is { IsWet: true } && _context.FrameCount - _waterFrame <= 1;
+        NavigationWaterContact2D.IsFresh(CurrentState.WaterContact is { IsWet: true }, _waterFrame, _context.FrameCount);
 
     internal bool TryPrepareManualMotion(in TrekRequest2D input, out Vector2d target, bool deferPassiveWater = false)
     {

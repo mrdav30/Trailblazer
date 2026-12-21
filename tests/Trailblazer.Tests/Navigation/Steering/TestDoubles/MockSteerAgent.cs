@@ -8,7 +8,7 @@ namespace Trailblazer.Tests.Navigation.Steering;
 public class MockSteerAgent : ISteer
 {
     public Guid GlobalId { get; private set; } = Guid.NewGuid();
-    public Vector3d Position { get; private set; }
+    public Vector3d Position { get; set; }
 
     public Vector3d Velocity { get; set; } = Vector3d.Zero;
     public Fixed64 Speed { get; set; } = Fixed64.Zero;

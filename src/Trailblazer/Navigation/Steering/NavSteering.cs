@@ -434,8 +434,13 @@ public partial class NavSteering : IRecordable
     internal static NavSteering CreateSerializationValidationShell() => new();
 
     /// <summary>
-    /// Binds this steering controller to a world context.
+    /// Binds standalone steering to a world context.
     /// </summary>
+    /// <remarks>
+    /// Changing contexts preserves the trek but invalidates guidance, including a held action.
+    /// Reacquisition uses the next accepted position. An installed module cannot change worlds
+    /// independently of its Navigator.
+    /// </remarks>
     public void BindContext(TrailblazerWorldContext context)
     {
         TrailblazerWorldContext.ThrowIfUnusable(context);
@@ -443,32 +448,24 @@ public partial class NavSteering : IRecordable
         if (ReferenceEquals(_context, context))
             return;
 
-        bool activePhasedSession = _pathRecheckPhase.HasValue
-            && _currentQuery.HasValue
-            && _shouldMove
-            && !_isAtDestination;
+        ChronicleGuard.ThrowIfTrue(_pendingTransitionOwner != null,
+            message: "An installed steering session belongs to its Navigator.");
+
         if (_context != null)
         {
-            if ((_acquisitionMode == NavigationAcquisitionMode.Scheduled || HasNavigationConnector)
-                && _currentQuery.HasValue)
-            {
-                _hasLineOfSightPath = false;
-                PreparePathRetry();
-            }
-            _context.Navigation.MovementGroups.Remove(_movementGroupSession);
-        }
-
-        _context = context;
-        if (_pathRecheckPhase.HasValue)
-        {
-            ClearPhasedPathRecheckSchedule();
-            if (activePhasedSession)
+            // Even an immediate, unphased trek can own a lease or a direct
+            // visibility result. Neither is evidence in a different world.
+            if (_currentQuery.HasValue)
             {
                 _hasLineOfSightPath = false;
                 PreparePathRetry();
                 _pathCheckCooldown = 0;
             }
+            _context.Navigation.MovementGroups.Remove(_movementGroupSession);
         }
+
+        _context = context;
+        ClearPhasedPathRecheckSchedule();
     }
 
     #endregion

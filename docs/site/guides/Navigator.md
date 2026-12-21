@@ -4,6 +4,12 @@
 locomotion, traversal state, occupancy, and guided semantic actions. It remains
 abstract so hosts can supply their own traversal-state checks and integrations.
 
+For an existing vehicle controller, try [standalone steering](NavSteering.md).
+Inside `Navigator2D`, read `Steering.PreparedHeading` after preparing a guided
+frame to aim at the waypoint even while stationary. Send trek, action and frame
+commands to the controller. It owns the installed session. Compare
+[the two vehicles at a blocked corner](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Steering.cs).
+
 ## Face a target while moving
 
 Choose the [turning mode](NavTurning.md#choose-how-to-turn) through

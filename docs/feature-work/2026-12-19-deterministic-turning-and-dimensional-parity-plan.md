@@ -1,6 +1,6 @@
 # Deterministic Turning and Dimensional Parity
 
-**[Phase 5B](#phase-5b--compose-independent-motors-and-turns) in review.**
+**[Phase 5B](#phase-5b--compose-independent-motors-and-turns) complete (`c3182bcb`).**
 Prove [standalone steering](2026-12-20-standalone-navsteering2d-plan.md)
 before [optional controller modules](#phase-5c--choose-controller-modules).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Give each actor its own steering session
+
+Rebuild hosts and adapters together. If you used an installed spatial
+`NavSteering` with another actor in `GetHeading` or `PrewarmMovementGroup`, or
+rebound it to another context with `BindContext`, those calls now throw. Create
+`new NavSteering(context)` per independent actor, call
+`ApplyGuidedTrekRequest(query, vessel, medium)` and call `StopMove()` before
+teardown. Keep integrated trek commands on the owning Navigator.
+
+A spatial action now stays live while waiting at its source, including at one
+tick per second. Cancelling from a traversal callback suppresses the cancelled
+instruction. Keep all peers on the same build for replay. Planar hosts can now
+[follow a route directly](site/guides/NavSteering.md) or inspect
+`Navigator2D.Steering`. Controller schemas are unchanged. Existing saves require
+no conversion for this change.
+
 ### Choose a turning mode
 
 Rebuild hosts and adapters together. Use the same

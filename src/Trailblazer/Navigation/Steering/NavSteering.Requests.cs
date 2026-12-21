@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using System.Runtime.CompilerServices;
 using FixedMathSharp;
 using Trailblazer.Navigation.MovementGroups;
@@ -15,6 +16,73 @@ namespace Trailblazer.Navigation.Steering;
 /// <content>Manages requested destinations, commands, and guide request state.</content>
 public partial class NavSteering
 {
+    // Only standalone requests need their own actor identity and held instruction.
+    // A Navigator supplies these already. Reuse storage on subsequent treks.
+    private sealed class StandaloneSession
+    {
+        internal Guid ActorId;
+        internal NavigationTransitionInstruction? Pending;
+    }
+
+    private StandaloneSession? _standalone;
+
+    /// <summary>Starts or replaces a standalone trek from the actor's accepted foot and medium.</summary>
+    /// <remarks>
+    /// Give each actor its own steering instance. Use the same nonempty global ID and exact
+    /// profile for every heading and transition. No occupancy registration is required.
+    /// A nonnegative group ID opts into coordinated movement. Call <see cref="GetHeading"/>
+    /// each fixed step with the latest accepted state and <see cref="StopMove"/> before teardown.
+    /// A Navigator starts its own treks through its controller API.
+    /// </remarks>
+    public void ApplyGuidedTrekRequest(PathQuery query, ISteer vessel, TraversalMedium medium, int groupId = -1)
+    {
+        RequireStandalone();
+        ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
+        var profile = vessel.NavigationProfile;
+        profile.Validate(nameof(vessel));
+        ValidateGuidedQuery(query, profile, FootPosition(vessel), medium);
+        ValidateActor(vessel, profile);
+        (_standalone ??= new StandaloneSession()).ActorId = vessel.GlobalId;
+        ApplyPathQuery(query, groupId);
+    }
+
+    internal static void ValidateGuidedQuery(in PathQuery query, in NavigationAgentProfile profile,
+        Vector3d foot, TraversalMedium medium) =>
+        ChronicleGuard.ThrowIfArgument(
+            query.Agent != profile || query.Start.Position != foot || query.Traversal.StartMedium != medium,
+            nameof(query), "Guided queries must match the actor's profile, current foot and traversal medium.");
+
+    private void RequireStandalone()
+    {
+        ChronicleGuard.ThrowIfTrue(_pendingTransitionOwner != null, message: "Use the owning Navigator for guided treks.");
+        ResolveContext();
+    }
+
+    private void ValidateVessel(ISteer vessel)
+    {
+        ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
+        ChronicleGuard.ThrowIfArgument(_pendingTransitionOwner != null && !ReferenceEquals(_pendingTransitionOwner, vessel),
+            nameof(vessel), "Only the owning Navigator may supply actor state to an installed session.");
+        if (_standalone != null && _currentQuery.HasValue)
+        {
+            ValidateActor(vessel, _currentQuery.Value.Agent);
+            ResolveContext();
+        }
+    }
+
+    private void ValidateActor(ISteer vessel, in NavigationAgentProfile profile)
+    {
+        ChronicleGuard.ThrowIfArgument(vessel.GlobalId == Guid.Empty
+            || (_standalone != null && _currentQuery.HasValue && _standalone.ActorId != vessel.GlobalId),
+            nameof(vessel), "Use the same nonempty actor ID throughout a trek.");
+        ChronicleGuard.ThrowIfArgument(vessel.NavigationProfile != profile
+            || vessel.BodyShape != profile.Shape || vessel.Radius != profile.Shape.Radius,
+            nameof(vessel), "The actor's profile, shape and radius must match its trek.");
+    }
+
+    private static Vector3d FootPosition(ISteer vessel) =>
+        vessel.Position + Vector3d.Down * vessel.BodyShape.RootToFootOffsetY;
+
     #region Public Interface
 
     /// <summary>
@@ -105,10 +173,10 @@ public partial class NavSteering
     /// before the next simulation frame. If it is skipped, grouped steering will still recover lazily
     /// during <see cref="GetHeading"/>.
     /// </remarks>
-    /// <param name="vessel">The current steering owner whose position, radius, and stable id should seed the coordinator.</param>
+    /// <param name="vessel">The owning Navigator or the standalone actor whose position, radius and ID seed the coordinator.</param>
     public void PrewarmMovementGroup(ISteer vessel)
     {
-        ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
+        ValidateVessel(vessel);
 
         if (!ShouldMove || !IsInGroup)
             return;

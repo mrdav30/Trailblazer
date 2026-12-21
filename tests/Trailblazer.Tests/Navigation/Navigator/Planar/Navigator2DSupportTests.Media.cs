@@ -108,6 +108,7 @@ public sealed partial class Navigator2DSupportTests
     {
         bool side = mode == NavigationMode2D.SideView;
         bool flying = medium == TraversalMedium.Gas;
+        var volumeGoal = Vector2d.Right + Vector2d.Forward;
         var home = GuidedAddress(0);
         var entry = GuidedAddress(1);
         using var context = GuidedScene(MediaMap(mode, medium));
@@ -169,6 +170,7 @@ public sealed partial class Navigator2DSupportTests
         cells.Should().ContainInOrder((home, TraversalMedium.Solid), (entry, medium), (UpperVolume, medium));
 
         host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Immediate);
+        volumeGoal = Vector2d.Right;
         RequestMediaRoute(host, UpperVolume, home, TraversalMedium.Solid, algorithm).Should().Be(NavigationGuideStatus.Success);
         for (int i = 0; i < 32 && !host.PendingTransition.HasValue; i++)
             Advance();
@@ -217,6 +219,8 @@ public sealed partial class Navigator2DSupportTests
             bool onFloor = host.CurrentMedium == TraversalMedium.Solid;
             host.PrepareFrameMotion(onFloor ? default(TrekRequest2D) : permission);
             var target = host.Request.Target;
+            if (!onFloor && target.Center != host.Pose.Center)
+                Assert.Equal(volumeGoal - host.Pose.Center, host.Steering.PreparedHeading);
             if (clip)
                 target = new NavigationPose2D((host.Pose.Center + target.Center) * Fixed64.Half, target.RotationRadians);
             host.Result = Sample(target, onFloor ? NavigationWaterContact2D.Dry : contact, onFloor);

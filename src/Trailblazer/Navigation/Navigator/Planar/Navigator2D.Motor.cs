@@ -8,6 +8,7 @@
 using System;
 using FixedMathSharp;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -16,7 +17,7 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D
 {
     /// <summary>Gets the bound body geometry and navigation permissions.</summary>
-    public NavigationAgentProfile2D NavigationProfile { get; private set; }
+    public NavigationAgentProfile2D NavigationProfile => Steering.NavigationProfile;
     /// <summary>Gets the status of the most recently committed physical support sample.</summary>
     public NavigationSupportStatus SupportStatus => _motor.CurrentState.SupportStatus;
     /// <summary>Gets the fresh physical witness, if available.</summary>
@@ -49,6 +50,7 @@ public abstract partial class Navigator2D
             ChronicleGuard.ThrowIfTrue(!_motor.IsCurrentFrame(epoch),
                 message: "The support sample belongs to a different frame or lifetime.");
             _motor.RefreshContact(result);
+            Steering.SetSupport(IsGrounded, Support);
         }
         finally { _motor.NavigatorBusy = false; }
     }
@@ -70,12 +72,26 @@ public abstract partial class Navigator2D
         ClearHostSupport();
     }
 
+    // Let the existing motor choose travel along the sampled leg, including gradual acceleration.
+    private readonly struct MotorTravel : IPlanarTravel
+    {
+        private readonly NavMotor2D _motor;
+        private readonly TrekRate _rate;
+        private readonly Fixed64 _delta;
+
+        internal MotorTravel(NavMotor2D motor, TrekRate rate, Fixed64 delta) =>
+            (_motor, _rate, _delta) = (motor, rate, delta);
+
+        public Fixed64 GetDistance(Vector2d delta, Fixed64 length) =>
+            _motor.PrepareGuideDistance(delta, length, _delta, _rate);
+    }
+
     private Vector2d PrepareMotorTarget(Vector2d center, in TrekRequest2D input, bool carrierSampled)
     {
-        var target = _motor.PrepareTarget(center, input, _sideViewStagePrepared, _hasIntent);
+        var target = _motor.PrepareTarget(center, input, Steering.SideViewStagePrepared, Steering.HasIntent);
         if (input.Move.HasValue && _motor.Handler.Move.IsEnabled)
-            ResetGuidance();
-        if (NavigationProfile.Mode == NavigationMode2D.TopDown || _sideViewStagePrepared)
+            Steering.ResetGuidance();
+        if (NavigationProfile.Mode == NavigationMode2D.TopDown || Steering.SideViewStagePrepared)
             return target;
 
         // Free motion checks its native target before host I/O. A rejected guide already sampled carry.

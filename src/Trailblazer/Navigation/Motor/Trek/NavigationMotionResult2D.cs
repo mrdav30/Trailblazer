@@ -5,7 +5,9 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using FixedMathSharp;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
 
@@ -32,4 +34,19 @@ public readonly struct NavigationMotionResult2D
 
     /// <summary>Support and water evidence at <see cref="Accepted"/>, available by readonly reference.</summary>
     public readonly TrekCondition2D Condition;
+
+    internal void ValidateRefresh(NavigationMode2D mode, NavigationPose2D pose)
+    {
+        Validate(mode);
+        ChronicleGuard.ThrowIfArgument(Accepted.Center != pose.Center || Accepted.RotationRadians != pose.RotationRadians,
+            "result", "Support refresh must sample the actor's accepted pose.");
+    }
+
+    internal void Validate(NavigationMode2D mode)
+    {
+        ChronicleGuard.ThrowIfArgument(mode == NavigationMode2D.TopDown
+            ? Condition.SupportStatus != NavigationSupportStatus.NotApplicable
+            : Condition.SupportStatus == NavigationSupportStatus.NotApplicable || Accepted.RotationRadians != Fixed64.Zero,
+            "result");
+    }
 }

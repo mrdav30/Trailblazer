@@ -122,6 +122,8 @@ public partial class NavSteering
     private void ReleaseNavigationGuidance()
     {
         TransitionApproachTarget = null;
+        if (_standalone != null)
+            _standalone.Pending = null;
         CancelAcquisition();
         _navigationGuideLease?.Dispose();
         _navigationGuideLease = null;

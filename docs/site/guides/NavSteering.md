@@ -1,13 +1,126 @@
 # NavSteering
 
-`NavSteering` is the Navigator-owned controller that converts one active
-`PathQuery` into a deterministic heading or one pending semantic action. It
-coordinates direct-path checks, guide acquisition, A*/Flow consumption,
-repathing, stop/arrival logic, and movement-group shaping.
+If your vehicle already has a controller, let Trailblazer choose the next leg
+and keep control of movement yourself. Use `NavSteering2D` for a top-down circle
+or side-view capsule and `NavSteering` for a spatial actor. Each actor needs its
+own session. Neither requires a motor, a turning module or an occupancy ticket.
+Register bodies with GridForge yourself if other actors need to discover them.
 
-Hosts normally start guided travel through
-`Navigator.ApplyGuidedTrekRequest(...)`; the steering query-start method is
-internal so Navigator can enforce profile and medium ownership.
+For a complete controller, start a trek through [Navigator](Navigator.md) or
+`Navigator2D`. They drive their installed steering sessions and publish
+occupancy. To choose your own steering algorithm, acquire a
+[guide lease](Pathing.md) instead.
+
+## Drive a top-down vehicle
+
+This console example publishes a small map with a blocked shortcut. The vehicle
+aims while stopped, gets blocked once, then takes the corner. `PrepareStep`
+returns an **absolute center** limited to the distance you allow this frame.
+Read `PreparedHeading` before commit for the full vector toward the waypoint.
+Using that vector as a movement target would bypass the limit.
+
+```csharp
+using System;
+using FixedMathSharp;
+using GridForge.Configuration;
+using GridForge.Grids;
+using GridForge.Spatial;
+using Trailblazer;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Steering;
+using Trailblazer.Pathing;
+
+using var context = TrailblazerWorldContext.CreateOwned();
+context.SetFrameRate(16);
+var grid = new GridConfiguration(new Vector3d(-1, 0, -1), new Vector3d(5, 1, 2));
+if (!context.World.TryAddGrid(grid, out _))
+    throw new InvalidOperationException();
+
+var map = new NavigationMapBuilder("plane", grid)
+    .SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One);
+var open = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None,
+    default, Fixed64.Zero, Fixed64.One, Fixed64.Two);
+for (int x = 1; x <= 5; x++)
+{
+    if (x != 3)
+        map.AddCell(new VoxelIndex(x, 1, 1), open);
+    map.AddCell(new VoxelIndex(x, 1, 2), open);
+}
+var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("ground", 1),
+    new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+if (!context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(policy, 1, 1)) ||
+    !context.Pathing.Admit(new NavigationMapCommitOperation(
+        new PreparedNavigationMap(map.Build(), 1), OverlayReplacementPolicy.Clear, 2, 1)))
+    throw new InvalidOperationException();
+context.Simulate();
+context.LateSimulate();
+
+var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
+    default, default, default, default, TraversalMedia.Solid, TraversalCapability.None);
+using var steering = new NavSteering2D(context, "plane",
+    Guid.Parse("ae79ca52-99e1-467c-90cb-aa55b4ede410"), At(Vector2d.Right), profile);
+var goal = new NavigationCellAddress("plane", new VoxelIndex(3, 1, 2));
+var budget = new NavigationWorkBudget(8192, 128, 128, 512, 512, 128, 128, 128, 1024, 4096, 0);
+var status = steering.ApplyGuidedTrekRequest(goal, policy.Key, PathAlgorithm.AStar, budget);
+if (status != NavigationGuideStatus.Success)
+    throw new InvalidOperationException(status.ToString());
+
+for (int frame = 0; frame < 11 && !steering.HasArrived; frame++)
+{
+    context.Simulate();
+    var target = steering.PrepareStep(frame < 2 ? Fixed64.Zero : Fixed64.Quarter);
+    Console.WriteLine($"Aim {steering.PreparedHeading}, request {target}");
+    var accepted = frame == 2 ? steering.Pose.Center : target;
+    steering.CommitStep(At(accepted));
+    context.LateSimulate();
+}
+if (!steering.HasArrived || steering.Pose.Center != Vector2d.Right * Fixed64.Two + Vector2d.Forward)
+    throw new InvalidOperationException("Expected arrival at (2, 1).");
+
+static NavigationMotionResult2D At(Vector2d center) =>
+    new(new NavigationPose2D(center, default), NavigationSupportStatus.NotApplicable);
+```
+
+The first commit accepts the occupied start anchor. The next frame gives a
+nonzero heading even at zero speed. The third commits the old center, so the
+same proposal is available on retry. In a game, replace that choice with your
+actual collision result. Commit once per prepared step, including at rest. If
+resolution is cancelled, call `AbortStep()` and prepare again after the next
+`Simulate()`. `CancelGuidance()` ends the trek.
+
+For [side-view travel](Navigator.md#side-view-navigator2d), call
+`ApplySideViewGuidedTrekRequest` with a source and destination. Report walkable
+support at the accepted pose. The host handles gravity and vertical motion. For
+swimming, report water at the accepted pose on commit or use `RefreshSupport`
+there. Wet contact lasts through the next fixed step. Supply `canFly` for
+flight.
+
+When `PendingTransition` appears, save that exact instruction. Call
+`PrepareActionStep` before moving the body and `CommitStep` with its actual pose
+on each successful preparation. Call `CompletePendingTransition` only after
+landing. `InvalidEnd` allows another attempt with the same instruction. A stale
+instruction cannot advance a replacement route. See the
+[side-view bend and landing tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Steering.cs).
+
+## Drive a spatial actor
+
+Create `new NavSteering(context)` and call
+`steering.ApplyGuidedTrekRequest(query, vessel, medium)`. Your `ISteer` supplies
+a stable nonempty ID, root position, body shape, profile and motion. The start
+**foot** and medium must match the query. Supply the latest accepted state to
+`GetHeading` each fixed frame. The host limits and resolves movement. If an
+external effect changes the medium outside an action, start a new trek from that
+state.
+
+Approach `TransitionApproachTarget` when present. When `GetHeading` hands you an
+instruction, execute the action and update the vessel. Call
+`steering.CompletePendingTransition(instruction, vessel, medium, canOccupyExit)`
+with the accepted medium and current support or flight/swim permission. Call
+`StopMove()` before teardown. The
+[spatial vehicle tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs)
+show the full `ISteer` implementation, rejected motion and action retries.
+
+The remaining sections describe spatial steering.
 
 ## Core State
 
@@ -125,9 +238,8 @@ The method:
 5. applies group/avoidance shaping to ordinary movement;
 6. returns zero while a semantic action is pending.
 
-The returned nullable instruction is transient output. `NavSteering` does not
-own a second public pending-action queue. Navigator copies it into its sole
-`PendingTransition` field while the lease remains the cursor/action authority.
+The lease owns the cursor. A standalone session remembers the instruction for
+completion. An installed session hands it to `Navigator.PendingTransition`.
 
 ## Direct Travel
 

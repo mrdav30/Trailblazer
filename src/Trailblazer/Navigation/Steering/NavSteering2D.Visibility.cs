@@ -1,18 +1,17 @@
 //=======================================================================
-// Navigator2D.Visibility.cs
+// NavSteering2D.Visibility.cs
 //=======================================================================
 // MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
 using FixedMathSharp;
-using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
-namespace Trailblazer.Navigation;
+namespace Trailblazer.Navigation.Steering;
 
 /// <content>Checks the next ordinary leg on an optional fixed visibility phase.</content>
-public abstract partial class Navigator2D
+public sealed partial class NavSteering2D
 {
     private int _visibilityInterval;
     private int? _visibilityPhase;
@@ -28,6 +27,11 @@ public abstract partial class Navigator2D
     public void ConfigurePathRechecks(int intervalFrames, int? phase = null)
     {
         EnsureIdle();
+        SetPathRechecks(intervalFrames, phase);
+    }
+
+    internal void SetPathRechecks(int intervalFrames, int? phase = null)
+    {
         NavigationFramePhase.ValidateConfiguration(intervalFrames, phase);
         if (_visibilityInterval == intervalFrames && _visibilityPhase == phase)
             return;

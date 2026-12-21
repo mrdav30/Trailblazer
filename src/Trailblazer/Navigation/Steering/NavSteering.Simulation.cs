@@ -15,8 +15,9 @@ namespace Trailblazer.Navigation.Steering;
 /// <content>Advances steering and guide progress through a simulation step.</content>
 public partial class NavSteering
 {
-    // Valid only for the current heading; never persists a lease/action token.
-    internal Vector3d? TransitionApproachTarget { get; private set; }
+    /// <summary>Exact foot target for a direct route, goal or action approach on the latest heading.</summary>
+    /// <remarks>Limit host travel to this target when present. An action still needs separate completion.</remarks>
+    public Vector3d? TransitionApproachTarget { get; private set; }
 
     #region Simulation Lifecycle
 
@@ -81,12 +82,27 @@ public partial class NavSteering
     }
 
     /// <summary>
-    /// Called every simulation step to handle agent steering and movement logic.
+    /// Samples a heading from the actor's accepted root position, velocity and profile.
     /// </summary>
+    /// <remarks>
+    /// Sample once per fixed frame with the same actor. An installed session requires its owning
+    /// Navigator as the actor. A rejected step leaves the actor at its prior position.
+    /// While a standalone action is held, the heading stays zero and the same instruction
+    /// is returned until completion, cancellation or invalidation.
+    /// </remarks>
     public virtual Vector3d GetHeading(
         ISteer vessel,
         out NavigationTransitionInstruction? pendingTransition)
     {
+        ValidateVessel(vessel);
+        if (_standalone?.Pending != null)
+        {
+            if (PendingTransitionGuideStatus == NavigationGuideStatus.Stale)
+                StopMove();
+            pendingTransition = _standalone.Pending;
+            return Vector3d.Zero;
+        }
+
         TransitionApproachTarget = null;
         try
         {
@@ -117,8 +133,7 @@ public partial class NavSteering
                 return Vector3d.Zero;
             }
 
-            Vector3d pathPosition = vessel.Position
-                + Vector3d.Down * vessel.BodyShape.RootToFootOffsetY;
+            Vector3d pathPosition = FootPosition(vessel);
             UpdateMovementGroupState(vessel.Position, vessel.Radius);
 
             if (!TryPrepareMovementPathForHeading(pathPosition))
@@ -143,6 +158,12 @@ public partial class NavSteering
             if (ShouldArriveWithoutNavigationGuidance(pathPosition))
             {
                 Arrive();
+                return Vector3d.Zero;
+            }
+
+            if (pendingTransition.HasValue)
+            {
+                FinalizeActionHeading(ref pendingTransition);
                 return Vector3d.Zero;
             }
 
@@ -236,12 +257,12 @@ public partial class NavSteering
                 targetDirection = step.Position - position;
                 if (step.HasTransition)
                 {
-                    TransitionApproachTarget = step.Position;
                     if (targetDirection == Vector3d.Zero)
                     {
                         pendingTransition = step.Transition;
                         return Vector3d.Zero;
                     }
+                    TransitionApproachTarget = step.Position;
                     break;
                 }
                 bool reachedGoal = CanCompleteAStarGoal(guide, step, position, out status);
@@ -418,10 +439,39 @@ public partial class NavSteering
         return fits;
     }
 
-    internal NavigationGuideStatus CompletePendingTransition(
-        in NavigationTransitionInstruction instruction)
+    /// <summary>Completes the held standalone action after the host commits its exact landing.</summary>
+    /// <remarks>
+    /// Supply the accepted root and medium. Set <paramref name="canOccupyExit"/> only with walkable
+    /// support on Solid or permission to fly or swim in Gas or Liquid. InvalidEnd keeps the action
+    /// available for retry. Stale indicates a mismatched, completed or invalidated action.
+    /// </remarks>
+    public NavigationGuideStatus CompletePendingTransition(in NavigationTransitionInstruction instruction,
+        ISteer vessel, TraversalMedium medium, bool canOccupyExit)
+    {
+        RequireStandalone();
+        if (_standalone?.Pending is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
+            return NavigationGuideStatus.Stale;
+
+        ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
+        ValidateActor(vessel, _currentQuery!.Value.Agent);
+        var status = CompleteLanding(held, FootPosition(vessel), medium, canOccupyExit);
+        if (status == NavigationGuideStatus.Success)
+            _standalone.Pending = null;
+        return status;
+    }
+
+    internal NavigationGuideStatus CompleteLanding(in NavigationTransitionInstruction instruction,
+        Vector3d foot, TraversalMedium medium, bool canOccupyExit)
     {
         PathQuery query = _currentQuery!.Value;
+        var media = GuidedMedia.For(query.Agent.AllowedMedia, query.Agent.Capabilities);
+        if (!canOccupyExit || foot != instruction.DestinationPosition || medium != instruction.DestinationMedium
+            || (media & NavigationCell.ToMedia(medium)) == 0)
+        {
+            // An invalidated lease must not look retryable. Successful completions validate inside the lease.
+            var current = PendingTransitionGuideStatus;
+            return current == NavigationGuideStatus.Success ? NavigationGuideStatus.InvalidEnd : current;
+        }
         NavigationGuideStatus status = query.Algorithm == PathAlgorithm.AStar
             ? _navigationGuideLease!.Value.CompletePendingTransition(instruction)
             : _navigationFlowFieldLease!.Value.CompletePendingTransition(instruction);
@@ -432,6 +482,18 @@ public partial class NavSteering
                 instruction.DestinationMedium);
         }
         return status;
+    }
+
+    private void FinalizeActionHeading(ref NavigationTransitionInstruction? instruction)
+    {
+        // Stopping at an action is intentional. Stuck recovery would release
+        // the very lease that issued it. A callback may still cancel the trek.
+        ResetStuckStatus();
+        if (_standalone != null)
+            _standalone.Pending = instruction;
+        FinalizeHeadingFrame();
+        if (!HasNavigationGuidance)
+            instruction = null;
     }
 
     private Vector3d FinalizeHeadingFrame()

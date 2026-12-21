@@ -381,6 +381,12 @@ show how to populate a motor in both planar modes and refresh side-view support.
 
 ## Planar Navigator Records
 
+A [standalone steering](NavSteering.md) host saves the actor and intended
+destination itself. Recreate the session and request a new trek after the world
+is restored. `NavSteering2D` has no standalone record. A standalone
+`NavSteering` settings record cannot resume the active route. An installed
+session continues to use its controller's record.
+
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 6 for
 every profile. It records `FaceMovement` and one required
 [`Turning` child](#standalone-planar-turns) at version 2. The controller

@@ -38,7 +38,7 @@ public sealed partial class NavMotor2D
         Fixed64 speed = SpeedLimit(tuning, input.Rate);
         if (controlled)
             speed *= Handler.Profile.ControlledDescentControlMultiplier;
-        Vector2d desired = LimitRoundedStep(input.Move.GetValueOrDefault() * speed, speed);
+        Vector2d desired = PlanarMotion.LimitRoundedStep(input.Move.GetValueOrDefault() * speed, speed);
         Vector2d current = Handler.MoveVelocity;
         if (Mode == NavigationMode2D.SideView)
             current.Y = Fixed64.Zero;
@@ -54,7 +54,7 @@ public sealed partial class NavMotor2D
     private Vector2d SteerTopDown(Vector2d current, Vector2d desired, Fixed64 speed,
         Fixed64 acceleration, Fixed64 delta)
     {
-        desired = LimitRoundedStep(desired, speed);
+        desired = PlanarMotion.LimitRoundedStep(desired, speed);
         _preparedMove = desired;
         if (current != desired)
         {
@@ -77,7 +77,7 @@ public sealed partial class NavMotor2D
 
     private Vector2d BoundedMoveTarget(Fixed64 speed, Fixed64 deltaTime)
     {
-        var travel = LimitRoundedStep(_preparedMove * deltaTime, Multiply(speed, deltaTime));
+        var travel = PlanarMotion.LimitRoundedStep(_preparedMove * deltaTime, Multiply(speed, deltaTime));
         return Add(Pose.Center, travel);
     }
 
@@ -125,7 +125,7 @@ public sealed partial class NavMotor2D
         if (length == Fixed64.Zero)
             return Fixed64.Zero;
         Fixed64 limit = FixedMath.Min(speed, length * _preparedInvDelta);
-        Vector2d desired = ScaleStep(delta, length, limit);
+        Vector2d desired = PlanarMotion.ScaleStep(delta, length, limit);
         Vector2d current = Handler.MoveVelocity;
         if (Vector2d.CompareProjection(current, Vector2d.Zero, delta) <= 0)
             current = default;
@@ -158,29 +158,9 @@ public sealed partial class NavMotor2D
     }
 
     private static Vector2d ScaleVelocity(Vector2d velocity, Fixed64 limit) =>
-        ScaleStep(velocity, VelocityLength(velocity), limit);
+        PlanarMotion.ScaleStep(velocity, VelocityLength(velocity), limit);
 
     private static Fixed64 VelocityLength(Vector2d velocity) =>
         velocity.TryGetMagnitudeCeiling(out var length) ? length
             : throw new OverflowException("The velocity magnitude is outside the representable plane.");
-
-    internal static Vector2d LimitStep(Vector2d delta, Fixed64 length, Fixed64 distance) =>
-        length <= distance ? delta : ScaleStep(delta, length, distance);
-
-    private static Vector2d ScaleStep(Vector2d delta, Fixed64 length, Fixed64 distance)
-    {
-        // Length bounds both component magnitudes, so both scaled values fit.
-        Fixed64.TryMultiplyDivide(delta.X, distance, length, out Fixed64 x);
-        Fixed64.TryMultiplyDivide(delta.Y, distance, length, out Fixed64 y);
-        Vector2d step = LimitRoundedStep(new Vector2d(x, y), distance);
-        if (step == Vector2d.Zero && distance > Fixed64.Zero)
-        {
-            // A positive cap always admits one raw unit along the dominant component.
-            Vector2d signs = Vector2d.Sign(delta);
-            step = delta.X.Abs() >= delta.Y.Abs()
-                ? new Vector2d(signs.X * Fixed64.MinIncrement, Fixed64.Zero)
-                : new Vector2d(Fixed64.Zero, signs.Y * Fixed64.MinIncrement);
-        }
-        return step;
-    }
 }

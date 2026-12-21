@@ -10,6 +10,7 @@ using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
 using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 
@@ -24,22 +25,19 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 {
     private readonly TrailblazerWorldContext _context;
     private readonly string _mapId;
-    private readonly NavigationPlanarBinding _binding;
-    private TraversalMedium _medium;
-
-    /// <summary>Gets the committed route medium. Only completion of an authored action can switch it during a trek.</summary>
-    public TraversalMedium CurrentMedium => _medium;
     private readonly IDisposable _resetHook;
-    private NavigationGuideLease? _guide;
-    private NavigationAreaPolicyKey _policy;
-    private NavigationWorkBudget _budget;
     private NavigatorOccupancyTracker _occupancy;
-    private string? _acceptedMapId;
     private readonly NavMotor2D _motor;
-    private bool _mayAdvance;
-    private string? _preparedDestinationMap;
-    private string? _preparedRegionalMap;
     private bool _disposed;
+
+    private NavigationPlanarBinding _binding => Steering.Binding;
+    private string CurrentMapId => Steering.CurrentMapId;
+
+    /// <summary>Gets this actor's guidance session. Drive it through this controller.</summary>
+    public NavSteering2D Steering { get; }
+
+    /// <summary>Gets the current route medium, changed only by a completed transition during a trek.</summary>
+    public TraversalMedium CurrentMedium => Steering.CurrentMedium;
 
     /// <summary>Binds a native circle and its host-accepted pose to a published top-down layer.</summary>
     protected Navigator2D(TrailblazerWorldContext context, string initialMapId, Guid globalId,
@@ -62,27 +60,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         Guid globalId, NavigationPose2D initialPose, NavigationAgentProfile2D profile,
         TraversalMedium medium = TraversalMedium.Solid)
     {
-        ChronicleGuard.ThrowIfNull(context, nameof(context));
-        ChronicleGuard.ThrowIfArgument(string.IsNullOrWhiteSpace(initialMapId), nameof(initialMapId));
-        ChronicleGuard.ThrowIfArgument(globalId == Guid.Empty, nameof(globalId));
-        profile.Validate(nameof(profile));
+        Steering = new NavSteering2D(context, initialMapId, globalId, initialPose, profile, medium);
         locomotionProfile.Validate(profile.Mode);
-        ChronicleGuard.ThrowIfArgument(NavigationCell.ToMedia(medium) == TraversalMedia.None, nameof(medium));
-        ChronicleGuard.ThrowIfArgument((profile.AllowedMedia & NavigationCell.ToMedia(medium)) == 0, nameof(medium));
-        ChronicleGuard.ThrowIfArgument(!context.Pathing.TryGetPlanarBinding(initialMapId, out _binding)
-            || _binding.Mode != profile.Mode, nameof(initialMapId), "The initial map must be a materialized matching planar layer.");
-        ChronicleGuard.ThrowIfArgument(profile.Mode == NavigationMode2D.SideView
-            && initialPose.RotationRadians != Fixed64.Zero, nameof(initialPose));
         _context = context;
         _mapId = initialMapId;
-        NavigationProfile = profile;
         var initialSupport = profile.Mode == NavigationMode2D.TopDown
             ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
         _motor = new NavMotor2D(context, profile.Mode, new NavigationMotionResult2D(initialPose, initialSupport),
             locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot) { NavigatorOwned = true };
         Turning = new NavTurning2D(context, profile.Mode) { NavigatorOwned = true, CollisionRadius = profile.Radius };
-        _medium = medium;
-        GlobalId = globalId;
         try
         {
             _resetHook = context.RegisterOnReset($"Navigator2D:{globalId:N}", 0, ResetNavigation);
@@ -96,14 +82,12 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     }
 
     /// <inheritdoc/>
-    public Guid GlobalId { get; }
+    public Guid GlobalId => Steering.GlobalId;
 
     /// <inheritdoc/>
     public byte OccupantGroupId { get; set; }
 
     Vector3d IVoxelOccupant.Position => new(Pose.Center.X, _binding.EmbeddingY, Pose.Center.Y);
-
-    private string CurrentMapId => _acceptedMapId ?? _mapId;
 
     /// <summary>Gets the most recently accepted pose.</summary>
     public NavigationPose2D Pose => _motor.Pose;
@@ -124,13 +108,13 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public Vector2d Facing => _motor.Facing;
 
     /// <summary>Gets whether accepted motion reached the final center of the current trek.</summary>
-    public bool HasArrived { get; private set; }
+    public bool HasArrived => Steering.HasArrived;
 
     /// <summary>Gets the exact selected route cost, excluding the initial approach to its first center.</summary>
-    public Fixed64 GuideCost { get; private set; }
+    public Fixed64 GuideCost => Steering.GuideCost;
 
     /// <summary>Gets the latest acquisition or movement proof status.</summary>
-    public NavigationGuideStatus? GuidanceStatus { get; private set; }
+    public NavigationGuideStatus? GuidanceStatus => Steering.GuidanceStatus;
 
     /// <summary>Gets the latest cell resolved from an accepted pose.</summary>
     public NavigationCommittedCellState? LastCommittedCell { get; private set; }
@@ -142,7 +126,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void CancelGuidance()
     {
         EnsureIdle();
-        ResetGuidance();
+        Steering.ResetGuidance();
     }
 
     /// <summary>Submits an absolute target without publishing accepted motion.</summary>
@@ -164,15 +148,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         {
             // Defer passive water until we know whether the guide supplies a swim command.
             bool manualMove = input.Move.HasValue && _motor.Handler.Move.IsEnabled;
-            bool volume = !manualMove && HasVolumeIntent;
+            bool volume = !manualMove && Steering.HasVolumeIntent;
             if (_motor.TryPrepareManualMotion(input, out var manual, deferPassiveWater: volume))
             {
                 // A wet actor cannot adopt a grounded start. Release any queued work
                 // while suspended, retaining the intent and any already adopted guide.
                 if (!manualMove && _motor.PreparedPassiveWater)
-                    ReleaseRequest();
+                    Steering.ReleaseRequest();
                 else
-                    ResetGuidance();
+                    Steering.ResetGuidance();
                 SubmitMotion(manual, input.Facing);
                 return;
             }
@@ -182,7 +166,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             if (!manualMove)
             {
                 if (_binding.Mode == NavigationMode2D.SideView && _motor.CanStartJump(input))
-                    ResetGuidance();
+                    Steering.ResetGuidance();
                 else if (volume)
                 {
                     SubmitMotion(PrepareVolumeFrame(input), input.Facing);
@@ -190,16 +174,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 }
                 else
                 {
-                    AdvanceAcquisition();
-                    if (_guide is NavigationGuideLease guide && !_heldTransition.HasValue)
+                    Steering.AdvanceAcquisition();
+                    if (Steering.HasSolidLeg)
                     {
-                        if (_binding.Mode == NavigationMode2D.SideView)
-                        {
-                            carrierSampled = true;
-                            _sideViewStagePrepared = TryPrepareSideViewStage(guide, input.Rate, out center);
-                        }
-                        else
-                            center = PrepareGuidedCenter(new NavigationTopDownGuideLease(guide), input.Rate, out _mayAdvance);
+                        carrierSampled = _binding.Mode == NavigationMode2D.SideView;
+                        if (carrierSampled)
+                            _motor.PreparedCarry = ReadCarrierDisplacement();
+                        center = Steering.PrepareSolid(new MotorTravel(_motor, input.Rate, _context.DeltaTime),
+                            _motor.PreparedCarry != Vector2d.Zero);
+                        _motor.TravelHeading = Steering.PreparedHeading;
                     }
                 }
             }
@@ -209,6 +192,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         finally
         {
+            if (!_motor.HasPreparedMotion)
+                Steering.ClearStep();
             _motor.NavigatorBusy = false;
         }
     }
@@ -231,28 +216,18 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 rotation = proposed;
             _motor.ValidatePreparedFrame();
             NavigationPose2D accepted = result.Accepted;
-            Vector2d velocity = _motor.Reconcile(result, request.Target.Center.Y, _actionFrame, out Fixed64 motorVertical);
-            bool acceptedTarget = accepted.Center == request.Target.Center;
-            string? actionMap = GetAcceptedActionMap(accepted.Center);
-            bool? acceptedGuidedSegment = _volumePrepared || _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue
-                ? NavMotor2D.IsOnSegment(Pose.Center, request.Target.Center, accepted.Center) : null;
-            string? preparedMap = (acceptedTarget ? _preparedDestinationMap : null)
-                ?? (acceptedGuidedSegment == true ? _preparedRegionalMap : null);
-            string preferredMap = actionMap ?? preparedMap ?? CurrentMapId;
-            var cellStatus = _context.Pathing.ResolvePlanarCommittedCell(_mapId, _binding, accepted.Center, _medium,
-                _guide.HasValue ? _policy : null, request.Frame, out var grid, out var voxel, out var cell,
-                out var acceptedMapId, CurrentMapId, preferredMap);
-            Vector2d previousCenter = Pose.Center;
+            Vector2d velocity = _motor.Reconcile(result, request.Target.Center.Y, Steering.IsActionStep, out Fixed64 motorVertical);
+            var cellStatus = Steering.ResolveStep(request.Target.Center, accepted.Center, request.Frame,
+                out var grid, out var voxel, out var cell, out var acceptedMapId, out var onSegment);
             _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
             Turning.CommitStep(_binding.Mode == NavigationMode2D.TopDown ? rotation : _motor.PreparedFacing.X);
-            CommitActionMotion(actionMap != null && cell.HasValue);
-            CommitGuidance(acceptedTarget, previousCenter, request.Target.Center, cell?.Address.MapId,
-                acceptedGuidedSegment);
+            Steering.SetSupport(IsGrounded, Support);
+            Steering.AcceptStep(request.Target.Center, accepted, cell, acceptedMapId, onSegment,
+                CurrentMedium != TraversalMedium.Liquid || AdmitsVolume(CurrentMedium, true));
             try
             {
                 if (cellStatus != NavigationCommittedCellResolveStatus.Unavailable)
                 {
-                    _acceptedMapId = acceptedMapId ?? _acceptedMapId;
                     PublishCell(grid, voxel, cell);
                 }
                 else
@@ -266,6 +241,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         finally
         {
             Turning.DiscardStep();
+            Steering.ClearStep();
             _motor.NavigatorBusy = false;
         }
     }
@@ -275,6 +251,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         EnsureAvailable();
         _motor.DiscardMotion();
+        Steering.ClearStep();
         Turning.DiscardStep();
     }
 
@@ -297,12 +274,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         _motor.BeginFrame();
         _motor.NavigatorBusy = true;
-        _mayAdvance = false;
-        _volumePrepared = false;
-        _sideViewStagePrepared = false;
-        _preparedDestinationMap = null;
-        _preparedRegionalMap = null;
-        _preparedVisibleAnchor = null;
+        Steering.BeginProposal();
     }
 
     private void SubmitMotion(Vector2d center, Vector2d? facing)
@@ -326,7 +298,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     private void SubmitPreparedTarget(in NavigationMotionRequest2D request, bool isAction)
     {
-        _actionFrame = isAction;
+        Steering.IsActionStep = isAction;
         try
         {
             _motor.ValidatePreparedFrame();
@@ -336,6 +308,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         catch
         {
             Turning.DiscardStep();
+            Steering.ClearStep();
             throw;
         }
     }
@@ -351,172 +324,6 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         _resetHook.Dispose();
         ResetNavigation();
         _motor.Handler.Detach();
-    }
-
-    private Vector2d PrepareGuidedCenter(NavigationTopDownGuideLease guide, TrekRate rate, out bool mayAdvance)
-    {
-        mayAdvance = false;
-        var status = guide.TryGetCurrentStep(out var address, out Vector2d waypoint);
-        if (status != NavigationGuideStatus.Success)
-        {
-            ApplyGuideStatus(status);
-            return Pose.Center;
-        }
-        if (!TryValidateMovedOrigin(waypoint, address.MapId))
-            return Pose.Center;
-        string currentWaypointMap = address.MapId;
-        bool atWaypoint = waypoint == Pose.Center;
-        bool visible = false;
-        if (atWaypoint)
-        {
-            GuidanceStatus = NavigationGuideStatus.Success;
-            visible = TrySelectVisibleLeg(guide, out var nextAddress, out var nextCenter);
-            if (visible)
-            {
-                address = nextAddress;
-                waypoint = nextCenter;
-            }
-            else
-            {
-                // The current lease already certifies placement at this exact center.
-                mayAdvance = true;
-                _preparedDestinationMap = currentWaypointMap;
-                return waypoint;
-            }
-        }
-        if (!TryGetStepTarget(waypoint, rate, out Vector2d target, out _, out var heading))
-        {
-            GuidanceStatus = NavigationGuideStatus.CostOverflow;
-            return Pose.Center;
-        }
-        if (visible && target == Pose.Center)
-        {
-            _motor.TravelHeading = heading;
-            mayAdvance = true;
-            _preparedDestinationMap = currentWaypointMap;
-            return target;
-        }
-        if (!_requiresConnector || target != waypoint)
-        {
-            status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
-                _policy, _medium, NavigationProfile.Capabilities, _budget, (CurrentMapId, address.MapId));
-        }
-        if (status == NavigationGuideStatus.Success)
-            status = guide.Status;
-        ApplyGuideStatus(status);
-        if (status != NavigationGuideStatus.Success)
-            return Pose.Center;
-        _motor.TravelHeading = heading;
-        if (visible)
-            _preparedVisibleAnchor = waypoint;
-        bool reachedCenter = target == waypoint;
-        mayAdvance = reachedCenter && !visible;
-        if (reachedCenter)
-            _preparedDestinationMap = address.MapId;
-        if (_arrivalRadius.HasValue
-            && guide.CurrentStepIndex == guide.StepCount - (visible ? 2 : 1))
-            _preparedRegionalMap = address.MapId;
-        return target;
-    }
-
-    private bool TryGetStepTarget(Vector2d waypoint, TrekRate rate, out Vector2d target, out Fixed64 distance, out Vector2d delta)
-    {
-        target = Pose.Center;
-        distance = default;
-        if (!Vector2d.TrySubtract(waypoint, Pose.Center, out delta)
-            || !delta.TryGetMagnitudeCeiling(out Fixed64 length))
-            return false;
-        distance = _motor.PrepareGuideDistance(delta, length, _context.DeltaTime, rate);
-        target = Pose.Center + NavMotor2D.LimitStep(delta, length, distance);
-        return true;
-    }
-
-    private void CommitGuidance(bool acceptedRequestedTarget, Vector2d previousCenter, Vector2d requestedCenter,
-        string? acceptedMapId, bool? acceptedGuidedSegment)
-    {
-        if (_guide is not NavigationGuideLease route)
-            return;
-        if (_medium != TraversalMedium.Solid)
-        {
-            CommitVolumeStep(route, acceptedRequestedTarget, acceptedMapId, acceptedGuidedSegment);
-            return;
-        }
-        if (_binding.Mode == NavigationMode2D.SideView)
-        {
-            CommitSideViewStage(route, acceptedRequestedTarget, previousCenter, requestedCenter, acceptedMapId,
-                acceptedGuidedSegment);
-            return;
-        }
-        var guide = new NavigationTopDownGuideLease(route);
-        bool reachedTarget = _mayAdvance && acceptedRequestedTarget;
-        if (!CommitVisibleLeg(guide, acceptedRequestedTarget, previousCenter, acceptedGuidedSegment.GetValueOrDefault(),
-            ref reachedTarget))
-            return;
-        reachedTarget = reachedTarget || IsAcceptedRegionalArrival(route, acceptedMapId, acceptedGuidedSegment);
-        if (reachedTarget)
-            AcceptPlanarAnchor(route, canonical: true);
-        else
-            CheckGuideStatus(route);
-    }
-
-    private bool CheckGuideStatus(NavigationGuideLease route)
-    {
-        var status = route.Status;
-        if (status == NavigationGuideStatus.Success)
-            return true;
-        ApplyGuideStatus(status);
-        return false;
-    }
-
-    private void AcceptPlanarAnchor(NavigationGuideLease route, bool canonical)
-    {
-        if (_allowTransitions && HoldActionIfPresent(route))
-        {
-            _resumeSideView &= !canonical;
-            return;
-        }
-        bool arrived = route.CurrentStepIndex == route.StepCount - 1;
-        var status = route.TryAdvanceStep();
-        if (status != NavigationGuideStatus.Success)
-        {
-            ApplyGuideStatus(status);
-            return;
-        }
-        _resumeSideView &= !canonical;
-        ReleaseConnectorValidation();
-        if (arrived)
-            FinishArrival();
-    }
-
-    private bool IsAcceptedRegionalArrival(NavigationGuideLease route, string? acceptedMapId, bool? acceptedRegionalSegment) =>
-        acceptedRegionalSegment == true && _arrivalRadius is Fixed64 radius && !_requiresConnector
-        && !_heldTransition.HasValue && _preparedRegionalMap is string map && acceptedMapId == map
-        && route.IsPlanarArrivalInRange(Pose.Center, map, radius);
-
-    private void ApplyGuideStatus(NavigationGuideStatus status)
-    {
-        GuidanceStatus = status;
-        if (status == NavigationGuideStatus.Stale)
-            ReleaseGuide();
-    }
-
-    private void ReleaseGuide()
-    {
-        _guide?.Dispose();
-        _guide = null;
-        _sideViewContinuesStage = false;
-        ReleaseConnectorValidation();
-        ClearHeldAction();
-    }
-
-    private void ResetGuidance()
-    {
-        ReleaseGuide();
-        CancelAcquisition();
-        LeaveGroup();
-        HasArrived = false;
-        GuidanceStatus = null;
-        GuideCost = default;
     }
 
     private bool CanPublishCell(Voxel? voxel) => NavigatorOccupancyTracker.CanOccupy(_context.World, this, voxel);
@@ -540,8 +347,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     private void ResetNavigation(bool releaseOccupancy)
     {
-        ResetGuidance();
-        _acceptedMapId = null;
+        Steering.Reset();
         LastCommittedCell = null;
         _motor.ResetState();
         Turning.DiscardStep();

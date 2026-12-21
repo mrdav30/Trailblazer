@@ -35,16 +35,15 @@ public abstract partial class Navigator2D
     {
         if (_disposed | _context.IsDisposed | !_context.World.IsActive | _motor.NavigatorBusy | _motor.HasPreparedMotion)
             return NavigationProfileReplacementStatus.UnsafeLifecycle;
-        if (_heldTransition.HasValue && ValidateHeldAction() != NavigationGuideStatus.Stale)
+        if (Steering.HasLiveAction)
             return NavigationProfileReplacementStatus.ActionInProgress;
         if (replacement.Mode != _binding.Mode || replacement.Radius <= Fixed64.Zero)
             return NavigationProfileReplacementStatus.InvalidProfile;
         if (replacement == NavigationProfile)
             return NavigationProfileReplacementStatus.Unchanged;
-        if ((replacement.AllowedMedia & NavigationCell.ToMedia(_medium)) == 0)
+        if ((replacement.AllowedMedia & NavigationCell.ToMedia(CurrentMedium)) == 0)
             return NavigationProfileReplacementStatus.CurrentMediumNotAllowed;
-        if (_hasIntent && (_requestedGoal.MapId == null || !CanRequestMedium(replacement, _medium,
-            _destinationMedium, _allowTransitions)))
+        if (!Steering.CanRetainGuidance(replacement))
             return NavigationProfileReplacementStatus.GuidanceIncompatible;
         var center = Pose.Center;
         if (_binding.Mode == NavigationMode2D.SideView)
@@ -56,14 +55,13 @@ public abstract partial class Navigator2D
         }
 
         var pathing = _context.Pathing;
-        NavigationAreaPolicyKey? policy = _hasIntent ? _policy : null;
-        var resolved = pathing.ResolvePlanarCommittedCell(_mapId, _binding, center, _medium, policy,
+        var resolved = pathing.ResolvePlanarCommittedCell(_mapId, _binding, center, CurrentMedium, Steering.ActivePolicy,
             _context.FrameCount, out var grid, out var voxel, out var cell, out var acceptedMap, CurrentMapId, CurrentMapId,
-            replacement, _budget, IsGrounded ? Support!.Value.Point : null,
-            detachedReplacementOrigin: _hasIntent ? null : Pose.Center);
+            replacement, Steering.Budget, IsGrounded ? Support!.Value.Point : null,
+            detachedReplacementOrigin: Steering.HasIntent ? null : Pose.Center);
         if (resolved == NavigationCommittedCellResolveStatus.Unavailable || !CanPublishCell(voxel))
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
-        if (!cell.HasValue && _hasIntent)
+        if (!cell.HasValue && Steering.HasIntent)
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
 
         return CommitProfileReplacement(replacement, center, grid, voxel, cell, acceptedMap, commit);
@@ -119,25 +117,12 @@ public abstract partial class Navigator2D
         {
             ChronicleGuard.ThrowIfTrue(!open | published, message: "The host publisher belongs to one synchronous commit.");
             published = true;
-            NavigationProfile = replacement;
             var active = _motor.Handler.ActiveControl;
             _motor.ReplaceBodyPolicy(new NavigationPose2D(center, Pose.RotationRadians), replacement.Capabilities,
                 replacement.MinimumSupportNormalDot);
             Turning.CollisionRadius = replacement.Radius;
-            ReleaseGuide();
-            ReleaseRequest();
-            if (_hasIntent && !HasArrived)
-            {
-                GuideCost = default;
-                GuidanceStatus = NavigationGuideStatus.Pending;
-                _lastAcquisitionFrame = -1;
-                _formationGoalChosen = false;
-                _routeGoal = _requestedGoal;
-                _resumeSideView = _binding.Mode == NavigationMode2D.SideView;
-                RefreshGroupTarget();
-            }
+            Steering.ReplaceProfile(replacement, Pose, acceptedMap);
             InvalidateSupport();
-            _acceptedMapId = acceptedMap ?? _acceptedMapId;
             try
             {
                 try { PublishCell(grid, voxel, cell); }

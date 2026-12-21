@@ -9,6 +9,7 @@ using System;
 using System.Runtime.CompilerServices;
 using FixedMathSharp;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -90,7 +91,7 @@ public abstract partial class Navigator
         if (!IsActive)
             return;
 
-        ValidateGuidedSurfaceQuery(query);
+        NavSteering.ValidateGuidedQuery(query, NavigationProfile, FootPosition, _frameCondition.Medium);
         _pendingTransition = null;
         _isGuided = true;
         _frameRequest.SetRequest(
@@ -158,16 +159,9 @@ public abstract partial class Navigator
         if (_pendingTransition is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
             return NavigationGuideStatus.Stale;
 
-        // An invalidated lease must not look retryable. Successful completions validate inside the lease.
         Motor!.RequireIdleEvents();
-        if (!_acceptedTransitionLanding || Motor.TraversalInProgress || FootPosition != held.DestinationPosition
-            || !AdmitsTransitionExit(held.DestinationMedium))
-        {
-            var current = Steering!.PendingTransitionGuideStatus;
-            return current == NavigationGuideStatus.Success ? NavigationGuideStatus.InvalidEnd : current;
-        }
-
-        NavigationGuideStatus status = Steering!.CompletePendingTransition(held);
+        bool canOccupyExit = _acceptedTransitionLanding && !Motor.TraversalInProgress && AdmitsTransitionExit(held.DestinationMedium);
+        NavigationGuideStatus status = Steering!.CompleteLanding(held, FootPosition, _frameCondition.Medium, canOccupyExit);
         if (status != NavigationGuideStatus.Success)
             return status;
 
@@ -179,16 +173,13 @@ public abstract partial class Navigator
     private bool AdmitsTransitionExit(TraversalMedium medium)
     {
         var motor = Motor!;
-        if (_frameCondition.Medium != medium || motor.CurrentState.Medium != medium)
+        if (motor.CurrentState.Medium != medium)
             return false;
 
-        var capabilities = NavigationProfile.Capabilities;
         return medium switch
         {
-            TraversalMedium.Gas => (capabilities & TraversalCapability.Fly) != 0
-                && motor.Handler.Fly is { IsEnabled: true, CanFly: true },
-            TraversalMedium.Liquid => (capabilities & TraversalCapability.Swim) != 0
-                && motor.Handler.Water is { IsEnabled: true, CanSwim: true },
+            TraversalMedium.Gas => motor.Handler.Fly is { IsEnabled: true, CanFly: true },
+            TraversalMedium.Liquid => motor.Handler.Water is { IsEnabled: true, CanSwim: true },
             _ => motor.HasWalkableSupport && _frameCondition.GroundState.GetValueOrDefault().SurfaceNormal == motor.CurrentState.SurfaceNormal
         };
     }
@@ -209,16 +200,6 @@ public abstract partial class Navigator
     /// <param name="rate">New traversal rate to apply (walk, run, etc.).</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public virtual void SetGuidedTrekRate(TrekRate rate) => _frameRequest.Rate = rate;
-
-    private void ValidateGuidedSurfaceQuery(PathQuery query)
-    {
-        ChronicleGuard.ThrowIfArgument(
-            query.Agent != NavigationProfile
-            || query.Start.Position != FootPosition
-            || query.Traversal.StartMedium != _frameCondition.Medium,
-            paramName: nameof(query),
-            message: "Guided queries must use the Navigator profile, current foot position, and current traversal medium.");
-    }
 
     private void ApplyTransitionLocomotionHints(
         TraversalTransitionLocomotionHints hints,

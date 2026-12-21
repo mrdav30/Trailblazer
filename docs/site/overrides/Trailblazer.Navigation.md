@@ -7,6 +7,10 @@ Compose host-owned character controllers from `Navigator`, steering, movement
 groups, occupancy, motor and turning services, heightmap grounding, and explicit
 Chronicler records.
 
+To drive your own vehicle, use [standalone steering](../guides/NavSteering.md).
+`NavSteering2D` proposes a limited center from the accepted pose. `NavSteering`
+reads spatial motion from an `ISteer` host.
+
 `Navigator2D` runs native top-down circle routes through a host-owned prepare,
 resolve, and commit barrier. It supports immediate and scheduled guidance,
 formation goals, and explicit host actions. The same controller coordinates

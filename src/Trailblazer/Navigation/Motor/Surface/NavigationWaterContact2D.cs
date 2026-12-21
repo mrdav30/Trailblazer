@@ -14,6 +14,9 @@ public readonly struct NavigationWaterContact2D
 {
     private readonly bool _submerged;
 
+    // Contact at an accepted pose authorizes only the sampling frame and the next fixed step.
+    internal static bool IsFresh(bool wet, long sampleFrame, long frame) => wet && frame - sampleFrame <= 1;
+
     private NavigationWaterContact2D(bool sideView, bool submerged, Fixed64 surfaceLevel)
     {
         IsWet = true;

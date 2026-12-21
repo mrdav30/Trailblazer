@@ -1,5 +1,5 @@
 //=======================================================================
-// Navigator2D.SideViewGuidance.cs
+// NavSteering2D.SideViewGuidance.cs
 //=======================================================================
 // MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
 // See LICENSE file in the project root for full license information.
@@ -8,14 +8,12 @@
 using System.Diagnostics;
 using FixedMathSharp;
 using GridForge.Spatial;
-using Trailblazer.Navigation.Motor;
-using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
-namespace Trailblazer.Navigation;
+namespace Trailblazer.Navigation.Steering;
 
 /// <content>Follows the exact stages of a retained side-view capsule guide.</content>
-public abstract partial class Navigator2D
+public sealed partial class NavSteering2D
 {
     private NavigationCellAddress _sideViewSource;
     private Vector2d _sideViewConnectorStart;
@@ -43,6 +41,13 @@ public abstract partial class Navigator2D
         bool allowTransitions, Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
     {
         EnsureIdle();
+        return RequestSideView(source, destination, policy, algorithm, budget, allowTransitions, arrivalRadius, destinationMedium);
+    }
+
+    internal NavigationGuideStatus RequestSideView(NavigationCellAddress source, NavigationCellAddress destination,
+        NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget, bool allowTransitions,
+        Fixed64? arrivalRadius, TraversalMedium? destinationMedium)
+    {
         if (_binding.Mode != NavigationMode2D.SideView || !CanRequestMedium(destinationMedium, allowTransitions))
             return NavigationGuideStatus.InvalidProfile;
         policy.Validate(nameof(policy));
@@ -85,7 +90,7 @@ public abstract partial class Navigator2D
         {
             // The accepted pose can lie beyond the previous anchor's support. The fresh
             // witness identifies its owner, then the connector proves actual motion to the anchor.
-            status = _context.Pathing.ResolveSideViewResumeSource(_mapId, _binding, CurrentMapId, Support!.Value.Point,
+            status = _context.Pathing.ResolveSideViewResumeSource(_mapId, _binding, CurrentMapId, _supportPoint,
                 Pose.Center, NavigationProfile, _policy, out var restoredSource, out center);
             if (status == NavigationGuideStatus.Success)
                 _sideViewSource = restoredSource;
@@ -133,12 +138,10 @@ public abstract partial class Navigator2D
         return AdoptPlanarGuide(guide.RouteLease);
     }
 
-    private bool TryPrepareSideViewStage(NavigationGuideLease guide, TrekRate rate, out Vector2d center)
+    private bool TryPrepareSideViewStage<T>(NavigationGuideLease guide, T travel, out Vector2d center)
+        where T : struct, IPlanarTravel
     {
         center = Pose.Center;
-        _motor.PreparedCarry = ReadCarrierDisplacement();
-        if (_motor.PreparedCarry != Vector2d.Zero)
-            return RejectPlanarStage(NavigationGuideStatus.InvalidStart);
         var status = guide.GetSideViewStage(out var source, out var target);
         if (status != NavigationGuideStatus.Success)
         {
@@ -148,19 +151,19 @@ public abstract partial class Navigator2D
         Vector2d start = _requiresConnector ? _sideViewConnectorStart : source.Position.ToVector2d();
         Vector2d end = target.Position.ToVector2d();
         bool requiresSupport = !source.IsSideViewStepBend && (Pose.Center == start || !target.IsSideViewStepBend);
-        bool exactOrigin = NavMotor2D.IsOnSegment(start, end, Pose.Center);
+        bool exactOrigin = PlanarMotion.IsOnSegment(start, end, Pose.Center);
         if ((requiresSupport && !IsGrounded) || (!exactOrigin && !_sideViewContinuesStage))
             return RejectPlanarStage(NavigationGuideStatus.InvalidStart);
-        if (!TryGetStepTarget(end, rate, out var bounded, out var distance, out var heading))
+        if (!TryGetStepTarget(end, travel, out var bounded, out var distance, out var heading))
             return RejectPlanarStage(NavigationGuideStatus.CostOverflow);
         if (bounded == Pose.Center && bounded != end)
         {
             if (!_requiresConnector)
-                _motor.TravelHeading = heading;
+                PreparedHeading = heading;
             GuidanceStatus = NavigationGuideStatus.Pending;
             return false;
         }
-        bool onRemainingSegment = exactOrigin && NavMotor2D.IsOnSegment(Pose.Center, end, bounded);
+        bool onRemainingSegment = exactOrigin && PlanarMotion.IsOnSegment(Pose.Center, end, bounded);
         bool rounded = !onRemainingSegment;
         Vector2d stepTarget = bounded;
         if (rounded && bounded != end)
@@ -173,7 +176,7 @@ public abstract partial class Navigator2D
                 if (TryConsumeConnectorValidationTurn())
                 {
                     bool connectorTargetOnSegment = exactOrigin && bounded == stepTarget
-                        ? onRemainingSegment : NavMotor2D.IsOnSegment(Pose.Center, end, bounded);
+                        ? onRemainingSegment : PlanarMotion.IsOnSegment(Pose.Center, end, bounded);
                     status = _context.Pathing.ValidateSideViewControllerConnector(target.Address, _mapId, _binding, CurrentMapId,
                         start, Pose.Center, end, connectorTargetOnSegment ? null : bounded,
                         NavigationProfile, _policy, _budget, allowRoundedOrigin: _resumeSideView);
@@ -194,7 +197,7 @@ public abstract partial class Navigator2D
         }
 
         GuidanceStatus = NavigationGuideStatus.Success;
-        _motor.TravelHeading = heading;
+        PreparedHeading = heading;
         center = bounded;
         _mayAdvance = center == end;
         if (_mayAdvance && !target.IsSideViewStepBend)
@@ -278,7 +281,7 @@ public abstract partial class Navigator2D
             // Snapshot pressure can delay validation without invalidating an accepted clip.
             if (_sideViewStagePrepared)
             {
-                _sideViewContinuesStage = acceptedRegionalSegment ?? NavMotor2D.IsOnSegment(previousCenter, requestedCenter, Pose.Center);
+                _sideViewContinuesStage = acceptedRegionalSegment ?? PlanarMotion.IsOnSegment(previousCenter, requestedCenter, Pose.Center);
                 if (!_sideViewContinuesStage)
                     RejectPlanarStage(NavigationGuideStatus.InvalidStart);
             }

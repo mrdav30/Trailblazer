@@ -21,8 +21,6 @@ public abstract partial class Navigator2D : IRecordable
     private const string RecordKind = "Trailblazer.Navigator2D";
     private const int RecordSchemaVersion = 6;
 
-    private bool _resumeSideView;
-
     /// <summary>Records accepted planar motion, turn intent and durable guidance, or populates a matching existing shell.</summary>
     /// <remarks>
     /// Restore the host body and world before population. Successful population restores the current and
@@ -122,37 +120,18 @@ public abstract partial class Navigator2D : IRecordable
 
     private RecordedFrame CaptureRecordedFrame()
     {
-        // A support address can differ from the occupied cell. Free travel follows the
-        // accepted cell across seams so retiring an earlier sector cannot erase the trek.
-        var source = _medium == TraversalMedium.Solid ? _sideViewSource : LastCommittedCell?.Address ?? _sideViewSource;
         return new RecordedFrame
         {
-            Medium = _medium,
+            Medium = CurrentMedium,
             FaceMovement = FaceMovement,
             OccupantGroup = OccupantGroupId,
-            AcceptedMap = _acceptedMapId,
+            AcceptedMap = Steering.AcceptedMap,
             AcquisitionMode = AcquisitionMode,
-            VisibilityInterval = _visibilityInterval,
-            VisibilityPhase = _visibilityPhase,
-            Trek = CanRecordTrek(source) ? new Navigator2DTrekRecord
-            {
-                Source = _binding.Mode == NavigationMode2D.SideView ? source : default,
-                Destination = _requestedGoal,
-                DestinationMedium = _destinationMedium,
-                ArrivalRadius = _arrivalRadius.GetValueOrDefault(),
-                Policy = _policy,
-                Budget = _budget,
-                Algorithm = _algorithm,
-                MovementGroupId = MovementGroupId,
-                AllowTransitions = _allowTransitions,
-                Arrived = HasArrived
-            } : null
+            VisibilityInterval = Steering.VisibilityInterval,
+            VisibilityPhase = Steering.VisibilityPhase,
+            Trek = Steering.CaptureTrek(LastCommittedCell)
         };
     }
-
-    private bool CanRecordTrek(NavigationCellAddress source) =>
-        (_hasIntent & (_algorithm == PathAlgorithm.AStar | _algorithm == PathAlgorithm.FlowField))
-        && IsPublishedTrek(_context.Pathing.NavigationGraphStore.Current, source, _requestedGoal, _policy);
 
     private void ValidateRecordedFrame(in RecordedFrame frame)
     {
@@ -166,7 +145,7 @@ public abstract partial class Navigator2D : IRecordable
         if (frame.Trek is Navigator2DTrekRecord trek)
         {
             // A completed route cannot still owe a medium handoff.
-            ChronicleGuard.ThrowIfTrue(!CanRequestMedium(NavigationProfile, frame.Medium, trek.DestinationMedium,
+            ChronicleGuard.ThrowIfTrue(!NavSteering2D.CanRequestMedium(NavigationProfile, frame.Medium, trek.DestinationMedium,
                 trek.AllowTransitions && !trek.Arrived),
                 message: "Serialized Navigator2D trek media are incompatible with the route or profile.");
             ChronicleGuard.ThrowIfTrue((trek.Algorithm != PathAlgorithm.AStar & trek.Algorithm != PathAlgorithm.FlowField)
@@ -194,7 +173,7 @@ public abstract partial class Navigator2D : IRecordable
                 message: "Serialized Navigator2D accepted map is outside its published domain.");
             if (frame.Trek is Navigator2DTrekRecord trek)
             {
-                ChronicleGuard.ThrowIfTrue(!IsPublishedTrek(graph, trek.Source, trek.Destination, trek.Policy),
+                ChronicleGuard.ThrowIfTrue(!Steering.IsPublishedTrek(graph, trek.Source, trek.Destination, trek.Policy),
                     message: "Serialized Navigator2D trek requires published addresses and an exact area policy.");
             }
         }
@@ -211,41 +190,12 @@ public abstract partial class Navigator2D : IRecordable
         _motor.RestoreRecordedState(motor);
         Turning.RestoreValidatedTurn(turning);
         FaceMovement = frame.FaceMovement.GetValueOrDefault();
-        _medium = frame.Medium;
         OccupantGroupId = frame.OccupantGroup;
-        AcquisitionMode = frame.AcquisitionMode;
-        _visibilityInterval = frame.VisibilityInterval;
-        _visibilityPhase = frame.VisibilityPhase;
-        _acceptedMapId = resolvedMap ?? frame.AcceptedMap;
-        if (frame.Trek is Navigator2DTrekRecord restored)
-        {
-            _hasIntent = true;
-            _requestedGoal = _routeGoal = restored.Destination;
-            _destinationMedium = restored.DestinationMedium;
-            _arrivalRadius = restored.ArrivalRadius == Fixed64.Zero ? null : restored.ArrivalRadius;
-            _sideViewSource = restored.Source;
-            _policy = restored.Policy;
-            _budget = restored.Budget;
-            _algorithm = restored.Algorithm;
-            _allowTransitions = restored.AllowTransitions;
-            HasArrived = restored.Arrived;
-            _resumeSideView = _binding.Mode == NavigationMode2D.SideView && !restored.Arrived;
-            GuidanceStatus = restored.Arrived ? NavigationGuideStatus.Success : NavigationGuideStatus.Pending;
-            JoinGroup(restored.MovementGroupId);
-        }
+        Steering.RestoreTrek(Pose, frame.Medium, frame.AcquisitionMode, frame.VisibilityInterval, frame.VisibilityPhase,
+            resolvedMap ?? frame.AcceptedMap, frame.Trek);
 
         PublishCell(grid, voxel, cell, emitChange: false);
     }
-
-    private bool IsPublishedTrek(NavigationWorldGraph graph, NavigationCellAddress source,
-        NavigationCellAddress destination, NavigationAreaPolicyKey policy) =>
-        graph.AreaCatalog.TryGet(policy, out _) & IsRecordedAddressPublished(graph, destination)
-        & (_binding.Mode != NavigationMode2D.SideView | IsRecordedAddressPublished(graph, source));
-
-    private bool IsRecordedAddressPublished(NavigationWorldGraph graph, NavigationCellAddress address) =>
-        address.MapId != null && graph.TryGetMap(address.MapId, out var map)
-        && NavigationPlanarWork.TryGetControllerLayer(map, _binding, out var layer)
-        && (address.Index.y == layer.LayerIndex & map.Map.ContainsGridIndex(address.Index));
 
     private struct RecordedFrame
     {

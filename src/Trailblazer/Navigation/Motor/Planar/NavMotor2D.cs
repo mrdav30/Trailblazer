@@ -54,7 +54,7 @@ public sealed partial class NavMotor2D
         _capabilities = capabilities;
         _minimumSupportNormalDot = threshold;
         _stateLifetime = CaptureLifetime();
-        ValidateMotionResult(initialState, mode);
+        initialState.Validate(mode);
         Handler = new LocomotionHandler2D(this, mode, tuning, context.Forces);
         Pose = initialState.Accepted;
         SampleWater(initialState, default, advance: false);
@@ -231,10 +231,7 @@ public sealed partial class NavMotor2D
     internal void RefreshContact(in NavigationMotionResult2D result)
     {
         EnsureIdle();
-        ValidateMotionResult(result, Mode);
-        ChronicleGuard.ThrowIfArgument(result.Accepted.Center != Pose.Center
-            || result.Accepted.RotationRadians != Pose.RotationRadians, nameof(result),
-            "Support refresh must sample the motor's accepted pose.");
+        result.ValidateRefresh(Mode, Pose);
         ResetIfLifetimeChanged(CaptureLifetime());
         SampleWater(result, Velocity, advance: false);
         _waterFrame = _context.FrameCount;

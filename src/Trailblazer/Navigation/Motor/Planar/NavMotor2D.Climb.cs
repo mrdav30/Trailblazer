@@ -7,7 +7,6 @@
 
 using System;
 using FixedMathSharp;
-using FixedMathSharp.Geometry;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Motor;
@@ -115,7 +114,7 @@ public sealed partial class NavMotor2D
             ? Velocity.Magnitude : Fixed64.Zero;
         var limit = ClimbControl.SpeedLimit(speed, climb.MaxClimbAcceleration, delta, current);
         var travel = FixedMath.Max(Fixed64.MinIncrement, Multiply(limit, delta));
-        return Add(Pose.Center, LimitStep(offset, length, travel));
+        return Add(Pose.Center, PlanarMotion.LimitStep(offset, length, travel));
     }
 
     private Vector2d PrepareDetach()
@@ -165,7 +164,7 @@ public sealed partial class NavMotor2D
         {
             bool exited = grip.MantleTargetPosition == accepted
                 && result.Condition.HasWalkableSupport(_minimumSupportNormalDot);
-            _lostGrip = !exited && !IsOnSegment(Pose.Center, target, accepted);
+            _lostGrip = !exited && !PlanarMotion.IsOnSegment(Pose.Center, target, accepted);
             if (_pendingMantle && Handler.Water?.IsInLiquid == true)
                 _lostGrip = true;
             if (_lostGrip)
@@ -173,8 +172,4 @@ public sealed partial class NavMotor2D
             climb.State = exited || _lostGrip ? default : grip;
         }
     }
-
-    internal static bool IsOnSegment(Vector2d start, Vector2d end, Vector2d point) =>
-        point == start || point == end || new FixedSegment2d(start, end)
-            .TryGetUniqueIntersection(new FixedSegment2d(point, point), out _);
 }

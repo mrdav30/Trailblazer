@@ -1,7 +1,7 @@
 # Standalone NavSteering2D and Spatial Steering Parity
 
-**Planned.** A host should be able to drive its own vehicle from a guide.
-Start after [turning Phase 5B](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5b--compose-independent-motors-and-turns).
+**S1 in review.** Hosts can drive their own vehicles from a guide.
+Built on [turning Phase 5B](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5b--compose-independent-motors-and-turns).
 Prove the direct workflow in S1–S3 before
 [Phase 5C](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c--choose-controller-modules)
 offers steering without an installed motor.
@@ -14,27 +14,80 @@ their own steering algorithm.
 
 ## S1 — Prove a route from public calls
 
-Start with a top-down vehicle and a two-leg route. Use the existing tests
-as host examples. Request a trek, read the first heading while stationary,
-limit travel, reject the first step, then accept the retry and arrive.
-Compare exact proposals, statuses and accepted progress against
-[Navigator2D](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs).
-Repeat with a side-view bend and a spatial actor. The direct host must
-need no Navigator subclass, motor, turning instance or internal method.
+The [guide](../site/guides/NavSteering.md) runs a top-down example. Three
+public-call tests compare a host-owned vehicle with a controller from
+stationary aiming through a rejected step, retry, bend and arrival.
 
-Check the spatial contract before copying it. [NavSteering](../site/guides/NavSteering.md)
-has a public heading operation, but
-[query start](../../src/Trailblazer/Navigation/Steering/NavSteering.Requests.cs)
-and [action completion](../../src/Trailblazer/Navigation/Steering/NavSteering.Simulation.cs)
-are internal. Provide a validated standalone path for those operations
-in both dimensions. Keep the same context, actor identity, profile,
-medium and policy checks as the controller. Determine which host data
-is needed for group participation and occupancy before requiring it
-for a single actor.
+- [Top-down](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Steering.cs)
+  uses A* and Flow. From (1, 0), turn at (1, 1) and arrive at (2, 1) in
+  11 frames. Both report cost 2 and propose the same quarter-unit steps.
+- [Side-view](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Steering.cs)
+  accepts the raised bend before travelling horizontally. Both algorithms
+  arrive in 13 frames with cost 5/4. The host supplies actual support.
+- [Spatial](../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs)
+  reads the accepted root and motion through `ISteer`. Match ID, profile,
+  shape, start foot and medium. Preserve a held instruction until the
+  correct exit is accepted. Stop before teardown.
+
+Planar route state moved into [NavSteering2D](../../src/Trailblazer/Navigation/Steering/NavSteering2D.cs)
+during S1 so the examples exercise the production algorithm. The controller
+forwards commands and supplies motor travel limits. A direct host supplies
+a distance cap and commits its result. Neither direct path requires body
+registration. Group participation is opt-in and the host owns occupancy.
+The installed session remains bound to its actor and world.
+
+At `c3182bcb` a spatial actor could lose its action to stuck recovery at
+1 Hz or receive a dead instruction after cancelling in a traversal callback.
+The regression tests cover both. A held action also clears the A* approach
+target, matching Flow. Both planar paths expose the sampled volume heading
+and apply the motor's water freshness window.
+
+### S1 frame comparison
+
+A Release .NET 10 probe compared `c3182bcb`, the integrated candidate and
+standalone hosts over ordinary A* routes with 1 and 64 actors. It checked
+5,016 frames (258,276 actor observations). Targets, accepted positions,
+status, arrival and allocation counts matched. Acquisition, scheduled
+waiting, blocked steps, retries and travel were measured separately.
+Action handoffs use the functional tests above.
+
+| Per batch, steady movement | Baseline cycles | Integrated cycles | Direct cycles |
+| --- | ---: | ---: | ---: |
+| Top-down, 1 / 64 | 381,311 / 23,697,964 | 390,026 / 24,002,923 | 378,525 / 23,461,457 |
+| Side-view, 1 / 64 | 18,195 / 623,134 | 18,161 / 691,856 | 14,411 / 541,363 |
+| Spatial, 1 / 64 | 23,240 / 1,113,300 | 29,840 / 1,054,980 | 15,200 / 565,320 |
+
+Medians varied with concurrent builds. A longer side-view run mixed
+64 rejections, 64 retries and 192 ordinary frames per trek. The paired
+integrated cycle changes for 1 / 64 actors were +0.5% / −0.4% immediate
+and −2.1% / +1.6% after scheduled adoption. No reliable timing conclusion.
+Repeat on a quiet machine with S2's deflection and recovery cases.
+
+Warm travel, blocking, recovery and arrival allocated 0 B. Top-down and
+side-view immediate requests allocated 1,768 and 1,896 B per actor.
+Scheduled submission allocated 536 and 592 B per actor plus 884 and
+948 B per waiting frame across twice as many frames as actors. Spatial
+direct acquisition allocated 0 B in this scene. Keep
+[acquisition separate from movement](done/benchmark-signal-evidence.md#trb-benchmark-015---separate-guided-ladder-acquisition-and-action-allocations).
+
+### S1 verification
+
+Windows and Linux built both targets with the CI-pinned source stack.
+Each passed 4,611 core and 223 adapter tests in Release and 4,409 core
+and 202 adapter tests in ReleaseLean. The raw gates reported full line,
+branch and executable-method coverage for both assemblies in each run.
+The final posture case changes the body after arrival and checks that the
+next frame preserves the completed trek. Controller schemas did not change.
+The guide example produced identical output in both profiles. Formatting,
+DocFX with warnings as errors and the assembled Pages checks passed.
 
 ## S2 — Extract one steering session per actor
 
-1. Move route admission, acquisition, local visibility, rechecks,
+The initial planar extraction and forwarding are in S1. Audit these
+boundaries under deflection, carrier travel and callbacks. Compare spatial
+ownership before deciding which remaining policy can be shared.
+
+1. Verify route admission, acquisition, local visibility, rechecks,
    waiting, progress, arrival and stop into the session. Keep a single
    owner of each ticket, lease, connector proof and pending instruction.
    Forward existing Navigator entry points. Guard direct mutations of an
@@ -51,16 +104,16 @@ for a single actor.
    action required and invalidated. Preserve valid acquisition work
    while rejecting unproved progress. Prove clipped and off-route motion,
    abort and retry. Subscribe to committed notifications only once.
-4. Migrate both integrated callers to the proven operations. Delete
+4. Check both integrated callers against the proven operations. Delete
    superseded state and algorithms. Share matching policy and lifecycle
    code. Keep native coordinates, capability checks and sweep geometry.
 
 | Case | Behavior to preserve |
 | --- | --- |
-| [Top-down](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.Visibility.cs) | Resolve the source from the accepted center. Retain phased lookahead, connector checks, map-scoped groups and regional arrival. A formation offset cannot expand the arrival region. |
-| [Side-view](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.SideViewGuidance.cs) | Validate the source and support, finite track, bends, rounded steps and carrier motion. Keep vertical control and accepted landing evidence outside steering. |
-| [Gas and Liquid](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.Media.cs) | Check graph capability separately from current flight permission and water contact. Losing eligibility cannot consume an unexecuted leg. |
-| [Actions](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.Actions.cs) | Deliver one exact instruction. The host executes the action. Complete only on matching accepted landing and medium evidence. Exercise mismatch, stale, retry and duplicate completion. |
+| [Top-down](../../src/Trailblazer/Navigation/Steering/NavSteering2D.Visibility.cs) | Resolve the source from the accepted center. Retain phased lookahead, connector checks, map-scoped groups and regional arrival. A formation offset cannot expand the arrival region. |
+| [Side-view](../../src/Trailblazer/Navigation/Steering/NavSteering2D.SideViewGuidance.cs) | Validate the source and support, finite track, bends, rounded steps and carrier motion. Keep vertical control and accepted landing evidence outside steering. |
+| [Gas and Liquid](../../src/Trailblazer/Navigation/Steering/NavSteering2D.Media.cs) | Check graph capability separately from current flight permission and water contact. Losing eligibility cannot consume an unexecuted leg. |
+| [Actions](../../src/Trailblazer/Navigation/Steering/NavSteering2D.Actions.cs) | Deliver one exact instruction. The host executes the action. Complete only on matching accepted landing and medium evidence. Exercise mismatch, stale, retry and duplicate completion. |
 | Spatial | Preserve direct routes, group behavior, recheck timing, collision feedback and existing profile and transition guards. |
 
 ## S3 — Verify scheduling, ownership and recovery
@@ -76,7 +129,9 @@ for a single actor.
 - Cancel, replace a profile or trek, switch acquisition mode, invalidate
   the map, reset and dispose. Release resources exactly once, including
   completed unclaimed results. A failed replacement or load must leave the
-  active journey usable.
+  active journey usable. In particular, planar request admission can clear
+  the current trek before a new endpoint fails. Test this before making
+  replacement transactional.
 - Persist durable trek and acquisition policy once. Restore eligible
   group IDs and rebuild live membership. Reacquire guidance from accepted
   state after world restore. Keep tickets, leases, cursors, proofs, live

@@ -122,7 +122,7 @@ public sealed partial class NavMotor2D
         else if (input.Move is Vector2d move)
         {
             Fixed64 distance = MoveDistance(deltaTime, input.Rate, controlled);
-            center = Add(Pose.Center, LimitRoundedStep(move * distance, distance));
+            center = Add(Pose.Center, PlanarMotion.LimitRoundedStep(move * distance, distance));
         }
 
         return Mode == NavigationMode2D.TopDown
@@ -141,7 +141,7 @@ public sealed partial class NavMotor2D
 
     internal Vector2d Reconcile(in NavigationMotionResult2D result, Fixed64 targetY, bool actionFrame, out Fixed64 motorVertical)
     {
-        ValidateMotionResult(result, Mode);
+        result.Validate(Mode);
         return Reconcile(Pose.Center, result.Accepted.Center, actionFrame, result.Accepted.Center.Y == targetY, out motorVertical);
     }
 
@@ -209,24 +209,6 @@ public sealed partial class NavMotor2D
         if (Mode == NavigationMode2D.SideView)
             ChronicleGuard.ThrowIfArgument(input.Move is Vector2d direction && direction.Y != Fixed64.Zero
                 || input.Facing is Vector2d facing && facing.Y != Fixed64.Zero, nameof(input));
-    }
-
-    private static void ValidateMotionResult(in NavigationMotionResult2D result, NavigationMode2D mode)
-    {
-        ChronicleGuard.ThrowIfArgument(mode == NavigationMode2D.TopDown
-            ? result.Condition.SupportStatus != NavigationSupportStatus.NotApplicable
-            : result.Condition.SupportStatus == NavigationSupportStatus.NotApplicable || result.Accepted.RotationRadians != Fixed64.Zero,
-            nameof(result));
-    }
-
-    private static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)
-    {
-        if (Vector2d.CompareMagnitudeSquared(step, new Vector2d(distance, Fixed64.Zero)) > 0)
-        {
-            // One final rounding can enlarge each component by at most half a raw unit.
-            step -= Vector2d.Sign(step) * Fixed64.MinIncrement;
-        }
-        return step;
     }
 
     private static Fixed64 Multiply(Fixed64 value, Fixed64 factor)

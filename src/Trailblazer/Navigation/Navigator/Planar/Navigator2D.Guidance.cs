@@ -11,40 +11,32 @@ using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
 
-/// <content>Owns durable trek intent, scheduled acquisition, and moved-origin validation.</content>
+/// <content>Admits route commands at the controller’s idle boundary.</content>
 public abstract partial class Navigator2D
 {
-    private NavigationCellAddress _requestedGoal;
-    private NavigationCellAddress _routeGoal;
-    private Fixed64? _arrivalRadius;
-    private PathAlgorithm _algorithm;
-    private bool _allowTransitions;
-    private TraversalMedium _destinationMedium;
-    private bool _hasIntent;
-    private long _lastAcquisitionFrame = -1;
-    private NavigationGuideRequest? _guideRequest;
-    private Vector2d _queuedOrigin;
-    private NavigationValidationInterest? _connectorValidation;
-    private bool _requiresConnector;
-
     /// <summary>Gets the policy used for future guide acquisition.</summary>
-    public NavigationAcquisitionMode AcquisitionMode { get; private set; }
+    public NavigationAcquisitionMode AcquisitionMode => Steering.AcquisitionMode;
 
     /// <summary>Changes acquisition policy, preserving any adopted guide and its connector obligations.</summary>
     public void ConfigureAcquisitionMode(NavigationAcquisitionMode mode)
     {
         EnsureIdle();
-        ChronicleGuard.ThrowIfArgumentOutOfRange(mode is not NavigationAcquisitionMode.Immediate
-            and not NavigationAcquisitionMode.Scheduled, (int)mode, nameof(mode));
-        if (AcquisitionMode == mode)
-            return;
-        AcquisitionMode = mode;
-        if (_guideRequest != null)
-        {
-            ReleaseRequest();
-            _lastAcquisitionFrame = -1;
-        }
+        Steering.SetAcquisitionMode(mode);
     }
+
+    /// <summary>Sets an optional fixed-frame phase for looking ahead from an already accepted route center.</summary>
+    /// <remarks>
+    /// Only top-down guidance in Solid can preview the next certified ordinary leg.
+    /// A null phase disables lookahead.
+    /// </remarks>
+    public void ConfigurePathRechecks(int intervalFrames, int? phase = null)
+    {
+        EnsureIdle();
+        Steering.SetPathRechecks(intervalFrames, phase);
+    }
+
+    /// <summary>Gets the movement group ID or -1 outside a group.</summary>
+    public int MovementGroupId => Steering.MovementGroupId;
 
     /// <summary>Replaces guidance with a route from the accepted center's cell to the destination.</summary>
     public NavigationGuideStatus ApplyGuidedTrekRequest(NavigationCellAddress destination, NavigationAreaPolicyKey policy,
@@ -63,196 +55,31 @@ public abstract partial class Navigator2D
         Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
     {
         EnsureIdle();
-        if (_binding.Mode != NavigationMode2D.TopDown || !CanRequestMedium(destinationMedium, allowTransitions))
-            return NavigationGuideStatus.InvalidProfile;
-        policy.Validate(nameof(policy));
-        ChronicleGuard.ThrowIfArgumentOutOfRange(groupId < -1, groupId, nameof(groupId));
-        BeginTrek(destination, policy, algorithm, budget, arrivalRadius, destinationMedium);
-        _allowTransitions = allowTransitions;
-        JoinGroup(groupId);
-        RefreshGroupTarget();
-        return StartAcquisition();
+        return Steering.RequestTopDown(destination, policy, algorithm, budget, groupId, allowTransitions,
+            arrivalRadius, destinationMedium);
     }
 
-    private void BeginTrek(NavigationCellAddress destination, NavigationAreaPolicyKey policy,
-        PathAlgorithm algorithm, NavigationWorkBudget budget, Fixed64? arrivalRadius, TraversalMedium? destinationMedium)
-    {
-        ChronicleGuard.ThrowIfArgumentOutOfRange(arrivalRadius < Fixed64.Zero, actualValue: null, nameof(arrivalRadius));
-        ResetGuidance();
-        _hasIntent = true;
-        _destinationMedium = destinationMedium ?? _medium;
-        _requestedGoal = _routeGoal = destination;
-        _arrivalRadius = arrivalRadius > Fixed64.Zero ? arrivalRadius : null;
-        _policy = policy;
-        _budget = budget;
-        _algorithm = algorithm;
-        _allowTransitions = false;
-    }
+    /// <summary>Replaces guidance from the current support anchor or free cell to the destination.</summary>
+    /// <remarks>
+    /// Solid starts require the exact supported anchor. Liquid and Gas start in the cell containing the accepted center.
+    /// A scheduled guide can return from a moved, grounded center on the source support before advancing.
+    /// A positive arrival radius allows reachable support anchors within the inclusive range on the
+    /// destination map. The accepted pose can complete the final proved leg within that range with walkable support.
+    /// </remarks>
+    public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
+        NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
+        Fixed64? arrivalRadius = null) =>
+        ApplySideViewGuidedTrekRequest(source, destination, policy, algorithm, budget, allowTransitions: false,
+            arrivalRadius: arrivalRadius);
 
-    private NavigationGuideStatus StartAcquisition(bool initial = false)
+    /// <summary>Replaces side-view guidance with optional authored actions held for host execution.</summary>
+    /// <remarks>The destination defaults to the current medium. A change requires allowTransitions. Radius applies only at the destination.</remarks>
+    public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
+        NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
+        bool allowTransitions, Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
     {
-        _lastAcquisitionFrame = _context.FrameCount;
-        var pathing = _context.Pathing;
-        var graph = pathing.NavigationGraphStore.Current;
-        var world = _context.World;
-        var epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
-        var status = _binding.Mode == NavigationMode2D.SideView
-            ? BeginSideViewAcquisition(initial, out var guide) : BeginTopDownAcquisition(out guide);
-        status = TrailblazerPathingService.ResolvePlanarSnapshotStatus(status, graph, pathing.NavigationGraphStore.Current,
-            epoch, (world.SpawnToken, world.Version, world.ChangeSequence));
-        if (status == NavigationGuideStatus.Success)
-        {
-            if (_resumeSideView)
-                status = AdoptPlanarGuide(guide);
-            else
-                AdoptGuide(guide);
-        }
-        else if (status != NavigationGuideStatus.Pending)
-        {
-            guide.Dispose();
-            ReleaseRequest();
-        }
-        return RecordAcquisitionStatus(status);
-    }
-
-    private NavigationGuideStatus BeginTopDownAcquisition(out NavigationGuideLease guide)
-    {
-        guide = default;
-        var status = _context.Pathing.ResolvePlanarControllerStart(_mapId, _binding, Pose.Center, NavigationProfile.Radius, _policy,
-            _medium, NavigationProfile.Capabilities, _budget, out NavigationCellAddress start, CurrentMapId);
-        if (status != NavigationGuideStatus.Success)
-            return status;
-        if (AcquisitionMode == NavigationAcquisitionMode.Scheduled)
-        {
-            _queuedOrigin = Pose.Center;
-            status = _context.Guides.ScheduleTopDownGuide(start, _routeGoal, GuideProfile(), _policy, _medium,
-                _destinationMedium, _algorithm, _budget, out var request, _allowTransitions, _arrivalRadius);
-            _guideRequest = request;
-            return status;
-        }
-        status = _context.Guides.RequestTopDownGuide(start, _routeGoal, GuideProfile(), _policy, _medium,
-            _destinationMedium, _algorithm, _budget, out var acquired, _allowTransitions, _arrivalRadius);
-        guide = acquired.RouteLease;
-        return status;
-    }
-
-    private void AdvanceAcquisition()
-    {
-        if (!_hasIntent || HasArrived || _heldTransition.HasValue)
-            return;
-        if (RefreshGroupTarget())
-        {
-            ReleaseGuide();
-            ReleaseRequest();
-            StartAcquisition();
-        }
-        if (_guideRequest is NavigationGuideRequest request)
-        {
-            NavigationGuideStatus status = request.Status;
-            if (status == NavigationGuideStatus.Pending)
-                return;
-            status = request is NavigationSideViewGuideRequest sideView
-                ? AdoptScheduledSideView(sideView) : AdoptScheduledTopDown((NavigationTopDownGuideRequest)request);
-            ReleaseRequest();
-            RecordAcquisitionStatus(status);
-            _lastAcquisitionFrame = _context.FrameCount;
-        }
-        if (!_guide.HasValue && _lastAcquisitionFrame != _context.FrameCount
-            && GuidanceStatus.GetValueOrDefault() is NavigationGuideStatus.Stale or NavigationGuideStatus.CapacityExceeded
-                or NavigationGuideStatus.Pending or NavigationGuideStatus.Cancelled)
-            StartAcquisition();
-    }
-
-    private NavigationGuideStatus AdoptScheduledTopDown(NavigationTopDownGuideRequest request)
-    {
-        if (!request.TryTakeTopDownGuide(out var guide))
-            return FailedScheduledTransfer(request);
-        return AdoptPlanarGuide(guide.RouteLease);
-    }
-
-    private NavigationGuideStatus AdoptPlanarGuide(NavigationGuideLease guide)
-    {
-        AdoptGuide(guide);
-        var status = NavigationGuideStatus.Success;
-        if (Pose.Center != _queuedOrigin)
-        {
-            _connectorValidation ??= new NavigationValidationInterest();
-            _guide = _context.Guides.Scheduler.RegisterPlanarConnectorValidation(_connectorValidation, guide, ref status);
-            _requiresConnector = _guide.HasValue;
-        }
-        return status;
-    }
-
-    private static NavigationGuideStatus FailedScheduledTransfer(NavigationGuideRequest request) =>
-        request.Status == NavigationGuideStatus.Success ? NavigationGuideStatus.Stale : request.Status;
-
-    private NavigationGuideStatus RecordAcquisitionStatus(NavigationGuideStatus status)
-    {
-        if ((status is NavigationGuideStatus.NoPath or NavigationGuideStatus.InvalidEnd) && _routeGoal != _requestedGoal)
-        {
-            _routeGoal = _requestedGoal;
-            status = NavigationGuideStatus.Pending;
-        }
-        GuidanceStatus = status;
-        return status;
-    }
-
-    private void AdoptGuide(NavigationGuideLease guide)
-    {
-        _guide = guide;
-        GuideCost = guide.TotalCost;
-        ArmVisibilityCheck();
-    }
-
-    private bool TryValidateMovedOrigin(Vector2d waypoint, string waypointMapId)
-    {
-        if (!_requiresConnector)
-            return true;
-        if (!TryConsumeConnectorValidationTurn())
-            return false;
-        var status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, waypoint, NavigationProfile.Radius,
-            _policy, _medium, NavigationProfile.Capabilities, _budget, (CurrentMapId, waypointMapId), NavigationProfile.AxisLength);
-        if (status == NavigationGuideStatus.Success)
-            return true;
-        ReleaseGuide();
-        GuidanceStatus = status == NavigationGuideStatus.NoPath ? NavigationGuideStatus.Stale : status;
-        return false;
-    }
-
-    private bool TryConsumeConnectorValidationTurn()
-    {
-        if (_context.Guides.Scheduler.TryConsumeValidationTurn(_connectorValidation!))
-            return true;
-        GuidanceStatus = NavigationGuideStatus.Pending;
-        return false;
-    }
-
-    private void ReleaseConnectorValidation()
-    {
-        if (_requiresConnector)
-            _context.Guides.Scheduler.ReleaseValidation(_connectorValidation!);
-        _requiresConnector = false;
-    }
-
-    private void FinishArrival()
-    {
-        HasArrived = true;
-        ReleaseGuide();
-        LeaveGroup();
-    }
-
-    private void ReleaseRequest()
-    {
-        _guideRequest?.Dispose();
-        _guideRequest = null;
-    }
-
-    private void CancelAcquisition()
-    {
-        ReleaseRequest();
-        _hasIntent = false;
-        _arrivalRadius = null;
-        _resumeSideView = false;
-        _lastAcquisitionFrame = -1;
+        EnsureIdle();
+        return Steering.RequestSideView(source, destination, policy, algorithm, budget, allowTransitions,
+            arrivalRadius, destinationMedium);
     }
 }

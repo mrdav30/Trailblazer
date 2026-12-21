@@ -26,8 +26,8 @@ instead of burying it in notes.
   - Phase 5B separates motors and turns. Prove standalone steering next,
     then optional controller modules in 5C before adding collision response.
 - [Standalone NavSteering2D and Spatial Steering Parity](2026-12-20-standalone-navsteering2d-plan.md)
-  - Prove steering without a motor in both dimensions before Phase 5C
-    exposes steering-only controllers.
+  - S1 proves public motorless routes in all three modes. Check accepted
+    progress in S2, then scheduling and restore in S3 before Phase 5C.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.

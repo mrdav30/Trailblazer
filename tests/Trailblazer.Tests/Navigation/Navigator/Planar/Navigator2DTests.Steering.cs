@@ -1,0 +1,173 @@
+using System;
+using FixedMathSharp;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
+using Trailblazer.Pathing;
+using Xunit;
+
+namespace Trailblazer.Tests.Navigation;
+
+/// <content>Compares a host-driven top-down vehicle with the integrated controller.</content>
+public sealed partial class Navigator2DTests
+{
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void StandaloneSteeringRetriesTheBlockedLegAndTurnsAtTheCorner(PathAlgorithm algorithm)
+    {
+        using var context = CreateScene(portal: false);
+        var start = Vector2d.Right;
+        var corner = start + Vector2d.Forward;
+        var end = corner + Vector2d.Right;
+        var goal = Cell(2, 1);
+        var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
+            default, default, default, default, TraversalMedia.Solid, TraversalCapability.None);
+        using var steering = new NavSteering2D(context, "plane", Guid.Parse("ae79ca52-99e1-467c-90cb-aa55b4ede410"),
+            At(start), profile);
+        using var host = new Host(context, start, profile.Radius);
+        Assert.Equal(NavigationGuideStatus.Success, steering.ApplyGuidedTrekRequest(goal, Policy.Key, algorithm, Budget));
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(goal, Policy.Key, algorithm, Budget));
+        Assert.Equal(Fixed64.Two, steering.GuideCost);
+        Assert.Equal(host.GuideCost, steering.GuideCost);
+
+        // Cell (2, 0) is blocked. Read the first leg at rest, then reject its first proposal.
+        Frame(start, start, stationary: true);
+        Frame(corner, start, stationary: true);
+        Frame(corner, start + Vector2d.Forward * Fixed64.Quarter, reject: true);
+        for (int i = 1; i <= 4; i++)
+            Frame(corner, start + Vector2d.Forward * (Fixed64.Quarter * i));
+        for (int i = 1; i <= 4; i++)
+            Frame(end, corner + Vector2d.Right * (Fixed64.Quarter * i));
+
+        static NavigationMotionResult2D At(Vector2d center) =>
+            new(new NavigationPose2D(center, default), NavigationSupportStatus.NotApplicable);
+
+        void Frame(Vector2d waypoint, Vector2d expected, bool stationary = false, bool reject = false)
+        {
+            context.Simulate();
+            var origin = steering.Pose.Center;
+            var proposal = steering.PrepareStep(stationary ? Fixed64.Zero : Fixed64.Quarter);
+            host.PrepareFrameMotion(default(TrekRequest2D).WithRate(stationary ? TrekRate.Stationary : TrekRate.Fast));
+            Assert.Equal(waypoint - origin, steering.PreparedHeading);
+            Assert.Equal(host.Motor.PreparedTravelHeading, steering.PreparedHeading);
+            Assert.Equal(expected, proposal);
+            Assert.Equal(host.Request.Target.Center, proposal);
+            Assert.Equal(origin, steering.Pose.Center);
+            Assert.Equal(host.GuidanceStatus, steering.GuidanceStatus);
+
+            var accepted = reject ? origin : proposal;
+            steering.CommitStep(At(accepted));
+            host.Accept(accepted);
+            host.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(accepted, steering.Pose.Center);
+            Assert.Equal(host.Pose, steering.Pose);
+            Assert.Equal(NavigationGuideStatus.Success, steering.GuidanceStatus);
+            Assert.Equal(host.GuidanceStatus, steering.GuidanceStatus);
+            Assert.Equal(accepted == end, steering.HasArrived);
+            Assert.Equal(host.HasArrived, steering.HasArrived);
+        }
+    }
+
+    [Fact]
+    public void StandaloneSteeringRejectsInvalidBindingsAndInstalledCommands()
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        var installed = host.Steering;
+        var initial = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NotApplicable);
+        Assert.Equal(host.GlobalId, installed.GlobalId);
+        Assert.Equal(host.NavigationProfile, installed.NavigationProfile);
+        Assert.Throws<ArgumentException>(() => new NavSteering2D(context, "plane", Guid.Empty, initial, host.NavigationProfile));
+        Assert.Throws<ArgumentException>(() => new NavSteering2D(context, "absent", host.GlobalId, initial, host.NavigationProfile));
+        Assert.Throws<ArgumentException>(() => new NavSteering2D(context, "plane", host.GlobalId, initial,
+            host.NavigationProfile, TraversalMedium.Gas));
+
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+        Assert.Throws<InvalidOperationException>(() => installed.PrepareStep(Fixed64.One));
+        Assert.Throws<InvalidOperationException>(installed.Dispose);
+        context.Simulate();
+        host.PrepareFrameMotion();
+        Assert.True(installed.HasPreparedStep);
+        Assert.Throws<InvalidOperationException>(installed.CancelGuidance);
+        Assert.Throws<InvalidOperationException>(() => installed.CommitStep(initial));
+        Assert.Throws<InvalidOperationException>(installed.AbortStep);
+        host.AbortFrameMotion();
+        Assert.False(installed.HasPreparedStep);
+        Assert.Equal(NavigationGuideStatus.Success, installed.GuidanceStatus);
+        context.LateSimulate();
+    }
+
+    [Fact]
+    public void StandaloneSteeringAbortAndStaleCommitKeepTheAcceptedOrigin()
+    {
+        using var context = CreateScene(portal: false);
+        var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
+        var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
+            default, default, default, default, TraversalMedia.Solid, TraversalCapability.None);
+        using var steering = new NavSteering2D(context, "plane", Guid.Parse("95c55267-c262-411b-9ad0-93482160d35d"),
+            initial, profile);
+        steering.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success,
+            steering.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.FlowField, Budget));
+        Assert.Throws<ArgumentOutOfRangeException>(() => steering.PrepareStep(-Fixed64.One));
+        Assert.Throws<InvalidOperationException>(() => steering.CommitStep(initial));
+
+        context.Simulate();
+        var step = steering.PrepareStep(Fixed64.Half);
+        Assert.Equal(Vector2d.Right * Fixed64.Half, step);
+        Assert.Throws<InvalidOperationException>(() => steering.PrepareStep(default));
+        Assert.Throws<InvalidOperationException>(steering.CancelGuidance);
+        steering.AbortStep();
+        Assert.False(steering.HasPreparedStep);
+        Assert.Equal(Vector2d.Zero, steering.PreparedHeading);
+        Assert.Throws<InvalidOperationException>(() => steering.PrepareStep(Fixed64.One));
+        context.LateSimulate();
+
+        context.Simulate();
+        Assert.Equal(step, steering.PrepareStep(Fixed64.Half));
+        context.LateSimulate();
+        context.Simulate();
+        Assert.Throws<InvalidOperationException>(() => steering.CommitStep(initial));
+        steering.AbortStep();
+        Assert.Equal(initial.Accepted, steering.Pose);
+        Assert.Equal(step, steering.PrepareStep(Fixed64.Half));
+        context.World.Reset();
+        Assert.False(steering.HasPreparedStep);
+        Assert.Throws<InvalidOperationException>(() => steering.CommitStep(initial));
+        Assert.Null(steering.GuidanceStatus);
+        context.LateSimulate();
+        context.Reset();
+        Assert.Throws<InvalidOperationException>(() => steering.PrepareStep(Fixed64.One));
+        context.World.Dispose();
+        Assert.Throws<InvalidOperationException>(steering.CancelGuidance);
+        context.Dispose();
+        Assert.Throws<ObjectDisposedException>(steering.CancelGuidance);
+        steering.Dispose();
+        Assert.Throws<ObjectDisposedException>(steering.CancelGuidance);
+    }
+
+    [Fact]
+    public void StandaloneSteeringCancelReleasesScheduledWorkAndGroupMembership()
+    {
+        using var context = CreateScene(portal: false);
+        var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
+            default, default, default, default, TraversalMedia.Solid, TraversalCapability.None);
+        var initial = new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable);
+        using var steering = new NavSteering2D(context, "plane", Guid.Parse("daca9863-d889-4a23-923e-283e0d9788a4"),
+            initial, profile);
+        steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        Assert.Equal(NavigationGuideStatus.Pending, steering.ApplyGuidedTrekRequest(
+            Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 7));
+        Assert.Equal(7, steering.MovementGroupId);
+        steering.CancelGuidance();
+        Assert.Equal(-1, steering.MovementGroupId);
+        context.Simulate();
+        Assert.Equal(initial.Accepted.Center, steering.PrepareStep(Fixed64.One));
+        steering.CommitStep(initial);
+        context.LateSimulate();
+        Assert.Null(steering.GuidanceStatus);
+        Assert.False(steering.HasArrived);
+    }
+}

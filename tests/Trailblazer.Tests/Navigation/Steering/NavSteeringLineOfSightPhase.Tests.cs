@@ -408,11 +408,11 @@ public sealed partial class NavSteeringLineOfSightPhaseTests : IDisposable
     {
         (Vector3d start, _, Vector3d end) = PublishLine(Fixed64.Zero);
         NavigationAgentProfile profile = CreateProfile();
-        TestNavigator navigator = CreateNavigator(start, profile);
-        NavSteering steering = TestRequire.NotNull(navigator.Steering);
+        var actor = new MockSteerAgent(start) { NavigationProfile = profile };
+        var steering = new NavSteering(TestWorld.Context);
         steering.ConfigurePathRechecks(16, 15);
-        navigator.ApplyGuidedTrekRequest(CreateQuery(start, end, profile, PathAlgorithm.AStar));
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.ApplyGuidedTrekRequest(CreateQuery(start, end, profile, PathAlgorithm.AStar), actor, TraversalMedium.Solid);
+        steering.GetHeading(actor, out _).Should().Be(Vector3d.Right);
         steering.HasLineOfSightPath.Should().BeTrue();
 
         using var reboundWorld = new GridWorld();
@@ -427,13 +427,13 @@ public sealed partial class NavSteeringLineOfSightPhaseTests : IDisposable
 
         steering.BindContext(reboundContext);
         steering.ConfigurePathRechecks(16, 14);
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.GetHeading(actor, out _).Should().Be(Vector3d.Right);
 
         steering.PathRecheckCooldownFrames.Should().Be(16);
         steering.PathRecheckPhase.Should().Be(14);
         steering.HasLineOfSightPath.Should().BeFalse();
         steering.HasNavigationGuidance.Should().BeTrue();
-        navigator.Reset();
+        steering.StopMove();
     }
 
     [Fact]

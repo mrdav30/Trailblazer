@@ -135,6 +135,7 @@ public abstract partial class Navigator
             _motionConsumed = false;
             _position = position;
             _lastPosition = lastPosition;
+            LastStepOutcome = default;
             _rotation = rotation;
             _velocity = velocity;
             _speed = speed;
@@ -164,7 +165,7 @@ public abstract partial class Navigator
         if (isLoading)
         {
             TrailblazerWorldContext context = RequireContext();
-            _pendingTransition = null;
+            _acceptedTransitionLanding = false;
             _steering?.RestoreQueryFromLoadedSession(restoredQuery);
 
             Forward = Rotation != FixedQuaternion.Identity
@@ -175,7 +176,7 @@ public abstract partial class Navigator
             _isInitialized = Motor != null;
 
             _steering?.BindContext(context);
-            _steering?.BindPendingTransitionOwner(this);
+            _steering?.BindNavigator(this);
 
             _motor?.BindMotorContext(context);
 

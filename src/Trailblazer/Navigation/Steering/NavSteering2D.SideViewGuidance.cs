@@ -156,15 +156,10 @@ public sealed partial class NavSteering2D
             return RejectPlanarStage(NavigationGuideStatus.InvalidStart);
         if (!TryGetStepTarget(end, travel, out var bounded, out var distance, out var heading))
             return RejectPlanarStage(NavigationGuideStatus.CostOverflow);
-        if (bounded == Pose.Center && bounded != end)
-        {
-            if (!_requiresConnector)
-                PreparedHeading = heading;
-            GuidanceStatus = NavigationGuideStatus.Pending;
-            return false;
-        }
+        // A stationary rider still needs a fair proof before aiming back at the source.
+        bool stationary = bounded == Pose.Center && bounded != end;
         bool onRemainingSegment = exactOrigin && PlanarMotion.IsOnSegment(Pose.Center, end, bounded);
-        bool rounded = !onRemainingSegment;
+        bool rounded = !stationary && !onRemainingSegment;
         Vector2d stepTarget = bounded;
         if (rounded && bounded != end)
             bounded = RoundSideViewTarget(start, end, distance);
@@ -196,8 +191,10 @@ public sealed partial class NavSteering2D
             }
         }
 
-        GuidanceStatus = NavigationGuideStatus.Success;
         PreparedHeading = heading;
+        GuidanceStatus = stationary ? NavigationGuideStatus.Pending : NavigationGuideStatus.Success;
+        if (stationary)
+            return false;
         center = bounded;
         _mayAdvance = center == end;
         if (_mayAdvance && !target.IsSideViewStepBend)
@@ -259,13 +256,11 @@ public sealed partial class NavSteering2D
         return rounded;
     }
 
-    private void CommitSideViewStage(NavigationGuideLease guide, bool acceptedTarget,
-        Vector2d previousCenter, Vector2d requestedCenter, string? acceptedMapId, bool? acceptedRegionalSegment)
+    private void CommitSideViewStage(NavigationGuideLease guide, Vector2d previousCenter, string? acceptedMapId)
     {
-        if (!_mayAdvance || !acceptedTarget)
+        if (!_mayAdvance || LastStepOutcome != NavigationStepOutcome.Accepted)
         {
-            if (_sideViewStagePrepared && IsGrounded
-                && IsAcceptedRegionalArrival(guide, acceptedMapId, acceptedRegionalSegment))
+            if (_sideViewStagePrepared && IsGrounded && IsAcceptedRegionalArrival(guide, acceptedMapId))
             {
                 var arrivalStatus = guide.TryAdvanceStep();
                 ApplyGuideStatus(arrivalStatus);
@@ -281,7 +276,7 @@ public sealed partial class NavSteering2D
             // Snapshot pressure can delay validation without invalidating an accepted clip.
             if (_sideViewStagePrepared)
             {
-                _sideViewContinuesStage = acceptedRegionalSegment ?? PlanarMotion.IsOnSegment(previousCenter, requestedCenter, Pose.Center);
+                _sideViewContinuesStage = LastStepOutcome != NavigationStepOutcome.Deflected;
                 if (!_sideViewContinuesStage)
                     RejectPlanarStage(NavigationGuideStatus.InvalidStart);
             }

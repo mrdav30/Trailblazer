@@ -59,7 +59,7 @@ public abstract partial class Navigator
         if (replacement == _navigationProfile)
             return NavigationProfileReplacementStatus.Unchanged;
 
-        if (_pendingTransition.HasValue)
+        if (PendingTransition.HasValue)
             return NavigationProfileReplacementStatus.ActionInProgress;
 
         if (!TryGetProfileReplacementPositions(

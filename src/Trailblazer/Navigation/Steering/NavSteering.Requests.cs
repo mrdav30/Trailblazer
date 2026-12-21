@@ -16,15 +16,17 @@ namespace Trailblazer.Navigation.Steering;
 /// <content>Manages requested destinations, commands, and guide request state.</content>
 public partial class NavSteering
 {
-    // Only standalone requests need their own actor identity and held instruction.
-    // A Navigator supplies these already. Reuse storage on subsequent treks.
-    private sealed class StandaloneSession
-    {
-        internal Guid ActorId;
-        internal NavigationTransitionInstruction? Pending;
-    }
+    private Guid _standaloneActorId;
+    private bool _sampling;
 
-    private StandaloneSession? _standalone;
+    /// <summary>The exact action held for this actor until completion, cancellation or invalidation.</summary>
+    public NavigationTransitionInstruction? PendingTransition { get; private set; }
+
+    internal void RequireIdleSession()
+    {
+        ChronicleGuard.ThrowIfTrue(_sampling, message: "Finish sampling this heading before changing the steering session.");
+        _navigator?.RequireIdleGuidance();
+    }
 
     /// <summary>Starts or replaces a standalone trek from the actor's accepted foot and medium.</summary>
     /// <remarks>
@@ -42,7 +44,7 @@ public partial class NavSteering
         profile.Validate(nameof(vessel));
         ValidateGuidedQuery(query, profile, FootPosition(vessel), medium);
         ValidateActor(vessel, profile);
-        (_standalone ??= new StandaloneSession()).ActorId = vessel.GlobalId;
+        _standaloneActorId = vessel.GlobalId;
         ApplyPathQuery(query, groupId);
     }
 
@@ -54,16 +56,17 @@ public partial class NavSteering
 
     private void RequireStandalone()
     {
-        ChronicleGuard.ThrowIfTrue(_pendingTransitionOwner != null, message: "Use the owning Navigator for guided treks.");
+        ChronicleGuard.ThrowIfTrue(_navigator != null, message: "Use the owning Navigator for guided treks.");
+        RequireIdleSession();
         ResolveContext();
     }
 
     private void ValidateVessel(ISteer vessel)
     {
         ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
-        ChronicleGuard.ThrowIfArgument(_pendingTransitionOwner != null && !ReferenceEquals(_pendingTransitionOwner, vessel),
+        ChronicleGuard.ThrowIfArgument(_navigator != null && !ReferenceEquals(_navigator, vessel),
             nameof(vessel), "Only the owning Navigator may supply actor state to an installed session.");
-        if (_standalone != null && _currentQuery.HasValue)
+        if (_standaloneActorId != Guid.Empty && _currentQuery.HasValue)
         {
             ValidateActor(vessel, _currentQuery.Value.Agent);
             ResolveContext();
@@ -73,7 +76,7 @@ public partial class NavSteering
     private void ValidateActor(ISteer vessel, in NavigationAgentProfile profile)
     {
         ChronicleGuard.ThrowIfArgument(vessel.GlobalId == Guid.Empty
-            || (_standalone != null && _currentQuery.HasValue && _standalone.ActorId != vessel.GlobalId),
+            || (_standaloneActorId != Guid.Empty && _currentQuery.HasValue && _standaloneActorId != vessel.GlobalId),
             nameof(vessel), "Use the same nonempty actor ID throughout a trek.");
         ChronicleGuard.ThrowIfArgument(vessel.NavigationProfile != profile
             || vessel.BodyShape != profile.Shape || vessel.Radius != profile.Shape.Radius,
@@ -140,16 +143,17 @@ public partial class NavSteering
     /// <param name="groupId">A non-negative group identifier. Negative values remove the current group assignment.</param>
     public void AddToMovementGroup(int groupId)
     {
+        RequireIdleSession();
         if (groupId < 0)
         {
-            LeaveMovementGroup();
+            ReleaseGroup();
             return;
         }
 
         if (MovementGroupID >= 0 && MovementGroupID != groupId)
-            LeaveMovementGroup();
+            ReleaseGroup();
 
-        MovementGroupID = groupId;
+        _movementGroupSession.GroupId = groupId;
         _movementGroupMode = MovementGroupTravelMode.Individual;
     }
 
@@ -158,8 +162,14 @@ public partial class NavSteering
     /// </summary>
     public void LeaveMovementGroup()
     {
+        RequireIdleSession();
+        ReleaseGroup();
+    }
+
+    private void ReleaseGroup()
+    {
         RemoveMovementGroupSession();
-        MovementGroupID = -1;
+        _movementGroupSession.GroupId = -1;
         _movementGroupSession.GroupIndex = -1;
         _movementGroupMode = MovementGroupTravelMode.None;
         _destination = _requestedDestination;
@@ -176,6 +186,7 @@ public partial class NavSteering
     /// <param name="vessel">The owning Navigator or the standalone actor whose position, radius and ID seed the coordinator.</param>
     public void PrewarmMovementGroup(ISteer vessel)
     {
+        RequireIdleSession();
         ValidateVessel(vessel);
 
         if (!ShouldMove || !IsInGroup)

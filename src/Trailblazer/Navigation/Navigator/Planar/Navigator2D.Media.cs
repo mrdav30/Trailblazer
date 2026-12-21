@@ -22,10 +22,10 @@ public abstract partial class Navigator2D
     private Vector2d PrepareVolumeFrame(in TrekRequest2D input)
     {
         Steering.AdvanceAcquisition();
-        if (Steering.TrySampleVolume(AdmitsVolume(CurrentMedium, input.FlightGranted), out var step))
+        if (Steering.TrySampleVolume(AdmitsVolume(CurrentMedium, input.FlightGranted), out var step, out var delta, out var length))
         {
-            var target = _motor.PrepareVolumeTarget(input, step.Position.ToVector2d(), CurrentMedium == TraversalMedium.Liquid);
-            if (Steering.TryProveVolume(step, target))
+            var target = _motor.PrepareVolumeTarget(input, delta, length, CurrentMedium == TraversalMedium.Liquid);
+            if (Steering.TryProveVolume(step, delta, target))
                 return target;
             _motor.DiscardVolumeTarget();
         }

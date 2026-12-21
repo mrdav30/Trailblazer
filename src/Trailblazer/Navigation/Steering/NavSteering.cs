@@ -166,6 +166,7 @@ public partial class NavSteering : IRecordable
     /// </exception>
     public void ConfigurePathRechecks(int intervalFrames, int? phase = null)
     {
+        RequireIdleSession();
         NavigationFramePhase.ValidateConfiguration(intervalFrames, phase);
 
         if (_pathRecheckCooldownFrames == intervalFrames
@@ -243,7 +244,7 @@ public partial class NavSteering : IRecordable
 
     private NavigationFlowFieldLease? _navigationFlowFieldLease;
 
-    private Navigator? _pendingTransitionOwner;
+    private Navigator? _navigator;
 
     /// <inheritdoc cref="_shouldMove"/>
     public bool ShouldMove => _shouldMove;
@@ -289,20 +290,20 @@ public partial class NavSteering : IRecordable
     /// <inheritdoc cref="_isAtDestination"/>
     public bool IsAtDestination => _isAtDestination;
 
-    internal void BindPendingTransitionOwner(Navigator owner)
+    internal void BindNavigator(Navigator owner)
     {
         ChronicleGuard.ThrowIfTrue(
-            _pendingTransitionOwner != null
-            && !ReferenceEquals(_pendingTransitionOwner, owner),
-            message: "NavSteering is already bound to a different pending-transition owner.");
+            _navigator != null
+            && !ReferenceEquals(_navigator, owner),
+            message: "NavSteering is already bound to another Navigator.");
 
-        _pendingTransitionOwner = owner;
+        _navigator = owner;
     }
 
-    internal void UnbindPendingTransitionOwner(Navigator owner)
+    internal void UnbindNavigator(Navigator owner)
     {
-        if (ReferenceEquals(_pendingTransitionOwner, owner))
-            _pendingTransitionOwner = null;
+        if (ReferenceEquals(_navigator, owner))
+            _navigator = null;
     }
 
     #endregion
@@ -443,12 +444,13 @@ public partial class NavSteering : IRecordable
     /// </remarks>
     public void BindContext(TrailblazerWorldContext context)
     {
+        RequireIdleSession();
         TrailblazerWorldContext.ThrowIfUnusable(context);
 
         if (ReferenceEquals(_context, context))
             return;
 
-        ChronicleGuard.ThrowIfTrue(_pendingTransitionOwner != null,
+        ChronicleGuard.ThrowIfTrue(_navigator != null,
             message: "An installed steering session belongs to its Navigator.");
 
         if (_context != null)
@@ -478,7 +480,7 @@ public partial class NavSteering : IRecordable
     public int MovementGroupID
     {
         get => _movementGroupSession.GroupId;
-        set => _movementGroupSession.GroupId = value;
+        set => AddToMovementGroup(value);
     }
 
     /// <summary>

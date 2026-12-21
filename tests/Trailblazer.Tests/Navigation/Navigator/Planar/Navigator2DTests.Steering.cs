@@ -70,6 +70,90 @@ public sealed partial class Navigator2DTests
         }
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void TopDownPreviewRetiresOnlyAfterOnSegmentProgress(PathAlgorithm algorithm)
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        using var direct = new NavSteering2D(context, "plane", Guid.Parse("e64083b2-262b-40e8-938d-a0d9bcc04fda"),
+            At(default), host.NavigationProfile);
+        host.ConfigurePathRechecks(1, 0);
+        direct.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, algorithm, Budget));
+        Assert.Equal(NavigationGuideStatus.Success, direct.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, algorithm, Budget));
+        int changes = 0;
+        host.CommittedCellChanged += _ => changes++;
+        var quarter = Vector2d.Right * Fixed64.Quarter;
+        var offset = Vector2d.Forward * Fixed64.Eighth;
+
+        Step(quarter, offset, NavigationStepOutcome.Deflected);
+        Step(default, default, NavigationStepOutcome.Accepted);
+        Step(quarter, quarter * Fixed64.Half, NavigationStepOutcome.Clipped);
+
+        // The preview retired the starting anchor. Abort must retain this progress and the last outcome.
+        context.Simulate();
+        var retry = direct.PrepareStep(Fixed64.Quarter);
+        host.PrepareFrameMotion();
+        Assert.Equal(quarter + quarter * Fixed64.Half, retry);
+        Assert.Equal(retry, host.Request.Target.Center);
+        direct.AbortStep();
+        host.AbortFrameMotion();
+        context.LateSimulate();
+        Assert.Equal(NavigationStepOutcome.Clipped, direct.LastStepOutcome);
+        Assert.Equal(direct.LastStepOutcome, host.LastStepOutcome);
+        Assert.Equal(1, changes);
+
+        Step(retry, quarter * Fixed64.Half, NavigationStepOutcome.Blocked);
+        Step(retry, retry, NavigationStepOutcome.Accepted);
+        Step(retry + quarter, retry + quarter, NavigationStepOutcome.Accepted);
+        Step(retry + quarter * Fixed64.Two, retry + quarter * Fixed64.Two, NavigationStepOutcome.Accepted);
+        Step(Vector2d.Right, Vector2d.Right, NavigationStepOutcome.Accepted);
+        Assert.True(direct.HasArrived);
+        Assert.True(host.HasArrived);
+        Assert.Equal(2, changes);
+
+        static NavigationMotionResult2D At(Vector2d point) =>
+            new(new NavigationPose2D(point, default), NavigationSupportStatus.NotApplicable);
+
+        void Step(Vector2d expected, Vector2d accepted, NavigationStepOutcome outcome)
+        {
+            context.Simulate();
+            Assert.Equal(expected, direct.PrepareStep(Fixed64.Quarter));
+            host.PrepareFrameMotion();
+            Assert.Equal(expected, host.Request.Target.Center);
+            Assert.Equal(direct.PreparedHeading, host.Steering.PreparedHeading);
+            direct.CommitStep(At(accepted));
+            host.Accept(accepted);
+            host.CommitFrameMotion();
+            context.LateSimulate();
+            Assert.Equal(outcome, host.LastStepOutcome);
+            Assert.Equal(outcome, direct.LastStepOutcome);
+            Assert.Equal(accepted, direct.Pose.Center);
+            Assert.Equal(accepted, host.Pose.Center);
+            Assert.Equal(NavigationGuideStatus.Success, direct.GuidanceStatus);
+            Assert.Equal(host.GuidanceStatus, direct.GuidanceStatus);
+        }
+    }
+
+    [Fact]
+    public void OnePlanarActorCannotOwnTwoSteeringSessionsInTheSameWorld()
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        var initial = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NotApplicable);
+        var id = host.GlobalId;
+        var profile = host.NavigationProfile;
+        Assert.Throws<InvalidOperationException>(() => new NavSteering2D(context, "plane", id, initial, profile));
+        host.Dispose();
+        using var standalone = new NavSteering2D(context, "plane", id, initial, profile);
+        Assert.Throws<InvalidOperationException>(() => new Host(context, default, profile.Radius));
+        standalone.Dispose();
+        using var rebound = new Host(context, default, profile.Radius);
+        Assert.Equal(id, rebound.Steering.GlobalId);
+    }
+
     [Fact]
     public void StandaloneSteeringRejectsInvalidBindingsAndInstalledCommands()
     {

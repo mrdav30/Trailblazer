@@ -60,13 +60,11 @@ public sealed partial class NavSteering2D
         return !_requiresConnector && guide.TryGetNextOrdinaryStep(out address, out center);
     }
 
-    private bool CommitVisibleLeg(NavigationTopDownGuideLease guide, bool acceptedRequestedTarget,
-        Vector2d previousCenter, bool acceptedGuidedSegment, ref bool reachedTarget)
+    private bool CommitVisibleLeg(NavigationGuideLease guide, ref bool reachedTarget)
     {
-        if (_preparedVisibleAnchor is not Vector2d next || Pose.Center == previousCenter)
-            return true;
-        // Only a clipped point on the proved segment can retire the source waypoint.
-        if (!acceptedGuidedSegment)
+        // Retire the previewed source only after positive travel along its proved segment.
+        if (_preparedVisibleAnchor is not Vector2d next ||
+            LastStepOutcome is NavigationStepOutcome.Blocked or NavigationStepOutcome.Deflected)
             return true;
         NavigationGuideStatus status = guide.TryAdvanceStep();
         if (status != NavigationGuideStatus.Success)
@@ -74,7 +72,7 @@ public sealed partial class NavSteering2D
             ApplyGuideStatus(status);
             return false;
         }
-        reachedTarget = acceptedRequestedTarget && Pose.Center == next;
+        reachedTarget = LastStepOutcome == NavigationStepOutcome.Accepted && Pose.Center == next;
         return true;
     }
 }

@@ -984,6 +984,11 @@ public class NavigatorTests : IDisposable
         AwaitScheduled();
         navigator.Simulate();
         navigator.PendingTransition.Should().NotBeNull();
+        var held = navigator.PendingTransition;
+        navigator.AbortFrameMotion();
+        navigator.Steering!.ConfigurePathRechecks(7, 3);
+        navigator.Steering.PathRecheckPhase.Should().Be(3);
+        navigator.PendingTransition.Should().Be(held);
 
         navigator.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Moderate);
 
@@ -1283,10 +1288,14 @@ public class NavigatorTests : IDisposable
             .Should().Be(Vector3d.Zero);
         repeatedPending.Should().Be(pending);
 
+        // Reading the installed session cannot hide the handoff from its controller.
+        navigator.PendingTransition.Should().Be(pending);
         navigator.SetTestPosition(sourceAction + rootOffset - Vector3d.Right * Fixed64.Quarter);
+        // Once handed off, displacement belongs to the host action. Do not steer back to its source.
         steering.GetHeading(navigator, out NavigationTransitionInstruction? displacedPending)
-            .Should().Be(Vector3d.Right);
-        displacedPending.Should().BeNull();
+            .Should().Be(Vector3d.Zero);
+        displacedPending.Should().Be(pending);
+        navigator.Reset();
     }
 
     [Theory]
@@ -1396,10 +1405,10 @@ public class NavigatorTests : IDisposable
             new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 32),
             allowTransitions: true);
         target.ApplyGuidedTrekRequest(query);
-        target.Simulate();
-        NavigationTransitionInstruction pending = target.PendingTransition!.Value;
         NavSteering steering = TestRequire.NotNull(target.Steering);
         steering.ConfigurePathRechecks(7, 3);
+        target.Simulate();
+        NavigationTransitionInstruction pending = target.PendingTransition!.Value;
         NavMotor motor = TestRequire.NotNull(target.Motor);
         steering.HasNavigationGuidance.Should().BeTrue();
 

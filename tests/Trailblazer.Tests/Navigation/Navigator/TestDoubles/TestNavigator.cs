@@ -53,6 +53,8 @@ internal sealed class TestNavigator : Navigator
     public void AcceptRotation(FixedQuaternion accepted, bool collision = false) =>
         CommitResolvedMotion(RequestedFramePosition, _positionDelta, accepted, collision);
 
+    public void AcceptPosition(Vector3d accepted) => CommitResolvedMotion(accepted, _positionDelta);
+
     public TrekRequest FrameRequest => _frameRequest;
 
     public TrekCondition FrameCondition => _frameCondition;

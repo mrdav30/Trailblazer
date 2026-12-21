@@ -41,7 +41,7 @@ public sealed partial class NavSteering2D : IDisposable
     {
         initialState.Validate(profile.Mode);
         SampleContact(initialState);
-        _resetHook = context.RegisterOnReset($"NavSteering2D:{globalId:N}", 0, Reset);
+        _resetHook = context.RegisterOnReset(ResetOwner, 0, Reset);
         context.World.OnReset += Reset;
     }
 
@@ -92,6 +92,9 @@ public sealed partial class NavSteering2D : IDisposable
     /// <remarks>This is a direction for aiming, not a certified movement target. It can be nonzero at rest.</remarks>
     public Vector2d PreparedHeading { get; private set; }
 
+    // Both entry points reserve the same identity without a second membership table.
+    internal string ResetOwner => $"Navigator2D:{GlobalId:N}";
+
     internal NavigationPlanarBinding Binding => _binding;
     internal string CurrentMapId => _acceptedMapId ?? _mapId;
 
@@ -120,6 +123,7 @@ public sealed partial class NavSteering2D : IDisposable
     {
         ResetGuidance();
         ClearStep();
+        LastStepOutcome = default;
         _acceptedMapId = null;
         IsGrounded = false;
         _wet = false;

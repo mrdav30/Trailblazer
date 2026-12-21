@@ -26,13 +26,16 @@ public sealed class StandaloneNavSteeringTests
         public Fixed64 StuckThresholdSpeed { get; set; }
     }
 
-    [Fact]
-    public void AStoppedVehicleAndNavigatorReadTheSameBendAfterARejectedStep()
+    [Theory]
+    [InlineData(2, PathAlgorithm.AStar)]
+    [InlineData(3, PathAlgorithm.AStar)]
+    [InlineData(3, PathAlgorithm.FlowField)]
+    public void AStoppedVehicleAndNavigatorReadTheSameBendAfterARejectedStep(int speed, PathAlgorithm algorithm)
     {
         using var context = PathTestFactory.CreateContextWithGrid();
         context.SetFrameRate(4);
         context.Forces.GravityForce = Fixed64.Zero;
-        var query = Publish(context);
+        var query = Publish(context, ordinary: algorithm);
         var vehicle = new Vehicle(query);
         var steering = new NavSteering(context) { WaypointTolerance = Fixed64.Zero, BrakingPower = (Fixed64)32 };
         steering.ApplyGuidedTrekRequest(query, vehicle, TraversalMedium.Solid);
@@ -47,7 +50,7 @@ public sealed class StandaloneNavSteeringTests
         navigator.ConstrainTestMotionToSurface(query.Start.Position.Y);
         navigator.Turning!.CanTurn = false;
         var move = navigator.Motor!.Handler.Move;
-        move.MaxFastSpeed = move.MaxSidewaysSpeed = Fixed64.Two;
+        move.MaxFastSpeed = move.MaxSidewaysSpeed = (Fixed64)speed;
         navigator.Steering!.WaypointTolerance = Fixed64.Zero;
         navigator.Steering.BrakingPower = steering.BrakingPower;
         navigator.ApplyGuidedTrekRequest(query, TrekRate.Stationary);
@@ -66,12 +69,18 @@ public sealed class StandaloneNavSteeringTests
             var start = vehicle.Position;
             Step(Vector3d.Right, Fixed64.Zero);
             navigator.SetGuidedTrekRate(TrekRate.Fast);
-            Step(Vector3d.Right, Fixed64.Half, reject: true);
+            // A* visits the shared face first. Flow steers toward the next cell center.
+            bool flow = algorithm == PathAlgorithm.FlowField;
+            var first = flow ? Fixed64.FromFraction(3, 4) : Fixed64.Half;
+            Step(Vector3d.Right, first, reject: true);
             Assert.Equal(start, vehicle.Position);
-            Step(Vector3d.Right, Fixed64.Half);
-            Step(Vector3d.Right, Fixed64.Half);
-            Step(Vector3d.Forward, Fixed64.Half);
-            Step(Vector3d.Forward, Fixed64.Half);
+            Step(Vector3d.Right, first, clip: speed == 3);
+            if (speed == 3)
+                Step(Vector3d.Right, flow ? Fixed64.FromFraction(5, 8) : Fixed64.Quarter);
+            if (!flow)
+                Step(Vector3d.Right, Fixed64.Half);
+            Step(Vector3d.Forward, first);
+            Step(Vector3d.Forward, Fixed64.One - first);
             Step(Vector3d.Zero, Fixed64.Zero);
             Assert.Equal(query.End.Position, navigator.FootPosition);
             Assert.True(steering.IsAtDestination);
@@ -83,28 +92,39 @@ public sealed class StandaloneNavSteeringTests
             navigator.Reset();
         }
 
-        void Step(Vector3d expected, Fixed64 limit, bool reject = false)
+        void Step(Vector3d expected, Fixed64 limit, bool reject = false, bool clip = false)
         {
             context.Simulate();
             var heading = steering.GetHeading(vehicle, out var action);
             Assert.Null(action);
             Assert.Equal(expected, heading);
-            var proposed = vehicle.Position + heading * limit;
+            var distance = limit == Fixed64.Zero ? Fixed64.Zero : (Fixed64)speed * context.DeltaTime;
+            if (steering.ApproachTarget is Vector3d target)
+            {
+                var foot = vehicle.Position - Vector3d.Up * vehicle.BodyShape.RootToFootOffsetY;
+                distance = FixedMath.Min(distance, (target - foot).Magnitude);
+            }
+            // A 3/4-unit stride would overshoot the bend, especially after clipping.
+            var proposed = vehicle.Position + heading * distance;
+            Assert.Equal(vehicle.Position + expected * limit, proposed);
             navigator.Simulate();
             Assert.Equal(navigator.FrameRequest.Direction, heading);
             Assert.Equal(navigator.RequestedFramePosition, proposed);
             Assert.Equal(navigator.Steering.LastAcquisitionStatus, steering.LastAcquisitionStatus);
             Assert.Equal(navigator.Steering.IsAtDestination, steering.IsAtDestination);
             Assert.Equal(navigator.Steering.DistanceToTarget, steering.DistanceToTarget);
-            Assert.Equal(navigator.Steering.TransitionApproachTarget, steering.TransitionApproachTarget);
+            Assert.Equal(navigator.Steering.ApproachTarget, steering.ApproachTarget);
             var accepted = reject ? vehicle.Position : proposed;
+            if (clip)
+                accepted = (accepted + vehicle.Position) * Fixed64.Half;
             var velocity = (accepted - vehicle.Position) * context.InvDeltaTime;
             vehicle.Acceleration = (velocity - vehicle.Velocity) * context.InvDeltaTime;
             vehicle.Velocity = velocity;
             vehicle.Position = accepted;
-            navigator.ResolveAcceptedFramePosition(accepted);
-            navigator.CommitFrameMotion();
+            navigator.AcceptPosition(accepted);
             Assert.Equal(navigator.Position, vehicle.Position);
+            Assert.Equal(reject ? NavigationStepOutcome.Blocked
+                : clip ? NavigationStepOutcome.Clipped : NavigationStepOutcome.Accepted, navigator.LastStepOutcome);
             context.LateSimulate();
         }
     }
@@ -176,7 +196,7 @@ public sealed class StandaloneNavSteeringTests
             context.Simulate();
             Assert.Equal(Vector3d.Zero, steering.GetHeading(actor, out var repeated));
             Assert.Equal(held, repeated);
-            Assert.Null(steering.TransitionApproachTarget);
+            Assert.Null(steering.ApproachTarget);
             Assert.Equal(NavigationGuideStatus.Success, Complete());
             Assert.Equal(TraversalMedium.Gas, steering.CurrentQuery!.Value.Traversal.StartMedium);
             Assert.Equal(NavigationGuideStatus.Stale, Complete());
@@ -189,7 +209,7 @@ public sealed class StandaloneNavSteeringTests
             steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
             context.Simulate();
             Assert.Equal(Vector3d.Zero, steering.GetHeading(actor, out var instruction));
-            Assert.Null(steering.TransitionApproachTarget);
+            Assert.Null(steering.ApproachTarget);
             context.LateSimulate();
             return Assert.IsType<NavigationTransitionInstruction>(instruction);
         }
@@ -279,7 +299,153 @@ public sealed class StandaloneNavSteeringTests
         context.LateSimulate();
     }
 
-    private static PathQuery Publish(TrailblazerWorldContext context, PathAlgorithm? transition = null)
+    [Fact]
+    public void CancellingAnOrdinaryHeadingCannotSubmitTheOldDirection()
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context);
+        var actor = new Vehicle(query);
+        var steering = new NavSteering(context);
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        steering.Events.OnStartTraversal = requested =>
+        {
+            Assert.Equal(Vector3d.Right, requested);
+            Assert.Throws<InvalidOperationException>(() => steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid));
+            steering.StopMove();
+        };
+        context.Simulate();
+        Assert.Equal(Vector3d.Zero, steering.GetHeading(actor, out _));
+        Assert.Equal(Vector3d.Zero, steering.TargetDirection);
+        Assert.Null(steering.CurrentQuery);
+        context.LateSimulate();
+    }
+
+    [Fact]
+    public void AReplacementInTheStopCallbackOwnsTheNextFrame()
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context);
+        var host = new TestNavigator(context);
+        host.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, new Vehicle(query).Position, query.Agent);
+        host.ApplyGuidedTrekRequest(query);
+        host.Steering!.Events.OnStopMove = () => host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        host.ApplyInputTrekRequest(isRequestingJump: true);
+        Assert.True(host.IsGuided);
+        Assert.Equal(TrekRate.Fast, host.FrameRequest.Rate);
+        Assert.False(host.FrameRequest.IsRequestingJump);
+        context.Simulate();
+        host.Simulate();
+        Assert.Equal(Vector3d.Right, host.FrameRequest.Direction);
+        host.AbortFrameMotion();
+        context.LateSimulate();
+        host.Reset();
+    }
+
+    [Fact]
+    public void ReinitializingRetiresTheOldLeaseAndDetachesItsCallbacks()
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context);
+        var host = new TestNavigator(context);
+        host.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, new Vehicle(query).Position, query.Agent);
+        var first = host.Steering!;
+        host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        context.Simulate();
+        host.Simulate();
+        host.AbortFrameMotion();
+        context.LateSimulate();
+        Assert.True(first.HasNavigationGuidance);
+
+        host.Initialize(new TrekCondition { Medium = TraversalMedium.Solid });
+        Assert.False(first.HasNavigationGuidance);
+        Assert.False(host.IsGuided);
+        Assert.Equal(Vector3d.Zero, host.FrameRequest.Direction);
+        host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        first.StopMove();
+        Assert.True(host.IsGuided);
+        context.Simulate();
+        host.Simulate();
+        Assert.Equal(Vector3d.Right, host.FrameRequest.Direction);
+        host.AbortFrameMotion();
+        context.LateSimulate();
+        host.Reset();
+    }
+
+    [Fact]
+    public void AnInstalledSessionCannotBeResampledOrReplacedDuringMotion()
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context);
+        var host = new TestNavigator(context);
+        Assert.Null(host.PendingTransition);
+        host.Setup(new Vehicle(query).Position, query.Agent, globalId: new Guid(2, 0, 0, new byte[8]));
+        host.Initialize(new TrekCondition { Medium = TraversalMedium.Solid });
+        try
+        {
+            var steering = host.Steering!;
+            steering.MovementGroupID = 2;
+            Assert.Equal(2, steering.MovementGroupID);
+            steering.LeaveMovementGroup();
+            host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+            context.Simulate();
+            host.Simulate();
+            var target = host.RequestedFramePosition;
+            Assert.Throws<InvalidOperationException>(() => steering.GetHeading(host, out _));
+            Assert.Throws<InvalidOperationException>(() => host.ApplyGuidedTrekRequest(query));
+            Assert.Throws<InvalidOperationException>(() => host.ApplyInputTrekRequest());
+            Assert.Throws<InvalidOperationException>(() => steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled));
+            Assert.Throws<InvalidOperationException>(() => steering.ConfigurePathRechecks(4));
+            Assert.Throws<InvalidOperationException>(() => { steering.MovementGroupID = 8; });
+            Assert.False(steering.IsInGroup);
+            Assert.Equal(target, host.RequestedFramePosition);
+            host.AbortFrameMotion();
+            context.LateSimulate();
+            context.Simulate();
+            host.Simulate();
+            Assert.Equal(target, host.RequestedFramePosition);
+            var deflected = host.Position + Vector3d.Forward * Fixed64.Eighth;
+            host.AcceptPosition(deflected);
+            Assert.Equal(NavigationStepOutcome.Deflected, host.LastStepOutcome);
+            Assert.Equal(deflected, host.Position);
+            context.LateSimulate();
+
+            context.Simulate();
+            host.Simulate();
+            Assert.False(steering.IsAtDestination);
+            Assert.True(host.FrameRequest.Direction.Z < Fixed64.Zero);
+            host.AbortFrameMotion();
+            context.LateSimulate();
+            steering.StopMove();
+            context.Simulate();
+            host.Simulate();
+            Assert.Equal(Vector3d.Zero, host.FrameRequest.Direction);
+            host.AbortFrameMotion();
+            context.LateSimulate();
+        }
+        finally { host.Reset(); }
+    }
+
+    [Fact]
+    public void ExplicitArrivalCannotOverwriteTheTrekStartedByAStopCallback()
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context);
+        var actor = new Vehicle(query);
+        var steering = new NavSteering(context);
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        steering.Events.OnStopMove = () => steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        steering.Arrive();
+        Assert.False(steering.IsAtDestination);
+        Assert.True(steering.ShouldMove);
+        steering.Events.OnStopMove = null;
+        context.Simulate();
+        Assert.Equal(Vector3d.Right, steering.GetHeading(actor, out _));
+        steering.StopMove();
+        context.LateSimulate();
+    }
+
+    private static PathQuery Publish(TrailblazerWorldContext context, PathAlgorithm? transition = null,
+        PathAlgorithm ordinary = PathAlgorithm.AStar)
     {
         var grid = new GridConfiguration(new Vector3d(-4, -4, -4), new Vector3d(8, 8, 8));
         Assert.True(grid.TryNormalize(out var binding));
@@ -307,7 +473,7 @@ public sealed class StandaloneNavSteeringTests
         return new PathQuery(new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, start), "vehicle"),
             new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, end), "vehicle"), profile, policy.Key,
             new TraversalIntent(TraversalMedium.Solid, transition.HasValue ? TraversalMedia.Gas : TraversalMedia.Solid),
-            transition ?? PathAlgorithm.AStar, new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 0),
+            transition ?? ordinary, new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 0),
             allowTransitions: transition.HasValue);
     }
 }

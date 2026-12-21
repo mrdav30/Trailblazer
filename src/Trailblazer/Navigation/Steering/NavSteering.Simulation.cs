@@ -15,9 +15,9 @@ namespace Trailblazer.Navigation.Steering;
 /// <content>Advances steering and guide progress through a simulation step.</content>
 public partial class NavSteering
 {
-    /// <summary>Exact foot target for a direct route, goal or action approach on the latest heading.</summary>
+    /// <summary>Exact foot target of the leg sampled by the latest heading, including ordinary waypoints.</summary>
     /// <remarks>Limit host travel to this target when present. An action still needs separate completion.</remarks>
-    public Vector3d? TransitionApproachTarget { get; private set; }
+    public Vector3d? ApproachTarget { get; private set; }
 
     #region Simulation Lifecycle
 
@@ -26,8 +26,8 @@ public partial class NavSteering
     /// </summary>
     protected virtual void OnInitialize()
     {
-        TransitionApproachTarget = null;
-        LeaveMovementGroup();
+        ApproachTarget = null;
+        ReleaseGroup();
 
         _stoppedFrameCount = 0;
         _autoStopFrameCount = 0;
@@ -86,8 +86,9 @@ public partial class NavSteering
     /// </summary>
     /// <remarks>
     /// Sample once per fixed frame with the same actor. An installed session requires its owning
-    /// Navigator as the actor. A rejected step leaves the actor at its prior position.
-    /// While a standalone action is held, the heading stays zero and the same instruction
+    /// Navigator as the actor. Commit or abort any prepared motion before sampling again.
+    /// A nested heading read returns zero without advancing a second step.
+    /// While an action is held, the heading stays zero and the same instruction
     /// is returned until completion, cancellation or invalidation.
     /// </remarks>
     public virtual Vector3d GetHeading(
@@ -95,18 +96,23 @@ public partial class NavSteering
         out NavigationTransitionInstruction? pendingTransition)
     {
         ValidateVessel(vessel);
-        if (_standalone?.Pending != null)
-        {
-            if (PendingTransitionGuideStatus == NavigationGuideStatus.Stale)
-                StopMove();
-            pendingTransition = _standalone.Pending;
+        // A nested validation hook cannot spend the caller's connector proof or advance its cursor.
+        pendingTransition = null;
+        if (_sampling)
             return Vector3d.Zero;
-        }
-
-        TransitionApproachTarget = null;
+        _navigator?.RequireIdleGuidance(sampling: true);
+        _sampling = true;
         try
         {
-            pendingTransition = null;
+            if (PendingTransition.HasValue)
+            {
+                if (PendingTransitionGuideStatus == NavigationGuideStatus.Stale)
+                    StopMove();
+                pendingTransition = PendingTransition;
+                return Vector3d.Zero;
+            }
+
+            ApproachTarget = null;
             if (_acquisitionState != null)
                 _acquisitionState.ConnectorWaiting = false;
             CacheOwner(vessel);
@@ -142,8 +148,7 @@ public partial class NavSteering
             UpdateTargetDirection(
                 vessel,
                 pathPosition,
-                out pendingTransition,
-                out bool isAStarTransitionApproach);
+                out pendingTransition);
             if (_acquisitionState != null && _acquisitionState.DeferAcquisition)
             {
                 _targetDirection = Vector3d.Zero;
@@ -174,18 +179,18 @@ public partial class NavSteering
                 return Vector3d.Zero;
             }
 
-            UpdateNavigationGuidanceProgress(vessel.Acceleration, vessel.Speed, isAStarTransitionApproach);
+            UpdateNavigationGuidanceProgress(vessel.Acceleration, vessel.Speed);
             return FinalizeHeadingFrame();
         }
         finally
         {
+            _sampling = false;
             // A virtual hook may create state after this heading has started.
             AcquisitionState? state = _acquisitionState;
             if (state != null)
             {
                 if (state.AdoptionSample != null)
                     state.AdoptionSample.Value = null;
-                state.ConnectorProofForHeading = false;
                 // Ticket adoption/cancellation releases its interest before installing
                 // a guide. Only an A* connector that has finished needs cleanup here.
                 if (_navigationGuideLease.HasValue && !HasNavigationConnector)
@@ -206,7 +211,7 @@ public partial class NavSteering
         if (HasLineOfSightPath)
         {
             targetDirection = Destination - position;
-            TransitionApproachTarget = Destination;
+            ApproachTarget = Destination;
         }
         else if (_navigationFlowFieldLease is NavigationFlowFieldLease flowGuide)
         {
@@ -231,11 +236,9 @@ public partial class NavSteering
                 pendingTransition = sample.Transition;
                 return Vector3d.Zero;
             }
+            ApproachTarget = sample.Target;
             if (sample.IsTransitionApproach || sample.IsGoalApproach)
-            {
-                TransitionApproachTarget = sample.Target;
                 targetDirection = sample.Target - position;
-            }
             if (sample.IsGoalReached)
             {
                 Arrive();
@@ -262,7 +265,7 @@ public partial class NavSteering
                         pendingTransition = step.Transition;
                         return Vector3d.Zero;
                     }
-                    TransitionApproachTarget = step.Position;
+                    ApproachTarget = step.Position;
                     break;
                 }
                 bool reachedGoal = CanCompleteAStarGoal(guide, step, position, out status);
@@ -276,12 +279,13 @@ public partial class NavSteering
                     Arrive();
                     return Vector3d.Zero;
                 }
-                if (IsAtFinalWaypoint(guide))
-                    TransitionApproachTarget = step.Position;
-
-                // The second read can supply a heading or action, but cannot advance another coincident step.
+                // Never expose an occupied anchor as a cap for the next leg or action.
                 if (targetDirection != Vector3d.Zero || attempt == 1)
+                {
+                    ApproachTarget = step.Position;
+                    _ordinaryWaypoint = !IsAtFinalWaypoint(guide);
                     break;
+                }
                 guide.TryAdvanceStep();
             }
         }
@@ -353,18 +357,19 @@ public partial class NavSteering
         StopMove();
     }
 
+    // Capture the sampled step kind instead of polling the lease a second time.
+    private bool _ordinaryWaypoint;
+
     private void UpdateTargetDirection(
         ISteer vessel,
         Vector3d pathPosition,
-        out NavigationTransitionInstruction? pendingTransition,
-        out bool isAStarTransitionApproach)
+        out NavigationTransitionInstruction? pendingTransition)
     {
+        _ordinaryWaypoint = false;
         _lastTargetDirection = _targetDirection;
         _targetDirection = FindTargetDirection(
             pathPosition,
             out pendingTransition);
-        isAStarTransitionApproach = pendingTransition == null
-            && IsCurrentAStarTransitionStep();
         if (_targetDirection == Vector3d.Zero)
             return;
         Vector3d pathDirection = _targetDirection;
@@ -385,37 +390,19 @@ public partial class NavSteering
             : _targetDirection.Normalized;
     }
 
-    private bool IsCurrentAStarTransitionStep()
-    {
-        if (_navigationGuideLease is not NavigationGuideLease guide)
-            return false;
-
-        guide.TryGetCurrentStep(out NavigationGuideStep step);
-        return step.HasTransition;
-    }
-
     private bool ShouldArriveWithoutNavigationGuidance(Vector3d acceptedFoot) =>
         HasLineOfSightPath && acceptedFoot == Destination;
 
-    private void UpdateNavigationGuidanceProgress(
-        Vector3d acceleration,
-        Fixed64 speed,
-        bool isAStarTransitionApproach)
+    private void UpdateNavigationGuidanceProgress(Vector3d acceleration, Fixed64 speed)
     {
         if (TargetDirection == Vector3d.Zero)
             return;
 
-        if (!isAStarTransitionApproach && _navigationGuideLease is NavigationGuideLease currentGuide)
-        {
-            if (!IsAtFinalWaypoint(currentGuide) && ShouldAdvanceToNextWaypoint())
-            {
-                currentGuide.TryAdvanceStep();
-            }
-        }
+        if (_ordinaryWaypoint && ShouldAdvanceToNextWaypoint())
+            _navigationGuideLease!.Value.TryAdvanceStep();
 
         if (HasNavigationGuidance)
             SetDeceleration(acceleration, speed);
-
     }
 
     private static bool IsAtFinalWaypoint(NavigationGuideLease guide) =>
@@ -449,15 +436,12 @@ public partial class NavSteering
         ISteer vessel, TraversalMedium medium, bool canOccupyExit)
     {
         RequireStandalone();
-        if (_standalone?.Pending is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
+        if (PendingTransition is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
             return NavigationGuideStatus.Stale;
 
         ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
         ValidateActor(vessel, _currentQuery!.Value.Agent);
-        var status = CompleteLanding(held, FootPosition(vessel), medium, canOccupyExit);
-        if (status == NavigationGuideStatus.Success)
-            _standalone.Pending = null;
-        return status;
+        return CompleteLanding(held, FootPosition(vessel), medium, canOccupyExit);
     }
 
     internal NavigationGuideStatus CompleteLanding(in NavigationTransitionInstruction instruction,
@@ -477,6 +461,7 @@ public partial class NavSteering
             : _navigationFlowFieldLease!.Value.CompletePendingTransition(instruction);
         if (status == NavigationGuideStatus.Success)
         {
+            PendingTransition = null;
             _currentQuery = query.WithStartState(
                 query.Start.Position,
                 instruction.DestinationMedium);
@@ -489,11 +474,9 @@ public partial class NavSteering
         // Stopping at an action is intentional. Stuck recovery would release
         // the very lease that issued it. A callback may still cancel the trek.
         ResetStuckStatus();
-        if (_standalone != null)
-            _standalone.Pending = instruction;
+        PendingTransition = instruction;
         FinalizeHeadingFrame();
-        if (!HasNavigationGuidance)
-            instruction = null;
+        instruction = PendingTransition;
     }
 
     private Vector3d FinalizeHeadingFrame()
@@ -520,7 +503,7 @@ public partial class NavSteering
         _hasLineOfSightPath = false;
 
         if (IsInGroup)
-            LeaveMovementGroup();
+            ReleaseGroup();
 
         PreparePathRetry();
         _repathTries++;
@@ -582,6 +565,9 @@ public partial class NavSteering
     {
         NavigationAreaPolicyKey? areaPolicy = _currentQuery?.AreaPolicy;
         StopMove();
+        // An explicit Arrive can start another trek synchronously through OnStopMove.
+        if (ShouldMove)
+            return;
         _pendingCommittedAreaPolicy = areaPolicy;
 
         _distanceToTarget = Fixed64.Zero;
@@ -598,8 +584,9 @@ public partial class NavSteering
     {
         bool wasMoving = _shouldMove;
         _pendingCommittedAreaPolicy = null;
+        _navigator?.NotifySteeringSessionEnded();
         ReleaseNavigationGuidance();
-        _pendingTransitionOwner?.NotifySteeringSessionEnded();
+        _targetDirection = Vector3d.Zero;
         _currentQuery = null;
         _requestedDestination = Vector3d.Zero;
         _destination = Vector3d.Zero;
@@ -612,7 +599,7 @@ public partial class NavSteering
         }
         _hasLineOfSightPath = false;
         ClearPhasedPathRecheckSchedule();
-        LeaveMovementGroup();
+        ReleaseGroup();
         if (!wasMoving)
             return;
 

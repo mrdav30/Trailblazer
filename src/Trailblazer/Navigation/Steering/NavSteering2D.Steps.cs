@@ -99,41 +99,42 @@ public sealed partial class NavSteering2D
         return target;
     }
 
+    private bool TryMeasureLeg(Vector2d waypoint, out Vector2d delta, out Fixed64 length)
+    {
+        length = default;
+        return Vector2d.TrySubtract(waypoint, Pose.Center, out delta) && delta.TryGetMagnitudeCeiling(out length);
+    }
+
     private bool TryGetStepTarget<T>(Vector2d waypoint, T travel, out Vector2d target,
         out Fixed64 distance, out Vector2d delta) where T : struct, IPlanarTravel
     {
         target = Pose.Center;
         distance = default;
-        if (!Vector2d.TrySubtract(waypoint, Pose.Center, out delta)
-            || !delta.TryGetMagnitudeCeiling(out Fixed64 length))
+        if (!TryMeasureLeg(waypoint, out delta, out Fixed64 length))
             return false;
         distance = travel.GetDistance(delta, length);
         target = Pose.Center + PlanarMotion.LimitStep(delta, length, distance);
         return true;
     }
 
-    private void CommitGuidance(bool acceptedRequestedTarget, Vector2d previousCenter, Vector2d requestedCenter,
-        string? acceptedMapId, bool? acceptedGuidedSegment, bool canSwim)
+    private void CommitGuidance(Vector2d previousCenter, string? acceptedMapId, bool canSwim)
     {
         if (_guide is not NavigationGuideLease route)
             return;
         if (_medium != TraversalMedium.Solid)
         {
-            CommitVolumeStep(route, acceptedRequestedTarget, acceptedMapId, acceptedGuidedSegment, canSwim);
+            CommitVolumeStep(route, acceptedMapId, canSwim);
             return;
         }
         if (_binding.Mode == NavigationMode2D.SideView)
         {
-            CommitSideViewStage(route, acceptedRequestedTarget, previousCenter, requestedCenter, acceptedMapId,
-                acceptedGuidedSegment);
+            CommitSideViewStage(route, previousCenter, acceptedMapId);
             return;
         }
-        var guide = new NavigationTopDownGuideLease(route);
-        bool reachedTarget = _mayAdvance && acceptedRequestedTarget;
-        if (!CommitVisibleLeg(guide, acceptedRequestedTarget, previousCenter, acceptedGuidedSegment.GetValueOrDefault(),
-            ref reachedTarget))
+        bool reachedTarget = _mayAdvance && LastStepOutcome == NavigationStepOutcome.Accepted;
+        if (!CommitVisibleLeg(route, ref reachedTarget))
             return;
-        reachedTarget = reachedTarget || IsAcceptedRegionalArrival(route, acceptedMapId, acceptedGuidedSegment);
+        reachedTarget = reachedTarget || IsAcceptedRegionalArrival(route, acceptedMapId);
         if (reachedTarget)
             AcceptPlanarAnchor(route, canonical: true);
         else
@@ -169,8 +170,8 @@ public sealed partial class NavSteering2D
             FinishArrival();
     }
 
-    private bool IsAcceptedRegionalArrival(NavigationGuideLease route, string? acceptedMapId, bool? acceptedRegionalSegment) =>
-        acceptedRegionalSegment == true && _arrivalRadius is Fixed64 radius && !_requiresConnector
+    private bool IsAcceptedRegionalArrival(NavigationGuideLease route, string? acceptedMapId) =>
+        LastStepOutcome != NavigationStepOutcome.Deflected && _arrivalRadius is Fixed64 radius && !_requiresConnector
         && !_heldTransition.HasValue && _preparedRegionalMap is string map && acceptedMapId == map
         && route.IsPlanarArrivalInRange(Pose.Center, map, radius);
 

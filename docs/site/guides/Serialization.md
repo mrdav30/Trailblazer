@@ -525,6 +525,7 @@ boundary.
 - navigation map/overlay/policy publication;
 - immutable graph snapshots and caches;
 - active guide leases, cursors, pending actions, or completion stamps;
+- `LastStepOutcome`, which starts at `None` after a successful restore;
 - last committed cell metadata and host callbacks;
 - movement-group coordinator state (group intent is recorded and can be
   prewarmed);

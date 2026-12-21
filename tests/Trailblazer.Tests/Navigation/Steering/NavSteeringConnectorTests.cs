@@ -533,6 +533,31 @@ public class NavSteeringConnectorTests
     }
 
     [Fact]
+    public void OutsideHeadingAdoptionReprovesTheNextFramesMovedFoot()
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var query);
+        var host = new MockSteerAgent(query.Start.Position + Vector3d.Right * Fixed64.Half)
+        {
+            NavigationProfile = query.Agent, Speed = (Fixed64)20
+        };
+        var steering = new BoundarySteering(context);
+        steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        steering.ConfigurePathRechecks(10000);
+        steering.ApplyPathQuery(query);
+        steering.ValidateForHost(query.Start.Position).Should().BeTrue();
+        for (int frame = 0; frame < 100 && !steering.HasNavigationGuidance; frame++)
+        {
+            context.Simulate();
+            steering.ValidateForHost(query.Start.Position + Vector3d.Right).Should().BeTrue();
+        }
+        Assert.True(steering.HasNavigationGuidance);
+        context.Simulate();
+        Assert.True(steering.GetHeading(host, out _).X < Fixed64.Zero);
+        steering.StopMove();
+        Assert.Equal(0, context.Guides.Scheduler.RetainedValidationInterestCount);
+    }
+
+    [Fact]
     public void ReentrantAdoptionHook_MustNotIssueTwoConnectorHeadingsForOnePermit()
     {
         using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var query);
@@ -545,10 +570,14 @@ public class NavSteeringConnectorTests
         for (int i = 0; i < 100 && !steering.Reentered; i++)
         {
             context.Simulate();
-            steering.GetHeading(host, out _).Should().Be(Vector3d.Zero);
+            var heading = steering.GetHeading(host, out _);
+            if (steering.Reentered)
+                heading.X.Should().BeLessThan(Fixed64.Zero);
+            else
+                heading.Should().Be(Vector3d.Zero);
         }
         steering.Reentered.Should().BeTrue();
-        steering.InnerHeading.X.Should().BeLessThan(Fixed64.Zero);
+        steering.InnerHeading.Should().Be(Vector3d.Zero);
         var guide = GetTestGuide(steering)!.Value;
         guide.CurrentStepIndex.Should().Be(0);
         guide.HasConnector.Should().BeTrue();

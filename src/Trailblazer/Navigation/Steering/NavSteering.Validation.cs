@@ -161,8 +161,9 @@ public partial class NavSteering
     {
         EnsurePhasedClockLifetime();
 
-        bool hadConnector = HasNavigationConnector;
-        if (hadConnector && !ValidateConnectorHeading(position))
+        // Reprove existing connectors before sampling. Adoption inside this heading
+        // already spent its turn proving this origin and cannot grant a later read.
+        if (HasNavigationConnector && !ValidateConnectorHeading(position))
             return false;
 
         if ((CanPathfind || _acquisitionMode == NavigationAcquisitionMode.Scheduled) && !ValidateMovementPath(position))
@@ -177,10 +178,6 @@ public partial class NavSteering
             return false;
         }
 
-        // A guide adopted by the virtual validation hook still needs its first
-        // heading gate; an existing connector already consumed this frame's turn.
-        if (!hadConnector && _navigationGuideLease.HasValue && !ValidateConnectorHeading(position))
-            return false;
         RefreshLineOfSightState(position);
         return true;
     }

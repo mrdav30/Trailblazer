@@ -20,13 +20,18 @@ public sealed partial class NavSteering2D
     private ulong _worldReset;
     private Vector2d _target;
 
+    /// <summary>Gets the last committed displacement outcome, independently of the guide status.</summary>
+    /// <remarks>An abort preserves this value. A standalone action compares against its instructed landing.</remarks>
+    public NavigationStepOutcome LastStepOutcome { get; private set; }
+
     /// <summary>Whether an accepted result or abort is due for this step.</summary>
     public bool HasPreparedStep { get; private set; }
 
     /// <summary>Samples one leg and returns the absolute target reachable within maxDistance world units.</summary>
     /// <remarks>Call after Simulate. Zero travel can still expose an aiming direction or accept an
-    /// occupied anchor. Supply current flight permission for Gas. Commit even when stationary.</remarks>
-    public Vector2d PrepareStep(Fixed64 maxDistance, bool canFly = false)
+    /// occupied anchor. Supply current flight permission for Gas. For nonzero side-view platform
+    /// travel, set carried and resolve that displacement yourself. Commit even when stationary.</remarks>
+    public Vector2d PrepareStep(Fixed64 maxDistance, bool canFly = false, bool carried = false)
     {
         EnsureIdle();
         ChronicleGuard.ThrowIfArgumentOutOfRange(maxDistance < Fixed64.Zero, actualValue: null, nameof(maxDistance));
@@ -36,14 +41,12 @@ public sealed partial class NavSteering2D
         if (_medium == TraversalMedium.Solid)
         {
             if (HasSolidLeg)
-                _target = PrepareSolid(new DistanceLimit(maxDistance), carried: false);
+                _target = PrepareSolid(new DistanceLimit(maxDistance), carried);
         }
-        else if (TrySampleVolume(AdmitsVolume(_medium, canFly), out var step))
+        else if (TrySampleVolume(AdmitsVolume(_medium, canFly), out var step, out var delta, out var length))
         {
-            if (!TryGetStepTarget(step.Position.ToVector2d(), new DistanceLimit(maxDistance),
-                out var target, out _, out _))
-                GuidanceStatus = NavigationGuideStatus.CostOverflow;
-            else if (TryProveVolume(step, target))
+            var target = Pose.Center + PlanarMotion.LimitStep(delta, length, maxDistance);
+            if (TryProveVolume(step, delta, target))
                 _target = target;
         }
         return _target;
@@ -64,9 +67,9 @@ public sealed partial class NavSteering2D
             message: "Commit the prepared steering step in its original frame.");
         result.Validate(_binding.Mode);
         ResolveStep(_target, result.Accepted.Center, _frame, out _, out _, out var cell,
-            out var map, out var onSegment);
+            out var map, out var outcome);
         SampleContact(result);
-        AcceptStep(_target, result.Accepted, cell, map, onSegment, _wet);
+        AcceptStep(result.Accepted, cell, map, outcome, _wet);
     }
 
     /// <summary>Discards the proposal. The next fixed step samples again from the accepted pose.</summary>
@@ -128,24 +131,25 @@ public sealed partial class NavSteering2D
 
     // Resolve map identity before publishing either peer. Only the controller registers occupancy.
     internal NavigationCommittedCellResolveStatus ResolveStep(Vector2d requested, Vector2d accepted, long frame,
-        out VoxelGrid? grid, out Voxel? voxel, out NavigationCommittedCellState? cell, out string? map, out bool? onSegment)
+        out VoxelGrid? grid, out Voxel? voxel, out NavigationCommittedCellState? cell, out string? map,
+        out NavigationStepOutcome outcome)
     {
-        onSegment = _volumePrepared || _preparedRegionalMap != null || _preparedVisibleAnchor.HasValue
-            ? PlanarMotion.IsOnSegment(Pose.Center, requested, accepted) : null;
-        string? preparedMap = (accepted == requested ? _preparedDestinationMap : null)
-            ?? (onSegment == true ? _preparedRegionalMap : null);
+        outcome = MotionAcceptance.Classify(Pose.Center, requested, accepted);
+        string? preparedMap = (outcome == NavigationStepOutcome.Accepted ? _preparedDestinationMap : null)
+            ?? (outcome != NavigationStepOutcome.Deflected ? _preparedRegionalMap : null);
         string preferred = GetAcceptedActionMap(accepted) ?? preparedMap ?? CurrentMapId;
         return _context.Pathing.ResolvePlanarCommittedCell(_mapId, _binding, accepted, _medium,
             _guide.HasValue ? _policy : null, frame, out grid, out voxel, out cell, out map, CurrentMapId, preferred);
     }
 
-    internal void AcceptStep(Vector2d requested, NavigationPose2D accepted, NavigationCommittedCellState? cell,
-        string? map, bool? onSegment, bool canSwim)
+    internal void AcceptStep(NavigationPose2D accepted, NavigationCommittedCellState? cell,
+        string? map, NavigationStepOutcome outcome, bool canSwim)
     {
         var previous = Pose.Center;
         Pose = accepted;
+        LastStepOutcome = outcome;
         CommitActionMotion(cell.HasValue && GetAcceptedActionMap(accepted.Center) != null);
-        CommitGuidance(accepted.Center == requested, previous, requested, cell?.Address.MapId, onSegment, canSwim);
+        CommitGuidance(previous, cell?.Address.MapId, canSwim);
         _acceptedMapId = map ?? _acceptedMapId;
         ClearStep();
     }

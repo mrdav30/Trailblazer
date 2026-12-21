@@ -112,7 +112,6 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <inheritdoc cref="TrekRequest"/>
     protected TrekRequest _frameRequest = new();
 
-    private NavigationTransitionInstruction? _pendingTransition;
     private bool _acceptedTransitionLanding;
 
     private NavigationCommittedCellState? _lastCommittedCell;
@@ -132,6 +131,9 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     /// <inheritdoc/>
     public Vector3d LastPosition => _lastPosition;
+
+    /// <summary>Gets the last committed root displacement outcome, including external travel.</summary>
+    public NavigationStepOutcome LastStepOutcome { get; private set; }
 
     /// <inheritdoc/>
     public FixedQuaternion Rotation => _rotation;
@@ -225,7 +227,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     public bool FaceMovement { get; set; } = true;
 
     /// <summary>Gets the exact transition action currently awaiting host completion.</summary>
-    public NavigationTransitionInstruction? PendingTransition => _pendingTransition;
+    public NavigationTransitionInstruction? PendingTransition => _steering?.PendingTransition;
 
     /// <summary>Gets the effective navigation cell resolved after the latest motion commit.</summary>
     public NavigationCommittedCellState? LastCommittedCell => _lastCommittedCell;
@@ -381,6 +383,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
         _globalId = globalId ?? GenerateGUID();
 
+        LastStepOutcome = default;
         _lastPosition = _position = position;
         _rotation = rotation ?? FixedQuaternion.Identity;
         if (_rotation != FixedQuaternion.Identity)
@@ -400,16 +403,23 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <summary>
     /// Initializes the object by setting up its defaults, events, traversal state, and movement controller.
     /// </summary>
+    /// <remarks>Reinitialization retires any previous steering session, including its live guide and group.</remarks>
     public virtual void Initialize(TrekCondition condition)
     {
         RequireOutsideFrame();
         TrailblazerWorldContext context = RequireContext();
         _motor?.Handler.RequireClosedTraversal();
 
-        _frameCondition = condition.Clone();
-
+        var nextCondition = condition.Clone();
+        if (_isInitialized)
+        {
+            _steering!.RequireIdleSession();
+            RetireSteering();
+        }
+        _frameCondition = nextCondition;
+        LastStepOutcome = default;
         _steering = new NavSteering(context);
-        _steering.BindPendingTransitionOwner(this);
+        _steering.BindNavigator(this);
 
         if (_motor == null)
             _motor = new NavMotor(context, _frameCondition, CreateLocomotionProfile()) { NavigatorOwned = true };
@@ -460,21 +470,28 @@ public abstract partial class Navigator : INavigate, IRecordable
 
         DiscardPreparedMotion();
         _motionConsumed = false;
+        LastStepOutcome = default;
         FaceMovement = true;
         _frameCondition.Reset();
         _motor?.CurrentState.Restore(_frameCondition, null);
-        _frameRequest.Reset();
-        _isGuided = false;
-        _pendingTransition = null;
         _lastCommittedCell = null;
         _heightmapGrounding.Reset();
-        _steering?.UnbindPendingTransitionOwner(this);
-        _steering?.Reset();
+        RetireSteering();
 
         Occupancy = default;
         _isSet = false;
         _isInitialized = false;
         _context = null;
+    }
+
+    private void RetireSteering()
+    {
+        // End ownership without firing stop callbacks into a half-initialized actor.
+        _frameRequest.Reset();
+        _isGuided = false;
+        _acceptedTransitionLanding = false;
+        _steering?.UnbindNavigator(this);
+        _steering?.Reset();
     }
 
     private void RetireOccupantIdentity(GridWorld world)
@@ -586,8 +603,8 @@ public abstract partial class Navigator : INavigate, IRecordable
         // preparation was rejected before guidance could advance.
         Motor!.TryTraversal(
             _frameRequest,
-            IsGuided && !_pendingTransition.HasValue
-                ? Steering!.TransitionApproachTarget : null,
+            IsGuided && !Steering!.PendingTransition.HasValue
+                ? Steering!.ApproachTarget : null,
             out Vector3d locomotionDisplacement,
             out Vector3d platformDisplacement,
             out FixedQuaternion platformRotationDelta);
@@ -647,6 +664,8 @@ public abstract partial class Navigator : INavigate, IRecordable
             _motionConsumed = Turning!.IsTurnPrepared;
             if (_motionConsumed)
                 Turning.Accept(acceptedRotation);
+            LastStepOutcome = MotionAcceptance.Classify(_position,
+                _position + (_positionDelta + _locomotionDisplacement), acceptedPosition);
             _lastPosition = _position;
             _position = acceptedPosition;
             _rotation = acceptedRotation;
@@ -713,7 +732,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         // Compare the exact foot since action points may be off-center or on a shared face.
         // A ladder hint can hold the grip until completion. The landing needs walkable
         // support even while the grip still prevents ordinary grounding.
-        if (_pendingTransition is NavigationTransitionInstruction held)
+        if (Steering!.PendingTransition is NavigationTransitionInstruction held)
             _acceptedTransitionLanding = foot == held.DestinationPosition
                 && medium == held.DestinationMedium
                 && (medium != TraversalMedium.Solid || Motor!.HasWalkableSupport);

@@ -89,7 +89,7 @@ public partial class NavSteering
                 _acquisitionState.GraphOnlyRetry = false;
             _pendingCommittedAreaPolicy = null;
             _shouldRequestPathThisFrame = false;
-            MovementGroupID = movementGroupId;
+            _movementGroupSession.GroupId = movementGroupId;
             _movementGroupSession.GroupIndex = -1;
             if (movementGroupId < 0)
                 _movementGroupMode = MovementGroupTravelMode.None;
@@ -121,9 +121,8 @@ public partial class NavSteering
 
     private void ReleaseNavigationGuidance()
     {
-        TransitionApproachTarget = null;
-        if (_standalone != null)
-            _standalone.Pending = null;
+        ApproachTarget = null;
+        PendingTransition = null;
         CancelAcquisition();
         _navigationGuideLease?.Dispose();
         _navigationGuideLease = null;

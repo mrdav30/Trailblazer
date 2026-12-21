@@ -93,7 +93,9 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(NavigationGuideStatus.InvalidEnd, steering.CompletePendingTransition(takeoff, canFly: true));
         AcceptAction(takeoff, Vector2d.Right * Fixed64.Half);
         Assert.Equal(NavigationGuideStatus.InvalidEnd, steering.CompletePendingTransition(takeoff, canFly: true));
+        Assert.Equal(NavigationStepOutcome.Clipped, steering.LastStepOutcome);
         AcceptAction(takeoff, takeoff.DestinationPosition);
+        Assert.Equal(NavigationStepOutcome.Accepted, steering.LastStepOutcome);
         Assert.Equal(NavigationGuideStatus.InvalidEnd, steering.CompletePendingTransition(takeoff));
         Assert.Equal(TraversalMedium.Solid, steering.CurrentMedium);
         Assert.False(steering.HasArrived);
@@ -229,5 +231,69 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(expected, steering.GuidanceStatus);
         steering.AbortStep();
         context.LateSimulate();
+    }
+
+    [Fact]
+    public void AClippedFlightToTheFinalWaypointMustFinishTheRemainingDistance()
+    {
+        using var context = GuidedScene(MediaMap(NavigationMode2D.TopDown, TraversalMedium.Gas));
+        var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter, default, default,
+            default, default, TraversalMedia.Gas, TraversalCapability.Fly);
+        var start = Vector2d.Right;
+        var goal = start + Vector2d.Forward;
+        using var steering = new NavSteering2D(context, "side", Guid.Parse("9055b41f-9a35-4e4b-ba77-b89085568ac9"),
+            At(start), profile, TraversalMedium.Gas);
+        Assert.Equal(NavigationGuideStatus.Success, steering.ApplyGuidedTrekRequest(UpperVolume, SideViewPolicy,
+            PathAlgorithm.AStar, MediaBudget));
+        context.Simulate();
+        Assert.Equal(start, steering.PrepareStep(Fixed64.One, canFly: true));
+        steering.CommitStep(At(start));
+        context.LateSimulate();
+        context.Simulate();
+        Assert.Equal(goal, steering.PrepareStep(Fixed64.One, canFly: true));
+        steering.CommitStep(At(start + Vector2d.Forward * Fixed64.Half));
+        context.LateSimulate();
+        Assert.Equal(NavigationStepOutcome.Clipped, steering.LastStepOutcome);
+        Assert.False(steering.HasArrived);
+        context.Simulate();
+        Assert.Equal(goal, steering.PrepareStep(Fixed64.One, canFly: true));
+        steering.CommitStep(At(goal));
+        context.LateSimulate();
+        Assert.True(steering.HasArrived);
+
+        static NavigationMotionResult2D At(Vector2d center) =>
+            new(new NavigationPose2D(center, default), NavigationSupportStatus.NotApplicable);
+    }
+
+    [Fact]
+    public void GuidedFlightHoldsAnUnrepresentableReturnLegAfterHostDrift()
+    {
+        using var context = GuidedScene(MediaMap(NavigationMode2D.TopDown, TraversalMedium.Gas));
+        context.SetFrameRate(1);
+        using var host = MediaHost(context, NavigationMode2D.TopDown, TraversalMedium.Gas, Vector2d.Right);
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(UpperVolume, SideViewPolicy,
+            PathAlgorithm.AStar, MediaBudget));
+
+        // Each accepted displacement and velocity fits. The full return leg does not.
+        var outside = new Vector2d(Fixed64.MinValue, default);
+        Drift(outside * Fixed64.Half);
+        Drift(outside);
+        Drift(outside);
+        context.Simulate();
+        host.PrepareFrameMotion(default(TrekRequest2D).WithFlightPermission(true));
+        Assert.Equal(NavigationGuideStatus.CostOverflow, host.GuidanceStatus);
+        Assert.Equal(Vector2d.Zero, host.Steering.PreparedHeading);
+        Assert.Equal(outside, host.Request.Target.Center);
+        host.AbortFrameMotion();
+        context.LateSimulate();
+
+        void Drift(Vector2d center)
+        {
+            context.Simulate();
+            host.PrepareFrameMotion();
+            host.Result = new NavigationMotionResult2D(new NavigationPose2D(center, default), NavigationSupportStatus.NotApplicable);
+            host.CommitFrameMotion();
+            context.LateSimulate();
+        }
     }
 }

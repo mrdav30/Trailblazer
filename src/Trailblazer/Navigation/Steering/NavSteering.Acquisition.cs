@@ -30,7 +30,6 @@ public partial class NavSteering
         internal bool GraphOnlyRetry;
         internal bool DeferAcquisition;
         internal FlowAdoptionSample? AdoptionSample;
-        internal bool ConnectorProofForHeading;
         internal bool ConnectorWaiting;
     }
 
@@ -69,6 +68,7 @@ public partial class NavSteering
     /// An adopted current-foot connector keeps its per-heading proof and fair operation-turn requirement in either mode.</remarks>
     public void ConfigureAcquisitionMode(NavigationAcquisitionMode mode)
     {
+        RequireIdleSession();
         ValidateAcquisitionMode(mode);
         if (_acquisitionMode == mode)
             return;
@@ -263,7 +263,6 @@ public partial class NavSteering
                 ReleaseNavigationGuidance();
                 return FinishAcquisitionFailure(NavigationGuideStatus.Cancelled);
             }
-            state.ConnectorProofForHeading = true;
         }
         CompleteAcquisition();
         return true;
@@ -300,25 +299,17 @@ public partial class NavSteering
         state.ValidationInterest?.Owner?.ReleaseValidation(state.ValidationInterest);
         if (state.AdoptionSample != null)
             state.AdoptionSample.Value = null;
-        state.ConnectorProofForHeading = false;
         state.ConnectorWaiting = false;
     }
 
     private bool ValidateConnectorHeading(Vector3d origin)
     {
-        // Both callers establish the A* lease immediately before this call.
+        // HasNavigationConnector established the live lease and registered interest.
         NavigationGuideLease guide = _navigationGuideLease!.Value;
-        AcquisitionState? state = _acquisitionState;
-        NavigationValidationInterest? interest = state?.ValidationInterest;
-        if (interest?.Owner == null || !guide.HasConnector)
-            return true;
-        if (state!.DeferAcquisition && AttemptedThisFrame())
+        var state = _acquisitionState!;
+        var interest = state.ValidationInterest!;
+        if (state.DeferAcquisition && AttemptedThisFrame())
             return false;
-        if (state!.ConnectorProofForHeading)
-        {
-            state.ConnectorProofForHeading = false;
-            return true;
-        }
         state.ConnectorWaiting = true;
         _targetDirection = Vector3d.Zero;
         TrailblazerWorldContext context = ResolveContext();
@@ -365,7 +356,7 @@ public partial class NavSteering
         if (_currentQuery is PathQuery query && query.Traversal.StartMedium != medium
             && (_acquisitionMode == NavigationAcquisitionMode.Scheduled || HasNavigationConnector
                 || query.ArrivalRadius.HasValue)
-            && _pendingTransitionOwner?.PendingTransition == null)
+            && !PendingTransition.HasValue)
         {
             LastAcquisitionStatus = NavigationGuideStatus.Unsupported;
             HandleInvalidPath("Unplanned traversal medium change requires a new guided intent.");

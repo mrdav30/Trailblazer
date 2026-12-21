@@ -18,6 +18,26 @@ instruction. Keep all peers on the same build for replay. Planar hosts can now
 `Navigator2D.Steering`. Controller schemas are unchanged. Existing saves require
 no conversion for this change.
 
+Use `steering.ApproachTarget` for the current spatial foot target. This replaces
+the development build's `TransitionApproachTarget` and includes ordinary
+waypoints. A fast actor can now stop at a bend instead of repeatedly crossing
+it. Read `PendingTransition` to decide when to execute an action. The Navigator
+and its steering session now expose the same instruction.
+
+Finish or abort prepared motion before another installed heading read, a new
+trek, a group change or reconfiguring acquisition and rechecks. `StopMove()` and
+`Arrive()` still end a spatial trek. After an abort, cancelling the trek clears
+the discarded heading. Calling `Initialize` again retires the old spatial
+steering session and clears the request. Read `Navigator.Steering` again before
+issuing commands.
+
+Planar callers must dispose the previous session before reusing its ID in the
+same world, including when switching between standalone and integrated control.
+Recompile calls to `NavSteering2D.PrepareStep` for the optional `carried`
+argument. A stationary side-view rider can now face an adopted connector after a
+successful validation turn. Unrepresentable flight and swim legs report
+`CostOverflow` in either planar entry point.
+
 ### Choose a turning mode
 
 Rebuild hosts and adapters together. Use the same

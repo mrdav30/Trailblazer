@@ -9,7 +9,10 @@ Chronicler records.
 
 To drive your own vehicle, use [standalone steering](../guides/NavSteering.md).
 `NavSteering2D` proposes a limited center from the accepted pose. `NavSteering`
-reads spatial motion from an `ISteer` host.
+reads spatial motion from an `ISteer` host. Use `MotionAcceptance.Classify` or a
+controller’s `LastStepOutcome` to distinguish
+[blocked, clipped and deflected steps](../guides/NavSteering.md#read-the-result-of-a-step)
+from the state of the route.
 
 `Navigator2D` runs native top-down circle routes through a host-owned prepare,
 resolve, and commit barrier. It supports immediate and scheduled guidance,

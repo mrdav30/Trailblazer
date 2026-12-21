@@ -5,6 +5,9 @@ and keep control of movement yourself. Use `NavSteering2D` for a top-down circle
 or side-view capsule and `NavSteering` for a spatial actor. Each actor needs its
 own session. Neither requires a motor, a turning module or an occupancy ticket.
 Register bodies with GridForge yourself if other actors need to discover them.
+Give each actor a unique ID in the world. Planar controllers and standalone
+sessions reserve the same ID until disposed. Spatial hosts supply that identity
+through `ISteer` and keep it unique themselves.
 
 For a complete controller, start a trek through [Navigator](Navigator.md) or
 `Navigator2D`. They drive their installed steering sessions and publish
@@ -72,6 +75,8 @@ for (int frame = 0; frame < 11 && !steering.HasArrived; frame++)
     Console.WriteLine($"Aim {steering.PreparedHeading}, request {target}");
     var accepted = frame == 2 ? steering.Pose.Center : target;
     steering.CommitStep(At(accepted));
+    if (frame == 2 && steering.LastStepOutcome != NavigationStepOutcome.Blocked)
+        throw new InvalidOperationException("Expected the first moving step to be blocked.");
     context.LateSimulate();
 }
 if (!steering.HasArrived || steering.Pose.Center != Vector2d.Right * Fixed64.Two + Vector2d.Forward)
@@ -88,12 +93,52 @@ actual collision result. Commit once per prepared step, including at rest. If
 resolution is cancelled, call `AbortStep()` and prepare again after the next
 `Simulate()`. `CancelGuidance()` ends the trek.
 
+## Read the result of a step
+
+Separate **where the body moved** from **what the route permits next**. Read
+`LastStepOutcome` on the planar session or either Navigator after commit. The
+example above accepts the first two holds and blocks the third request. Aborting
+a proposal preserves the previous outcome.
+
+| Outcome     | Accepted position                                               |
+| ----------- | --------------------------------------------------------------- |
+| `None`      | No commit since initialization, reset or restore                |
+| `Accepted`  | Exactly the requested point, including a deliberate hold        |
+| `Blocked`   | Still at the origin after requesting movement                   |
+| `Clipped`   | Strictly between the origin and target on the requested segment |
+| `Deflected` | Outside that segment, including overshoot or motion in reverse  |
+
+Check `PendingTransition` for work the host must perform and `HasArrived` for
+planar arrival. A planar `GuidanceStatus` of `Pending` can mean waiting for a
+guide, support or permission, or holding a leg at zero speed. A `Stale` guide
+cannot advance even when the body accepted the target.
+
+On a top-down floor, a push off the segment leaves the waypoint in place. The
+next proposal needs a clear route from the displaced center. A side-view stage
+has a finite track and a volume step needs its proved sweep. If either rejects a
+deflection with `InvalidStart`, request a new route from a valid position. The
+[corner test](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Steering.cs)
+compares a deflection, a clip, an abort and a retry.
+
+## Follow a supported or airborne route
+
 For [side-view travel](Navigator.md#side-view-navigator2d), call
 `ApplySideViewGuidedTrekRequest` with a source and destination. Report walkable
 support at the accepted pose. The host handles gravity and vertical motion. For
 swimming, report water at the accepted pose on commit or use `RefreshSupport`
 there. Wet contact lasts through the next fixed step. Supply `canFly` for
 flight.
+
+If a platform will move a side-view rider, pass `carried: true` to
+`PrepareStep`. Supply the platform travel yourself. A live static floor route
+loses its source when carried. A queued request can still return through a
+validated connector. Even at zero speed, aiming back at the anchor requires a
+validation turn.
+
+A standalone session compares the accepted center with its own proposal or the
+instructed landing on an action step. An integrated controller uses the complete
+motor request, including carry. To measure your own combined request, use
+`MotionAcceptance.Classify(start, requested, accepted)`.
 
 When `PendingTransition` appears, save that exact instruction. Call
 `PrepareActionStep` before moving the body and `CommitStep` with its actual pose
@@ -112,8 +157,16 @@ a stable nonempty ID, root position, body shape, profile and motion. The start
 external effect changes the medium outside an action, start a new trek from that
 state.
 
-Approach `TransitionApproachTarget` when present. When `GetHeading` hands you an
-instruction, execute the action and update the vessel. Call
+Read `ApproachTarget` from the **same** heading call. Limit controlled travel to
+that foot-space waypoint. At four frames per second a vehicle moving three units
+per second can travel 0.75 units. If the corner is only 0.5 units ahead, stop at
+the corner. Otherwise the next heading may point backwards. After resolution,
+use `MotionAcceptance.Classify` on the three root positions if you need the
+displacement outcome. Steering observes accepted progress through the next
+vessel sample.
+
+When `GetHeading` hands you an instruction, execute the action and update the
+vessel. Call
 `steering.CompletePendingTransition(instruction, vessel, medium, canOccupyExit)`
 with the accepted medium and current support or flight/swim permission. Call
 `StopMove()` before teardown. The
@@ -238,8 +291,18 @@ The method:
 5. applies group/avoidance shaping to ordinary movement;
 6. returns zero while a semantic action is pending.
 
-The lease owns the cursor. A standalone session remembers the instruction for
-completion. An installed session hands it to `Navigator.PendingTransition`.
+The lease owns the cursor. Both direct and installed sessions hold the
+instruction in `NavSteering.PendingTransition`. The Navigator exposes the same
+instruction and checks physical landing evidence.
+
+Let the Navigator sample its own heading. During a prepared frame, a second
+installed read or a change to trek, acquisition policy, visibility or group
+membership throws. A nested call inside the heading calculation returns zero
+without spending another proof. Queue new commands until the frame is committed
+or aborted. `StopMove()` and `Arrive()` can still end the trek. Cancelling from
+a traversal callback suppresses the old heading and action. If `OnStopMove`
+starts a new guided trek while switching to manual input, that new trek keeps
+its own rate and action flags.
 
 ## Direct Travel
 
@@ -326,9 +389,9 @@ are not a universal frame-time ceiling.
 ## A* Guidance
 
 For A*, steering reads `NavigationGuideStep` values. It heads toward an ordinary
-step's position and advances only after reaching it. For a transition step, it
-first approaches the exact source action position; only at that position does it
-surface the instruction and hold zero guidance.
+step's position and can advance within `WaypointTolerance`. For a transition
+step, it first approaches the exact source action position; only at that
+position does it surface the instruction and hold zero guidance.
 
 This preserves explicit in-cell point overrides. A transition is not published
 early merely because its source cell has been reached.

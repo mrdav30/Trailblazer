@@ -32,6 +32,7 @@ public sealed partial class NavSteering2D
         if (status == NavigationGuideStatus.Success)
         {
             BeginStep();
+            _target = instruction.DestinationPosition;
             IsActionStep = true;
         }
         return status;

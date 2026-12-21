@@ -1,6 +1,6 @@
 # Standalone NavSteering2D and Spatial Steering Parity
 
-**S1 in review.** Hosts can drive their own vehicles from a guide.
+**S2 in review.** S1 landed in `e7de5dab`. S3 covers scheduling and recovery.
 Built on [turning Phase 5B](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5b--compose-independent-motors-and-turns).
 Prove the direct workflow in S1–S3 before
 [Phase 5C](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c--choose-controller-modules)
@@ -83,30 +83,58 @@ DocFX with warnings as errors and the assembled Pages checks passed.
 
 ## S2 — Extract one steering session per actor
 
-The initial planar extraction and forwarding are in S1. Audit these
-boundaries under deflection, carrier travel and callbacks. Compare spatial
-ownership before deciding which remaining policy can be shared.
+The [steering guide](../site/guides/NavSteering.md#read-the-result-of-a-step)
+separates accepted movement from route progress. A pushed actor can move
+without earning a waypoint. The controller owns occupancy and notifications.
+A direct caller can still omit both, along with the motor and turning.
 
-1. Verify route admission, acquisition, local visibility, rechecks,
-   waiting, progress, arrival and stop into the session. Keep a single
-   owner of each ticket, lease, connector proof and pending instruction.
-   Forward existing Navigator entry points. Guard direct mutations of an
-   installed session during a frame. Keep occupancy with the controller
-   or direct host.
-2. Sample one leg from the accepted origin. Return the desired heading
-   and route constraints even when permitted travel is zero. Let the host
-   or motor calculate a reachable step under speed, acceleration and
-   physical limits. Check the proposed segment against that leg once
-   under its existing budget. Never grant a second sample or a free proof
-   to recover a heading.
-3. Feed back the accepted pose, map, medium and relevant physical
-   evidence. Distinguish waiting, blocked, partial, deflected, arrived,
-   action required and invalidated. Preserve valid acquisition work
-   while rejecting unproved progress. Prove clipped and off-route motion,
-   abort and retry. Subscribe to committed notifications only once.
-4. Check both integrated callers against the proven operations. Delete
-   superseded state and algorithms. Share matching policy and lifecycle
-   code. Keep native coordinates, capability checks and sweep geometry.
+- **Planar.** A standalone session and a Navigator reserve the same actor ID
+  in one world. Both measure the current flight or swim leg once and pass
+  it to the chosen travel policy. A stationary side-view rider can aim at
+  a connector only after earning a validation turn. A carrier still moves
+  when steering cannot advance the track.
+- **Spatial.** `ISteer` hosts keep IDs unique and report accepted motion
+  through the next actor snapshot. `NavSteering` owns the instruction for
+  both paths. The Navigator checks landing evidence. A nested heading read
+  cannot spend a second proof. Reinitialization releases the prior lease
+  and disconnects the old session. A trek started in `OnStopMove` keeps
+  its own request. A direct caller should cap travel at
+  `ApproachTarget` as the Navigator does. At 4 Hz, speed 3 used to cross a
+  bend half a unit away and reverse on the next frame.
+- **Both.** `MotionAcceptance.Classify` compares the actual position with
+  the requested segment. Controllers include carrier travel in the request.
+  A planar host adding its own carry to a stationary proposal can see
+  `Deflected` instead. A top-down push keeps the waypoint for a fresh proof.
+  An off-track side-view or volume step can require a new request. The
+  [tests](../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs)
+  cover blocked steps, clipped travel, callback cancellation, abort and retry.
+
+### S2 frame comparison
+
+A paired Windows .NET 10 Release probe compared `e7de5dab` with S2 for direct and
+integrated A* routes with 1 and 64 actors. Across 7,744 frames, 378,688
+actor observations and allocation counts matched on the ordinary routes.
+The faster bend above is a separate intentional correction. Timings predate
+the final callback and reinitialization fixes. Neither runs on steady frames.
+
+Warm travel, blocking, clipping, deflection, retry and arrival cost 0 B.
+After a top-down push, 64 actors took 5.36 ms integrated and 4.95 ms
+direct to recover. After pushing side-view actors back to the start,
+explicitly requesting 64 new routes took 41.21 and 41.15 ms respectively
+and still allocated 1,896 B per actor. Keep admission separate from travel.
+For 64 spatial actors two runs measured 6.8–8.0% fewer cycles integrated
+and 13.7–14.9% fewer direct on steady frames. Planar timings varied with
+run order. These local measurements do not establish a planar speed change.
+
+### S2 verification
+
+On Windows and Linux, both targets built with the pinned sibling sources.
+Release passed 4,627 core and 223 adapter tests. ReleaseLean passed
+4,425 core and 202 adapter tests. Both assemblies reached 100% raw line,
+branch and executable-method coverage in each run. Formatting, the guide
+example in both profiles, DocFX with warnings as errors and the assembled
+Pages checks passed. [Rebuild callers](../MIGRATION.md#unreleased).
+No saved-data conversion is needed.
 
 | Case | Behavior to preserve |
 | --- | --- |
@@ -125,13 +153,15 @@ ownership before deciding which remaining policy can be shared.
   ceilings and each algorithm’s adoption rules. Move the origin repeatedly
   while waiting. Keep support, carry, gravity and occupancy live with zero
   guided intent. Test budget boundaries and two actors sharing a payload
-  with independent cursors.
+  with independent cursors. Compare the 64-actor immediate restart above
+  with scheduled recovery, including frame cost and first accepted motion.
 - Cancel, replace a profile or trek, switch acquisition mode, invalidate
   the map, reset and dispose. Release resources exactly once, including
   completed unclaimed results. A failed replacement or load must leave the
   active journey usable. In particular, planar request admission can clear
   the current trek before a new endpoint fails. Test this before making
-  replacement transactional.
+  replacement transactional. Check direct `RecordData` population during
+  a steering callback alongside controller loads.
 - Persist durable trek and acquisition policy once. Restore eligible
   group IDs and rebuild live membership. Reacquire guidance from accepted
   state after world restore. Keep tickets, leases, cursors, proofs, live

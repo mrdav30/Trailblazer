@@ -44,9 +44,11 @@ public abstract partial class Navigator
     {
         if (!IsActive) return;
 
-        Steering!.StopMove();
-        _isGuided = false;
-        _pendingTransition = null;
+        Steering!.RequireIdleSession();
+        Steering.StopMove();
+        // OnStopMove can synchronously start a new trek with its own rate and flags.
+        if (_isGuided)
+            return;
         _frameRequest.SetRequest(
                 direction: direction ?? Vector3d.Zero,
                 rate: rate ?? TrekRate.Stationary,
@@ -91,8 +93,9 @@ public abstract partial class Navigator
         if (!IsActive)
             return;
 
+        Steering!.RequireIdleSession();
         NavSteering.ValidateGuidedQuery(query, NavigationProfile, FootPosition, _frameCondition.Medium);
-        _pendingTransition = null;
+        _acceptedTransitionLanding = false;
         _isGuided = true;
         _frameRequest.SetRequest(
             direction: Vector3d.Zero,
@@ -156,7 +159,7 @@ public abstract partial class Navigator
     public virtual NavigationGuideStatus CompletePendingTransition(
         in NavigationTransitionInstruction instruction)
     {
-        if (_pendingTransition is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
+        if (PendingTransition is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
             return NavigationGuideStatus.Stale;
 
         Motor!.RequireIdleEvents();
@@ -165,7 +168,7 @@ public abstract partial class Navigator
         if (status != NavigationGuideStatus.Success)
             return status;
 
-        _pendingTransition = null;
+        _acceptedTransitionLanding = false;
         ApplyTransitionLocomotionHints(held.LocomotionHints, pending: false);
         return NavigationGuideStatus.Success;
     }
@@ -186,11 +189,14 @@ public abstract partial class Navigator
 
     internal void NotifySteeringSessionEnded()
     {
+        // A discarded guided proposal must not become the next frame's manual input.
+        if (_isGuided)
+            _frameRequest.Direction = Vector3d.Zero;
         _isGuided = false;
-        if (_pendingTransition == null)
+        if (PendingTransition == null)
             return;
 
-        _pendingTransition = null;
+        _acceptedTransitionLanding = false;
         ApplyTransitionLocomotionHints(TraversalTransitionLocomotionHints.None, pending: false);
     }
 
@@ -210,30 +216,22 @@ public abstract partial class Navigator
             : (hints & TraversalTransitionLocomotionHints.PreserveClimbAfterCompletion) != 0;
     }
 
+    internal void RequireIdleGuidance(bool sampling = false)
+    {
+        if (!sampling || _motionPhase != MotionPhase.Preparing)
+            RequireOutsideFrame();
+        ChronicleGuard.ThrowIfTrue(Motor!.TraversalInProgress,
+            message: "Commit or abort the prepared motion before changing guidance.");
+    }
+
     private Vector3d PrepareGuidance()
     {
         // Steering can call the host before the motor captures its frame.
         var context = RequireContext();
         var stamp = (context.FrameCount, context.ClockLifetime);
-        Vector3d heading = default;
-        if (_pendingTransition is NavigationTransitionInstruction pending)
-        {
-            if (Steering!.PendingTransitionGuideStatus == NavigationGuideStatus.Stale)
-                Steering.StopMove();
-            else
-                ApplyTransitionLocomotionHints(pending.LocomotionHints, pending: true);
-        }
-        else
-        {
-            heading = Steering!.GetHeading(this, out NavigationTransitionInstruction? transition);
-            if (transition.HasValue)
-            {
-                _pendingTransition = transition;
-                _acceptedTransitionLanding = false;
-                ApplyTransitionLocomotionHints(transition.Value.LocomotionHints, pending: true);
-                heading = default;
-            }
-        }
+        var heading = Steering!.GetHeading(this, out var transition);
+        if (transition is NavigationTransitionInstruction pending)
+            ApplyTransitionLocomotionHints(pending.LocomotionHints, pending: true);
 
         ChronicleGuard.ThrowIfTrue(!stamp.Equals((context.FrameCount, context.ClockLifetime)),
             message: "The fixed frame changed while preparing guidance.");

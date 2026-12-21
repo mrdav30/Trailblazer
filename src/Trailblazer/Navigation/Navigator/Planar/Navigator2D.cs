@@ -36,6 +36,9 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     /// <summary>Gets this actor's guidance session. Drive it through this controller.</summary>
     public NavSteering2D Steering { get; }
 
+    /// <summary>Gets the last committed center displacement outcome, including external travel.</summary>
+    public NavigationStepOutcome LastStepOutcome => Steering.LastStepOutcome;
+
     /// <summary>Gets the current route medium, changed only by a completed transition during a trek.</summary>
     public TraversalMedium CurrentMedium => Steering.CurrentMedium;
 
@@ -71,7 +74,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         Turning = new NavTurning2D(context, profile.Mode) { NavigatorOwned = true, CollisionRadius = profile.Radius };
         try
         {
-            _resetHook = context.RegisterOnReset($"Navigator2D:{globalId:N}", 0, ResetNavigation);
+            _resetHook = context.RegisterOnReset(Steering.ResetOwner, 0, ResetNavigation);
         }
         catch
         {
@@ -218,11 +221,11 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             NavigationPose2D accepted = result.Accepted;
             Vector2d velocity = _motor.Reconcile(result, request.Target.Center.Y, Steering.IsActionStep, out Fixed64 motorVertical);
             var cellStatus = Steering.ResolveStep(request.Target.Center, accepted.Center, request.Frame,
-                out var grid, out var voxel, out var cell, out var acceptedMapId, out var onSegment);
+                out var grid, out var voxel, out var cell, out var acceptedMapId, out var outcome);
             _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
             Turning.CommitStep(_binding.Mode == NavigationMode2D.TopDown ? rotation : _motor.PreparedFacing.X);
             Steering.SetSupport(IsGrounded, Support);
-            Steering.AcceptStep(request.Target.Center, accepted, cell, acceptedMapId, onSegment,
+            Steering.AcceptStep(accepted, cell, acceptedMapId, outcome,
                 CurrentMedium != TraversalMedium.Liquid || AdmitsVolume(CurrentMedium, true));
             try
             {

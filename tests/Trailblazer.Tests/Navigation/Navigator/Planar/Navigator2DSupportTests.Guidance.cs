@@ -1,3 +1,4 @@
+using System;
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
@@ -369,6 +370,7 @@ public sealed partial class Navigator2DSupportTests
         }
         host.Pose.Center.Should().Be(accepted);
         host.HasArrived.Should().BeFalse();
+        host.LastStepOutcome.Should().Be(deflect ? NavigationStepOutcome.Deflected : NavigationStepOutcome.Accepted);
         host.GuidanceStatus.Should().Be(deflect ? NavigationGuideStatus.InvalidStart : NavigationGuideStatus.InvalidEnd);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
         context.Simulate();
@@ -381,6 +383,10 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene();
         using var host = new Host(context);
+        using var steering = new NavSteering2D(context, "side", Guid.Parse("d3516476-cc76-48b2-a4fb-78abc68f063d"),
+            new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.Found, Ground), host.NavigationProfile);
+        steering.ApplySideViewGuidedTrekRequest(GuidedAddress(0), GuidedAddress(1), SideViewPolicy,
+            PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.Success);
         var carrier = new NavigationCarrier2D(7, 11, new NavigationPose2D(Vector2d.Zero, Fixed64.Pi / 3),
             new Vector2d(3, 2));
         host.Sample(new NavigationSupport2D(SupportAt(Vector2d.Zero)!.Value.Point, Vector2d.Forward, Fixed64.One, carrier));
@@ -391,6 +397,8 @@ public sealed partial class Navigator2DSupportTests
         int reads = 0;
         host.OnCarrier = () => reads++;
         context.Simulate();
+        steering.PrepareStep(Fixed64.One, carried: true).Should().Be(Vector2d.Zero);
+        steering.CommitStep(new NavigationMotionResult2D(new NavigationPose2D(moved, default), NavigationSupportStatus.Found, Ground));
         host.PrepareFrameMotion();
         host.Request.Target.Center.Should().Be(moved);
         host.Accept(moved, Ground);
@@ -398,6 +406,11 @@ public sealed partial class Navigator2DSupportTests
         context.LateSimulate();
         reads.Should().Be(1);
         host.Pose.Center.Should().Be(moved);
+        steering.Pose.Center.Should().Be(moved);
+        steering.GuidanceStatus.Should().Be(host.GuidanceStatus);
+        // The motor requested carry. The independent guide held position and the host added carry.
+        host.LastStepOutcome.Should().Be(NavigationStepOutcome.Accepted);
+        steering.LastStepOutcome.Should().Be(NavigationStepOutcome.Deflected);
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.InvalidStart);
         host.HasArrived.Should().BeFalse();
         context.Guides.Scheduler.RetainedRequestCount.Should().Be(0);

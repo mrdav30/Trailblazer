@@ -1131,7 +1131,7 @@ public class NavSteeringTests : IDisposable
             TestWorld.Context.Simulate();
             steer.GetHeading(agent, out NavigationTransitionInstruction? pending).Should().Be(Vector3d.Right);
             pending.Should().BeNull();
-            steer.TransitionApproachTarget.Should().Be(entry);
+            steer.ApproachTarget.Should().Be(entry);
             steer.HasNavigationGuidance.Should().BeTrue();
         }
 
@@ -1141,7 +1141,7 @@ public class NavSteeringTests : IDisposable
         steer.ShouldMove.Should().BeTrue();
         steer.PathRetryRequested.Should().BeTrue();
         steer.HasNavigationGuidance.Should().BeFalse();
-        steer.TransitionApproachTarget.Should().BeNull(
+        steer.ApproachTarget.Should().BeNull(
             "the motor must not cap same-frame residual motion against a released action entry");
 
         agent.Speed = agent.StuckThresholdSpeed;
@@ -1151,7 +1151,7 @@ public class NavSteeringTests : IDisposable
         reacquiredTransition.Should().BeNull();
         steer.PathRetryRequested.Should().BeFalse();
         steer.HasNavigationGuidance.Should().BeTrue();
-        steer.TransitionApproachTarget.Should().Be(entry);
+        steer.ApproachTarget.Should().Be(entry);
         steer.StopMove();
     }
 
@@ -1216,24 +1216,22 @@ public class NavSteeringTests : IDisposable
     }
 
     [Fact]
-    public void PendingTransitionOwnership_ShouldRejectASecondNavigatorUntilReleased()
+    public void SteeringSession_ShouldRejectASecondNavigatorUntilReleased()
     {
         var steer = new NavSteering(TestWorld.Context);
         var first = new TestNavigator(TestWorld.Context);
         var second = new TestNavigator(TestWorld.Context);
-        steer.BindPendingTransitionOwner(first);
+        steer.BindNavigator(first);
 
-        Action bindSecond = () => steer.BindPendingTransitionOwner(second);
+        Action bindSecond = () => steer.BindNavigator(second);
 
-        bindSecond.Should().Throw<InvalidOperationException>()
-            .WithMessage("*already bound*different*owner*");
+        bindSecond.Should().Throw<InvalidOperationException>();
 
-        steer.UnbindPendingTransitionOwner(second);
-        bindSecond.Should().Throw<InvalidOperationException>()
-            .WithMessage("*already bound*different*owner*");
+        steer.UnbindNavigator(second);
+        bindSecond.Should().Throw<InvalidOperationException>();
 
-        steer.UnbindPendingTransitionOwner(first);
-        steer.Invoking(value => value.BindPendingTransitionOwner(second)).Should().NotThrow();
+        steer.UnbindNavigator(first);
+        steer.Invoking(value => value.BindNavigator(second)).Should().NotThrow();
     }
 
     [Fact]

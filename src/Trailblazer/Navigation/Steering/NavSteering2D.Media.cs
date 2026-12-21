@@ -40,9 +40,11 @@ public sealed partial class NavSteering2D
     internal bool HasVolumeIntent =>
         _hasIntent && !HasArrived && (_medium != TraversalMedium.Solid || _heldTransition.HasValue);
 
-    internal bool TrySampleVolume(bool allowed, out NavigationGuideStep step)
+    internal bool TrySampleVolume(bool allowed, out NavigationGuideStep step, out Vector2d delta, out Fixed64 length)
     {
         step = default;
+        delta = default;
+        length = default;
         // Re-approach a volume source displaced by gravity until the action starts.
         if (_medium == TraversalMedium.Solid || _actionStarted
             || (_heldTransition.HasValue && Pose.Center == _heldTransition.Value.SourcePosition)
@@ -59,10 +61,16 @@ public sealed partial class NavSteering2D
             GuidanceStatus = NavigationGuideStatus.Pending;
             return false;
         }
-        return TryValidateMovedOrigin(step.Position.ToVector2d(), step.Address.MapId);
+        var waypoint = step.Position.ToVector2d();
+        if (!TryValidateMovedOrigin(waypoint, step.Address.MapId))
+            return false;
+        if (TryMeasureLeg(waypoint, out delta, out length))
+            return true;
+        GuidanceStatus = NavigationGuideStatus.CostOverflow;
+        return false;
     }
 
-    internal bool TryProveVolume(in NavigationGuideStep step, Vector2d target)
+    internal bool TryProveVolume(in NavigationGuideStep step, Vector2d delta, Vector2d target)
     {
         var status = NavigationGuideStatus.Success;
         var waypoint = step.Position.ToVector2d();
@@ -76,7 +84,7 @@ public sealed partial class NavSteering2D
         ApplyGuideStatus(status);
         if (status != NavigationGuideStatus.Success)
             return false;
-        PreparedHeading = waypoint - Pose.Center;
+        PreparedHeading = delta;
         _volumePrepared = true;
         _mayAdvance = target == waypoint;
         if (_mayAdvance)
@@ -86,11 +94,11 @@ public sealed partial class NavSteering2D
         return true;
     }
 
-    private void CommitVolumeStep(NavigationGuideLease route, bool acceptedTarget, string? acceptedMap, bool? onSegment, bool canSwim)
+    private void CommitVolumeStep(NavigationGuideLease route, string? acceptedMap, bool canSwim)
     {
         if (!CheckGuideStatus(route) || !_volumePrepared)
             return;
-        if (onSegment == false)
+        if (LastStepOutcome == NavigationStepOutcome.Deflected)
         {
             RejectPlanarStage(NavigationGuideStatus.InvalidStart);
             return;
@@ -101,7 +109,7 @@ public sealed partial class NavSteering2D
             GuidanceStatus = NavigationGuideStatus.Pending;
             return;
         }
-        if (!(_mayAdvance && acceptedTarget) && !IsAcceptedRegionalArrival(route, acceptedMap, onSegment))
+        if (!(_mayAdvance && LastStepOutcome == NavigationStepOutcome.Accepted) && !IsAcceptedRegionalArrival(route, acceptedMap))
             return;
         AcceptPlanarAnchor(route, canonical: true);
     }

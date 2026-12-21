@@ -10,6 +10,12 @@ frame to aim at the waypoint even while stationary. Send trek, action and frame
 commands to the controller. It owns the installed session. Compare
 [the two vehicles at a blocked corner](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Steering.cs).
 
+Both controllers publish
+[`LastStepOutcome`](NavSteering.md#read-the-result-of-a-step) before committed
+cell notifications. A clip can leave the guide usable. A displaced body can also
+commit its actual pose while a route becomes stale. Check arrival and action
+state separately.
+
 ## Face a target while moving
 
 Choose the [turning mode](NavTurning.md#choose-how-to-turn) through
@@ -854,8 +860,10 @@ profile remains an immutable value. Replace the complete profile through the
 Navigator rather than mutating body size, turning radius, or traversal
 capabilities independently.
 
-`Reset()` releases guidance, pending actions, movement-group ownership, and
-occupancy before the object can be rebound/reinitialized.
+Use `Reset()` before rebinding an actor. It releases the current route, pending
+action, movement group and occupancy. Calling `Initialize` again on the same
+actor retires the previous steering session and clears its request. Read
+`Steering` again to configure the new session.
 
 ## Runtime Profile Replacement
 
@@ -1083,23 +1091,19 @@ when presenting fixed-step motion in an engine.
 
 ## Pending Transition
 
-Before an action becomes pending, guided movement approaches its exact source
-anchor. Navigator bounds the motor's controlled approach displacement when that
-frame would cross the anchor, avoiding fixed-step overshoot and oscillation.
-Ground movement follows the sampled support tangent; flight, swimming, and
-climbing approach in three dimensions. Gravity, jumping, and platform carry stay
-independent. This is a movement request, not a snap: the host must still resolve
-collisions, and a blocked body does not acquire the action just because the
-requested pose reached its source. Arrival tolerance does not skip this
-boundary.
+Guided movement approaches each selected waypoint, including the exact source of
+an action. Navigator bounds the motor's controlled displacement when the frame
+would cross that waypoint, avoiding overshoot and oscillation. Ground movement
+follows the sampled support tangent; flight, swimming, and climbing approach in
+three dimensions. Gravity, jumping, and platform carry stay independent. This is
+a movement request, not a snap: the host must still resolve collisions, and a
+blocked body does not acquire the action just because the requested pose reached
+its source. Arrival tolerance does not skip this boundary.
 
-`PendingTransition` is the single surfaced action owned by Navigator. While it
-has a value:
-
-- movement direction is zero;
-- authored locomotion hints are applied to the frame request;
-- ordinary guide sampling is blocked;
-- the producing lease remains at the source action.
+`Navigator.PendingTransition` reads the instruction held by `NavSteering`. While
+the action is pending, the movement direction stays at zero and the frame
+request carries the authored locomotion hints. The producing lease waits at the
+source action without sampling another ordinary leg.
 
 Resolve the host action over as many frames as it takes. In this spatial loop
 fragment, `nav.Simulate()` just ran. The host helper `ResolveActionFrame`

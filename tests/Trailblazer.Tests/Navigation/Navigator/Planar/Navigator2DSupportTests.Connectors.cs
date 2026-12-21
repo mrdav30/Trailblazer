@@ -37,6 +37,16 @@ public sealed partial class Navigator2DSupportTests
         var scheduler = context.Guides.Scheduler;
         host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Immediate);
 
+        // A stationary rider gets the same proved heading without consuming the connector.
+        context.Simulate();
+        host.PrepareFrameMotion(default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        Assert.Equal(moved, host.Request.Target.Center);
+        Assert.Equal(-moved, host.Steering.PreparedHeading);
+        host.Accept(moved, Ground);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        Assert.Equal(1, scheduler.RetainedValidationInterestCount);
+
         context.Simulate();
         host.PrepareFrameMotion();
         var firstTarget = Vector2d.Right * Fixed64.FromFraction(1, 8);
@@ -104,7 +114,8 @@ public sealed partial class Navigator2DSupportTests
         try
         {
             ExhaustCapacity();
-            Step(context, host, default);
+            Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
+            host.Facing.Should().Be(Vector2d.Right);
             host.Pose.Center.Should().Be(moved);
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.CapacityExceeded);
             context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(1);
@@ -155,9 +166,9 @@ public sealed partial class Navigator2DSupportTests
         using var context = GuidedStepScene(flat: true);
         using var host = new Host(context);
         StartMovedSideViewConnector(context, host, Vector2d.Zero, Vector2d.Right * Fixed64.FromFraction(1, 8));
-        // A stationary frame has no fresh connector proof. Don't turn toward the stale anchor.
+        // Only a fresh connector proof can turn the actor toward the anchor at rest.
         Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
-        host.Facing.Should().Be(Vector2d.Right);
+        host.Facing.Should().Be(-Vector2d.Right);
         context.Simulate();
         host.PrepareFrameMotion();
         host.Request.Target.Center.Should().Be(Vector2d.Zero);

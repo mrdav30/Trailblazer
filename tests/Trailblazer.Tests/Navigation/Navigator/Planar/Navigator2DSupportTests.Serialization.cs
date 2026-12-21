@@ -64,10 +64,36 @@ public sealed partial class Navigator2DSupportTests
         host.HasArrived.Should().BeTrue();
         host.LastCommittedCell!.Value.Address.Should().Be(destination);
 
+        var initial = new NavigationMotionResult2D(new NavigationPose2D(Vector2d.Right, default), NavigationSupportStatus.NoSupport);
+        using var direct = new NavSteering2D(context, "side", Guid.Parse("cd33a394-a568-4dba-9bb3-b343224a56be"),
+            initial, host.NavigationProfile, TraversalMedium.Gas);
+        Assert.Equal(NavigationGuideStatus.Success, direct.ApplySideViewGuidedTrekRequest(GuidedAddress(1), destination,
+            SideViewPolicy, PathAlgorithm.AStar, MediaBudget));
+        for (int i = 0; i < 16 && !direct.HasArrived; i++)
+        {
+            context.Simulate();
+            var target = direct.PrepareStep(Fixed64.Quarter, canFly: true);
+            direct.CommitStep(new NavigationMotionResult2D(new NavigationPose2D(target, default), NavigationSupportStatus.NoSupport));
+            context.LateSimulate();
+        }
+        Assert.True(direct.HasArrived);
+
         var removal = new NavigationMapRemoveOperation("side", 4, context.FrameCount + 1);
         context.Pathing.Admit(removal).Should().BeTrue();
         for (int i = 0; i < 8; i++) { context.Simulate(); context.LateSimulate(); }
         removal.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+        var checkpoint = SerializationUtility.SerializeRecord(direct, memoryPack);
+        direct.CancelGuidance();
+        SerializationUtility.PopulateRecord(direct, checkpoint, memoryPack);
+        Assert.True(direct.HasArrived);
+        Assert.Equal(host.Pose.Center, direct.Pose.Center);
+        // External motion can leave all published cells. Keep the last certified source.
+        context.Simulate();
+        direct.PrepareStep(Fixed64.Zero);
+        direct.CommitStep(new NavigationMotionResult2D(new NavigationPose2D(Vector2d.Right * (Fixed64)20, default),
+            NavigationSupportStatus.NoSupport));
+        context.LateSimulate();
+        Assert.Equal(NavigationStepOutcome.Deflected, direct.LastStepOutcome);
         var saved = SerializationUtility.SerializeRecord(host, memoryPack);
         host.CancelGuidance();
         host.HasArrived.Should().BeFalse();

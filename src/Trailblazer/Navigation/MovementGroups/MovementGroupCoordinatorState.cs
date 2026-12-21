@@ -81,17 +81,40 @@ internal sealed class MovementGroupCoordinatorState
         UpdateMemberState(self, requestedDestination, position, radius, resetFormationOffset);
         UpdateMembership(session, self, requestedDestination);
 
-        long minFrame = FrameCount - MovementGroupHistoryFrames;
-        if (!TryGetFormationMetrics(group, requestedDestination, minFrame, out Vector3d groupCenter, out Fixed64 averageRadius, out int groupCount))
+        return ResolveTarget(group, requestedDestination, position, radius, self, null);
+    }
+
+    // Treat the joining actor as one extra sample, excluding its old slot if it is
+    // already in this group. Do not create a group or freeze any offsets on refusal.
+    internal MovementGroupTarget PreviewTarget(int groupId, int previousIndex,
+        Vector3d requestedDestination, Vector3d position, Fixed64 radius)
+    {
+        if (!_movementGroups.TryGetValue(groupId, out var group))
             return new(MovementGroupTravelMode.Individual, requestedDestination);
 
-        Fixed64 maxSpreadSq = UpdateFormationOffsets(group, requestedDestination, minFrame, groupCenter);
-        Fixed64 allowedSpreadSq = averageRadius * averageRadius * (Fixed64)(groupCount * 2);
-        Fixed64 distanceToSharedDestinationSq = (requestedDestination - groupCenter).MagnitudeSquared;
-        if (maxSpreadSq > allowedSpreadSq || distanceToSharedDestinationSq <= maxSpreadSq)
-            return new(MovementGroupTravelMode.GroupIndividual, requestedDestination);
+        group.Members.TryGetValue(previousIndex, out var previous);
+        return ResolveTarget(group, requestedDestination, position, radius, null, previous);
+    }
 
-        return new(MovementGroupTravelMode.Formation, requestedDestination + self.FormationOffset);
+    private MovementGroupTarget ResolveTarget(MovementGroupState group, Vector3d destination,
+        Vector3d position, Fixed64 radius, MovementGroupMember? self, MovementGroupMember? previous)
+    {
+        long minFrame = FrameCount - MovementGroupHistoryFrames;
+        bool preview = self == null;
+        Vector3d center = preview ? position : Vector3d.Zero;
+        Fixed64 averageRadius = preview ? radius : Fixed64.Zero;
+        int count = preview ? 1 : 0;
+        if (!TryGetFormationMetrics(group, destination, minFrame, previous, ref center, ref averageRadius, ref count))
+            return new(MovementGroupTravelMode.Individual, destination);
+
+        var maxSpreadSq = UpdateFormationOffsets(group, destination, minFrame, center, previous, preview);
+        if (preview)
+            maxSpreadSq = FixedMath.Max(maxSpreadSq, (position - center).MagnitudeSquared);
+        var allowedSpreadSq = averageRadius * averageRadius * (Fixed64)(count * 2);
+        if (maxSpreadSq > allowedSpreadSq || (destination - center).MagnitudeSquared <= maxSpreadSq)
+            return new(MovementGroupTravelMode.GroupIndividual, destination);
+
+        return new(MovementGroupTravelMode.Formation, destination + (self?.FormationOffset ?? position - center));
     }
 
     internal void Remove(MovementGroupSession session)
@@ -207,17 +230,14 @@ internal sealed class MovementGroupCoordinatorState
         MovementGroupState group,
         Vector3d requestedDestination,
         long minFrame,
-        out Vector3d groupCenter,
-        out Fixed64 averageRadius,
-        out int groupCount)
+        MovementGroupMember? previous,
+        ref Vector3d groupCenter,
+        ref Fixed64 averageRadius,
+        ref int groupCount)
     {
-        groupCenter = Vector3d.Zero;
-        averageRadius = Fixed64.Zero;
-        groupCount = 0;
-
         foreach (MovementGroupMember member in group.Members)
         {
-            if (!IsEligibleGroupMember(member, requestedDestination, minFrame))
+            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, minFrame))
                 continue;
 
             groupCenter += member.Position;
@@ -237,17 +257,19 @@ internal sealed class MovementGroupCoordinatorState
         MovementGroupState group,
         Vector3d requestedDestination,
         long minFrame,
-        Vector3d groupCenter)
+        Vector3d groupCenter,
+        MovementGroupMember? previous,
+        bool preview)
     {
         Fixed64 maxSpreadSq = Fixed64.Zero;
 
         foreach (MovementGroupMember member in group.Members)
         {
-            if (!IsEligibleGroupMember(member, requestedDestination, minFrame))
+            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, minFrame))
                 continue;
 
             Vector3d formationOffset = member.Position - groupCenter;
-            if (!member.HasFormationOffset)
+            if (!member.HasFormationOffset && !preview)
             {
                 member.FormationOffset = formationOffset;
                 member.HasFormationOffset = true;

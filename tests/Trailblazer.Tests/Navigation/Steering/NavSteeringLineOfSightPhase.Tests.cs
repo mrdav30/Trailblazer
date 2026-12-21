@@ -357,14 +357,17 @@ public sealed partial class NavSteeringLineOfSightPhaseTests : IDisposable
         navigator.Reset();
     }
 
-    [Fact]
-    public void ContextResetReturningToSameFrame_ShouldDiscardDirectTravelTrust()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContextResetReturningToSameFrame_ShouldDiscardDirectTravelTrust(bool phased)
     {
         (Vector3d start, _, Vector3d end) = PublishLine(Fixed64.Zero);
         NavigationAgentProfile profile = CreateProfile();
         TestNavigator navigator = CreateNavigator(start, profile);
         NavSteering steering = TestRequire.NotNull(navigator.Steering);
-        steering.ConfigurePathRechecks(16, 1);
+        if (phased)
+            steering.ConfigurePathRechecks(16, 1);
         navigator.ApplyGuidedTrekRequest(CreateQuery(start, end, profile, PathAlgorithm.AStar));
         steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
         steering.HasLineOfSightPath.Should().BeTrue();
@@ -374,7 +377,8 @@ public sealed partial class NavSteeringLineOfSightPhaseTests : IDisposable
         restoredStart.Should().Be(start);
         restoredEnd.Should().Be(end);
         TestWorld.Context.FrameCount.Should().Be(1);
-        steering.ConfigurePathRechecks(16, 2);
+        if (phased)
+            steering.ConfigurePathRechecks(16, 2);
         steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
 
         steering.HasLineOfSightPath.Should().BeFalse();

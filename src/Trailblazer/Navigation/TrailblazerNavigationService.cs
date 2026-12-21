@@ -30,6 +30,9 @@ internal sealed class TrailblazerNavigationService
 
     internal Guid CreateNavigatorId() => NavigatorIds.Create();
 
+    internal MovementGroupCoordinatorState? FindPlanarMovementGroups(string mapId) =>
+        _planarMovementGroups != null && _planarMovementGroups.TryGetValue(mapId, out var groups) ? groups : null;
+
     internal MovementGroupCoordinatorState GetPlanarMovementGroups(TrailblazerWorldContext context, string mapId)
     {
         _planarMovementGroups ??= new();

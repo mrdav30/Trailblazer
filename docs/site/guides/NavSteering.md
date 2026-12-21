@@ -93,6 +93,35 @@ actual collision result. Commit once per prepared step, including at rest. If
 resolution is cancelled, call `AbortStep()` and prepare again after the next
 `Simulate()`. `CancelGuidance()` ends the trek.
 
+## Replace a route
+
+Suppose a vehicle is already moving when a player clicks a new destination. On
+`NavSteering2D` or `Navigator2D`, submit the new trek between steps. Check the
+**return value** for the new order and `GuidanceStatus` for the journey the
+actor still owns.
+
+- `Success` hands over immediately. `Pending` on scheduled submission means the
+  queue accepted the new order. A later search failure belongs to it.
+- If admission fails, the old journey keeps its cursor, group and outstanding
+  work. Allow room for another ticket or lease during this handoff. Call
+  `CancelGuidance()` first only if you want to abandon the old route even on
+  failure.
+- Without a previous journey, a transient shortage can retry. A terminal refusal
+  leaves the reason visible and no route to resume.
+
+Spatial steering validates the query and vessel before replacing the trek.
+Acquisition happens during heading updates. An accepted order can still fail to
+find a path. To change a physical profile through a controller, use
+`TryReplaceNavigationProfile`. A standalone host owns the physical change.
+Create a new planar session for a new body profile, or submit a spatial query
+matching the changed vessel.
+
+To resume after loading,
+[save the steering session](Serialization.md#standalone-steering-records) or its
+owning Navigator. Continue to resolve and commit gravity, platform travel and
+pushes while a scheduled guide is pending. A changed acquisition mode cannot
+skip a connector check for an already adopted route.
+
 ## Read the result of a step
 
 Separate **where the body moved** from **what the route permits next**. Read
@@ -218,6 +247,12 @@ conservative defaults bound counted work; they are not a responsiveness target
 for a large crowd. Increasing request capacity alone does not increase the work
 allowed per frame.
 
+For example, 64 supported side-view actors restarted a two-cell A* route at 32
+Hz. With room for all tickets and the default work limits, half first moved by
+frame 65. Allowing eight endpoint candidates per frame brought that to frame 9.
+Check the slowest actors and the cost of a full frame on your own maps before
+adopting those limits.
+
 Do not skip simulation or commit while `IsAwaitingGuidance`: only new guided
 heading is zero. Gravity, platform displacement, host collision/contact
 correction, velocity, occupancy and committed-cell reporting continue. Waiting
@@ -332,7 +367,14 @@ public steering contract.
 `CanPathfind = false` disables graph-guide acquisition; it does not disable
 direct line-of-sight checks. Direct-only steering still applies the query's
 profile, policy, medium, budget, and current published graph. It reports
-`Unsupported` for a positive arrival radius.
+`Unsupported` for a positive arrival radius. A new direct-only order checks its
+own route immediately. It can finish on the accepted foot even when there is no
+graph guide.
+
+Allow enough trace work for the initial check. With `MaxTraceIntervals` set to
+zero, Scheduled direct-first acquisition can end with `BudgetExceeded`.
+Immediate graph-enabled steering can still try a graph guide if the optional
+direct test runs out of work.
 
 ## Periodic Line-Of-Sight Rechecks
 

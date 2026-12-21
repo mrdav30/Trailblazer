@@ -47,6 +47,7 @@ public abstract partial class Navigator
         RecordDeepStruct.Look(chronicler, ref frameCondition, "FrameCondition");
         RecordDeep.Look(chronicler, ref pathSession, "PathSession");
 
+        NavSteering? stagedSteering = null;
         NavTurning? stagedTurn = null;
         NavMotor? stagedMotor = null;
         PathQuery? restoredQuery = null;
@@ -74,7 +75,7 @@ public abstract partial class Navigator
                 || (restoredQuery.HasValue && _steering == null),
                 message: "Serialized Navigator path session is missing, invalid, or unsupported.");
 
-            stagedMotor = ValidateNestedRecords(chronicler, frameCondition, out stagedTurn);
+            stagedMotor = ValidateNestedRecords(chronicler, frameCondition, out stagedTurn, out stagedSteering);
         }
 
         Vector3d lastPosition = isLoading ? Vector3d.Zero : _lastPosition;
@@ -109,6 +110,9 @@ public abstract partial class Navigator
 
         if (isLoading)
         {
+            stagedSteering?.ValidateArrival(restoredQuery);
+            ChronicleGuard.ThrowIfTrue(isGuided != restoredQuery.HasValue,
+                message: "Serialized guided state must agree with the Navigator path session.");
             if (rotation == FixedQuaternion.Zero)
             {
                 ChronicleGuard.ThrowIfTrue(schemaVersion != LegacyZeroRotationSchemaVersion,
@@ -151,7 +155,9 @@ public abstract partial class Navigator
             _heightmapGrounding = heightmapGrounding;
         }
 
-        if (_steering != null)
+        if (stagedSteering != null)
+            _steering!.RestoreValidatedSteering(stagedSteering, restoredQuery);
+        else if (!isLoading && _steering != null)
             RecordDeep.Look(chronicler, ref _steering, "Steering");
         if (stagedTurn != null)
             _turning!.RestoreValidatedTurn(stagedTurn);
@@ -166,7 +172,6 @@ public abstract partial class Navigator
         {
             TrailblazerWorldContext context = RequireContext();
             _acceptedTransitionLanding = false;
-            _steering?.RestoreQueryFromLoadedSession(restoredQuery);
 
             Forward = Rotation != FixedQuaternion.Identity
                 ? Rotation.Rotate(Vector3d.Forward)
@@ -189,17 +194,17 @@ public abstract partial class Navigator
     }
 
     private NavMotor? ValidateNestedRecords(IChronicler chronicler, TrekCondition frameCondition,
-        out NavTurning? stagedTurn)
+        out NavTurning? stagedTurn, out NavSteering? stagedSteering)
     {
         TrailblazerWorldContext context = RequireContext();
+        stagedSteering = null;
         if (_steering != null)
         {
+            _steering.RequireOutsideSampling();
             var steering = NavSteering.CreateSerializationValidationShell();
+            steering.CopyTuning(_steering);
             RecordDeep.Look(chronicler, ref steering, "Steering");
-            ChronicleGuard.ThrowIfTrue(
-                steering.BrakingPower < Fixed64.Zero
-                || steering.WaypointTolerance < Fixed64.Zero,
-                message: "Serialized steering limits must be non-negative.");
+            stagedSteering = steering;
         }
 
         stagedTurn = null;

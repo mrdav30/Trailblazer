@@ -169,7 +169,6 @@ public partial class NavSteering
         }
 
         _destination = _currentQuery.GetValueOrDefault().ArrivalRadius.HasValue ? _requestedDestination : target.Destination;
-        _movementGroupMode = target.TravelMode;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

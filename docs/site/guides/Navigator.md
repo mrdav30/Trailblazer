@@ -95,6 +95,12 @@ accepted center. The budget applies separately to acquisition and each movement
 proof. An explicit analog move replaces guidance and delegates motion clearance
 to the host.
 
+When redirecting a moving actor,
+[check the submission result](NavSteering.md#replace-a-route) before changing
+the destination marker. A refused order leaves the old route active. Save and
+[restore the controller](Serialization.md#planar-navigator-records) as a unit,
+including its steering session.
+
 For [planar turning](NavTurning.md#turn-with-planar-motion), configure
 `navigator.Turning.Settings`. Supply `Facing` to look away from the route while
 continuing to follow it. Omit `Facing` to let voluntary travel start an idle
@@ -112,8 +118,10 @@ connector is active, including after a mode change.
 Pass a movement group ID to select a formation cell when a compatible group
 approaches the same destination. Each adjusted goal must pass clearance and
 route acquisition. Groups use the same formation policy as spatial navigation
-and keep separate membership by planar destination map. An invalid formation
-route retries the common goal.
+and keep separate membership by planar destination map. Each order previews its
+own slot before joining. A refusal leaves other actors’ offsets intact. An
+admitted formation route can retry the common goal if its slot is unreachable. A
+failed immediate replacement keeps the previous order.
 
 On Solid legs, `ConfigurePathRechecks` can look one ordinary leg ahead from an
 accepted center on a fixed frame phase. The controller keeps the selected edge

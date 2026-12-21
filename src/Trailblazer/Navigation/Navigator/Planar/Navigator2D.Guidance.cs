@@ -39,6 +39,7 @@ public abstract partial class Navigator2D
     public int MovementGroupId => Steering.MovementGroupId;
 
     /// <summary>Replaces guidance with a route from the accepted center's cell to the destination.</summary>
+    /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplyGuidedTrekRequest(NavigationCellAddress destination, NavigationAreaPolicyKey policy,
         PathAlgorithm algorithm, NavigationWorkBudget budget) =>
         ApplyGuidedTrekRequest(destination, policy, algorithm, budget, -1);
@@ -50,6 +51,7 @@ public abstract partial class Navigator2D
     /// A positive arrival radius allows reachable centers within the inclusive range of the requested
     /// destination center on its map. The accepted pose can complete the final proved leg within that range.
     /// </remarks>
+    /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplyGuidedTrekRequest(NavigationCellAddress destination, NavigationAreaPolicyKey policy,
         PathAlgorithm algorithm, NavigationWorkBudget budget, int groupId = -1, bool allowTransitions = false,
         Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
@@ -66,6 +68,7 @@ public abstract partial class Navigator2D
     /// A positive arrival radius allows reachable support anchors within the inclusive range on the
     /// destination map. The accepted pose can complete the final proved leg within that range with walkable support.
     /// </remarks>
+    /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
         NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
         Fixed64? arrivalRadius = null) =>
@@ -74,6 +77,7 @@ public abstract partial class Navigator2D
 
     /// <summary>Replaces side-view guidance with optional authored actions held for host execution.</summary>
     /// <remarks>The destination defaults to the current medium. A change requires allowTransitions. Radius applies only at the destination.</remarks>
+    /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
         NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
         bool allowTransitions, Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)

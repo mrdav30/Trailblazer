@@ -83,7 +83,7 @@ vertical gravity and native X/Z movement.
 ## Guided rider journey
 
 Run this case through the default Navigator in P3. Repeat it with
-[standalone steering](2026-12-20-standalone-navsteering2d-plan.md) once both features are available.
+[standalone steering](done/2026-12-20-standalone-navsteering2d-plan.md) on the same platform.
 
 A guided rider waits for a scheduled route while a rotating platform
 moves it across a cell boundary. Aim at a fixed point. Revalidate from

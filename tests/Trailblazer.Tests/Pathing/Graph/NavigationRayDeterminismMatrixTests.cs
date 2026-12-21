@@ -27,6 +27,8 @@ public sealed class NavigationRayDeterminismMatrixTests
         _output = output;
 
     private const string TieOverlapDigest = "E930E3052FBE8E142B236C3D949FDB8AF4CBE21D48531F881F795D24AA5ED9D3";
+    // The route survives restore. Visibility is proved again on the first heading.
+    private const string SerializationDigest = "ED11F434F1D4FEEFDBB58C4CECA6A0F61F2FF07E4EF0AEDFFC4126FCD00FFACD";
 
     [Theory]
     [InlineData("rectangular", "E1BF2BD10AADF42E82698A34B5CC90A67DAE9F0CEDE294341F6FB9D8F1A1BE0D")]
@@ -38,7 +40,7 @@ public sealed class NavigationRayDeterminismMatrixTests
     [InlineData("direct-steering", "84606A6ABE11DEA6386228D31A454C081B3F27252CBBAA8A9DF42115FFDAB3E4")]
     [InlineData("flow-rejoin", "6A8C08BEC0ED1392F9C625FCA1923D1D7EC9618EEBA8B0EA0E8CE1267BBDA949")]
     [InlineData("mutation", "65B30E3C16D68122BB2ED09FC5C09359B37A489982B8C1A501FC2C5A4A362E50")]
-    [InlineData("serialization", "9EC3269D86D31F74437A408544174A01D33F78D5835EB6B10556A48B3A02010B")]
+    [InlineData("serialization", SerializationDigest)]
     public void CanonicalCase_ShouldMatchCheckedInDigest(
         string caseName,
         string expectedDigest)
@@ -70,7 +72,7 @@ public sealed class NavigationRayDeterminismMatrixTests
             AssertDigest("direct-steering", "84606A6ABE11DEA6386228D31A454C081B3F27252CBBAA8A9DF42115FFDAB3E4");
             AssertDigest("flow-rejoin", "6A8C08BEC0ED1392F9C625FCA1923D1D7EC9618EEBA8B0EA0E8CE1267BBDA949");
             AssertDigest("mutation", "65B30E3C16D68122BB2ED09FC5C09359B37A489982B8C1A501FC2C5A4A362E50");
-            AssertDigest("serialization", "9EC3269D86D31F74437A408544174A01D33F78D5835EB6B10556A48B3A02010B");
+            AssertDigest("serialization", SerializationDigest);
         }
         finally
         {
@@ -441,6 +443,9 @@ public sealed class NavigationRayDeterminismMatrixTests
         Append(builder, "group", steering.MovementGroupID);
         AppendVector(builder, "destination", steering.Destination);
         source.Reset();
+        Assert.False(steering.HasLineOfSightPath);
+        Assert.Equal(sourceHeading, steering.GetHeading(restored, out _));
+        Assert.True(steering.HasLineOfSightPath);
         restored.Reset();
         return builder.ToString();
     }

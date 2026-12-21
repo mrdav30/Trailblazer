@@ -105,7 +105,7 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
 
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [Fact]
-    public void MemoryPackRoundTrip_ShouldRestoreDirectTravelWithoutAcquiringGuidance()
+    public void MemoryPackRoundTrip_ShouldReproveDirectTravelWithoutAcquiringGuidance()
     {
         (Vector3d start, _, Vector3d end) = PublishLine(Fixed64.Zero);
         NavigationAgentProfile profile = CreateProfile();
@@ -124,10 +124,11 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack: true);
 
         NavSteering targetSteering = TestRequire.NotNull(target.Steering);
-        targetSteering.HasLineOfSightPath.Should().BeTrue();
+        targetSteering.HasLineOfSightPath.Should().BeFalse();
         targetSteering.HasNavigationGuidance.Should().BeFalse();
         cache.ActiveLeaseCount.Should().Be(0);
         targetSteering.GetHeading(target, out _).Should().Be(Vector3d.Right);
+        targetSteering.HasLineOfSightPath.Should().BeTrue();
         cache.ActiveLeaseCount.Should().Be(0);
         target.Reset();
     }

@@ -420,6 +420,20 @@ public sealed partial class Navigator2DSupportTests
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(0), GuidedAddress(1), new NavigationAreaPolicyKey("missing", 1),
             PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.Stale);
+        // A rejected policy replacement leaves the original route usable for clearance.
+        host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+        host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)).Should().Be(NavigationProfileReplacementStatus.Applied);
+        host.HostCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public void UnavailableInitialPolicyCannotAuthorizeReplacement()
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var host = new PostureHost(context);
+        host.RefreshSupport();
+        host.ApplySideViewGuidedTrekRequest(GuidedAddress(0), GuidedAddress(1), new NavigationAreaPolicyKey("missing", 1),
+            PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.Stale);
         host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)).Should().Be(NavigationProfileReplacementStatus.NavigationClearanceRejected);
         host.HostCalls.Should().Be(0);
     }
@@ -676,7 +690,7 @@ public sealed partial class Navigator2DSupportTests
     }
 
     [Fact]
-    public void ReplacementRejectsInvalidShellIntentAndUncommittedMotion()
+    public void ReplacementRejectsInvalidProfilesAndUncommittedMotionButIgnoresRefusedIntent()
     {
         using var context = GuidedStepScene(flat: true);
         using var host = new PostureHost(context);
@@ -687,16 +701,23 @@ public sealed partial class Navigator2DSupportTests
         host.TryReplaceNavigationProfile(default).Should().Be(NavigationProfileReplacementStatus.InvalidProfile);
         host.TryReplaceNavigationProfile(gas).Should().Be(NavigationProfileReplacementStatus.CurrentMediumNotAllowed);
         host.RefreshSupport();
+        var store = context.Pathing.NavigationGraphStore;
+        store.MarkSafetyPending();
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(0), default, SideViewPolicy,
-            PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.InvalidEnd);
+            PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.CapacityExceeded);
+        store.ClearSafetyPending();
         host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.GuidanceIncompatible);
         host.CancelGuidance();
+        host.ApplySideViewGuidedTrekRequest(GuidedAddress(0), default, SideViewPolicy,
+            PathAlgorithm.AStar, SideViewBudget).Should().Be(NavigationGuideStatus.InvalidEnd);
+        // A terminal refusal must not leave an invalid destination in the profile guard.
+        host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.Applied);
         context.Simulate();
         host.PrepareFrameMotion();
-        host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
+        host.TryReplaceNavigationProfile(Profile).Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
         host.CommitFrameMotion();
         context.LateSimulate();
-        host.HostCalls.Should().Be(0);
+        host.HostCalls.Should().Be(1);
 
         using var extreme = new PostureHost(context, center: new Vector2d(Fixed64.Zero, Fixed64.MinValue),
             identity: new Guid("91851d62-c89b-4e8e-9e7d-cfc7306939b5"));

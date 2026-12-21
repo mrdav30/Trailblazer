@@ -8,7 +8,6 @@
 using System;
 using System.Runtime.CompilerServices;
 using FixedMathSharp;
-using Trailblazer.Navigation.MovementGroups;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Steering;
@@ -22,9 +21,12 @@ public partial class NavSteering
     /// <summary>The exact action held for this actor until completion, cancellation or invalidation.</summary>
     public NavigationTransitionInstruction? PendingTransition { get; private set; }
 
+    internal void RequireOutsideSampling() =>
+        ChronicleGuard.ThrowIfTrue(_sampling, message: "Finish sampling this heading before changing the steering session.");
+
     internal void RequireIdleSession()
     {
-        ChronicleGuard.ThrowIfTrue(_sampling, message: "Finish sampling this heading before changing the steering session.");
+        RequireOutsideSampling();
         _navigator?.RequireIdleGuidance();
     }
 
@@ -124,7 +126,9 @@ public partial class NavSteering
         _repathTries = 0;
         _shouldRequestPathThisFrame = true;
         ClearPhasedPathRecheckSchedule();
-        if (_pathRecheckPhase.HasValue)
+        // Direct-only requests need a fresh ray. Graph requests retain the periodic
+        // countdown if their independent initial admission must retry stale data.
+        if (!CanPathfind || _pathRecheckPhase.HasValue)
             _pathCheckCooldown = 0;
         AddToMovementGroup(groupId);
         UpdateMovementGroupState(origin, query.Agent.Shape.Radius, true);
@@ -154,7 +158,6 @@ public partial class NavSteering
             ReleaseGroup();
 
         _movementGroupSession.GroupId = groupId;
-        _movementGroupMode = MovementGroupTravelMode.Individual;
     }
 
     /// <summary>
@@ -171,7 +174,6 @@ public partial class NavSteering
         RemoveMovementGroupSession();
         _movementGroupSession.GroupId = -1;
         _movementGroupSession.GroupIndex = -1;
-        _movementGroupMode = MovementGroupTravelMode.None;
         _destination = _requestedDestination;
     }
 

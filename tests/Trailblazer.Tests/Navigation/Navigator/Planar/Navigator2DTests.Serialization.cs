@@ -1,6 +1,7 @@
 using System;
 using FixedMathSharp;
 using FluentAssertions;
+using Trailblazer.Navigation;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -9,6 +10,77 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DTests
 {
+    [Theory]
+    [InlineData(false, PathAlgorithm.AStar)]
+    [InlineData(false, PathAlgorithm.FlowField)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, PathAlgorithm.AStar)]
+    [InlineData(true, PathAlgorithm.FlowField)]
+#endif
+    public void StandaloneCheckpointReacquiresWithIndependentCursors(bool memoryPack, PathAlgorithm algorithm)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        var id = Guid.Parse("52b85b56-8126-4215-9234-5e91bcba4fe3");
+        var scheduler = context.Guides.Scheduler;
+        object saved;
+        using (var original = new NavSteering2D(context, "plane", id, At(default), host.NavigationProfile))
+        {
+            original.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+            Assert.Equal(NavigationGuideStatus.Pending,
+                original.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, algorithm, Budget, groupId: 0));
+            saved = SerializationUtility.SerializeRecord(original, memoryPack);
+            Assert.Equal(1, scheduler.RetainedRequestCount);
+        }
+        Assert.Equal(0, scheduler.RetainedRequestCount);
+        using var direct = new NavSteering2D(context, "plane", id, At(Vector2d.Right), host.NavigationProfile);
+        Assert.Equal(NavigationGuideStatus.Success,
+            direct.ApplyGuidedTrekRequest(Cell(0, 0), Policy.Key, algorithm, Budget));
+        var bad = SerializationUtility.SetPayloadValue(saved, memoryPack, -2, "Trek", "MovementGroupId");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(direct, bad, memoryPack));
+        Assert.Equal(Vector2d.Right, direct.Pose.Center);
+        Assert.Equal(NavigationGuideStatus.Success, direct.GuidanceStatus);
+        Assert.Equal(Fixed64.One, direct.GuideCost);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(host.Steering, saved, memoryPack));
+
+        SerializationUtility.PopulateRecord(direct, saved, memoryPack);
+        Assert.Equal(Vector2d.Zero, direct.Pose.Center);
+        Assert.Equal(0, direct.MovementGroupId);
+        var tilted = SerializationUtility.SetPayloadValue(saved, memoryPack, Fixed64.Pi, "RotationRadians");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(direct, tilted, memoryPack));
+        Assert.Equal(NavigationStepOutcome.None, direct.LastStepOutcome);
+        Assert.Equal(NavigationAcquisitionMode.Scheduled, direct.AcquisitionMode);
+        Assert.Equal(0, scheduler.RetainedRequestCount);
+        host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        Assert.Equal(NavigationGuideStatus.Pending, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, algorithm, Budget));
+        // Reacquire before advancing the world so both actors enter the same frozen cohort.
+        Assert.Equal(Vector2d.Zero, direct.PrepareStep(Fixed64.One));
+        direct.CommitStep(At(default));
+        Assert.Equal(2, scheduler.RetainedRequestCount);
+        for (int i = 0; i < 128 && !host.HasArrived; i++)
+        {
+            context.Simulate();
+            direct.PrepareStep(Fixed64.Quarter);
+            host.PrepareFrameMotion();
+            direct.CommitStep(At(default));
+            host.Accept(host.Request.Target.Center);
+            host.CommitFrameMotion();
+            context.LateSimulate();
+        }
+        Assert.True(host.HasArrived);
+        Assert.False(direct.HasArrived);
+        Assert.Equal(0, scheduler.RetainedRequestCount);
+        context.Simulate();
+        Assert.Equal(Vector2d.Right, direct.PrepareStep(Fixed64.One));
+        direct.CommitStep(At(Vector2d.Right));
+        context.LateSimulate();
+        Assert.True(direct.HasArrived);
+        Assert.Equal(-1, direct.MovementGroupId);
+
+        static NavigationMotionResult2D At(Vector2d center) =>
+            new(new NavigationPose2D(center, default), NavigationSupportStatus.NotApplicable);
+    }
+
     [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
@@ -128,7 +200,8 @@ public sealed partial class Navigator2DTests
         navigator.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         var blockedCenter = new Vector2d(2, 0);
         navigator.ApplyGuidedTrekRequest(Cell(2, 0), Policy.Key, PathAlgorithm.AStar, Budget,
-            arrivalRadius: Fixed64.One).Should().Be(NavigationGuideStatus.Pending);
+            groupId: 9, arrivalRadius: Fixed64.One).Should().Be(NavigationGuideStatus.Pending);
+        Assert.Equal(9, navigator.MovementGroupId);
         object pending = SerializationUtility.SerializeRecord(navigator, memoryPack);
         SerializationUtility.PopulateRecord(navigator, pending, memoryPack);
         context.Guides.Scheduler.RetainedRequestCount.Should().Be(0);

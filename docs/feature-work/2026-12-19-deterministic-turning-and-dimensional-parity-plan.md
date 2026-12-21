@@ -1,8 +1,8 @@
 # Deterministic Turning and Dimensional Parity
 
 **[Phase 5B](#phase-5b--compose-independent-motors-and-turns) complete (`c3182bcb`).**
-Prove [standalone steering](2026-12-20-standalone-navsteering2d-plan.md)
-before [optional controller modules](#phase-5c--choose-controller-modules).
+[Standalone steering](done/2026-12-20-standalone-navsteering2d-plan.md) is ready.
+Next, [choose controller modules](#phase-5c--choose-controller-modules).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -597,9 +597,9 @@ accepted-pose guarantees as a fully equipped NPC.
   an installed module preserves its state. Expose absence clearly and
   reject unsupported commands before mutating another module.
 - First test the default controller, then manual travel with steering
-  omitted. Complete the [standalone steering journey](2026-12-20-standalone-navsteering2d-plan.md)
-  before shipping combinations that depend on independently installable
-  steering. Avoid a temporary second implementation of guidance.
+  omitted. Repeat the [standalone steering journey](done/2026-12-20-standalone-navsteering2d-plan.md)
+  through a motorless Navigator. Check profile replacement, cancellation and
+  checkpoint recovery with only steering installed. Reuse the existing session.
 
 ### Installation matrix to prove
 

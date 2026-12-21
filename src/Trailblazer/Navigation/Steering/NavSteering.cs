@@ -177,7 +177,6 @@ public partial class NavSteering : IRecordable
 
         bool activeSession = _currentQuery.HasValue && _shouldMove && !_isAtDestination;
         bool changedClockLifetime = activeSession
-            && _pathRecheckPhase.HasValue
             && _pathRecheckClockLifetime != null
             && !ReferenceEquals(
                 _pathRecheckClockLifetime,
@@ -210,6 +209,7 @@ public partial class NavSteering : IRecordable
 
         if (!phase.HasValue)
         {
+            _pathRecheckClockLifetime = ResolveContext().ClockLifetime;
             _pathCheckCooldown = preserveDue ? 0 : intervalFrames;
             return;
         }
@@ -403,8 +403,6 @@ public partial class NavSteering : IRecordable
     private readonly SwiftList<ISteer> _nearbySteerAgents = new();
 
     private readonly GridScanScratch _scanScratch = new();
-
-    private MovementGroupTravelMode _movementGroupMode;
 
     private TrailblazerWorldContext? _context;
 

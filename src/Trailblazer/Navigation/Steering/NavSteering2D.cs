@@ -22,8 +22,7 @@ public sealed partial class NavSteering2D : IDisposable
     private readonly IDisposable? _resetHook;
     private bool _disposed;
     private NavigationGuideLease? _guide;
-    private NavigationAreaPolicyKey _policy;
-    private NavigationWorkBudget _budget;
+    private PlanarTrek _trek;
     private TraversalMedium _medium;
     private string? _acceptedMapId;
     private bool _mayAdvance;
@@ -80,7 +79,7 @@ public sealed partial class NavSteering2D : IDisposable
     public TraversalMedium CurrentMedium => _medium;
 
     /// <summary>Gets whether accepted motion reached the final center of the current trek.</summary>
-    public bool HasArrived { get; private set; }
+    public bool HasArrived => _trek.Arrived;
 
     /// <summary>Gets the exact selected route cost, excluding the initial approach to its first center.</summary>
     public Fixed64 GuideCost { get; private set; }

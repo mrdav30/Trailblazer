@@ -503,7 +503,6 @@ public class NavSteeringConnectorTests
         using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var query);
         var source = new NavSteering(context);
         source.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
-        source.ApplyPathQuery(query);
         object record = SerializationUtility.SerializeRecord(source, false);
         var target = new BoundarySteering(context);
         SerializationUtility.PopulateRecord(target, record, false);
@@ -623,24 +622,21 @@ public class NavSteeringConnectorTests
     }
 
     [Fact]
-    public void ComponentPopulationFromValidationHook_MustNotSampleRetiredQuery()
+    public void ComponentPopulationFromValidationHook_PreservesTheCurrentQuery()
     {
         using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var query);
         var source = new NavSteering(context);
-        source.ApplyPathQuery(query);
         object record = SerializationUtility.SerializeRecord(source, false);
         var target = new BoundarySteering(context) { PendingComponentRecord = record };
         target.ApplyPathQuery(query);
         var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
-        target.GetHeading(host, out var action).Should().Be(Vector3d.Zero);
-        action.Should().BeNull();
-        target.ShouldMove.Should().BeTrue("component records restore movement flags; the enclosing Navigator restores the query separately");
-        target.CurrentQuery.Should().BeNull();
+        System.Action loadDuringSampling = () => target.GetHeading(host, out _);
+        loadDuringSampling.Should().Throw<InvalidOperationException>();
+        target.CurrentQuery.Should().Be(query);
         target.TargetSamples.Should().Be(0);
-        target.HasNavigationGuidance.Should().BeFalse();
         context.Guides.Scheduler.RetainedRequestCount.Should().Be(0);
-        target.GetHeading(host, out _).Should().Be(Vector3d.Zero);
-        target.ShouldMove.Should().BeFalse();
+        target.GetHeading(host, out _).X.Should().BeGreaterThan(Fixed64.Zero);
+        target.ShouldMove.Should().BeTrue();
         source.StopMove();
         target.StopMove();
     }

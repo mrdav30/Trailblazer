@@ -117,7 +117,7 @@ public sealed partial class NavSteering2D
         _actionLandingAccepted = acceptedLanding && (action.DestinationMedium != TraversalMedium.Solid || HasActionSupport());
         // A stale lease can still leave the body at a candidate for a fresh anchor proof.
         if (_actionLandingAccepted && _binding.Mode == NavigationMode2D.SideView)
-            _sideViewSource = action.DestinationAddress;
+            _trek.Source = action.DestinationAddress;
     }
 
     private bool AdmitsAction(TraversalMedium medium, bool volumeAllowed) =>

@@ -79,7 +79,7 @@ public sealed partial class NavSteering2D
         if (!_requiresConnector || target != waypoint)
         {
             status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
-                _policy, _medium, NavigationProfile.Capabilities, _budget, (CurrentMapId, address.MapId));
+                _trek.Policy, _medium, NavigationProfile.Capabilities, _trek.Budget, (CurrentMapId, address.MapId));
         }
         if (status == NavigationGuideStatus.Success)
             status = guide.Status;
@@ -93,7 +93,7 @@ public sealed partial class NavSteering2D
         mayAdvance = reachedCenter && !visible;
         if (reachedCenter)
             _preparedDestinationMap = address.MapId;
-        if (_arrivalRadius.HasValue
+        if (_trek.Range.HasValue
             && guide.CurrentStepIndex == guide.StepCount - (visible ? 2 : 1))
             _preparedRegionalMap = address.MapId;
         return target;
@@ -152,7 +152,7 @@ public sealed partial class NavSteering2D
 
     private void AcceptPlanarAnchor(NavigationGuideLease route, bool canonical)
     {
-        if (_allowTransitions && HoldActionIfPresent(route))
+        if (_trek.AllowTransitions && HoldActionIfPresent(route))
         {
             _resumeSideView &= !canonical;
             return;
@@ -171,7 +171,7 @@ public sealed partial class NavSteering2D
     }
 
     private bool IsAcceptedRegionalArrival(NavigationGuideLease route, string? acceptedMapId) =>
-        LastStepOutcome != NavigationStepOutcome.Deflected && _arrivalRadius is Fixed64 radius && !_requiresConnector
+        LastStepOutcome != NavigationStepOutcome.Deflected && _trek.Range is Fixed64 radius && !_requiresConnector
         && !_heldTransition.HasValue && _preparedRegionalMap is string map && acceptedMapId == map
         && route.IsPlanarArrivalInRange(Pose.Center, map, radius);
 
@@ -196,7 +196,7 @@ public sealed partial class NavSteering2D
         ReleaseGuide();
         CancelAcquisition();
         LeaveGroup();
-        HasArrived = false;
+        _trek = default;
         GuidanceStatus = null;
         GuideCost = default;
     }

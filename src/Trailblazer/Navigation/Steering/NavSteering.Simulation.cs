@@ -48,7 +48,6 @@ public partial class NavSteering
         _navigationFlowFieldLease = null;
         _requestedDestination = Vector3d.Zero;
         _movementGroupSession.Reset();
-        _movementGroupMode = MovementGroupTravelMode.None;
         ClearPhasedPathRecheckSchedule();
     }
 
@@ -157,14 +156,15 @@ public partial class NavSteering
             }
             if (!ShouldMove || IsAtDestination)
                 return Vector3d.Zero;
-            if (_currentQuery.HasValue && _shouldRequestPathThisFrame)
-                return FinalizeHeadingFrame();
-
+            // Direct-only steering can reach the goal without ever running graph admission.
             if (ShouldArriveWithoutNavigationGuidance(pathPosition))
             {
                 Arrive();
                 return Vector3d.Zero;
             }
+
+            if (_currentQuery.HasValue && _shouldRequestPathThisFrame)
+                return FinalizeHeadingFrame();
 
             if (pendingTransition.HasValue)
             {

@@ -15,7 +15,6 @@ namespace Trailblazer.Navigation.Steering;
 /// <content>Follows the exact stages of a retained side-view capsule guide.</content>
 public sealed partial class NavSteering2D
 {
-    private NavigationCellAddress _sideViewSource;
     private Vector2d _sideViewConnectorStart;
     private VoxelIndex? _sideViewPreparedSupport;
     private bool _sideViewStagePrepared;
@@ -28,6 +27,7 @@ public sealed partial class NavSteering2D
     /// A positive arrival radius allows reachable support anchors within the inclusive range on the
     /// destination map. The accepted pose can complete the final proved leg within that range with walkable support.
     /// </remarks>
+    /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
         NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
         Fixed64? arrivalRadius = null) =>
@@ -36,6 +36,7 @@ public sealed partial class NavSteering2D
 
     /// <summary>Replaces side-view guidance with optional authored actions held for host execution.</summary>
     /// <remarks>The destination defaults to the current medium. A change requires allowTransitions. Radius applies only at the destination.</remarks>
+    /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
         NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
         bool allowTransitions, Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
@@ -51,78 +52,45 @@ public sealed partial class NavSteering2D
         if (_binding.Mode != NavigationMode2D.SideView || !CanRequestMedium(destinationMedium, allowTransitions))
             return NavigationGuideStatus.InvalidProfile;
         policy.Validate(nameof(policy));
-        BeginTrek(destination, policy, algorithm, budget, arrivalRadius, destinationMedium);
-        _allowTransitions = allowTransitions;
-        _sideViewSource = source;
-        return StartAcquisition(initial: true);
+        return BeginTrek(source, destination, policy, algorithm, budget, -1, allowTransitions,
+            arrivalRadius, destinationMedium);
     }
 
-    private NavigationGuideStatus BeginSideViewAcquisition(bool initial, out NavigationGuideLease guide)
+    private NavigationGuideStatus ResolveSideViewSource(ref PlanarTrek trek, bool initial, out Vector2d center)
     {
-        guide = default;
-        var status = ResolveSideViewSource(initial, out var center);
-        if (status != NavigationGuideStatus.Success)
-            return status;
-        return RequestSideViewRoute(center, out guide);
-    }
-
-    private NavigationGuideStatus ResolveSideViewSource(bool initial, out Vector2d center)
-    {
+        bool resume = !initial && _resumeSideView;
         center = Pose.Center;
         if (_medium != TraversalMedium.Solid)
         {
             var result = _context.Pathing.ResolvePlanarControllerStart(_mapId, _binding, center, NavigationProfile.Radius,
-                _policy, _medium, NavigationProfile.Capabilities, _budget, out var start, CurrentMapId, NavigationProfile.AxisLength);
+                trek.Policy, _medium, NavigationProfile.Capabilities, trek.Budget, out var start, CurrentMapId, NavigationProfile.AxisLength);
             if (result != NavigationGuideStatus.Success)
                 return result;
-            if (initial && start != _sideViewSource)
+            if (initial && start != trek.Source)
                 return NavigationGuideStatus.InvalidStart;
-            _sideViewSource = start;
+            trek.Source = start;
             return NavigationGuideStatus.Success;
         }
         if (!IsGrounded)
-            return _resumeSideView ? NavigationGuideStatus.Pending : NavigationGuideStatus.InvalidStart;
-        if (_sideViewSource.MapId == null)
+            return resume ? NavigationGuideStatus.Pending : NavigationGuideStatus.InvalidStart;
+        if (trek.Source.MapId == null)
             return NavigationGuideStatus.InvalidStart;
-        var status = _context.Pathing.ResolveSideViewControllerAnchor(_sideViewSource, _mapId, _binding, CurrentMapId,
-            NavigationProfile, _policy, _budget, out center);
-        if (_resumeSideView && (status != NavigationGuideStatus.Success | center != Pose.Center))
+        var status = _context.Pathing.ResolveSideViewControllerAnchor(trek.Source, _mapId, _binding, CurrentMapId,
+            NavigationProfile, trek.Policy, trek.Budget, out center);
+        if (resume && (status != NavigationGuideStatus.Success | center != Pose.Center))
         {
             // The accepted pose can lie beyond the previous anchor's support. The fresh
             // witness identifies its owner, then the connector proves actual motion to the anchor.
             status = _context.Pathing.ResolveSideViewResumeSource(_mapId, _binding, CurrentMapId, _supportPoint,
-                Pose.Center, NavigationProfile, _policy, out var restoredSource, out center);
+                Pose.Center, NavigationProfile, trek.Policy, out var restoredSource, out center);
             if (status == NavigationGuideStatus.Success)
-                _sideViewSource = restoredSource;
+                trek.Source = restoredSource;
         }
         if (status != NavigationGuideStatus.Success)
             return status;
-        if (center != Pose.Center && !_resumeSideView)
+        if (center != Pose.Center && !resume)
             return NavigationGuideStatus.InvalidStart;
         return NavigationGuideStatus.Success;
-    }
-
-    private NavigationGuideStatus RequestSideViewRoute(Vector2d center, out NavigationGuideLease guide)
-    {
-        guide = default;
-        NavigationGuideStatus status;
-        if (_resumeSideView)
-        {
-            _queuedOrigin = center;
-            _sideViewConnectorStart = Pose.Center;
-        }
-        if (AcquisitionMode == NavigationAcquisitionMode.Scheduled)
-        {
-            _queuedOrigin = center;
-            status = _context.Guides.ScheduleSideViewGuide(_sideViewSource, _routeGoal, GuideProfile(), _policy,
-                _medium, _destinationMedium, _algorithm, _budget, out var request, _allowTransitions, _arrivalRadius);
-            _guideRequest = request;
-            return status;
-        }
-        status = _context.Guides.RequestSideViewGuide(_sideViewSource, _routeGoal, GuideProfile(), _policy,
-            _medium, _destinationMedium, _algorithm, _budget, out var acquired, _allowTransitions, _arrivalRadius);
-        guide = acquired.RouteLease;
-        return status;
     }
 
     private NavigationGuideStatus AdoptScheduledSideView(NavigationSideViewGuideRequest request)
@@ -174,12 +142,12 @@ public sealed partial class NavSteering2D
                         ? onRemainingSegment : PlanarMotion.IsOnSegment(Pose.Center, end, bounded);
                     status = _context.Pathing.ValidateSideViewControllerConnector(target.Address, _mapId, _binding, CurrentMapId,
                         start, Pose.Center, end, connectorTargetOnSegment ? null : bounded,
-                        NavigationProfile, _policy, _budget, allowRoundedOrigin: _resumeSideView);
+                        NavigationProfile, _trek.Policy, _trek.Budget, allowRoundedOrigin: _resumeSideView);
                 }
             }
             else
                 status = _context.Pathing.ValidateSideViewControllerMotion(source.Address, target.Address, _mapId, _binding,
-                    CurrentMapId, Pose.Center, bounded, NavigationProfile, _policy, _budget);
+                    CurrentMapId, Pose.Center, bounded, NavigationProfile, _trek.Policy, _trek.Budget);
             if (status is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
                 return RejectPlanarStage(status);
             if (status == NavigationGuideStatus.Success)
@@ -203,7 +171,7 @@ public sealed partial class NavSteering2D
             _sideViewPreparedSupport = target.IsSideViewGroundedBend ? null : target.Address.Index;
         }
         // Side-view bends are written before their canonical destination support.
-        if (_arrivalRadius.HasValue && guide.CurrentStepIndex == guide.StepCount - 1)
+        if (_trek.Range.HasValue && guide.CurrentStepIndex == guide.StepCount - 1)
             _preparedRegionalMap = target.Address.MapId;
         return true;
     }
@@ -297,7 +265,7 @@ public sealed partial class NavSteering2D
         if (reachedCanonicalSupport)
         {
             VoxelIndex support = _sideViewPreparedSupport!.Value;
-            _sideViewSource = new NavigationCellAddress(supportMap!, support);
+            _trek.Source = new NavigationCellAddress(supportMap!, support);
         }
         AcceptPlanarAnchor(guide, reachedCanonicalSupport);
     }

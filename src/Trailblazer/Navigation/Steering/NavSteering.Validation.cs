@@ -159,7 +159,7 @@ public partial class NavSteering
 
     private bool TryPrepareMovementPathForHeading(Vector3d position)
     {
-        EnsurePhasedClockLifetime();
+        EnsurePathClockLifetime();
 
         // Reprove existing connectors before sampling. Adoption inside this heading
         // already spent its turn proving this origin and cannot grant a later read.
@@ -172,7 +172,8 @@ public partial class NavSteering
             return false;
         }
 
-        if (!ShouldMove || !_currentQuery.HasValue || IsAwaitingGuidance)
+        // A hook may stop the trek. It cannot populate or replace the query while sampling.
+        if (!ShouldMove || IsAwaitingGuidance)
         {
             _targetDirection = Vector3d.Zero;
             return false;
@@ -231,16 +232,11 @@ public partial class NavSteering
             >= _pathRecheckDelayFrames;
     }
 
-    private void EnsurePhasedClockLifetime()
+    private void EnsurePathClockLifetime()
     {
-        // Scheduled acquisition tracks its own lifetime before a periodic schedule is armed.
-        if (_acquisitionMode == NavigationAcquisitionMode.Scheduled)
-            return;
-        if (!_pathRecheckPhase.HasValue || !_currentQuery.HasValue)
-            return;
-
-        TrailblazerWorldContext context = ResolveContext();
-        if (ReferenceEquals(_pathRecheckClockLifetime, context.ClockLifetime))
+        // Direct visibility belongs to the world that proved it, even without a recheck phase.
+        // The context owns this stamp and its getter checks disposal.
+        if (_pathRecheckClockLifetime == null || ReferenceEquals(_pathRecheckClockLifetime, _context!.ClockLifetime))
             return;
 
         _hasLineOfSightPath = false;
@@ -251,24 +247,22 @@ public partial class NavSteering
 
     private void ScheduleNextPeriodicPathRecheck()
     {
-        if (_pathRecheckPhase.HasValue)
-            ArmNextPhasedPathRecheck();
-        else
-            _pathCheckCooldown = PathRecheckCooldownFrames;
+        _pathCheckCooldown = PathRecheckCooldownFrames;
+        ArmNextPhasedPathRecheck();
     }
 
     private void ArmNextPhasedPathRecheck()
     {
+        TrailblazerWorldContext context = ResolveContext();
+        _pathRecheckClockLifetime = context.ClockLifetime;
         if (_pathRecheckPhase is not int phase)
             return;
 
-        TrailblazerWorldContext context = ResolveContext();
         long frameIndex = context.FrameCount;
         int delay = NavigationFramePhase.NextDelay(frameIndex, _pathRecheckCooldownFrames, phase);
 
         _pathRecheckArmedFrameIndex = frameIndex;
         _pathRecheckDelayFrames = delay;
-        _pathRecheckClockLifetime = context.ClockLifetime;
         _pathCheckCooldown = 1;
     }
 

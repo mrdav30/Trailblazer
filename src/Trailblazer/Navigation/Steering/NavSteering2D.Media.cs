@@ -78,7 +78,7 @@ public sealed partial class NavSteering2D
         if (target != Pose.Center && (!_requiresConnector || target != waypoint))
         {
             status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target,
-                NavigationProfile.Radius, _policy, _medium, NavigationProfile.Capabilities, _budget,
+                NavigationProfile.Radius, _trek.Policy, _medium, NavigationProfile.Capabilities, _trek.Budget,
                 (CurrentMapId, map), NavigationProfile.AxisLength);
         }
         ApplyGuideStatus(status);
@@ -89,7 +89,7 @@ public sealed partial class NavSteering2D
         _mayAdvance = target == waypoint;
         if (_mayAdvance)
             _preparedDestinationMap = map;
-        if (_arrivalRadius.HasValue && _guide!.Value.CurrentStepIndex == _guide.Value.StepCount - 1)
+        if (_trek.Range.HasValue && _guide!.Value.CurrentStepIndex == _guide.Value.StepCount - 1)
             _preparedRegionalMap = map;
         return true;
     }

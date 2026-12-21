@@ -152,6 +152,15 @@ public sealed partial class Navigator2DTests
             .Should().Be(NavigationGuideStatus.Success);
         left.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 9)
             .Should().Be(NavigationGuideStatus.Success);
+        // A replacement has only one admission budget. If the proposed slot
+        // is unreachable the old journey stays live. A fresh trek can retry later.
+        right.ApplyGuidedTrekRequest(Cell(2, 1), Policy.Key, PathAlgorithm.AStar, Budget)
+            .Should().Be(NavigationGuideStatus.Success);
+        right.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 9)
+            .Should().Be(NavigationGuideStatus.NoPath);
+        right.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
+        right.MovementGroupId.Should().Be(-1);
+        right.CancelGuidance();
         right.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 9)
             .Should().Be(NavigationGuideStatus.Pending);
         Step(context, left);
@@ -255,11 +264,21 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var left = new Host(context, new Vector2d(0, 1), Fixed64.Quarter);
-        using var right = new Host(context, new Vector2d(Fixed64.Quarter, Fixed64.One), Fixed64.Quarter, alternateId: true);
         left.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 9)
             .Should().Be(NavigationGuideStatus.Success);
+        // A refused third member must not freeze an offset on the first one.
+        using (var refused = new Host(context, new Vector2d(2, 1), Fixed64.Quarter, alternateId: true))
+        {
+            refused.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, (PathAlgorithm)99, Budget, groupId: 9)
+                .Should().NotBe(NavigationGuideStatus.Success);
+            refused.MovementGroupId.Should().Be(-1);
+        }
+        using var right = new Host(context, new Vector2d(Fixed64.Quarter, Fixed64.One), Fixed64.Quarter, alternateId: true);
         right.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 9)
             .Should().Be(NavigationGuideStatus.Success);
+        for (int i = 0; i < 20 && !left.HasArrived; i++)
+            Step(context, left);
+        left.LastCommittedCell!.Value.Address.Should().Be(Cell(3, 1));
         for (int i = 0; i < 20 && !right.HasArrived; i++)
             Step(context, right);
         right.LastCommittedCell!.Value.Address.Should().Be(Cell(3, 1));

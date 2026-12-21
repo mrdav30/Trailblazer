@@ -444,8 +444,214 @@ public sealed class StandaloneNavSteeringTests
         context.LateSimulate();
     }
 
+    [Theory]
+    [InlineData(false, PathAlgorithm.AStar)]
+    [InlineData(false, PathAlgorithm.FlowField)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, PathAlgorithm.AStar)]
+    [InlineData(true, PathAlgorithm.FlowField)]
+#endif
+    public void StandaloneRestoreReacquiresFromTheAcceptedFootWithoutAnOldTicket(bool memoryPack, PathAlgorithm algorithm)
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context, ordinary: algorithm, traceIntervals: 1024);
+        var actor = new Vehicle(query);
+        var source = new NavSteering(context);
+        source.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        source.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid, groupId: 42);
+        context.Simulate();
+        Assert.Equal(Vector3d.Zero, source.GetHeading(actor, out _));
+        Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
+        context.LateSimulate();
+        var record = SerializationUtility.SerializeRecord(source, memoryPack);
+        source.StopMove();
+
+        var restored = new NavSteering(context);
+        SerializationUtility.PopulateRecord(restored, record, memoryPack);
+        Assert.Equal(query, restored.CurrentQuery);
+        Assert.Equal(42, restored.MovementGroupID);
+        Assert.Equal(NavigationAcquisitionMode.Scheduled, restored.AcquisitionMode);
+        Assert.True(restored.IsAwaitingGuidance);
+        Assert.False(restored.HasNavigationGuidance);
+        Assert.Null(restored.PendingTransition);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+        Assert.Throws<ArgumentException>(() => restored.GetHeading(new Vehicle(query) { GlobalId = Guid.Empty }, out _));
+
+        actor.Position += Vector3d.Right;
+        restored.PrewarmMovementGroup(actor);
+        var expectedFoot = query.Start.Position + Vector3d.Right;
+        Vector3d heading = default;
+        for (int i = 0; i < 128 && heading == Vector3d.Zero; ++i)
+        {
+            context.Simulate();
+            heading = restored.GetHeading(actor, out _);
+            Assert.True(restored.ShouldMove, $"Frame {i}, status {restored.LastAcquisitionStatus}, arrived {restored.IsAtDestination}");
+            context.LateSimulate();
+        }
+        Assert.Equal(expectedFoot, restored.CurrentQuery!.Value.Start.Position);
+        Assert.Equal(Vector3d.Forward, heading);
+        restored.StopMove();
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void InvalidStandaloneLoadPreservesTheActiveRoute(bool memoryPack)
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context);
+        var actor = new Vehicle(query);
+        var steering = new NavSteering(context);
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        context.Simulate();
+        Assert.Equal(Vector3d.Right, steering.GetHeading(actor, out _));
+        context.LateSimulate();
+        var idle = SerializationUtility.SerializeRecord(new NavSteering(context), memoryPack);
+        var saved = SerializationUtility.SerializeRecord(steering, memoryPack);
+        object[] invalid =
+        [
+            SerializationUtility.SetPayloadValue(idle, memoryPack, -Fixed64.One, "GroupFactor"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, -2, "MovementGroupId"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, true, "IsAtDestination"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, 0, "StandaloneSchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(saved, memoryPack, "ActorId"),
+            SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Query"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, new Guid(2, 0, 0, new byte[8]), "ActorId"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, Fixed64.Two, "Query", "Agent", "MaxStepUp")
+        ];
+        foreach (var record in invalid)
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(steering, record, memoryPack));
+        Assert.True(steering.ShouldMove);
+        Assert.True(steering.HasNavigationGuidance);
+        context.Simulate();
+        Assert.Equal(Vector3d.Right, steering.GetHeading(actor, out _));
+        context.LateSimulate();
+        SerializationUtility.PopulateRecord(steering, idle, memoryPack);
+        Assert.False(steering.ShouldMove);
+        Assert.Null(steering.CurrentQuery);
+        Assert.False(steering.HasNavigationGuidance);
+    }
+
+    [Theory]
+    [InlineData(false, PathAlgorithm.AStar)]
+    [InlineData(false, PathAlgorithm.FlowField)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, PathAlgorithm.AStar)]
+    [InlineData(true, PathAlgorithm.FlowField)]
+#endif
+    public void RestoringAHeldActionRequiresANewLeaseAndCompletion(bool memoryPack, PathAlgorithm algorithm)
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context, algorithm);
+        var actor = new Vehicle(query);
+        var steering = new NavSteering(context);
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid, groupId: 0);
+        context.Simulate();
+        steering.GetHeading(actor, out var held);
+        context.LateSimulate();
+        var old = Assert.IsType<NavigationTransitionInstruction>(held);
+        var record = SerializationUtility.SerializeRecord(steering, memoryPack);
+        SerializationUtility.PopulateRecord(steering, record, memoryPack);
+        Assert.Equal(0, steering.MovementGroupID);
+        Assert.Null(steering.PendingTransition);
+        Assert.Null(steering.LastAcquisitionStatus);
+        Assert.False(steering.HasNavigationGuidance);
+
+        context.Simulate();
+        Assert.Equal(Vector3d.Zero, steering.GetHeading(actor, out var renewed));
+        context.LateSimulate();
+        var current = Assert.IsType<NavigationTransitionInstruction>(renewed);
+        actor.Position = current.DestinationPosition + Vector3d.Up * actor.BodyShape.RootToFootOffsetY;
+        Assert.Equal(NavigationGuideStatus.Stale,
+            steering.CompletePendingTransition(old, actor, TraversalMedium.Gas, true));
+        Assert.Equal(NavigationGuideStatus.Success,
+            steering.CompletePendingTransition(current, actor, TraversalMedium.Gas, true));
+        steering.StopMove();
+    }
+
+    [Theory]
+    [InlineData(false, PathAlgorithm.AStar)]
+    [InlineData(false, PathAlgorithm.FlowField)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, PathAlgorithm.AStar)]
+    [InlineData(true, PathAlgorithm.FlowField)]
+#endif
+    public void RestoredDirectOnlyTrekCanArriveAtItsExactEndpoint(bool memoryPack, PathAlgorithm algorithm)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(algorithm, out var query, neutral: true);
+        var actor = new Vehicle(query);
+        var steering = new NavSteering(context) { CanPathfind = false };
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        Assert.Equal(Vector3d.Right, steering.GetHeading(actor, out _));
+        var active = SerializationUtility.SerializeRecord(steering, memoryPack);
+        SerializationUtility.PopulateRecord(steering, active, memoryPack);
+        Assert.False(steering.HasLineOfSightPath);
+
+        context.Simulate();
+        Assert.Equal(Vector3d.Right, steering.GetHeading(actor, out _));
+        Assert.True(steering.HasLineOfSightPath);
+        context.LateSimulate();
+        actor.Position = query.End.Position + Vector3d.Up * actor.BodyShape.RootToFootOffsetY;
+        context.Simulate();
+        Assert.Equal(Vector3d.Zero, steering.GetHeading(actor, out _));
+        Assert.True(steering.IsAtDestination);
+        context.LateSimulate();
+
+        var completed = SerializationUtility.SerializeRecord(steering, memoryPack);
+        var restored = new NavSteering(context);
+        SerializationUtility.PopulateRecord(restored, completed, memoryPack);
+        Assert.True(restored.IsAtDestination);
+        Assert.Null(restored.CurrentQuery);
+        Assert.False(restored.ShouldMove);
+    }
+
+    [Fact]
+    public void DirectOnlyReplacementCannotInheritThePreviousRecheckDelay()
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var query, neutral: true);
+        var actor = new Vehicle(query);
+        var steering = new NavSteering(context) { CanPathfind = false };
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        Assert.Equal(Vector3d.Right, steering.GetHeading(actor, out _));
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        context.Simulate();
+        Assert.Equal(Vector3d.Right, steering.GetHeading(actor, out _));
+        context.LateSimulate();
+        steering.StopMove();
+    }
+
+    [Fact]
+    public void InstalledSteeringLoadsOnlyThroughTheIdleNavigator()
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        var query = Publish(context);
+        var host = new TestNavigator(context);
+        host.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, new Vehicle(query).Position, query.Agent);
+        var steering = host.Steering!;
+        var child = SerializationUtility.SerializeRecord(new NavSteering(context), false);
+        var parent = SerializationUtility.SerializeRecord(host, false);
+        host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(steering, child, false));
+        bool callback = false;
+        steering.Events.OnStartTraversal = _ =>
+        {
+            callback = true;
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(host, parent, false));
+        };
+        context.Simulate();
+        Assert.Equal(Vector3d.Right, steering.GetHeading(host, out _));
+        Assert.True(callback);
+        Assert.True(host.IsGuided);
+        Assert.Equal(query, steering.CurrentQuery);
+        context.LateSimulate();
+        host.Reset();
+    }
+
     private static PathQuery Publish(TrailblazerWorldContext context, PathAlgorithm? transition = null,
-        PathAlgorithm ordinary = PathAlgorithm.AStar)
+        PathAlgorithm ordinary = PathAlgorithm.AStar, int traceIntervals = 0)
     {
         var grid = new GridConfiguration(new Vector3d(-4, -4, -4), new Vector3d(8, 8, 8));
         Assert.True(grid.TryNormalize(out var binding));
@@ -473,7 +679,7 @@ public sealed class StandaloneNavSteeringTests
         return new PathQuery(new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, start), "vehicle"),
             new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, end), "vehicle"), profile, policy.Key,
             new TraversalIntent(TraversalMedium.Solid, transition.HasValue ? TraversalMedia.Gas : TraversalMedia.Solid),
-            transition ?? ordinary, new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 0),
+            transition ?? ordinary, new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, traceIntervals, 1024, 0),
             allowTransitions: transition.HasValue);
     }
 }

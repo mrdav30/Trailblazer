@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-170`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-171`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -55,6 +55,20 @@ NuGet CI uses a separate path.
   fail on missing output. Verify both target frameworks per profile in a
   renamed checkout. Check that inherited `UseLocalLsfStack=true` cannot put
   local assemblies in archives labeled with a release version.
+
+### TRB-Issue-170 — Compare blocked direct-only spatial steering across acquisition modes
+
+**P3 · Investigate · Source review at `730049d7`.** A spatial host using
+`CanPathfind = false` may see different automatic stop behavior after a
+clear ray. Immediate can leave the path request flag set and
+[skip the stuck check](../../src/Trailblazer/Navigation/Steering/NavSteering.Simulation.cs)
+while Scheduled clears it on acquisition. This predates the S3 arrival fix.
+
+Run both policies with automatic stopping enabled, a positive stuck speed
+threshold and a clear straight route. Reject each proposed move through the
+retry limit. Compare stop events, retry cadence and the next heading after
+unblocking. Verify both profiles and decide which behavior to preserve before
+changing the existing stationary recheck timing.
 
 ## Resolved Issues
 

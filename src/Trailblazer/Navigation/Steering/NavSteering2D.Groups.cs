@@ -19,36 +19,58 @@ public sealed partial class NavSteering2D
     private bool _formationGoalChosen;
 
     /// <summary>Gets the current movement group ID, or -1 outside a group.</summary>
-    public int MovementGroupId => _groupSession?.GroupId ?? -1;
+    public int MovementGroupId => _hasIntent ? _trek.MovementGroupId : -1;
 
-    private void JoinGroup(int groupId)
+    private MovementGroupTarget UpdateGroup(in PlanarTrek trek, bool preview = false)
     {
-        if (groupId < 0 || _requestedGoal.MapId == null)
-            return;
+        // A formation offset cannot replace the target that defines a requested arrival region.
+        if (trek.MovementGroupId < 0 || trek.Range.HasValue
+            || !_context.Pathing.TryGetTopDownCenter(trek.Destination, _binding, out Vector2d center))
+            return default;
+
+        var destination = new Vector3d(center.X, _binding.EmbeddingY, center.Y);
+        var position = new Vector3d(Pose.Center.X, _binding.EmbeddingY, Pose.Center.Y);
+        var navigation = _context.Navigation;
+        if (preview)
+        {
+            var groups = navigation.FindPlanarMovementGroups(trek.Destination.MapId);
+            if (groups == null)
+                return default;
+            int previous = groups == _groupCoordinator && MovementGroupId == trek.MovementGroupId
+                ? _groupSession!.GroupIndex : -1;
+            return groups.PreviewTarget(trek.MovementGroupId, previous, destination, position, NavigationProfile.Radius);
+        }
+
+        // A restored ID is not a live member. Another actor can retire an empty
+        // coordinator between population and this actor's first update.
+        _groupCoordinator ??= navigation.GetPlanarMovementGroups(_context, trek.Destination.MapId);
         _groupSession ??= new MovementGroupSession();
-        _groupSession.GroupId = groupId;
-        _groupCoordinator = _context.Navigation.GetPlanarMovementGroups(_context, _requestedGoal.MapId);
+        _groupSession.GroupId = trek.MovementGroupId;
+        return _groupCoordinator.UpdateTarget(_groupSession, destination, position, NavigationProfile.Radius);
+    }
+
+    private bool TryResolveFormation(in PlanarTrek trek, MovementGroupTarget target, out NavigationCellAddress goal)
+    {
+        goal = trek.Destination;
+        if (target.TravelMode != MovementGroupTravelMode.Formation)
+            return false;
+        var status = _context.Pathing.ResolveTopDownEndpoint(trek.Destination.MapId, target.Destination.ToVector2d(),
+            NavigationProfile.Radius, trek.Policy, trek.DestinationMedium, NavigationProfile.Capabilities, trek.Budget, out var address);
+        if (status != NavigationGuideStatus.Success)
+            return false;
+        goal = address;
+        return true;
     }
 
     private bool RefreshGroupTarget()
     {
-        // A formation offset cannot replace the target that defines a requested arrival region.
-        if (_arrivalRadius.HasValue || _groupCoordinator == null
-            || !_context.Pathing.TryGetTopDownCenter(_requestedGoal, _binding, out Vector2d destination))
-            return false;
-        MovementGroupTarget groupTarget = _groupCoordinator.UpdateTarget(_groupSession!,
-            new Vector3d(destination.X, _binding.EmbeddingY, destination.Y),
-            new Vector3d(Pose.Center.X, _binding.EmbeddingY, Pose.Center.Y), NavigationProfile.Radius);
-        if (_formationGoalChosen || groupTarget.TravelMode != MovementGroupTravelMode.Formation)
-            return false;
-        var status = _context.Pathing.ResolveTopDownEndpoint(_requestedGoal.MapId, groupTarget.Destination.ToVector2d(),
-            NavigationProfile.Radius, _policy, _destinationMedium, NavigationProfile.Capabilities, _budget, out var address);
-        if (status != NavigationGuideStatus.Success)
+        var target = UpdateGroup(_trek);
+        if (_formationGoalChosen || !TryResolveFormation(_trek, target, out var goal))
             return false;
         _formationGoalChosen = true;
-        if (address == _routeGoal)
+        if (goal == _routeGoal)
             return false;
-        _routeGoal = address;
+        _routeGoal = goal;
         return true;
     }
 
@@ -56,10 +78,11 @@ public sealed partial class NavSteering2D
     {
         if (_groupCoordinator != null)
         {
-            _context.Navigation.ReleasePlanarMovementGroup(_requestedGoal.MapId, _groupCoordinator, _groupSession!);
+            _context.Navigation.ReleasePlanarMovementGroup(_trek.Destination.MapId, _groupCoordinator, _groupSession!);
             _groupSession!.Reset();
             _groupCoordinator = null;
         }
+        _trek.MovementGroupId = -1;
         _formationGoalChosen = false;
     }
 }

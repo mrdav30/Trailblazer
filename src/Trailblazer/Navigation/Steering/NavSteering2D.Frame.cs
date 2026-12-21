@@ -69,6 +69,10 @@ public sealed partial class NavSteering2D
         ResolveStep(_target, result.Accepted.Center, _frame, out _, out _, out var cell,
             out var map, out var outcome);
         SampleContact(result);
+        // A standalone host has no LastCommittedCell. Keep the free-volume
+        // source current even after crossing out of a sector that later retires.
+        if (_medium != TraversalMedium.Solid && _binding.Mode == NavigationMode2D.SideView && cell.HasValue)
+            _trek.Source = cell.Value.Address;
         AcceptStep(result.Accepted, cell, map, outcome, _wet);
     }
 
@@ -139,7 +143,7 @@ public sealed partial class NavSteering2D
             ?? (outcome != NavigationStepOutcome.Deflected ? _preparedRegionalMap : null);
         string preferred = GetAcceptedActionMap(accepted) ?? preparedMap ?? CurrentMapId;
         return _context.Pathing.ResolvePlanarCommittedCell(_mapId, _binding, accepted, _medium,
-            _guide.HasValue ? _policy : null, frame, out grid, out voxel, out cell, out map, CurrentMapId, preferred);
+            _guide.HasValue ? _trek.Policy : null, frame, out grid, out voxel, out cell, out map, CurrentMapId, preferred);
     }
 
     internal void AcceptStep(NavigationPose2D accepted, NavigationCommittedCellState? cell,

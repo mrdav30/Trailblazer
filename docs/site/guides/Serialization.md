@@ -195,12 +195,10 @@ Navigator does not serialize or restore:
 - the context logical clock, clock lifetime, or a phased due marker;
 - `LastCommittedCell` or committed-cell notifications.
 
-With a configured phase, Scheduled acquisition mode, or a positive arrival
-radius, restore discards serialized direct-LOS trust and requires fresh
-admission on the next eligible steering update in the same or a new context. It
-does not acquire a guide during population. With no phase, the established
-direct/countdown restore behavior remains unchanged in Immediate mode. Navigator
-population does not restore or advance the context clock.
+Every restored spatial trek needs fresh route evidence, even in Immediate mode
+without a phase. The next eligible heading checks the accepted foot against the
+restored world. Loading spends no acquisition work and never advances the
+context clock. A world reset also invalidates direct visibility.
 
 ## Transactional Load
 
@@ -379,13 +377,39 @@ The
 [planar motor serialization tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DSerialization.Tests.cs)
 show how to populate a motor in both planar modes and refresh side-view support.
 
-## Planar Navigator Records
+## Standalone steering records
 
-A [standalone steering](NavSteering.md) host saves the actor and intended
-destination itself. Recreate the session and request a new trek after the world
-is restored. `NavSteering2D` has no standalone record. A standalone
-`NavSteering` settings record cannot resume the active route. An installed
-session continues to use its controller's record.
+Save [standalone steering](NavSteering.md#replace-a-route) between steps. For a
+Navigator, record the controller once. Loading its steering child separately
+would leave the rest of the actor on a different journey.
+
+1. Restore the world, maps, policies and overlays before the actor.
+2. Populate the matching session. A failed read leaves the live route intact.
+3. Supply fresh physical evidence and continue the usual fixed frames. An active
+   route reacquires under the saved policy. Scheduled actors can wait again.
+   Keep resolving external movement during that wait.
+
+**Planar** — `Trailblazer.NavSteering2D` schema 1 saves the accepted pose,
+medium, layer binding, body profile, acquisition and visibility settings and an
+optional schema 3 trek. For a new session, the original map must be published at
+construction. Match its binding, actor ID and profile. Restore the accepted
+sector and any referenced route addresses too. A session that already exists can
+continue across a retired sector once its route uses the new one. Use
+`RefreshSupport` to supply fresh support or water contact. A grounded actor
+between anchors can prove a connector from that support.
+
+**Spatial** — `NavSteering` standalone schema 1 saves steering settings and
+progress, with the actor ID and `PathQueryRecord` for an active trek. Restore
+the host's own vessel, including its accepted pose, profile and medium. Use the
+same actor when sampling the next heading. A fresh `new NavSteering(context)`
+can receive the checkpoint.
+
+Both records keep eligible group IDs. Membership rebuilds as actors resume.
+Tickets, leases, cursors, connector proofs and pending actions are transient.
+Save any host-side action effects separately and only complete a newly delivered
+instruction.
+
+## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 6 for
 every profile. It records `FaceMovement` and one required

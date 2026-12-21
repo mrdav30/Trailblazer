@@ -1,0 +1,31 @@
+//=======================================================================
+// PlanarSteeringRecord.cs
+//=======================================================================
+// MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
+// See LICENSE file in the project root for full license information.
+//=======================================================================
+
+using Chronicler;
+using Trailblazer.Pathing;
+
+namespace Trailblazer.Navigation.Steering;
+
+/// <summary>Stages the durable settings and route shared by both planar hosts.</summary>
+internal struct PlanarSteeringRecord
+{
+    internal TraversalMedium Medium;
+    internal int VisibilityInterval;
+    internal int? VisibilityPhase;
+    internal string? AcceptedMap;
+    internal NavigationAcquisitionMode AcquisitionMode;
+    internal PlanarTrek? Trek;
+
+    internal void LookOptions(IChronicler chronicler)
+    {
+        RecordValues.Look(chronicler, ref AcceptedMap, "AcceptedMap", null);
+        RecordValues.Look(chronicler, ref AcquisitionMode, "AcquisitionMode", NavigationAcquisitionMode.Immediate);
+        RecordValues.Look(chronicler, ref VisibilityInterval, "VisibilityInterval", 0);
+        RecordValues.Look(chronicler, ref VisibilityPhase, "VisibilityPhase", null);
+        RecordNullableDeep.Look(chronicler, ref Trek, "Trek");
+    }
+}

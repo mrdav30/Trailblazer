@@ -241,8 +241,35 @@ public sealed partial class Navigator2DTests
         }
     }
 
-    [Fact]
-    public void MovementGroupUsesDistinctCertifiedFormationCellsAndReleasesMembership()
+    [Theory]
+    [InlineData(8)]
+    [InlineData(9)]
+    public void ReplacementAcquiresTheFormationSlotBeforeTheFirstStep(int previousGroup)
+    {
+        using var context = CreateScene(portal: false);
+        using var left = new Host(context, new Vector2d(0, 1), Fixed64.Quarter);
+        // With two members the offset is 5/8. Counting the old slot a second
+        // time gives 5/12 and would round the actor back onto the common goal.
+        var peer = new Vector2d(Fixed64.FromFraction(5, 4), Fixed64.One);
+        using var right = new Host(context, peer, Fixed64.Quarter, alternateId: true);
+        Join(left, previousGroup);
+        Join(right, previousGroup);
+        Join(right, 9);
+        Join(left, 9);
+        // The common goal costs three. A replacement must acquire its own slot immediately.
+        left.GuideCost.Should().Be((Fixed64)2);
+        Step(context, left);
+        left.GuideCost.Should().Be((Fixed64)2);
+
+        static void Join(Host actor, int group) =>
+            actor.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.AStar, Budget, group)
+                .Should().Be(NavigationGuideStatus.Success);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MovementGroupUsesDistinctCertifiedFormationCellsAndReleasesMembership(bool restore)
     {
         using var context = CreateScene(portal: false);
         using var left = new Host(context, new Vector2d(0, 1), Fixed64.Quarter);
@@ -251,6 +278,19 @@ public sealed partial class Navigator2DTests
             .Should().Be(NavigationGuideStatus.Success);
         right.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.FlowField, Budget, groupId: 9)
             .Should().Be(NavigationGuideStatus.Success);
+        if (restore)
+        {
+            var first = SerializationUtility.SerializeRecord(left, false);
+            var second = SerializationUtility.SerializeRecord(right, false);
+            left.CancelGuidance();
+            right.CancelGuidance();
+            SerializationUtility.PopulateRecord(left, first, false);
+            SerializationUtility.PopulateRecord(right, second, false);
+            // Neither has stepped. Cancelling one restored ID must not detach the other's group.
+            left.CancelGuidance();
+            left.ApplyGuidedTrekRequest(Cell(3, 1), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 9)
+                .Should().Be(NavigationGuideStatus.Success);
+        }
         left.MovementGroupId.Should().Be(9);
         right.MovementGroupId.Should().Be(9);
         for (int i = 0; i < 20 && (!left.HasArrived || !right.HasArrived); i++)

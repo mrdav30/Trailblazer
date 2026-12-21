@@ -12,7 +12,9 @@ To drive your own vehicle, use [standalone steering](../guides/NavSteering.md).
 reads spatial motion from an `ISteer` host. Use `MotionAcceptance.Classify` or a
 controller’s `LastStepOutcome` to distinguish
 [blocked, clipped and deflected steps](../guides/NavSteering.md#read-the-result-of-a-step)
-from the state of the route.
+from the state of the route. Save
+[standalone steering records](../guides/Serialization.md#standalone-steering-records)
+between steps. Use the controller record for installed sessions.
 
 `Navigator2D` runs native top-down circle routes through a host-owned prepare,
 resolve, and commit barrier. It supports immediate and scheduled guidance,

@@ -23,11 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
-  - Phase 5B separates motors and turns. Prove standalone steering next,
-    then optional controller modules in 5C before adding collision response.
-- [Standalone NavSteering2D and Spatial Steering Parity](2026-12-20-standalone-navsteering2d-plan.md)
-  - S2 unifies session ownership and distinguishes accepted movement from
-    route progress. Verify scheduling, replacement and restore in S3 before Phase 5C.
+  - Standalone steering is ready. Phase 5C proves optional controller modules
+    before adding collision response.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.
@@ -52,6 +49,11 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Standalone NavSteering2D and Spatial Steering Parity](done/2026-12-20-standalone-navsteering2d-plan.md)
+  - Standalone and installed sessions follow the same routes, protect accepted
+    work during replacement and reacquire after restore. See the
+    [64-actor restart comparison](done/2026-12-20-standalone-navsteering2d-plan.md#s3-restart-comparison).
 
 - [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md)
   - Verified standalone motors, guided controllers and shared Gravitas frames.

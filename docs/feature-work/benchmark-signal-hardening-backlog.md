@@ -266,7 +266,10 @@ frames for A* and from 367 to 10 for Flow, at higher per-frame cost. Queue
 capacity alone left the movement wait essentially the same. Both launches
 matched replay with all 6,808 measured agents moving. Reopen if a
 representative host cannot meet its first-motion and frame-time budgets
-together with the existing settings.
+together with the existing settings. The
+[64-actor side-view restart](done/2026-12-20-standalone-navsteering2d-plan.md#s3-restart-comparison)
+also found endpoint work limited first movement. Raising that allowance
+from one to eight cut P95 from 123 frames to 17 in both integration paths.
 [Reproduction and verification](done/benchmark-signal-evidence.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ### TRB-Benchmark-009 - Large sparse movement groups warrant scan attribution

@@ -12,7 +12,7 @@ namespace Trailblazer.Pathing;
 /// <content>Normalizes profile-based planar guides for immediate and scheduled acquisition.</content>
 public sealed partial class TrailblazerGuideService
 {
-    private NavigationGuideStatus RequestPlanarGuide(NavigationCellAddress start, NavigationCellAddress end,
+    internal NavigationGuideStatus RequestPlanarGuide(NavigationCellAddress start, NavigationCellAddress end,
         in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, NavigationMode2D mode,
         TraversalMedium startMedium, TraversalMedium endMedium, TraversalMedia allowedMedia, PathAlgorithm algorithm,
         NavigationWorkBudget budget, out NavigationGuideLease guide, bool allowTransitions, Fixed64? arrivalRadius)
@@ -32,7 +32,7 @@ public sealed partial class TrailblazerGuideService
         return status;
     }
 
-    private NavigationGuideStatus SchedulePlanarGuide(NavigationCellAddress start, NavigationCellAddress end,
+    internal NavigationGuideStatus SchedulePlanarGuide(NavigationCellAddress start, NavigationCellAddress end,
         in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, NavigationMode2D mode,
         TraversalMedium startMedium, TraversalMedium endMedium, TraversalMedia allowedMedia, PathAlgorithm algorithm,
         NavigationWorkBudget budget, out NavigationGuideRequest? request, bool allowTransitions, Fixed64? arrivalRadius)

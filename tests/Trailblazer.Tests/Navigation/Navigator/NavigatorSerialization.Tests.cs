@@ -441,6 +441,8 @@ public class NavigatorSerializationTests : IDisposable
             object[] invalidRecords =
             [
                 SerializationUtility.SetPayloadValue(payload, useMemoryPack, 9, "SchemaVersion"),
+                SerializationUtility.SetPayloadValue(payload, useMemoryPack, false, "IsGuided"),
+                SerializationUtility.SetPayloadValue(payload, useMemoryPack, true, "Steering", "IsAtDestination"),
                 SerializationUtility.SetPayloadValue(payload, useMemoryPack, 1, "PathSession", "SchemaVersion"),
                 SerializationUtility.SetPayloadValue(payload, useMemoryPack, -Fixed64.One, "PathSession", "ArrivalRadius")
             ];

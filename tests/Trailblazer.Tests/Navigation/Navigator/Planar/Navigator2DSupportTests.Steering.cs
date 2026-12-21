@@ -12,6 +12,93 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DSupportTests
 {
     [Theory]
+    [InlineData(false, PathAlgorithm.AStar)]
+    [InlineData(false, PathAlgorithm.FlowField)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true, PathAlgorithm.AStar)]
+    [InlineData(true, PathAlgorithm.FlowField)]
+#endif
+    public void StandaloneSideViewRestoresBetweenAnchorsWithFreshSupport(bool memoryPack, PathAlgorithm algorithm)
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var actor = new NavSteering2D(context, "side", Guid.Parse("ac64430a-8eb0-4215-a691-e829b5b1cac6"),
+            At(default), Profile);
+        Assert.Equal(NavigationGuideStatus.Success, actor.ApplySideViewGuidedTrekRequest(
+            GuidedAddress(0), GuidedAddress(1), SideViewPolicy, algorithm, SideViewBudget));
+        Frame();
+        Frame();
+        var checkpoint = Vector2d.Right * Fixed64.Eighth;
+        Assert.Equal(checkpoint, actor.Pose.Center);
+        actor.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        var saved = SerializationUtility.SerializeRecord(actor, memoryPack);
+        Frame();
+        Assert.NotEqual(checkpoint, actor.Pose.Center);
+        SerializationUtility.PopulateRecord(actor, saved, memoryPack);
+        Assert.Equal(checkpoint, actor.Pose.Center);
+        Assert.Equal(NavigationStepOutcome.None, actor.LastStepOutcome);
+        context.Simulate();
+        Assert.Equal(checkpoint, actor.PrepareStep(Fixed64.Eighth));
+        Assert.Equal(NavigationGuideStatus.Pending, actor.GuidanceStatus);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+        actor.CommitStep(At(checkpoint));
+        context.LateSimulate();
+        bool rejoined = false;
+        for (int i = 0; i < 128 && !actor.HasArrived; i++)
+        {
+            Frame();
+            rejoined |= actor.Pose.Center == Vector2d.Zero;
+        }
+        Assert.True(rejoined);
+        Assert.True(actor.HasArrived);
+        Assert.Equal(Vector2d.Right, actor.Pose.Center);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedValidationInterestCount);
+
+        static NavigationMotionResult2D At(Vector2d center) =>
+            new(new NavigationPose2D(center, default), NavigationSupportStatus.Found,
+                new NavigationSupport2D(center - Vector2d.Forward * Fixed64.Half, Vector2d.Forward, Fixed64.One));
+
+        void Frame()
+        {
+            context.Simulate();
+            actor.CommitStep(At(actor.PrepareStep(Fixed64.Eighth)));
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void RejectedReplacementPreservesAnUnclaimedSideViewGuide(PathAlgorithm algorithm)
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var host = new Host(context, settings: NavigationMotorSettings2D.SideView(Fixed64.Two));
+        host.Sample(Ground);
+        host.RefreshSupport();
+        host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        Assert.Equal(NavigationGuideStatus.Pending, ApplySideView(host, algorithm: algorithm));
+        for (int i = 0; i < 32; i++)
+        {
+            context.Simulate();
+            context.LateSimulate();
+        }
+        Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
+        Assert.Equal(NavigationGuideStatus.InvalidStart, ApplySideView(host, descending: true, algorithm: algorithm));
+        Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
+        Assert.Equal(NavigationGuideStatus.Pending, host.GuidanceStatus);
+        for (int i = 0; i < 32 && !host.HasArrived; i++)
+        {
+            context.Simulate();
+            host.PrepareFrameMotion();
+            host.Accept(host.Request.Target.Center, Ground);
+            host.CommitFrameMotion();
+            context.LateSimulate();
+        }
+        Assert.True(host.HasArrived);
+        Assert.Equal(Vector2d.Right, host.Pose.Center);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+    }
+
+    [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
     public void StandaloneSteeringFollowsTheBendAndWaitsForTheSupportedAnchor(PathAlgorithm algorithm)
@@ -87,6 +174,13 @@ public sealed partial class Navigator2DSupportTests
             At(default, supported: true), profile);
         var old = Hold(0, 1, TraversalMedium.Gas);
         var takeoff = Hold(0, 1, TraversalMedium.Gas);
+        if (side)
+            Assert.Equal(NavigationGuideStatus.InvalidStart, steering.ApplySideViewGuidedTrekRequest(
+                default, GuidedAddress(0), SideViewPolicy, algorithm, MediaBudget));
+        else
+            Assert.Equal(NavigationGuideStatus.InvalidEnd, steering.ApplyGuidedTrekRequest(
+                default, SideViewPolicy, algorithm, MediaBudget));
+        Assert.Equal(takeoff, steering.PendingTransition);
         Assert.Equal(old.Id, takeoff.Id);
         Assert.Equal(NavigationGuideStatus.Stale, steering.PrepareActionStep(old));
         Assert.Equal(NavigationGuideStatus.Stale, steering.CompletePendingTransition(old));

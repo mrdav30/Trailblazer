@@ -15,8 +15,20 @@ A spatial action now stays live while waiting at its source, including at one
 tick per second. Cancelling from a traversal callback suppresses the cancelled
 instruction. Keep all peers on the same build for replay. Planar hosts can now
 [follow a route directly](site/guides/NavSteering.md) or inspect
-`Navigator2D.Steering`. Controller schemas are unchanged. Existing saves require
-no conversion for this change.
+`Navigator2D.Steering`. Controller schemas are unchanged. Controller saves need
+no conversion. Spatial routes recheck visibility on resume, so budget for fresh
+acquisition even with unphased Immediate steering.
+
+For
+[standalone checkpoints](site/guides/Serialization.md#standalone-steering-records),
+use schema 1 for each dimension. Old standalone spatial settings records lack
+actor and journey information and are rejected. Reapply the settings, resubmit
+the trek from the restored vessel and save a new checkpoint.
+
+Check the return from `ApplyGuidedTrekRequest` and
+`ApplySideViewGuidedTrekRequest`. Planar admission failures now preserve an
+existing journey. To drop it unconditionally, call `CancelGuidance()` first. A
+scheduled `Pending` accepts the replacement even if search later fails.
 
 Use `steering.ApproachTarget` for the current spatial foot target. This replaces
 the development build's `TransitionApproachTarget` and includes ordinary

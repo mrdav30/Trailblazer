@@ -1,5 +1,5 @@
 //=======================================================================
-// Navigator2DTrekRecord.cs
+// PlanarTrek.cs
 //=======================================================================
 // MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
 // See LICENSE file in the project root for full license information.
@@ -11,10 +11,10 @@ using FixedMathSharp;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
 
-namespace Trailblazer.Navigation;
+namespace Trailblazer.Navigation.Steering;
 
-/// <summary>Records a planar destination and its acquisition options independently of any guide.</summary>
-internal struct Navigator2DTrekRecord : IRecordable
+/// <summary>Holds a planar destination and its acquisition options independently of any guide.</summary>
+internal struct PlanarTrek : IRecordable
 {
     private const int CurrentSchemaVersion = 3;
 
@@ -28,6 +28,8 @@ internal struct Navigator2DTrekRecord : IRecordable
     internal int MovementGroupId;
     internal bool AllowTransitions;
     internal bool Arrived;
+
+    internal readonly Fixed64? Range => ArrivalRadius == Fixed64.Zero ? null : ArrivalRadius;
 
     public void RecordData(IChronicler chronicler)
     {

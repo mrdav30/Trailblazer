@@ -1065,7 +1065,7 @@ view check.
   smoke still required the old arrival flag. The existing A*/Flow
   terminal-event tests require zero arrival callbacks after invalid
   endpoints.
-  [Steering failure path](../../../src/Trailblazer/Navigation/Steering/NavSteering.Simulation.cs)
+  [Steering failure path](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
   and [terminal-event tests](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs).
 - **Correction.** Assert `InvalidEnd` and the exact callback sequence for
   both the already-ready agent and the still-pending agent. Verify that the

@@ -118,7 +118,7 @@ edge cases introduced or exposed by the context migration:
 **Files:**
 
 - Modify: `src/Trailblazer/Main/Navigator.cs`
-- Modify: `src/Trailblazer/Navigation/Steering/NavSteering.cs`
+- Modify: `src/Trailblazer/Navigation/Steering/Spatial/NavSteering.cs`
 - Modify: `src/Trailblazer/Main/TrailblazerWorldContext.cs`
 - Modify: `src/Trailblazer/Pathing/PathingWorldGridBridge.cs`
 - Test: `tests/Trailblazer.Tests/Worlds/ContextBoundNavigatorTests.cs`

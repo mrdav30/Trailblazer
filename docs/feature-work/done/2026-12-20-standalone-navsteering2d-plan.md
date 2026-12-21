@@ -29,7 +29,7 @@ stationary aiming through a rejected step, retry, bend and arrival.
   shape, start foot and medium. Preserve a held instruction until the
   correct exit is accepted. Stop before teardown.
 
-Planar route state moved into [NavSteering2D](../../../src/Trailblazer/Navigation/Steering/NavSteering2D.cs)
+Planar route state moved into [NavSteering2D](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.cs)
 during S1 so the examples exercise the production algorithm. The controller
 forwards commands and supplies motor travel limits. A direct host supplies
 a distance cap and commits its result. Neither direct path requires body
@@ -138,10 +138,10 @@ No saved-data conversion is needed.
 
 | Case | Behavior to preserve |
 | --- | --- |
-| [Top-down](../../../src/Trailblazer/Navigation/Steering/NavSteering2D.Visibility.cs) | Resolve the source from the accepted center. Retain phased lookahead, connector checks, map-scoped groups and regional arrival. A formation offset cannot expand the arrival region. |
-| [Side-view](../../../src/Trailblazer/Navigation/Steering/NavSteering2D.SideViewGuidance.cs) | Validate the source and support, finite track, bends, rounded steps and carrier motion. Keep vertical control and accepted landing evidence outside steering. |
-| [Gas and Liquid](../../../src/Trailblazer/Navigation/Steering/NavSteering2D.Media.cs) | Check graph capability separately from current flight permission and water contact. Losing eligibility cannot consume an unexecuted leg. |
-| [Actions](../../../src/Trailblazer/Navigation/Steering/NavSteering2D.Actions.cs) | Deliver one exact instruction. The host executes the action. Complete only on matching accepted landing and medium evidence. Exercise mismatch, stale, retry and duplicate completion. |
+| [Top-down](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Visibility.cs) | Resolve the source from the accepted center. Retain phased lookahead, connector checks, map-scoped groups and regional arrival. A formation offset cannot expand the arrival region. |
+| [Side-view](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.SideViewGuidance.cs) | Validate the source and support, finite track, bends, rounded steps and carrier motion. Keep vertical control and accepted landing evidence outside steering. |
+| [Gas and Liquid](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Media.cs) | Check graph capability separately from current flight permission and water contact. Losing eligibility cannot consume an unexecuted leg. |
+| [Actions](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Actions.cs) | Deliver one exact instruction. The host executes the action. Complete only on matching accepted landing and medium evidence. Exercise mismatch, stale, retry and duplicate completion. |
 | Spatial | Preserve direct routes, group behavior, recheck timing, collision feedback and existing profile and transition guards. |
 
 ## S3 — Verify scheduling, ownership and recovery

@@ -61,7 +61,7 @@ NuGet CI uses a separate path.
 **P3 · Investigate · Source review at `730049d7`.** A spatial host using
 `CanPathfind = false` may see different automatic stop behavior after a
 clear ray. Immediate can leave the path request flag set and
-[skip the stuck check](../../src/Trailblazer/Navigation/Steering/NavSteering.Simulation.cs)
+[skip the stuck check](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
 while Scheduled clears it on acquisition. This predates the S3 arrival fix.
 
 Run both policies with automatic stopping enabled, a positive stuck speed

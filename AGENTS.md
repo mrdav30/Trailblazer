@@ -91,11 +91,13 @@ follow a request from admission to a disposable lease.
   [TopDown](src/Trailblazer/Pathing/Search/TopDown) and
   [SideView](src/Trailblazer/Pathing/Search/SideView) for their native entry
   points.
-- [Motor](src/Trailblazer/Navigation/Motor) and
-  [Navigator](src/Trailblazer/Navigation/Navigator) group implementations under
-  `Spatial` and `Planar`. Both 2D modes use the planar owners. Compare
-  [locomotion](src/Trailblazer/Navigation/Motor/Locomotion) by behavior, with
-  shared rules beside the dimensional modules.
+- [Motor](src/Trailblazer/Navigation/Motor),
+  [Navigator](src/Trailblazer/Navigation/Navigator) and
+  [Steering](src/Trailblazer/Navigation/Steering) group implementations under
+  `Spatial` and `Planar`. Both 2D modes use the planar owners. Keep shared
+  steering rules for acquisition, frame phases and media at the Steering root.
+  Compare [locomotion](src/Trailblazer/Navigation/Motor/Locomotion) by behavior,
+  with shared rules beside the dimensional modules.
 
 ## Composition And Dimensional Parity
 

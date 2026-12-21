@@ -33,8 +33,15 @@ usually shows the sequence. Open a companion such as `.Validation` or
   [planar motor](src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.cs) in
   [standalone tests](tests/Trailblazer.Tests/Navigation/Motor/Core). Matching
   [locomotion modules](src/Trailblazer/Navigation/Motor/Locomotion) live
-  together by behavior. If only guided motion fails, trace
-  [Navigator](src/Trailblazer/Navigation/Navigator/Spatial) or
+  together by behavior.
+- **The actor follows the wrong waypoint.** Start with
+  [`NavSteering.GetHeading`](src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+  in 3D or
+  [`NavSteering2D.PrepareStep`](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Frame.cs)
+  for standalone 2D. Both planar hosts share
+  [route stepping](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs).
+  Compare the proposal with the motion the host accepted. For an integrated
+  actor, trace [Navigator](src/Trailblazer/Navigation/Navigator/Spatial) or
   [Navigator2D](src/Trailblazer/Navigation/Navigator/Planar) through accepted
   motion and
   [occupancy](src/Trailblazer/Navigation/Navigator/NavigatorOccupancyTracker.cs).

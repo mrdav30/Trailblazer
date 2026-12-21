@@ -612,7 +612,7 @@ Fast-follow:
 **Severity:** 🟡 Medium  
 **Affected benchmarks:** `CombinedSteering_Density32/128/512` (baseline 22–29
 µs, **3,992 B** constant regardless of occupant count)  
-**Primary files:** `src/Trailblazer/Navigation/Steering/NavSteering.cs`,
+**Primary files:** `src/Trailblazer/Navigation/Steering/Spatial/NavSteering.cs`,
 `GridForge/src/GridForge/Grids/Managers/GridScanManager.cs`,
 `GridForge/src/GridForge/Utility/GridTracer.cs`,
 `SwiftCollections/src/SwiftCollections/Utility/SwiftHashTools.cs`

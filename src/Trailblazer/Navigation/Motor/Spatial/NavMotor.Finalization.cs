@@ -112,7 +112,7 @@ public partial class NavMotor
     {
         RequireOutsideTraversalCallback();
         ChronicleGuard.ThrowIfTrue(!IsPendingTraversalCurrent(),
-            message: $"NavMotor traversal opened on frame {_pendingTraversalFrame} cannot be finalized on frame {FrameCount} after a clock change, world reset or contact publication. Reset the owning Navigator or call AbortTraversalFrame() on a standalone motor.");
+            message: $"NavMotor traversal opened on frame {_pendingTraversal.Frame} cannot be finalized on frame {FrameCount} after a clock change, world reset or contact publication. Reset the owning Navigator or call AbortTraversalFrame() on a standalone motor.");
     }
 
     private void RefreshTraversalState(
@@ -135,7 +135,7 @@ public partial class NavMotor
             CommitAirborneJump(velocity.Y);
         // A reconciliation error after contact publication must not let the host consume it twice.
         _previousSwim = null;
-        _pendingTraversalLifetime = null;
+        _pendingTraversal = default;
         CurrentState.Advance(conditonRefresh);
         Handler.IsInControl = _preparedControl;
         CommitFlight();

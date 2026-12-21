@@ -14,7 +14,7 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D
 {
     /// <summary>Gets the exact action after its source center has been accepted.</summary>
-    public NavigationTransitionInstruction2D? PendingTransition => Steering.PendingTransition;
+    public NavigationTransitionInstruction2D? PendingTransition => _steering?.PendingTransition;
 
     /// <summary>Submits a host-owned target for the current held action.</summary>
     public NavigationGuideStatus PrepareActionFrameMotion(in NavigationTransitionInstruction2D instruction, NavigationPose2D target)
@@ -33,13 +33,14 @@ public abstract partial class Navigator2D
         BeginPrepareFrame();
         try
         {
-            Turning.HoldStep();
-            SubmitPreparedTarget(_motor.CreateRequest(target), isAction: true);
+            _turning?.HoldStep();
+            Steering.IsActionStep = true;
+            SubmitPreparedTarget(target);
             return NavigationGuideStatus.Success;
         }
         finally
         {
-            _motor.NavigatorBusy = false;
+            Busy = false;
         }
     }
 
@@ -64,8 +65,8 @@ public abstract partial class Navigator2D
         var cell = LastCommittedCell!.Value;
         LastCommittedCell = new NavigationCommittedCellState(cell.Address, cell.Area, CurrentMedium, cell.GraphVersion,
             cell.AreaPolicy, _context.FrameCount);
-        _motor.NavigatorBusy = true;
+        Busy = true;
         try { CommittedCellChanged?.Invoke(LastCommittedCell); }
-        finally { _motor.NavigatorBusy = false; }
+        finally { Busy = false; }
     }
 }

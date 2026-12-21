@@ -744,9 +744,10 @@ public sealed partial class Navigator2DTests
     private sealed class Host : Navigator2D
     {
         internal Host(TrailblazerWorldContext context, Vector2d center, Fixed64 radius, bool alternateId = false,
-            Fixed64? speed = null, TraversalCapability capabilities = TraversalCapability.None)
+            Fixed64? speed = null, TraversalCapability capabilities = TraversalCapability.None,
+            NavigatorModules modules = NavigatorModules.All)
             : base(context, "plane", Guid.Parse(alternateId ? "7f2bd0a1-fd02-4cb9-bc66-5979d1ba48f3" : "7f2bd0a1-fd02-4cb9-bc66-5979d1ba48f2"),
-                new NavigationPose2D(center, Fixed64.Zero), radius, speed ?? (Fixed64)4, TraversalMedium.Solid, capabilities) { }
+                new NavigationPose2D(center, Fixed64.Zero), radius, speed ?? (Fixed64)4, TraversalMedium.Solid, capabilities, modules) { }
 
         internal NavigationMotionRequest2D Request { get; private set; }
         internal Action? OnSubmit { get; set; }

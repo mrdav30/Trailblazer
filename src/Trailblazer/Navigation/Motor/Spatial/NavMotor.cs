@@ -107,12 +107,7 @@ public partial class NavMotor : IRecordable
     /// <summary>
     /// Records the simulation frame that opened the current traversal so stale traversal usage can be detected.
     /// </summary>
-    private long _pendingTraversalFrame = -1;
-
-    private object? _pendingTraversalLifetime;
-
-    // GridWorld.Reset can discard attachments without advancing the fixed clock.
-    private ulong _pendingWorldReset;
+    private NavigatorFrame _pendingTraversal;
 
     #endregion
 

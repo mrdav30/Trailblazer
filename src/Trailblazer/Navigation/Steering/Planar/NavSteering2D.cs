@@ -16,15 +16,14 @@ namespace Trailblazer.Navigation.Steering;
 /// commit. A Navigator2D drives its own session through the same leg and acceptance rules.</remarks>
 public sealed partial class NavSteering2D : IDisposable
 {
-    private readonly TrailblazerWorldContext _context;
-    private readonly string _mapId;
-    private readonly NavigationPlanarBinding _binding;
+    private readonly PlanarActorBinding _actor;
+    private TrailblazerWorldContext _context => _actor.Context;
+    private string _mapId => _actor.MapId;
+    private NavigationPlanarBinding _binding => _actor.Layer;
     private readonly IDisposable? _resetHook;
     private bool _disposed;
     private NavigationGuideLease? _guide;
     private PlanarTrek _trek;
-    private TraversalMedium _medium;
-    private string? _acceptedMapId;
     private bool _mayAdvance;
     private string? _preparedDestinationMap;
     private string? _preparedRegionalMap;
@@ -36,47 +35,34 @@ public sealed partial class NavSteering2D : IDisposable
     public NavSteering2D(TrailblazerWorldContext context, string initialMapId, Guid globalId,
         in NavigationMotionResult2D initialState, NavigationAgentProfile2D profile,
         TraversalMedium medium = TraversalMedium.Solid)
-        : this(context, initialMapId, globalId, initialState.Accepted, profile, medium)
+        : this(new PlanarActorBinding(context, initialMapId, globalId, initialState.Accepted, profile, medium),
+            initialState.Accepted)
     {
         initialState.Validate(profile.Mode);
         SampleContact(initialState);
-        _resetHook = context.RegisterOnReset(ResetOwner, 0, Reset);
-        context.World.OnReset += Reset;
+        Action reset = Reset;
+        _resetHook = context.RegisterOnReset(_actor.ResetOwner, 0, reset);
+        context.World.OnReset += reset;
     }
 
     // An installed session shares the controller's reset hook and frame guards.
-    internal NavSteering2D(TrailblazerWorldContext context, string initialMapId, Guid globalId,
-        NavigationPose2D initialPose, NavigationAgentProfile2D profile, TraversalMedium medium)
+    internal NavSteering2D(PlanarActorBinding actor, NavigationPose2D initialPose)
     {
-        ChronicleGuard.ThrowIfNull(context, nameof(context));
-        ChronicleGuard.ThrowIfArgument(string.IsNullOrWhiteSpace(initialMapId), nameof(initialMapId));
-        ChronicleGuard.ThrowIfArgument(globalId == Guid.Empty, nameof(globalId));
-        profile.Validate(nameof(profile));
-        ChronicleGuard.ThrowIfArgument(NavigationCell.ToMedia(medium) == TraversalMedia.None, nameof(medium));
-        ChronicleGuard.ThrowIfArgument((profile.AllowedMedia & NavigationCell.ToMedia(medium)) == 0, nameof(medium));
-        ChronicleGuard.ThrowIfArgument(!context.Pathing.TryGetPlanarBinding(initialMapId, out _binding)
-            || _binding.Mode != profile.Mode, nameof(initialMapId), "The initial map must be a materialized matching planar layer.");
-        ChronicleGuard.ThrowIfArgument(profile.Mode == NavigationMode2D.SideView
-            && initialPose.RotationRadians != Fixed64.Zero, nameof(initialPose));
-        _context = context;
-        _mapId = initialMapId;
-        NavigationProfile = profile;
-        GlobalId = globalId;
+        _actor = actor;
         Pose = initialPose;
-        _medium = medium;
     }
 
     /// <summary>Gets the stable actor identity for this session.</summary>
-    public Guid GlobalId { get; }
+    public Guid GlobalId => _actor.GlobalId;
 
     /// <summary>Gets the geometry and permissions used to acquire and validate the route.</summary>
-    public NavigationAgentProfile2D NavigationProfile { get; private set; }
+    public NavigationAgentProfile2D NavigationProfile => _actor.Profile;
 
     /// <summary>Gets the last accepted pose, independent of the current proposal.</summary>
     public NavigationPose2D Pose { get; private set; }
 
     /// <summary>Gets the route medium. Only a completed transition changes it during a trek.</summary>
-    public TraversalMedium CurrentMedium => _medium;
+    public TraversalMedium CurrentMedium => _actor.Medium;
 
     /// <summary>Gets whether accepted motion reached the final center of the current trek.</summary>
     public bool HasArrived => _trek.Arrived;
@@ -91,11 +77,7 @@ public sealed partial class NavSteering2D : IDisposable
     /// <remarks>This is a direction for aiming, not a certified movement target. It can be nonzero at rest.</remarks>
     public Vector2d PreparedHeading { get; private set; }
 
-    // Both entry points reserve the same identity without a second membership table.
-    internal string ResetOwner => $"Navigator2D:{GlobalId:N}";
-
-    internal NavigationPlanarBinding Binding => _binding;
-    internal string CurrentMapId => _acceptedMapId ?? _mapId;
+    internal string CurrentMapId => _actor.CurrentMapId;
 
     /// <summary>Releases the current route and clears arrival and guidance status.</summary>
     public void CancelGuidance()
@@ -123,7 +105,7 @@ public sealed partial class NavSteering2D : IDisposable
         ResetGuidance();
         ClearStep();
         LastStepOutcome = default;
-        _acceptedMapId = null;
+        _actor.AcceptedMapId = null;
         IsGrounded = false;
         _wet = false;
     }

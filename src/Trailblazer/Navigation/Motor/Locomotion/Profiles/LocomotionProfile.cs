@@ -106,12 +106,31 @@ public sealed class LocomotionProfile
         }
     }
 
+    // Installing an unmodified profile needs the same fresh slots as a
+    // fluent builder, without allocating a temporary builder for each actor.
+    private LocomotionProfile(bool includeOptional)
+    {
+        (Move, Fall, Platform, Jump, Slide, Water, Fly, Climb) = CreateModules(includeOptional);
+    }
+
+    internal static (MoveLocomotion, FallLocomotion, PlatformLocomotion, JumpLocomotion?,
+        SlideLocomotion?, WaterLocomotion?, FlyLocomotion?, ClimbLocomotion?) CreateModules(bool includeOptional)
+    {
+        var move = new MoveLocomotion();
+        var fall = new FallLocomotion();
+        var platform = new PlatformLocomotion();
+        if (!includeOptional)
+            return (move, fall, platform, null, null, null, null, null);
+        return (move, fall, platform, new JumpLocomotion(), new SlideLocomotion(),
+            new WaterLocomotion(), new FlyLocomotion(), new ClimbLocomotion());
+    }
+
     /// <summary>
     /// Creates the default profile with all built-in locomotions installed.
     /// </summary>
     public static LocomotionProfile CreateDefault()
     {
-        return new LocomotionProfileBuilder().Build();
+        return new LocomotionProfile(includeOptional: true);
     }
 
     /// <summary>
@@ -119,7 +138,7 @@ public sealed class LocomotionProfile
     /// </summary>
     public static LocomotionProfile CreateCoreOnly()
     {
-        return new LocomotionProfileBuilder(includeOptionalLocomotions: false).Build();
+        return new LocomotionProfile(includeOptional: false);
     }
 
     /// <summary>Creates fresh modules with the same built-in tuning, enabled flags and installed kinds.</summary>

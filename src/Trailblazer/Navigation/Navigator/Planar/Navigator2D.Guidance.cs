@@ -36,7 +36,7 @@ public abstract partial class Navigator2D
     }
 
     /// <summary>Gets the movement group ID or -1 outside a group.</summary>
-    public int MovementGroupId => Steering.MovementGroupId;
+    public int MovementGroupId => _steering?.MovementGroupId ?? -1;
 
     /// <summary>Replaces guidance with a route from the accepted center's cell to the destination.</summary>
     /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>

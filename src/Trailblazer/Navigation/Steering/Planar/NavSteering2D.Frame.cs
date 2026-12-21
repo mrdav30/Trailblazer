@@ -36,14 +36,19 @@ public sealed partial class NavSteering2D
         EnsureIdle();
         ChronicleGuard.ThrowIfArgumentOutOfRange(maxDistance < Fixed64.Zero, actualValue: null, nameof(maxDistance));
         BeginStep();
+        return SampleStep(maxDistance, canFly, carried);
+    }
+
+    internal Vector2d SampleStep(Fixed64 maxDistance, bool canFly, bool carried)
+    {
         AdvanceAcquisition();
         _target = Pose.Center;
-        if (_medium == TraversalMedium.Solid)
+        if (_actor.Medium == TraversalMedium.Solid)
         {
             if (HasSolidLeg)
                 _target = PrepareSolid(new DistanceLimit(maxDistance), carried);
         }
-        else if (TrySampleVolume(AdmitsVolume(_medium, canFly), out var step, out var delta, out var length))
+        else if (TrySampleVolume(AdmitsVolume(_actor.Medium, canFly), out var step, out var delta, out var length))
         {
             var target = Pose.Center + PlanarMotion.LimitStep(delta, length, maxDistance);
             if (TryProveVolume(step, delta, target))
@@ -71,7 +76,7 @@ public sealed partial class NavSteering2D
         SampleContact(result);
         // A standalone host has no LastCommittedCell. Keep the free-volume
         // source current even after crossing out of a sector that later retires.
-        if (_medium != TraversalMedium.Solid && _binding.Mode == NavigationMode2D.SideView && cell.HasValue)
+        if (_actor.Medium != TraversalMedium.Solid && _binding.Mode == NavigationMode2D.SideView && cell.HasValue)
             _trek.Source = cell.Value.Address;
         AcceptStep(result.Accepted, cell, map, outcome, _wet);
     }
@@ -120,7 +125,7 @@ public sealed partial class NavSteering2D
         SampleContact(result);
     }
 
-    private void SampleContact(in NavigationMotionResult2D result)
+    internal void SampleContact(in NavigationMotionResult2D result)
     {
         _waterFrame = _context.FrameCount;
         _wet = result.Condition.Water is { IsWet: true };
@@ -142,7 +147,7 @@ public sealed partial class NavSteering2D
         string? preparedMap = (outcome == NavigationStepOutcome.Accepted ? _preparedDestinationMap : null)
             ?? (outcome != NavigationStepOutcome.Deflected ? _preparedRegionalMap : null);
         string preferred = GetAcceptedActionMap(accepted) ?? preparedMap ?? CurrentMapId;
-        return _context.Pathing.ResolvePlanarCommittedCell(_mapId, _binding, accepted, _medium,
+        return _context.Pathing.ResolvePlanarCommittedCell(_mapId, _binding, accepted, _actor.Medium,
             _guide.HasValue ? _trek.Policy : null, frame, out grid, out voxel, out cell, out map, CurrentMapId, preferred);
     }
 
@@ -154,7 +159,7 @@ public sealed partial class NavSteering2D
         LastStepOutcome = outcome;
         CommitActionMotion(cell.HasValue && GetAcceptedActionMap(accepted.Center) != null);
         CommitGuidance(previous, cell?.Address.MapId, canSwim);
-        _acceptedMapId = map ?? _acceptedMapId;
+        _actor.AcceptedMapId = map ?? _actor.AcceptedMapId;
         ClearStep();
     }
 }

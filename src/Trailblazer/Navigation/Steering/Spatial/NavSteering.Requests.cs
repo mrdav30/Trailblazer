@@ -132,7 +132,7 @@ public partial class NavSteering
             _pathCheckCooldown = 0;
         AddToMovementGroup(groupId);
         UpdateMovementGroupState(origin, query.Agent.Shape.Radius, true);
-        Events.OnMoveRequestApplied?.Invoke();
+        _events?.OnMoveRequestApplied?.Invoke();
     }
 
     /// <summary>

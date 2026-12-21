@@ -15,7 +15,8 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D
 {
     private bool AdmitsVolume(TraversalMedium medium, bool? canFly) =>
-        medium == TraversalMedium.Liquid
+        _motor == null ? Steering.AdmitsVolume(medium, canFly == true)
+        : medium == TraversalMedium.Liquid
             ? _motor.HasFreshWater && _motor.Handler.Water is { IsEnabled: true, CanSwim: true }
             : canFly == true && _motor.Handler.Fly is { IsEnabled: true } && !(_motor.HasFreshWater && _motor.Handler.Water is { IsEnabled: true });
 
@@ -24,7 +25,7 @@ public abstract partial class Navigator2D
         Steering.AdvanceAcquisition();
         if (Steering.TrySampleVolume(AdmitsVolume(CurrentMedium, input.FlightGranted), out var step, out var delta, out var length))
         {
-            var target = _motor.PrepareVolumeTarget(input, delta, length, CurrentMedium == TraversalMedium.Liquid);
+            var target = _motor!.PrepareVolumeTarget(input, delta, length, CurrentMedium == TraversalMedium.Liquid);
             if (Steering.TryProveVolume(step, delta, target))
                 return target;
             _motor.DiscardVolumeTarget();
@@ -32,7 +33,7 @@ public abstract partial class Navigator2D
 
         // A waiting actor still experiences water or gravity. Only an admitted flyer can brake in place.
         var idle = default(TrekRequest2D).WithFlight(default, CurrentMedium == TraversalMedium.Gas && input.FlightGranted == true);
-        return _motor.TryPrepareManualMotion(idle, out var passive)
+        return _motor!.TryPrepareManualMotion(idle, out var passive)
             ? passive : PrepareMotorTarget(Pose.Center, input, carrierSampled: false);
     }
 }

@@ -9,6 +9,11 @@ snap, ease into a turn or limit angular speed. For a moving body, start with
 [planar motion](#turn-with-planar-motion) or
 [spatial navigation](#navigator-integration).
 
+[Choose controller modules](Navigator.md#choose-controller-modules) when the
+body already has a Navigator. Keep Turning installed and set `CanTurn = false`
+to pause an active request without losing its successor. Omit Turning when the
+host always owns aim. No turn queue exists on that actor.
+
 ## Aim a top-down turret
 
 This console example turns from Right toward Forward at π/2 radians per second.

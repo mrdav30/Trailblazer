@@ -60,10 +60,10 @@ public sealed partial class NavSteering2D
     {
         bool resume = !initial && _resumeSideView;
         center = Pose.Center;
-        if (_medium != TraversalMedium.Solid)
+        if (_actor.Medium != TraversalMedium.Solid)
         {
             var result = _context.Pathing.ResolvePlanarControllerStart(_mapId, _binding, center, NavigationProfile.Radius,
-                trek.Policy, _medium, NavigationProfile.Capabilities, trek.Budget, out var start, CurrentMapId, NavigationProfile.AxisLength);
+                trek.Policy, _actor.Medium, NavigationProfile.Capabilities, trek.Budget, out var start, CurrentMapId, NavigationProfile.AxisLength);
             if (result != NavigationGuideStatus.Success)
                 return result;
             if (initial && start != trek.Source)
@@ -97,7 +97,7 @@ public sealed partial class NavSteering2D
     {
         if (!request.TryTakeSideViewGuide(out var guide))
             return FailedScheduledTransfer(request);
-        if (_medium == TraversalMedium.Solid && !IsGrounded)
+        if (_actor.Medium == TraversalMedium.Solid && !IsGrounded)
         {
             guide.Dispose();
             return _resumeSideView ? NavigationGuideStatus.Pending : NavigationGuideStatus.InvalidStart;

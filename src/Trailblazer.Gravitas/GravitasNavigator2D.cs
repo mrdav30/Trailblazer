@@ -7,7 +7,6 @@
 
 using System;
 using Chronicler.Diagnostics;
-using Chronicler.Timing;
 using FixedMathSharp;
 using FixedMathSharp.Geometry;
 using Gravitas;
@@ -23,6 +22,7 @@ namespace Trailblazer.Navigation;
 /// <remarks>
 /// Advance both contexts, prepare all actors, run Gravitas late simulation once, then commit all actors
 /// before Trailblazer late simulation. The host owns successful completion of the Gravitas barrier.
+/// A failed commit consumes the prepared request. Restore the host checkpoint before retrying.
 /// Physics uses X/Z while preserving the host transform's world Y.
 /// </remarks>
 public sealed class GravitasNavigator2D : Navigator2D
@@ -34,9 +34,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     private readonly Func<NavigationPose2D, NavigationWaterContact2D?>? _waterContact;
     private Physics2DSupportHit _carrierHit;
     private FixedQuaternion _submittedRotation;
-    private long _preparedPhysicsFrame;
-    private ChronicleTimestamp _preparedPhysicsTime;
-    private uint _expectedDistributionVersion;
+    private GravitasMotionFrame _physicsFrame;
     private SupportQueryPolicy _supportQuery;
 
     /// <summary>Attaches to an active kinematic body with a centered circle or upright capsule.</summary>
@@ -45,7 +43,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// <param name="initialMapId">The published planar map matching the profile mode.</param>
     /// <param name="globalId">The host-stable navigator ID.</param>
     /// <param name="profile">The profile matching the native collider dimensions.</param>
-    /// <param name="settings">The planar motor settings.</param>
+    /// <param name="settings">Motor settings. Omit these for host propulsion.</param>
     /// <param name="medium">The initial navigation medium.</param>
     /// <param name="supportLayers">The physics layers to probe for side-view support. Null includes all layers.</param>
     /// <param name="supportProbeDistance">The positive side-view probe travel from the lower cap center.</param>
@@ -55,13 +53,16 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// </param>
     /// <param name="waterContact">Optional deterministic, read-only liquid lookup at the accepted pose on commit or refresh.
     /// Return null when unavailable or <see cref="NavigationWaterContact2D.Dry"/> for a confirmed exit.</param>
+    /// <param name="modules">The installed controller modules. Without a motor, supply host movement before resolution.</param>
     public GravitasNavigator2D(TrailblazerWorldContext context, SolidBody2D body, string initialMapId,
-        Guid globalId, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings,
+        Guid globalId, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings = default,
         TraversalMedium medium = TraversalMedium.Solid, PhysicsLayerMask? supportLayers = null,
         Fixed64 supportProbeDistance = default, Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null,
-        Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null)
-        : this(new LocomotionProfile2D(settings), context, body, initialMapId, globalId, profile, medium,
-            supportLayers, supportProbeDistance, carrierIdentity, waterContact) { }
+        Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null,
+        NavigatorModules modules = NavigatorModules.All)
+        : this((modules & NavigatorModules.Motor) == 0 ? default : new LocomotionProfile2D(settings),
+            context, body, initialMapId, globalId, profile, medium,
+            supportLayers, supportProbeDistance, carrierIdentity, waterContact, modules) { }
 
     /// <summary>Attaches a planar locomotion profile to an active kinematic body with a centered circle or upright capsule.</summary>
     /// <remarks>
@@ -73,9 +74,10 @@ public sealed class GravitasNavigator2D : Navigator2D
         string initialMapId, Guid globalId, NavigationAgentProfile2D profile, TraversalMedium medium = TraversalMedium.Solid,
         PhysicsLayerMask? supportLayers = null, Fixed64 supportProbeDistance = default,
         Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null,
-        Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null)
+        Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null,
+        NavigatorModules modules = NavigatorModules.All)
         : base(locomotionProfile, context, initialMapId, globalId,
-            ValidateBinding(context, body, profile, supportProbeDistance), profile, medium)
+            ValidateBinding(context, body, profile, supportProbeDistance), profile, medium, modules)
     {
         Body = body;
         _navigation = context;
@@ -118,8 +120,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     {
         var physics = Body.Context;
         ValidateBodyAtNavigationPose();
-        ChronicleGuard.ThrowIfTrue((physics.FrameCount == 0) | (physics.DeltaTime != _navigation.DeltaTime),
-            message: "Advance Gravitas with the same fixed step before preparing planar motion.");
+        _physicsFrame = new GravitasMotionFrame(_navigation, physics, physics.Collisions2D.Version);
         var transform = Body.Agent.Transform;
         var target = request.Target;
         var position = target.Center.ToVector3d(transform.WorldPosition.Y);
@@ -127,9 +128,6 @@ public sealed class GravitasNavigator2D : Navigator2D
         ChronicleGuard.ThrowIfTrue(!transform.TrySetWorldPose(position, rotation),
             message: "The Gravitas host transform cannot represent the planar target.");
         _submittedRotation = transform.WorldRotation;
-        _preparedPhysicsFrame = physics.FrameCount;
-        _preparedPhysicsTime = physics.ElapsedTime;
-        _expectedDistributionVersion = unchecked(physics.Collisions2D.Version + 1u);
     }
 
     // Include the complete quaternion-to-atan2 round trip. A bound on a
@@ -175,17 +173,26 @@ public sealed class GravitasNavigator2D : Navigator2D
     {
         var physics = Body.Context;
         ValidateBody(_navigation, Body, NavigationProfile);
-        ChronicleGuard.ThrowIfTrue(request.HasValue && ((physics.FrameCount != _preparedPhysicsFrame)
-            | (physics.ElapsedTime != _preparedPhysicsTime) | (physics.DeltaTime != _navigation.DeltaTime)
-            | (physics.Collisions2D.Version != _expectedDistributionVersion)),
-            message: "Commit after one Gravitas collision pass in the prepared fixed frame.");
+        if (request.HasValue)
+            _physicsFrame.Validate(_navigation, physics, physics.Collisions2D.Version);
 
+        var sample = SampleContact(out var carrierHit);
+        // A host lookup can invalidate the physics step. Keep the previous carrier
+        // available until all callbacks finish on the expected distribution.
+        if (request.HasValue)
+            _physicsFrame.Validate(_navigation, physics, physics.Collisions2D.Version);
+        _carrierHit = carrierHit;
+        return sample;
+    }
+
+    private NavigationMotionResult2D SampleContact(out Physics2DSupportHit carrierHit)
+    {
+        carrierHit = default;
         var accepted = new NavigationPose2D(Body.Position, Body.Rotation);
         var water = _waterContact?.Invoke(accepted);
         if (NavigationProfile.Mode == NavigationMode2D.TopDown)
             return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable, water: water);
 
-        _carrierHit = default;
         ChronicleGuard.ThrowIfTrue(!FixedSegment2d.TryGetCenteredAxisEndpoint(accepted.Center, Vector2d.Forward,
             NavigationProfile.AxisLength, positive: false, out Vector2d lowerCap),
             message: "The registered capsule must have a representable lower cap.");
@@ -193,9 +200,12 @@ public sealed class GravitasNavigator2D : Navigator2D
         var status = QuerySupport(lowerCap, out var support);
         if (status == NavigationSupportStatus.NoSupport)
             return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NoSupport, water: water);
-        if ((status != NavigationSupportStatus.Found) | (support.SampledFrame != physics.FrameCount)
+        if ((status != NavigationSupportStatus.Found) | (support.SampledFrame != Body.Context.FrameCount)
             | !support.IsCurrentLifetime | !support.Hit.TryGetPoint(out Vector2d point))
             return new NavigationMotionResult2D(accepted, NavigationSupportStatus.Unavailable, water: water);
+
+        if (LeavingSupport(accepted, support.Hit))
+            return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NoSupport, water: water);
 
         var collider = support.Hit.Collider;
         NavigationCarrier2D? carrier = null;
@@ -206,12 +216,18 @@ public sealed class GravitasNavigator2D : Navigator2D
                 pose.RotationRadians, out Vector2d localAnchor),
                 message: "The support witness must fit in the registered carrier's rigid frame.");
             carrier = new NavigationCarrier2D(identity.StableId, identity.Lifetime, pose, localAnchor);
-            _carrierHit = support;
+            carrierHit = support;
         }
 
         return new NavigationMotionResult2D(accepted, NavigationSupportStatus.Found,
             new NavigationSupport2D(point, support.Hit.Normal, collider.Material.DynamicFriction, carrier), water);
     }
+
+    // A host-propelled capsule can move out of contact while its downward probe
+    // still reaches the floor. Keep a touching carrier and motion along a ramp.
+    private bool LeavingSupport(in NavigationPose2D accepted, in Physics2DHit hit) =>
+        (Modules & NavigatorModules.Motor) == 0 && hit.Distance > Fixed64.Zero
+        && Vector2d.CompareProjection(accepted.Center, Pose.Center, hit.Normal) > 0;
 
     /// <inheritdoc/>
     protected override bool TryReadCarrierPose(int stableId, long lifetime, out NavigationPose2D pose)
@@ -237,7 +253,8 @@ public sealed class GravitasNavigator2D : Navigator2D
     {
         // Prefer walkable support at any distance. Slide also accepts upward-facing steep hits.
         var walkable = NavigationProfile.MinimumSupportNormalDot;
-        var minimum = Motor.Handler.Slide?.IsEnabled == true ? Fixed64.MinIncrement : walkable;
+        bool slide = (Modules & NavigatorModules.Motor) != 0 && Motor.Handler.Slide?.IsEnabled == true;
+        var minimum = slide ? Fixed64.MinIncrement : walkable;
         var probe = new Physics2DSupportQuery(Body.Collider, lowerCap, NavigationProfile.Radius, Vector2d.Forward,
             _supportProbeDistance, minimum, walkable, _supportLayers);
         var query = Body.Context.Query2D;

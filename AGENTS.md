@@ -127,9 +127,12 @@ motor-only host should need no turn instance or turn record. Prove direct and
 composed paths through prepare, accept, abort and restore. Report any remaining
 differences and their rationale at phase handoff.
 
-These are design goals. Check the [turning](docs/site/guides/NavTurning.md) and
-[steering](docs/site/guides/NavSteering.md) guides for the current API before
-promising a standalone or optional combination.
+Both controllers and Gravitas adapters support
+[all seven nonempty module sets](docs/site/guides/Navigator.md#choose-controller-modules).
+Check `Modules` before using a peer and `HasPreparedFrame` for an outstanding
+submission. Keep frame validation and occupancy working even without a motor.
+Test omission separately from pausing an installed module. Match the restore
+shell to the saved installation and preserve spatial partial-load behavior.
 
 Share matching enums, policies, validation, and algorithms at their closest
 common owner, as with `JumpAllowance` and `ControlledDescent`. Keep geometry,
@@ -187,12 +190,12 @@ then commit each successfully prepared request. See the
 [motor guide](docs/site/guides/NavMotor.md) for inputs, accepted results, and
 abort rules.
 
-| Entry point        | Prepare                                                                  | Commit                      |
-| ------------------ | ------------------------------------------------------------------------ | --------------------------- |
-| Spatial motor      | `NavMotor.TryTraversal(...)`                                             | `FinalizeTraversal(...)`    |
-| Planar motor       | `NavMotor2D.PrepareFrameMotion(...)`                                     | `CommitFrameMotion(result)` |
-| Spatial controller | `Navigator.Simulate()`                                                   | `CommitFrameMotion()`       |
-| Planar controller  | `Navigator2D.PrepareFrameMotion(...)` or `PrepareActionFrameMotion(...)` | `CommitFrameMotion()`       |
+| Entry point        | Prepare                                                                      | Commit                      |
+| ------------------ | ---------------------------------------------------------------------------- | --------------------------- |
+| Spatial motor      | `NavMotor.TryTraversal(...)`                                                 | `FinalizeTraversal(...)`    |
+| Planar motor       | `NavMotor2D.PrepareFrameMotion(...)`                                         | `CommitFrameMotion(result)` |
+| Spatial controller | `Navigator.Simulate()`                                                       | `CommitFrameMotion()`       |
+| Planar controller  | `PrepareFrameMotion`, `PrepareHostFrameMotion` or `PrepareActionFrameMotion` | `CommitFrameMotion()`       |
 
 Finish the frame with `context.LateSimulate()` after all commits. At teardown,
 dispose caller-owned leases and Navigators before disposing the context.

@@ -17,8 +17,9 @@ animation, terrain classification, and action execution remain host owned.
   orientation yourself or
   [compose a turn](NavTurning.md#turn-with-planar-motion).
 - **I want an agent to follow a route.** Use [Navigator](Navigator.md) for
-  spatial motion or `Navigator2D` for top-down and side-view motion. Each
-  controller feeds guidance into the same motor you can use on its own. The
+  spatial motion or `Navigator2D` for top-down and side-view motion. Both let
+  you [choose controller modules](Navigator.md#choose-controller-modules). Keep
+  guidance and occupancy when your vehicle supplies its own power. The
   [Gravitas adapter](Gravitas.md) can resolve motion in either dimension.
 
 ## One world, one context

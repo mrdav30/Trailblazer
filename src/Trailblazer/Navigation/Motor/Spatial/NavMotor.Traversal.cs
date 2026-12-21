@@ -113,20 +113,18 @@ public partial class NavMotor
         if (TraversalInProgress)
         {
             ChronicleGuard.ThrowIfTrue(!IsPendingTraversalCurrent(),
-                message: $"NavMotor traversal from frame {_pendingTraversalFrame} was never finalized or aborted before frame {FrameCount}. Finish the frame that opened traversal through its owning Navigator or standalone motor.");
+                message: $"NavMotor traversal from frame {_pendingTraversal.Frame} was never finalized or aborted before frame {FrameCount}. Finish the frame that opened traversal through its owning Navigator or standalone motor.");
 
             return false;
         }
 
-        var context = RequireContext();
-        context.CaptureClock(out _pendingTraversalFrame, out _pendingTraversalLifetime);
-        _pendingWorldReset = context.WorldResetCount;
+        _pendingTraversal = NavigatorFrame.Capture(RequireContext());
         TraversalInProgress = true;
         return true;
     }
 
     private bool IsPendingTraversalCurrent() =>
-        RequireContext().MatchesMotionFrame(_pendingTraversalFrame, _pendingTraversalLifetime, _pendingWorldReset);
+        _pendingTraversal.IsCurrent(RequireContext());
 
     private void PrepareTraversalState(in TrekRequest request)
     {
@@ -476,8 +474,7 @@ public partial class NavMotor
     private void ClearTraversalFrame()
     {
         TraversalInProgress = false;
-        _pendingTraversalFrame = -1;
-        _pendingTraversalLifetime = null;
+        _pendingTraversal = default;
         FrameSlopeAngle = Fixed64.Zero;
         _forceOutput = Vector3d.Zero;
         HasPendingFlight = false;

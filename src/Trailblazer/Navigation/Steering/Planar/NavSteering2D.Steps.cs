@@ -79,7 +79,7 @@ public sealed partial class NavSteering2D
         if (!_requiresConnector || target != waypoint)
         {
             status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
-                _trek.Policy, _medium, NavigationProfile.Capabilities, _trek.Budget, (CurrentMapId, address.MapId));
+                _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, _trek.Budget, (CurrentMapId, address.MapId));
         }
         if (status == NavigationGuideStatus.Success)
             status = guide.Status;
@@ -121,7 +121,7 @@ public sealed partial class NavSteering2D
     {
         if (_guide is not NavigationGuideLease route)
             return;
-        if (_medium != TraversalMedium.Solid)
+        if (_actor.Medium != TraversalMedium.Solid)
         {
             CommitVolumeStep(route, acceptedMapId, canSwim);
             return;

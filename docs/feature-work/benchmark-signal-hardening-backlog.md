@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-032`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-033`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,7 +21,24 @@ correctness defects.
 
 Highest priority first. Break ties by impact on representative workloads.
 
-No active signals.
+### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
+
+**P3 · Inconclusive.** [Phase 5C](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs),
+Windows x64 .NET 10 Release against `d7d425fa` and the same pinned siblings.
+One spatial Navigator at 32 Hz, `Turning.CanTurn = false`, alternated
+`ApplyInputTrekRequest(facingDirection: ...)` between Right and Left with
+no translation. Four 8,192-step comparisons measured +2.1%, +1.9%, +3.8%
+and +1.2% thread cycles (median elapsed 1,165 to 1,203 ns/frame). At 64
+actors the median cycle delta was −0.5%. Zero warm bytes, identical poses.
+
+With 16,384 steps and reversed process order, paired cycles changed +0.3%,
++4.8%, +0.3% and +15.2%. Identical binaries gave +0.6% and −2.6%.
+The final full comparison reversed sign between orders. Isolate the direction
+setter, frame validation and disabled turn separately before attributing a
+cost. Repeat complete frames with `UseLocalLsfStack=true`, a pinned thread,
+tiering and concurrent GC off, 128 warm frames and alternating build order.
+Use the same binary on both sides as a noise control. Require an effect
+outside that range and repeat at 64 actors before optimizing.
 
 ## Resolved Signals
 

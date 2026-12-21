@@ -22,7 +22,7 @@ using Xunit;
 namespace Trailblazer.Tests.Navigation;
 
 [Collection("PathingCollection")]
-public class NavigatorTests : IDisposable
+public partial class NavigatorTests : IDisposable
 {
     [Fact]
     public void ComposedMotorLeavesTraversalWithTheNavigator()
@@ -4194,8 +4194,12 @@ public class NavigatorTests : IDisposable
         steering.IsAtDestination.Should().BeTrue();
     }
 
-    [Fact]
-    public void ArrivalRadius_ShouldUseTheAcceptedFootAndRequireGraphPathfinding()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ArrivalRadius_ShouldUseTheAcceptedFootAndRequireGraphPathfinding(bool observeArrival, bool observeFailure)
     {
         (Vector3d start, Vector3d middle, Vector3d end) = PublishGraphLine(bakeVersion: 1, blockEnd: true);
         var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Eighth, Fixed64.One, Fixed64.Zero),
@@ -4205,13 +4209,18 @@ public class NavigatorTests : IDisposable
         PathQuery query = CreateSurfaceQuery(start, end, profile, mapId: "navigator-graph",
             arrivalRadius: Fixed64.One + Fixed64.Quarter);
         int invalidPaths = 0;
-        steering.Events.OnInvalidPath += () => invalidPaths++;
+        int arrivals = 0;
+        if (observeArrival)
+            steering.Events.OnArrive += () => arrivals++;
+        if (observeFailure)
+            steering.Events.OnInvalidPath += () => invalidPaths++;
         steering.CanPathfind = false;
         navigator.ApplyGuidedTrekRequest(query);
         steering.GetHeading(navigator, out _).Should().Be(Vector3d.Zero);
         steering.LastAcquisitionStatus.Should().Be(NavigationGuideStatus.Unsupported);
         steering.IsAtDestination.Should().BeFalse();
-        invalidPaths.Should().Be(1);
+        invalidPaths.Should().Be(observeFailure ? 1 : 0);
+        Assert.Equal(0, arrivals);
 
         steering.CanPathfind = true;
         navigator.ApplyGuidedTrekRequest(query);
@@ -4221,6 +4230,7 @@ public class NavigatorTests : IDisposable
         steering.IsAtDestination.Should().BeFalse();
         navigator.SetTestPosition(middle - Vector3d.Right * Fixed64.Eighth);
         steering.GetHeading(navigator, out _).Should().Be(Vector3d.Zero);
+        Assert.Equal(observeArrival ? 1 : 0, arrivals);
         steering.IsAtDestination.Should().BeTrue();
     }
 
@@ -4662,14 +4672,16 @@ public class NavigatorTests : IDisposable
     private static (Vector3d Start, Vector3d End, Vector3d SourceAction) PublishTransitionGraph(
         bool includeOrdinaryApproachEdge = false,
         Fixed64 sourceActionOffset = default,
-        bool includeGasContinuation = false)
+        bool includeGasContinuation = false,
+        bool solidExit = false)
     {
         var configuration = new GridConfiguration(
             new Vector3d(-4, -4, -4),
             new Vector3d(8, 8, 8));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var sourceIndex = new VoxelIndex(4, 4, 4);
-        var destinationIndex = new VoxelIndex(5, 4, 4);
+        // A gap keeps the solid landing from becoming an ordinary adjacent walk.
+        var destinationIndex = new VoxelIndex(solidExit ? 6 : 5, 4, 4);
         var continuationIndex = new VoxelIndex(6, 4, 4);
         var approachIndex = new VoxelIndex(3, 4, 4);
         var sourceCell = new NavigationCell(
@@ -4680,7 +4692,7 @@ public class NavigatorTests : IDisposable
             (Fixed64)4,
             (Fixed64)4);
         var destinationCell = new NavigationCell(
-            TraversalMedia.Gas,
+            solidExit ? TraversalMedia.Solid : TraversalMedia.Gas,
             TraversalCapability.None,
             default,
             Fixed64.Zero,
@@ -4694,7 +4706,7 @@ public class NavigatorTests : IDisposable
             sourceIndex,
             TraversalMedium.Solid,
             new NavigationCellAddress("navigator-transition", destinationIndex),
-            TraversalMedium.Gas,
+            solidExit ? TraversalMedium.Solid : TraversalMedium.Gas,
             actionCost: Fixed64.One,
             locomotionHints: TraversalTransitionLocomotionHints.RequestClimb
                 | TraversalTransitionLocomotionHints.PreserveClimbAfterCompletion,

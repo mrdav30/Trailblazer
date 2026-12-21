@@ -1,0 +1,337 @@
+using System;
+using FixedMathSharp;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
+using Trailblazer.Navigation.Turning;
+using Trailblazer.Pathing;
+using Xunit;
+
+namespace Trailblazer.Tests.Navigation;
+
+/// <content>Exercises independent installations through the normal host submission barrier.</content>
+public sealed partial class Navigator2DTests
+{
+    [Theory]
+    [InlineData(NavigatorModules.All)]
+    [InlineData(NavigatorModules.Motor)]
+    [InlineData(NavigatorModules.Turning)]
+    [InlineData(NavigatorModules.Steering)]
+    [InlineData(NavigatorModules.Motor | NavigatorModules.Turning)]
+    [InlineData(NavigatorModules.Steering | NavigatorModules.Motor)]
+    [InlineData(NavigatorModules.Steering | NavigatorModules.Turning)]
+    public void InstalledPeersUseOneFrameAndOneAcceptedPose(NavigatorModules modules)
+    {
+        using var context = CreateScene(false);
+        using var actor = new Host(context, default, Fixed64.Quarter, modules: modules);
+        Assert.Equal(modules, actor.Modules);
+        bool guided = modules.HasFlag(NavigatorModules.Steering);
+        bool powered = modules.HasFlag(NavigatorModules.Motor);
+        bool turns = modules.HasFlag(NavigatorModules.Turning);
+        int calls = 0;
+        int entries = 0;
+        actor.CommittedCellChanged += _ => entries++;
+        if (guided)
+        {
+            actor.ConfigurePathRechecks(1, 0);
+            Assert.Equal(NavigationGuideStatus.Success, Order());
+        }
+        else
+        {
+            Assert.Throws<InvalidOperationException>(() => Order());
+            Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+        }
+        if (!powered)
+        {
+            Assert.Throws<InvalidOperationException>(() => actor.Motor);
+            actor.HostDisplacement = proposed =>
+            {
+                calls++;
+                Assert.Throws<InvalidOperationException>(actor.Dispose);
+                return guided ? proposed : Vector2d.Right * Fixed64.Quarter;
+            };
+        }
+        if (!turns)
+            Assert.Throws<InvalidOperationException>(() => actor.Turning);
+        for (int i = 0; i <= 4; i++)
+        {
+            context.Simulate();
+            var facing = turns ? Vector2d.Forward : (Vector2d?)null;
+            if (powered)
+                actor.PrepareFrameMotion(new TrekRequest2D(guided ? null : Vector2d.Right, false, facing));
+            else
+                actor.PrepareHostFrameMotion(Fixed64.Quarter, facing);
+            Assert.True(actor.HasPreparedFrame);
+            Assert.Throws<InvalidOperationException>(() => actor.PrepareFrameMotion());
+            Assert.Equal(actor.Pose.Center + Vector2d.Right * Fixed64.Quarter, actor.Request.Target.Center);
+            if (!turns)
+                Assert.Equal(actor.Pose.RotationRadians, actor.Request.Target.RotationRadians);
+            actor.Accept(i == 0 ? actor.Pose.Center : actor.Request.Target.Center, turns ? null : Fixed64.Half);
+            actor.CommitFrameMotion();
+            Assert.False(actor.HasPreparedFrame);
+            Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion);
+            Assert.Throws<InvalidOperationException>(() => actor.PrepareFrameMotion());
+            Assert.Equal(i == 0 ? NavigationStepOutcome.Blocked : NavigationStepOutcome.Accepted, actor.LastStepOutcome);
+            context.LateSimulate();
+        }
+        Assert.Equal(powered ? 0 : 5, calls);
+        Assert.Equal(Vector2d.Right, actor.Pose.Center);
+        Assert.Equal(Vector2d.Right * (Fixed64)4, actor.Velocity);
+        Assert.Equal(2, entries);
+        Assert.Equal(Cell(1, 0), actor.LastCommittedCell!.Value.Address);
+        Assert.Equal(guided, actor.HasArrived);
+        if (!turns)
+            Assert.Equal(Fixed64.Half, actor.Pose.RotationRadians);
+
+        NavigationGuideStatus Order() =>
+            actor.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget);
+    }
+
+    [Fact]
+    public void SelectionAndUnsupportedCommandsFailBeforeConsumingTheFrame()
+    {
+        using var context = CreateScene(false);
+        Host Install(NavigatorModules modules) => new(context, Vector2d.Right, Fixed64.Quarter, modules: modules);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Install(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Install((NavigatorModules)9));
+        using (var manual = Install(NavigatorModules.Motor))
+        {
+            Assert.False(manual.FaceMovement);
+            Assert.Null(manual.HostDisplacement);
+            Assert.Null(manual.PendingTransition);
+            Assert.Equal(-1, manual.MovementGroupId);
+            Assert.Equal(default, manual.GuideCost);
+            Assert.Throws<InvalidOperationException>(() => manual.FaceMovement = true);
+            Assert.Throws<InvalidOperationException>(() => manual.HostDisplacement = d => d);
+            Assert.Throws<InvalidOperationException>(() => manual.PrepareHostFrameMotion(default));
+            Assert.Throws<InvalidOperationException>(() => manual.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Right)));
+            Assert.Throws<InvalidOperationException>(manual.CancelGuidance);
+            manual.PrepareFrameMotion();
+            Assert.Throws<InvalidOperationException>(() => manual.CommitFrameMotion(Vector2d.Right));
+            manual.AbortFrameMotion();
+        }
+
+        using var vehicle = Install(NavigatorModules.Steering);
+        Assert.Throws<InvalidOperationException>(() => vehicle.PrepareFrameMotion(Vector2d.Right));
+        Assert.Throws<InvalidOperationException>(() => vehicle.PrepareHostFrameMotion(default, Vector2d.Right));
+        Assert.Throws<ArgumentOutOfRangeException>(() => vehicle.PrepareHostFrameMotion(-Fixed64.One));
+        vehicle.HostDisplacement = _ => new Vector2d(Fixed64.MaxValue, default);
+        Assert.Throws<OverflowException>(() => vehicle.PrepareFrameMotion());
+        Assert.False(vehicle.Steering.HasPreparedStep);
+        Assert.False(vehicle.HasPreparedFrame);
+        Assert.Equal(Vector2d.Right, vehicle.Facing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void HostBrakingAndRestorePreserveTheCertifiedLeg(bool memoryPack)
+    {
+        using var context = CreateScene(false);
+        using var vehicle = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        vehicle.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success,
+            vehicle.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+        vehicle.HostDisplacement = travel => travel * Fixed64.Quarter;
+        Drive();
+        Assert.Equal(Vector2d.Right * Fixed64.Quarter, vehicle.Pose.Center);
+        Assert.Equal(NavigationStepOutcome.Accepted, vehicle.LastStepOutcome);
+        Assert.Equal(NavigationStepOutcome.Clipped, vehicle.Steering.LastStepOutcome);
+        Assert.False(vehicle.HasArrived);
+        var velocity = vehicle.Velocity;
+        var checkpoint = SerializationUtility.SerializeRecord(vehicle, memoryPack);
+        if (!memoryPack)
+        {
+            Assert.DoesNotContain("\"Motor\"", (string)checkpoint);
+            Assert.DoesNotContain("\"Turning\"", (string)checkpoint);
+        }
+        vehicle.HostDisplacement = null;
+        context.Simulate();
+        vehicle.PrepareHostFrameMotion(Fixed64.One);
+        Reject(SerializationUtility.RemovePayloadEntry(checkpoint, memoryPack, "Center"));
+        Reject(SerializationUtility.RemovePayloadEntry(checkpoint, memoryPack, "Modules"));
+        Reject(SerializationUtility.SetPayloadValue(checkpoint, memoryPack, Fixed64.Pi * (Fixed64)4, "RotationRadians"));
+        vehicle.Accept(vehicle.Request.Target.Center);
+        vehicle.CommitFrameMotion();
+        Assert.True(vehicle.HasArrived);
+        context.LateSimulate();
+        vehicle.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        Assert.Equal(NavigationGuideStatus.Pending,
+            vehicle.ApplyGuidedTrekRequest(Cell(0, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+        Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
+        SerializationUtility.PopulateRecord(vehicle, checkpoint, memoryPack);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+        Assert.Equal(Vector2d.Right * Fixed64.Quarter, vehicle.Pose.Center);
+        Assert.Equal(velocity, vehicle.Velocity);
+        Assert.False(vehicle.HasArrived);
+        for (int i = 0; i < 5 && !vehicle.HasArrived; i++)
+            Drive();
+        Assert.True(vehicle.HasArrived);
+        vehicle.CancelGuidance();
+        Assert.Null(vehicle.GuidanceStatus);
+
+        void Reject(object payload)
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(vehicle, payload, memoryPack));
+            Assert.True(vehicle.HasPreparedFrame);
+            Assert.Equal(Vector2d.Right * Fixed64.Quarter, vehicle.Pose.Center);
+        }
+
+        void Drive()
+        {
+            context.Simulate();
+            vehicle.PrepareHostFrameMotion(Fixed64.One);
+            vehicle.Accept(vehicle.Request.Target.Center);
+            vehicle.CommitFrameMotion();
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(NavigatorModules.Turning)]
+    [InlineData(NavigatorModules.Motor)]
+    public void UnguidedShellOwnsItsPoseAndRejectsDifferentInstallations(NavigatorModules modules)
+    {
+        using var context = CreateScene(false);
+        object saved;
+        using (var actor = new Host(context, default, Fixed64.Quarter, modules: modules))
+        {
+            actor.PrepareFrameMotion();
+            actor.Accept(Vector2d.Right);
+            actor.CommitFrameMotion();
+            saved = SerializationUtility.SerializeRecord(actor, false);
+            Assert.DoesNotContain("\"Trek\"", (string)saved);
+        }
+        using (var other = new Host(context, default, Fixed64.Quarter))
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(other, saved, false));
+            Assert.Equal(default, other.Pose.Center);
+        }
+        using var shell = new Host(context, default, Fixed64.Quarter, modules: modules);
+        SerializationUtility.PopulateRecord(shell, saved, false);
+        Assert.Equal(Vector2d.Right, shell.Pose.Center);
+        Assert.Equal(Cell(1, 0), shell.LastCommittedCell!.Value.Address);
+    }
+
+    [Theory]
+    [InlineData(NavigatorModules.Motor)]
+    [InlineData(NavigatorModules.Steering)]
+    [InlineData(NavigatorModules.Turning)]
+    public void FailedSubmissionsAndReadsNeverSpendTheAcceptedPose(NavigatorModules modules)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter, modules: modules);
+        Assert.Throws<InvalidOperationException>(() => new Host(context, default, Fixed64.Quarter, modules: modules));
+        if (modules != NavigatorModules.Motor)
+        {
+            host.HostDisplacement = d => d;
+            Assert.NotNull(host.HostDisplacement);
+        }
+        host.OnSubmit = () => throw new FormatException();
+        Assert.Throws<FormatException>(() => host.PrepareFrameMotion());
+        Assert.False(host.HasPreparedFrame);
+        host.OnSubmit = null;
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.AbortFrameMotion();
+        Assert.False(host.HasPreparedFrame);
+        context.LateSimulate();
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.OnRead = () => throw new FormatException();
+        Assert.Throws<FormatException>(host.CommitFrameMotion);
+        Assert.False(host.HasPreparedFrame);
+        context.LateSimulate();
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.OnRead = null;
+        context.LateSimulate();
+        context.Simulate();
+        Assert.Throws<InvalidOperationException>(host.CommitFrameMotion);
+        Assert.Null(host.LastCommittedCell);
+        host.PrepareFrameMotion();
+        host.Accept(Vector2d.Right);
+        host.CommittedCellChanged += _ => throw new FormatException();
+        Assert.Throws<FormatException>(host.CommitFrameMotion);
+        Assert.Equal(Vector2d.Right, host.Pose.Center);
+        Assert.Equal(Cell(1, 0), host.LastCommittedCell!.Value.Address);
+        Assert.False(host.HasPreparedFrame);
+        context.LateSimulate();
+    }
+
+    [Fact]
+    public void UnguidedOffMapMotionDoesNotInventAnOccupancyTicket()
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Motor);
+        host.PrepareFrameMotion();
+        host.Accept(Vector2d.Right * (Fixed64)20);
+        host.CommitFrameMotion();
+        Assert.Null(host.LastCommittedCell);
+        Assert.Equal(Vector2d.Right * (Fixed64)20, host.Pose.Center);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void PausedTurnKeepsBothRequestsWithoutAMotorOrSteering(bool memoryPack)
+    {
+        using var context = CreateScene(false);
+        object forged;
+        using (var guided = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Steering | NavigatorModules.Turning))
+        {
+            Assert.Equal(NavigationGuideStatus.Success,
+                guided.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+            forged = SerializationUtility.SetPayloadValue(SerializationUtility.SerializeRecord(guided, memoryPack),
+                memoryPack, NavigatorModules.Turning, "Modules");
+        }
+        using var host = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Turning);
+        var turn = host.Turning;
+        turn.Settings = TurnSettings.Immediate;
+        turn.RetargetTurnDirection(default(Fixed64), Vector2d.Forward);
+        turn.RequestTurnDirection(default(Fixed64), -Vector2d.Right);
+        turn.CanTurn = false;
+        var checkpoint = SerializationUtility.SerializeRecord(host, memoryPack);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(host, forged, memoryPack));
+        Assert.True(turn.HasPendingTurn);
+        turn.CancelTurn();
+        turn.CanTurn = true;
+        SerializationUtility.PopulateRecord(host, checkpoint, memoryPack);
+        Assert.False(turn.CanTurn);
+        host.PrepareFrameMotion();
+        Assert.Throws<InvalidOperationException>(() => host.CommitFrameMotion(Vector2d.Right));
+        Assert.Equal(Fixed64.Zero, host.Request.Target.RotationRadians);
+        host.Accept(default);
+        host.CommitFrameMotion();
+        Assert.True(turn.HasPendingTurn);
+        Assert.False(turn.TargetReached);
+        turn.CanTurn = true;
+        context.Simulate();
+        host.PrepareFrameMotion();
+        Assert.NotEqual(Fixed64.Zero, host.Request.Target.RotationRadians);
+        host.AbortFrameMotion();
+        context.LateSimulate();
+    }
+
+    [Fact]
+    public void ResetReleasesScheduledHostTravelWithoutAnInstalledMotor()
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        Assert.Equal(NavigationGuideStatus.Pending,
+            host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+        Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
+        host.PrepareHostFrameMotion(Fixed64.One);
+        context.Reset();
+        Assert.False(host.HasPreparedFrame);
+        Assert.False(host.Steering.HasPreparedStep);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+        Assert.Null(host.GuidanceStatus);
+        Assert.Throws<InvalidOperationException>(host.CommitFrameMotion);
+    }
+}

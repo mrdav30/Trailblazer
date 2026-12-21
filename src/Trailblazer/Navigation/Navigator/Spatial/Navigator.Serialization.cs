@@ -36,16 +36,20 @@ public abstract partial class Navigator
         Vector3d position = isLoading ? Vector3d.Zero : _position;
         TrekCondition frameCondition = isLoading ? new TrekCondition() : _frameCondition.Clone();
         var pathSession = new NavigatorPathSessionRecord();
-        if (!isLoading)
+        // A missing session is valid only without steering. Read any supplied
+        // session even then, so a mismatched active route cannot slip through.
+        if (!isLoading || _steering == null)
             pathSession.Capture(_steering?.CurrentQuery);
 
         // Validate the exact schema, shell profile, restored frame, and durable
         // query before any state on the existing runtime shell is changed.
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
+        Modules.Record(chronicler);
         RecordDeep.Look(chronicler, ref navigationProfileRecord, "NavigationProfile");
         RecordValues.Look(chronicler, ref position, "Position", Vector3d.Zero);
         RecordDeepStruct.Look(chronicler, ref frameCondition, "FrameCondition");
-        RecordDeep.Look(chronicler, ref pathSession, "PathSession");
+        if (isLoading || _steering != null)
+            RecordDeep.Look(chronicler, ref pathSession, "PathSession");
 
         NavSteering? stagedSteering = null;
         NavTurning? stagedTurn = null;
@@ -101,7 +105,8 @@ public abstract partial class Navigator
         RecordValues.Look(chronicler, ref acceleration, "Acceleration", Vector3d.Zero);
         RecordValues.Look(chronicler, ref globalId, "GlobalId", Guid.Empty);
         RecordValues.Look(chronicler, ref occupantGroupId, "OccupantGroupId", (byte)1);
-        RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", true);
+        if (_turning != null)
+            RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", true);
         RecordValues.Look(chronicler, ref isLockedOn, "IsLockedOn", false);
         RecordValues.Look(chronicler, ref stuckThresholdSpeed, "StuckThresholdSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref isGuided, "IsGuided", false);
@@ -146,7 +151,7 @@ public abstract partial class Navigator
             _acceleration = acceleration;
             _globalId = globalId;
             _occupantGroupId = occupantGroupId;
-            FaceMovement = faceMovement;
+            _faceMovement = faceMovement;
             _isLockedOn = isLockedOn;
             _stuckThresholdSpeed = stuckThresholdSpeed;
             _isGuided = isGuided;
@@ -178,7 +183,8 @@ public abstract partial class Navigator
                 : Vector3d.Forward;
 
             _isSet = true;
-            _isInitialized = Motor != null;
+            // Derived shells can omit every controller and still restore occupancy.
+            _isInitialized = _motor != null || _turning != null || _steering != null;
 
             _steering?.BindContext(context);
             _steering?.BindNavigator(this);

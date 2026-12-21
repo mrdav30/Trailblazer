@@ -292,9 +292,11 @@ public sealed partial class Navigator2DTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ActionLandingCommitsItsMapOnCoincidentLayerFaces(bool clipTarget)
+    [InlineData(false, NavigatorModules.All)]
+    [InlineData(true, NavigatorModules.All)]
+    [InlineData(false, NavigatorModules.Steering)]
+    [InlineData(true, NavigatorModules.Steering)]
+    public void ActionLandingCommitsItsMapOnCoincidentLayerFaces(bool clipTarget, NavigatorModules modules)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
@@ -311,7 +313,7 @@ public sealed partial class Navigator2DTests
             .AddTransition(new TraversalTransitionDefinition("cross", TraversalTransitionType.Jump,
                 default, TraversalMedium.Solid, goal, TraversalMedium.Solid,
                 TraversalCapability.Jump, Fixed64.Zero)).Build(), 3);
-        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter, capabilities: TraversalCapability.Jump);
+        using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter, capabilities: TraversalCapability.Jump, modules: modules);
         navigator.ApplyGuidedTrekRequest(goal, Policy.Key, PathAlgorithm.AStar, Budget, allowTransitions: true)
             .Should().Be(NavigationGuideStatus.Success);
         Step(context, navigator);

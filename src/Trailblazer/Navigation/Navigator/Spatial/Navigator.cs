@@ -188,6 +188,42 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Override <see cref="CreateLocomotionProfile"/> to select modules at initialization.</remarks>
     public NavMotor? Motor => _motor;
 
+    /// <summary>Gets the modules selected at initialization. Zero means no active installation.</summary>
+    public NavigatorModules Modules { get; private set; }
+
+    /// <summary>Whether a successful simulation still needs a commit or abort.</summary>
+    public bool HasPreparedFrame { get; private set; }
+
+    /// <summary>Supplies displacement for a motorless actor from the current manual or guided direction.</summary>
+    /// <remarks>
+    /// Called once during preparation, even with a zero direction. Return world displacement for this step,
+    /// including any timestep conversion. Limit guided motion to the steering approach target and respect
+    /// pending actions. Without this callback the host can still queue external motion.
+    /// The binding is transient and cleared on reset or reinitialization.
+    /// </remarks>
+    public Func<Vector3d, Vector3d>? HostDisplacement
+    {
+        get => _host?.Displacement;
+        set
+        {
+            Steering?.RequireOutsideSampling();
+            RequireIdleGuidance();
+            if (_host == null)
+                throw new InvalidOperationException("Host propulsion requires an initialized controller without a motor.");
+            _host.Displacement = value;
+        }
+    }
+
+    // A motor already stamps its prepared travel. Allocate equivalent
+    // storage only when the host supplies that travel directly.
+    private sealed class HostMotion
+    {
+        internal NavigatorFrame Frame;
+        internal Func<Vector3d, Vector3d>? Displacement;
+    }
+
+    private HostMotion? _host;
+
     /// <summary>
     /// Indicates whether the current traversal session owns navigation guidance.
     /// </summary>
@@ -224,7 +260,18 @@ public abstract partial class Navigator : INavigate, IRecordable
     public bool IsLockedOn { get => _isLockedOn; set => _isLockedOn = value; }
 
     /// <summary>Allow movement and guidance to suggest a turn when idle. Explicit facing remains available.</summary>
-    public bool FaceMovement { get; set; } = true;
+    /// <remarks>While active without turning this reads false and cannot be enabled or changed.</remarks>
+    public bool FaceMovement
+    {
+        get => _faceMovement && (!IsActive || Turning != null);
+        set
+        {
+            ChronicleGuard.ThrowIfTrue(IsActive && Turning == null, message: "Automatic facing requires turning.");
+            _faceMovement = value;
+        }
+    }
+
+    private bool _faceMovement = true;
 
     /// <summary>Gets the exact transition action currently awaiting host completion.</summary>
     public NavigationTransitionInstruction? PendingTransition => _steering?.PendingTransition;
@@ -292,6 +339,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <param name="velocity">The optional initial velocity of the object. If null, the object is initialized with zero velocity.</param>
     /// <param name="navigationProfile">The exact body geometry and traversal capabilities owned by the object.</param>
     /// <param name="globalId">The optional global identifier for the object. If null, a new identifier may be generated.</param>
+    /// <param name="modules">Modules to install. Select at least one.</param>
     /// <exception cref="ArgumentException"><paramref name="rotation"/> is zero.</exception>
     public virtual void Activate(
         TrailblazerWorldContext context,
@@ -300,11 +348,13 @@ public abstract partial class Navigator : INavigate, IRecordable
         NavigationAgentProfile navigationProfile,
         FixedQuaternion? rotation = null,
         Vector3d? velocity = null,
-        Guid? globalId = null)
+        Guid? globalId = null,
+        NavigatorModules modules = NavigatorModules.All)
     {
+        modules.Validate();
         ValidateStartingRotation(rotation);
         BindContext(context);
-        Activate(condition, position, navigationProfile, rotation, velocity, globalId);
+        Activate(condition, position, navigationProfile, rotation, velocity, globalId, modules);
     }
 
     /// <summary>
@@ -316,6 +366,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <param name="velocity">The optional initial velocity of the object. If null, the object is initialized with zero velocity.</param>
     /// <param name="navigationProfile">The exact body geometry and traversal capabilities owned by the object.</param>
     /// <param name="globalId">The optional global identifier for the object. If null, a new identifier may be generated.</param>
+    /// <param name="modules">Modules to install. Select at least one.</param>
     /// <exception cref="ArgumentException"><paramref name="rotation"/> is zero.</exception>
     public virtual void Activate(
         TrekCondition condition,
@@ -323,10 +374,12 @@ public abstract partial class Navigator : INavigate, IRecordable
         NavigationAgentProfile navigationProfile,
         FixedQuaternion? rotation = null,
         Vector3d? velocity = null,
-        Guid? globalId = null)
+        Guid? globalId = null,
+        NavigatorModules modules = NavigatorModules.All)
     {
+        modules.Validate();
         Setup(position, navigationProfile, rotation, velocity, globalId);
-        Initialize(condition);
+        Initialize(condition, modules);
     }
 
     /// <summary>
@@ -404,37 +457,61 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Initializes the object by setting up its defaults, events, traversal state, and movement controller.
     /// </summary>
     /// <remarks>Reinitialization retires any previous steering session, including its live guide and group.</remarks>
-    public virtual void Initialize(TrekCondition condition)
+    public virtual void Initialize(TrekCondition condition, NavigatorModules modules = NavigatorModules.All)
     {
         RequireOutsideFrame();
         TrailblazerWorldContext context = RequireContext();
+        modules.Validate();
+        ChronicleGuard.ThrowIfTrue(HasPreparedFrame, message: "Finish the prepared frame before replacing modules.");
         _motor?.Handler.RequireClosedTraversal();
+        _steering?.RequireIdleSession();
 
         var nextCondition = condition.Clone();
+
+        // Validate the factory and ownership of every incoming slot before
+        // retiring a live guide or publishing another module selection.
+        var nextMotor = PrepareMotorInstallation(context, nextCondition, modules);
         if (_isInitialized)
         {
-            _steering!.RequireIdleSession();
             RetireSteering();
+            DiscardPreparedMotion();
+            _faceMovement = true;
+            _motionConsumed = false;
         }
         _frameCondition = nextCondition;
         LastStepOutcome = default;
-        _steering = new NavSteering(context);
-        _steering.BindNavigator(this);
-
-        if (_motor == null)
-            _motor = new NavMotor(context, _frameCondition, CreateLocomotionProfile()) { NavigatorOwned = true };
-        else
-        {
-            // A pooled actor may retain its own modules across activations.
-            _motor.Reinitialize(_frameCondition, CreateLocomotionProfile());
-        }
-        _motor.InitializeVelocity(Velocity);
-
-        _turning = new NavTurning(context, Radius) { NavigatorOwned = true };
+        Modules = modules;
+        _motor = nextMotor;
+        _host = nextMotor == null ? new HostMotion() : null;
+        InstallGuidanceAndTurning(context, modules);
 
         CheckVoxelOccupancy(true);
-
         _isInitialized = true;
+    }
+
+    private void InstallGuidanceAndTurning(TrailblazerWorldContext context, NavigatorModules modules)
+    {
+        _steering = (modules & NavigatorModules.Steering) != 0 ? new NavSteering(context) : null;
+        _steering?.BindNavigator(this);
+        _turning = (modules & NavigatorModules.Turning) != 0 ? new NavTurning(context, Radius) { NavigatorOwned = true } : null;
+    }
+
+    private NavMotor? PrepareMotorInstallation(TrailblazerWorldContext context, TrekCondition condition, NavigatorModules modules)
+    {
+        var motor = _motor;
+        if ((modules & NavigatorModules.Motor) == 0)
+        {
+            // Release the host's live profile slots and subscriptions. A pooled
+            // actor may reinstall those exact instances after a motorless run.
+            motor?.Reinitialize(condition, LocomotionProfile.CreateCoreOnly());
+            return null;
+        }
+        if (motor == null)
+            motor = new NavMotor(context, condition, CreateLocomotionProfile()) { NavigatorOwned = true };
+        else
+            motor.Reinitialize(condition, CreateLocomotionProfile());
+        motor.InitializeVelocity(Velocity);
+        return motor;
     }
 
     /// <summary>
@@ -471,7 +548,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         DiscardPreparedMotion();
         _motionConsumed = false;
         LastStepOutcome = default;
-        FaceMovement = true;
+        _faceMovement = true;
         _frameCondition.Reset();
         _motor?.CurrentState.Restore(_frameCondition, null);
         _lastCommittedCell = null;
@@ -480,6 +557,8 @@ public abstract partial class Navigator : INavigate, IRecordable
 
         Occupancy = default;
         _isSet = false;
+        Modules = default;
+        _host = null;
         _isInitialized = false;
         _context = null;
     }
@@ -506,7 +585,7 @@ public abstract partial class Navigator : INavigate, IRecordable
             message: "A callback registered the retiring Navigator again. Clear its registrations before retrying.");
     }
 
-    private enum MotionPhase : byte { Idle, Preparing, Committing, DirectOccupancy }
+    private enum MotionPhase : byte { Idle, Sampling, Preparing, Committing, DirectOccupancy }
 
     private MotionPhase _motionPhase;
     private bool _motionConsumed;
@@ -525,7 +604,8 @@ public abstract partial class Navigator : INavigate, IRecordable
     protected void DiscardPreparedMotion()
     {
         _motor?.DiscardTraversal();
-        _motionConsumed |= _turning?.IsTurnPrepared == true;
+        _motionConsumed |= HasPreparedFrame;
+        HasPreparedFrame = false;
         _turning?.Discard();
         _positionDelta = Vector3d.Zero;
         _locomotionDisplacement = Vector3d.Zero;
@@ -550,7 +630,7 @@ public abstract partial class Navigator : INavigate, IRecordable
             !IsActive,
             message: "Navigator must be Setup and Initialized before prewarming movement groups.");
 
-        Steering!.PrewarmMovementGroup(this);
+        RequireSteering().PrewarmMovementGroup(this);
     }
 
     #endregion
@@ -567,18 +647,22 @@ public abstract partial class Navigator : INavigate, IRecordable
             message: "Navigator must be Setup and Initialized before Simulate().");
 
         RequireOutsideFrame();
-        Motor!.RequireIdleEvents();
-        ChronicleGuard.ThrowIfTrue(Motor.TraversalInProgress,
+        Motor?.RequireIdleEvents();
+        ChronicleGuard.ThrowIfTrue(HasPreparedFrame,
             message: "Commit or abort the prepared Navigator frame before preparing another.");
         _motionPhase = MotionPhase.Preparing;
         try
         {
-            PrepareMotion();
+            var frame = NavigatorFrame.Capture(_context!);
+            PrepareMotion(frame);
+            frame.Validate(_context!);
+            HasPreparedFrame = true;
             _motionConsumed = false;
         }
         catch
         {
             DiscardPreparedMotion();
+            _motionConsumed = true;
             throw;
         }
         finally
@@ -587,9 +671,9 @@ public abstract partial class Navigator : INavigate, IRecordable
         }
     }
 
-    private void PrepareMotion()
+    private void PrepareMotion(in NavigatorFrame frame)
     {
-        Vector3d heading = IsGuided ? PrepareGuidance() : Vector3d.Zero;
+        Vector3d heading = IsGuided ? PrepareGuidance(frame) : Vector3d.Zero;
         _frameRequest.SetTransientState(
              origin: Position,
              footPosition: FootPosition,
@@ -597,8 +681,22 @@ public abstract partial class Navigator : INavigate, IRecordable
              direction: IsGuided ? heading : null
         );
 
-        MaskUnsupportedNavigationRequests();
+        if (_motor != null)
+            PrepareMotor();
+        else
+        {
+            _host!.Frame = frame;
+            if (_host.Displacement != null)
+                AddLocomotionDisplacement(_host.Displacement(_frameRequest.Direction));
+        }
 
+        if (_turning != null)
+            PrepareFrameTurn();
+    }
+
+    private void PrepareMotor()
+    {
+        MaskUnsupportedNavigationRequests();
         // The initialized, idle motor belongs to this Navigator. Duplicate
         // preparation was rejected before guidance could advance.
         Motor!.TryTraversal(
@@ -611,8 +709,6 @@ public abstract partial class Navigator : INavigate, IRecordable
         AddLocomotionDisplacement(locomotionDisplacement);
         AddPositionDelta(platformDisplacement);
         ApplyRotationDelta(platformRotationDelta);
-
-        PrepareFrameTurn();
     }
 
     /// <summary>
@@ -661,16 +757,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         _motionPhase = MotionPhase.Committing;
         try
         {
-            _motionConsumed = Turning!.IsTurnPrepared;
-            if (_motionConsumed)
-                Turning.Accept(acceptedRotation);
-            LastStepOutcome = MotionAcceptance.Classify(_position,
-                _position + (_positionDelta + _locomotionDisplacement), acceptedPosition);
-            _lastPosition = _position;
-            _position = acceptedPosition;
-            _rotation = acceptedRotation;
-            _rotationDelta = FixedQuaternion.Identity;
-            Forward = _rotation == FixedQuaternion.Identity ? Vector3d.Forward : _rotation.Rotate(Vector3d.Forward);
+            PublishAcceptedPose(acceptedPosition, acceptedRotation);
             if (notifyCollision)
                 NotifyCollision();
 
@@ -681,12 +768,27 @@ public abstract partial class Navigator : INavigate, IRecordable
         {
             _motionPhase = MotionPhase.Idle;
             // A throwing host condition can leave the motor open after the pose was published.
-            if (Motor!.TraversalInProgress)
-            {
+            if (Motor?.TraversalInProgress == true)
                 DiscardPreparedMotion();
-                _motionConsumed = true;
-            }
+            _locomotionDisplacement = _positionDelta = default;
         }
+    }
+
+    private void PublishAcceptedPose(in Vector3d acceptedPosition, in FixedQuaternion acceptedRotation)
+    {
+        // Host-only commits do not consume a simulated step. Prepared frames
+        // retire before callbacks, even when neither motor nor turn is installed.
+        _motionConsumed = HasPreparedFrame;
+        HasPreparedFrame = false;
+        if (_motionConsumed)
+            Turning?.Accept(acceptedRotation);
+        LastStepOutcome = MotionAcceptance.Classify(_position,
+            _position + (_positionDelta + _locomotionDisplacement), acceptedPosition);
+        _lastPosition = _position;
+        _position = acceptedPosition;
+        _rotation = acceptedRotation;
+        _rotationDelta = FixedQuaternion.Identity;
+        Forward = _rotation == FixedQuaternion.Identity ? Vector3d.Forward : _rotation.Rotate(Vector3d.Forward);
     }
 
     private void CompleteMotion(TrailblazerWorldContext context, Vector3d acceptedExternalDisplacement)
@@ -697,7 +799,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         _speed = _velocity != Vector3d.Zero ? _velocity.Magnitude : Fixed64.Zero;
         _acceleration = (_velocity - previousVelocity) * invDelta;
 
-        if (Steering!.ShouldMove && _acceleration != Vector3d.Zero)
+        if (Steering?.ShouldMove == true && _acceleration != Vector3d.Zero)
             _stuckThresholdSpeed = (_acceleration / context.FrameRate).Magnitude;
         else
             _stuckThresholdSpeed = Fixed64.Zero;
@@ -705,8 +807,13 @@ public abstract partial class Navigator : INavigate, IRecordable
         _positionDelta = Vector3d.Zero;
         _locomotionDisplacement = Vector3d.Zero;
 
-        var motor = Motor!;
+        var motor = Motor;
         var foot = FootPosition;
+        if (motor == null)
+        {
+            FinishCommittedFrame(foot, _frameCondition.Medium);
+            return;
+        }
         motor.CommitTraversal(Position, LastPosition, Rotation, _frameCondition, newFootPosition: foot,
             acceptedExternalDisplacement: acceptedExternalDisplacement, out var notifications);
         try
@@ -732,10 +839,10 @@ public abstract partial class Navigator : INavigate, IRecordable
         // Compare the exact foot since action points may be off-center or on a shared face.
         // A ladder hint can hold the grip until completion. The landing needs walkable
         // support even while the grip still prevents ordinary grounding.
-        if (Steering!.PendingTransition is NavigationTransitionInstruction held)
+        if (PendingTransition is NavigationTransitionInstruction held)
             _acceptedTransitionLanding = foot == held.DestinationPosition
                 && medium == held.DestinationMedium
-                && (medium != TraversalMedium.Solid || Motor!.HasWalkableSupport);
+                && (medium != TraversalMedium.Solid || HasLandingSupport);
 
         if (!_motionConsumed)
             _motionPhase = MotionPhase.DirectOccupancy;
@@ -743,14 +850,18 @@ public abstract partial class Navigator : INavigate, IRecordable
     }
 
     /// <summary>
-    /// Rejects pending motor motion from another fixed frame or clock lifetime.
+    /// Rejects pending motion from another fixed frame or clock lifetime.
     /// Host adapters must call this before mutating accepted motion during commit.
     /// </summary>
     protected void ValidatePendingFrameMotion()
     {
-        Motor!.RequireIdleEvents();
-        if (Motor.TraversalInProgress)
-            Motor.ValidatePendingTraversalFrame();
+        Motor?.RequireIdleEvents();
+        if (!HasPreparedFrame)
+            return;
+        if (_host != null)
+            _host.Frame.Validate(_context!);
+        else
+            Motor!.ValidatePendingTraversalFrame();
     }
 
     /// <summary>Computes the orientation that the pending frame would publish.</summary>
@@ -774,7 +885,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         if (!IsActive) return;
 
-        Turning!.NotifyCollision();
+        Turning?.NotifyCollision();
     }
 
     #endregion

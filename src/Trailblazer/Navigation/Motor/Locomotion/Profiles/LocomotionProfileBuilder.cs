@@ -22,18 +22,7 @@ public sealed class LocomotionProfileBuilder
     /// <param name="includeOptionalLocomotions">When true, seeds the builder with the default full locomotion profile.</param>
     public LocomotionProfileBuilder(bool includeOptionalLocomotions = true)
     {
-        Move = new MoveLocomotion();
-        Fall = new FallLocomotion();
-        Platform = new PlatformLocomotion();
-
-        if (includeOptionalLocomotions)
-        {
-            Jump = new JumpLocomotion();
-            Slide = new SlideLocomotion();
-            Water = new WaterLocomotion();
-            Fly = new FlyLocomotion();
-            Climb = new ClimbLocomotion();
-        }
+        (Move, Fall, Platform, Jump, Slide, Water, Fly, Climb) = LocomotionProfile.CreateModules(includeOptionalLocomotions);
     }
 
     #endregion

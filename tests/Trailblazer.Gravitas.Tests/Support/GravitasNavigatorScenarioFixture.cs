@@ -164,7 +164,8 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
         Func<LSCollider, int>? carrierIdResolver = null,
         NavigationAgentProfile? profile = null,
         Fixed64? supportProbeOffset = null,
-        Func<Vector3d, Fixed64?>? waterSurface = null)
+        Func<Vector3d, Fixed64?>? waterSurface = null,
+        NavigatorModules modules = NavigatorModules.All)
     {
         NavigationAgentProfile resolvedProfile = profile ?? Profile;
         Vector3d resolvedPosition = position
@@ -196,8 +197,10 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
             navigator,
             resolvedPosition,
             resolvedRotation,
-            resolvedProfile);
-        navigator.Motor!.Handler.Forces.GravityForce = Fixed64.Zero;
+            resolvedProfile,
+            modules: modules);
+        if (navigator.Motor is { } motor)
+            motor.Handler.Forces.GravityForce = Fixed64.Zero;
         return new GravitasNavigatorActor(navigator, body);
     }
 
@@ -451,7 +454,8 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
         Vector3d position,
         FixedQuaternion rotation,
         NavigationAgentProfile? profile = null,
-        TrekCondition? condition = null)
+        TrekCondition? condition = null,
+        NavigatorModules modules = NavigatorModules.All)
     {
         NavigationAgentProfile resolvedProfile = profile ?? Profile;
         navigator.Setup(Trailblazer, position, resolvedProfile, rotation);
@@ -464,7 +468,7 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
                 SurfaceNormal = Vector3d.Up,
                 Platform = new PlatformSnapshot(0, Fixed4x4.Identity, inert: true)
             }
-        });
+        }, modules);
     }
 
 }

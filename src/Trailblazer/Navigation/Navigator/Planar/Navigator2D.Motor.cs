@@ -17,13 +17,13 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D
 {
     /// <summary>Gets the bound body geometry and navigation permissions.</summary>
-    public NavigationAgentProfile2D NavigationProfile => Steering.NavigationProfile;
+    public NavigationAgentProfile2D NavigationProfile => _actor.Profile;
     /// <summary>Gets the status of the most recently committed physical support sample.</summary>
-    public NavigationSupportStatus SupportStatus => _motor.CurrentState.SupportStatus;
+    public NavigationSupportStatus SupportStatus => _motor?.CurrentState.SupportStatus ?? _host!.Condition.SupportStatus;
     /// <summary>Gets the fresh physical witness, if available.</summary>
-    public NavigationSupport2D? Support => _motor.CurrentState.Support;
+    public NavigationSupport2D? Support => _motor != null ? _motor.CurrentState.Support : _host!.Condition.Support;
     /// <summary>Gets whether the fresh support meets slope policy and the motor is not departing upward.</summary>
-    public bool IsGrounded => _motor.IsGrounded;
+    public bool IsGrounded => _motor?.IsGrounded ?? _host!.Condition.HasWalkableSupport(NavigationProfile.MinimumSupportNormalDot);
 
     /// <summary>Replaces the tuning used by this actor's native locomotion on subsequent frames.</summary>
     /// <remarks>
@@ -35,24 +35,32 @@ public abstract partial class Navigator2D
     public void SetLocomotionProfile(LocomotionProfile2D profile)
     {
         EnsureAvailable();
-        _motor.ReplaceProfile(profile);
+        Motor.ReplaceProfile(profile);
     }
 
     /// <summary>Samples support and water at the current pose without advancing breath time or publishing occupancy.</summary>
     public void RefreshSupport()
     {
         EnsureIdle();
-        var epoch = _motor.CaptureFrame();
-        _motor.NavigatorBusy = true;
+        var epoch = NavigatorFrame.Capture(_context);
+        Busy = true;
         try
         {
             NavigationMotionResult2D result = ReadAcceptedMotion(null);
-            ChronicleGuard.ThrowIfTrue(!_motor.IsCurrentFrame(epoch),
+            ChronicleGuard.ThrowIfTrue(!epoch.IsCurrent(_context),
                 message: "The support sample belongs to a different frame or lifetime.");
-            _motor.RefreshContact(result);
-            Steering.SetSupport(IsGrounded, Support);
+            if (_motor == null)
+            {
+                result.ValidateRefresh(_binding.Mode, Pose);
+                SetHostContact(result);
+            }
+            else
+            {
+                _motor.RefreshContact(result);
+                _steering?.SetSupport(IsGrounded, Support);
+            }
         }
-        finally { _motor.NavigatorBusy = false; }
+        finally { Busy = false; }
     }
 
     /// <summary>Reads the live pose of the exact carrier registration. A failed lookup suppresses carry.</summary>
@@ -68,7 +76,10 @@ public abstract partial class Navigator2D
 
     private void InvalidateSupport()
     {
-        _motor.CurrentState.Reset(_motor.Mode);
+        if (_motor != null)
+            _motor.CurrentState.Reset(_motor.Mode);
+        else
+            _host!.Condition = new TrekCondition2D(InitialSupport);
         ClearHostSupport();
     }
 
@@ -88,10 +99,10 @@ public abstract partial class Navigator2D
 
     private Vector2d PrepareMotorTarget(Vector2d center, in TrekRequest2D input, bool carrierSampled)
     {
-        var target = _motor.PrepareTarget(center, input, Steering.SideViewStagePrepared, Steering.HasIntent);
+        var target = _motor!.PrepareTarget(center, input, _steering?.SideViewStagePrepared == true, _steering?.HasIntent == true);
         if (input.Move.HasValue && _motor.Handler.Move.IsEnabled)
-            Steering.ResetGuidance();
-        if (NavigationProfile.Mode == NavigationMode2D.TopDown || Steering.SideViewStagePrepared)
+            _steering?.ResetGuidance();
+        if (NavigationProfile.Mode == NavigationMode2D.TopDown || _steering?.SideViewStagePrepared == true)
             return target;
 
         // Free motion checks its native target before host I/O. A rejected guide already sampled carry.
@@ -102,7 +113,7 @@ public abstract partial class Navigator2D
 
     private Vector2d ReadCarrierDisplacement()
     {
-        if (!IsGrounded || !_motor.Handler.Platform!.IsEnabled || Support!.Value.Carrier is not NavigationCarrier2D carrier
+        if (!IsGrounded || !_motor!.Handler.Platform!.IsEnabled || Support!.Value.Carrier is not NavigationCarrier2D carrier
             || !TryReadCarrierPose(carrier.StableId, carrier.Lifetime, out NavigationPose2D current))
             return Vector2d.Zero;
         return NavMotor2D.GetCarrierDisplacement(carrier, current);

@@ -1002,6 +1002,18 @@ public class NavSteeringTests : IDisposable
     }
 
     [Fact]
+    public void ReplacingAnEventBindingDetachesThePreviousListener()
+    {
+        var steer = new TestableNavSteering();
+        steer.Events.OnMoveRequestApplied = () => Assert.Fail("The previous owner must not receive this request.");
+        int calls = 0;
+        steer.ReplaceEvents(new NavSteeringEvents { OnMoveRequestApplied = () => calls++ });
+        steer.ApplyPathQuery(CreateSurfaceQuery());
+        Assert.Equal(1, calls);
+        steer.StopMove();
+    }
+
+    [Fact]
     public void ApplyPathQuery_ShouldRaiseMoveRequestAppliedOnce()
     {
         var steer = new NavSteering(TestWorld.Context);
@@ -1027,13 +1039,19 @@ public class NavSteeringTests : IDisposable
         startedDirection.Should().Be(Vector3d.Zero);
     }
 
-    [Fact]
-    public void CheckStuckStatus_ShouldLeaveGroupForRetryThenDeclareHardStuck()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CheckStuckStatus_ShouldLeaveGroupForRetryThenDeclareHardStuck(bool subscribe, bool observeFailure)
     {
         var steer = new TestableNavSteering();
         steer.AddToMovementGroup(7);
         bool hardStuckRaised = false;
-        steer.Events.OnIsStuck += () => hardStuckRaised = true;
+        if (subscribe)
+            steer.Events.OnArrive += () => Assert.Fail("A stuck actor did not arrive.");
+        if (observeFailure)
+            steer.Events.OnIsStuck += () => hardStuckRaised = true;
 
         int frame = 0;
         while (steer.IsInGroup && frame++ < 64)
@@ -1049,7 +1067,7 @@ public class NavSteeringTests : IDisposable
         steer.InvokeCheckStuckStatus(Fixed64.Zero, Fixed64.One).Should().BeFalse();
 
         steer.IsStuck.Should().BeTrue();
-        hardStuckRaised.Should().BeTrue();
+        hardStuckRaised.Should().Be(observeFailure);
     }
 
     [Fact]
@@ -1316,6 +1334,8 @@ public class NavSteeringTests : IDisposable
     private sealed class TestableNavSteering : NavSteering
     {
         public TestableNavSteering() : base(TestWorld.Context) { }
+
+        public void ReplaceEvents(NavSteeringEvents events) => Events = events;
 
         public bool PathRetryRequested => _shouldRequestPathThisFrame;
 

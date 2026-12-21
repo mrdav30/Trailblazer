@@ -9,6 +9,11 @@ Give each actor a unique ID in the world. Planar controllers and standalone
 sessions reserve the same ID until disposed. Spatial hosts supply that identity
 through `ISteer` and keep it unique themselves.
 
+For built-in occupancy with host propulsion,
+[install steering without a motor](Navigator.md#choose-controller-modules). Use
+`HostDisplacement` during preparation. The controller already sampled the guide,
+so read the current proposal there and avoid a second heading call.
+
 For a complete controller, start a trek through [Navigator](Navigator.md) or
 `Navigator2D`. They drive their installed steering sessions and publish
 occupancy. To choose your own steering algorithm, acquire a

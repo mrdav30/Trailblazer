@@ -23,69 +23,107 @@ namespace Trailblazer.Navigation;
 /// </remarks>
 public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 {
-    private readonly TrailblazerWorldContext _context;
-    private readonly string _mapId;
+    private readonly PlanarActorBinding _actor;
     private readonly IDisposable _resetHook;
     private NavigatorOccupancyTracker _occupancy;
-    private readonly NavMotor2D _motor;
+    private readonly NavMotor2D? _motor;
+    private readonly NavSteering2D? _steering;
+    private readonly NavTurning2D? _turning;
+    private readonly HostMotion? _host;
     private bool _disposed;
+    private bool _busy;
 
-    private NavigationPlanarBinding _binding => Steering.Binding;
-    private string CurrentMapId => Steering.CurrentMapId;
+    // The controller owns the only submission slot. Store it inline with
+    // the selected propulsion so the installed motor observes the same slot.
+    private ref PlanarMotionFrame MotionFrame =>
+        ref (_motor != null ? ref _motor.MotionFrame : ref _host!.MotionFrame);
 
-    /// <summary>Gets this actor's guidance session. Drive it through this controller.</summary>
-    public NavSteering2D Steering { get; }
+    private TrailblazerWorldContext _context => _actor.Context;
+    private string _mapId => _actor.MapId;
+    private NavigationPlanarBinding _binding => _actor.Layer;
+    private string CurrentMapId => _actor.CurrentMapId;
+
+    // A motor callback can run outside a controller frame during a profile edit.
+    private bool Busy
+    {
+        get => _busy || _motor?.NavigatorBusy == true;
+        set
+        {
+            _busy = value;
+            if (_motor != null)
+                _motor.NavigatorBusy = value;
+        }
+    }
+
+    /// <summary>Gets the fixed installation. Check this before accessing an optional module.</summary>
+    public NavigatorModules Modules { get; }
+
+    /// <summary>Whether a successfully submitted frame still needs a commit or abort.</summary>
+    public bool HasPreparedFrame => MotionFrame.Pending.HasValue;
+
+    /// <summary>Gets the installed guidance session. Throws if steering was omitted.</summary>
+    public NavSteering2D Steering => _steering ?? throw new InvalidOperationException("Steering is not installed.");
 
     /// <summary>Gets the last committed center displacement outcome, including external travel.</summary>
-    public NavigationStepOutcome LastStepOutcome => Steering.LastStepOutcome;
+    public NavigationStepOutcome LastStepOutcome { get; private set; }
 
     /// <summary>Gets the current route medium, changed only by a completed transition during a trek.</summary>
-    public TraversalMedium CurrentMedium => Steering.CurrentMedium;
+    public TraversalMedium CurrentMedium => _actor.Medium;
 
     /// <summary>Binds a native circle and its host-accepted pose to a published top-down layer.</summary>
     protected Navigator2D(TrailblazerWorldContext context, string initialMapId, Guid globalId,
         NavigationPose2D initialPose, Fixed64 radius, Fixed64 moveSpeed, TraversalMedium medium,
-        TraversalCapability capabilities = TraversalCapability.None)
+        TraversalCapability capabilities = TraversalCapability.None, NavigatorModules modules = NavigatorModules.All)
         : this(context, initialMapId, globalId, initialPose,
             new NavigationAgentProfile2D(NavigationMode2D.TopDown, radius, Fixed64.Zero, Fixed64.Zero,
                 Fixed64.Zero, Fixed64.Zero, NavigationCell.ToMedia(medium), capabilities),
-            NavigationMotorSettings2D.TopDown(moveSpeed), medium) { }
+            (modules & NavigatorModules.Motor) != 0 ? NavigationMotorSettings2D.TopDown(moveSpeed) : default, medium, modules) { }
 
     /// <summary>Binds native body geometry and motor tuning to a published layer of the same mode.</summary>
     /// <remarks>The explicit medium identifies navigation intent independently of physical grounding.</remarks>
     protected Navigator2D(TrailblazerWorldContext context, string initialMapId, Guid globalId,
         NavigationPose2D initialPose, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings,
-        TraversalMedium medium = TraversalMedium.Solid)
-        : this(new LocomotionProfile2D(settings), context, initialMapId, globalId, initialPose, profile, medium) { }
+        TraversalMedium medium = TraversalMedium.Solid, NavigatorModules modules = NavigatorModules.All)
+        : this((modules & NavigatorModules.Motor) != 0 ? new LocomotionProfile2D(settings) : default,
+            context, initialMapId, globalId, initialPose, profile, medium, modules) { }
 
     /// <summary>Binds a setup-time locomotion profile and body geometry to a published planar layer.</summary>
     protected Navigator2D(LocomotionProfile2D locomotionProfile, TrailblazerWorldContext context, string initialMapId,
         Guid globalId, NavigationPose2D initialPose, NavigationAgentProfile2D profile,
-        TraversalMedium medium = TraversalMedium.Solid)
+        TraversalMedium medium = TraversalMedium.Solid, NavigatorModules modules = NavigatorModules.All)
     {
-        Steering = new NavSteering2D(context, initialMapId, globalId, initialPose, profile, medium);
-        locomotionProfile.Validate(profile.Mode);
-        _context = context;
-        _mapId = initialMapId;
-        var initialSupport = profile.Mode == NavigationMode2D.TopDown
-            ? NavigationSupportStatus.NotApplicable : NavigationSupportStatus.Unavailable;
-        _motor = new NavMotor2D(context, profile.Mode, new NavigationMotionResult2D(initialPose, initialSupport),
-            locomotionProfile, profile.Capabilities, profile.MinimumSupportNormalDot) { NavigatorOwned = true };
-        Turning = new NavTurning2D(context, profile.Mode) { NavigatorOwned = true, CollisionRadius = profile.Radius };
+        modules.Validate();
+        Modules = modules;
+        _actor = new PlanarActorBinding(context, initialMapId, globalId, initialPose, profile, medium);
+        if ((modules & NavigatorModules.Steering) != 0)
+            _steering = new NavSteering2D(_actor, initialPose);
+        if ((modules & NavigatorModules.Turning) != 0)
+            _turning = new NavTurning2D(context, profile.Mode) { NavigatorOwned = true, CollisionRadius = profile.Radius };
+
+        var initial = new NavigationMotionResult2D(initialPose, InitialSupport);
+        if ((modules & NavigatorModules.Motor) != 0)
+        {
+            locomotionProfile.Validate(profile.Mode);
+            _motor = new NavMotor2D(context, profile.Mode, initial, locomotionProfile, profile.Capabilities,
+                profile.MinimumSupportNormalDot) { NavigatorOwned = true };
+        }
+        else
+            _host = new HostMotion { Pose = initialPose, Condition = initial.Condition };
+        Action reset = ResetNavigation;
         try
         {
-            _resetHook = context.RegisterOnReset(Steering.ResetOwner, 0, ResetNavigation);
+            _resetHook = context.RegisterOnReset(_actor.ResetOwner, 0, reset);
         }
         catch
         {
-            _motor.Handler.Detach();
+            _motor?.Handler.Detach();
             throw;
         }
-        context.World.OnReset += ResetNavigation;
+        context.World.OnReset += reset;
     }
 
     /// <inheritdoc/>
-    public Guid GlobalId => Steering.GlobalId;
+    public Guid GlobalId => _actor.GlobalId;
 
     /// <inheritdoc/>
     public byte OccupantGroupId { get; set; }
@@ -93,31 +131,41 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     Vector3d IVoxelOccupant.Position => new(Pose.Center.X, _binding.EmbeddingY, Pose.Center.Y);
 
     /// <summary>Gets the most recently accepted pose.</summary>
-    public NavigationPose2D Pose => _motor.Pose;
+    public NavigationPose2D Pose => _motor?.Pose ?? _host!.Pose;
 
     /// <summary>Gets velocity derived from accepted displacement and the prepared timestep.</summary>
-    public Vector2d Velocity => _motor.Velocity;
+    public Vector2d Velocity => _motor?.Velocity ?? _host!.Velocity;
 
     /// <summary>Gets the controller-owned motor. Use the Navigator for frame operations and profile replacement.</summary>
-    public NavMotor2D Motor => _motor;
+    public NavMotor2D Motor => _motor ?? throw new InvalidOperationException("The motor is not installed.");
 
     /// <summary>Gets this actor's turn. Issue requests here and step it through the controller.</summary>
-    public NavTurning2D Turning { get; }
+    public NavTurning2D Turning => _turning ?? throw new InvalidOperationException("Turning is not installed.");
 
     /// <summary>Allow voluntary movement to start an idle turn. Explicit facing still takes priority.</summary>
-    public bool FaceMovement { get; set; } = true;
+    public bool FaceMovement
+    {
+        get => _turning != null && _faceMovement;
+        set
+        {
+            _ = Turning;
+            _faceMovement = value;
+        }
+    }
+    private bool _faceMovement = true;
 
     /// <summary>Gets accepted top-down rotation or the committed logical side-view facing.</summary>
-    public Vector2d Facing => _motor.Facing;
+    public Vector2d Facing => _motor?.Facing ?? (_binding.Mode == NavigationMode2D.TopDown
+        ? Vector2d.Rotate(Vector2d.Right, Pose.RotationRadians) : _host!.Facing);
 
     /// <summary>Gets whether accepted motion reached the final center of the current trek.</summary>
-    public bool HasArrived => Steering.HasArrived;
+    public bool HasArrived => _steering?.HasArrived == true;
 
     /// <summary>Gets the exact selected route cost, excluding the initial approach to its first center.</summary>
-    public Fixed64 GuideCost => Steering.GuideCost;
+    public Fixed64 GuideCost => _steering?.GuideCost ?? default;
 
     /// <summary>Gets the latest acquisition or movement proof status.</summary>
-    public NavigationGuideStatus? GuidanceStatus => Steering.GuidanceStatus;
+    public NavigationGuideStatus? GuidanceStatus => _steering?.GuidanceStatus;
 
     /// <summary>Gets the latest cell resolved from an accepted pose.</summary>
     public NavigationCommittedCellState? LastCommittedCell { get; private set; }
@@ -145,31 +193,38 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void PrepareFrameMotion(in TrekRequest2D input)
     {
         EnsureIdle();
+        if (_motor == null)
+        {
+            ChronicleGuard.ThrowIfTrue(input.RequiresMotor, message: "Locomotion input requires an installed motor.");
+            PrepareHostFrameMotion(default, input.Facing, input.FlightGranted == true);
+            return;
+        }
+        RequireTurningFor(input.Facing);
         _motor.ValidateInput(input);
         BeginPrepareFrame();
         try
         {
             // Defer passive water until we know whether the guide supplies a swim command.
             bool manualMove = input.Move.HasValue && _motor.Handler.Move.IsEnabled;
-            bool volume = !manualMove && Steering.HasVolumeIntent;
+            bool volume = !manualMove && _steering?.HasVolumeIntent == true;
             if (_motor.TryPrepareManualMotion(input, out var manual, deferPassiveWater: volume))
             {
                 // A wet actor cannot adopt a grounded start. Release any queued work
                 // while suspended, retaining the intent and any already adopted guide.
                 if (!manualMove && _motor.PreparedPassiveWater)
-                    Steering.ReleaseRequest();
+                    _steering?.ReleaseRequest();
                 else
-                    Steering.ResetGuidance();
+                    _steering?.ResetGuidance();
                 SubmitMotion(manual, input.Facing);
                 return;
             }
 
             Vector2d center = Pose.Center;
             bool carrierSampled = false;
-            if (!manualMove)
+            if (!manualMove && _steering != null)
             {
                 if (_binding.Mode == NavigationMode2D.SideView && _motor.CanStartJump(input))
-                    Steering.ResetGuidance();
+                    _steering.ResetGuidance();
                 else if (volume)
                 {
                     SubmitMotion(PrepareVolumeFrame(input), input.Facing);
@@ -195,57 +250,113 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         finally
         {
-            if (!_motor.HasPreparedMotion)
-                Steering.ClearStep();
-            _motor.NavigatorBusy = false;
+            if (!HasPreparedFrame)
+                _steering?.ClearStep();
+            Busy = false;
         }
     }
 
     /// <summary>Publishes host-accepted pose, velocity, guidance progress, and occupancy once for the prepared frame.</summary>
     /// <remarks>A full voxel does not veto an accepted pose or cell. The exited ticket is released
     /// and registration retries on the next commit, including at rest.</remarks>
-    public void CommitFrameMotion()
+    public void CommitFrameMotion() => CommitPrepared(default);
+
+    /// <summary>Commits the host's horizontal facing on a side-view actor without turning.</summary>
+    /// <remarks>Omit facing to keep the previous sign. A prepared grip supplies its own sign.</remarks>
+    public void CommitFrameMotion(Vector2d acceptedFacing)
+    {
+        ChronicleGuard.ThrowIfTrue(_turning != null || _binding.Mode != NavigationMode2D.SideView,
+            message: "External facing requires a side-view actor without turning.");
+        CommitPrepared(NavigationPose2D.HorizontalSign(acceptedFacing));
+    }
+
+    private void CommitPrepared(Fixed64 facingSign)
     {
         EnsureAvailable();
-        var request = _motor.ConsumeRequest();
-        _motor.NavigatorBusy = true;
+        var request = MotionFrame.Consume();
+        Busy = true;
         try
         {
-            _motor.ValidatePreparedFrame();
-            NavigationMotionResult2D result = ReadAcceptedMotion(request);
+            MotionFrame.Epoch.Validate(_context);
+            var result = ReadAcceptedMotion(request);
             var rotation = result.Accepted.RotationRadians;
             var proposed = request.Target.RotationRadians;
             if (rotation != proposed && PreparedTurnGoal == proposed && IsRepresentedRotationAccepted(rotation))
                 rotation = proposed;
-            _motor.ValidatePreparedFrame();
-            NavigationPose2D accepted = result.Accepted;
-            Vector2d velocity = _motor.Reconcile(result, request.Target.Center.Y, Steering.IsActionStep, out Fixed64 motorVertical);
-            var cellStatus = Steering.ResolveStep(request.Target.Center, accepted.Center, request.Frame,
-                out var grid, out var voxel, out var cell, out var acceptedMapId, out var outcome);
-            _motor.PublishMotion(request.Target.Center, result, velocity, motorVertical, out var notifications);
-            Turning.CommitStep(_binding.Mode == NavigationMode2D.TopDown ? rotation : _motor.PreparedFacing.X);
-            Steering.SetSupport(IsGrounded, Support);
-            Steering.AcceptStep(accepted, cell, acceptedMapId, outcome,
-                CurrentMedium != TraversalMedium.Liquid || AdmitsVolume(CurrentMedium, true));
-            try
+            MotionFrame.Epoch.Validate(_context);
+            if (facingSign != Fixed64.Zero && _motor?.GripPrepared != true)
             {
-                if (cellStatus != NavigationCommittedCellResolveStatus.Unavailable)
-                {
-                    PublishCell(grid, voxel, cell);
-                }
+                var facing = new Vector2d(facingSign, default);
+                if (_motor != null)
+                    _motor.PreparedFacing = facing;
                 else
-                    _occupancy.ReleaseIfExited(_context.World, this, ((IVoxelOccupant)this).Position);
+                    _host!.PreparedFacing = facing;
             }
-            finally
-            {
-                _motor.Dispatch(notifications);
-            }
+            CommitAccepted(request, result, rotation);
         }
         finally
         {
-            Turning.DiscardStep();
-            Steering.ClearStep();
-            _motor.NavigatorBusy = false;
+            _turning?.DiscardStep();
+            _steering?.ClearStep();
+            Busy = false;
+        }
+    }
+
+    private void CommitAccepted(in NavigationMotionRequest2D request, in NavigationMotionResult2D result, Fixed64 rotation)
+    {
+        var target = request.Target.Center;
+        var accepted = result.Accepted;
+        Fixed64 vertical = default;
+        var velocity = _motor != null
+            ? _motor.Reconcile(result, target.Y, _steering?.IsActionStep == true, out vertical)
+            : ReconcileHost(result);
+        NavigationCommittedCellState? cell;
+        VoxelGrid? grid;
+        Voxel? voxel;
+        string? map;
+        NavigationStepOutcome outcome;
+        NavigationCommittedCellResolveStatus status;
+        if (_steering != null)
+        {
+            // A host can brake or override propulsion. Only the certified leg can earn a waypoint.
+            var leg = _host != null && !_steering.IsActionStep ? _host.Leg : target;
+            status = _steering.ResolveStep(leg, accepted.Center, request.Frame, out grid, out voxel, out cell, out map, out outcome);
+            LastStepOutcome = leg == target ? outcome : MotionAcceptance.Classify(Pose.Center, target, accepted.Center);
+        }
+        else
+        {
+            status = _context.Pathing.ResolvePlanarCommittedCell(_mapId, _binding, accepted.Center, CurrentMedium,
+                null, request.Frame, out grid, out voxel, out cell, out map, CurrentMapId, CurrentMapId);
+            _actor.AcceptedMapId = map ?? _actor.AcceptedMapId;
+            LastStepOutcome = MotionAcceptance.Classify(Pose.Center, target, accepted.Center);
+            outcome = default;
+        }
+
+        MotorNotifications notifications = default;
+        if (_motor != null)
+        {
+            _motor.PublishMotion(target, result, velocity, vertical, out notifications);
+            _steering?.SetSupport(IsGrounded, Support);
+        }
+        else
+        {
+            _host!.Pose = accepted;
+            _host.Velocity = velocity;
+            _host.Facing = _host.PreparedFacing;
+            SetHostContact(result);
+        }
+        _turning?.CommitStep(_binding.Mode == NavigationMode2D.TopDown ? rotation : Facing.X);
+        _steering?.AcceptStep(accepted, cell, map, outcome, CurrentMedium != TraversalMedium.Liquid || AdmitsVolume(CurrentMedium, true));
+        try
+        {
+            if (status != NavigationCommittedCellResolveStatus.Unavailable)
+                PublishCell(grid, voxel, cell);
+            else
+                _occupancy.ReleaseIfExited(_context.World, this, ((IVoxelOccupant)this).Position);
+        }
+        finally
+        {
+            _motor?.Dispatch(notifications);
         }
     }
 
@@ -253,9 +364,9 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     public void AbortFrameMotion()
     {
         EnsureAvailable();
-        _motor.DiscardMotion();
-        Steering.ClearStep();
-        Turning.DiscardStep();
+        MotionFrame.Pending = null;
+        _steering?.ClearStep();
+        _turning?.DiscardStep();
     }
 
     /// <summary>Submits the absolute request to the host motion resolver.</summary>
@@ -266,7 +377,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     /// <summary>Gets the staged goal in top-down radians or a side-view sign. Null during idle, grips and actions.</summary>
     /// <remarks>Use during submission to distinguish an intermediate step from the final orientation.</remarks>
-    protected Fixed64? PreparedTurnGoal => Turning.PreparedGoal;
+    protected Fixed64? PreparedTurnGoal => _turning?.PreparedGoal;
 
     /// <summary>Recognizes an exact host representation of a final top-down angle that changed during conversion.</summary>
     /// <remarks>Override only for lossy pose formats. Compare the accepted angle against the submitted representation
@@ -275,43 +386,61 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     private void BeginPrepareFrame()
     {
-        _motor.BeginFrame();
-        _motor.NavigatorBusy = true;
-        Steering.BeginProposal();
+        ref var frame = ref MotionFrame;
+        frame.Epoch = frame.CaptureNext(_context);
+        _motor?.BeginControllerFrame();
+        if (_host != null)
+        {
+            _host.PreparedFacing = _host.Facing;
+            _host.InvDelta = _context.InvDeltaTime;
+        }
+        Busy = true;
+        _steering?.BeginProposal();
+    }
+
+    private void RequireTurningFor(Vector2d? facing)
+    {
+        if (facing.HasValue)
+            _ = Turning;
     }
 
     private void SubmitMotion(Vector2d center, Vector2d? facing)
     {
-        // Wait for the final target before staging a turn. A grip owns the
-        // side-view sign, so neither grip nor mantle spends a queued turn.
-        var heading = FaceMovement ? _motor.TravelHeading : default;
-        Fixed64 rotation = default;
-        if (_binding.Mode == NavigationMode2D.TopDown)
-            rotation = Turning.PrepareMotion(Pose.RotationRadians, facing, heading, _context.DeltaTime);
-        else if (_motor.GripPrepared)
-            Turning.HoldStep();
-        else
+        var rotation = Pose.RotationRadians;
+        if (_turning != null)
         {
-            var sign = Turning.PrepareMotion(_motor.PreparedFacing.X, facing, heading, default);
-            _motor.PreparedFacing = new Vector2d(sign, default);
+            var heading = _faceMovement ? _motor?.TravelHeading ?? _steering?.PreparedHeading ?? default : default;
+            if (_binding.Mode == NavigationMode2D.TopDown)
+                rotation = _turning.PrepareMotion(rotation, facing, heading, _context.DeltaTime);
+            else if (_motor?.GripPrepared == true)
+                _turning.HoldStep();
+            else
+            {
+                var next = new Vector2d(_turning.PrepareMotion(Facing.X, facing, heading, default), default);
+                if (_motor != null)
+                    _motor.PreparedFacing = next;
+                else
+                    _host!.PreparedFacing = next;
+            }
         }
 
-        SubmitPreparedTarget(_motor.CreateRequest(new NavigationPose2D(center, rotation)), isAction: false);
+        SubmitPreparedTarget(new NavigationPose2D(center, rotation));
     }
 
-    private void SubmitPreparedTarget(in NavigationMotionRequest2D request, bool isAction)
+    private void SubmitPreparedTarget(NavigationPose2D target)
     {
-        Steering.IsActionStep = isAction;
+        var request = new NavigationMotionRequest2D(MotionFrame.Epoch.Frame, target);
         try
         {
-            _motor.ValidatePreparedFrame();
+            MotionFrame.Epoch.Validate(_context);
             SubmitMotionTarget(request);
-            _motor.MarkSubmitted(request);
+            MotionFrame.Epoch.Validate(_context);
+            MotionFrame.Pending = request;
         }
         catch
         {
-            Turning.DiscardStep();
-            Steering.ClearStep();
+            _turning?.DiscardStep();
+            _steering?.ClearStep();
             throw;
         }
     }
@@ -321,12 +450,12 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         if (_disposed)
             return;
-        ChronicleGuard.ThrowIfTrue(_motor.NavigatorBusy, message: "Cannot dispose during a frame operation.");
+        ChronicleGuard.ThrowIfTrue(Busy, message: "Cannot dispose during a frame operation.");
         _disposed = true;
         _context.World.OnReset -= ResetNavigation;
         _resetHook.Dispose();
         ResetNavigation();
-        _motor.Handler.Detach();
+        _motor?.Handler.Detach();
     }
 
     private bool CanPublishCell(Voxel? voxel) => NavigatorOccupancyTracker.CanOccupy(_context.World, this, voxel);
@@ -350,11 +479,20 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     private void ResetNavigation(bool releaseOccupancy)
     {
-        Steering.Reset();
+        MotionFrame.Pending = null;
+        _actor.AcceptedMapId = null;
+        _steering?.Reset();
         LastCommittedCell = null;
-        _motor.ResetState();
-        Turning.DiscardStep();
-        Turning.CancelTurn();
+        LastStepOutcome = default;
+        _motor?.ResetState();
+        if (_host != null)
+        {
+            _host.Velocity = default;
+            _host.Facing = Vector2d.Right;
+            _host.Condition = new TrekCondition2D(InitialSupport);
+        }
+        _turning?.DiscardStep();
+        _turning?.CancelTurn();
         ClearHostSupport();
         if (releaseOccupancy)
             _occupancy.Release(_context.World, this);
@@ -364,13 +502,13 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         if (_disposed || _context.IsDisposed)
             throw new ObjectDisposedException(nameof(Navigator2D));
-        ChronicleGuard.ThrowIfTrue(_motor.NavigatorBusy || !_context.World.IsActive, message: "The controller cannot start a frame operation.");
+        ChronicleGuard.ThrowIfTrue(Busy || !_context.World.IsActive, message: "The controller cannot start a frame operation.");
     }
 
     /// <summary>Requires a live controller with no prepared motion or operation in progress.</summary>
     protected void EnsureIdle()
     {
         EnsureAvailable();
-        ChronicleGuard.ThrowIfTrue(_motor.HasPreparedMotion, message: "Commit the prepared motion before starting another operation.");
+        ChronicleGuard.ThrowIfTrue(HasPreparedFrame, message: "Commit the prepared motion before starting another operation.");
     }
 }

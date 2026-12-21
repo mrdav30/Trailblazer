@@ -51,12 +51,11 @@ description: API reference and behavioral guides for deterministic navigation an
   </div>
   <div class="trb-card">
     <h3><a href="xref:Trailblazer.Navigation.Navigator">Compose a controller</a></h3>
-    <p>Bring steering, turning, motor, locomotion, occupancy, heightmap
-    grounding, opt-in scheduled acquisition with current-foot adoption,
-    explicit periodic direct-LOS timing, and serialization together
-    when your host needs them. Follow native top-down circle or side-view capsule
-    routes with accepted motion and side-view support through
-    your host's motion resolver with <a href="xref:Trailblazer.Navigation.Navigator2D">Navigator2D</a>.</p>
+    <p>Choose <a href="xref:Trailblazer.Navigation.NavigatorModules">steering, motor and turning</a>
+    for each actor. Let the host power a vehicle or run the full character
+    controller. Keep cell occupancy tied to accepted motion in spatial,
+    top-down and side-view worlds. See <a href="xref:Trailblazer.Navigation.Navigator2D">Navigator2D</a>
+    for circles and upright capsules.</p>
   </div>
 </div>
 

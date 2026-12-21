@@ -8,7 +8,9 @@ top-down and side-view movement. `NavMotor` handles spatial movement, including
 jumping, falling, sliding, water, flight, climbing, and moving platforms.
 
 Use [Navigator or Navigator2D](Navigator.md) to add guide following, authored
-actions, and cell occupancy. The motors also work without a navigation map.
+actions, and cell occupancy. For a manual player with host aim,
+[install just the motor](Navigator.md#choose-controller-modules) and keep
+controller occupancy. The motors also work without a navigation map.
 
 ## Choose a frame owner
 

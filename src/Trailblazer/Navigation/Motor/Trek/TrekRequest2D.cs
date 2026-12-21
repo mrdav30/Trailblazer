@@ -33,6 +33,9 @@ public readonly struct TrekRequest2D
         ClimbDirection = climbDirection;
     }
 
+    internal bool RequiresMotor => Move.HasValue | JumpRequested | JumpHeld | BlockJump | ControlledDescentRequested
+        | FlightDirection.HasValue | SwimDirection.HasValue | ClimbDirection.HasValue | (Rate != TrekRate.Fast);
+
     /// <summary>Gets movement of magnitude at most one, or null for no explicit movement command.</summary>
     public Vector2d? Move { get; }
 

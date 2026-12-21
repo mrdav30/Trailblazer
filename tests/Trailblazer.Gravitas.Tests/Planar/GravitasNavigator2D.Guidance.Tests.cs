@@ -101,6 +101,62 @@ public sealed class GravitasNavigator2DGuidanceTests
         second.MovementGroupId.Should().Be(-1);
     }
 
+    [Theory]
+    [InlineData(NavigatorModules.Motor)]
+    [InlineData(NavigatorModules.Turning)]
+    [InlineData(NavigatorModules.Steering)]
+    [InlineData(NavigatorModules.Motor | NavigatorModules.Turning)]
+    [InlineData(NavigatorModules.Steering | NavigatorModules.Motor)]
+    [InlineData(NavigatorModules.Steering | NavigatorModules.Turning)]
+    [InlineData(NavigatorModules.All)]
+    public void MixedBatchCommitsTheResolvedPoseWithOrWithoutPropulsion(NavigatorModules modules)
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishCorridor(world, navigation, physics);
+        using var first = CreateActor(navigation, physics, FirstId, new Vector2d(0, 1), Fixed64.Quarter, modules);
+        using var other = CreateActor(navigation, physics, SecondId, new Vector2d(4, 1), Fixed64.Quarter);
+        bool propelled = (modules & NavigatorModules.Motor) == 0;
+        bool guided = (modules & NavigatorModules.Steering) != 0;
+        if (guided)
+            first.ApplyGuidedTrekRequest(Cell(2), Policy.Key, PathAlgorithm.AStar, Budget)
+                .Should().Be(NavigationGuideStatus.Success);
+
+        int proposals = 0;
+        if (propelled)
+            first.HostDisplacement = delta =>
+            {
+                proposals++;
+                return guided ? delta : Vector2d.Right * Fixed64.Quarter;
+            };
+
+        // Guided actors spend the first frame accepting their origin.
+        int frames = guided ? 9 : 8;
+        for (int frame = 0; frame < frames; frame++)
+        {
+            navigation.Simulate();
+            physics.Simulate();
+            if (propelled)
+                first.PrepareHostFrameMotion(Fixed64.Quarter);
+            else
+                first.PrepareFrameMotion(guided ? null : Vector2d.Right);
+            first.HasPreparedFrame.Should().BeTrue();
+            other.PrepareFrameMotion();
+            physics.LateSimulate();
+            first.CommitFrameMotion();
+            other.CommitFrameMotion();
+            navigation.LateSimulate();
+            first.HasPreparedFrame.Should().BeFalse();
+            AssertAcceptedPose(other, new Vector2d(4, 1));
+        }
+        proposals.Should().Be(propelled ? frames : 0);
+        AssertAcceptedPose(first, new Vector2d(2, 1));
+        first.LastCommittedCell!.Value.Address.Should().Be(Cell(2));
+        if (guided)
+            first.HasArrived.Should().BeTrue();
+    }
+
     private static void PublishCorridor(GridWorld world, TrailblazerWorldContext navigation, GravitasWorldContext physics)
     {
         Configure(navigation, physics);
@@ -126,13 +182,13 @@ public sealed class GravitasNavigator2DGuidanceTests
     }
 
     private static GravitasNavigator2D CreateActor(TrailblazerWorldContext navigation, GravitasWorldContext physics,
-        Guid id, Vector2d center, Fixed64 radius)
+        Guid id, Vector2d center, Fixed64 radius, NavigatorModules modules = NavigatorModules.All)
     {
         var body = CreateKinematic(physics, center, HostY, new LSCircleCollider2D(radius));
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, radius, Fixed64.Zero,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
         var settings = NavigationMotorSettings2D.TopDown((Fixed64)4);
-        return new GravitasNavigator2D(navigation, body, MapId, id, profile, settings);
+        return new GravitasNavigator2D(navigation, body, MapId, id, profile, settings, modules: modules);
     }
 
     private static Vector2d Step(TrailblazerWorldContext navigation, GravitasWorldContext physics,

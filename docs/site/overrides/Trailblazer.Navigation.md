@@ -7,6 +7,11 @@ Compose host-owned character controllers from `Navigator`, steering, movement
 groups, occupancy, motor and turning services, heightmap grounding, and explicit
 Chronicler records.
 
+Use `NavigatorModules` to
+[choose which peers to install](../guides/Navigator.md#choose-controller-modules)
+on a spatial, top-down or side-view actor. Both Navigators keep frame ownership
+and cell occupancy even when the host supplies propulsion.
+
 To drive your own vehicle, use [standalone steering](../guides/NavSteering.md).
 `NavSteering2D` proposes a limited center from the accepted pose. `NavSteering`
 reads spatial motion from an `ISteer` host. Use `MotionAcceptance.Classify` or a

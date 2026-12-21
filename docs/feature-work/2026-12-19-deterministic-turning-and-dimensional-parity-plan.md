@@ -1,8 +1,9 @@
 # Deterministic Turning and Dimensional Parity
 
-**[Phase 5B](#phase-5b--compose-independent-motors-and-turns) complete (`c3182bcb`).**
-[Standalone steering](done/2026-12-20-standalone-navsteering2d-plan.md) is ready.
-Next, [choose controller modules](#phase-5c--choose-controller-modules).
+**[Phase 5C](#phase-5c--choose-controller-modules) complete.**
+[Standalone steering](done/2026-12-20-standalone-navsteering2d-plan.md) and
+[controller selection](../site/guides/Navigator.md#choose-controller-modules)
+are available. Next, [collision response](#phase-6--respond-to-accepted-collision-motion).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -14,7 +15,7 @@ component the Navigator uses. The host decides when facing limits travel.
 
 [Phase 5](#phase-5--compose-turning-with-planar-motion) put planar turning
 inside the motor. [Phase 5B](../site/guides/NavTurning.md#turn-with-planar-motion)
-separates the modules. Integrated controllers still install both until 5C.
+separates the modules. Both controllers now let hosts omit either one.
 
 | Host choice | Who advances the turn | Where orientation comes from |
 | --- | --- | --- |
@@ -647,6 +648,111 @@ retain external orientation and skip collision-turn work.
 - Run the [phase gates](#phase-8--verify-replay-cost-and-migration).
   Publish the supported matrix, defaults, replacement calls and measured
   differences. Flag lost integration choices before starting Phase 6.
+
+### Phase 5C handoff
+
+Both Navigators and both Gravitas adapters support all seven rows above.
+Use [`NavigatorModules`](../site/guides/Navigator.md#choose-controller-modules).
+Full controllers remain the default. [Checkpoint rules](../site/guides/Serialization.md#match-the-controller-installation)
+and [rebuild steps](../MIGRATION.md#choose-which-controller-modules-to-install)
+cover the new selection and existing full saves.
+
+- The controller owns readiness. The installed planar motor observes the same
+  submission slot, and a motorless actor stores it beside host motion.
+  Spatial actors validate a prepared traversal or the host frame stamp.
+  Direct peers retain their own guards. Both dimensions share lifetime
+  checks and the synchronous profile publication guard.
+- A planar route suggests a bounded displacement. Spatial steering supplies a
+  direction and an optional foot-space approach target. The host owns speed,
+  clearance and physical evidence. Accepted motion drives progress. A braked
+  target can succeed while the steering leg is still clipped.
+- Without Turning, host orientation wins. Side-view commits can supply a
+  horizontal facing as on the standalone motor. Prepared grips keep priority.
+  Without Motor, spatial aim follows the reported medium. A motorless spatial
+  action requires explicit exit permission as well as landing evidence.
+- The adapters now verify [one collision pass](../site/guides/Gravitas.md#one-fixed-frame)
+  after submission and recheck after contact callbacks. The old spatial path
+  could publish before resolution. Support within probe range can be a floor
+  the actor is leaving. The adapters retain tangential and touching support.
+- Existing recovery differs. A planar preparation spends the step. A spatial
+  actor can prepare again after finishing or aborting the previous proposal.
+  The spatial adapter can retry an early commit after resolution in that same
+  step. Planar commit consumes the request on read, including a failed read.
+- Both profile publishers reject calls outside the physical commit and
+  duplicate publication. [TRB-Issue-171](issue-tracker.md#trb-issue-171--align-posture-requests-from-physical-exit-callbacks)
+  tracks the existing difference in *new* requests during contact callbacks.
+
+### Phase 5C verification
+
+Windows and Linux (WSL) built `netstandard2.1` and `net10.0` from matching
+sources with `UseLocalLsfStack=true` and the CI sibling pins. On each OS,
+Release passed 4,728 core and 246 adapter tests. ReleaseLean passed 4,511
+and 225 respectively. All four raw gates reached 100% line, branch and
+executable-method coverage in both assemblies. Tests exercise absent, unrelated
+and subscribed steering listeners independently.
+
+The three new guide fragments compiled against both profiles with host inputs
+supplied. DocFX passed with warnings as errors. The assembled Pages check
+verified 544 rendered pages and 36 required files. C# formatting, Prettier,
+local Markdown links and the [complexity review](../complexity-exceptions.md)
+passed. This checks the coordinated sources only.
+
+### Phase 5C frame costs
+
+Windows x64, .NET 10 Release at 32 Hz with the pinned siblings. Compare
+`d7d425fa` to the selected modules with a thread pinned per process, tiering
+and concurrent GC off. Run opposite process and build orders (ABBA and BAAB).
+Preflight matched 599,040 actor observations across 18,432 complete candidate
+frames. All warmed samples allocated **0 B**. Ordinary walking, a quarter-turn
+swim, paused and tracking turns, angle wrap, blocked motion and retries were
+also checked. The final notification-guard edit runs only during body replacement,
+outside these probes.
+
+**Read each pair as controller / direct host.** S is steering, M motor, T
+turning. Setup is bytes for one actor excluding world, arrays, identity,
+acquisition and subscriptions. The direct host already exists. Its timings exclude
+controller occupancy. Full setup fell from 3,016 to 2,984 B top-down, 3,136 to
+3,104 B side-view and 6,184 to 6,056 B spatial. Planar peers share one
+binding and submission slot. Spatial default profiles skip a temporary
+builder. First access to spatial steering events costs 64 B.
+
+Times are median elapsed **ns per actor per complete frame** for one or 64
+actors. Include both context steps, input, preparation, resolution and commit.
+Blocked uses immediate A* acquired before timing, or manual intent without
+steering. After warmup, take six samples per launch and implementation,
+1,024 actor steps per sample. For active top-down and spatial guides use 42
+single-actor or eight 64-actor frames. These short timings describe the
+workloads. They cannot establish a throughput ranking.
+
+| Mode | Modules | Setup B | Blocked 1 | Blocked 64 | Idle 1 | Idle 64 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Top | S | 2080/1504 | 80954/167033 | 83435/152037 | 2038/1794 | 1316/1169 |
+| Top | M | 2152/1080 | 2381/1094 | 1191/190 | 2010/899 | 1110/186 |
+| Top | SM | 2840/2584 | 74662/186679 | 73339/214396 | 2121/2029 | 1224/1198 |
+| Top | T | 1536/144 | 2122/797 | 1082/60 | 1997/738 | 1149/54 |
+| Top | ST | 2224/1648 | 77296/151346 | 77976/199351 | 2515/1897 | 1165/1005 |
+| Top | MT | 2296/1224 | 2116/967 | 1246/198 | 2112/923 | 1155/203 |
+| Top | SMT | 2984/2728 | 85356/182892 | 100440/160119 | 2145/2159 | 1228/1225 |
+| Side | S | 2080/1504 | 3034/2686 | 3116/2195 | 3400/2029 | 1432/1391 |
+| Side | M | 2272/1200 | 2765/955 | 1621/274 | 2705/1090 | 1914/236 |
+| Side | SM | 2960/2704 | 3172/3223 | 2262/2187 | 2460/2696 | 1600/1515 |
+| Side | T | 1536/144 | 2072/800 | 1713/88 | 3074/800 | 1302/154 |
+| Side | ST | 2224/1648 | 2973/2780 | 2116/1980 | 2310/2350 | 1470/1287 |
+| Side | MT | 2416/1344 | 3039/1061 | 1518/263 | 3347/1136 | 1515/265 |
+| Side | SMT | 3104/2848 | 3532/3029 | 2216/2117 | 3185/4180 | 2157/2048 |
+| Spatial | S | 3000/1288 | 2440/1815 | 1681/1111 | 1274/951 | 530/70 |
+| Spatial | M | 4520/2864 | 1822/1085 | 958/369 | 1631/979 | 783/249 |
+| Spatial | SM | 5808/4152 | 3101/2667 | 2629/1666 | 1718/1039 | 1031/312 |
+| Spatial | T | 1960/248 | 2422/1703 | 2281/898 | 1348/913 | 591/56 |
+| Spatial | ST | 3248/1536 | 3581/3057 | 3036/3230 | 1288/886 | 576/105 |
+| Spatial | MT | 4768/3112 | 3289/2300 | 3518/1315 | 1658/1012 | 814/294 |
+| Spatial | SMT | 6056/4400 | 4510/3427 | 3308/2894 | 1786/1135 | 839/357 |
+
+Elapsed timings varied with launch order. Identical binaries shifted up to
+11.5% in single-actor planar cycle comparisons. Larger focused runs reversed
+several apparent changes. [TRB-Benchmark-032](benchmark-signal-hardening-backlog.md#trb-benchmark-032---isolate-a-paused-spatial-turn-on-one-actor)
+tracks a possible small single-actor cost for a paused spatial turn. No
+speedup or throughput-equivalence claim.
 
 ## Phase 6 — Respond to accepted collision motion
 

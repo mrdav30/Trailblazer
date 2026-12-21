@@ -43,10 +43,9 @@ public sealed class GravitasNavigator3D : Navigator
     private GravitasContact _contact;
     private Vector3d _requestedPosition;
     private FixedQuaternion _requestedRotation = FixedQuaternion.Identity;
+    private GravitasMotionFrame _physicsFrame;
     private bool _processingFrame;
     private SupportQueryPolicy _supportQuery;
-
-    private bool HasPreparedFrame => Motor?.TraversalInProgress == true;
 
     /// <summary>
     /// Creates an adapter bound to contexts that share the same GridForge world.
@@ -156,6 +155,8 @@ public sealed class GravitasNavigator3D : Navigator
     }
 
     /// <inheritdoc/>
+    /// <remarks>Advance both contexts before submitting targets. Without a motor, use
+    /// <see cref="Navigator.HostDisplacement"/> to supply propulsion for this step.</remarks>
     public override void Simulate()
     {
         ChronicleGuard.ThrowIfTrue(
@@ -184,6 +185,8 @@ public sealed class GravitasNavigator3D : Navigator
             // A steering or collision predicate can advance the clock.
             // Validate again before writing to the host transform.
             ValidatePendingFrameMotion();
+            var physics = _body.Context;
+            _physicsFrame = new GravitasMotionFrame(Context!, physics, physics.Collisions.Version);
             Vector3d requestedPosition = Position + _positionDelta + _locomotionDisplacement;
             FixedQuaternion requestedRotation = GetPendingFrameRotation();
             ChronicleGuard.ThrowIfTrue(
@@ -210,6 +213,8 @@ public sealed class GravitasNavigator3D : Navigator
     }
 
     /// <inheritdoc/>
+    /// <remarks>Resolve the entire Gravitas batch once before committing. An early call leaves the
+    /// request pending. Resolve once and retry in this frame, or abort and restore host state.</remarks>
     public override void CommitFrameMotion()
     {
         RequireOutsideMotionCallback();
@@ -219,6 +224,7 @@ public sealed class GravitasNavigator3D : Navigator
             "The current frame must be prepared before it can be committed.");
         ValidatePendingFrameMotion();
         ValidateBody();
+        _physicsFrame.Validate(Context!, _body.Context, _body.Context.Collisions.Version);
 
         _processingFrame = true;
         try
@@ -249,8 +255,9 @@ public sealed class GravitasNavigator3D : Navigator
             ref _supportQuery,
             out var supportStatus);
         // Both host lookups can invalidate the frame. Publish neither sample
-        // until the motor still owns the same clock and step.
+        // until the controller confirms the same clock and step.
         ValidatePendingFrameMotion();
+        _physicsFrame.Validate(Context!, _body.Context, _body.Context.Collisions.Version);
         _contact = contact;
         _acceptedSurface = surface;
         SupportStatus = supportStatus;
@@ -288,7 +295,9 @@ public sealed class GravitasNavigator3D : Navigator
 
     private bool LeavingSupport(Vector3d accepted, Vector3d external) =>
         // A downward probe can still reach the floor during the first few steps of ascent.
-        _contact.HasSupport && (Motor!.HasPendingLaunch || Motor.IsJumping || Motor.HasPendingFlight)
+        // A host-propelled vehicle supplies no launch flags. The accepted ascent
+        // relative to external travel is the evidence that it left support.
+        _contact.HasSupport && (Motor is not { } motor || motor.HasPendingLaunch || motor.IsJumping || motor.HasPendingFlight)
         && accepted.Y - BodyShape.RootToFootOffsetY > _contact.SurfaceLevel
         && Vector3d.CompareProjection(accepted - Position, external, _contact.SurfaceNormal) > 0;
 

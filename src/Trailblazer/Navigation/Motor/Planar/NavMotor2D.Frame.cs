@@ -25,34 +25,10 @@ public sealed partial class NavMotor2D
 
     internal Vector2d PreparedCarry { get; set; }
 
-    internal (object Clock, long Frame, long Spawn, ulong WorldReset) CaptureFrame()
+    internal void BeginControllerFrame()
     {
-        _context.CaptureClock(out long frame, out var lifetime);
-        return (lifetime, frame, _context.World.SpawnToken, _context.WorldResetCount);
-    }
-
-    internal bool IsCurrentFrame(in (object? Clock, long Frame, long Spawn, ulong WorldReset) epoch)
-    {
-        if (_context.IsDisposed || epoch.Spawn != _context.World.SpawnToken)
-            return false;
-        return _context.MatchesMotionFrame(epoch.Frame, epoch.Clock, epoch.WorldReset);
-    }
-
-    internal void BeginFrame() => BeginFrame(CaptureUnpreparedFrame());
-
-    private (object Clock, long Frame, long Spawn, ulong WorldReset) CaptureUnpreparedFrame()
-    {
-        var epoch = CaptureFrame();
-        ChronicleGuard.ThrowIfTrue(epoch.Frame == 0
-            || (ReferenceEquals(_preparedEpoch.Clock, epoch.Clock) && _preparedEpoch.Frame == epoch.Frame),
-            message: "Prepare once after advancing the context frame.");
+        var epoch = MotionFrame.Epoch;
         ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
-        return epoch;
-    }
-
-    private void BeginFrame((object Clock, long Frame, long Spawn, ulong WorldReset) epoch)
-    {
-        _preparedEpoch = epoch;
         BeginMotorStep(_context.InvDeltaTime);
     }
 
@@ -79,26 +55,6 @@ public sealed partial class NavMotor2D
         _jump = default;
         if (Handler.Jump?.State.Cooldown is Fixed64 elapsed)
             _jump.Cooldown = JumpTiming.AdvanceCooldown(elapsed, _context.DeltaTime, Handler.Jump.CooldownTime);
-    }
-
-    internal void ValidatePreparedFrame() =>
-        ChronicleGuard.ThrowIfTrue(!IsCurrentFrame(_preparedEpoch),
-            message: "The prepared motion belongs to a different frame or lifetime.");
-
-    internal NavigationMotionRequest2D CreateRequest(NavigationPose2D target) => new(_preparedEpoch.Frame, target);
-
-    internal void MarkSubmitted(in NavigationMotionRequest2D request)
-    {
-        ValidatePreparedFrame();
-        _pending = request;
-    }
-
-    internal NavigationMotionRequest2D ConsumeRequest()
-    {
-        if (_pending is not NavigationMotionRequest2D request)
-            throw new InvalidOperationException("No motion is prepared for commit.");
-        _pending = null;
-        return request;
     }
 
     internal Vector2d PrepareTarget(Vector2d center, in TrekRequest2D input,
@@ -148,13 +104,9 @@ public sealed partial class NavMotor2D
     private Vector2d Reconcile(Vector2d previousCenter, Vector2d acceptedCenter, bool actionFrame, bool acceptedTargetY,
         out Fixed64 motorVertical)
     {
-        if (!Vector2d.TrySubtract(acceptedCenter, previousCenter, out Vector2d displacement)
-            || !Fixed64.TryMultiplyAdd(displacement.X, _preparedInvDelta, Fixed64.Zero, out Fixed64 x)
-            || !Fixed64.TryMultiplyAdd(displacement.Y, _preparedInvDelta, Fixed64.Zero, out Fixed64 y))
-            throw new OverflowException("The accepted displacement or velocity is outside the representable plane.");
-
-        motorVertical = ResolveVertical(displacement.Y, y, actionFrame, acceptedTargetY);
-        return new Vector2d(x, y);
+        var velocity = PlanarMotion.AcceptedVelocity(previousCenter, acceptedCenter, _preparedInvDelta, out var displacement);
+        motorVertical = ResolveVertical(displacement.Y, velocity.Y, actionFrame, acceptedTargetY);
+        return velocity;
     }
 
     internal void PublishMotion(Vector2d target, in NavigationMotionResult2D result, Vector2d velocity,
@@ -190,7 +142,7 @@ public sealed partial class NavMotor2D
         }
         Pose = result.Accepted;
         Velocity = velocity;
-        _waterFrame = _preparedEpoch.Frame;
+        _waterFrame = MotionFrame.Epoch.Frame;
         bool grounded = Handler.Commit(motorVertical, CanGround(result, motorVertical), PreparedFacing, launched);
         CurrentState.Advance(result, grounded);
         notifications = default;

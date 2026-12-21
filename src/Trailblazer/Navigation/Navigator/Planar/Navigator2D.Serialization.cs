@@ -7,6 +7,7 @@
 
 using System;
 using Chronicler;
+using FixedMathSharp;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Navigation.Turning;
@@ -32,28 +33,40 @@ public abstract partial class Navigator2D : IRecordable
             EnsureAvailable();
         else
             EnsureIdle();
-        _motor.NavigatorBusy = true;
+        Busy = true;
         try
         {
-            var epoch = loading ? _motor.CaptureFrame() : default;
-            Steering.RecordShell(chronicler, loading, RecordKind, RecordSchemaVersion);
-            var frame = loading ? default : Steering.CaptureRecord(LastCommittedCell);
+            var epoch = NavigatorFrame.Capture(_context);
+            _actor.RecordShell(chronicler, loading, RecordKind, RecordSchemaVersion);
+            Modules.Record(chronicler);
+            var frame = loading ? default : _steering?.CaptureRecord(LastCommittedCell)
+                ?? new PlanarSteeringRecord { Medium = CurrentMedium, AcceptedMap = _actor.AcceptedMapId };
             bool? faceMovement = loading ? null : FaceMovement;
             byte occupantGroup = OccupantGroupId;
-            NavMotor2D motor;
-            NavTurning2D turning;
+            NavMotor2D? motor;
+            NavTurning2D? turning;
+            HostMotion? host;
             try
             {
                 // Keep the schema 6 field order. The motor already owns the accepted pose.
                 RecordValues.Look(chronicler, ref frame.Medium, "Medium", TraversalMedium.Unknown);
-                RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", null);
+                if (_turning != null)
+                    RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", null);
                 RecordValues.Look(chronicler, ref occupantGroup, "OccupantGroup", (byte)0);
-                frame.LookOptions(chronicler);
-                (motor, turning) = RecordModules(chronicler, loading);
+                if (_steering != null || loading)
+                    frame.LookOptions(chronicler);
+                else
+                    RecordValues.Look(chronicler, ref frame.AcceptedMap, "AcceptedMap", null);
+                motor = RecordMotor(chronicler, loading);
+                host = RecordHostMotion(chronicler, loading);
+                turning = RecordTurn(chronicler, loading);
                 if (loading)
                 {
-                    ChronicleGuard.ThrowIfTrue(!faceMovement.HasValue, message: "Serialized Navigator2D requires FaceMovement.");
-                    Steering.ValidateRecord(frame);
+                    ChronicleGuard.ThrowIfTrue(_turning != null && !faceMovement.HasValue,
+                        message: "Serialized Navigator2D requires FaceMovement with an installed turn.");
+                    ChronicleGuard.ThrowIfTrue(_steering == null && frame.Trek.HasValue,
+                        message: "A saved trek requires steering.");
+                    NavSteering2D.ValidateRecord(frame, NavigationProfile);
                 }
             }
             catch (ArgumentException exception) when (loading)
@@ -63,35 +76,75 @@ public abstract partial class Navigator2D : IRecordable
 
             if (loading)
             {
-                ChronicleGuard.ThrowIfTrue(!_motor.IsCurrentFrame(epoch),
-                    message: "The Navigator2D world changed during population.");
-                Steering.ResolveRecord(frame, motor.Pose, out var grid, out var voxel, out var cell, out var resolvedMap);
+                epoch.Validate(_context);
+                var pose = motor?.Pose ?? host!.Pose;
+                _actor.ResolveRecord(frame, pose, out var grid, out var voxel, out var cell, out var resolvedMap);
                 ChronicleGuard.ThrowIfTrue(!CanPublishCell(voxel), message: "The restored cell cannot accept this actor.");
 
                 ResetNavigation(releaseOccupancy: false);
-                _motor.RestoreRecordedState(motor);
-                Turning.RestoreValidatedTurn(turning);
-                FaceMovement = faceMovement.GetValueOrDefault();
+                if (_motor != null)
+                    _motor.RestoreRecordedState(motor!);
+                else
+                {
+                    _host!.Pose = pose;
+                    _host.Facing = host!.Facing;
+                    _host.Velocity = host.Velocity;
+                }
+                _turning?.RestoreValidatedTurn(turning!);
+                _faceMovement = faceMovement.GetValueOrDefault();
                 OccupantGroupId = occupantGroup;
-                Steering.RestoreRecord(frame, Pose, resolvedMap);
+                _actor.Restore(frame, resolvedMap);
+                _steering?.RestoreRecord(frame, pose);
                 PublishCell(grid, voxel, cell, emitChange: false);
             }
         }
         finally
         {
-            _motor.NavigatorBusy = false;
+            Busy = false;
         }
     }
 
-    private (NavMotor2D, NavTurning2D) RecordModules(IChronicler chronicler, bool loading)
+    private NavMotor2D? RecordMotor(IChronicler chronicler, bool loading)
     {
-        // A pending frame stays live until both peers and the restored cell validate.
+        if (_motor == null)
+            return null;
         var motor = loading ? _motor.CreateRecordLoadTarget() : _motor;
-        var turning = loading ? new NavTurning2D(_context, _binding.Mode) : Turning;
         RecordDeep.Look(chronicler, ref motor, "Motor");
+        ChronicleGuard.ThrowIfTrue(loading && !motor.HasLoadedRecord, message: "Serialized Navigator2D requires its motor.");
+        return motor;
+    }
+
+    private NavTurning2D? RecordTurn(IChronicler chronicler, bool loading)
+    {
+        if (_turning == null)
+            return null;
+        var turning = loading ? new NavTurning2D(_context, _binding.Mode) : _turning;
         RecordDeep.Look(chronicler, ref turning, "Turning");
-        ChronicleGuard.ThrowIfTrue(loading && (!motor.HasLoadedRecord || !turning.HasLoadedRecord),
-            message: "Serialized Navigator2D requires Motor and Turning records.");
-        return (motor, turning);
+        ChronicleGuard.ThrowIfTrue(loading && !turning.HasLoadedRecord, message: "Serialized Navigator2D requires its turn.");
+        return turning;
+    }
+
+    // Without a motor the controller carries the accepted snapshot itself. The
+    // propulsion delegate stays on the live shell and contact must be refreshed.
+    private HostMotion? RecordHostMotion(IChronicler chronicler, bool loading)
+    {
+        if (_host == null)
+            return null;
+        Vector2d? center = loading ? null : _host.Pose.Center;
+        Fixed64 angle = _host.Pose.RotationRadians;
+        var velocity = _host.Velocity;
+        var facing = _host.Facing;
+        RecordValues.Look(chronicler, ref center, "Center", null);
+        RecordValues.Look(chronicler, ref angle, "RotationRadians", Fixed64.Zero);
+        RecordValues.Look(chronicler, ref velocity, "Velocity", Vector2d.Zero);
+        RecordValues.Look(chronicler, ref facing, "Facing", Vector2d.Right);
+        if (!loading)
+            return _host;
+        var pose = new NavigationPose2D(center.GetValueOrDefault(), angle);
+        ChronicleGuard.ThrowIfTrue(!center.HasValue | pose.RotationRadians != angle
+            | (_binding.Mode == NavigationMode2D.SideView & angle != Fixed64.Zero)
+            | (facing != Vector2d.Right & (_binding.Mode == NavigationMode2D.TopDown | facing != -Vector2d.Right)),
+            message: "The saved host pose or facing is invalid.");
+        return new HostMotion { Pose = pose, Velocity = velocity, Facing = facing };
     }
 }

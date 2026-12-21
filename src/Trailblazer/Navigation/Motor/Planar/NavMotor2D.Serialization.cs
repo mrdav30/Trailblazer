@@ -35,7 +35,7 @@ public sealed partial class NavMotor2D : IRecordable
     void IRecordable.RecordData(IChronicler chronicler)
     {
         EnsureIdle();
-        var epoch = CaptureFrame();
+        var epoch = NavigatorFrame.Capture(_context);
         _recording = true;
         try
         {
@@ -47,7 +47,7 @@ public sealed partial class NavMotor2D : IRecordable
         }
     }
 
-    private void RecordMotor(IChronicler chronicler, (object Clock, long Frame, long Spawn, ulong WorldReset) epoch)
+    private void RecordMotor(IChronicler chronicler, NavigatorFrame epoch)
     {
         bool loading = chronicler.Mode == SerializationMode.Loading;
         // Navigator loads into a detached staging motor before publishing the accepted pose and occupancy.
@@ -112,7 +112,7 @@ public sealed partial class NavMotor2D : IRecordable
         RecordValues.Look(chronicler, ref carrierRotation, "CarrierRotation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref carrierAnchor, "CarrierAnchor", Vector2d.Zero);
 
-        ChronicleGuard.ThrowIfTrue(!IsCurrentFrame(epoch), message: "The world changed while recording NavMotor2D.");
+        ChronicleGuard.ThrowIfTrue(!epoch.IsCurrent(_context), message: "The world changed while recording NavMotor2D.");
         if (!loading)
             return;
 

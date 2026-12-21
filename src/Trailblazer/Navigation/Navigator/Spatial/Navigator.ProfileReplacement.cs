@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System;
-using System.Runtime.ExceptionServices;
 using FixedMathSharp;
 using GridForge.Configuration;
 using GridForge.Grids;
@@ -45,7 +44,7 @@ public abstract partial class Navigator
         NavigationProfileReplacementCommit<NavigationAgentProfile, Vector3d>? commit)
     {
         if (!IsActive
-            || Motor!.TraversalInProgress || Motor.IsDispatching
+            || Motor?.IsDispatching == true || _motionPhase != MotionPhase.Idle || HasPreparedFrame
             || _positionDelta != Vector3d.Zero
             || _locomotionDisplacement != Vector3d.Zero
             || _rotationDelta != FixedQuaternion.Identity)
@@ -79,12 +78,13 @@ public abstract partial class Navigator
             return NavigationProfileReplacementStatus.CurrentMediumNotAllowed;
         }
 
-        if (!Steering!.TryPrepareProfileReplacement(
+        PathQuery? replacementQuery = null;
+        if (Steering != null && !Steering.TryPrepareProfileReplacement(
                 replacement,
                 footPosition,
                 currentMedium,
                 _lastCommittedCell?.Address.MapId,
-                out PathQuery? replacementQuery))
+                out replacementQuery))
         {
             return NavigationProfileReplacementStatus.GuidanceIncompatible;
         }
@@ -106,22 +106,44 @@ public abstract partial class Navigator
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
         }
 
-        Action publish = () => CommitNavigationProfileReplacement(
-            replacement, replacementPosition, replacementLastPosition, replacementQuery);
-        Exception? physicalNotificationException;
-        NavigationProfileReplacementStatus status;
-        if (commit != null)
-            status = commit(replacement, replacementPosition, publish, out physicalNotificationException);
-        else
-            status = TryCommitPhysicalProfileReplacement(replacement, replacementPosition, publish, out physicalNotificationException)
-                ? NavigationProfileReplacementStatus.Applied : NavigationProfileReplacementStatus.PhysicalFitRejected;
-        if (status != NavigationProfileReplacementStatus.Applied)
-            return status;
+        return CommitProfileReplacement(replacement, replacementPosition, replacementLastPosition, replacementQuery, commit);
+    }
 
-        if (physicalNotificationException != null)
-            ExceptionDispatchInfo.Capture(physicalNotificationException).Throw();
+    private NavigationProfileReplacementStatus CommitProfileReplacement(
+        NavigationAgentProfile replacement,
+        Vector3d position,
+        Vector3d lastPosition,
+        PathQuery? query,
+        NavigationProfileReplacementCommit<NavigationAgentProfile, Vector3d>? commit)
+    {
+        var publication = new NavigationProfilePublication();
+        Exception? navigationFailure = null;
+        _motionPhase = MotionPhase.Committing;
+        try
+        {
+            Exception? physicalFailure;
+            NavigationProfileReplacementStatus status;
+            if (commit != null)
+                status = commit(replacement, position, Publish, out physicalFailure);
+            else
+                status = TryCommitPhysicalProfileReplacement(replacement, position, Publish, out physicalFailure)
+                    ? NavigationProfileReplacementStatus.Applied : NavigationProfileReplacementStatus.PhysicalFitRejected;
+            return publication.Complete(status, navigationFailure, physicalFailure);
+        }
+        finally
+        {
+            publication.Close();
+            _motionPhase = MotionPhase.Idle;
+        }
 
-        return NavigationProfileReplacementStatus.Applied;
+        void Publish()
+        {
+            publication.Publish();
+            CommitNavigationProfileReplacement(replacement, position, lastPosition, query, out navigationFailure);
+            // Both envelopes are visible. A subsequent physical notification
+            // may start another replacement, but cannot reuse this publisher.
+            _motionPhase = MotionPhase.Idle;
+        }
     }
 
     /// <summary>
@@ -166,28 +188,33 @@ public abstract partial class Navigator
         NavigationAgentProfile replacement,
         Vector3d replacementPosition,
         Vector3d replacementLastPosition,
-        PathQuery? replacementQuery)
+        PathQuery? replacementQuery,
+        out Exception? navigationFailure)
     {
         NavigationAgentProfile previous = _navigationProfile;
         _navigationProfile = replacement;
         _position = replacementPosition;
         _lastPosition = replacementLastPosition;
-        Turning!.UpdateRadius(replacement.Shape.Radius);
-        var notifications = Motor!.ApplyNavigationCapabilityLoss(
+        Turning?.UpdateRadius(replacement.Shape.Radius);
+        var notifications = Motor?.ApplyNavigationCapabilityLoss(
             previous.Capabilities,
             replacement.Capabilities,
             ref _frameRequest);
-        Steering!.CommitProfileReplacement(
+        Steering?.CommitProfileReplacement(
             replacementQuery,
             replacementPosition,
             replacement.Shape.Radius);
+        // Let the physical host finish its notifications even when a cell
+        // or locomotion observer fails after the accepted profile is live.
+        navigationFailure = null;
         try
         {
-            PublishCommittedCell(_frameCondition.Medium);
+            try { PublishCommittedCell(_frameCondition.Medium); }
+            finally { Motor?.Dispatch(notifications.GetValueOrDefault()); }
         }
-        finally
+        catch (Exception failure)
         {
-            Motor.Dispatch(notifications);
+            navigationFailure = failure;
         }
     }
 

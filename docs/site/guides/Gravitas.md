@@ -37,9 +37,9 @@ use the same duration and the barrier below.
 The host implements Gravitas `IMatterAgent`, supplying its context and
 `FixedTransform`. Create an active, kinematic 3D `SolidBody` with
 `ContinuousCollisionMode.Continuous`, zero Gravitas `GravityScale`, and
-`UseManualGrounding()`. Trailblazer owns the gravity and platform contributions.
-Do not also apply Gravitas ground snap, a second gravity calculation, or a
-second platform velocity transfer.
+`UseManualGrounding()`. With a motor installed, Trailblazer owns gravity and
+platform motion. Do not also apply Gravitas ground snap, a second gravity
+calculation, or a second platform velocity transfer.
 
 Create `GravitasNavigator3D` with that body and the same-world Trailblazer
 context. Supply the support layer mask, positive sweep radius/distance, and
@@ -53,6 +53,41 @@ The verified moving actors use centered spheres and upright capsules. These are
 separate from the cylindrical navigation clearance description; configure both
 deliberately. Other Gravitas shapes retain their own collision/CCD limits and
 are not automatically certified character-controller shapes by this adapter.
+
+## Choose who supplies travel
+
+Both adapters support
+[all seven installations](Navigator.md#choose-controller-modules). Mix them in
+the same batch. For example, let Trailblazer walk a guard while your host drives
+a truck. This setup fragment assumes a registered top-down body, a matching
+profile and a host brake flag (`bool braking`). Pass `default` for unused motor
+settings.
+
+```csharp
+using var truck = new GravitasNavigator2D(navigation, body, mapId, actorId,
+    profile, settings: default, modules: NavigatorModules.Steering);
+truck.HostDisplacement = travel => braking ? Vector2d.Zero : travel;
+```
+
+Start a trek and call
+`truck.PrepareHostFrameMotion(speed * navigation.DeltaTime)` where you would
+normally prepare the guard. The callback holds the truck while braking and
+otherwise requests the full step. A blocked truck still commits its resolved
+pose. For a spatial vehicle, pass `modules:` to `Activate` and call `Simulate()`
+as usual. Its callback receives a direction. Return the displacement you want
+Gravitas to resolve.
+
+The adapters sample physical support with or without a motor. For a motorless
+body leaving a slope, a nearby floor below the body can remain in probe range.
+Motion away from the surface breaks support. Tangential travel can stay
+grounded. The steep fallback used for sliding requires an installed Slide
+module.
+
+See the mixed
+[planar](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Modules.Tests.cs)
+and
+[spatial](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Modules.Tests.cs)
+batches.
 
 ## One fixed frame
 
@@ -89,12 +124,13 @@ A failed pose submission releases the proposal for retry. If you abandon a
 submitted step, `AbortFrameMotion()` clears the adapter and controller requests.
 Restore the corresponding host transform and physics state yourself.
 
-For `GravitasNavigator3D`, duplicate prepare, commit without prepare, duplicate
-commit, and commit after the Trailblazer frame advances or its clock resets
-throw before accepted motion changes. The host must finish physics late
-resolution before calling commit. A failed/discarded physics frame invalidates
-that authoritative frame. Reset is not rollback; restore a complete host
-checkpoint or rebuild the affected simulation before continuing.
+Both adapters require exactly one collision pass for the body's dimension
+between submission and commit, on the same physics step. An extra pass during a
+support or water callback invalidates that sample. If a spatial commit is early,
+the submission remains pending. Resolve the batch once and retry in the same
+frame. A planar commit consumes its request before reading the result, even if
+that read fails. Restore the host checkpoint after a failed planar commit or a
+discarded physics frame.
 
 See the shared step in the
 [side-view ladder](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
@@ -473,6 +509,11 @@ native query, including an unchanged profile or a navigation rejection. The
 scratch is reusable by subsequent sequential calls and is released before
 notifications. Support-query configuration is independent of this per-call
 clearance budget.
+
+Queue any new posture request until the first replacement returns. During a
+physical contact exit callback after publication, the planar controller still
+reports `UnsafeLifecycle`. The spatial controller can already accept another
+replacement. Each publisher belongs to a single synchronous call.
 
 The native allowance covers detached geometry preparation and the clearance
 scan, including registered blockers outside grid coverage. Navigation preflight,

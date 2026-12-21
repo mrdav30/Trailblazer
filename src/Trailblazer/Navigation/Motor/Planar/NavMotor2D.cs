@@ -20,9 +20,8 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D
 {
     private readonly TrailblazerWorldContext _context;
-    private (object? Clock, long Frame, long Spawn, ulong WorldReset) _preparedEpoch;
+    internal PlanarMotionFrame MotionFrame;
     private (object Clock, long Spawn, ulong WorldReset) _stateLifetime;
-    private NavigationMotionRequest2D? _pending;
     private Fixed64 _minimumSupportNormalDot;
     private TraversalCapability _capabilities;
     private bool _recording;
@@ -121,7 +120,7 @@ public sealed partial class NavMotor2D
     private NavMotorEvents2D? _events;
 
     /// <summary>Gets whether a host motion request is pending.</summary>
-    public bool HasPreparedMotion => _pending.HasValue;
+    public bool HasPreparedMotion => MotionFrame.Pending.HasValue;
 
     /// <summary>Prepares one absolute motion target in the current advanced fixed frame.</summary>
     /// <remarks>
@@ -136,18 +135,21 @@ public sealed partial class NavMotor2D
         RequireStandalone();
         EnsureIdle();
         ValidateInput(input);
-        var epoch = CaptureUnpreparedFrame();
+        var epoch = MotionFrame.CaptureNext(_context);
+        ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         ChronicleGuard.ThrowIfArgument(carrierDisplacement != Vector2d.Zero
             && (!IsGrounded || CurrentState.Support!.Value.Carrier == null), nameof(carrierDisplacement));
-        BeginFrame(epoch);
+        MotionFrame.Epoch = epoch;
+        BeginMotorStep(_context.InvDeltaTime);
         if (!TryPrepareManualMotion(input, out var target))
         {
             target = PrepareTarget(Pose.Center, input);
             if (Handler.Platform is { IsEnabled: true })
                 PreparedCarry = carrierDisplacement;
         }
-        var request = CreateRequest(new NavigationPose2D(ApplyPreparedCarry(target), Pose.RotationRadians));
-        _pending = request;
+        var request = new NavigationMotionRequest2D(epoch.Frame,
+            new NavigationPose2D(ApplyPreparedCarry(target), Pose.RotationRadians));
+        MotionFrame.Pending = request;
         return request;
     }
 
@@ -166,8 +168,8 @@ public sealed partial class NavMotor2D
     private void CommitStandalone(in NavigationMotionResult2D result, Fixed64 facingSign)
     {
         EnsureAvailable();
-        var request = ConsumeRequest();
-        ValidatePreparedFrame();
+        var request = MotionFrame.Consume();
+        MotionFrame.Epoch.Validate(_context);
         var velocity = Reconcile(result, request.Target.Center.Y, actionFrame: false, out var motorVertical);
         if (facingSign != Fixed64.Zero && !GripPrepared)
             PreparedFacing = new Vector2d(facingSign, Fixed64.Zero);
@@ -192,7 +194,7 @@ public sealed partial class NavMotor2D
         DiscardMotion();
     }
 
-    internal void DiscardMotion() => _pending = null;
+    private void DiscardMotion() => MotionFrame.Pending = null;
 
     /// <summary>Changes locomotion tuning for future frames after the context's late step.</summary>
     public void SetLocomotionProfile(LocomotionProfile2D profile)

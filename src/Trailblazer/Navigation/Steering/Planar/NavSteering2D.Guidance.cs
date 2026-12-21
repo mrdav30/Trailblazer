@@ -82,7 +82,7 @@ public sealed partial class NavSteering2D
         {
             Source = source,
             Destination = destination,
-            DestinationMedium = destinationMedium ?? _medium,
+            DestinationMedium = destinationMedium ?? _actor.Medium,
             Policy = policy,
             Budget = budget,
             ArrivalRadius = arrivalRadius.GetValueOrDefault(),
@@ -165,15 +165,15 @@ public sealed partial class NavSteering2D
         }
         else
             status = _context.Pathing.ResolvePlanarControllerStart(_mapId, _binding, center, NavigationProfile.Radius,
-                trek.Policy, _medium, NavigationProfile.Capabilities, trek.Budget, out start, CurrentMapId);
+                trek.Policy, _actor.Medium, NavigationProfile.Capabilities, trek.Budget, out start, CurrentMapId);
         if (status != NavigationGuideStatus.Success)
             return status;
 
         var profile = GuideProfile();
         if (AcquisitionMode == NavigationAcquisitionMode.Scheduled)
-            return _context.Guides.SchedulePlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _medium,
+            return _context.Guides.SchedulePlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _actor.Medium,
                 trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out request, trek.AllowTransitions, trek.Range);
-        return _context.Guides.RequestPlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _medium,
+        return _context.Guides.RequestPlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _actor.Medium,
             trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out guide, trek.AllowTransitions, trek.Range);
     }
 
@@ -258,7 +258,7 @@ public sealed partial class NavSteering2D
         if (!TryConsumeConnectorValidationTurn())
             return false;
         var status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, waypoint, NavigationProfile.Radius,
-            _trek.Policy, _medium, NavigationProfile.Capabilities, _trek.Budget, (CurrentMapId, waypointMapId), NavigationProfile.AxisLength);
+            _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, _trek.Budget, (CurrentMapId, waypointMapId), NavigationProfile.AxisLength);
         if (status == NavigationGuideStatus.Success)
             return true;
         ReleaseGuide();

@@ -16,7 +16,7 @@ public sealed partial class NavSteering2D
     private bool _volumePrepared;
 
     private bool CanRequestMedium(TraversalMedium? destination, bool allowTransitions)
-        => CanRequestMedium(NavigationProfile, _medium, destination ?? _medium, allowTransitions);
+        => CanRequestMedium(NavigationProfile, _actor.Medium, destination ?? _actor.Medium, allowTransitions);
 
     internal static bool CanRequestMedium(in NavigationAgentProfile2D profile, TraversalMedium from,
         TraversalMedium to, bool allowTransitions) =>
@@ -34,11 +34,11 @@ public sealed partial class NavSteering2D
     private long _waterFrame;
     private bool HasFreshWater => NavigationWaterContact2D.IsFresh(_wet, _waterFrame, _context.FrameCount);
 
-    private bool AdmitsVolume(TraversalMedium medium, bool canFly) =>
+    internal bool AdmitsVolume(TraversalMedium medium, bool canFly) =>
         medium == TraversalMedium.Liquid ? HasFreshWater : canFly && !HasFreshWater;
 
     internal bool HasVolumeIntent =>
-        _hasIntent && !HasArrived && (_medium != TraversalMedium.Solid || _heldTransition.HasValue);
+        _hasIntent && !HasArrived && (_actor.Medium != TraversalMedium.Solid || _heldTransition.HasValue);
 
     internal bool TrySampleVolume(bool allowed, out NavigationGuideStep step, out Vector2d delta, out Fixed64 length)
     {
@@ -46,7 +46,7 @@ public sealed partial class NavSteering2D
         delta = default;
         length = default;
         // Re-approach a volume source displaced by gravity until the action starts.
-        if (_medium == TraversalMedium.Solid || _actionStarted
+        if (_actor.Medium == TraversalMedium.Solid || _actionStarted
             || (_heldTransition.HasValue && Pose.Center == _heldTransition.Value.SourcePosition)
             || _guide is not NavigationGuideLease guide)
             return false;
@@ -78,7 +78,7 @@ public sealed partial class NavSteering2D
         if (target != Pose.Center && (!_requiresConnector || target != waypoint))
         {
             status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target,
-                NavigationProfile.Radius, _trek.Policy, _medium, NavigationProfile.Capabilities, _trek.Budget,
+                NavigationProfile.Radius, _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, _trek.Budget,
                 (CurrentMapId, map), NavigationProfile.AxisLength);
         }
         ApplyGuideStatus(status);
@@ -104,7 +104,7 @@ public sealed partial class NavSteering2D
             return;
         }
         // Flight was granted for this frame. Water can change at the accepted pose.
-        if (!canSwim && _medium == TraversalMedium.Liquid)
+        if (!canSwim && _actor.Medium == TraversalMedium.Liquid)
         {
             GuidanceStatus = NavigationGuideStatus.Pending;
             return;

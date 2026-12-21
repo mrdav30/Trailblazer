@@ -410,10 +410,14 @@ public partial class NavSteering : IRecordable
 
     #region Events
 
-    /// <summary>
-    /// Container for delegate events that fire on pathfinding state changes (start, stop, arrive).
-    /// </summary>
-    public NavSteeringEvents Events { get; protected set; } = new();
+    private NavSteeringEvents? _events;
+
+    /// <summary>Gets this session's callbacks. Hosts can subscribe during setup.</summary>
+    public NavSteeringEvents Events
+    {
+        get => _events ??= new NavSteeringEvents();
+        protected set => _events = value;
+    }
 
     #endregion
 

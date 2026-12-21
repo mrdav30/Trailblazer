@@ -31,7 +31,7 @@ public sealed partial class NavMotor2D
         bool detach = false;
         bool resolved = climb.ClimbResolver is { } resolver && TryResolveGrip(climb, resolver, input, direction, out detach);
         // The resolver can reset the world even when it declines the grip.
-        ValidatePreparedFrame();
+        MotionFrame.Epoch.Validate(_context);
         if (!resolved)
         {
             _lostGrip = climb.IsClimbing;

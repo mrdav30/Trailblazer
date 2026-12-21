@@ -58,6 +58,22 @@ A standalone query retains its exact recorded start position and start medium.
 The record has a required schema and required query; a missing, malformed, or
 unsupported record rejects rather than producing a default query.
 
+## Match the controller installation
+
+Construct or initialize the restore shell with the same
+[`NavigatorModules`](Navigator.md#choose-controller-modules) as the saved actor.
+An omitted `Modules` field means `All`. A different selection fails before the
+controller replaces live state. Only installed peers contribute records. A
+paused turn keeps its queue. A controller without turning saves no turn or
+`FaceMovement` policy. Restore into the existing host and retain its propulsion
+callback locally.
+
+A spatial partial load can omit a module payload while keeping that module
+installed. A controller without steering writes no `PathSession`. The planar
+record requires every installed motor and turn. Without a motor, it stores the
+accepted center, rotation, velocity and logical facing on the controller. Sample
+support and water again before relying on them.
+
 ## Navigator Path Session
 
 Navigator stores a different durable session shape. It preserves destination,
@@ -91,7 +107,7 @@ match the active carrier and the local attachment. A current record that omits
 this optional point uses the local attachment until the next accepted sample
 establishes the exact point.
 
-Spatial records require the Platform child and its horizontal
+Spatial motor records require the Platform child and its horizontal
 `FramePlatformVelocity`. After a [transfer](NavMotor.md#leaving-the-platform),
 this value resumes airborne drift without a live platform. Keep it separate from
 Move when inspecting a save. The previous surface may remain in the Navigator's
@@ -412,14 +428,15 @@ instruction.
 ## Planar Navigator Records
 
 `Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 6 for
-every profile. It records `FaceMovement` and one required
-[`Turning` child](#standalone-planar-turns) at version 2. The controller
-validates both siblings before updating either module. The matching body profile
-supplies the radius. Its required `Motor` record uses the same schema 16
-[planar motor payload](#standalone-planar-motor-records) as standalone
-`NavMotor2D`. The optional `Trek` uses schema 3 and records the destination, its
-`DestinationMedium` and the optional arrival radius. The reader rejects older
-shell and trek schemas before changing the live controller.
+every profile. With Turning installed, it requires `FaceMovement` and one
+[`Turning` child](#standalone-planar-turns) at version 2. The matching body
+profile supplies the radius. With Motor installed, the `Motor` record uses the
+same schema 16 [planar motor payload](#standalone-planar-motor-records) as
+standalone `NavMotor2D`. See
+[installation checks](#match-the-controller-installation). The optional `Trek`
+uses schema 3 and records the destination, its `DestinationMedium` and the
+optional arrival radius. The reader rejects older shell and trek schemas before
+changing the live controller.
 
 The outer `Medium` restores `CurrentMedium` even if the shell started in another
 medium. The profile must allow the saved medium. Guided Gas and Liquid legs also
@@ -432,7 +449,7 @@ separately and return the actor to a valid anchor before reacquisition. The old
 action token cannot be replayed.
 
 Create a shell with the matching identity, dimensional binding, body profile,
-and effective motor settings. The settings constructor and a
+and effective motor settings when installed. The settings constructor and a
 `LocomotionProfile2D` with identical effective settings can restore the same
 record. A profile configured with `WithoutJump()` has an effective jump speed of
 zero. After runtime replacement, use the profile installed at capture. Accepted
@@ -458,8 +475,9 @@ proves the return to its first anchor before advancing the cursor.
 Gas and Liquid routes reacquire from the cell containing the restored center in
 either planar mode. For swimming, call `RefreshSupport` with fresh water contact
 at that pose. For guided flight, supply
-`TrekRequest2D.WithFlightPermission(true)` on each eligible frame. The guide
-supplies the direction.
+`TrekRequest2D.WithFlightPermission(true)` on each eligible motor frame, or
+`canFly: true` to `PrepareHostFrameMotion` when the host supplies propulsion.
+The guide supplies the direction.
 
 Successful population silently rebuilds occupancy and the committed-cell sample.
 It retires prepared targets, route leases, scheduled requests, and action

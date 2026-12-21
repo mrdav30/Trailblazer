@@ -353,7 +353,7 @@ public partial class NavSteering
     private void HandleInvalidPath(string debugMessage)
     {
         TrailblazerLogger.DebugChannel.Info($"{debugMessage}");
-        Events.OnInvalidPath?.Invoke();
+        _events?.OnInvalidPath?.Invoke();
         StopMove();
     }
 
@@ -485,7 +485,7 @@ public partial class NavSteering
         if (!_pathRecheckPhase.HasValue)
             _pathCheckCooldown--;
 
-        Events.OnStartTraversal?.Invoke(TargetDirection);
+        _events?.OnStartTraversal?.Invoke(TargetDirection);
         return TargetDirection;
     }
 
@@ -521,7 +521,7 @@ public partial class NavSteering
     {
         _isStuck = true;
         DisposeCurrentNavigationGuidance();
-        Events.OnIsStuck?.Invoke();
+        _events?.OnIsStuck?.Invoke();
         return false;
     }
 
@@ -574,7 +574,7 @@ public partial class NavSteering
         _isAtDestination = true;
         _targetDirection = Vector3d.Zero;
 
-        Events.OnArrive?.Invoke();
+        _events?.OnArrive?.Invoke();
     }
 
     /// <summary>
@@ -607,7 +607,7 @@ public partial class NavSteering
         _stuckFrameCount = 0;
         _stoppedFrameCount = 0;
 
-        Events.OnStopMove?.Invoke();
+        _events?.OnStopMove?.Invoke();
     }
 
     #endregion

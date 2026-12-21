@@ -17,6 +17,23 @@ namespace Trailblazer.Navigation;
 /// <content>Builds movement requests, applies route constraints and coordinates guided transitions.</content>
 public abstract partial class Navigator
 {
+    private NavMotor RequireMotor() =>
+        Motor ?? throw new InvalidOperationException("This Navigator has no motor.");
+
+    private NavSteering RequireSteering() =>
+        Steering ?? throw new InvalidOperationException("This Navigator has no steering.");
+
+    private void ValidateInputModules(bool? flight, bool? swim, bool? climb, bool? jump, bool? descent, bool hold,
+        Vector3d? facingDirection = null)
+    {
+        // A refused command must leave any active trek, held action or queued turn intact.
+        if (Motor == null && (flight.GetValueOrDefault() | swim.GetValueOrDefault() | climb.GetValueOrDefault()
+            | jump.GetValueOrDefault() | descent.GetValueOrDefault() | hold))
+            throw new InvalidOperationException("Locomotion commands require a motor.");
+        ChronicleGuard.ThrowIfTrue(Turning == null && TrekRequest.HasExplicitFacing(facingDirection),
+            message: "Explicit facing requires turning. Apply a host rotation delta instead.");
+    }
+
     /// <summary>
     /// Constructs and applies a traversal request using high-level navigation input values.
     /// </summary>
@@ -44,10 +61,11 @@ public abstract partial class Navigator
     {
         if (!IsActive) return;
 
-        Steering!.RequireIdleSession();
-        Steering.StopMove();
-        // OnStopMove can synchronously start a new trek with its own rate and flags.
-        if (_isGuided)
+        Steering?.RequireOutsideSampling();
+        RequireIdleGuidance();
+        ValidateInputModules(isRequestingFlight, isRequestingSwim, isRequestingClimb, isRequestingJump,
+            isRequestingControlledDescent, isHoldingJump, facingDirection);
+        if (!StopForManualInput())
             return;
         _frameRequest.SetRequest(
                 direction: direction ?? Vector3d.Zero,
@@ -61,6 +79,15 @@ public abstract partial class Navigator
                 facingDirection: facingDirection,
                 canAffordJump: canAffordJump
         );
+    }
+
+    private bool StopForManualInput()
+    {
+        var session = Steering;
+        session?.StopMove();
+        // A stop callback may start a new trek, prepare motion, retire this
+        // actor or install different modules. The old input belongs to none of them.
+        return !_isGuided && !HasPreparedFrame && IsActive && ReferenceEquals(session, Steering);
     }
 
     /// <summary>
@@ -93,7 +120,9 @@ public abstract partial class Navigator
         if (!IsActive)
             return;
 
-        Steering!.RequireIdleSession();
+        RequireSteering().RequireIdleSession();
+        ValidateInputModules(isRequestingFlight, isRequestingSwim, isRequestingClimb, isRequestingJump,
+            isRequestingControlledDescent, isHoldingJump);
         NavSteering.ValidateGuidedQuery(query, NavigationProfile, FootPosition, _frameCondition.Medium);
         _acceptedTransitionLanding = false;
         _isGuided = true;
@@ -116,55 +145,89 @@ public abstract partial class Navigator
     /// Sets the frame-owned jump affordability snapshot used by <see cref="NavMotor"/> on the next traversal step.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public virtual void SetFrameJumpAffordability(bool canAffordJump) => _frameRequest.CanAffordJump = canAffordJump;
+    public virtual void SetFrameJumpAffordability(bool canAffordJump)
+    {
+        RequireMotor();
+        _frameRequest.CanAffordJump = canAffordJump;
+    }
 
     /// <summary>Sets the request for a new launch on the next guided frame.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public virtual void ToggleGuidedJump(bool status) => _frameRequest.IsRequestingJump = status;
+    public virtual void ToggleGuidedJump(bool status)
+    {
+        RequireMotor();
+        _frameRequest.IsRequestingJump = status;
+    }
 
     /// <summary>Sets held input for the next guided frame. Repeat each frame to extend an accepted jump.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public virtual void ToggleGuidedJumpHold(bool status) => _frameRequest.IsHoldingJump = status;
+    public virtual void ToggleGuidedJumpHold(bool status)
+    {
+        RequireMotor();
+        _frameRequest.IsHoldingJump = status;
+    }
 
     /// <summary>
     /// Called to toggle controlled flight if supported by the installed locomotion profile.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public virtual void ToggleGuidedFlight(bool status) => _frameRequest.IsRequestingFlight = status;
+    public virtual void ToggleGuidedFlight(bool status)
+    {
+        RequireMotor();
+        _frameRequest.IsRequestingFlight = status;
+    }
 
     /// <summary>
     /// Called to toggle fall-preserving controlled descent when the required fall locomotion is configured.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public virtual void ToggleGuidedControlledDescent(bool status)
-        => _frameRequest.IsRequestingControlledDescent = status;
+    {
+        RequireMotor();
+        _frameRequest.IsRequestingControlledDescent = status;
+    }
 
     /// <summary>
     /// Called to toggle active swim control if supported by the installed locomotion profile.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public virtual void ToggleGuidedSwim(bool status) => _frameRequest.IsRequestingSwim = status;
+    public virtual void ToggleGuidedSwim(bool status)
+    {
+        RequireMotor();
+        _frameRequest.IsRequestingSwim = status;
+    }
 
     /// <summary>
     /// Called to toggle climb intent if supported by the installed locomotion profile.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public virtual void ToggleGuidedClimb(bool status)
-        => _frameRequest.IsRequestingClimb = status;
+    {
+        RequireMotor();
+        _frameRequest.IsRequestingClimb = status;
+    }
 
     /// <summary>Completes the exact held action after committing its destination foot and medium.</summary>
     /// <remarks>InvalidEnd keeps a live action available for retry. A Solid exit needs walkable support.
     /// Gas and Liquid require the matching profile capability and an enabled, permitted Fly or Water module.
+    /// For a motorless actor, use the overload accepting explicit host permission instead.
     /// Completion changes guidance only. Commit host motion and contact first.</remarks>
     public virtual NavigationGuideStatus CompletePendingTransition(
-        in NavigationTransitionInstruction instruction)
+        in NavigationTransitionInstruction instruction) => CompletePendingTransition(instruction, false);
+
+    /// <summary>Completes a held action with explicit landing permission from a motorless host.</summary>
+    /// <remarks>Supply true only after confirming walkable support or permission to fly or swim.
+    /// An installed motor always supplies its own evidence. The host cannot bypass these checks.</remarks>
+    public NavigationGuideStatus CompletePendingTransition(
+        in NavigationTransitionInstruction instruction, bool canOccupyExit)
     {
         if (PendingTransition is not NavigationTransitionInstruction held || !held.HasSameCompletion(instruction))
             return NavigationGuideStatus.Stale;
 
-        Motor!.RequireIdleEvents();
-        bool canOccupyExit = _acceptedTransitionLanding && !Motor.TraversalInProgress && AdmitsTransitionExit(held.DestinationMedium);
-        NavigationGuideStatus status = Steering!.CompleteLanding(held, FootPosition, _frameCondition.Medium, canOccupyExit);
+        Motor?.RequireIdleEvents();
+        // Keep stale-guide and capacity diagnostics ahead of missing evidence.
+        bool accepted = CanConfirmLanding(held.DestinationMedium, canOccupyExit);
+        NavigationGuideStatus status = Steering!.CompleteLanding(held, FootPosition, _frameCondition.Medium, accepted);
         if (status != NavigationGuideStatus.Success)
             return status;
 
@@ -173,9 +236,22 @@ public abstract partial class Navigator
         return NavigationGuideStatus.Success;
     }
 
-    private bool AdmitsTransitionExit(TraversalMedium medium)
+    private bool CanConfirmLanding(TraversalMedium medium, bool canOccupyExit)
     {
-        var motor = Motor!;
+        if (_motionPhase != MotionPhase.Idle || HasPreparedFrame || !_acceptedTransitionLanding)
+            return false;
+        return AdmitsTransitionExit(medium, canOccupyExit);
+    }
+
+    private bool HasLandingSupport => Motor?.HasWalkableSupport
+        ?? (_frameCondition.GroundState.GetValueOrDefault().SurfaceNormal.Y > Fixed64.Zero);
+
+    private bool AdmitsTransitionExit(TraversalMedium medium, bool canOccupyExit)
+    {
+        var motor = Motor;
+        if (motor == null)
+            return canOccupyExit && (medium != TraversalMedium.Solid || HasLandingSupport);
+
         if (motor.CurrentState.Medium != medium)
             return false;
 
@@ -218,23 +294,23 @@ public abstract partial class Navigator
 
     internal void RequireIdleGuidance(bool sampling = false)
     {
-        if (!sampling || _motionPhase != MotionPhase.Preparing)
+        if (!sampling || _motionPhase != MotionPhase.Sampling)
             RequireOutsideFrame();
-        ChronicleGuard.ThrowIfTrue(Motor!.TraversalInProgress,
+        ChronicleGuard.ThrowIfTrue(HasPreparedFrame,
             message: "Commit or abort the prepared motion before changing guidance.");
     }
 
-    private Vector3d PrepareGuidance()
+    private Vector3d PrepareGuidance(in NavigatorFrame frame)
     {
-        // Steering can call the host before the motor captures its frame.
-        var context = RequireContext();
-        var stamp = (context.FrameCount, context.ClockLifetime);
+        // Only this call can sample inside Simulate. Host propulsion must
+        // not advance a second heading before the first one is resolved.
+        _motionPhase = MotionPhase.Sampling;
         var heading = Steering!.GetHeading(this, out var transition);
+        _motionPhase = MotionPhase.Preparing;
         if (transition is NavigationTransitionInstruction pending)
             ApplyTransitionLocomotionHints(pending.LocomotionHints, pending: true);
 
-        ChronicleGuard.ThrowIfTrue(!stamp.Equals((context.FrameCount, context.ClockLifetime)),
-            message: "The fixed frame changed while preparing guidance.");
+        frame.Validate(_context!);
         return heading;
     }
 
@@ -296,7 +372,8 @@ public abstract partial class Navigator
 
     private bool UsesThreeDimensionalFacing() =>
         Motor == null
-        || (Motor.TraversalInProgress
+            ? _frameCondition.Medium is TraversalMedium.Gas or TraversalMedium.Liquid
+            : (Motor.TraversalInProgress
             ? Motor.HasPendingFlight || Motor.HasPendingClimb
             : Motor.IsFlying || Motor.IsClimbing)
         || Motor.Handler.Water?.IsSwimming == true;

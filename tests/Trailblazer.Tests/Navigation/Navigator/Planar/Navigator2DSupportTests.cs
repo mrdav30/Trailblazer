@@ -289,9 +289,9 @@ public sealed partial class Navigator2DSupportTests
 
         internal Host(TrailblazerWorldContext context, NavigationAgentProfile2D? profile = null,
             NavigationMotorSettings2D? settings = null, NavigationPose2D? pose = null,
-            TraversalMedium medium = TraversalMedium.Solid)
+            TraversalMedium medium = TraversalMedium.Solid, NavigatorModules modules = NavigatorModules.All)
             : base(context, "side", DefaultId,
-                pose ?? new NavigationPose2D(Vector2d.Zero, Fixed64.Zero), profile ?? Profile, settings ?? Settings, medium) { }
+                pose ?? new NavigationPose2D(Vector2d.Zero, Fixed64.Zero), profile ?? Profile, settings ?? Settings, medium, modules) { }
 
         internal Host(LocomotionProfile2D locomotion, TrailblazerWorldContext context, NavigationAgentProfile2D? profile = null,
             Guid? id = null, NavigationPose2D pose = default, TraversalMedium medium = TraversalMedium.Solid)

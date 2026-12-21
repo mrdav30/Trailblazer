@@ -28,7 +28,7 @@ public sealed partial class NavSteering2D
     public NavigationGuideStatus PrepareActionStep(in NavigationTransitionInstruction2D instruction, bool canFly = false)
     {
         EnsureIdle();
-        var status = CheckAction(instruction, AdmitsVolume(_medium, canFly));
+        var status = CheckAction(instruction, AdmitsVolume(_actor.Medium, canFly));
         if (status == NavigationGuideStatus.Success)
         {
             BeginStep();
@@ -45,7 +45,7 @@ public sealed partial class NavSteering2D
         var status = ValidateHeldAction();
         if (status != NavigationGuideStatus.Success)
             return status;
-        if (!_actionStarted && (Pose.Center != instruction.SourcePosition || !AdmitsAction(_medium, volumeAllowed)))
+        if (!_actionStarted && (Pose.Center != instruction.SourcePosition || !AdmitsAction(_actor.Medium, volumeAllowed)))
             return NavigationGuideStatus.InvalidStart;
         return NavigationGuideStatus.Success;
     }
@@ -71,7 +71,7 @@ public sealed partial class NavSteering2D
         var status = _guide!.Value.CompletePendingTransition(instruction.Instruction);
         if (status == NavigationGuideStatus.Success)
         {
-            _medium = instruction.DestinationMedium;
+            _actor.Medium = instruction.DestinationMedium;
             ClearHeldAction();
             if (_guide.Value.CurrentStepIndex == _guide.Value.StepCount - 1)
                 FinishArrival();

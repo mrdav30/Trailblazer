@@ -109,6 +109,21 @@ public sealed class GravitasNavigator3DLifecycleTests
     }
 
     [Fact]
+    public void EarlyCommitKeepsThePreparedFrameForOnePhysicsResolution()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = world.CreateActor();
+        actor.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        world.Prepare(actor);
+        Assert.Throws<InvalidOperationException>(actor.Navigator.CommitFrameMotion);
+        Assert.Equal(world.StartRoot, actor.Navigator.Position);
+        Assert.Null(actor.Navigator.LastCommittedCell);
+        world.Resolve(actor);
+        Assert.NotEqual(world.StartRoot, actor.Navigator.Position);
+        Assert.Equal(actor.Body.Position3d, actor.Navigator.Position);
+    }
+
+    [Fact]
     public void FrameContract_ShouldRejectMissingOrDuplicatePhasesWithoutDoubleCommit()
     {
         using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);

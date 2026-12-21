@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System;
-using System.Runtime.ExceptionServices;
 using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Spatial;
@@ -33,9 +32,9 @@ public abstract partial class Navigator2D
     protected NavigationProfileReplacementStatus TryReplaceNavigationProfile(NavigationAgentProfile2D replacement,
         NavigationProfileReplacementCommit<NavigationAgentProfile2D, Vector2d>? commit)
     {
-        if (_disposed | _context.IsDisposed | !_context.World.IsActive | _motor.NavigatorBusy | _motor.HasPreparedMotion)
+        if (_disposed | _context.IsDisposed | !_context.World.IsActive | Busy | HasPreparedFrame)
             return NavigationProfileReplacementStatus.UnsafeLifecycle;
-        if (Steering.HasLiveAction)
+        if (_steering?.HasLiveAction == true)
             return NavigationProfileReplacementStatus.ActionInProgress;
         if (replacement.Mode != _binding.Mode || replacement.Radius <= Fixed64.Zero)
             return NavigationProfileReplacementStatus.InvalidProfile;
@@ -43,7 +42,7 @@ public abstract partial class Navigator2D
             return NavigationProfileReplacementStatus.Unchanged;
         if ((replacement.AllowedMedia & NavigationCell.ToMedia(CurrentMedium)) == 0)
             return NavigationProfileReplacementStatus.CurrentMediumNotAllowed;
-        if (!Steering.CanRetainGuidance(replacement))
+        if (_steering?.CanRetainGuidance(replacement) == false)
             return NavigationProfileReplacementStatus.GuidanceIncompatible;
         var center = Pose.Center;
         if (_binding.Mode == NavigationMode2D.SideView)
@@ -54,14 +53,15 @@ public abstract partial class Navigator2D
             center.Y = height;
         }
 
+        bool guided = _steering?.HasIntent == true;
         var pathing = _context.Pathing;
-        var resolved = pathing.ResolvePlanarCommittedCell(_mapId, _binding, center, CurrentMedium, Steering.ActivePolicy,
+        var resolved = pathing.ResolvePlanarCommittedCell(_mapId, _binding, center, CurrentMedium, _steering?.ActivePolicy,
             _context.FrameCount, out var grid, out var voxel, out var cell, out var acceptedMap, CurrentMapId, CurrentMapId,
-            replacement, Steering.Budget, IsGrounded ? Support!.Value.Point : null,
-            detachedReplacementOrigin: Steering.HasIntent ? null : Pose.Center);
+            replacement, _steering?.Budget ?? default, IsGrounded ? Support!.Value.Point : null,
+            detachedReplacementOrigin: guided ? null : Pose.Center);
         if (resolved == NavigationCommittedCellResolveStatus.Unavailable || !CanPublishCell(voxel))
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
-        if (!cell.HasValue && Steering.HasIntent)
+        if (!cell.HasValue && guided)
             return NavigationProfileReplacementStatus.NavigationClearanceRejected;
 
         return CommitProfileReplacement(replacement, center, grid, voxel, cell, acceptedMap, commit);
@@ -84,10 +84,9 @@ public abstract partial class Navigator2D
         Vector2d center, VoxelGrid? grid, Voxel? voxel, NavigationCommittedCellState? cell, string? acceptedMap,
         NavigationProfileReplacementCommit<NavigationAgentProfile2D, Vector2d>? commit)
     {
-        bool published = false;
-        bool open = true;
+        var publication = new NavigationProfilePublication();
         Exception? navigationFailure = null;
-        _motor.NavigatorBusy = true;
+        Busy = true;
         try
         {
             Exception? physicalFailure;
@@ -97,36 +96,35 @@ public abstract partial class Navigator2D
             else
                 status = TryCommitPhysicalProfileReplacement(replacement, center, Publish, out physicalFailure)
                     ? NavigationProfileReplacementStatus.Applied : NavigationProfileReplacementStatus.PhysicalFitRejected;
-            bool accepted = status == NavigationProfileReplacementStatus.Applied;
-            ChronicleGuard.ThrowIfTrue(accepted != published, message: "The host must publish exactly once on acceptance.");
-            if (!accepted)
-                return status;
-            if (navigationFailure != null && physicalFailure != null)
-                throw new AggregateException(navigationFailure, physicalFailure);
-            if ((navigationFailure ?? physicalFailure) is Exception failure)
-                ExceptionDispatchInfo.Capture(failure).Throw();
-            return NavigationProfileReplacementStatus.Applied;
+            return publication.Complete(status, navigationFailure, physicalFailure);
         }
         finally
         {
-            open = false;
-            _motor.NavigatorBusy = false;
+            // Planar shape changes stay busy through the host's exit
+            // notifications, including a second posture request from one.
+            publication.Close();
+            Busy = false;
         }
 
         void Publish()
         {
-            ChronicleGuard.ThrowIfTrue(!open | published, message: "The host publisher belongs to one synchronous commit.");
-            published = true;
-            var active = _motor.Handler.ActiveControl;
-            _motor.ReplaceBodyPolicy(new NavigationPose2D(center, Pose.RotationRadians), replacement.Capabilities,
-                replacement.MinimumSupportNormalDot);
-            Turning.CollisionRadius = replacement.Radius;
-            Steering.ReplaceProfile(replacement, Pose, acceptedMap);
+            publication.Publish();
+            var active = _motor?.Handler.ActiveControl ?? default;
+            var pose = new NavigationPose2D(center, Pose.RotationRadians);
+            if (_motor != null)
+                _motor.ReplaceBodyPolicy(pose, replacement.Capabilities, replacement.MinimumSupportNormalDot);
+            else
+                _host!.Pose = pose;
+            _actor.Profile = replacement;
+            if (_turning != null)
+                _turning.CollisionRadius = replacement.Radius;
+            _actor.AcceptedMapId = acceptedMap ?? _actor.AcceptedMapId;
+            _steering?.ReplaceProfile(pose);
             InvalidateSupport();
             try
             {
                 try { PublishCell(grid, voxel, cell); }
-                finally { _motor.Dispatch(_motor.Handler.LostControl(active)); }
+                finally { _motor?.Dispatch(_motor.Handler.LostControl(active)); }
             }
             catch (Exception exception)
             {

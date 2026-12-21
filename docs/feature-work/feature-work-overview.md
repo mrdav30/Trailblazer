@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
-  - Standalone steering is ready. Phase 5C proves optional controller modules
-    before adding collision response.
+  - Standalone steering and optional controller modules are ready. Phase 6
+    addresses collision response from accepted motion.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.

@@ -11,8 +11,8 @@
 [![Discord](https://img.shields.io/badge/discord-join%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/mhwK2QFNBA)
 
 Trailblazer helps you move agents through a GridForge world in lockstep .NET
-games and simulations. Plan routes, drive a character motor directly, or combine
-both in a Navigator.
+games and simulations. Plan routes, run a motor directly, or
+[choose steering, motor and turning for each Navigator](https://mrdav30.github.io/Trailblazer/guides/Navigator.html#choose-controller-modules).
 
 - Find an A\* route for one agent or share a flow field across a crowd.
 - Guide walking, flying, and swimming agents on the same map.

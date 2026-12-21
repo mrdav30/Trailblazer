@@ -131,6 +131,28 @@ public sealed partial class Navigator2DSupportTests
         host.LastPublisher!.Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public void MotorlessHostRemainsBusyUntilThePhysicalNotificationReturns()
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var host = new PostureHost(context, modules: NavigatorModules.Steering);
+        var compact = Posture(Fixed64.Zero);
+        host.AfterPublication = () =>
+        {
+            host.AfterPublication = null;
+            Assert.Equal(compact, host.NavigationProfile);
+            Assert.Throws<InvalidOperationException>(host.LastPublisher!);
+            Assert.Equal(NavigationProfileReplacementStatus.UnsafeLifecycle, host.TryReplaceNavigationProfile(Profile));
+        };
+        Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(compact));
+        Assert.Equal(compact, host.NavigationProfile);
+        Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Profile));
+        Assert.Equal(2, host.HostCalls);
+        Assert.Equal(Profile, host.NavigationProfile);
+        Assert.Equal(host.HostProfile, host.NavigationProfile);
+        Assert.Equal(host.HostCenter, host.Pose.Center);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -729,13 +751,15 @@ public sealed partial class Navigator2DSupportTests
             Profile.MinimumSupportNormalDot, TraversalMedia.Solid, capabilities);
 
     private sealed class PostureHost(TrailblazerWorldContext context, Vector2d center = default,
-        NavigationAgentProfile2D? initial = null, NavigationMotorSettings2D? tuning = null, Guid? identity = null)
+        NavigationAgentProfile2D? initial = null, NavigationMotorSettings2D? tuning = null, Guid? identity = null,
+        NavigatorModules modules = NavigatorModules.All)
         : Navigator2D(context, "side", identity ?? new Guid("91851d62-c89b-4e8e-9e7d-cfc7306939b4"),
-            new NavigationPose2D(center, Fixed64.Zero), initial ?? Profile, tuning ?? Settings)
+            new NavigationPose2D(center, Fixed64.Zero), initial ?? Profile, tuning ?? Settings, modules: modules)
     {
         internal NavigationAgentProfile2D HostProfile { get; private set; } = initial ?? Profile;
         internal Vector2d HostCenter { get; private set; } = center;
         internal bool AcceptReplacement { get; set; } = true;
+        internal Action? AfterPublication { get; set; }
         internal int HostCalls { get; private set; }
         internal Exception? HostFailure { get; set; }
         internal Action? LastPublisher { get; private set; }
@@ -783,6 +807,7 @@ public sealed partial class Navigator2DSupportTests
             LastPublisher = publishNavigationState;
             if (!SkipPublisher)
                 publishNavigationState();
+            AfterPublication?.Invoke();
             notificationException = HostFailure;
             return true;
         }

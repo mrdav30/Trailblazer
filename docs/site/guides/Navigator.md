@@ -16,6 +16,95 @@ cell notifications. A clip can leave the guide usable. A displaced body can also
 commit its actual pose while a route becomes stale. Check arrival and action
 state separately.
 
+## Choose controller modules
+
+Leave `modules` out for a complete character. For a vehicle with its own engine,
+install `Steering` and keep the controller's occupancy and action handling. For
+a player who aims independently, start with `Motor`.
+
+| Install                  | Who drives the body                                          |
+| ------------------------ | ------------------------------------------------------------ |
+| `Motor`                  | Supply manual input and host aim.                            |
+| `Turning`                | Aim at a target while the host moves the body.               |
+| `Steering`               | Follow a guide with host propulsion and aim.                 |
+| `Motor` and `Turning`    | Move and aim independently without acquiring a guide.        |
+| `Steering` and `Motor`   | Follow a route while the host controls orientation.          |
+| `Steering` and `Turning` | Aim along a route while the host controls speed and braking. |
+| `All` (default)          | The controller coordinates all three peers.                  |
+
+Combine flags with `|` in all three modes, including
+[Gravitas bodies](Gravitas.md#choose-who-supplies-travel). Zero and unknown bits
+are invalid. Pass `modules:` to the `Navigator2D` base constructor, or to
+spatial `Activate` or `Initialize`. Recreate a planar actor or reinitialize a
+spatial actor between frames to change the set. Rebind callbacks on the new
+installation. `TryReplaceNavigationProfile` changes body geometry and
+permissions without changing the set. It can retire a guide and reacquire from
+the new pose.
+
+Check `Modules` before using a peer. A missing planar module throws on access.
+Spatial module properties return null, as they also do before setup. Guided
+commands need Steering. Locomotion commands need a Motor. Explicit turn requests
+need Turning. To pause a turn and keep both requests, leave it installed and set
+`CanTurn = false`.
+
+### Drive a vehicle without a motor
+
+This C# helper prepares one top-down vehicle after `context.Simulate()`.
+Construct it with `modules: NavigatorModules.Steering` and start a trek as
+[usual](#top-down-navigator2d). The host decides whether to brake.
+
+```csharp
+static void PrepareVehicle(Navigator2D vehicle, Fixed64 speed,
+    TrailblazerWorldContext context, bool braking)
+{
+    vehicle.HostDisplacement = braking ? static _ => Vector2d.Zero : null;
+    vehicle.PrepareHostFrameMotion(speed * context.DeltaTime);
+}
+```
+
+The callback receives a **displacement** limited to the next certified leg. Null
+accepts that suggestion. Without a route the suggestion is zero. The host owns
+clearance for any deviation. A shortened target can be accepted while
+`vehicle.Steering.LastStepOutcome` still reports a clipped leg. Check
+`HasArrived` separately. For authored actions use `PrepareActionFrameMotion`
+with the exact held instruction and host target. That submission bypasses
+ordinary propulsion.
+
+For a side-view vehicle, report the actual support and water at the accepted
+pose. Use `RefreshSupport()` before starting from rest or resuming after load.
+Supply `canFly: true` for eligible Gas travel. If a carrier moves the vehicle,
+include that travel in the callback and pass `carried: true`. With Turning
+omitted, call `CommitFrameMotion(acceptedFacing)` with a horizontal sign to
+update logical facing. A grip takes priority. Top-down hosts return rotation in
+the accepted pose.
+
+For a spatial vehicle, the callback receives a **direction** during
+`Simulate()`. This setup fragment assumes a concrete `navigator`, a matching
+profile and a host function `Drive` that returns world displacement for the
+step. Limit guided travel to the current foot-space approach target.
+
+```csharp
+navigator.Activate(context, condition, position, profile,
+    modules: NavigatorModules.Steering | NavigatorModules.Turning);
+navigator.HostDisplacement = heading =>
+    Drive(heading, navigator.Steering!.ApproachTarget, context.DeltaTime);
+navigator.ApplyGuidedTrekRequest(query);
+```
+
+Use a zero displacement to hold position. Supply current contact and medium. A
+motorless spatial actor aims horizontally on Solid and can pitch in Gas or
+Liquid. After committing an action landing, call
+`CompletePendingTransition(instruction, canOccupyExit: true)` only when the host
+admits the exit. The accepted foot and medium must match. A Solid exit also
+needs an upward support normal.
+
+Resolve the batch, then commit each actor with `HasPreparedFrame` exactly once.
+If resolution fails, abort the outstanding proposal and restore host state. The
+controller derives velocity and publishes occupancy from the accepted pose.
+Planar preparation spends the fixed step even after abort. Spatial hosts retain
+the option to prepare again after consumption and to commit external motion
+without a simulation proposal. A second commit of the same proposal is invalid.
+
 ## Face a target while moving
 
 Choose the [turning mode](NavTurning.md#choose-how-to-turn) through
@@ -1009,17 +1098,17 @@ explicit zero Move is a manual command and can cancel guidance. See
 The normal order is:
 
 1. update host contacts/current traversal state;
-2. call `Simulate()`;
-3. let the motor/locomotion stack accumulate deterministic deltas;
+2. call `Simulate()` to prepare travel through the motor or host callback;
+3. resolve the requested motion;
 4. call `CommitFrameMotion()`;
 5. publish the resulting state for the next lockstep frame.
 
-`Simulate()` asks `NavSteering` for ordinary heading or one transition
-instruction. `CommitFrameMotion()` applies accumulated locomotion/platform
-displacements and rotation deltas; it does not execute semantic actions. Both
-calls belong to the authoritative fixed-step lifecycle, not the render loop.
-Configure optional stable fixed-frame alignment for periodic direct-LOS checks
-through the steering controller; see
+With steering installed, `Simulate()` asks `NavSteering` for ordinary heading or
+one transition instruction. `CommitFrameMotion()` applies accumulated
+locomotion/platform displacements and rotation deltas; it does not execute
+semantic actions. Both calls belong to the authoritative fixed-step lifecycle,
+not the render loop. Configure optional stable fixed-frame alignment for
+periodic direct-LOS checks through the steering controller; see
 [periodic line-of-sight rechecks](NavSteering.md#periodic-line-of-sight-rechecks).
 
 Custom integrations can queue locomotion with `AddLocomotionDisplacement(...)`
@@ -1138,6 +1227,10 @@ if (nav.PendingTransition is { } action)
 `Vector3d.Up * nav.NavigationProfile.Shape.RootToFootOffsetY`. Commit the
 destination medium with the pose. Check the exit again if conditions change
 before completion.
+
+For a [motorless vehicle](#drive-a-vehicle-without-a-motor), call
+`CompletePendingTransition(action, canOccupyExit: true)` after confirming the
+landing. With a motor installed, use these checks.
 
 | Exit   | What the actor needs                                        |
 | ------ | ----------------------------------------------------------- |

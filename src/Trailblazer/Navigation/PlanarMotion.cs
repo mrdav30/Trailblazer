@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using FixedMathSharp;
 using FixedMathSharp.Geometry;
 
@@ -13,6 +14,17 @@ namespace Trailblazer.Navigation;
 /// <summary>Bounds planar travel and tests accepted points using the same fixed-point geometry.</summary>
 internal static class PlanarMotion
 {
+    internal static Vector2d AcceptedVelocity(Vector2d previousCenter, Vector2d acceptedCenter, Fixed64 inverseDelta,
+        out Vector2d displacement)
+    {
+        if (!Vector2d.TrySubtract(acceptedCenter, previousCenter, out displacement)
+            || !Fixed64.TryMultiplyAdd(displacement.X, inverseDelta, Fixed64.Zero, out Fixed64 x)
+            || !Fixed64.TryMultiplyAdd(displacement.Y, inverseDelta, Fixed64.Zero, out Fixed64 y))
+            throw new OverflowException("The accepted displacement or velocity is outside the representable plane.");
+
+        return new Vector2d(x, y);
+    }
+
     internal static bool IsOnSegment(Vector2d start, Vector2d end, Vector2d point) =>
         point == start || point == end || new FixedSegment2d(start, end)
             .TryGetUniqueIntersection(new FixedSegment2d(point, point), out _);

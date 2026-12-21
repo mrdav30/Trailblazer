@@ -10,6 +10,28 @@ namespace Trailblazer.Tests.Navigation.Motor;
 [Collection("TrailblazerCollection")]
 public sealed class NavMotorLocomotionProfileTests : IDisposable
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FactoryAndBuilderInstallEquivalentIndependentModules(bool optional)
+    {
+        var first = optional ? LocomotionProfile.CreateDefault() : LocomotionProfile.CreateCoreOnly();
+        var second = optional ? LocomotionProfile.CreateDefault() : LocomotionProfile.CreateCoreOnly();
+        var built = new LocomotionProfileBuilder(optional).Build();
+        Assert.Equal(built.InstalledKinds, first.InstalledKinds);
+        Assert.NotSame(first.Move, second.Move);
+        Assert.NotSame(first.Fall, second.Fall);
+        Assert.NotSame(first.Platform, second.Platform);
+        if (optional)
+        {
+            Assert.NotSame(first.Jump, second.Jump);
+            Assert.NotSame(first.Slide, second.Slide);
+            Assert.NotSame(first.Water, second.Water);
+            Assert.NotSame(first.Fly, second.Fly);
+            Assert.NotSame(first.Climb, second.Climb);
+        }
+    }
+
     public void Dispose()
     {
         TestWorld.Reset();

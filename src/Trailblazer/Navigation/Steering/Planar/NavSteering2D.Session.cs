@@ -18,13 +18,13 @@ public sealed partial class NavSteering2D
     internal bool HasLiveAction => _heldTransition.HasValue && ValidateHeldAction() != NavigationGuideStatus.Stale;
 
     internal bool CanRetainGuidance(in NavigationAgentProfile2D replacement) =>
-        !_hasIntent || _trek.Destination.MapId != null && CanRequestMedium(replacement, _medium, _trek.DestinationMedium, _trek.AllowTransitions);
+        !_hasIntent || _trek.Destination.MapId != null && CanRequestMedium(replacement, _actor.Medium, _trek.DestinationMedium, _trek.AllowTransitions);
 
-    internal void ReplaceProfile(NavigationAgentProfile2D profile, NavigationPose2D pose, string? acceptedMap)
+    internal void ReplaceProfile(NavigationPose2D pose)
     {
-        NavigationProfile = profile;
         Pose = pose;
         IsGrounded = false;
+        _wet = false;
         ReleaseGuide();
         ReleaseRequest();
         if (_hasIntent && !HasArrived)
@@ -37,14 +37,13 @@ public sealed partial class NavSteering2D
             _resumeSideView = _binding.Mode == NavigationMode2D.SideView;
             RefreshGroupTarget();
         }
-        _acceptedMapId = acceptedMap ?? _acceptedMapId;
     }
 
     private PlanarTrek? CaptureTrek(NavigationCommittedCellState? lastCell)
     {
         // A support address can differ from the occupied cell. Free travel follows the
         // accepted cell across seams so retiring an earlier sector cannot erase the trek.
-        var source = _medium == TraversalMedium.Solid ? _trek.Source : lastCell?.Address ?? _trek.Source;
+        var source = _actor.Medium == TraversalMedium.Solid ? _trek.Source : lastCell?.Address ?? _trek.Source;
         if (!CanRecordTrek(source))
             return null;
         var record = _trek;
@@ -55,16 +54,14 @@ public sealed partial class NavSteering2D
 
     private bool CanRecordTrek(NavigationCellAddress source) =>
         (_hasIntent & (_trek.Algorithm == PathAlgorithm.AStar | _trek.Algorithm == PathAlgorithm.FlowField))
-        && IsPublishedTrek(_context.Pathing.NavigationGraphStore.Current, source, _trek.Destination, _trek.Policy);
+        && _actor.IsPublishedTrek(_context.Pathing.NavigationGraphStore.Current, source, _trek.Destination, _trek.Policy);
 
-    internal void RestoreRecord(in PlanarSteeringRecord frame, NavigationPose2D pose, string? resolvedMap)
+    internal void RestoreRecord(in PlanarSteeringRecord frame, NavigationPose2D pose)
     {
         Pose = pose;
-        _medium = frame.Medium;
         AcquisitionMode = frame.AcquisitionMode;
         _visibilityInterval = frame.VisibilityInterval;
         _visibilityPhase = frame.VisibilityPhase;
-        _acceptedMapId = resolvedMap ?? frame.AcceptedMap;
         if (frame.Trek is PlanarTrek restored)
         {
             InstallTrek(restored);
@@ -72,14 +69,4 @@ public sealed partial class NavSteering2D
             GuidanceStatus = restored.Arrived ? NavigationGuideStatus.Success : NavigationGuideStatus.Pending;
         }
     }
-
-    private bool IsPublishedTrek(NavigationWorldGraph graph, NavigationCellAddress source,
-        NavigationCellAddress destination, NavigationAreaPolicyKey policy) =>
-        graph.AreaCatalog.TryGet(policy, out _) & IsRecordedAddressPublished(graph, destination)
-        & (_binding.Mode != NavigationMode2D.SideView | IsRecordedAddressPublished(graph, source));
-
-    private bool IsRecordedAddressPublished(NavigationWorldGraph graph, NavigationCellAddress address) =>
-        address.MapId != null && graph.TryGetMap(address.MapId, out var map)
-        && NavigationPlanarWork.TryGetControllerLayer(map, _binding, out var layer)
-        && (address.Index.y == layer.LayerIndex & map.Map.ContainsGridIndex(address.Index));
 }

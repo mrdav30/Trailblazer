@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Choose which controller modules to install
+
+Rebuild hosts and both adapters together. Existing source calls still install
+`NavigatorModules.All`. If you override spatial `Activate` or `Initialize`,
+append `NavigatorModules modules = NavigatorModules.All` and forward it to the
+base method. Planar base constructors and `GravitasNavigator2D` take the same
+final argument. The added parameter changes binary signatures.
+
+For example, a spatial host that used `actor.Initialize(condition)` and disabled
+movement can now call
+`actor.Initialize(condition, NavigatorModules.Steering | NavigatorModules.Turning)`
+and supply `actor.HostDisplacement`. A planar vehicle can pass
+`modules: NavigatorModules.Steering` at construction and replace
+`PrepareFrameMotion()` with `PrepareHostFrameMotion(speed * context.DeltaTime)`.
+See
+[module choices and callback units](site/guides/Navigator.md#choose-controller-modules).
+Keep a paused module installed to preserve its state. Read `Modules` before
+accessing optional peers.
+
+No conversion is needed for current full-controller saves. Missing `Modules`
+means `All`.
+[Match the installation](site/guides/Serialization.md#match-the-controller-installation)
+on restore. Older readers cannot safely resume subset saves. Keep replay peers
+on the same build. Both Gravitas adapters now enforce
+[one resolution pass](site/guides/Gravitas.md#one-fixed-frame) per submission.
+Resolve the shared batch before committing any actor. Motorless bodies moving
+away from a floor can lose support while still inside probe range.
+
 ### Give each actor its own steering session
 
 Rebuild hosts and adapters together. If you used an installed spatial

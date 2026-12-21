@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-171`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-172`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -69,6 +69,22 @@ threshold and a clear straight route. Reject each proposed move through the
 retry limit. Compare stop events, retry cadence and the next heading after
 unblocking. Verify both profiles and decide which behavior to preserve before
 changing the existing stationary recheck timing.
+
+### TRB-Issue-171 — Align posture requests from physical exit callbacks
+
+**P3 · Contract decision · Reproduced on the Phase 5C branch from `d7d425fa`.**
+A host porting its physical exit handler between dimensions gets different
+results after a posture change publishes. [Planar](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.BoundedPosture.Tests.cs)
+requires `UnsafeLifecycle` until the callback returns. [Spatial](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.ProfileReplacement.Bounded.Tests.cs)
+permits a new, valid replacement inside the notification. Both release query
+scratch before notification and reject a reused publisher.
+
+Run the adapter tests matching `FullyQualifiedName~BoundedPostureShouldReleaseScratch|FullyQualifiedName~BoundedReplacement_ShouldReleaseScratch`.
+Extending the spatial guard through notification broke the second test.
+Releasing the planar guard earlier changed the first result to `PhysicalFitRejected`.
+Both existing contracts are preserved. Queue requests until return for portable
+behavior. Compare matching valid replacements in both handlers and choose a
+shared policy before changing either public contract.
 
 ## Resolved Issues
 

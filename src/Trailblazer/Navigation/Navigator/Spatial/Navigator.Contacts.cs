@@ -112,7 +112,7 @@ public abstract partial class Navigator
             return;
 
         if (updateMotorState)
-            Motor!.Handler.RequireClosedTraversal();
+            RequireMotor().Handler.RequireClosedTraversal();
         _frameCondition.Medium = medium ?? _frameCondition.Medium;
         _steering?.ValidateActualMedium(_frameCondition.Medium);
         _frameCondition.SurfaceLevel = surfaceLevel ?? _frameCondition.SurfaceLevel;
@@ -133,7 +133,7 @@ public abstract partial class Navigator
             !IsActive,
             message: "Navigator must be Setup and Initialized before syncing traversal state to the motor.");
 
-        Motor!.SyncCondition(_frameCondition);
+        RequireMotor().SyncCondition(_frameCondition);
     }
 
     /// <summary>
@@ -149,7 +149,7 @@ public abstract partial class Navigator
             message: "Navigator must be Setup and Initialized before syncing traversal state to the motor.");
 
         if (updateMotorState)
-            Motor!.Handler.RequireClosedTraversal();
+            RequireMotor().Handler.RequireClosedTraversal();
         _frameCondition = state.Clone();
         _steering?.ValidateActualMedium(_frameCondition.Medium);
         if (updateMotorState)

@@ -481,8 +481,14 @@ public partial class NavigatorTests
                 Assert.Equal(replacement, actor.NavigationProfile);
                 Assert.Throws<InvalidOperationException>(publish);
                 Assert.Throws<InvalidOperationException>(late!);
+                actor.OnReplacement = next => next();
+                Assert.Equal(NavigationProfileReplacementStatus.UnsafeLifecycle, actor.TryReplaceNavigationProfile(original));
+                Assert.Throws<InvalidOperationException>(actor.Simulate);
+                Assert.Throws<InvalidOperationException>(actor.Reset);
             };
             Assert.Equal(NavigationProfileReplacementStatus.Applied, actor.TryReplaceNavigationProfile(replacement));
+            Assert.Equal(replacement, actor.NavigationProfile);
+            Assert.Equal(NavigationProfileReplacementStatus.Applied, actor.TryReplaceNavigationProfile(original));
             actor.Simulate();
             actor.LateSimulate();
         }

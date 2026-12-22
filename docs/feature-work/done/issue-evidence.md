@@ -245,6 +245,37 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-171 - Posture requests during physical exit callbacks
+
+**Fixed 2026-12-22.** Phase 5C (`d7d425fa`) exposed different outcomes
+during contact exit. The original planar test requested standing, which
+failed physical fit when the guard was lifted. The spatial request kept
+the compact shape. To isolate timing, run the
+[planar](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.BoundedPosture.Tests.cs)
+and [spatial](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.ProfileReplacement.Bounded.Tests.cs)
+adapter cases with
+`FullyQualifiedName~BoundedPostureShouldReleaseScratch|FullyQualifiedName~BoundedReplacement_ShouldReleaseScratch`.
+Both shrink a capsule in contact and request one raw unit more step height
+from the exit handler before changing the world.
+
+On `e54b1505`, planar returned `UnsafeLifecycle` while spatial returned
+`Applied`. The [motorless spatial host](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Modules.Tests.cs)
+also accepted a replacement inside the physical commit. Spatial publication
+marked the Navigator idle early, so later listeners could see a different
+posture from the one that caused the exit.
+
+The [spatial commit](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.ProfileReplacement.cs)
+now releases its guard only in `finally`, like the planar transaction.
+Both overloads reject the nested request before clearance. Scratch is
+available to other queries. Throwing listeners leave the accepted pose,
+profile and original query diagnostics intact. The same follow-up succeeds
+once the call unwinds. See [host migration](../../MIGRATION.md#defer-posture-changes-requested-by-contact-exit-listeners).
+
+On both Windows and Linux (WSL), the pinned-source suites passed 4,834
+core and 263 adapter tests in Release, 4,609 and 240 in ReleaseLean.
+Both assemblies passed the raw 100% line, branch and executable-method
+coverage gates in all four runs.
+
 ### TRB-Issue-170 - Blocked direct-only spatial steering
 
 **Fixed 2026-12-22.** Flagged at `730049d7` and reproduced on `026e7d25`.

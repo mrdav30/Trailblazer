@@ -62,7 +62,8 @@ public sealed class GravitasNavigator2D : Navigator2D
         NavigatorModules modules = NavigatorModules.All)
         : this((modules & NavigatorModules.Motor) == 0 ? default : new LocomotionProfile2D(settings),
             context, body, initialMapId, globalId, profile, medium,
-            supportLayers, supportProbeDistance, carrierIdentity, waterContact, modules) { }
+            supportLayers, supportProbeDistance, carrierIdentity, waterContact, modules)
+    { }
 
     /// <summary>Attaches a planar locomotion profile to an active kinematic body with a centered circle or upright capsule.</summary>
     /// <remarks>
@@ -292,6 +293,8 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// <remarks>
     /// Call between motion operations with caller-owned scratch. Work covers native detached preparation
     /// and clearance. Navigation preflight, publication, and notifications surround that query.
+    /// A nested replacement on this Navigator returns <see cref="NavigationProfileReplacementStatus.UnsafeLifecycle"/>
+    /// before clearance, even during contact exit notifications.
     /// An incomplete query preserves state. Notification failures propagate after commitment.
     /// </remarks>
     /// <param name="replacement">The complete immutable replacement profile.</param>

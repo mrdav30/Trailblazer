@@ -19,7 +19,7 @@ public enum NavigationProfileReplacementStatus : byte
     /// <summary>The supplied profile was not initialized.</summary>
     InvalidProfile,
 
-    /// <summary>The Navigator was inactive or had uncommitted fixed-frame motion.</summary>
+    /// <summary>The Navigator was inactive, had pending motion, or was still processing a frame or profile replacement.</summary>
     UnsafeLifecycle,
 
     /// <summary>A semantic navigation transition is awaiting host completion.</summary>

@@ -28,8 +28,9 @@ public abstract partial class Navigator
     /// stable identity, destination, controller instances, and unrelated
     /// locomotion state are preserved. Expected rejection does not throw,
     /// queue work, or partially mutate the Navigator. State is coherent before
-    /// post-commit callbacks run. A host callback exception therefore propagates
-    /// after commitment and must not be interpreted as a rejected replacement.
+    /// post-commit callbacks run. Until this call finishes, another replacement
+    /// on this Navigator returns <see cref="NavigationProfileReplacementStatus.UnsafeLifecycle"/>.
+    /// A callback exception propagates after commitment and does not undo the replacement.
     /// </remarks>
     /// <param name="replacement">The complete immutable replacement profile.</param>
     /// <returns>The exact replacement outcome.</returns>
@@ -132,6 +133,7 @@ public abstract partial class Navigator
         }
         finally
         {
+            // Keep the published posture stable for every physical exit listener.
             publication.Close();
             _motionPhase = MotionPhase.Idle;
         }
@@ -140,9 +142,6 @@ public abstract partial class Navigator
         {
             publication.Publish();
             CommitNavigationProfileReplacement(replacement, position, lastPosition, query, out navigationFailure);
-            // Both envelopes are visible. A subsequent physical notification
-            // may start another replacement, but cannot reuse this publisher.
-            _motionPhase = MotionPhase.Idle;
         }
     }
 

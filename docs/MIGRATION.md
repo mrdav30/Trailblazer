@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Defer posture changes requested by contact exit listeners
+
+Spatial `Navigator.TryReplaceNavigationProfile` now matches `Navigator2D`. If a
+posture change triggers a
+[contact exit](site/guides/Gravitas.md#change-posture-and-restore-state), a
+second replacement on the same controller during that callback returns
+`UnsafeLifecycle`. Move the follow-up call out of the listener. Record the
+desired profile in the host and submit it after the first call returns, before
+the next frame. Defer motion, reset and save or load operations until then as
+well.
+
+Upgrade lockstep peers together if a listener previously changed posture. No
+signatures or saved records changed.
+
 ### Check direct-only steering hosts
 
 With `NavSteering.CanPathfind = false`, Immediate steering now honors the same

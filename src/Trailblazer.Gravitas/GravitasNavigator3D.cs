@@ -397,6 +397,8 @@ public sealed class GravitasNavigator3D : Navigator
     /// <remarks>
     /// Call between motion operations with caller-owned scratch. Work covers native detached preparation
     /// and clearance. Navigation preflight, publication, and notifications surround that query.
+    /// A nested replacement on this Navigator returns <see cref="NavigationProfileReplacementStatus.UnsafeLifecycle"/>
+    /// before clearance, even during contact exit notifications.
     /// An incomplete query preserves state. Notification failures propagate after commitment.
     /// </remarks>
     /// <param name="replacement">The complete immutable replacement profile.</param>

@@ -531,10 +531,15 @@ scratch is reusable by subsequent sequential calls and is released before
 notifications. Support-query configuration is independent of this per-call
 clearance budget.
 
-Queue any new posture request until the first replacement returns. During a
-physical contact exit callback after publication, the planar controller still
-reports `UnsafeLifecycle`. The spatial controller can already accept another
-replacement. Each publisher belongs to a single synchronous call.
+When a replacement ends a contact, the exit listener sees the new body and
+profile together. If crouching ends a contact and the listener wants the actor
+to stand again, record that intent in the host. Submit it after the crouch call
+returns, between frames.
+
+Both adapters reject a second replacement on the same Navigator during the
+callback with `UnsafeLifecycle`. The bounded overload reports null clearance
+status and zero work for that request. The original query has already released
+its scratch, so the listener can use it for a separate physics query.
 
 The native allowance covers detached geometry preparation and the clearance
 scan, including registered blockers outside grid coverage. Navigation preflight,

@@ -241,6 +241,9 @@ public sealed partial class GravitasNavigator2DSupportTests
         var compact = new NavigationAgentProfile2D(Standing.Mode, Fixed64.Quarter, Fixed64.Zero,
             Standing.MaxStepUp, Standing.MaxDropDown, Standing.MinimumSupportNormalDot,
             Standing.AllowedMedia, Standing.Capabilities);
+        var followUp = new NavigationAgentProfile2D(compact.Mode, compact.Radius, compact.AxisLength,
+            compact.MaxStepUp + Fixed64.MinIncrement, compact.MaxDropDown, compact.MinimumSupportNormalDot,
+            compact.AllowedMedia, compact.Capabilities);
         SolidBody2D contact = CreateKinematic(physics, start + Vector2d.Right * Fixed64.FromFraction(3, 4),
             HostY, new LSCircleCollider2D(Fixed64.Half));
         contact.GravityScale = Fixed64.Zero;
@@ -257,6 +260,11 @@ public sealed partial class GravitasNavigator2DSupportTests
             exits++;
             navigator.NavigationProfile.Should().Be(compact);
             body.Position.Should().Be(navigator.Pose.Center);
+            navigator.TryReplaceNavigationProfile(followUp).Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
+            navigator.TryReplaceNavigationProfile(followUp, SupportBudget, scratch, out var nestedStatus, out var nestedWork)
+                .Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
+            nestedStatus.Should().BeNull();
+            nestedWork.Should().Be(default(PhysicsQueryWork));
             world.TryAddGrid(new GridConfiguration(new Vector3d(20, 0, 20),
                 new Vector3d(21, 0, 21)), out _).Should().BeTrue();
             var probe = new Physics2DSupportQuery(body.Collider, body.Position, compact.Radius,
@@ -279,6 +287,8 @@ public sealed partial class GravitasNavigator2DSupportTests
         navigator.Pose.Center.Should().Be(Vector2d.Forward * Fixed64.FromFraction(3, 4));
         body.Position.Should().Be(navigator.Pose.Center);
         contact.Deactivate();
+        navigator.TryReplaceNavigationProfile(followUp).Should().Be(NavigationProfileReplacementStatus.Applied);
+        navigator.NavigationProfile.Should().Be(followUp);
     }
 
     [Theory]

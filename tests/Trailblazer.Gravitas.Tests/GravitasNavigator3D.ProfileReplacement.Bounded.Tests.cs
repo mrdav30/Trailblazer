@@ -1,9 +1,9 @@
 using System;
 using FixedMathSharp;
 using FluentAssertions;
+using Gravitas;
 using Gravitas.Colliders;
 using Gravitas.Queries;
-using Gravitas;
 using GridForge.Configuration;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
@@ -214,7 +214,7 @@ public sealed partial class GravitasNavigator3DProfileReplacementTests
         var compact = new NavigationAgentProfile(
             new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, Fixed64.Zero),
             standing.MaxStepUp, standing.MaxDropDown, standing.AllowedMedia, standing.Capabilities);
-        var notified = new NavigationAgentProfile(compact.Shape, compact.MaxStepUp + Fixed64.MinIncrement,
+        var followUp = new NavigationAgentProfile(compact.Shape, compact.MaxStepUp + Fixed64.MinIncrement,
             compact.MaxDropDown, compact.AllowedMedia, compact.Capabilities);
         using var contact = fixture.CreateActor(navigator.Position + Vector3d.Right * Fixed64.FromFraction(3, 4));
         contact.Body.SetMotionType(PhysicsMobilityType.Dynamic);
@@ -230,13 +230,18 @@ public sealed partial class GravitasNavigator3DProfileReplacementTests
             exits++;
             navigator.NavigationProfile.Should().Be(compact);
             actor.Body.Position3d.Should().Be(navigator.Position);
+            navigator.TryReplaceNavigationProfile(followUp).Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
+            navigator.TryReplaceNavigationProfile(followUp, PostureBudget, scratch, out var nestedStatus, out var nestedWork)
+                .Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
+            nestedStatus.Should().BeNull();
+            nestedWork.Should().Be(default(PhysicsQueryWork));
             fixture.Trailblazer.World.TryAddGrid(new GridConfiguration(new Vector3d(20, 0, 20),
                 new Vector3d(21, 1, 21)), out _).Should().BeTrue();
             fixture.Gravitas.Query3D.SweepSphere(Vector3d.Zero, Fixed64.Quarter, Vector3d.Down,
                 Fixed64.One, navigator.SupportLayers, actor.Body.Collider, PostureBudget, scratch,
                 out var hit, out _).Should().Be(PhysicsQueryExecutionStatus.WorldNotReady);
             hit.Should().BeNull();
-            navigator.TryReplaceNavigationProfile(notified).Should().Be(NavigationProfileReplacementStatus.Applied);
+            navigator.TryReplaceNavigationProfile(standing).Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
             throw failure;
         };
 
@@ -247,7 +252,9 @@ public sealed partial class GravitasNavigator3DProfileReplacementTests
         status.Should().Be(PhysicsQueryExecutionStatus.Completed);
         work.Discovery.Should().BeGreaterThan(0);
         work.Geometry.Should().BeGreaterThan(0);
-        navigator.NavigationProfile.Should().Be(notified);
+        navigator.NavigationProfile.Should().Be(compact);
         actor.Body.Position3d.Should().Be(navigator.Position);
+        navigator.TryReplaceNavigationProfile(followUp).Should().Be(NavigationProfileReplacementStatus.Applied);
+        navigator.NavigationProfile.Should().Be(followUp);
     }
 }

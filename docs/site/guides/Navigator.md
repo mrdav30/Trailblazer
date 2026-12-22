@@ -1075,8 +1075,8 @@ reacquired from the accepted foot and current medium on demand.
 Expected rejection is a status, not an exception, and leaves the live profile,
 position, occupancy, and guidance unchanged. In particular:
 
-- `UnsafeLifecycle` means the Navigator is inactive, a traversal frame is open,
-  or accepted motion still needs to be committed;
+- `UnsafeLifecycle` means the Navigator is inactive, has pending motion, or is
+  still processing a frame or a profile replacement;
 - `ActionInProgress` preserves the pending semantic action for the host to
   complete or cancel through the ordinary lifecycle;
 - `NavigationClearanceRejected` means the current graph cell or GridForge
@@ -1088,11 +1088,16 @@ position, occupancy, and guidance unchanged. In particular:
 - `PhysicalFitUnavailable` means the host could not complete physical clearance.
   The bounded Gravitas overload reports its query status and charged work.
 
-`CommittedCellChanged` and capability-loss callbacks run only after the
-replacement is fully committed. Host callback exceptions propagate; they do not
-roll back the profile or physical body, and callers must not interpret one as a
-rejected change or retry the same replacement. Keep simulation callbacks
-non-throwing. Trailblazer still attempts the climb-stop notification if a
+Both `Navigator` and `Navigator2D` commit the new posture before
+`CommittedCellChanged`, capability-loss and physical exit callbacks run. To keep
+that posture stable for all listeners, a second replacement on the same
+controller returns `UnsafeLifecycle` during these callbacks. Record any
+follow-up in the host and submit it between frames after the original call
+returns. Trailblazer does not queue it. Wait until then to start a frame, reset
+the controller or save its state.
+
+If a listener throws, the accepted profile and body stay committed. Do not retry
+that change. Trailblazer still attempts the climb-stop notification if a
 committed-cell callback fails. A physical adapter must likewise distinguish an
 accepted physical transaction from a later notification failure;
 `GravitasNavigator3D` publishes the Navigator profile, root, occupancy,

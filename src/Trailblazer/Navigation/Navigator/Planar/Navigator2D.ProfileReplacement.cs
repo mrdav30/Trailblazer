@@ -8,7 +8,6 @@
 using System;
 using FixedMathSharp;
 using GridForge.Grids;
-using GridForge.Spatial;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -20,6 +19,8 @@ public abstract partial class Navigator2D
     /// <remarks>
     /// Call between frames. A successful replacement retires old guidance proofs and preserves destination intent.
     /// Refresh side-view support at the new pose before using it for locomotion.
+    /// Until this call finishes, another replacement on this Navigator returns
+    /// <see cref="NavigationProfileReplacementStatus.UnsafeLifecycle"/>.
     /// Notification failures propagate after commitment.
     /// </remarks>
     public NavigationProfileReplacementStatus TryReplaceNavigationProfile(NavigationAgentProfile2D replacement) =>

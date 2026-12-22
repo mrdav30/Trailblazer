@@ -22,22 +22,6 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-171 — Align posture requests from physical exit callbacks
-
-**P3 · Contract decision · Reproduced on the Phase 5C branch from `d7d425fa`.**
-A host porting its physical exit handler between dimensions gets different
-results after a posture change publishes. [Planar](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.BoundedPosture.Tests.cs)
-requires `UnsafeLifecycle` until the callback returns. [Spatial](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.ProfileReplacement.Bounded.Tests.cs)
-permits a new, valid replacement inside the notification. Both release query
-scratch before notification and reject a reused publisher.
-
-Run the adapter tests matching `FullyQualifiedName~BoundedPostureShouldReleaseScratch|FullyQualifiedName~BoundedReplacement_ShouldReleaseScratch`.
-Extending the spatial guard through notification broke the second test.
-Releasing the planar guard earlier changed the first result to `PhysicalFitRejected`.
-Both existing contracts are preserved. Queue requests until return for portable
-behavior. Compare matching valid replacements in both handlers and choose a
-shared policy before changing either public contract.
-
 ### TRB-Issue-168 — Local ZIP creation depends on the checkout name
 
 **P3 · Open · Confirmed at `500b4128` in Release and ReleaseLean.**
@@ -72,6 +56,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-171--align-posture-requests-from-physical-exit-callbacks"></a> [TRB-Issue-171 — Posture requests during physical exit callbacks](done/issue-evidence.md#trb-issue-171---posture-requests-during-physical-exit-callbacks) | Fixed 2026-12-22. Both controllers return `UnsafeLifecycle` for nested replacements. Reopen if a listener can replace the same actor's posture or the guard survives a callback failure. |
 | <a id="trb-issue-170--compare-blocked-direct-only-spatial-steering-across-acquisition-modes"></a> [TRB-Issue-170 — Blocked direct-only spatial steering](done/issue-evidence.md#trb-issue-170---blocked-direct-only-spatial-steering) | Fixed 2026-12-22. Both policies count usable samples toward stuck recovery. Reopen if queued frames consume retries or a periodic slot delays a required retry. |
 | <a id="trb-issue-169--flow-transition-race-can-miss-the-final-stale-check"></a> [TRB-Issue-169 — Flow transition race can miss the final stale check](done/issue-evidence.md#trb-issue-169---flow-transition-race-can-miss-the-final-stale-check) | Fixed 2026-12-22. The test waits for the blocked transition ray and verifies that it ran. Reopen if an earlier stale return can pass or the final branch loses coverage. |
 | <a id="trb-issue-167--spatial-handler-can-remove-jump-during-traversal"></a> [TRB-Issue-167 — Spatial handler can remove Jump during traversal](done/issue-evidence.md#trb-issue-167---spatial-handler-can-remove-jump-during-traversal) | Fixed 2026-12-17. Spatial modules stay installed until finalization or abort. Reopen if a callback can replace a live module or a closed frame still blocks edits. |

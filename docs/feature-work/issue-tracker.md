@@ -19,42 +19,8 @@ design work.
 
 ## Active Issues
 
-Highest priority first. Break ties by reproducibility and then age.
-
-### TRB-Issue-169 — Flow transition race can miss the final stale check
-
-**P2 · Open · Intermittent coverage failure.** On Windows ReleaseLean
-during turning Phase 4 (base `18a89070`), all 4,368 core tests passed but
-raw coverage missed [the transition stale return](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldGuideLease.cs#L208)
-(38,721/38,722 lines and 18,102/18,103 branches). The other three lanes
-covered it. A separate full run on the same Windows sources passed all
-38,722 lines and 18,103 branches. The Flow implementation and test were unchanged.
-
-- **Reproduce** with the full Windows ReleaseLean Coverlet run under
-  concurrent load. [Flow_ShouldRetainTheExactSelectedTransitionAction](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs#L1473)
-  waits for the guide lock, then changes the grid. An earlier stale check
-  can satisfy the assertion before the transition ray starts.
-- **Next** confirm the worker is waiting on the held ray workspace before
-  invalidation. Verify sticky staleness and the final check across repeated
-  runs without weakening the raw gate.
-
-### TRB-Issue-168 — Local ZIP creation depends on the checkout name
-
-**P3 · Open · Confirmed at `500b4128` in Release and ReleaseLean.**
-The [local archive script](../../.assets/scripts/set-version-and-build.ps1)
-uses the checkout directory name as the project name. In a checkout named
-`Trailblazer-review`, it looks under `src/Trailblazer-review/bin` and skips
-ZIP creation for both profiles even when `src/Trailblazer/bin` contains valid outputs.
-NuGet CI uses a separate path.
-
-- **Reproduce** by running the script in a renamed checkout and checking
-  `artifacts/releases`. An isolated path check with GitVersion and build
-  calls stubbed and both `src/Trailblazer/bin/<profile>/net10.0` directories
-  present produced two missing-directory warnings and no ZIPs.
-- **Next** resolve the core project independently of the checkout name and
-  fail on missing output. Verify both target frameworks per profile in a
-  renamed checkout. Check that inherited `UseLocalLsfStack=true` cannot put
-  local assemblies in archives labeled with a release version.
+Highest priority first. For ties, address simulation behavior and host
+contracts before local tooling.
 
 ### TRB-Issue-170 — Compare blocked direct-only spatial steering across acquisition modes
 
@@ -86,6 +52,24 @@ Both existing contracts are preserved. Queue requests until return for portable
 behavior. Compare matching valid replacements in both handlers and choose a
 shared policy before changing either public contract.
 
+### TRB-Issue-168 — Local ZIP creation depends on the checkout name
+
+**P3 · Open · Confirmed at `500b4128` in Release and ReleaseLean.**
+The [local archive script](../../.assets/scripts/set-version-and-build.ps1)
+uses the checkout directory name as the project name. In a checkout named
+`Trailblazer-review`, it looks under `src/Trailblazer-review/bin` and skips
+ZIP creation for both profiles even when `src/Trailblazer/bin` contains valid outputs.
+NuGet CI uses a separate path.
+
+- **Reproduce** by running the script in a renamed checkout and checking
+  `artifacts/releases`. An isolated path check with GitVersion and build
+  calls stubbed and both `src/Trailblazer/bin/<profile>/net10.0` directories
+  present produced two missing-directory warnings and no ZIPs.
+- **Next** resolve the core project independently of the checkout name and
+  fail on missing output. Verify both target frameworks per profile in a
+  renamed checkout. Check that inherited `UseLocalLsfStack=true` cannot put
+  local assemblies in archives labeled with a release version.
+
 ## Resolved Issues
 
 ### Closed Investigations
@@ -102,6 +86,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-169--flow-transition-race-can-miss-the-final-stale-check"></a> [TRB-Issue-169 — Flow transition race can miss the final stale check](done/issue-evidence.md#trb-issue-169---flow-transition-race-can-miss-the-final-stale-check) | Fixed 2026-12-22. The test waits for the blocked transition ray and verifies that it ran. Reopen if an earlier stale return can pass or the final branch loses coverage. |
 | <a id="trb-issue-167--spatial-handler-can-remove-jump-during-traversal"></a> [TRB-Issue-167 — Spatial handler can remove Jump during traversal](done/issue-evidence.md#trb-issue-167---spatial-handler-can-remove-jump-during-traversal) | Fixed 2026-12-17. Spatial modules stay installed until finalization or abort. Reopen if a callback can replace a live module or a closed frame still blocks edits. |
 | <a id="trb-issue-166--spatial-slide-reverses-under-braking-and-survives-support-loss"></a> [TRB-Issue-166 — Spatial Slide reverses under braking and survives support loss](done/issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss) | Fixed 2026-12-16. Both motors share downhill speed, braking and friction. Spatial Slide and Fall follow accepted support. Reopen on uphill braking, stale airborne steering or a delayed landing. |
 | <a id="trb-issue-165--flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism"></a> [TRB-Issue-165 — Flow cannot sample a volume anchor with a foot outside its prism](done/issue-evidence.md#trb-issue-165---flow-cannot-sample-a-volume-anchor-with-a-foot-outside-its-prism) | Fixed 2026-12-07. Exact-address volume rays locate logical cells on the body centerline and prove clearance with the original feet. Standing Flow samples, arrives, and reacquires across the generated seams. |

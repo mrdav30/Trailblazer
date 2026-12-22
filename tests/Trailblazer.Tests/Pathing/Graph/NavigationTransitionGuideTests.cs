@@ -1443,24 +1443,28 @@ public sealed class NavigationTransitionGuideTests
                 new NavigationFlowQueryResult(sourceAddress, racePayloadLease),
                 out NavigationFlowFieldLease raceGuide)
             .Should().Be(NavigationGuideStatus.Success);
-        NavigationFlowFieldGuideLease raceInner = GetInner(raceGuide);
-        object guideSync = GetPrivateField<object>(raceInner, "_sync");
-        object raySync = flowCache.ImmediateRayWorkspace.SyncRoot;
-        NavigationGuideStatus raceStatus = NavigationGuideStatus.Success;
-        NavigationFlowSample raceSample = default;
+        using (raceGuide)
+            AssertStaleDuringTransitionRay(
+                raceGuide, flowCache.ImmediateRayWorkspace, context.World, sourceIndex, start);
+    }
+
+    private static void AssertStaleDuringTransitionRay(
+        NavigationFlowFieldLease guide,
+        NavigationImmediateRayWorkspace workspace,
+        GridWorld world,
+        VoxelIndex sourceIndex,
+        Vector3d start)
+    {
+        NavigationGuideStatus status = NavigationGuideStatus.Success;
+        NavigationFlowSample sample = default;
         Exception? sampleError = null;
-        using var started = new ManualResetEventSlim();
-        var sampleThread = new Thread(() =>
+        bool started = false;
+        var worker = new Thread(() =>
         {
-            started.Set();
             try
             {
-                raceStatus = Sample(
-                    raceInner,
-                    raceInner.Generation,
-                    start,
-                    GenerousSampleBudget,
-                    out raceSample);
+                Volatile.Write(ref started, true);
+                status = guide.TrySample(start, GenerousSampleBudget, out sample);
             }
             catch (Exception error)
             {
@@ -1470,36 +1474,39 @@ public sealed class NavigationTransitionGuideTests
         {
             IsBackground = true
         };
-        Monitor.Enter(raySync);
+
+        var timeout = TimeSpan.FromSeconds(5);
         try
         {
-            sampleThread.Start();
-            started.Wait(5_000, TestContext.Current.CancellationToken)
-                .Should().BeTrue();
-            SpinWait.SpinUntil(() =>
+            lock (workspace.SyncRoot)
             {
-                if (!Monitor.TryEnter(guideSync))
-                    return true;
-                Monitor.Exit(guideSync);
-                return false;
-            }, 5_000).Should().BeTrue();
-            VoxelGrid grid = context.World.ActiveGrids[0];
-            grid.TryGetVoxel(sourceIndex, out Voxel? voxel).Should().BeTrue();
-            grid.TryAddObstacle(voxel!, context.World.AllocateObstacleToken())
-                .Should().BeTrue();
+                // Earlier samples used this meter. Only the transition approach needs
+                // a ray from this exact source, after the initial stale checks.
+                workspace.WorkMeter.Reset(default);
+                worker.Start();
+                SpinWait.SpinUntil(
+                        () => Volatile.Read(ref started)
+                            && (worker.ThreadState & ThreadState.WaitSleepJoin) != 0,
+                        timeout)
+                    .Should().BeTrue("the sampler must reach the held ray workspace");
+
+                VoxelGrid grid = world.ActiveGrids[0];
+                grid.TryGetVoxel(sourceIndex, out Voxel? voxel).Should().BeTrue();
+                grid.TryAddObstacle(voxel!, world.AllocateObstacleToken()).Should().BeTrue();
+            }
         }
         finally
         {
-            Monitor.Exit(raySync);
+            worker.Join(timeout).Should().BeTrue();
         }
-        sampleThread.Join(TimeSpan.FromSeconds(5)).Should().BeTrue();
+
         sampleError.Should().BeNull();
-        raceStatus.Should().Be(NavigationGuideStatus.Stale);
-        raceSample.Should().Be(default(NavigationFlowSample));
-        raceInner.GetStatus(raceInner.Generation)
-            .Should().Be(NavigationGuideStatus.Stale,
-                "ray staleness remains sticky for the lease generation");
-        raceGuide.Dispose();
+        workspace.WorkMeter.IsGuideSampleBridge.Should().BeTrue(
+            "an earlier stale return would skip the transition ray");
+        status.Should().Be(NavigationGuideStatus.Stale);
+        sample.Should().Be(default(NavigationFlowSample));
+        guide.Status.Should().Be(NavigationGuideStatus.Stale,
+            "ray staleness remains sticky for the lease generation");
     }
 
     [Theory]

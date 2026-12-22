@@ -245,6 +245,36 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-169 - Flow transition race can miss the final stale check
+
+**Fixed 2026-12-22 in the test.** During turning Phase 4 (base `18a89070`),
+all 4,368 Windows ReleaseLean core tests passed but Coverlet reported
+38,721/38,722 lines and 18,102/18,103 branches. The other three lanes and
+a Windows rerun covered the [final transition check](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldGuideLease.cs#L208).
+The sampler takes the guide lock before it validates the payload. Even
+reading its generation briefly takes that lock.
+
+On `b5bdc141`, run [`Flow_ShouldRetainTheExactSelectedTransitionAction`](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs#L1147)
+under Windows ReleaseLean Coverlet. To force the early timing in a scratch
+copy, hold the payload cache's `_sync` around the old ray lock and grid
+edit, releasing both before joining the worker. The original test passed
+but returned stale at the first payload check. Line 208 covered 1/2
+branches and line 209 had zero hits. The new ray assertion failed under
+that same ordering.
+
+The test now samples the public lease at the exact transition source.
+Only the approach ray needs the held workspace on this path. Wait until
+the worker blocks before changing the grid. Resetting the workspace meter
+first lets the test verify that this sample actually entered the ray.
+The sample must be empty and the lease must still report stale.
+
+With the pinned sibling sources, both Windows profile checks and ten
+additional Windows ReleaseLean runs under load covered both branches
+and hit the stale return once each. Full Release and ReleaseLean runs on
+Windows and Linux (WSL) showed the same result and passed the raw 100%
+coverage gate for both assemblies. Revisit the synchronization if another
+ray or contended lock enters this exact-source path.
+
 ### TRB-Issue-167 - Spatial handler can remove Jump during traversal
 
 **Fixed 2026-12-17.** Confirmed on `f566141` with Windows Release and

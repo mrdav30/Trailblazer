@@ -19,50 +19,8 @@ correctness defects.
 
 ## Active Signals
 
-Highest priority first. Break ties by impact on representative workloads.
-
-### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
-
-**P3 · Inconclusive.** [Phase 5C](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs),
-Windows x64 .NET 10 Release against `d7d425fa` and the same pinned siblings.
-One spatial Navigator at 32 Hz, `Turning.CanTurn = false`, alternated
-`ApplyInputTrekRequest(facingDirection: ...)` between Right and Left with
-no translation. Four 8,192-step comparisons measured +2.1%, +1.9%, +3.8%
-and +1.2% thread cycles (median elapsed 1,165 to 1,203 ns/frame). At 64
-actors the median cycle delta was −0.5%. Zero warm bytes, identical poses.
-
-With 16,384 steps and reversed process order, paired cycles changed +0.3%,
-+4.8%, +0.3% and +15.2%. Identical binaries gave +0.6% and −2.6%.
-The final full comparison reversed sign between orders. Isolate the direction
-setter, frame validation and disabled turn separately before attributing a
-cost. Repeat complete frames with `UseLocalLsfStack=true`, a pinned thread,
-tiering and concurrent GC off, 128 warm frames and alternating build order.
-Use the same binary on both sides as a noise control. Require an effect
-outside that range and repeat at 64 actors before optimizing. Include the
-[Phase 8 controls](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-8-frame-costs)
-for spatial idle and paused top-down movement. Both changed sign on repeat.
-
-### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
-
-**P3 · Measured retry cost.** [Phase 6](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
-against `fd434ad8`, Windows x64 .NET 10 Release, pinned CI siblings.
-At 64 spatial actors a persistent veto took 273 to 284 ns per actor per
-frame (+4.0%, +5.4%, +4.8% and +4.0% paired cycles). Identical builds
-ranged from −0.7% to +0.8%. This adds about 0.73 µs per batch and 0 B
-after warmup. Quiet and allowed controls changed +0.8% and +0.1% in
-median cycles. The one-actor veto result varied from −0.8% to +4.9%.
-
-Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
-Run the Phase 6 push workload with only `NavigatorModules.Turning`,
-`FaceMovement = false` and `CanTurnOnCollision = static () => false`.
-After warmup, take eight 65,536-actor-step samples per build per launch.
-Reverse order and pin to each of two cores. Repeat with identical binaries.
-
-The stationary retry cost was accepted for Phase 6. Keep this signal open.
-A retained push now reaches the veto on stationary frames too. Compare the
-threshold check and callback separately, then repeat at lower veto rates.
-Preserve a successful retry on the first permitted frame with no new push.
-Never cache host permission across frames.
+Highest priority first. Break ties by likely savings on representative
+workloads, relevance to upcoming work and confidence in the signal.
 
 ### TRB-Benchmark-034 - Isolate spatial alignment cost
 
@@ -103,6 +61,49 @@ Interleave identical controls with separate measurements of controller
 preparation, acceptance and motor approach correction on a fixed core.
 Keep the short-leg and reset regressions as correctness controls. Check
 whether the differences persist above process variation before tuning.
+
+### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
+
+**P3 · Measured retry cost.** [Phase 6](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
+against `fd434ad8`, Windows x64 .NET 10 Release, pinned CI siblings.
+At 64 spatial actors a persistent veto took 273 to 284 ns per actor per
+frame (+4.0%, +5.4%, +4.8% and +4.0% paired cycles). Identical builds
+ranged from −0.7% to +0.8%. This adds about 0.73 µs per batch and 0 B
+after warmup. Quiet and allowed controls changed +0.8% and +0.1% in
+median cycles. The one-actor veto result varied from −0.8% to +4.9%.
+
+Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
+Run the Phase 6 push workload with only `NavigatorModules.Turning`,
+`FaceMovement = false` and `CanTurnOnCollision = static () => false`.
+After warmup, take eight 65,536-actor-step samples per build per launch.
+Reverse order and pin to each of two cores. Repeat with identical binaries.
+
+The stationary retry cost was accepted for Phase 6. Keep this signal open.
+A retained push now reaches the veto on stationary frames too. Compare the
+threshold check and callback separately, then repeat at lower veto rates.
+Preserve a successful retry on the first permitted frame with no new push.
+Never cache host permission across frames.
+
+### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
+
+**P3 · Inconclusive.** [Phase 5C](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs),
+Windows x64 .NET 10 Release against `d7d425fa` and the same pinned siblings.
+One spatial Navigator at 32 Hz, `Turning.CanTurn = false`, alternated
+`ApplyInputTrekRequest(facingDirection: ...)` between Right and Left with
+no translation. Four 8,192-step comparisons measured +2.1%, +1.9%, +3.8%
+and +1.2% thread cycles (median elapsed 1,165 to 1,203 ns/frame). At 64
+actors the median cycle delta was −0.5%. Zero warm bytes, identical poses.
+
+With 16,384 steps and reversed process order, paired cycles changed +0.3%,
++4.8%, +0.3% and +15.2%. Identical binaries gave +0.6% and −2.6%.
+The final full comparison reversed sign between orders. Isolate the direction
+setter, frame validation and disabled turn separately before attributing a
+cost. Repeat complete frames with `UseLocalLsfStack=true`, a pinned thread,
+tiering and concurrent GC off, 128 warm frames and alternating build order.
+Use the same binary on both sides as a noise control. Require an effect
+outside that range and repeat at 64 actors before optimizing. Include the
+[Phase 8 controls](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-8-frame-costs)
+for spatial idle and paused top-down movement. Both changed sign on repeat.
 
 ## Resolved Signals
 

@@ -26,8 +26,8 @@ instead of burying it in notes.
   - Give both motors actor-specific speeds for each rate. Compare ground,
     swimming and flight through direct and guided calls.
 - [Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md)
-  - Build on the actor and neighbor contracts for top-down and spatial
-    crowds. Verify clearance after avoidance changes a heading.
+  - Audit actor and neighbor interfaces. Prove standalone and guided local
+    steering for top-down and spatial crowds, including clearance after avoidance.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.

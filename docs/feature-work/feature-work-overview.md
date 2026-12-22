@@ -22,6 +22,15 @@ instead of burying it in notes.
 
 ## Active Coordination
 
+- [Controller Composition and Actor Identity Parity](2026-12-22-controller-composition-and-actor-identity-plan.md)
+  - Prove public composition, separate route inputs from neighbor discovery,
+    and align actor ownership and fixed-frame calls across dimensions.
+- [Configurable Trek Speeds](2026-12-22-configurable-trek-speeds-plan.md)
+  - Give both motors actor-specific speeds for each rate. Compare ground,
+    swimming and flight through direct and guided calls.
+- [Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md)
+  - Build on the actor and neighbor contracts for top-down and spatial
+    crowds. Verify clearance after avoidance changes a heading.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.

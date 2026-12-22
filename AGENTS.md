@@ -127,6 +127,12 @@ motor-only host should need no turn instance or turn record. Prove direct and
 composed paths through prepare, accept, abort and restore. Report any remaining
 differences and their rationale at phase handoff.
 
+Prove composition from outside the assembly. Run the same guided step with
+public standalone modules and with a Navigator. Compare the proposal, accepted
+pose, route progress and next step. Flag any need to copy motor math or route
+validation into host code. Compare optional module access, callback units and
+failure behavior across dimensions.
+
 Both controllers and Gravitas adapters support
 [all seven nonempty module sets](docs/site/guides/Navigator.md#choose-controller-modules).
 Check `Modules` before using a peer and `HasPreparedFrame` for an outstanding
@@ -199,6 +205,12 @@ abort rules.
 
 Finish the frame with `context.LateSimulate()` after all commits. At teardown,
 dispose caller-owned leases and Navigators before disposing the context.
+
+For new or revised frame APIs, match the host phase. Use `Simulate` for the
+ordinary fixed step and `LateSimulate` for work scheduled in the late step.
+Preserve the shared physics barrier and require an accepted result before
+commit. Keep explicit commit and abort operations where the host owns that
+decision. Update the table above and the host guides when these calls change.
 
 `PathQuery` describes spatial A\*/Flow requests. Search state is an exact
 `NavigationCellAddress` plus `TraversalMedium`. Solid, Gas, and Liquid movement
@@ -387,11 +399,16 @@ For locomotion changes, select cases that can expose the affected contract.
 - Accept, clip, reject, or deflect the target. Check committed state, progress,
   and the next frame. Lose permission or contact before and during an action,
   then restore it and verify retry and exactly-once completion.
+- When a transform rounds a pose, compare unchanged acceptance of that encoding
+  with a small physical deflection. Verify the body pose, queue order and next
+  step after restore.
 - Exercise disablement, replacement, and reuse with two actors sharing tuning.
   Verify independent state and replay from a meaningful mid-action checkpoint
   where supported.
 - Compare warmed complete frames during steady movement and repeated
-  transitions. Isolate costs such as water entry or occupancy handoff.
+  transitions. Isolate costs such as water entry or occupancy handoff. For
+  multi-phase runtime changes, also compare the final build with the feature's
+  starting commit. Separate setup costs from warm time and bytes.
 
 For scheduled Navigator changes, verify moving-foot adoption and waiting motion,
 not just ticket completion. A\* connector proofs belong to one lease and consume

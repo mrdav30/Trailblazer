@@ -9,6 +9,59 @@ namespace Trailblazer.Gravitas.Tests;
 
 public sealed class GravitasNavigator3DCollisionTurningTests
 {
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void VetoedWallTurnReplaysOnceWhenTheRestoredHostPermitsIt(bool memoryPack)
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var replay = new GravitasNavigatorScenarioFixture(addWall: false);
+        foreach (var scene in new[] { world, replay })
+            scene.AddBox(new Vector3d(1, 0, 2), new Vector3d(6, 2, 1));
+        using var actor = world.CreateActor(modules: NavigatorModules.Turning);
+        var navigator = actor.Navigator;
+        var turn = navigator.Turning!;
+        turn.Settings = TurnSettings.Immediate;
+        turn.CanTurnOnCollision = () => false;
+        navigator.HostDisplacement = _ => Vector3d.Forward * Fixed64.Two;
+        world.Step(actor);
+        Assert.Equal(world.StartRoot + Vector3d.Forward, navigator.Position);
+        navigator.HostDisplacement = null;
+        world.Step(actor);
+        Assert.False(turn.HasPendingTurn);
+
+        replay.Step();
+        replay.Step();
+        using var restored = replay.CreateActor(navigator.Position, modules: NavigatorModules.Turning);
+        int checks = 0;
+        var resumed = restored.Navigator.Turning!;
+        resumed.CanTurnOnCollision = () => { checks++; return true; };
+        GravitasRecordSnapshot.Load(restored.Body, GravitasRecordSnapshot.Save(actor.Body, memoryPack));
+        GravitasRecordSnapshot.Load(restored.Navigator, GravitasRecordSnapshot.Save(navigator, memoryPack));
+        Assert.Equal(0, checks);
+
+        turn.CanTurnOnCollision = null;
+        world.Step(actor);
+        replay.Step(restored);
+        Assert.Equal(1, checks);
+        Assert.True(turn.HasPendingTurn);
+        Assert.True(resumed.HasPendingTurn);
+        Assert.Equal(navigator.Rotation, restored.Navigator.Rotation);
+        Assert.NotEqual(FixedQuaternion.Identity, navigator.Rotation);
+
+        world.Step(actor);
+        replay.Step(restored);
+        Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+        Assert.Equal(navigator.Rotation, restored.Navigator.Rotation);
+        Assert.Equal(restored.Body.Rotation, restored.Navigator.Rotation);
+        Assert.True(resumed.TargetReached);
+        Assert.False(resumed.HasPendingTurn);
+        replay.Step(restored);
+        Assert.Equal(1, checks);
+    }
+
     [Fact]
     public void VerticalCorrectionAloneDoesNotTurnAGroundedStrafingActor()
     {

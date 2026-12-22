@@ -16,9 +16,13 @@ public sealed partial class NavTurning2D
 {
     private TurnStep _step;
     private Fixed64 _nextTarget;
-    private Fixed64 _alignedRotation;
+    private Fixed64 _proposal;
 
     internal Fixed64? PreparedGoal => _step > TurnStep.Idle ? _nextTarget : null;
+
+    // An explicit aim already inside the alignment threshold proposes a
+    // hold. Accepting that exact encoding also completes the request.
+    internal bool ProposedGoal => _step == TurnStep.Aligned || PreparedGoal == _proposal;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private TurnStep SelectRequest()
@@ -40,7 +44,10 @@ public sealed partial class NavTurning2D
     {
         _step = CanTurn ? ChooseStep(current, facing, travel) : TurnStep.Idle;
         if (Mode == NavigationMode2D.TopDown)
-            return Propose(current, delta);
+        {
+            _proposal = Propose(current, delta);
+            return _proposal;
+        }
         return _step <= TurnStep.Idle ? current : _nextTarget;
     }
 
@@ -103,7 +110,6 @@ public sealed partial class NavTurning2D
             return TurnStep.Retarget;
         // Hold a nearly aligned pose, but retain the requested angle in case
         // the host deflects an explicit lock-on during resolution.
-        _alignedRotation = current;
         return explicitFacing ? TurnStep.Aligned : TurnStep.Idle;
     }
 
@@ -130,5 +136,5 @@ public sealed partial class NavTurning2D
     }
 
     private bool Reached(Fixed64 accepted, TurnStep step) =>
-        accepted == _requests.Target || (step == TurnStep.Aligned && accepted == _alignedRotation);
+        accepted == _requests.Target || (step == TurnStep.Aligned && accepted == _proposal);
 }

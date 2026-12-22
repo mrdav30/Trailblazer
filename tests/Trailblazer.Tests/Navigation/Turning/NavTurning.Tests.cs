@@ -93,7 +93,9 @@ public class NavTurningTests
             Assert.Equal(direct.HasPendingTurn, split.HasPendingTurn);
             Assert.Equal(direct.TargetRotation, split.TargetRotation);
             bool moved = direct.TrySimulateTurn(default, default, pose.Rotate(Vector3d.Forward), pose, out var applied);
-            Assert.Equal(moved ? applied : pose, proposed);
+            Assert.Equal(proposed, applied);
+            if (!moved)
+                Assert.Equal(pose, applied);
             split.CommitTurn(proposed);
             pose = proposed;
             context.LateSimulate();

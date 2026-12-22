@@ -105,8 +105,8 @@ zero targets.
 Finish every preparation, including an idle step. Use `AbortTurn()` when the
 host discards a proposal. Pending requests survive. Edit requests and save
 [turn state](Serialization.md#standalone-planar-turns) between steps. These
-examples drive independent actors. For a body controlled by a motor, use
-[its turning module](#turn-with-planar-motion).
+examples drive independent actors. To move and aim in the same step,
+[pair a motor with a separate turn](#turn-with-planar-motion).
 
 ## Choose how to turn
 
@@ -128,11 +128,12 @@ live settings. If supplied, it must be positive.
 
 The spatial default is `TurnSettings.Interpolated(Fixed64.One / 8)`.
 Interpolation multiplies the rate by the fixed timestep and caps the fraction at
-one. It can snap the last 0.0001° to the goal. Angular speed uses radians per
-second and can leave a final rounding step. Zero rates hold orientation. Outside
-the final interpolation snap, a step that rounds to zero leaves the request
-active. Raise the rate or change modes to make progress. Use `CanTurn = false`
-to pause even a turn with an override.
+one. A positive step fraction snaps the last 0.0001° to the goal even if the
+increment rounds to zero. A fraction that rounds to zero holds the pose. Angular
+speed uses radians per second and can leave a final rounding step. Outside the
+final interpolation snap, a step that rounds to zero leaves the request active.
+Raise the rate or change modes to make progress. Use `CanTurn = false` to pause
+even a turn with an override.
 
 Spatial turns treat a quaternion and its negative as the same pose. For an exact
 half turn, both gradual modes choose the same arc by giving each endpoint a
@@ -176,20 +177,18 @@ for (int frame = 0; frame < 8; frame++)
 }
 ```
 
-A `false` result means keep your rotation. The example turns halfway through the
-remaining angle each step. Pass `Fixed64.One` to finish on the next enabled
-step. The spatial override is a fraction per step, capped at one. Omit it to use
-the [actor's settings](#choose-how-to-turn).
+A `false` result leaves the input rotation in the output, just as it does for
+planar turns. The example turns halfway through the remaining angle each step.
+Pass `Fixed64.One` to finish on the next enabled step. The spatial override is a
+fraction per step, capped at one. Omit it to use the
+[actor's settings](#choose-how-to-turn).
 
 ## When a host can block a turn
 
-A hatch stops the turret just short of its target. The gunner has already queued
-a second shot to the left. Keep the first turn active until the turret actually
-reaches it.
-
-Use this fragment in place of the shortcut inside the loop above. Here the hatch
-blocks the first frame. In a game, read the rotation back from the resolved
-body.
+A hatch blocks the first step as the turret tracks the scout. Replace the `if`
+statement and its assignment inside the loop above with this fragment. On the
+next step the turret tracks the scout from the angle it actually reached. In a
+game, read the rotation back from the resolved body.
 
 ```csharp
 var proposed = turning.PrepareTurn(Vector3d.Zero, Vector3d.Zero, forward, rotation);
@@ -207,11 +206,26 @@ orientation, then multiply the proposed rotation by the
 order. The deck can carry a rider onto the goal or past it. Judge arrival from
 the accepted world facing.
 
-Supply a nonzero rotation. Even an idle step returns the current pose and opens
-a proposal. While `IsTurnPrepared` is true, finish the step before editing
-requests or saving. A clipped turn starts its next step from the accepted pose.
-A rejected turn keeps its goal. The successor waits until the first enabled step
-after arrival.
+### When the host rounds rotations
+
+A parent transform can change the last few bits of a rotation. Keep the exact
+value submitted to physics. For a standalone spatial or top-down turn, use
+`CommitTurn(accepted, acceptedTurnProposal: true)` only when the resolver
+accepted that representation unchanged and no carrier rotation intervened. Pass
+the **actual** rotation or angle, even when reporting full acceptance.
+
+This lets an encoded final step finish. An intermediate step can also round onto
+the goal. A real deflection still needs `CommitTurn(accepted)`, however small
+the difference. The [Gravitas adapter](Gravitas.md#one-fixed-frame) handles this
+comparison for its Navigator.
+
+### Finish or discard the step
+
+Supply a nonzero spatial quaternion. Zero is a valid top-down angle. Even an
+idle step returns the current pose and opens a proposal. While `IsTurnPrepared`
+is true, finish the step before editing requests or saving. A clipped turn
+starts its next step from the accepted pose. A rejected turn keeps its goal. The
+successor waits until the first enabled step after arrival.
 
 If the host cannot submit a proposal, call `AbortTurn()` to discard it. The
 active and queued requests survive. A frame advance, clock reset or world reset
@@ -512,8 +526,11 @@ and
 
 ## Serialization
 
-Restore into an initialized module with the same fixed clock and accepted pose.
-For a Navigator, restore the owning controller once. See
+Save after commit or abort. For a standalone turret, save the turn and the
+host's accepted orientation at the same step. Restore both before advancing the
+clock. For a Navigator, restore the owning controller once. Rebind any collision
+predicate on the new actor. A vetoed slide can still turn the actor after
+loading, even if it has since stopped moving. See
 [serialization](Serialization.md#transactional-load) for the saved fields and
 [migration](https://github.com/mrdav30/Trailblazer/blob/main/docs/MIGRATION.md#unreleased)
 for older saves.

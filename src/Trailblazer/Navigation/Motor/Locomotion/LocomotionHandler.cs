@@ -582,10 +582,8 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
     public void RecordData(IChronicler chronicler)
     {
         if (chronicler.Mode == SerializationMode.Loading)
-        {
             Motor?.RequireStandalone();
-            RequireClosedTraversal();
-        }
+        RequireClosedTraversal();
 
         int spent = JumpCount;
         RecordValues.Look(chronicler, ref spent, "JumpCount", -1);

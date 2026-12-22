@@ -25,7 +25,7 @@ public partial class NavTurning
 
     /// <summary>
     /// Proposes a voluntary rotation from committed snapshots. Returns the input rotation when idle.
-    /// Finish every standalone step with <see cref="CommitTurn"/> or <see cref="AbortTurn"/>.
+    /// Finish every standalone step with <see cref="CommitTurn(FixedQuaternion)"/> or <see cref="AbortTurn"/>.
     /// </summary>
     public FixedQuaternion PrepareTurn(
         Vector3d position, Vector3d lastPosition, Vector3d forward, FixedQuaternion rotation)
@@ -45,7 +45,7 @@ public partial class NavTurning
     /// Supply voluntary travel before speed limiting, excluding passive carry. Omit it for strafing.
     /// A zero configured rate holds frame aim without replacing requests.
     /// Compose the proposal with any platform delta in that order and pass the resolved
-    /// orientation to <see cref="CommitTurn"/>. Call <see cref="AbortTurn"/> if submission fails.
+    /// orientation to <see cref="CommitTurn(FixedQuaternion)"/>. Call <see cref="AbortTurn"/> if submission fails.
     /// </remarks>
     public FixedQuaternion PrepareTurn(
         Vector3d position, Vector3d lastPosition, Vector3d forward, FixedQuaternion rotation,
@@ -73,14 +73,20 @@ public partial class NavTurning
     /// Commits the actual nonzero orientation for this fixed step. The caller owns the pose.
     /// A blocked turn remains active and its successor waits.
     /// </summary>
-    public void CommitTurn(FixedQuaternion acceptedRotation)
+    public void CommitTurn(FixedQuaternion acceptedRotation) =>
+        CommitTurn(acceptedRotation, acceptedTurnProposal: false);
+
+    /// <summary>Commits a spatial turn through a host with a lossy rotation format.</summary>
+    /// <remarks>Supply the actual rotation. Set <paramref name="acceptedTurnProposal"/> only when the
+    /// host accepted the exact encoded proposal and no additional rotation intervened.</remarks>
+    public void CommitTurn(FixedQuaternion acceptedRotation, bool acceptedTurnProposal)
     {
         RequireStandalone();
         ChronicleGuard.ThrowIfTrue(!IsTurnPrepared, message: "Prepare a turn before committing it.");
         _frame.Validate(RequireContext());
         ChronicleGuard.ThrowIfArgument(acceptedRotation == FixedQuaternion.Zero, nameof(acceptedRotation),
             "The accepted rotation must be nonzero.");
-        Accept(acceptedRotation);
+        Accept(acceptedRotation, acceptedTurnProposal);
     }
 
     /// <summary>Discards an outstanding standalone proposal, even after the clock advances.</summary>
@@ -115,7 +121,7 @@ public partial class NavTurning
         _step = TurnStep.Idle;
     }
 
-    // Integrated frames use the motor's existing frame and clock lifetime checks.
+    // The Navigator validates the frame and clock even when it has no motor.
     internal void Prepare(in Vector3d position, in Vector3d lastPosition,
         Vector3d forward, in FixedQuaternion rotation, Vector3d direction, bool explicitFacing, bool horizontal = false)
     {
@@ -193,8 +199,20 @@ public partial class NavTurning
             _proposal = target;
             return;
         }
-        if (fraction == Fixed64.Zero || BelowResolution(_proposal, target, fraction))
+        if (fraction == Fixed64.Zero)
             return;
+        if (fraction < ResolutionFraction)
+        {
+            var remaining = FixedQuaternion.Angle(_proposal, target);
+            // A tiny positive fraction can still finish the final snap.
+            if (remaining <= TurnSettings.ArrivalDegrees)
+            {
+                _proposal = target;
+                return;
+            }
+            if (FixedMath.DegToRad(remaining) * fraction <= Fixed64.FromRaw(1))
+                return;
+        }
 
         var next = FixedQuaternion.Slerp(Canonical(_proposal), Canonical(target), fraction);
         _proposal = FixedQuaternion.Angle(next, target) <= TurnSettings.ArrivalDegrees ? target : next;
@@ -204,10 +222,6 @@ public partial class NavTurning
     // sine ratio can change the quaternion magnitude without changing facing.
     // Outside the arrival tolerance only tiny fractions need the extra check.
     private static readonly Fixed64 ResolutionFraction = Fixed64.FromRaw(2) / TurnSettings.ArrivalRadians;
-
-    private static bool BelowResolution(FixedQuaternion current, FixedQuaternion target, Fixed64 fraction) =>
-        fraction < ResolutionFraction &&
-        FixedMath.DegToRad(FixedQuaternion.Angle(current, target)) * fraction <= Fixed64.FromRaw(1);
 
     private static FixedQuaternion AdvanceAngle(FixedQuaternion current, FixedQuaternion target, Fixed64 limit)
     {
@@ -257,7 +271,7 @@ public partial class NavTurning
         return TurnStep.BufferCollision;
     }
 
-    internal void Accept(in FixedQuaternion accepted)
+    internal void Accept(in FixedQuaternion accepted, bool acceptedTurnProposal = false)
     {
         var step = _step;
         Discard();
@@ -273,16 +287,21 @@ public partial class NavTurning
 
         // Snap only proposals. A host that rejects even the last small step
         // must keep the active target ahead of its successor.
-        if (Reached(accepted, step))
+        if (Reached(accepted, step, acceptedTurnProposal))
             StopTurn();
     }
 
-    private bool Reached(FixedQuaternion accepted, TurnStep step)
+    private bool Reached(in FixedQuaternion accepted, TurnStep step, bool acceptedTurnProposal)
     {
         if (accepted == _proposal || accepted == -_proposal)
-            return step == TurnStep.Aligned || _proposal == TargetRotation || _proposal == -TargetRotation;
+            return ProposedGoal(step);
 
-        // A carrier or resolver can independently land on the same orientation.
-        return FixedQuaternion.Angle(accepted, TargetRotation) == Fixed64.Zero;
+        // A transform may round a final proposal away from the exact goal,
+        // or carry an intermediate proposal onto it. Check both witnesses.
+        return (acceptedTurnProposal && ProposedGoal(step))
+            || FixedQuaternion.Angle(accepted, TargetRotation) == Fixed64.Zero;
     }
+
+    private bool ProposedGoal(TurnStep step) =>
+        step == TurnStep.Aligned || _proposal == TargetRotation || _proposal == -TargetRotation;
 }

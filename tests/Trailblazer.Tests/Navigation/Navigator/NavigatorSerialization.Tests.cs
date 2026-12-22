@@ -37,6 +37,38 @@ public class NavigatorSerializationTests : IDisposable
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
+    public void PreparedFramesCannotBeSavedEvenWithoutTurning(bool memoryPack)
+    {
+        var context = TestWorld.Context;
+        foreach (var modules in new[] { NavigatorModules.Motor, NavigatorModules.Steering,
+            NavigatorModules.Steering | NavigatorModules.Motor, NavigatorModules.Turning })
+        {
+            var actor = new TestNavigator();
+            try
+            {
+                actor.Activate(context, new TrekCondition { Medium = TraversalMedium.Solid },
+                    default, PathTestFactory.DefaultNavigationProfile, modules: modules);
+                context.Simulate();
+                actor.AddPositionDelta(Vector3d.Right);
+                actor.Simulate();
+                var proposed = actor.RequestedFramePosition;
+                Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(actor, memoryPack));
+                Assert.True(actor.HasPreparedFrame);
+                actor.CommitFrameMotion();
+                context.LateSimulate();
+                Assert.Equal(proposed, actor.Position);
+                SerializationUtility.PopulateRecord(actor, SerializationUtility.SerializeRecord(actor, memoryPack), memoryPack);
+                Assert.Equal(proposed, actor.Position);
+            }
+            finally { actor.Reset(); }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
     public void RestoredHoldInputExtendsTheCurrentArcWithoutSpendingTheNextJump(bool memoryPack)
     {
         var context = TestWorld.Context;

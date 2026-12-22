@@ -9,6 +9,51 @@ namespace Trailblazer.Tests.Navigation.Turning;
 
 public sealed class SpatialTurnCompositionTests
 {
+    [Fact]
+    public void AcceptingAnEncodedStepRetiresOnlyTheFinalProposal()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var actor = new TestNavigator(context);
+        actor.Setup(default, PathTestFactory.DefaultNavigationProfile);
+        actor.Initialize(GroundOn(Fixed4x4.Identity), NavigatorModules.Turning);
+        try
+        {
+            var turn = actor.Turning!;
+            var direct = new NavTurning(context, actor.NavigationProfile.Shape.Radius);
+            foreach (var module in new[] { turn, direct })
+            {
+                module.Settings = TurnSettings.Interpolated((Fixed64)8);
+                module.RetargetTurnDirection(actor.Forward, Vector3d.Right);
+                module.RequestTurnDirection(actor.Forward, Vector3d.Left);
+            }
+            Step(final: false);
+            turn.Settings = direct.Settings = TurnSettings.Immediate;
+            Step(final: true);
+
+            void Step(bool final)
+            {
+                context.Simulate();
+                actor.Simulate();
+                // The host stores Y with eight fewer fractional bits and reconstructs positive W.
+                var proposal = actor.ProposedRotation;
+                Assert.Equal(proposal, direct.PrepareTurn(actor.Position, actor.LastPosition, actor.Forward, actor.Rotation));
+                var y = Fixed64.FromRaw(proposal.Y.m_rawValue & ~255L);
+                var encoded = new FixedQuaternion(default, y, default, FixedMath.Sqrt(Fixed64.One - y * y));
+                Assert.NotEqual(proposal, encoded);
+                direct.CommitTurn(encoded, acceptedTurnProposal: true);
+                actor.AcceptRotation(encoded, acceptedTurnProposal: true);
+                context.LateSimulate();
+                Assert.Equal(encoded, actor.Rotation);
+                Assert.Equal(final, turn.TargetReached);
+                Assert.True(turn.HasPendingTurn);
+                Assert.Equal(final, direct.TargetReached);
+                Assert.True(direct.HasPendingTurn);
+            }
+        }
+        finally { actor.Reset(); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

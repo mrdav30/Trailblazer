@@ -128,8 +128,12 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         navigator.LastCommittedCell!.Value.Address.Should().Be(new NavigationCellAddress(MapId, new VoxelIndex(15, 0, 16)));
     }
 
-    [Fact]
-    public void TopDownRejectedTurnRetriesBeforeItsSuccessorWhileTravelResolvesIndependently()
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void TopDownRejectedTurnRetriesBeforeItsSuccessorWhileTravelResolvesIndependently(bool memoryPack)
     {
         using var world = new GridWorld();
         using var navigation = TrailblazerWorldContext.Attach(world);
@@ -157,19 +161,31 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         turn.TargetReached.Should().BeFalse();
         turn.HasPendingTurn.Should().BeTrue();
 
-        // A non-cardinal yaw passes through Gravitas's quaternion conversion.
-        AssertHorizontalStep(navigation, physics, navigator, default, requested: 0, accepted: 0);
-        navigator.Pose.RotationRadians.Should().Be(body.Rotation);
-        body.Rotation.Should().BeGreaterThan(Fixed64.Zero);
-        turn.TargetReached.Should().BeTrue();
-        turn.HasPendingTurn.Should().BeTrue();
+        var bodyRecord = GravitasRecordSnapshot.Save(body, memoryPack);
+        var navigatorRecord = GravitasRecordSnapshot.Save(navigator, memoryPack);
+        var uninterrupted = FinishTurns();
+        GravitasRecordSnapshot.Load(body, bodyRecord);
+        GravitasRecordSnapshot.Load(navigator, navigatorRecord);
+        Assert.Equal(uninterrupted, FinishTurns());
 
-        AssertHorizontalStep(navigation, physics, navigator, new TrekRequest2D(Vector2d.Right, false),
-            requested: 16, accepted: 0);
-        navigator.Pose.RotationRadians.Should().Be(body.Rotation);
-        body.Rotation.Should().BeLessThan(Fixed64.Zero);
-        turn.HasPendingTurn.Should().BeFalse();
-        turn.TargetReached.Should().BeTrue();
+        (NavigationPose2D Retry, NavigationPose2D Successor) FinishTurns()
+        {
+            // A non-cardinal yaw passes through Gravitas's quaternion conversion.
+            AssertHorizontalStep(navigation, physics, navigator, default, requested: 0, accepted: 0);
+            var retry = navigator.Pose;
+            retry.RotationRadians.Should().Be(body.Rotation);
+            body.Rotation.Should().BeGreaterThan(Fixed64.Zero);
+            turn.TargetReached.Should().BeTrue();
+            turn.HasPendingTurn.Should().BeTrue();
+
+            AssertHorizontalStep(navigation, physics, navigator, new TrekRequest2D(Vector2d.Right, false),
+                requested: 16, accepted: 0);
+            navigator.Pose.RotationRadians.Should().Be(body.Rotation);
+            body.Rotation.Should().BeLessThan(Fixed64.Zero);
+            turn.HasPendingTurn.Should().BeFalse();
+            turn.TargetReached.Should().BeTrue();
+            return (retry, navigator.Pose);
+        }
     }
 
     [Fact]

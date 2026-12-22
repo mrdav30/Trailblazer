@@ -205,6 +205,11 @@ and swimming use the actor's slow or moderate Move speed relative to its fast
 speed, including vertical steering. Set Fast for full thrust. The medium and
 installed modules determine which controls apply.
 
+When [turning alongside the motor](NavTurning.md#when-a-host-can-block-a-turn),
+use the same starting rotation for both. Resolve the combined pose once. Finish
+the turn and motor before saving either. For an abandoned step, call
+`AbortTurn()` and `AbortTraversalFrame()` on the open proposals.
+
 ## Read the last accepted contact
 
 Imagine a scout walking into a pool. The floor is still within reach, the scout

@@ -64,17 +64,10 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private bool _isLockedOn;
 
-    /// <summary>
-    /// The controller responsible for managing the object's desired movement direction.
-    /// </summary>
-    protected NavSteering? _steering;
-
-    /// <summary>
-    /// The controller responsible for managing the object's rotation towards the movement direction.
-    /// </summary>
-    protected NavTurning? _turning;
-
-    // A derived host must not inject a standalone motor or share another controller's actor state.
+    // Only the installation path can assign peers. Sharing a queue, lease or
+    // motor across controllers would let either actor consume the other's frame.
+    private protected NavSteering? _steering;
+    private protected NavTurning? _turning;
     private protected NavMotor? _motor;
 
     private Fixed64 _stuckThresholdSpeed;
@@ -736,7 +729,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// If a voxel is full, the accepted pose and cell stand. The exited ticket is released
     /// and registration retries on the next commit, including at rest.
     /// Hosts resolving collisions can pass the accepted pose and external contribution to
-    /// <see cref="CommitResolvedMotion(Vector3d, Vector3d, FixedQuaternion, bool)"/> from their override.
+    /// <see cref="CommitResolvedMotion(Vector3d, Vector3d, FixedQuaternion, bool, bool)"/> from their override.
     /// </remarks>
     public virtual void CommitFrameMotion() =>
         CommitResolvedMotion(_position + (_positionDelta + _locomotionDisplacement), _positionDelta);
@@ -755,8 +748,11 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Publishes the accepted position and rotation together. Supply accepted external travel separately
     /// from motor travel. A collision signal applies to the next step. Observer failures do not undo acceptance.
     /// </summary>
+    /// <remarks>For a lossy transform, set <paramref name="acceptedTurnProposal"/> only when the
+    /// voluntary turn was submitted without additional rotation and the resolver accepted its exact
+    /// encoded orientation. The body pose always comes from <paramref name="acceptedRotation"/>.</remarks>
     protected void CommitResolvedMotion(Vector3d acceptedPosition, Vector3d acceptedExternalDisplacement,
-        FixedQuaternion acceptedRotation, bool notifyCollision = false)
+        FixedQuaternion acceptedRotation, bool notifyCollision = false, bool acceptedTurnProposal = false)
     {
         RequireOutsideFrame();
         ChronicleGuard.ThrowIfTrue(!IsActive,
@@ -771,7 +767,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         _motionPhase = MotionPhase.Committing;
         try
         {
-            PublishAcceptedPose(acceptedPosition, acceptedRotation);
+            PublishAcceptedPose(acceptedPosition, acceptedRotation, acceptedTurnProposal);
             _lastExternal = acceptedExternalDisplacement;
             if (notifyCollision)
                 NotifyCollision();
@@ -789,14 +785,14 @@ public abstract partial class Navigator : INavigate, IRecordable
         }
     }
 
-    private void PublishAcceptedPose(in Vector3d acceptedPosition, in FixedQuaternion acceptedRotation)
+    private void PublishAcceptedPose(in Vector3d acceptedPosition, in FixedQuaternion acceptedRotation, bool acceptedTurnProposal)
     {
         // Host-only commits do not consume a simulated step. Prepared frames
         // retire before callbacks, even when neither motor nor turn is installed.
         _motionConsumed = HasPreparedFrame;
         HasPreparedFrame = false;
         if (_motionConsumed)
-            Turning?.Accept(acceptedRotation);
+            Turning?.Accept(acceptedRotation, acceptedTurnProposal);
         LastStepOutcome = MotionAcceptance.Classify(_position,
             _position + (_positionDelta + _locomotionDisplacement), acceptedPosition);
         _lastPosition = _position;

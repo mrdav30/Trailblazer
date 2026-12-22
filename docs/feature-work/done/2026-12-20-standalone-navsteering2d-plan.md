@@ -1,10 +1,9 @@
 # Standalone NavSteering2D and Spatial Steering Parity
 
 **Complete.** S1 landed in `e7de5dab` and S2 in `730049d7`. S3 verifies recovery.
-Built on [turning Phase 5B](../2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5b--compose-independent-motors-and-turns).
-The next integration step is
-[Phase 5C](../2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c--choose-controller-modules)
-with steering and no installed motor.
+Built on [turning Phase 5B](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5b--compose-independent-motors-and-turns).
+See how to install steering without a motor in
+[Phase 5C](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c--choose-controller-modules).
 
 **Deliver a public `NavSteering2D`** for top-down and side-view. A direct
 caller supplies actor state and movement, while `Navigator2D.Steering`
@@ -287,7 +286,7 @@ The [issue tracker](../issue-tracker.md#trb-issue-170--compare-blocked-direct-on
 records a separate question about automatic stopping during prolonged
 physical blockage on an otherwise visible route.
 
-[Phase 5C](../2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c--choose-controller-modules)
+[Phase 5C](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c--choose-controller-modules)
 can now compare steering-only Navigators with these standalone hosts.
 Repeat the [guided rider journey](../2026-12-20-top-down-platforms-plan.md#guided-rider-journey)
 when top-down platforms land.

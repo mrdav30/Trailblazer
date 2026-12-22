@@ -23,7 +23,7 @@ Highest priority first. Break ties by impact on representative workloads.
 
 ### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
 
-**P3 · Inconclusive.** [Phase 5C](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs),
+**P3 · Inconclusive.** [Phase 5C](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs),
 Windows x64 .NET 10 Release against `d7d425fa` and the same pinned siblings.
 One spatial Navigator at 32 Hz, `Turning.CanTurn = false`, alternated
 `ApplyInputTrekRequest(facingDirection: ...)` between Right and Left with
@@ -38,11 +38,13 @@ setter, frame validation and disabled turn separately before attributing a
 cost. Repeat complete frames with `UseLocalLsfStack=true`, a pinned thread,
 tiering and concurrent GC off, 128 warm frames and alternating build order.
 Use the same binary on both sides as a noise control. Require an effect
-outside that range and repeat at 64 actors before optimizing.
+outside that range and repeat at 64 actors before optimizing. Include the
+[Phase 8 controls](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-8-frame-costs)
+for spatial idle and paused top-down movement. Both changed sign on repeat.
 
 ### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
 
-**P3 · Measured retry cost.** [Phase 6](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
+**P3 · Measured retry cost.** [Phase 6](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
 against `fd434ad8`, Windows x64 .NET 10 Release, pinned CI siblings.
 At 64 spatial actors a persistent veto took 273 to 284 ns per actor per
 frame (+4.0%, +5.4%, +4.8% and +4.0% paired cycles). Identical builds
@@ -64,7 +66,7 @@ Never cache host permission across frames.
 
 ### TRB-Benchmark-034 - Isolate spatial alignment cost
 
-**P3 · Optional policy.** [Phase 7](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-7-frame-costs)
+**P3 · Optional policy.** [Phase 7](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-7-frame-costs)
 against `fb4dc169`, pinned sources on Windows x64 .NET 10 Release.
 At 64 spatial walkers, checking `NavTurning.IsAligned(Forward, heading, (Fixed64)5)`
 every frame cost 3,609 ns per actor versus 3,439 ns without a selector.

@@ -2,7 +2,6 @@ using System;
 using FixedMathSharp;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
-using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Tests.Navigation;
@@ -50,8 +49,8 @@ internal sealed class TestNavigator : Navigator
 
     public Action? OnCheckCondition { get; set; }
 
-    public void AcceptRotation(FixedQuaternion accepted, bool collision = false) =>
-        CommitResolvedMotion(RequestedFramePosition, _positionDelta, accepted, collision);
+    public void AcceptRotation(FixedQuaternion accepted, bool collision = false, bool acceptedTurnProposal = false) =>
+        CommitResolvedMotion(RequestedFramePosition, _positionDelta, accepted, collision, acceptedTurnProposal);
 
     public void AcceptPosition(Vector3d accepted) => CommitResolvedMotion(accepted, _positionDelta);
 
@@ -66,8 +65,6 @@ internal sealed class TestNavigator : Navigator
         TrekRequest request,
         out Vector3d turnDirection) =>
         TryGetTurnDirection(request, out turnDirection);
-
-    public void SetTestSteering(NavSteering steering) => _steering = steering;
 
     public void SetTestPosition(Vector3d position, bool syncLastPosition = true)
     {

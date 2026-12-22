@@ -43,6 +43,7 @@ public sealed class GravitasNavigator3D : Navigator
     private GravitasContact _contact;
     private Vector3d _requestedPosition;
     private FixedQuaternion _requestedRotation = FixedQuaternion.Identity;
+    private bool _encodedTurn;
     private GravitasMotionFrame _physicsFrame;
     private bool _processingFrame;
     private SupportQueryPolicy _supportQuery;
@@ -193,6 +194,11 @@ public sealed class GravitasNavigator3D : Navigator
                 !_body.PositionTransform.TrySetWorldPose(requestedPosition, requestedRotation),
                 nameof(FixedTransform),
                 "The Gravitas host transform cannot represent the requested world pose.");
+            _requestedRotation = _body.RotationTransform.WorldRotation;
+            // A rotated parent can round the world-to-local round trip. Keep
+            // carrier rotation separate from conversion of a voluntary turn.
+            _encodedTurn = _requestedRotation != requestedRotation
+                && (_rotationDelta == FixedQuaternion.Identity || _rotationDelta == -FixedQuaternion.Identity);
         }
         catch
         {
@@ -201,7 +207,6 @@ public sealed class GravitasNavigator3D : Navigator
             throw;
         }
         _requestedPosition = _body.PositionTransform.WorldPosition;
-        _requestedRotation = _body.RotationTransform.WorldRotation;
     }
 
     /// <summary>Discards the prepared navigation step without advancing the turn.</summary>
@@ -273,7 +278,8 @@ public sealed class GravitasNavigator3D : Navigator
         // A resolver may return the opposite quaternion sign for the same pose.
         bool deflected = acceptedRotation != _requestedRotation && acceptedRotation != -_requestedRotation;
         CommitResolvedMotion(acceptedPosition, external, acceptedRotation,
-            notifyCollision: deflected || (clipped && ClippedInMovementPlane(acceptedPosition)));
+            notifyCollision: deflected || (clipped && ClippedInMovementPlane(acceptedPosition)),
+            acceptedTurnProposal: _encodedTurn && !deflected);
     }
 
     // Landing alone must not turn a walking actor toward a deliberate strafe.
@@ -450,6 +456,7 @@ public sealed class GravitasNavigator3D : Navigator
         _supportQuery.ResetDiagnostics();
         _requestedPosition = Vector3d.Zero;
         _requestedRotation = FixedQuaternion.Identity;
+        _encodedTurn = false;
     }
 
     private void ValidateBody()

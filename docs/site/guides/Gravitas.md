@@ -125,6 +125,12 @@ arrival. Choose the [turning mode](NavTurning.md#choose-how-to-turn) on
 `Turning.Settings` before preparing the batch. Even an immediate turn waits for
 the resolved pose. Use the committed forward vector for `NavTurning.IsAligned`.
 
+A rotated parent can change a few low bits when the adapter submits a world
+rotation in local space. If Gravitas accepts that exact representation, the turn
+can finish and its successor can start next step. A deck that rotates the rider
+away from the goal or a resolver that deflects the turn still delays the
+successor. The published rotation always matches the body.
+
 Both adapters automatically report
 [collision movement](NavTurning.md#collision-driven-turning) when resolution
 changes travel in the facing plane or deflects a rotation. A walker landing
@@ -544,12 +550,14 @@ transform edit, `collider.Simulate()` publishes the geometry and partition
 immediately. CCD runs before the usual bodyless partition refresh during
 `LateSimulate()` and uses the committed pose.
 
-Set up a Navigator shell with the recorded profile, then populate it through
-Chronicler. Successful population clears adapter-local prepared motion and
-cached support. The next complete frame samples support and rebuilds transient
-guidance. Rejected population preserves a valid prepared frame. JSON and
-standard-family MemoryPack follow the same ownership boundary. See
-[Serialization](Serialization.md) for the full load contract.
+Set up a Navigator shell with the recorded profile and module selection, then
+populate it through Chronicler. Use the body and controller from the same
+checkpoint and check that their accepted poses agree before stepping. Successful
+population clears adapter-local prepared motion and cached support. The next
+complete frame samples support and rebuilds transient guidance. Rejected
+population preserves a valid prepared frame. JSON and standard-family MemoryPack
+follow the same ownership boundary. See [Serialization](Serialization.md) for
+the full load contract.
 
 For teardown, reset each Navigator, deactivate its host-owned body and any
 bodyless colliders, dispose both contexts, and dispose the shared world last.

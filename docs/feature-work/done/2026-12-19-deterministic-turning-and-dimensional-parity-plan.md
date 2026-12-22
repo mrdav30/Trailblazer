@@ -1,9 +1,8 @@
 # Deterministic Turning and Dimensional Parity
 
-**[Phase 7](#phase-7--prove-the-host-workflows) complete.**
-Next, [verify replay, cost and migration](#phase-8--verify-replay-cost-and-migration)
-across the complete turning feature.
-This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
+**Complete.** See the [final review](#phase-8--verify-replay-cost-and-migration)
+and the [upgrade checklist](../../MIGRATION.md#upgrade-a-turning-actor).
+This follows [Dimensional Locomotion Parity](2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
 backpedal while watching an enemy. A tank can turn in place until its hull
@@ -13,7 +12,7 @@ component the Navigator uses. The host decides when facing limits travel.
 ## What the host controls
 
 [Phase 5](#phase-5--compose-turning-with-planar-motion) put planar turning
-inside the motor. [Phase 5B](../site/guides/NavTurning.md#turn-with-planar-motion)
+inside the motor. [Phase 5B](../../site/guides/NavTurning.md#turn-with-planar-motion)
 separates the modules. Both controllers now let hosts omit either one.
 
 | Host choice | Who advances the turn | Where orientation comes from |
@@ -45,7 +44,7 @@ Prove this workflow through public APIs before adding movement policy.
    the gate closed. A host that never asks about alignment moves as usual.
 
 For guided travel, retain the heading before speed limiting can reduce
-the proposed displacement to zero. In [Navigator2D](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs),
+the proposed displacement to zero. In [Navigator2D](../../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs),
 an explicit zero `Move` can replace guidance. Exercise null movement
 with an explicit facing and `TrekRate.Stationary` first. Verify the
 spatial request path too. If an internally chosen heading is unavailable
@@ -80,14 +79,14 @@ first voluntary movement on step 18. Use fixed-point inputs throughout.
 
 ## Phase 1 — Separate active and buffered requests
 
-[NavTurning](../../src/Trailblazer/Navigation/Turning/NavTurning.cs) now
+[NavTurning](../../../src/Trailblazer/Navigation/Turning/NavTurning.cs) now
 keeps a separate interpolation override for each request. On `5598884f`,
 queuing an immediate left turn after a half-step right accelerated the
 next rightward step to 90° instead of 67.5°. The direct control and
-[paused replay](../../tests/Trailblazer.Tests/Navigation/Turning/NavTurningSerialization.Tests.cs)
+[paused replay](../../../tests/Trailblazer.Tests/Navigation/Turning/NavTurningSerialization.Tests.cs)
 now agree through arrival. The successor starts on the next enabled step.
 
-- Use [buffering](../site/guides/NavTurning.md#buffered-and-active-state)
+- Use [buffering](../../site/guides/NavTurning.md#buffered-and-active-state)
   for a sequence and retarget for tracking. Stop preserves a successor.
   Cancel drops both requests and deferred collision work. A zero direction
   leaves valid work intact. An aligned retarget retires obsolete intent.
@@ -96,12 +95,12 @@ now agree through arrival. The successor starts on the next enabled step.
   queue. Comparing canonical rotations gave 120° for perpendicular Right
   and Up. Using only a cosine lost a 1/100,000 sideways offset at zero
   tolerance. The cross and dot products retain both angle and quadrant.
-- [Navigator](../site/guides/Navigator.md#face-a-target-while-moving)
+- [Navigator](../../site/guides/Navigator.md#face-a-target-while-moving)
   tracks explicit facing. Ordinary travel suggests a goal only while
   enabled and idle with no successor. `FaceMovement = false` lets a
   host hold a heading while following a route. A restored zero facing
   follows the same rule as a zero supplied by the host.
-- [Migration](../MIGRATION.md#unreleased) covers the new turning record
+- [Migration](../../MIGRATION.md#unreleased) covers the new turning record
   and trajectory changes. Phase 2 still owns the gap between interpolation
   finishing and physics accepting the result. Extract shared request
   state and validation when the second dimension consumes them.
@@ -115,7 +114,7 @@ now agree through arrival. The successor starts on the next enabled step.
   and 210 adapter tests in Release, 4,326 and 190 in ReleaseLean. Both
   targets built and both assemblies passed all four raw 100% coverage
   gates. The new turning methods stay at or below complexity 10.
-- The [turret example](../site/guides/NavTurning.md#request-then-simulate)
+- The [turret example](../../site/guides/NavTurning.md#request-then-simulate)
   produced identical output in both profiles. DocFX with warnings as errors,
   Pages validation, repository links and formatting passed.
 
@@ -143,22 +142,22 @@ Phase 2 changes the commit boundary.
 
 On `13fa40d9`, blocking the last right turn left the body facing forward
 while the controller reported arrival. With a queued left turn, the next
-accepted frame turned left. The [Gravitas regression](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs)
+accepted frame turned left. The [Gravitas regression](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs)
 now observes forward, right, then left without reissuing the goal.
 
-- [NavTurning](../site/guides/NavTurning.md#when-a-host-can-block-a-turn)
+- [NavTurning](../../site/guides/NavTurning.md#when-a-host-can-block-a-turn)
   prepares a proposal from accepted snapshots. Full acceptance matches
   `TrySimulateTurn`. Clipping and deflection resume from the returned pose.
   Abort preserves active, buffered and deferred collision intent.
-- [Navigator](../site/guides/Navigator.md#resolve-a-spatial-turn) owns its
+- [Navigator](../../site/guides/Navigator.md#resolve-a-spatial-turn) owns its
   module's frame. Adapters submit voluntary rotation multiplied by platform
   delta. Commit publishes rotation, forward, arrival and queue together.
   Travel can succeed while facing is held, or the reverse.
-- [Gravitas](../site/guides/Gravitas.md) uses the resolved body rotation.
+- [Gravitas](../../site/guides/Gravitas.md) uses the resolved body rotation.
   Failed submissions release the proposal. A failed lookup can retry.
   Once the pose is published an observer exception cannot reopen that frame.
   The host owns rollback of an abandoned physics submission.
-- Proposals are transient. The [migration guide](../MIGRATION.md#unreleased)
+- Proposals are transient. The [migration guide](../../MIGRATION.md#unreleased)
   covers controller read timing, ownership and adapter calls. The turn
   record remains at version 1.
 
@@ -208,7 +207,7 @@ adapter tests verify resolved poses and ordering separately.
 
 ## Phase 3 — Run NavTurning2D independently
 
-[NavTurning2D](../site/guides/NavTurning.md#aim-a-top-down-turret) runs
+[NavTurning2D](../../site/guides/NavTurning.md#aim-a-top-down-turret) runs
 without a controller shell. Both dimensions share active and buffered
 request ownership and the standalone clock guard. They expose request,
 retarget, stop, cancel, alignment, prepare, commit, abort and direct steps.
@@ -287,12 +286,12 @@ and one-eighth interpolation when Phase 4 changes how rates are applied.
 
 ## Phase 4 — Offer the same turning modes
 
-[TurnSettings](../site/guides/NavTurning.md#choose-how-to-turn) is an
+[TurnSettings](../../site/guides/NavTurning.md#choose-how-to-turn) is an
 immutable value shared by top-down and spatial callers. A replacement
 applies at the next proposal unless the request owns an override. Spatial
 overrides remain per-step fractions and top-down overrides remain radians
 per second. Both require a positive value. See the
-[migration steps](../MIGRATION.md#choose-a-turning-mode) for the replaced
+[migration steps](../../MIGRATION.md#choose-a-turning-mode) for the replaced
 rate members and the version 2 turning records.
 
 | Choice | Fixed-step rule |
@@ -302,7 +301,7 @@ rate members and the version 2 turning records.
 | Angular speed | Limit travel to radians per second times the fixed timestep. A final rounding step can remain. |
 
 Request filtering and host alignment stay independent of completion.
-Both gradual modes hold orientation when a step rounds to zero. A clipped
+Both gradual modes hold orientation at a zero rate. A clipped
 final turn keeps its place ahead of the successor. The spatial default
 remains interpolated at one eighth per second. For Phase 5, distinguish
 standalone `NavTurning2D` and `NavigationMotorSettings2D.TopDown(speed)`
@@ -316,7 +315,7 @@ a profile (one radian per second).
   choose the same arc. A sign change alone also caused a false collision
   callback in Gravitas. The regression observed one call instead of zero.
 - Zero interpolation could change the identity quaternion's W component to
-  1.0000002477. A step too small to represent now holds the accepted pose.
+  1.0000002477. See [Phase 8](#replay-and-acceptance) for the final snap at tiny rates.
   The quarter-turn test compares each orientation directly with a reference
   rotation at 16, 32 and 60 Hz. This avoids subtracting independently
   approximated large angles.
@@ -329,7 +328,7 @@ a profile (one radian per second).
   4,368 core and 198 adapter tests in ReleaseLean. Both assemblies reached
   100% raw line, branch and executable-method coverage in each lane.
   Windows ReleaseLean needed a fresh full run after the unrelated
-  [Flow race missed one branch](issue-tracker.md#trb-issue-169--flow-transition-race-can-miss-the-final-stale-check).
+  [Flow race missed one branch](../issue-tracker.md#trb-issue-169--flow-transition-race-can-miss-the-final-stale-check).
 - The four guide examples matched across profiles. DocFX with warnings
   as errors, 530 rendered pages, guide links and formatting passed.
   `dotnet format` reported sibling metadata warnings and no edits.
@@ -400,7 +399,7 @@ for the current ownership and migration.
 
 ### Phase 5 verification
 
-Independent review exposed three [Gravitas cases](../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs).
+Independent review exposed three [Gravitas cases](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs).
 Aiming at (2, 1) reached a different raw angle after conversion. A one-unit
 final step could also encode the prior quaternion, so Gravitas retained the
 previous scalar. Both blocked the next request. Check the exact submitted
@@ -410,7 +409,7 @@ stall earlier. Correct the encoding error once for tiny intermediate steps.
 This adds no persistent state or extra physics pass.
 
 The Windows ReleaseLean allocation guard exposed a separate first-use
-cost on a spatial mantle. [TRB-Benchmark-031](benchmark-signal-hardening-backlog.md#trb-benchmark-031---remove-first-use-allocation-on-a-blocked-mantle)
+cost on a spatial mantle. [TRB-Benchmark-031](../benchmark-signal-hardening-backlog.md#trb-benchmark-031---remove-first-use-allocation-on-a-blocked-mantle)
 records the baseline reproduction and the exact vector comparison fix.
 
 With the develop CI source pins, Windows and Linux each passed 4,581
@@ -474,7 +473,7 @@ public. The controller alone steps and restores installed modules.
 
 - Start movement from the accepted basis, including swim and flight.
   Pass explicit aim and voluntary travel before speed limiting to
-  [`PrepareTurn`](../site/guides/NavTurning.md#turn-with-planar-motion).
+  [`PrepareTurn`](../../site/guides/NavTurning.md#turn-with-planar-motion).
   The turn stages explicit aim ahead of active, buffered and idle travel
   requests. Public `RetargetTurnDirection` replaces requests immediately
   and cannot roll back a failed submission.
@@ -484,17 +483,17 @@ public. The controller alone steps and restores installed modules.
   Otherwise a side-view actor can flip while blocked, with an upright
   collider. Commit the accepted sign or keep the last one.
 - Combine spatial rotation as `voluntary * queuedDelta` and resolve once.
-  [The rider test](../../tests/Trailblazer.Tests/Navigation/Turning/SpatialTurnComposition.Tests.cs)
+  [The rider test](../../../tests/Trailblazer.Tests/Navigation/Turning/SpatialTurnComposition.Tests.cs)
   checks noncommuting turns at a moving off-center anchor. A deck can land
   a rider on a world goal or rotate an accepted turn away from it.
-  [Top-down carriers](2026-12-20-top-down-platforms-plan.md) can reuse
+  [Top-down carriers](../2026-12-20-top-down-platforms-plan.md) can reuse
   that boundary independently of steering.
 - Check the result before committing either peer. Publish the turn before
   standalone motor notifications. A clipped pose is a commit. Discard
   both proposals on failure. The
-  [controller tests](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Turning.cs)
+  [controller tests](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Turning.cs)
   cover failed submission, bad reads, abort, rejection and retry.
-- [Rebuild and recreate planar saves](../MIGRATION.md#compose-planar-turning-with-movement).
+- [Rebuild and recreate planar saves](../../MIGRATION.md#compose-planar-turning-with-movement).
   Motor 16 owns only movement. Navigator2D 6 restores the motor, turn 2
   and `FaceMovement` together after validation. Independent hosts save
   both peers at the same boundary. A default top-down turn holds its
@@ -517,7 +516,7 @@ coverage in both assemblies. Six guide examples and fragments agreed across
 profiles, using host stubs for the direct motor. DocFX passed with warnings
 as errors. The assembled site check passed for 530 pages and 36 required
 files. Reviewed the guides at 390 and 1,280 pixels. C# formatting, Prettier
-and [complexity review](../complexity-exceptions.md) passed.
+and [complexity review](../../complexity-exceptions.md) passed.
 
 ### Phase 5B frame costs
 
@@ -583,7 +582,7 @@ accepted-pose guarantees as a fully equipped NPC.
 
 - Trace spatial `_motionConsumed`, `Motor.TraversalInProgress` and
   `Steering.ShouldMove`, planar pose and pending motion on `_motor`, and
-  [Gravitas 3D readiness](../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
+  [Gravitas 3D readiness](../../../src/Trailblazer.Gravitas/GravitasNavigator3D.cs).
   None can establish whether an arbitrary controller has a prepared frame.
   Give the controller its own frame and lifetime checks, accepted state,
   busy guard, commit and abort. Keep standalone guards local. Preserve
@@ -597,7 +596,7 @@ accepted-pose guarantees as a fully equipped NPC.
   an installed module preserves its state. Expose absence clearly and
   reject unsupported commands before mutating another module.
 - First test the default controller, then manual travel with steering
-  omitted. Repeat the [standalone steering journey](done/2026-12-20-standalone-navsteering2d-plan.md)
+  omitted. Repeat the [standalone steering journey](2026-12-20-standalone-navsteering2d-plan.md)
   through a motorless Navigator. Check profile replacement, cancellation and
   checkpoint recovery with only steering installed. Reuse the existing session.
 
@@ -639,7 +638,7 @@ retain external orientation and skip collision-turn work.
 - Validate installed kinds against the restore shell and stage only
   installed records. Replace `_isInitialized = Motor != null` on spatial
   restore with a check of the configured shell. Preserve
-  [spatial partial-load semantics](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Serialization.cs).
+  [spatial partial-load semantics](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Serialization.cs).
   An omitted child in a supported partial payload does not uninstall it.
   Reject malformed required records atomically. Test omitted, paused and
   active instances separately. Compare startup allocations and warmed
@@ -651,9 +650,9 @@ retain external orientation and skip collision-turn work.
 ### Phase 5C handoff
 
 Both Navigators and both Gravitas adapters support all seven rows above.
-Use [`NavigatorModules`](../site/guides/Navigator.md#choose-controller-modules).
-Full controllers remain the default. [Checkpoint rules](../site/guides/Serialization.md#match-the-controller-installation)
-and [rebuild steps](../MIGRATION.md#choose-which-controller-modules-to-install)
+Use [`NavigatorModules`](../../site/guides/Navigator.md#choose-controller-modules).
+Full controllers remain the default. [Checkpoint rules](../../site/guides/Serialization.md#match-the-controller-installation)
+and [rebuild steps](../../MIGRATION.md#choose-which-controller-modules-to-install)
 cover the new selection and existing full saves.
 
 - The controller owns readiness. The installed planar motor observes the same
@@ -669,7 +668,7 @@ cover the new selection and existing full saves.
   horizontal facing as on the standalone motor. Prepared grips keep priority.
   Without Motor, spatial aim follows the reported medium. A motorless spatial
   action requires explicit exit permission as well as landing evidence.
-- The adapters now verify [one collision pass](../site/guides/Gravitas.md#one-fixed-frame)
+- The adapters now verify [one collision pass](../../site/guides/Gravitas.md#one-fixed-frame)
   after submission and recheck after contact callbacks. The old spatial path
   could publish before resolution. Support within probe range can be a floor
   the actor is leaving. The adapters retain tangential and touching support.
@@ -678,7 +677,7 @@ cover the new selection and existing full saves.
   The spatial adapter can retry an early commit after resolution in that same
   step. Planar commit consumes the request on read, including a failed read.
 - Both profile publishers reject calls outside the physical commit and
-  duplicate publication. [TRB-Issue-171](issue-tracker.md#trb-issue-171--align-posture-requests-from-physical-exit-callbacks)
+  duplicate publication. [TRB-Issue-171](../issue-tracker.md#trb-issue-171--align-posture-requests-from-physical-exit-callbacks)
   tracks the existing difference in *new* requests during contact callbacks.
 
 ### Phase 5C verification
@@ -693,7 +692,7 @@ and subscribed steering listeners independently.
 The three new guide fragments compiled against both profiles with host inputs
 supplied. DocFX passed with warnings as errors. The assembled Pages check
 verified 544 rendered pages and 36 required files. C# formatting, Prettier,
-local Markdown links and the [complexity review](../complexity-exceptions.md)
+local Markdown links and the [complexity review](../../complexity-exceptions.md)
 passed. This checks the coordinated sources only.
 
 ### Phase 5C frame costs
@@ -749,7 +748,7 @@ workloads. They cannot establish a throughput ranking.
 
 Elapsed timings varied with launch order. Identical binaries shifted up to
 11.5% in single-actor planar cycle comparisons. Larger focused runs reversed
-several apparent changes. [TRB-Benchmark-032](benchmark-signal-hardening-backlog.md#trb-benchmark-032---isolate-a-paused-spatial-turn-on-one-actor)
+several apparent changes. [TRB-Benchmark-032](../benchmark-signal-hardening-backlog.md#trb-benchmark-032---isolate-a-paused-spatial-turn-on-one-actor)
 tracks a possible small single-actor cost for a paused spatial turn. No
 speedup or throughput-equivalence claim.
 
@@ -758,8 +757,8 @@ speedup or throughput-equivalence claim.
 Report the accepted displacement to either standalone turn or Navigator.
 Both controllers can also use their last committed movement. The host
 retains control of aim through a veto, explicit facing or cancellation.
-[The guide](../site/guides/NavTurning.md#collision-driven-turning) shows the
-two-step response and [migration](../MIGRATION.md#report-the-movement-accepted-during-a-collision)
+[The guide](../../site/guides/NavTurning.md#collision-driven-turning) shows the
+two-step response and [migration](../../MIGRATION.md#report-the-movement-accepted-during-a-collision)
 covers the spatial snapshot API.
 
 - Both dimensions now share admission, callback protection and commitment of
@@ -818,7 +817,7 @@ from 1,242 to 1,238 ns. Their cycle differences changed sign across runs.
 All 9,437,184 timed steps allocated 0 B. The host supplied motion results
 in all timings, so these figures exclude the Gravitas physics step.
 
-[TRB-Benchmark-033](benchmark-signal-hardening-backlog.md#trb-benchmark-033---isolate-repeated-spatial-collision-vetoes)
+[TRB-Benchmark-033](../benchmark-signal-hardening-backlog.md#trb-benchmark-033---isolate-repeated-spatial-collision-vetoes)
 records the longer veto comparison. A separate counter showed why a host
 may see more calls. At 64 actors over 256 frames the old veto ran 4,096
 times. The new one ran 16,320 times, once per actor after the first push
@@ -836,28 +835,28 @@ Pages check verified 545 rendered pages and 36 required files.
 
 ## Phase 7 — Prove the host workflows
 
-The [host chooses when to drive](../site/guides/NavTurning.md#turn-before-moving).
-The same [rate selector](../site/guides/Navigator.md#choose-speed-on-a-guided-leg)
+The [host chooses when to drive](../../site/guides/NavTurning.md#turn-before-moving).
+The same [rate selector](../../site/guides/Navigator.md#choose-speed-on-a-guided-leg)
 works with steering and a motor on either controller. Turning stays optional.
 Motorless controllers already have `HostDisplacement`. Direct hosts choose
 their own rate before stepping the motor. Steering still samples once.
 
-- [Direct scouts, turrets and a rider](../../tests/Trailblazer.Tests/Navigation/Turning/TurnHostWorkflow.Tests.cs)
+- [Direct scouts, turrets and a rider](../../../tests/Trailblazer.Tests/Navigation/Turning/TurnHostWorkflow.Tests.cs)
   prove the [16 Hz sequence](#turn-before-moving). Both scouts retry on 17,
   move on 18 and recover on 36 after a deflection on 19. At ½ unit/s with
   4 units/s² acceleration, releasing the stick at Fast adds 1/64 unit of
   braking travel in both dimensions. Stationary caps planar Move immediately.
   Spatial walking still brakes over that step. Keep those speed contracts
   explicit when a host chooses its stopping distance.
-- [Top-down](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.TurnBeforeMoving.cs)
-  and [spatial](../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.TurnBeforeMoving.Tests.cs)
+- [Top-down](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.TurnBeforeMoving.cs)
+  and [spatial](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.TurnBeforeMoving.Tests.cs)
   actors wait for scheduled A* and Flow, aim independently and take a corner
   with and without a motor. An explicit zero Move can cancel planar guidance.
   Leave Move null to keep the trek. Spatial steering can scale a heading
   during braking. The example uses zero waypoint tolerance and enough
   braking power to hold the exact corner. A push still changes occupancy.
   Turning in place preserves the held action until explicit completion.
-- [Side-view and volume routes](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.TurnBeforeMoving.cs)
+- [Side-view and volume routes](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.TurnBeforeMoving.cs)
   preserve the leg through a flip, vertical descent, swim or flight.
   Planar selection runs before the sweep since the rate determines the
   distance to check. The sweep still owns clearance.
@@ -866,7 +865,7 @@ their own rate before stepping the motor. Steering still samples once.
   intact for replay. Cancelling inside a spatial selector originally passed
   a stale direction to the motor. A regression test now verifies rejection
   before traversal. A separate red test caught a negative spatial tolerance
-  silently denying alignment. [Both angular queries reject it](../MIGRATION.md#choose-speed-from-the-current-guided-heading)
+  silently denying alignment. [Both angular queries reject it](../../MIGRATION.md#choose-speed-from-the-current-guided-heading)
   for nonzero directions.
 - Four disposable Windows adapter checks per profile held a top-down and
   spatial actor through a rejected turn with each algorithm. The next solve
@@ -895,7 +894,7 @@ actor at 64, comparing each variant with its own original-build control.
 Repeat spatial and side-view controls and selected unguided steps across
 four launches with six samples of 8,192 steps. At 64 the default spatial
 route moved from 3,444 to 3,420 ns. The optional angular check added about
-11 µs per batch. [TRB-Benchmark-034](benchmark-signal-hardening-backlog.md#trb-benchmark-034---isolate-spatial-alignment-cost)
+11 µs per batch. [TRB-Benchmark-034](../benchmark-signal-hardening-backlog.md#trb-benchmark-034---isolate-spatial-alignment-cost)
 tracks that work. Single-actor spatial walking went from 1,459 to 1,522 ns.
 At 32,768 steps, paired cycles ranged from −1.6% to +3.3% for walking,
 −1.5% to +3.2% for planar seam turns and −1.4% to +3.5% for flips.
@@ -919,36 +918,151 @@ fragments compiled in both profiles and the turret printed `Ready on step 18`.
 
 ## Phase 8 — Verify replay, cost and migration
 
-Apply these checks as each phase lands. Finish with a review of the full
-change across standalone, integrated and adapter callers.
+Reviewed `5598884f` through `c641f45d` and the final changes. Steering,
+motor and turning remain independent. Both controllers install the same
+seven [module combinations](../../site/guides/Navigator.md#choose-controller-modules).
+Share immutable settings. Save each installed peer once through its owner.
+Direct hosts save the separate peers and the accepted pose at the same
+frame boundary. See [upgrade a turning actor](../../MIGRATION.md#upgrade-a-turning-actor)
+before rebuilding a host.
 
-- **Replay.** Record each module once through Chronicler. Persist tuning,
-  active and pending targets with their own overrides, pause state and
-  deferred collision evidence. Follow the existing deep-record pattern.
-  After 5B each Navigator records its own installed turn once, alongside
-  the motor when present. Direct hosts record their peers separately.
-  Restore into existing shells. Keep clocks, callbacks and host
-  bindings local. Reject invalid or incompatible data before mutating
-  live actors. Verify JSON and standard-profile MemoryPack
-  from mid-turn, buffered and collision-veto checkpoints. Compare the next
-  accepted frame and completion order against uninterrupted runs.
-- **Cost.** Capture a committed baseline before each hot-path change.
-  Compare warmed complete fixed frames for one and 64 actors, with turning
-  disabled, idle, tracking, crossing the angle seam and repeatedly blocked.
-  Include ordinary walking and the [rotated swim control](done/benchmark-signal-evidence.md#trb-benchmark-024---check-swim-cost-at-a-quarter-turn).
-  Match traces, report time and allocations separately, and retain zero
-  warm allocations on existing paths. Investigate regressions before moving on.
-- **Host documentation.** Update [NavTurning](../site/guides/NavTurning.md),
-  [Navigator](../site/guides/Navigator.md), [NavMotor](../site/guides/NavMotor.md),
-  [Gravitas](../site/guides/Gravitas.md), [serialization](../site/guides/Serialization.md)
-  and affected API pages with each public change. Lead with runnable host
-  examples and explain units, defaults, frame ownership and rejection.
-  In [migration](../MIGRATION.md#unreleased), show old and new calls,
-  rebuild requirements, changed replay behavior and affected save schemas.
-- **Verification.** Use local LSF sources for coordinated development.
-  Run focused tests, then the Release and ReleaseLean matrix on Windows
-  and Linux. Build both library targets, enforce full raw coverage for core
-  and adapter, review complexity and build DocFX with warnings as errors.
-  Verify links and examples. Record outcomes here, route distinct findings
-  to the [issue tracker](issue-tracker.md) or [benchmark backlog](benchmark-signal-hardening-backlog.md),
-  and archive only after the final parity review.
+### Replay and acceptance
+
+Independent review and counterexamples on `c641f45d` exposed these cases.
+
+- [Final interpolation](../../../tests/Trailblazer.Tests/Navigation/Turning/TurnMode.Tests.cs)
+  could stall after a resolver left one raw bit. At 16 Hz a half step
+  stranded the planar successor. A one-bit fraction stranded either
+  dimension. A positive fraction now proposes the final snap within
+  0.0001°. A zero fraction holds. Only acceptance retires the goal.
+- [Parented spatial bodies](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.AcceptedMotion.Tests.cs)
+  could accept the full encoded rotation and never finish. A rotated
+  parent can round a goal away or round an intermediate pose onto it.
+  Check both outcomes. Retain the exact body rotation. A carrier or host
+  correction of 32 raw quaternion units still held the successor.
+- Standalone spatial and top-down hosts can pass the same evidence to
+  [CommitTurn](../../site/guides/NavTurning.md#when-the-host-rounds-rotations).
+  The turn knows which step would finish a request. This includes holding
+  an already aligned aim. Both the direct and integrated top-down paths
+  used to retry a hold that changed by one raw unit during conversion.
+- A derived spatial host could assign another actor's turn and change its
+  queue. Steering and turning now have the same installation boundary as
+  the motor. An external host failed to compile both assignments after the
+  change and retained independent queues when copying settings. The spatial
+  shortcut now keeps a nonidentity pose on idle frames like the planar one.
+- Saving a prepared spatial controller without Turning succeeded in both
+  transports. The controller now guards the frame independently. A direct
+  spatial motor and its handler also reject saves during traversal.
+  Rejected saves leave the frame usable. Validated loads keep the existing
+  [recovery rules](../../site/guides/Serialization.md#match-the-controller-installation).
+
+[Spatial](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.TurnReplay.Tests.cs)
+and [side-view](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.TurnReplay.cs)
+motorless runs restored before a collision report and again after a veto.
+Both matched uninterrupted poses and queue order. The spatial run also
+excluded deck travel from the collision heading.
+The restored shell's callback ran once. Gravitas replay covered a blocked
+[top-down turn](../../../tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs)
+and a vetoed [spatial wall clip](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.CollisionTurning.Tests.cs).
+JSON ran in both profiles and MemoryPack in Release. No record version changed
+in this phase.
+
+### Phase 8 frame costs
+
+Compared Windows .NET 10 Release builds with the same pinned dependencies
+(`dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`).
+A temporary host ran whole 32 Hz fixed frames for one and 64 actors.
+Each process checked 128 frames before timing. Each process pinned one thread.
+Four launches used ABBA and BAAB sample orders and reversed the scene
+order halfway through.
+Tiered compilation and concurrent GC were off. Each version ran six samples
+of 8,192 actor steps per core case per launch. Physics used four
+samples of 2,048 with one shared resolve per frame.
+
+The 25 cases against `c641f45d` matched 208,000 actor observations per run.
+Nine spatial controls against `5598884f` matched another 74,880. For the
+parented bodies, compare poses and separately require completion on the
+fixed build. All 25,427,968 timed actor steps across both sides allocated
+**0 B** after warmup. Setup for 64 idle spatial actors was unchanged from
+Phase 7. Against the start of the series, that fixture allocated 80 B more
+per actor at creation and the direct motor control allocated 64 B less.
+
+Median elapsed **ns per actor per frame**. Each pair is baseline / final.
+Cycle deltas use the median of four paired thread-cycle comparisons on
+the 64-actor batch. Another benchmark shared the machine. Times are
+descriptive. Recheck small differences on a quiet machine before changing
+a hot path.
+
+| Against | Fixed-frame workload | One | 64 | 64 cycles |
+| --- | --- | ---: | ---: | ---: |
+| Phase 7 | Spatial tracking at 4/s | 3660 / 3549 | 2542 / 2514 | +0.4% |
+| Phase 7 | Reject three spatial steps, accept one | 2545 / 2539 | 1522 / 1456 | −0.6% |
+| Phase 7 | Top-down tracking at 4/s | 2716 / 2689 | 1762 / 1755 | −0.7% |
+| Phase 7 | Top-down across ±π | 2827 / 2860 | 1795 / 1872 | −0.3% |
+| Phase 7 | Reject every top-down step | 2888 / 2664 | 1660 / 1637 | −1.0% |
+| Phase 7 | Direct side-view flip | 1083 / 1051 | 202 / 210 | +0.8% |
+| Phase 7 | Direct side-view blocked | 1146 / 1207 | 255 / 283 | +2.1% |
+| Phase 7 | Gravitas spatial turn | 18003 / 16540 | 13645 / 13996 | +0.5% |
+| Phase 7 | Same body under a 45° parent | 30157 / 27710 | 23426 / 22056 | −1.7% |
+| Start | Spatial idle | 1299 / 1303 | 517 / 567 | +5.9% |
+| Start | Disabled, alternating aim | 2004 / 1376 | 1140 / 640 | −44.2% |
+| Start | Track alternating Left and Right | 2487 / 1847 | 1686 / 1012 | −39.0% |
+| Start | Same inputs at ⅛ per step, matched | 3640 / 3255 | 2849 / 2215 | −19.8% |
+| Start | Alternate either side of Back | 3348 / 2335 | 2462 / 1409 | −39.0% |
+| Start | Block rightward travel | 2696 / 2349 | 1733 / 1439 | −16.6% |
+| Start | Walk forward | 1774 / 1740 | 998 / 973 | −7.1% |
+| Start | [Quarter-turn swim](benchmark-signal-evidence.md#trb-benchmark-024---check-swim-cost-at-a-quarter-turn) | 2802 / 2494 | 1918 / 1673 | −13.9% |
+
+- The [Phase 1 comparison](#phase-1-frame-costs) against a stale heading
+  cost 12.8% more time at 64 actors. For the same path, call `StopTurn()`
+  before each old input. This control matched rotation and completion on
+  every observed frame. All four launches used fewer cycles for that path.
+- A 64-actor idle repeat with 32,768 steps per sample changed −1.1% to
+  +1.0% in cycles. Identical builds varied −1.7% to 0%. The earlier +5.9%
+  did not repeat. A single paused top-down actor also changed sign on
+  longer samples (−2.2%, +1.3%, +9.1%, −3.0%). Keep these controls beside
+  the [spatial pause investigation](../benchmark-signal-hardening-backlog.md#trb-benchmark-032---isolate-a-paused-spatial-turn-on-one-actor).
+- The 64-actor blocked side-view repeat reversed to −2.9% through −0.6%.
+  Identical builds varied −1.7% to +1.2%. Spatial blocking, swimming
+  and idle frames also changed sign by run order against Phase 7.
+  No Phase 8 slowdown held across repeats. To recheck Gravitas, alternate
+  immediate Left and Right turns on kinematic spheres three units apart
+  with Turning alone, then add a fixed parent facing Forward + Right.
+
+### Remaining observations
+
+- Keep [032](../benchmark-signal-hardening-backlog.md#trb-benchmark-032---isolate-a-paused-spatial-turn-on-one-actor)
+  open for the inconclusive single-actor pause,
+  [033](../benchmark-signal-hardening-backlog.md#trb-benchmark-033---isolate-repeated-spatial-collision-vetoes)
+  for the accepted stationary retry cost (0.73 µs per 64 actors), and
+  [034](../benchmark-signal-hardening-backlog.md#trb-benchmark-034---isolate-spatial-alignment-cost)
+  for the optional 5° alignment check (about 11 µs per 64). The accepted
+  [direct side-view cost](#phase-5b-frame-costs) warrants another comparison
+  if either frame guard or the composition order changes.
+- [Top-down platform rotation](../2026-12-20-top-down-platforms-plan.md)
+  remains a distinct feature. Side-view keeps the collider upright. The
+  [Flow coverage race](../issue-tracker.md#trb-issue-169--flow-transition-race-can-miss-the-final-stale-check),
+  [steering investigation](../issue-tracker.md#trb-issue-170--compare-blocked-direct-only-spatial-steering-across-acquisition-modes)
+  and [physical exit callbacks](../issue-tracker.md#trb-issue-171--align-posture-requests-from-physical-exit-callbacks)
+  have separate owners and checks. [031](../benchmark-signal-hardening-backlog.md#trb-benchmark-031---remove-first-use-allocation-on-a-blocked-mantle)
+  retains the resolved mantle allocation evidence.
+
+### Phase 8 verification
+
+Built both library targets from the pinned sibling sources on Windows
+and Ubuntu under WSL. Counts below are per OS, with no skips.
+
+| Profile | Core | Gravitas adapter | Raw coverage in each assembly |
+| --- | ---: | ---: | --- |
+| Release | 4,797 | 261 | 100% lines, branches and executable methods |
+| ReleaseLean | 4,574 | 238 | 100% lines, branches and executable methods |
+
+Reviewed the [complexity exceptions](../../complexity-exceptions.md).
+Sharing the final-step test lowered planar clipping from 14 to 12.
+The tiny-fraction interpolation check rose from 8 to 12. Spatial save
+validation and adapter acceptance each added two points.
+
+The turning guide examples compiled in both profiles and the five complete
+examples ran. Formatting, DocFX with warnings as errors and the assembled
+Pages check passed (546 pages and 36 required files). Checked guides at
+390 and 1,280 pixels. Package promotion remains a separate release check.

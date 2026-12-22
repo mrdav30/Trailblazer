@@ -326,7 +326,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         if (rotation != target.RotationRadians)
         {
             // Custom hosts that opted out expect conversion checks only at a final goal.
-            bool final = PreparedTurnGoal == target.RotationRadians;
+            bool final = _turning!.ProposedGoal;
             if (!detect && !final)
                 return false;
             if (!IsRepresentedRotationAccepted(rotation))

@@ -112,7 +112,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
-    public void PendingTraversal_RejectsHandlerPopulationBeforeChangingControlOrComposition(bool memoryPack)
+    public void PendingTraversal_RejectsRecordingBeforeChangingControlOrComposition(bool memoryPack)
     {
         var source = new LocomotionHandler(LocomotionProfile.CreateCoreOnly()) { IsInControl = false };
         var record = SerializationUtility.SerializeRecord(source, memoryPack);
@@ -126,6 +126,8 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         TestWorld.Context.Simulate();
         Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
         Assert.True(handler.IsInControl);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(handler, memoryPack));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(motor, memoryPack));
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(handler, record, memoryPack));
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(motor, motorRecord, memoryPack));
         Assert.True(motor.TraversalInProgress);

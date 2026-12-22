@@ -41,6 +41,11 @@ installation. `TryReplaceNavigationProfile` changes body geometry and
 permissions without changing the set. It can retire a guide and reacquire from
 the new pose.
 
+Read the installed peers through `Steering`, `Motor` and `Turning`. Each
+controller owns its own instances. To give two guards the same turning speed,
+copy `Turning.Settings` between them. Their active and waiting targets stay
+independent.
+
 Check `Modules` before using a peer. A missing planar module throws on access.
 Spatial module properties return null, as they also do before setup. Guided
 commands need Steering. Locomotion commands need a Motor. Explicit turn requests
@@ -185,10 +190,17 @@ before changing host state, then
 the accepted values. Use the two-argument overload only if the entire proposed
 rotation was accepted.
 
+Some hosts convert world rotation through a parent transform. If that conversion
+rounds a final turn, remember the exact orientation submitted to physics. Pass
+`acceptedTurnProposal: true` only if the resolver returned that orientation
+(either quaternion sign) and no carrier rotation altered the voluntary proposal.
+Always pass the actual body rotation as `acceptedRotation`. Closeness alone
+cannot prove acceptance.
+
 Commit once. If submission fails, call `AbortFrameMotion()` before retrying.
-This discards the turn and queued motion. The host owns any external rollback. A
-movement observer that throws has already seen the accepted pose. Do not commit
-it again.
+This discards the proposal and queued motion. Active and buffered turn requests
+survive. The host owns any external rollback. A movement observer that throws
+has already seen the accepted pose. Do not commit it again.
 
 ## Follow an actor from a ferry to shore
 
@@ -1216,9 +1228,10 @@ hit. It is therefore not an interchangeable alias for `Navigator.Velocity`.
 For a spatial actor, queue a lift or push with `AddPositionDelta`. Use
 `AddLocomotionDisplacement` for the motor contribution. If a custom adapter
 resolves both together, call `CommitResolvedMotion` from its commit override
-with the accepted root position and accepted external displacement. This lets a
-rider keep a [blocked jump](NavMotor.md#retry-a-blocked-jump) even when the
-platform moves up.
+with the accepted root position, external displacement and
+[rotation](#resolve-a-spatial-turn). This lets a rider keep a
+[blocked jump](NavMotor.md#retry-a-blocked-jump) even when the platform moves
+up.
 
 Measuring velocity this way is compatible with lockstep when every peer uses the
 same authoritative positions, fixed timestep, and deterministic collision

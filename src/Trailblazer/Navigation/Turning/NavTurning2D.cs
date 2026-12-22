@@ -202,10 +202,12 @@ public sealed partial class NavTurning2D : IRecordable
     {
         if (fraction == Fixed64.One)
             return target;
+        if (fraction == Fixed64.Zero)
+            return rotation;
+        // A positive fraction can round the last increment to zero. Still
+        // propose the exact goal inside the arrival tolerance.
         var difference = NavigationPose2D.WrapDelta(target - rotation);
         var step = difference * fraction;
-        if (step == Fixed64.Zero)
-            return rotation;
         return FixedMath.Abs(difference - step) <= TurnSettings.ArrivalRadians
             ? target : NavigationPose2D.WrapRadians(rotation + step);
     }
@@ -243,6 +245,16 @@ public sealed partial class NavTurning2D : IRecordable
     {
         RequireMode(NavigationMode2D.TopDown);
         Accept(NavigationPose2D.WrapRadians(acceptedRotationRadians));
+    }
+
+    /// <summary>Commits a top-down turn through a host with a lossy angle format.</summary>
+    /// <remarks>Supply the actual angle. Set <paramref name="acceptedTurnProposal"/> only when the
+    /// host accepted the exact encoded proposal and no additional rotation intervened.</remarks>
+    public void CommitTurn(Fixed64 acceptedRotationRadians, bool acceptedTurnProposal)
+    {
+        // Match Navigator2D's final-step check. An intermediate proposal
+        // can itself round onto the target, so keep the actual angle then.
+        CommitTurn(acceptedTurnProposal && ProposedGoal ? _proposal : acceptedRotationRadians);
     }
 
     /// <summary>Commits the accepted nonzero horizontal facing independently of translation.</summary>

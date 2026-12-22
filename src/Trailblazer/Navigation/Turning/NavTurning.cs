@@ -115,6 +115,7 @@ public partial class NavTurning : IRecordable
     /// Call once per fixed simulation step with authoritative transform snapshots.
     /// Host presentation interpolation is separate and must not be fed back into these inputs.
     /// </remarks>
+    /// <returns>True for an active turn. Otherwise the output holds the supplied rotation.</returns>
     public bool TrySimulateTurn(
         Vector3d position,
         Vector3d lastPosition,
@@ -124,7 +125,7 @@ public partial class NavTurning : IRecordable
     {
         var proposal = PrepareTurn(position, lastPosition, forward, rotation);
         bool turning = _step is TurnStep.Active or TurnStep.Start;
-        appliedRotation = turning ? proposal : FixedQuaternion.Identity;
+        appliedRotation = proposal;
         Accept(proposal);
         return turning;
     }

@@ -12,6 +12,79 @@ namespace Trailblazer.Gravitas.Tests;
 
 public sealed class GravitasNavigator3DAcceptedMotionTests
 {
+    [Fact]
+    public void ParentRoundingCanLandAnIntermediateProposalExactlyOnTheGoal()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        var close = new FixedQuaternion(default, Fixed64.FromRaw(1), default, Fixed64.One);
+        using var actor = world.CreateActor(rotation: FixedQuaternion.FromDirection(Vector3d.Right), modules: NavigatorModules.Turning);
+        var turn = actor.Navigator.Turning!;
+        turn.Settings = TurnSettings.Immediate;
+        turn.RequestTurnDirection(actor.Navigator.Forward, Vector3d.Forward);
+        world.Prepare(actor);
+        actor.Body.RotationTransform.LocalRotation = close;
+        world.Resolve(actor);
+        Assert.False(turn.TargetReached);
+        var parent = new FixedTransform(Vector3d.Zero,
+            new FixedQuaternion(Fixed64.Half, Fixed64.Half, Fixed64.Half, Fixed64.Half), Vector3d.One);
+        Assert.True(actor.Body.RotationTransform.TrySetParentKeepingWorld(parent));
+        turn.Settings = TurnSettings.AngularSpeed(Fixed64.Zero);
+        Assert.Equal(close, actor.Navigator.Rotation);
+        world.Step(actor);
+        Assert.Equal(FixedQuaternion.Identity, actor.Body.Rotation);
+        Assert.Equal(actor.Body.Rotation, actor.Navigator.Rotation);
+        Assert.True(turn.TargetReached);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ParentedTurnAcceptsTheRepresentedWorldRotationBeforeItsSuccessor(bool carrier)
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = world.CreateActor(rotation: FixedQuaternion.Identity, modules: NavigatorModules.Turning);
+        var parent = new FixedTransform(Vector3d.Zero,
+            FixedQuaternion.FromDirection(Vector3d.Right + Vector3d.Forward), Vector3d.One);
+        var transform = actor.Body.RotationTransform;
+        Assert.True(transform.TrySetParentKeepingWorld(parent));
+        var navigator = actor.Navigator;
+        var turn = navigator.Turning!;
+        turn.Settings = TurnSettings.Immediate;
+        turn.RetargetTurnDirection(navigator.Forward, Vector3d.Right);
+        turn.RequestTurnDirection(navigator.Forward, Vector3d.Left);
+
+        // Both a rotating deck and a host correction can land within alignment
+        // tolerance without actually accepting the voluntary world goal.
+        var nudge = new FixedQuaternion(default, Fixed64.FromRaw(32), default, Fixed64.One);
+        if (carrier)
+            navigator.ApplyRotationDelta(nudge);
+        world.Prepare(actor);
+        if (!carrier)
+            transform.LocalRotation *= nudge;
+        world.Resolve(actor);
+        Assert.True(NavTurning.IsAligned(navigator.Forward, Vector3d.Right));
+        Assert.False(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+
+        if (carrier)
+            navigator.ApplyRotationDelta(-FixedQuaternion.Identity);
+        world.Prepare(actor);
+        // Converting to local space and back rounds a few low bits of this quarter turn.
+        var represented = transform.WorldRotation;
+        Assert.NotEqual(turn.TargetRotation, represented);
+        world.Resolve(actor);
+        Assert.Equal(represented, actor.Body.Rotation);
+        Assert.Equal(actor.Body.Rotation, navigator.Rotation);
+        Assert.True(NavTurning.IsAligned(navigator.Forward, Vector3d.Right));
+        Assert.True(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+
+        world.Step(actor);
+        Assert.True(NavTurning.IsAligned(navigator.Forward, Vector3d.Left));
+        Assert.True(turn.TargetReached);
+        Assert.False(turn.HasPendingTurn);
+    }
+
     [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK

@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Upgrade a turning actor
+
+Rebuild hosts and the Gravitas adapter against the same core, then upgrade all
+lockstep peers together. Start a fresh replay. For a host moving from 2.0.0,
+recreate snapshots with spatial turns or planar controllers. The table describes
+the current records. Earlier development builds that already write these
+versions need no further schema change for the final turning fixes.
+
+| Owner                | What to restore                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standalone turn      | Version 2 for the same dimension and mode, plus the host's accepted pose and clock.                                                                                 |
+| Spatial `Navigator`  | Controller version 11. The loader also accepts version 10. A supplied `Turning` child must be version 2. A partial load can omit it.                                |
+| Planar `Navigator2D` | Controller version 6 with the same installed modules. Supply `FaceMovement` and turn version 2 when Turning is installed, motor version 16 when Motor is installed. |
+| Direct `NavMotor2D`  | Version 16. Save a separate turn only if the host uses one.                                                                                                         |
+
+Save after committing or aborting. A spatial Navigator now rejects a save during
+a prepared frame even without Turning. The same applies to a spatial motor and
+handler during traversal. Restore a controller once through its
+[owning shell](site/guides/Serialization.md#match-the-controller-installation).
+
+- **Spatial subclasses.** Replace reads of `_steering`, `_turning` and `_motor`
+  with `Steering`, `Turning` and `Motor`. Replace field assignments with
+  [module selection](#choose-which-controller-modules-to-install). To share
+  tuning, copy `Turning!.Settings = other.Turning!.Settings` between actors that
+  have Turning installed. Each keeps its own queue.
+- **Full acceptance.** When `NavTurning.TrySimulateTurn` returns false, the
+  output now keeps the input rotation. Replace any identity sentinel check with
+  the returned boolean.
+- **Lossy transforms.** Direct top-down and spatial hosts can now pass
+  [proof of unchanged acceptance](site/guides/NavTurning.md#when-the-host-rounds-rotations)
+  to `CommitTurn`. Keep the single-argument call for a deflected pose.
+- **Replay order.** An interpolated turn can now finish the final 0.0001° when
+  its positive step fraction produces a zero increment. A parented Gravitas body
+  can also finish a turn after a world-to-local rounding change. Either fix can
+  release a queued successor that previously waited indefinitely.
+
 ### Choose speed from the current guided heading
 
 Existing callers keep their requested rates. To wait for alignment at a corner,
@@ -140,35 +176,38 @@ pose and rejecting a small final step can delay a successor.
 
 ### Compose planar turning with movement
 
-Replace `NavigationMotorSettings2D.TopDown(speed, turnRateRadians)` with
-`NavigationMotorSettings2D.TopDown(speed)`. The `TurnRateRadians` property,
-`NavMotor2D.Turning` and `NavMotor2D.FaceMovement` are gone.
+For a 2.0.0 top-down actor, replace
+`new NavigationMotorSettings2D(speed, turnRateRadians, Fixed64.Zero, Fixed64.Zero)`
+with `NavigationMotorSettings2D.TopDown(speed)`. Move the old `TurnRateRadians`
+value to the actor's turn after construction. Side-view actors
+[use their own factory](#check-falling-speed-and-replay) and flip immediately.
 
-- **Navigator or Gravitas.** Use `navigator.Turning.Settings` and
-  `navigator.FaceMovement`. Set `TurnSettings.AngularSpeed(turnRateRadians)` for
-  the former top-down rate. Send `TrekRequest2D.Facing` to track a moving
-  target. Ordinary travel waits for active and buffered goals to finish.
+- **Navigator or Gravitas.** Set
+  `navigator.Turning.Settings = TurnSettings.AngularSpeed(turnRateRadians)`.
+  Send `TrekRequest2D.Facing` to track a moving target. Travel can continue.
+  Automatic facing waits for active and buffered goals to finish.
 - **Motor alone.** Resolve orientation in the host. Top-down holds its angle
   until the accepted pose changes. Side-view keeps its sign unless a grip takes
   control or you call `CommitFrameMotion(result, acceptedFacing)`.
-- **Motor and turn.** Replace `motor.Turning` with a separate
-  `new NavTurning2D(context, mode)`. Set top-down speed to `Fixed64.One` radian
-  per second with `TurnSettings.AngularSpeed(Fixed64.One)` to match a former
-  profile-free motor. The default zero rate matches a default profile or
-  Navigator.
+- **Motor and turn.** Create a separate `new NavTurning2D(context, mode)`. Set
+  its top-down speed with `TurnSettings.AngularSpeed(turnRateRadians)`.
   [Prepare both, resolve once and commit both](site/guides/NavTurning.md#turn-with-planar-motion).
   Pass `input.Facing` and `motor.PreparedTravelHeading` to `PrepareTurn`. Omit
   the heading to disable automatic travel turns.
+
+For development builds that used `TopDown(speed, turnRateRadians)`, remove the
+second argument. Move `motor.Turning` and `motor.FaceMovement` to the Navigator
+or manage them in the host. To match the former profile-free motor, use
+`TurnSettings.AngularSpeed(Fixed64.One)`. The default top-down rate is zero.
 
 Rebuild all peers and adapters together. Regenerate replay baselines. In both
 dimensions a zero-rate frame aim now preserves active and buffered requests.
 Discard outstanding proposals after a world reset, even if the frame number
 still matches.
 
-Recreate planar snapshots. `NavMotor2D` schema 16 records movement without a
-turn queue. `Navigator2D` schema 6 requires `FaceMovement` and a version 2
-`Turning` child beside `Motor`. Save and restore the controller once, or save
-standalone peers separately at the same fixed-frame boundary.
+Use the [record for the installed modules](#upgrade-a-turning-actor). Save and
+restore the controller once, or save standalone peers separately at the same
+fixed-frame boundary.
 
 ### Aim a planar actor without a controller
 
@@ -192,7 +231,10 @@ replay order. The turn record migration above applies.
   `Rotation`. Replace a pose overwrite and `CommitResolvedMotion(root, carry)`
   with `CommitResolvedMotion(root, carry, acceptedRotation, notifyCollision)`.
   Report a collision at commit or afterward. Call `AbortFrameMotion()` if
-  submission fails. `GravitasNavigator3D` already handles these steps.
+  submission fails. Recompile even if already using that overload. Its new
+  optional `acceptedTurnProposal` argument defaults to false. Only
+  [lossy pose adapters](site/guides/Navigator.md#resolve-a-spatial-turn) need to
+  supply it. `GravitasNavigator3D` already handles these steps.
 - Standalone hosts can keep `TrySimulateTurn` for full acceptance. Supply a
   nonzero pose, using `FixedQuaternion.Identity` for no rotation. For partial
   acceptance,
@@ -523,7 +565,8 @@ motor.FinalizeTraversal(position, previous, rotation, contact, foot,
 
 Spatial Navigator adapters that put the entire resolved movement in
 `_positionDelta` should instead call
-`CommitResolvedMotion(position, liftTravel)` in their commit override. See
+`CommitResolvedMotion(position, liftTravel, acceptedRotation)` in their commit
+override. See
 [committed motion](site/guides/Navigator.md#committed-motion-and-locomotion-state).
 
 A rejected jump no longer spends a spatial launch. Settings-only side-view jumps

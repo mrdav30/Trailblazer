@@ -11,6 +11,27 @@ namespace Trailblazer.Tests.Navigation.Turning;
 public sealed class NavTurning2DTests
 {
     [Fact]
+    public void AnEncodedIntermediateCanReachTheGoalButANearbyDeflectionStillRetries()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.Immediate };
+        turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
+        var goal = turn.PrepareTurn(Fixed64.Zero);
+        var close = goal - Fixed64.MinIncrement;
+        turn.CommitTurn(close, acceptedTurnProposal: false);
+        Assert.False(turn.TargetReached);
+
+        turn.Settings = TurnSettings.AngularSpeed(Fixed64.Zero);
+        Assert.Equal(close, turn.PrepareTurn(close));
+        turn.CommitTurn(goal, acceptedTurnProposal: true);
+        Assert.True(turn.TargetReached);
+        Assert.Equal(goal, turn.PrepareTurn(goal));
+        turn.CommitTurn(close, acceptedTurnProposal: true);
+        Assert.False(turn.HasPendingTurn);
+        Assert.True(turn.TargetReached);
+    }
+
+    [Fact]
     public void IdleTurnsAndColliderPosesAgreeAtBothEndsOfTheAngleInterval()
     {
         using var context = TrailblazerWorldContext.CreateOwned();

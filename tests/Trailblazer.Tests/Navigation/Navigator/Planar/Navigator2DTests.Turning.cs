@@ -123,11 +123,13 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         var turn = host.Turning;
-        turn.Settings = TurnSettings.AngularSpeed(Fixed64.One);
+        var direct = new NavTurning2D(context, NavigationMode2D.TopDown);
+        turn.Settings = direct.Settings = TurnSettings.AngularSpeed(Fixed64.One);
         turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
+        direct.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
         Frame();
         Assert.False(turn.TargetReached);
-        turn.Settings = TurnSettings.Immediate;
+        turn.Settings = direct.Settings = TurnSettings.Immediate;
         Frame();
         Assert.True(turn.TargetReached);
         Assert.Equal(turn.TargetRotationRadians - Fixed64.MinIncrement, host.Pose.RotationRadians);
@@ -136,12 +138,40 @@ public sealed partial class Navigator2DTests
         {
             context.Simulate();
             host.PrepareFrameMotion();
+            Assert.Equal(host.Request.Target.RotationRadians, direct.PrepareTurn(host.Pose.RotationRadians));
             var projected = host.Request.Target.RotationRadians - Fixed64.MinIncrement;
             host.RepresentedRotation = projected;
             host.Accept(host.Pose.Center, projected);
+            direct.CommitTurn(projected, acceptedTurnProposal: true);
             host.CommitFrameMotion();
             context.LateSimulate();
+            Assert.Equal(turn.TargetReached, direct.TargetReached);
         }
+    }
+
+    [Fact]
+    public void AnEncodedAlignedHoldKeepsTheBodyAngleWithoutStartingACorrection()
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter) { DetectClipping = true };
+        var direct = new NavTurning2D(context, NavigationMode2D.TopDown);
+        direct.Settings = host.Turning.Settings = TurnSettings.Immediate;
+        var aim = new Vector2d(Fixed64.One, Fixed64.FromFraction(1, 10000));
+        context.Simulate();
+        host.PrepareFrameMotion(new TrekRequest2D(null, false, aim));
+        Assert.Equal(Fixed64.Zero, host.Request.Target.RotationRadians);
+        Assert.Equal(Fixed64.Zero, direct.PrepareTurn(Fixed64.Zero, aim));
+        var encoded = Fixed64.MinIncrement;
+        host.RepresentedRotation = encoded;
+        host.Accept(host.Pose.Center, encoded);
+        host.CommitFrameMotion();
+        direct.CommitTurn(encoded, acceptedTurnProposal: true);
+        context.LateSimulate();
+        Assert.Equal(encoded, host.Pose.RotationRadians);
+        Assert.True(host.Turning.TargetRotationRadians > encoded);
+        Assert.Equal(host.Turning.TargetRotationRadians, direct.TargetRotationRadians);
+        Assert.True(host.Turning.TargetReached);
+        Assert.True(direct.TargetReached);
     }
 
     [Fact]

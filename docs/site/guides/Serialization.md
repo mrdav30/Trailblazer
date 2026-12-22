@@ -68,6 +68,11 @@ paused turn keeps its queue. A controller without turning saves no turn or
 `FaceMovement` policy. Restore into the existing host and retain its propulsion
 callback locally.
 
+Finish or abort all prepared frames before saving, even for a vehicle with only
+steering. A rejected save leaves the submission available to commit. When
+composing standalone peers, capture each once alongside the host pose at that
+same frame boundary.
+
 Bind [`SelectGuidedRate`](Navigator.md#choose-speed-on-a-guided-leg) on the
 restore shell if the host controls speed. Population keeps the shell's callback.
 A spatial trek saves its requested rate even if the last step selected
@@ -166,8 +171,8 @@ same deterministic timestep. The turning controller's context, body-radius
 threshold, and `CanTurnOnCollision` predicate remain shell-owned; the callback
 is not serialized. Restoring a collision signal does not bypass that predicate.
 
-Finish or abort traversal before loading a spatial `NavMotor` or its
-`LocomotionHandler` directly. Loading either while motion is pending throws
+Finish or abort traversal before saving or loading a spatial `NavMotor` or its
+`LocomotionHandler` directly. Recording either while motion is pending throws
 `InvalidOperationException` before changing live state. A full `Navigator`
 restore validates the snapshot before discarding the pending request.
 
@@ -305,12 +310,13 @@ turn module of the same mode with the intended world clock. The version 2 planar
 turn record stores the planar mode, turning mode, rate, enabled state, active
 and buffered targets, their separate speed overrides and any deferred
 [collision displacement](NavTurning.md#collision-driven-turning). Side-view
-stores only horizontal movement. The Navigator keeps the last movement available
-for post-commit reports. The host supplies the radius, clock and
-`CanTurnOnCollision` predicate again. Proposals stay local. A rejected load
-leaves the live requests intact. Spatial and planar turn records are distinct.
-Recreate version 1 snapshots. Side-view accepts only immediate turning with a
-zero stored rate.
+stores only horizontal movement. The Navigator keeps the last accepted travel so
+a call to `NotifyCollision()` just after loading can report that step. If the
+collision was already reported, let the saved turn retry it. The host supplies
+the radius, clock and `CanTurnOnCollision` predicate again. Proposals stay
+local. A rejected load leaves the live requests intact. Spatial and planar turn
+records are distinct. Recreate version 1 snapshots. Side-view accepts only
+immediate turning with a zero stored rate.
 
 ## Standalone planar motor records
 

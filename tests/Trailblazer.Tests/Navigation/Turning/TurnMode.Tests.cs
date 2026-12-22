@@ -8,6 +8,76 @@ namespace Trailblazer.Tests.Navigation.Turning;
 
 public class TurnModeTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(16)]
+    [InlineData(8L << 32)] // Half the remaining angle per step at 16 Hz.
+    public void PlanarFinalBitWaitsForAnEnabledAcceptedStepBeforeTheSuccessor(long rawRate)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.Immediate };
+        var close = Fixed64.HalfPi - Fixed64.FromRaw(1);
+        turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
+        turn.PrepareTurn(Fixed64.Zero);
+        turn.CommitTurn(close);
+        turn.RequestTurnDirection(close, Vector2d.Right, Fixed64.Pi * 16);
+        turn.Settings = TurnSettings.Interpolated(Fixed64.FromRaw(rawRate));
+        bool enabled = rawRate >= 16;
+        Assert.Equal(enabled ? Fixed64.HalfPi : close, turn.PrepareTurn(close));
+        turn.CommitTurn(close);
+        Assert.False(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+        turn.TrySimulateTurn(close, out var next);
+        Assert.Equal(enabled, turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+        turn.TrySimulateTurn(next, out next);
+        Assert.Equal(enabled ? Fixed64.Zero : close, next);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(16)]
+    [InlineData(8L << 32)]
+    public void SpatialFinalBitWaitsForAnEnabledAcceptedStepBeforeTheSuccessor(long rawRate)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var turn = new NavTurning(context, Fixed64.One) { Settings = TurnSettings.Immediate };
+        var close = new FixedQuaternion(default, Fixed64.FromRaw(1), default, Fixed64.One);
+        var forward = close.Rotate(Vector3d.Forward);
+        turn.RequestTurnDirection(Vector3d.Right, Vector3d.Forward);
+        turn.PrepareTurn(default, default, Vector3d.Right, FixedQuaternion.FromDirection(Vector3d.Right));
+        turn.CommitTurn(close);
+        turn.RequestTurnDirection(forward, Vector3d.Left, Fixed64.One);
+        turn.Settings = TurnSettings.Interpolated(Fixed64.FromRaw(rawRate));
+        bool enabled = rawRate >= 16;
+        Assert.Equal(enabled ? FixedQuaternion.Identity : close, turn.PrepareTurn(default, default, forward, close));
+        turn.CommitTurn(close);
+        Assert.False(turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+        turn.TrySimulateTurn(default, default, forward, close, out var next);
+        Assert.Equal(enabled, turn.TargetReached);
+        Assert.True(turn.HasPendingTurn);
+        turn.TrySimulateTurn(default, default, next.Rotate(Vector3d.Forward), next, out next);
+        Assert.Equal(enabled ? FixedQuaternion.FromDirection(Vector3d.Left) : close, next);
+    }
+
+    [Fact]
+    public void SmallRepresentableFractionAdvancesWithoutSnappingADistantGoal()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var turn = new NavTurning(context, Fixed64.One);
+        var heading = Vector3d.Forward;
+        turn.RequestTurnDirection(heading, Vector3d.Right, Fixed64.FromFraction(1, 10000));
+        var next = turn.PrepareTurn(default, default, heading, FixedQuaternion.Identity);
+        turn.CommitTurn(next);
+        Assert.True(next.Rotate(heading).X > Fixed64.Zero);
+        Assert.False(turn.TargetReached);
+    }
+
     [Fact]
     public void HalfTurnTieIsIndependentOfModeAndQuaternionSign()
     {

@@ -29,6 +29,10 @@ public abstract partial class Navigator
     {
         RequireOutsideFrame();
         bool isLoading = chronicler.Mode == SerializationMode.Loading;
+        // A validated load can retire a proposal. Saving must never capture
+        // one, including on shells with no turn or motor to guard the frame.
+        ChronicleGuard.ThrowIfTrue(!isLoading && HasPreparedFrame,
+            message: "Commit or abort the prepared frame before saving the Navigator.");
         int schemaVersion = isLoading ? 0 : CurrentSerializationSchemaVersion;
         var navigationProfileRecord = isLoading
             ? new NavigationAgentProfileRecord()

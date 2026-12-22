@@ -1,9 +1,9 @@
 # Top-Down Platforms
 
 **Planned.** A guard standing on a rotating deck should ride with it
-while watching a fixed target. Start after
-[turning Phase 5B](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5b--compose-independent-motors-and-turns)
-establishes how to combine movement and orientation. P1–P3 can proceed
+while watching a fixed target.
+[Turning Phase 5B](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5b--compose-independent-motors-and-turns)
+established how to combine movement and orientation. P1–P3 can proceed
 independently of standalone steering and optional controller installation.
 
 **Deliver independent attachment, carry and optional inherited yaw.**

@@ -22,9 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
-  - Both Navigators can choose a guided motor rate from the sampled heading.
-    Phase 8 reviews replay, cost and migration across the complete feature.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.
@@ -49,6 +46,12 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Deterministic Turning and Dimensional Parity](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
+  - Aim independently or combine steering, motor and turning on either
+    Navigator. A blocked turn retries before its successor. The
+    [final review](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-8--verify-replay-cost-and-migration)
+    covers replay, measured costs and migration.
 
 - [Standalone NavSteering2D and Spatial Steering Parity](done/2026-12-20-standalone-navsteering2d-plan.md)
   - Standalone and installed sessions follow the same routes, protect accepted

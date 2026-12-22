@@ -68,6 +68,11 @@ paused turn keeps its queue. A controller without turning saves no turn or
 `FaceMovement` policy. Restore into the existing host and retain its propulsion
 callback locally.
 
+Bind [`SelectGuidedRate`](Navigator.md#choose-speed-on-a-guided-leg) on the
+restore shell if the host controls speed. Population keeps the shell's callback.
+A spatial trek saves its requested rate even if the last step selected
+Stationary. Supply planar input again on the next step.
+
 A spatial partial load can omit a module payload while keeping that module
 installed. A controller without steering writes no `PathSession`. The planar
 record requires every installed motor and turn. Without a motor, it stores the

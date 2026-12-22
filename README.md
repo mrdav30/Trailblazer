@@ -18,7 +18,9 @@ games and simulations. Plan routes, run a motor directly, or
 - Guide walking, flying, and swimming agents on the same map.
 - [Follow a route with your own vehicle controller](https://mrdav30.github.io/Trailblazer/guides/NavSteering.html).
 - [Aim a turret or turn a character](https://mrdav30.github.io/Trailblazer/guides/NavTurning.html)
-  without a map or motor.
+  without a map or motor. On a route,
+  [turn before moving](https://mrdav30.github.io/Trailblazer/guides/NavTurning.html#turn-before-moving)
+  at each corner.
 - Use your own collision resolver or connect Gravitas for 2D and 3D movement.
 
 ## Install

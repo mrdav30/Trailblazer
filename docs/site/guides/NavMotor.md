@@ -88,11 +88,17 @@ radians. `motor.Pose` and `motor.Velocity` describe committed motion. Velocity
 is the accepted displacement divided by the prepared step, in world units per
 second. A null `Move` requests a stop. The motor stops immediately by default or
 brakes with [gradual movement](Navigator.md#tune-planar-movement). Jump and
-descent inputs still apply where supported. A direct motor leaves `Facing`
-intent to you. Top-down holds the last angle until you supply a different
-resolved pose. In side-view, pass the accepted horizontal sign to
-`CommitFrameMotion(result, sign)` or omit it to keep facing. A prepared grip
-overrides that sign.
+descent inputs still apply where supported.
+
+When you [turn before moving](NavTurning.md#turn-before-moving), allow room to
+brake. Stationary caps planar Move at zero immediately. A spatial walker can
+keep moving while it decelerates. For gradual braking on a direct planar motor,
+release the stick at Fast. On a Navigator a null move follows any active guide.
+
+A direct motor leaves `Facing` intent to you. Top-down holds the last angle
+until you supply a different resolved pose. In side-view, pass the accepted
+horizontal sign to `CommitFrameMotion(result, sign)` or omit it to keep facing.
+A prepared grip overrides that sign.
 
 For a shared physics world, prepare all motors, resolve once, then commit every
 accepted result within the same context frame. Call `AbortFrameMotion()` if the

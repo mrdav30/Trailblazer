@@ -162,6 +162,12 @@ public sealed partial class Navigator2DTests
             .Should().Be(NavigationGuideStatus.Pending);
         context.Guides.Scheduler.RetainedRequestCount.Should().Be(1);
         object pending = SerializationUtility.SerializeRecord(navigator, memoryPack);
+        int selections = 0;
+        navigator.SelectGuidedRate = (_, rate) =>
+        {
+            Assert.Equal(TrekRate.Fast, rate);
+            return ++selections == 1 ? TrekRate.Stationary : rate;
+        };
         SerializationUtility.PopulateRecord(navigator, pending, memoryPack);
         navigator.MovementGroupId.Should().Be(7);
         navigator.AcquisitionMode.Should().Be(NavigationAcquisitionMode.Scheduled);
@@ -170,6 +176,7 @@ public sealed partial class Navigator2DTests
             Step();
         navigator.HasArrived.Should().BeTrue();
         navigator.Pose.Center.Should().Be(Vector2d.Right);
+        Assert.Equal(5, selections);
         object arrived = SerializationUtility.SerializeRecord(navigator, memoryPack);
         SerializationUtility.PopulateRecord(navigator, arrived, memoryPack);
         navigator.HasArrived.Should().BeTrue();

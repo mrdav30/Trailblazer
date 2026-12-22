@@ -17,6 +17,26 @@ namespace Trailblazer.Navigation;
 /// <content>Builds movement requests, applies route constraints and coordinates guided transitions.</content>
 public abstract partial class Navigator
 {
+    private Func<Vector3d, TrekRate, TrekRate>? _selectGuidedRate;
+
+    /// <summary>Chooses this step's motor rate from the world-space steering heading and requested rate.</summary>
+    /// <remarks>
+    /// Optional host binding for controllers with steering and a motor. Called at most once on a nonzero
+    /// guided leg before movement is prepared. Read the accepted pose and return a valid rate without
+    /// mutating the simulation. Stationary keeps the heading available for turning. The binding is not saved.
+    /// </remarks>
+    public Func<Vector3d, TrekRate, TrekRate>? SelectGuidedRate
+    {
+        get => _selectGuidedRate;
+        set
+        {
+            Steering?.RequireOutsideSampling();
+            RequireIdleGuidance();
+            GuidedRate.RequireModules(Modules);
+            _selectGuidedRate = value;
+        }
+    }
+
     private NavMotor RequireMotor() =>
         Motor ?? throw new InvalidOperationException("This Navigator has no motor.");
 

@@ -105,6 +105,37 @@ Planar preparation spends the fixed step even after abort. Spatial hosts retain
 the option to prepare again after consumption and to commit external motion
 without a simulation proposal. A second commit of the same proposal is invalid.
 
+## Choose speed on a guided leg
+
+To [turn before moving](NavTurning.md#turn-before-moving) at a corner, set
+`SelectGuidedRate` on either Navigator with steering and a motor. The controller
+samples once, asks for a rate and prepares the motor. Turning is optional. You
+can also use the callback to slow a vehicle approaching a hazard.
+
+- **Input.** The first argument is the remaining planar leg vector or the
+  spatial steering heading. Its length can vary. The second is the requested
+  rate. Planar input defaults to Fast. Pass a rate when starting a spatial trek
+  because its default is Stationary.
+- **Timing.** Expect at most one call per preparation on a nonzero guided leg.
+  Waiting for a route, holding an action at its source and accepting a source
+  anchor can all produce no heading. The planar sweep can still reject the
+  proposed step. A call does not guarantee progress.
+- **Result.** Return a valid `TrekRate` for this step. Stationary leaves the
+  heading available for turning. Keep the function deterministic and free of
+  side effects. Never advance steering or change the route inside it. Set the
+  callback to null between frames to resume normal rate selection.
+
+A speed choice cannot freeze the body. Account for
+[braking](NavMotor.md#drive-a-planar-motor-directly), gravity and carrier
+motion. Commit the accepted pose even on a hold. A push can change occupancy. A
+guide can retire a waypoint already within reach, and an authored action still
+needs explicit completion. For exact ordinary A* corners in 3D, set
+`navigator.Steering!.WaypointTolerance = Fixed64.Zero`.
+
+[Without a motor](#drive-a-vehicle-without-a-motor), return zero from
+`HostDisplacement` to hold. Check the supplied spatial heading or the planar
+`Steering.PreparedHeading` inside that callback.
+
 ## Report a collision
 
 After committing the resolved pose, call

@@ -172,7 +172,7 @@ public partial class NavTurning : IRecordable
     private static Fixed64 ClampOverride(Fixed64? interpolation) =>
         FixedMath.Min(TurnSettings.OverrideRate(interpolation), Fixed64.One);
 
-    /// <summary>Whether two nonzero directions differ by more than the minimum angle in degrees.</summary>
+    /// <summary>Whether two nonzero directions differ by more than the nonnegative minimum angle in degrees.</summary>
     public static bool NeedsTurn(
         Vector3d currentForward,
         Vector3d targetDirection,
@@ -181,7 +181,7 @@ public partial class NavTurning : IRecordable
         && !aligned;
 
     /// <summary>
-    /// Checks two nonzero directions against a tolerance in degrees, independent of turn requests.
+    /// Checks two nonzero directions against a nonnegative tolerance in degrees, independent of turn requests.
     /// Supply the last accepted forward vector. The default is the request threshold.
     /// </summary>
     public static bool IsAligned(
@@ -195,6 +195,7 @@ public partial class NavTurning : IRecordable
         if (forward == Vector3d.Zero || target == Vector3d.Zero)
             return false;
 
+        ChronicleGuard.ThrowIfArgument(tolerance < Fixed64.Zero, nameof(tolerance));
         forward = forward.Normalized;
         target = target.Normalized;
         var dot = Vector3d.Dot(forward, target);

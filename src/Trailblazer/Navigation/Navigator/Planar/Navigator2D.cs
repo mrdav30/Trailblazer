@@ -239,7 +239,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                         carrierSampled = _binding.Mode == NavigationMode2D.SideView;
                         if (carrierSampled)
                             _motor.PreparedCarry = ReadCarrierDisplacement();
-                        center = Steering.PrepareSolid(new MotorTravel(_motor, input.Rate, _context.DeltaTime),
+                        center = Steering.PrepareSolid(new MotorTravel(this, input.Rate),
                             _motor.PreparedCarry != Vector2d.Zero);
                         _motor.TravelHeading = Steering.PreparedHeading;
                     }
@@ -510,6 +510,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             return;
         ChronicleGuard.ThrowIfTrue(Busy, message: "Cannot dispose during a frame operation.");
         _disposed = true;
+        _selectGuidedRate = null;
         _context.World.OnReset -= ResetNavigation;
         _resetHook.Dispose();
         ResetNavigation();

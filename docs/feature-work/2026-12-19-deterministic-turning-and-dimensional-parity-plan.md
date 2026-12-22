@@ -1,10 +1,8 @@
 # Deterministic Turning and Dimensional Parity
 
-**[Phase 6](#phase-6--respond-to-accepted-collision-motion) complete.**
-Next, [prove the host workflows](#phase-7--prove-the-host-workflows) using
-[standalone steering](done/2026-12-20-standalone-navsteering2d-plan.md),
-[optional modules](../site/guides/Navigator.md#choose-controller-modules)
-and [collision turns](../site/guides/NavTurning.md#collision-driven-turning).
+**[Phase 7](#phase-7--prove-the-host-workflows) complete.**
+Next, [verify replay, cost and migration](#phase-8--verify-replay-cost-and-migration)
+across the complete turning feature.
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -838,18 +836,86 @@ Pages check verified 545 rendered pages and 36 required files.
 
 ## Phase 7 — Prove the host workflows
 
-Use the existing test projects for end-to-end examples. Run the
-[turn-before-moving workflow](#turn-before-moving) through direct requests
-and guided controllers. Include a route corner, scheduled waiting, an
-explicit facing override, loss of alignment and recovery. Verify that
-turning alone consumes no guide step or authored action. Check accepted
-movement and occupancy when the host pushes an actor during a hold.
+The [host chooses when to drive](../site/guides/NavTurning.md#turn-before-moving).
+The same [rate selector](../site/guides/Navigator.md#choose-speed-on-a-guided-leg)
+works with steering and a motor on either controller. Turning stays optional.
+Motorless controllers already have `HostDisplacement`. Direct hosts choose
+their own rate before stepping the motor. Steering still samples once.
 
-Show a standalone turret retargeting every frame, a scout moving backward
-while watching a target and an upright character changing facing on a
-platform. Compare exact accepted trajectories and next-frame intent.
-Keep the alignment rule in the host example. Avoid a built-in tank mode,
-an extra steering pass or a new pathfinding permission.
+- [Direct scouts, turrets and a rider](../../tests/Trailblazer.Tests/Navigation/Turning/TurnHostWorkflow.Tests.cs)
+  prove the [16 Hz sequence](#turn-before-moving). Both scouts retry on 17,
+  move on 18 and recover on 36 after a deflection on 19. At ½ unit/s with
+  4 units/s² acceleration, releasing the stick at Fast adds 1/64 unit of
+  braking travel in both dimensions. Stationary caps planar Move immediately.
+  Spatial walking still brakes over that step. Keep those speed contracts
+  explicit when a host chooses its stopping distance.
+- [Top-down](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.TurnBeforeMoving.cs)
+  and [spatial](../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.TurnBeforeMoving.Tests.cs)
+  actors wait for scheduled A* and Flow, aim independently and take a corner
+  with and without a motor. An explicit zero Move can cancel planar guidance.
+  Leave Move null to keep the trek. Spatial steering can scale a heading
+  during braking. The example uses zero waypoint tolerance and enough
+  braking power to hold the exact corner. A push still changes occupancy.
+  Turning in place preserves the held action until explicit completion.
+- [Side-view and volume routes](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.TurnBeforeMoving.cs)
+  preserve the leg through a flip, vertical descent, swim or flight.
+  Planar selection runs before the sweep since the rate determines the
+  distance to check. The sweep still owns clearance.
+- The selector belongs to the host. Loading preserves the shell binding.
+  Selecting Stationary for a step leaves the original spatial trek rate
+  intact for replay. Cancelling inside a spatial selector originally passed
+  a stale direction to the motor. A regression test now verifies rejection
+  before traversal. A separate red test caught a negative spatial tolerance
+  silently denying alignment. [Both angular queries reject it](../MIGRATION.md#choose-speed-from-the-current-guided-heading)
+  for nonzero directions.
+- Four disposable Windows adapter checks per profile held a top-down and
+  spatial actor through a rejected turn with each algorithm. The next solve
+  accepted rotation and the following frame drove the body forward.
+
+### Phase 7 frame costs
+
+Windows x64 .NET 10 Release against `fb4dc169` with the same CI sibling
+pins. Use the Phase 6 timing setup with one and 64 actors at 32 Hz. For
+guided frames use a separate horizontal A* lane per actor. Face Right and
+accept Fast travel at 1/4096 unit/s to keep each actor on the same leg.
+Include both context steps and all prepares and commits. Supply support
+directly. Compare unchanged inputs, a pass-through and an alignment check
+(5° or matching horizontal sign). Check poses and motion before timing.
+
+Two launches reversed order on cores 6 and 7, with four samples of 4,096
+actor steps per build per launch (512 top-down). Median elapsed ns per
+actor at 64, comparing each variant with its own original-build control.
+
+| Guided movement | No selector | With alignment |
+| --- | ---: | ---: |
+| Top-down | 67,163 → 65,815 | 67,187 → 67,998 |
+| Side-view | 2,335 → 2,327 | 2,280 → 2,320 |
+| Spatial | 3,361 → 3,358 | 3,406 → 3,616 |
+
+Repeat spatial and side-view controls and selected unguided steps across
+four launches with six samples of 8,192 steps. At 64 the default spatial
+route moved from 3,444 to 3,420 ns. The optional angular check added about
+11 µs per batch. [TRB-Benchmark-034](benchmark-signal-hardening-backlog.md#trb-benchmark-034---isolate-spatial-alignment-cost)
+tracks that work. Single-actor spatial walking went from 1,459 to 1,522 ns.
+At 32,768 steps, paired cycles ranged from −1.6% to +3.3% for walking,
+−1.5% to +3.2% for planar seam turns and −1.4% to +3.5% for flips.
+Even identical binaries varied by up to 7.3% across those controls.
+No consistent default-path change established.
+
+Across the three comparisons, 692,096 actor observations matched and
+15,368,192 timed actor steps allocated 0 B after warmup. Setup added 8 B
+per controller and another 64 B when binding an instance method once.
+Exclude earlier exploratory runs that overlapped Gravitas benchmarks.
+
+### Phase 7 verification
+
+Windows and Linux (WSL) built both targets with `UseLocalLsfStack=true`
+and the CI sibling pins. On each OS, Release passed 4,779 core and 255
+adapter tests. ReleaseLean passed 4,559 and 234. The raw gate passed at
+100% lines, branches and executable methods in all four runs. No new
+complexity exception was needed. Formatting, DocFX with warnings as errors
+and the Pages check passed (546 pages, 36 required files). The three setup
+fragments compiled in both profiles and the turret printed `Ready on step 18`.
 
 ## Phase 8 — Verify replay, cost and migration
 

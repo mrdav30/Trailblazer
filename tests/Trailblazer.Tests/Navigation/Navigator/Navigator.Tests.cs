@@ -981,10 +981,19 @@ public partial class NavigatorTests : IDisposable
         TestWorld.Context.Simulate();
 
         navigator.ApplyGuidedTrekRequest(query, rate: TrekRate.Moderate);
+        navigator.SelectGuidedRate = (_, _) => throw new InvalidOperationException("An action is not a travel leg.");
         AwaitScheduled();
+        navigator.Turning!.Settings = TurnSettings.Immediate;
+        navigator.Turning.RetargetTurnDirection(navigator.Forward, Vector3d.Right);
         navigator.Simulate();
         navigator.PendingTransition.Should().NotBeNull();
         var held = navigator.PendingTransition;
+        navigator.AcceptPosition(startRoot);
+        Assert.True(NavTurning.IsAligned(navigator.Forward, Vector3d.Right));
+        Assert.Equal(held, navigator.PendingTransition);
+        TestWorld.Context.LateSimulate();
+        TestWorld.Context.Simulate();
+        navigator.Simulate();
         navigator.AbortFrameMotion();
         navigator.Steering!.ConfigurePathRechecks(7, 3);
         navigator.Steering.PathRecheckPhase.Should().Be(3);

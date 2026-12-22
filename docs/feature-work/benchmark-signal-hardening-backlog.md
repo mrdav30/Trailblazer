@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-034`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-035`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -56,10 +56,28 @@ Run the Phase 6 push workload with only `NavigatorModules.Turning`,
 After warmup, take eight 65,536-actor-step samples per build per launch.
 Reverse order and pin to each of two cores. Repeat with identical binaries.
 
+The stationary retry cost was accepted for Phase 6. Keep this signal open.
 A retained push now reaches the veto on stationary frames too. Compare the
 threshold check and callback separately, then repeat at lower veto rates.
 Preserve a successful retry on the first permitted frame with no new push.
 Never cache host permission across frames.
+
+### TRB-Benchmark-034 - Isolate spatial alignment cost
+
+**P3 · Optional policy.** [Phase 7](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-7-frame-costs)
+against `fb4dc169`, pinned sources on Windows x64 .NET 10 Release.
+At 64 spatial walkers, checking `NavTurning.IsAligned(Forward, heading, (Fixed64)5)`
+every frame cost 3,609 ns per actor versus 3,439 ns without a selector.
+That adds about 11 µs per batch with 0 B warm. Four paired launches used
++4.6%, +5.0%, +7.3% and +3.6% cycles. The pass-through measured 3,429 to
+3,420 ns. Default travel measured 3,444 to 3,420 ns.
+
+Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
+Repeat the Phase 7 straight A* lane with the callback bound once. Compare
+unconditional Fast, a pass-through and a 5° check on the same build. Vary
+headings and braking magnitudes before considering a fast path. Preserve
+exact boundary decisions for non-unit vectors, near-zero angles and wide
+tolerances. Recheck the full frame including the controller's own turn.
 
 ## Resolved Signals
 

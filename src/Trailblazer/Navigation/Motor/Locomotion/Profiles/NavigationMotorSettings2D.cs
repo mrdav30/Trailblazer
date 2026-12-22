@@ -26,7 +26,7 @@ public readonly struct NavigationMotorSettings2D
         MaxJumpCount = maxJumpCount;
     }
 
-    /// <summary>Creates top-down movement. Configure turning on the motor or Navigator.</summary>
+    /// <summary>Creates top-down movement. Configure turning separately or on the Navigator.</summary>
     public static NavigationMotorSettings2D TopDown(Fixed64 moveSpeed) =>
         new(false, moveSpeed, default, 1);
 

@@ -88,6 +88,42 @@ public sealed partial class Navigator2DTests
     }
 
     [Fact]
+    public void GuidedRateFailureLeavesTheSameLegAvailableWithoutTurning()
+    {
+        using var context = CreateScene(false);
+        using var vehicle = new Host(context, default, Fixed64.Quarter, alternateId: true, modules: NavigatorModules.Steering);
+        Assert.Throws<InvalidOperationException>(() => vehicle.SelectGuidedRate = (_, rate) => rate);
+
+        using var actor = new Host(context, default, Fixed64.Quarter,
+            modules: NavigatorModules.Steering | NavigatorModules.Motor);
+        Assert.Equal(NavigationGuideStatus.Success,
+            actor.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+        Step(context, actor);
+        actor.SelectGuidedRate = (leg, rate) =>
+        {
+            Assert.Equal(Vector2d.Right, leg);
+            Assert.Equal(TrekRate.Fast, rate);
+            Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedRate = null);
+            Assert.Throws<InvalidOperationException>(actor.CancelGuidance);
+            return (TrekRate)255;
+        };
+        context.Simulate();
+        Assert.Throws<ArgumentException>(() => actor.PrepareFrameMotion());
+        context.LateSimulate();
+        Assert.False(actor.HasPreparedFrame);
+        Assert.False(actor.Steering.HasPreparedStep);
+        Assert.Equal(default, actor.Pose.Center);
+
+        actor.SelectGuidedRate = (_, _) => TrekRate.Moderate;
+        Step(context, actor);
+        Assert.Equal(Vector2d.Right * Fixed64.Eighth, actor.Pose.Center);
+        actor.SelectGuidedRate = null;
+        Assert.Null(actor.SelectGuidedRate);
+        Step(context, actor);
+        Assert.Equal(Vector2d.Right * (Fixed64.Eighth + Fixed64.Quarter), actor.Pose.Center);
+    }
+
+    [Fact]
     public void SelectionAndUnsupportedCommandsFailBeforeConsumingTheFrame()
     {
         using var context = CreateScene(false);

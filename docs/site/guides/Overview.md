@@ -183,6 +183,10 @@ After `context.Simulate()`, update physical contacts and prepare movement. Use
 `Navigator.Simulate()` in 3D. In 2D, use `Navigator2D.PrepareFrameMotion(...)`
 for ordinary motion or `PrepareActionFrameMotion(...)` for a held action.
 
+With steering and a motor installed, both controllers let the host
+[choose a rate from the current leg](Navigator.md#choose-speed-on-a-guided-leg)
+before the motor computes travel.
+
 Resolve movement before calling `CommitFrameMotion()` on each successfully
 prepared controller. Read `LastCommittedCell` from the accepted pose. Finish the
 shared frame with `context.LateSimulate()` after all commits.

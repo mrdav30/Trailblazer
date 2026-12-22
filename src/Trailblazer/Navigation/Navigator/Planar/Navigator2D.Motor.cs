@@ -86,15 +86,14 @@ public abstract partial class Navigator2D
     // Let the existing motor choose travel along the sampled leg, including gradual acceleration.
     private readonly struct MotorTravel : IPlanarTravel
     {
-        private readonly NavMotor2D _motor;
+        private readonly Navigator2D _owner;
         private readonly TrekRate _rate;
-        private readonly Fixed64 _delta;
 
-        internal MotorTravel(NavMotor2D motor, TrekRate rate, Fixed64 delta) =>
-            (_motor, _rate, _delta) = (motor, rate, delta);
+        internal MotorTravel(Navigator2D owner, TrekRate rate) => (_owner, _rate) = (owner, rate);
 
         public Fixed64 GetDistance(Vector2d delta, Fixed64 length) =>
-            _motor.PrepareGuideDistance(delta, length, _delta, _rate);
+            _owner.Motor.PrepareGuideDistance(delta, length, _owner._context.DeltaTime,
+                _owner.ResolveGuidedRate(delta, _rate));
     }
 
     private Vector2d PrepareMotorTarget(Vector2d center, in TrekRequest2D input, bool carrierSampled)

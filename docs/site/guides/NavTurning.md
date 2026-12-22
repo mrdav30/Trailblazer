@@ -7,7 +7,8 @@ for [top-down angles](#aim-a-top-down-turret) or
 The host owns the accepted pose. [Choose a turning mode](#choose-how-to-turn) to
 snap, ease into a turn or limit angular speed. For a moving body, start with
 [planar motion](#turn-with-planar-motion) or
-[spatial navigation](#navigator-integration).
+[spatial navigation](#navigator-integration). A vehicle can also
+[turn before moving](#turn-before-moving) along a route.
 
 [Choose controller modules](Navigator.md#choose-controller-modules) when the
 body already has a Navigator. Keep Turning installed and set `CanTurn = false`
@@ -450,6 +451,64 @@ Check `IsAligned` against the accepted forward vector after commit to decide
 when to fire. A blocked final turn stays active even when translation succeeded.
 Conversely, a stationary body can finish turning. See the
 [custom adapter workflow](Navigator.md#resolve-a-spatial-turn).
+
+## Turn before moving
+
+A tank reaches a corner facing north. Its guide now points east. Use the **last
+accepted facing** to decide whether the motor can drive this step. Keep turning
+toward the new leg while you wait. If physics blocks the turn, the tank waits
+again. Accept the turn on step 17 and it can drive on step 18.
+
+These setup fragments assume a guided actor with steering, motor and turning.
+Bind the callback once between frames. Top-down angles use radians.
+
+```csharp
+tank.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.HalfPi);
+tank.SelectGuidedRate = (leg, rate) =>
+    NavTurning2D.IsAligned(tank.Pose.RotationRadians, leg, Fixed64.Deg2Rad * 5)
+        ? rate : TrekRate.Stationary;
+```
+
+For a spatial walker, compare directions on the ground plane. The spatial
+tolerance is in degrees. Keep all three axes when a flyer can pitch.
+
+```csharp
+walker.Turning!.Settings = TurnSettings.AngularSpeed(Fixed64.HalfPi);
+walker.SelectGuidedRate = (heading, rate) =>
+{
+    heading.Y = Fixed64.Zero;
+    return NavTurning.NeedsTurn(walker.Forward, heading, (Fixed64)5)
+        ? TrekRate.Stationary : rate;
+};
+```
+
+A side-view rider only needs to flip when horizontal travel changes sign. A
+vertical step has no horizontal target, so the rider can continue.
+
+```csharp
+rider.SelectGuidedRate = (leg, rate) =>
+    NavTurning2D.NeedsTurn(rider.Facing, new Vector2d(leg.X, default))
+        ? TrekRate.Stationary : rate;
+```
+
+Keep [preparing and committing](Navigator.md#fixed-step-lifecycle) every step.
+Leave automatic facing on and give angular turns a positive speed. A paused
+turn, competing aim or a tolerance tighter than the turn threshold can leave the
+vehicle waiting. Use a nonnegative tolerance.
+
+If the host already knows the aim, it can choose a rate before preparation. For
+example, a top-down guard watching a doorway can hold the route with
+`new TrekRequest2D(null, false, aim).WithRate(TrekRate.Stationary)`. A zero move
+takes manual control. In 3D use `SetGuidedTrekRate` and
+[retarget the installed turn](Navigator.md#face-a-target-while-moving). Restore
+the spatial rate when ready to travel.
+
+See [how the controller picks a rate](Navigator.md#choose-speed-on-a-guided-leg)
+or follow the complete examples for
+[direct motors and turrets](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Turning/TurnHostWorkflow.Tests.cs),
+[planar routes](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.TurnBeforeMoving.cs)
+and
+[spatial routes](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Navigator.TurnBeforeMoving.Tests.cs).
 
 ## Serialization
 

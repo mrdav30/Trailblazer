@@ -77,6 +77,11 @@ pose. For a spatial vehicle, pass `modules:` to `Activate` and call `Simulate()`
 as usual. Its callback receives a direction. Return the displacement you want
 Gravitas to resolve.
 
+With steering and a motor,
+[choose a rate](Navigator.md#choose-speed-on-a-guided-leg) on the adapter before
+the batch. A vehicle waiting to turn still submits motion and commits the pose
+Gravitas accepts.
+
 The adapters sample physical support with or without a motor. For a motorless
 body leaving a slope, a nearby floor below the body can remain in probe range.
 Motion away from the surface breaks support. Tangential travel can stay

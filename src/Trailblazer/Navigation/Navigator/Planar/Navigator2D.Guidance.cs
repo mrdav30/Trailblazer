@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using FixedMathSharp;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
@@ -14,6 +15,28 @@ namespace Trailblazer.Navigation;
 /// <content>Admits route commands at the controller’s idle boundary.</content>
 public abstract partial class Navigator2D
 {
+    private Func<Vector2d, TrekRate, TrekRate>? _selectGuidedRate;
+
+    /// <summary>Chooses this step's motor rate from the remaining planar leg vector and requested rate.</summary>
+    /// <remarks>
+    /// Optional host binding for controllers with steering and a motor. Called at most once on a nonzero
+    /// guided leg before movement is prepared. Read the accepted pose and return a valid rate without
+    /// mutating the simulation. Stationary keeps the heading available for turning. The binding is not saved.
+    /// </remarks>
+    public Func<Vector2d, TrekRate, TrekRate>? SelectGuidedRate
+    {
+        get => _selectGuidedRate;
+        set
+        {
+            EnsureIdle();
+            GuidedRate.RequireModules(Modules);
+            _selectGuidedRate = value;
+        }
+    }
+
+    private TrekRate ResolveGuidedRate(Vector2d delta, TrekRate rate) =>
+        _selectGuidedRate == null ? rate : GuidedRate.Select(_selectGuidedRate, delta, rate, MotionFrame.Epoch, _context);
+
     /// <summary>Gets the policy used for future guide acquisition.</summary>
     public NavigationAcquisitionMode AcquisitionMode => Steering.AcquisitionMode;
 

@@ -6,7 +6,9 @@ using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
+using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -431,8 +433,16 @@ public sealed partial class Navigator2DTests
         navigator.GuideCost.Should().Be((Fixed64)(terminalLanding ? 4 : 5) + Fixed64.Half);
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
         navigator.CompletePendingTransition(default).Should().Be(NavigationGuideStatus.Stale);
-        Step(context, navigator);
+        // The ordinary controller can turn on the lip without executing the jump or climb.
+        navigator.Turning.Settings = TurnSettings.Immediate;
+        context.Simulate();
+        navigator.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Forward).WithRate(TrekRate.Stationary));
+        navigator.Accept(navigator.Request.Target.Center);
+        navigator.CommitFrameMotion();
+        context.LateSimulate();
+        navigator.Pose.RotationRadians.Should().Be(Fixed64.HalfPi);
         navigator.Pose.Center.Should().Be(action.SourcePosition);
+        navigator.PendingTransition.Should().Be(action);
         if (cancel)
         {
             navigator.CancelGuidance();
@@ -464,7 +474,7 @@ public sealed partial class Navigator2DTests
             context.LateSimulate();
         }
 
-        navigator.Turning.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward, Fixed64.One);
+        navigator.Turning.RequestTurnDirection(navigator.Pose.RotationRadians, Vector2d.Right, Fixed64.One);
         for (int i = 1; i <= 8; i++)
         {
             context.Simulate();

@@ -62,7 +62,8 @@ description: API reference and behavioral guides for deterministic navigation an
 For host-driven locomotion, use [navigation motors](guides/NavMotor.md) directly
 in top-down, side-view, or spatial simulations. Add
 [collision-driven turning](guides/NavTurning.md#collision-driven-turning) to
-face the direction a body actually moved after a collision.
+face the direction a body actually moved after a collision. On a route,
+[turn before moving](guides/NavTurning.md#turn-before-moving) at each corner.
 
 ## Package family
 

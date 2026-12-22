@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Choose speed from the current guided heading
+
+Existing callers keep their requested rates. To wait for alignment at a corner,
+set [`SelectGuidedRate`](site/guides/NavTurning.md#turn-before-moving) on either
+Navigator instead of calling steering a second time. Rebuild hosts using the new
+property. Restore this binding locally. Saves need no conversion.
+
+For nonzero directions, spatial `NavTurning.IsAligned` and `NeedsTurn` now
+reject a negative tolerance with `ArgumentException`, matching top-down turning.
+Replace a negative value with zero for an exact comparison or omit the argument
+for the normal turn threshold. Keep peers on the same build.
+
 ### Report the movement accepted during a collision
 
 Rebuild hosts and the Gravitas adapter together. Replace

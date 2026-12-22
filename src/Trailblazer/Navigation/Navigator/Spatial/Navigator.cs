@@ -569,6 +569,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private void RetireSteering()
     {
+        _selectGuidedRate = null;
         // End ownership without firing stop callbacks into a half-initialized actor.
         _frameRequest.Reset();
         _isGuided = false;
@@ -686,7 +687,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         );
 
         if (_motor != null)
-            PrepareMotor();
+            PrepareMotor(frame);
         else
         {
             _host!.Frame = frame;
@@ -698,13 +699,22 @@ public abstract partial class Navigator : INavigate, IRecordable
             PrepareFrameTurn();
     }
 
-    private void PrepareMotor()
+    private void PrepareMotor(in NavigatorFrame frame)
     {
         MaskUnsupportedNavigationRequests();
+        // A hold belongs to this traversal only. Keep the trek's rate for the next step and for saves.
+        var request = _frameRequest;
+        if (_selectGuidedRate != null && IsGuided)
+        {
+            request.Rate = GuidedRate.Select(_selectGuidedRate, request.Direction, request.Rate, frame, _context!);
+            // StopMove can still retire the leg from inside host code.
+            ChronicleGuard.ThrowIfTrue(!IsGuided, message: "The trek ended during rate selection.");
+        }
+
         // The initialized, idle motor belongs to this Navigator. Duplicate
         // preparation was rejected before guidance could advance.
         Motor!.TryTraversal(
-            _frameRequest,
+            request,
             IsGuided && !Steering!.PendingTransition.HasValue
                 ? Steering!.ApproachTarget : null,
             out Vector3d locomotionDisplacement,

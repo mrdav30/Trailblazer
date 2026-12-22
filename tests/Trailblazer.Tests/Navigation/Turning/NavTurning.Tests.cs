@@ -9,6 +9,15 @@ namespace Trailblazer.Tests.Navigation.Turning;
 
 public class NavTurningTests
 {
+    [Fact]
+    public void NegativeToleranceCannotSilentlyHoldAnAlignedActor()
+    {
+        var right = Vector3d.Right;
+        Assert.Throws<ArgumentException>(() => NavTurning.IsAligned(right, right, -Fixed64.One));
+        Assert.Throws<ArgumentException>(() => NavTurning.NeedsTurn(right, right, -Fixed64.One));
+        Assert.True(NavTurning.IsAligned(right, right, Fixed64.Zero));
+    }
+
     private static FixedQuaternion Prepare(NavTurning turn, FixedQuaternion pose) =>
         turn.PrepareTurn(Vector3d.Zero, Vector3d.Zero, pose.Rotate(Vector3d.Forward), pose);
 

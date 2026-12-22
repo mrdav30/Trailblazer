@@ -386,6 +386,8 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
             out _).Should().BeTrue();
         using TrailblazerWorldContext reboundContext =
             TrailblazerWorldContext.Attach(reboundWorld);
+        // Keep the stationary actor inside its stuck grace period through frame 17.
+        reboundContext.SetFrameRate(96);
         (Vector3d reboundStart, _, _) = PublishLine(reboundContext, Fixed64.One);
 
         steering.BindContext(reboundContext);

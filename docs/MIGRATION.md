@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Check direct-only steering hosts
+
+With `NavSteering.CanPathfind = false`, Immediate steering now honors the same
+[stuck recovery rules](site/guides/NavSteering.md#when-a-clear-route-is-physically-blocked)
+as Scheduled after a clear ray. Standalone hosts that supply a positive
+`ISteer.StuckThresholdSpeed` can now receive `OnIsStuck` and `OnStopMove` after
+repeated rejected steps. Supply zero if your host owns stopping. Upgrade
+lockstep peers together because the retry and stop frames can change. This fix
+requires no saved-data conversion.
+
 ### Schedule controllers and standalone modules
 
 Rebuild hosts, custom subclasses and the Gravitas adapter together. Update

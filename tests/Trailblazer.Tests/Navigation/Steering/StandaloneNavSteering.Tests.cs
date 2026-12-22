@@ -704,6 +704,121 @@ public sealed class StandaloneNavSteeringTests
         Assert.False(restored.ShouldMove);
     }
 
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.FlowField)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.AStar)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField)]
+    public void DirectOnlyBlockedActorRetriesFourTimesThenStops(
+        NavigationAcquisitionMode mode, PathAlgorithm algorithm)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(algorithm, out var query, neutral: true);
+        context.SetFrameRate(32);
+        var actor = new Vehicle(query) { StuckThresholdSpeed = Fixed64.One };
+        var steering = new NavSteering(context) { CanPathfind = false };
+        steering.ConfigureAcquisitionMode(mode);
+        string events = "";
+        steering.Events.OnIsStuck += () => events += "stuck ";
+        steering.Events.OnStopMove += () => events += "stop";
+        steering.Events.OnArrive += () => events += "arrive";
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        try
+        {
+            // Physics rejects every proposal on a clear ray. Only usable headings
+            // count toward the quarter-second window, never queued frames.
+            for (int i = 0; i < 8; i++)
+                Assert.Equal(Vector3d.Right, NextSample());
+            for (int retry = 0; retry < 4; retry++)
+            {
+                Assert.Equal(Vector3d.Zero, NextSample());
+                Assert.False(steering.HasLineOfSightPath);
+                Assert.True(steering.ShouldMove);
+                Assert.Empty(events);
+            }
+            Assert.Equal(Vector3d.Zero, NextSample());
+            Assert.True(steering.IsStuck);
+            Assert.False(steering.ShouldMove);
+            Assert.False(steering.IsAtDestination);
+            Assert.Null(steering.CurrentQuery);
+            Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+
+            // A stopped trek stays stopped when the obstruction clears.
+            Assert.Equal(Vector3d.Zero, NextSample());
+            steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+            Assert.Equal(Vector3d.Right, NextSample());
+            Assert.False(steering.IsStuck);
+            Assert.Equal("stuck stop", events);
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+
+        Vector3d NextSample() => NextDirectSample(context, steering, actor);
+    }
+
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, null)]
+    [InlineData(NavigationAcquisitionMode.Immediate, 0)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, null)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, 0)]
+    public void DirectOnlyStuckRetryRechecksFromTheAcceptedFootBeforeThePeriodicSlot(
+        NavigationAcquisitionMode mode, int? phase)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var query, neutral: true);
+        context.SetFrameRate(8);
+        var actor = new Vehicle(query) { StuckThresholdSpeed = Fixed64.One };
+        var steering = new NavSteering(context) { CanPathfind = false };
+        steering.ConfigureAcquisitionMode(mode);
+        steering.ConfigurePathRechecks(64, phase);
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        try
+        {
+            Assert.Equal(Vector3d.Right, NextSample());
+            Assert.Equal(Vector3d.Right, NextSample());
+            Assert.Equal(Vector3d.Zero, NextSample());
+            Assert.False(steering.HasLineOfSightPath);
+
+            // An external push restores speed before the next direct proof.
+            actor.Velocity = Vector3d.Right;
+            actor.Position += actor.Velocity * context.DeltaTime;
+            Assert.Equal(Vector3d.Right, NextSample());
+            Assert.True(steering.HasLineOfSightPath);
+            Assert.Equal(query.Start.Position + actor.Velocity * context.DeltaTime,
+                steering.CurrentQuery!.Value.Start.Position);
+            Assert.False(steering.IsStuck);
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+
+        Vector3d NextSample() => NextDirectSample(context, steering, actor);
+    }
+
+    private static Vector3d NextDirectSample(TrailblazerWorldContext context, NavSteering steering, Vehicle actor)
+    {
+        // Scheduled retries may need several context frames. An Immediate retry
+        // must produce its result on the very next call.
+        for (int frame = 0; frame < 32; frame++)
+        {
+            context.Simulate();
+            var heading = steering.Simulate(actor, out var action);
+            context.LateSimulate();
+            Assert.Null(action);
+            Assert.False(steering.HasNavigationGuidance);
+            if (steering.LastAcquisitionStatus != NavigationGuideStatus.Pending)
+            {
+                Assert.Equal(NavigationGuideStatus.Success, steering.LastAcquisitionStatus);
+                return heading;
+            }
+            Assert.Equal(NavigationAcquisitionMode.Scheduled, steering.AcquisitionMode);
+            Assert.True(steering.IsAwaitingGuidance);
+            Assert.Equal(Vector3d.Zero, heading);
+        }
+        throw new InvalidOperationException("The four-cell direct request did not complete.");
+    }
+
     [Fact]
     public void DirectOnlyReplacementCannotInheritThePreviousRecheckDelay()
     {

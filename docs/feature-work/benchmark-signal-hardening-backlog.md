@@ -62,6 +62,12 @@ preparation, acceptance and motor approach correction on a fixed core.
 Keep the short-leg and reset regressions as correctness controls. Check
 whether the differences persist above process variation before tuning.
 
+Keep [the TRB-Issue-170 moving control](done/issue-evidence.md#trb-issue-170---blocked-direct-only-spatial-steering)
+separate from the three-module runs. At 64 actors, standalone Immediate
+Flow took 2,311 to 2,339 ns per actor with mixed cycle deltas. Compare a
+positive stuck threshold with zero at default and longer ray intervals
+to separate the per-frame speed check from periodic visibility work.
+
 ### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
 
 **P3 · Measured retry cost.** [Phase 6](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)

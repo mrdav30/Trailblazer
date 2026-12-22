@@ -245,6 +245,58 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-170 - Blocked direct-only spatial steering
+
+**Fixed 2026-12-22.** Flagged at `730049d7` and reproduced on `026e7d25`.
+Run the [standalone cases](../../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs)
+with `FullyQualifiedName~DirectOnlyBlockedActor|FullyQualifiedName~DirectOnlyStuckRetry`.
+Use a clear four-cell route, `CanPathfind = false`, automatic stopping and
+a fixed positive speed threshold. Keep returning the same accepted position
+and zero speed. The ray stays clear even though physics refuses the move.
+
+At 32 Hz, the original Immediate actor still requested movement after 64
+frames. Scheduled raised `OnIsStuck` then `OnStopMove` on frame 23. A* and
+Flow agreed. Immediate obtained its ray through the periodic visibility
+path but left the request pending, skipping the speed check. Clearing just
+that flag left recovery waiting for a periodic slot.
+
+[Direct acquisition](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs)
+now completes pending requests in both modes. Optional checks keep the
+last mandatory result. A [stuck retry](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+requests a fresh ray at the next eligible sample. Both modes gave eight
+headings, four retries and one stop without arrival. Immediate stopped on
+frame 13. Scheduled still stopped on frame 23 because the initial request
+and four retries each waited two frames in this fixture.
+
+The recovery cases move the accepted foot before the next proof and check
+that heading resumes with or without a phase. A completed stop requires a
+new order. The [rebind control](../../../tests/Trailblazer.Tests/Navigation/Steering/NavSteeringLineOfSightPhaseLifecycle.Tests.cs)
+runs at 96 Hz to test the original frame-17 visibility slot before stuck
+recovery is due. See [host guidance](../../site/guides/NavSteering.md#when-a-clear-route-is-physically-blocked)
+for the distinction between fixed thresholds and Navigator velocity changes.
+
+Windows and Linux (WSL) passed the pinned-source matrix in both profiles.
+On each OS, Release passed 4,834 core and 263 adapter tests. ReleaseLean
+passed 4,609 and 240. All four lanes passed the raw 100% coverage gate for
+both assemblies. The ten direct-visibility smoke cases passed in each
+Windows profile.
+
+**Moving control.** Compare the `026e7d25` runtime with the fix on Windows
+x64 .NET 10 Release, pinned sources, tiering and concurrent GC off. Use the
+same clear route at 32 Hz with speed and threshold both 1/1024. Advance
+each accepted foot between steering and the late step. Warm 128 frames,
+discard the first batch and take six samples per launch. At one and 64
+actors, accepted step counts and final positions matched with 0 B warm.
+
+At 64 actors and 8,192 steps per sample, Immediate A* rose from 2,301 to
+2,370 ns per actor, but an identical baseline also reached 2,355. Repeat
+with 65,536 steps, reversing launch order across two pinned cores. Median
+ns per actor for baseline, identical control and fix were 2,330 / 2,323 /
+2,336 for Immediate A* and 2,311 / 2,309 / 2,339 for Immediate Flow.
+Scheduled measured 2,409 / 2,393 / 2,423 and 2,421 / 2,409 / 2,425.
+Immediate Flow paired cycle changes ranged from -0.3% to +1.8% across
+four launches. The timing difference remains inconclusive.
+
 ### TRB-Issue-169 - Flow transition race can miss the final stale check
 
 **Fixed 2026-12-22 in the test.** During turning Phase 4 (base `18a89070`),

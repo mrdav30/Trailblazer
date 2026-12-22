@@ -519,6 +519,10 @@ public partial class NavSteering
             ReleaseGroup();
 
         PreparePathRetry();
+        // Direct-only recovery needs a fresh ray before the next heading,
+        // even when the periodic visibility slot is still several frames away.
+        if (!CanPathfind)
+            _pathCheckCooldown = 0;
         _repathTries++;
         return true;
     }

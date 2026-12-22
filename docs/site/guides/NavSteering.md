@@ -406,6 +406,27 @@ zero, Scheduled direct-first acquisition can end with `BudgetExceeded`.
 Immediate graph-enabled steering can still try a graph guide if the optional
 direct test runs out of work.
 
+### When a clear route is physically blocked
+
+A ray can see an open gate while another actor blocks the doorway. Keep
+reporting the speed the body actually achieved. With `CanPathfind = false`, both
+Immediate and Scheduled steering check for a stuck actor once the direct route
+is usable. A successful request sets `LastAcquisitionStatus` to `Success`.
+Waiting for a scheduled result does not count against the actor.
+
+For example, at 32 Hz with automatic stopping enabled and a positive
+`ISteer.StuckThresholdSpeed`, eight consecutive samples below the threshold
+still give the actor a chance to move. Each of the next four slow samples
+returns zero heading and requests a fresh ray from the accepted foot. These
+retries do not wait for a periodic recheck slot. If the next usable sample is
+still slow, steering raises `OnIsStuck`, then `OnStopMove`, without reporting
+arrival. Send a new trek to restart a stopped actor.
+
+Reaching the threshold during recovery resets the count. A standalone host can
+supply zero to disable speed-based stopping. The spatial Navigator derives its
+threshold from the last committed change in velocity, so repeated stationary
+commits can bring the threshold back to zero.
+
 ## Periodic Line-Of-Sight Rechecks
 
 `ConfigurePathRechecks(int intervalFrames, int? phase = null)` replaces the

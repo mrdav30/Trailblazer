@@ -164,9 +164,7 @@ public partial class NavSteering
             NavigationRayStatus direct = ResolveContext().Guides.TryGetDirectHeading(_currentQuery!.Value, origin, out _);
             if (direct == NavigationRayStatus.Success)
             {
-                CancelAcquisition();
-                _hasLineOfSightPath = true;
-                CompleteAcquisition();
+                AcceptDirectPath(completesRequest: true);
                 return true;
             }
             if (direct == NavigationRayStatus.Blocked && CanPathfind)
@@ -268,12 +266,21 @@ public partial class NavSteering
         return true;
     }
 
+    private void AcceptDirectPath(bool completesRequest)
+    {
+        ReleaseNavigationGuidance();
+        _hasLineOfSightPath = true;
+        if (completesRequest)
+            CompleteAcquisition();
+        else
+            ScheduleNextPeriodicPathRecheck();
+    }
+
     private void CompleteAcquisition()
     {
         _shouldRequestPathThisFrame = false;
         LastAcquisitionStatus = NavigationGuideStatus.Success;
-        _pathCheckCooldown = PathRecheckCooldownFrames;
-        ArmNextPhasedPathRecheck();
+        ScheduleNextPeriodicPathRecheck();
     }
 
     private static bool IsRetryableAcquisition(NavigationGuideStatus status) => status is

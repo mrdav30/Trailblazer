@@ -22,20 +22,6 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-170 — Compare blocked direct-only spatial steering across acquisition modes
-
-**P3 · Investigate · Source review at `730049d7`.** A spatial host using
-`CanPathfind = false` may see different automatic stop behavior after a
-clear ray. Immediate can leave the path request flag set and
-[skip the stuck check](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
-while Scheduled clears it on acquisition. This predates the S3 arrival fix.
-
-Run both policies with automatic stopping enabled, a positive stuck speed
-threshold and a clear straight route. Reject each proposed move through the
-retry limit. Compare stop events, retry cadence and the next heading after
-unblocking. Verify both profiles and decide which behavior to preserve before
-changing the existing stationary recheck timing.
-
 ### TRB-Issue-171 — Align posture requests from physical exit callbacks
 
 **P3 · Contract decision · Reproduced on the Phase 5C branch from `d7d425fa`.**
@@ -86,6 +72,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-170--compare-blocked-direct-only-spatial-steering-across-acquisition-modes"></a> [TRB-Issue-170 — Blocked direct-only spatial steering](done/issue-evidence.md#trb-issue-170---blocked-direct-only-spatial-steering) | Fixed 2026-12-22. Both policies count usable samples toward stuck recovery. Reopen if queued frames consume retries or a periodic slot delays a required retry. |
 | <a id="trb-issue-169--flow-transition-race-can-miss-the-final-stale-check"></a> [TRB-Issue-169 — Flow transition race can miss the final stale check](done/issue-evidence.md#trb-issue-169---flow-transition-race-can-miss-the-final-stale-check) | Fixed 2026-12-22. The test waits for the blocked transition ray and verifies that it ran. Reopen if an earlier stale return can pass or the final branch loses coverage. |
 | <a id="trb-issue-167--spatial-handler-can-remove-jump-during-traversal"></a> [TRB-Issue-167 — Spatial handler can remove Jump during traversal](done/issue-evidence.md#trb-issue-167---spatial-handler-can-remove-jump-during-traversal) | Fixed 2026-12-17. Spatial modules stay installed until finalization or abort. Reopen if a callback can replace a live module or a closed frame still blocks edits. |
 | <a id="trb-issue-166--spatial-slide-reverses-under-braking-and-survives-support-loss"></a> [TRB-Issue-166 — Spatial Slide reverses under braking and survives support loss](done/issue-evidence.md#trb-issue-166---spatial-slide-reverses-under-braking-and-survives-support-loss) | Fixed 2026-12-16. Both motors share downhill speed, braking and friction. Spatial Slide and Fall follow accepted support. Reopen on uphill braking, stale airborne steering or a delayed landing. |

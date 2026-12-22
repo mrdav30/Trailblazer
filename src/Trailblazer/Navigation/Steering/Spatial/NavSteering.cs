@@ -114,7 +114,8 @@ public partial class NavSteering : IRecordable
     #region Runtime State - Pathfinding
 
     /// <summary>
-    /// Disable if a unit never needs graph-guide validation or repathing.
+    /// Enables graph-guide acquisition. Direct-only travel still checks line of sight
+    /// and applies stuck recovery when the actor supplies a positive speed threshold.
     /// </summary>
     public bool CanPathfind = true;
 

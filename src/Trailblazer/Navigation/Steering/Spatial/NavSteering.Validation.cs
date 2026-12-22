@@ -140,16 +140,13 @@ public partial class NavSteering
             query,
             origin,
             out _);
-        ArmNextPhasedPathRecheck();
         if (status == NavigationRayStatus.Success)
         {
-            LastAcquisitionStatus = NavigationGuideStatus.Success;
-            _hasLineOfSightPath = true;
-            ReleaseNavigationGuidance();
-            _pathCheckCooldown = PathRecheckCooldownFrames;
+            AcceptDirectPath(completesRequest: true);
             return true;
         }
 
+        ArmNextPhasedPathRecheck();
         _hasLineOfSightPath = false;
         if (status != NavigationRayStatus.Stale)
             return false;
@@ -208,10 +205,11 @@ public partial class NavSteering
         if (status == NavigationRayStatus.Success)
         {
             _currentQuery = query;
-            _hasLineOfSightPath = true;
-            ReleaseNavigationGuidance();
+            // For Immediate direct-only travel this ray also fulfills the pending request.
+            AcceptDirectPath(_shouldRequestPathThisFrame);
+            return;
         }
-        else if (status == NavigationRayStatus.Stale || wasDirect)
+        if (status == NavigationRayStatus.Stale || wasDirect)
         {
             _hasLineOfSightPath = false;
             PreparePathRetry();

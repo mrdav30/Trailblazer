@@ -32,7 +32,7 @@ public sealed partial class NavSteering2D : IDisposable
     private bool IsGrounded { get; set; }
 
     /// <summary>Binds a standalone actor to a published planar map. No occupancy is registered.</summary>
-    public NavSteering2D(TrailblazerWorldContext context, string initialMapId, Guid globalId,
+    public NavSteering2D(TrailblazerWorldContext context, string initialMapId, Guid? globalId,
         in NavigationMotionResult2D initialState, NavigationAgentProfile2D profile,
         TraversalMedium medium = TraversalMedium.Solid)
         : this(new PlanarActorBinding(context, initialMapId, globalId, initialState.Accepted, profile, medium),
@@ -41,7 +41,7 @@ public sealed partial class NavSteering2D : IDisposable
         initialState.Validate(profile.Mode);
         SampleContact(initialState);
         Action reset = Reset;
-        _resetHook = context.RegisterOnReset(_actor.ResetOwner, 0, reset);
+        _resetHook = _actor.Register(reset);
         context.World.OnReset += reset;
     }
 
@@ -90,7 +90,8 @@ public sealed partial class NavSteering2D : IDisposable
     {
         if (_disposed || _context.IsDisposed)
             throw new ObjectDisposedException(nameof(NavSteering2D));
-        ChronicleGuard.ThrowIfTrue(_resetHook == null, message: "Drive installed steering through its Navigator2D.");
+        ChronicleGuard.ThrowIfTrue((_resetHook == null) | SamplingGround,
+            message: "Use standalone steering outside controller or guided movement preparation.");
     }
 
     private void EnsureIdle()
@@ -115,10 +116,12 @@ public sealed partial class NavSteering2D : IDisposable
     {
         if (_disposed)
             return;
-        ChronicleGuard.ThrowIfTrue(_resetHook == null, message: "Dispose the owning Navigator2D.");
+        ChronicleGuard.ThrowIfTrue((_resetHook == null) | SamplingGround,
+            message: "Dispose standalone steering outside controller or guided movement preparation.");
         _disposed = true;
         _context.World.OnReset -= Reset;
         _resetHook!.Dispose();
         Reset();
+        _context.Navigation.NavigatorIds.Release(GlobalId);
     }
 }

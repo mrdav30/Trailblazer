@@ -5,6 +5,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Spatial;
 using Trailblazer.Heightmaps;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -22,9 +23,10 @@ public class NavigatorSerializationTests : IDisposable
     public NavigatorSerializationTests()
     {
         TestWorld.Setup();
-        var config = new GridConfiguration(new Vector3d(-8, -8, -8), new Vector3d(16, 16, 16));
-        TestWorld.World.TryAddGrid(config, out _);
+        TestWorld.World.TryAddGrid(Grid, out _);
     }
+
+    private static GridConfiguration Grid => new(new Vector3d(-8, -8, -8), new Vector3d(16, 16, 16));
 
     public void Dispose()
     {
@@ -54,7 +56,7 @@ public class NavigatorSerializationTests : IDisposable
                 var proposed = actor.RequestedFramePosition;
                 Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(actor, memoryPack));
                 Assert.True(actor.HasPreparedFrame);
-                actor.CommitFrameMotion();
+                actor.LateSimulate();
                 context.LateSimulate();
                 Assert.Equal(proposed, actor.Position);
                 SerializationUtility.PopulateRecord(actor, SerializationUtility.SerializeRecord(actor, memoryPack), memoryPack);
@@ -87,21 +89,22 @@ public class NavigatorSerializationTests : IDisposable
             source.ApplyInputTrekRequest(isRequestingJump: true);
             source.Simulate();
             source.SetAirborne(surfaceLevel: source.FootPosition.Y);
-            source.CommitFrameMotion();
+            source.LateSimulate();
             context.LateSimulate();
             Assert.Equal((Fixed64)4, source.Velocity.Y);
 
             source.ApplyInputTrekRequest(isHoldingJump: true);
             var payload = SerializationUtility.SerializeRecord(source, memoryPack);
+            source.Reset();
             SerializationUtility.PopulateRecord(target, payload, memoryPack);
             Assert.True(target.FrameRequest.IsHoldingJump);
             Assert.False(target.FrameRequest.IsRequestingJump);
 
             context.Simulate();
             target.Simulate();
-            target.CommitFrameMotion();
+            target.LateSimulate();
             context.LateSimulate();
-            Assert.Equal(source.Velocity.Y, target.Velocity.Y);
+            Assert.Equal((Fixed64)4, target.Velocity.Y);
             Assert.Equal(1, target.Motor!.Handler.Jump!.JumpCount);
             Assert.False(target.FrameRequest.IsHoldingJump);
         }
@@ -149,7 +152,8 @@ public class NavigatorSerializationTests : IDisposable
     public void Restore_ShouldMigrateLegacyZeroAndRejectCurrentZeroWithoutChangingPose(bool useMemoryPack)
     {
         var source = CreateNavigator(new Vector3d(2, 0, 2));
-        var target = CreateNavigator(new Vector3d(-2, 0, -2));
+        using var replay = CreateReplayContext();
+        var target = CreateNavigator(new Vector3d(-2, 0, -2), context: replay);
         source.ApplyInputTrekRequest(direction: Vector3d.Right, rate: TrekRate.Moderate);
         object current = SerializationUtility.SerializeRecord(source, useMemoryPack);
         object invalid = SerializationUtility.SetPayloadValue(current, useMemoryPack, FixedQuaternion.Zero, "Rotation");
@@ -173,8 +177,8 @@ public class NavigatorSerializationTests : IDisposable
         FixedQuaternion delta = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.HalfPi);
         source.ApplyRotationDelta(delta);
         target.ApplyRotationDelta(delta);
-        source.CommitFrameMotion();
-        target.CommitFrameMotion();
+        source.LateSimulate();
+        target.LateSimulate();
         target.Rotation.Should().Be(source.Rotation);
         target.Forward.Should().Be(source.Forward);
         target.Position.Should().Be(source.Position);
@@ -198,10 +202,11 @@ public class NavigatorSerializationTests : IDisposable
             payload = SerializationUtility.SetPayloadValue<Vector3d?>(
                 payload, useMemoryPack, Vector3d.Zero, "FrameRequest", "FacingDirection");
 
+            source.Reset();
             SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
             TestWorld.Context.Simulate();
             target.Simulate();
-            target.CommitFrameMotion();
+            target.LateSimulate();
             TestWorld.Context.LateSimulate();
 
             target.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
@@ -223,6 +228,7 @@ public class NavigatorSerializationTests : IDisposable
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack: false);
         object invalid = SerializationUtility.SetPayloadValue(payload, false, FixedQuaternion.Zero, "Turning", field);
 
+        source.Reset();
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, invalid, false));
         target.Position.Should().Be(Vector3d.Left);
     }
@@ -262,6 +268,7 @@ public class NavigatorSerializationTests : IDisposable
             _ => SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "Motor", "Handler", "Jump",
                 defect == "JumpSchema" ? "SchemaVersion" : defect)
         };
+        source.Reset();
         var target = CreateNavigator(new Vector3d(-3, 0, -3));
         try
         {
@@ -275,7 +282,7 @@ public class NavigatorSerializationTests : IDisposable
             Assert.True(target.FaceMovement);
             Assert.Same(motor, target.Motor);
             Assert.True(motor.TraversalInProgress);
-            target.CommitFrameMotion();
+            target.LateSimulate();
             Assert.Equal(requested, target.Position);
             Assert.False(motor.TraversalInProgress);
         }
@@ -303,6 +310,7 @@ public class NavigatorSerializationTests : IDisposable
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
         var target = CreateNavigator(new Vector3d(-3, 0, -3), profile: source.NavigationProfile);
 
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.FrameCondition.GroundState.Should().NotBeNull();
@@ -323,6 +331,7 @@ public class NavigatorSerializationTests : IDisposable
         source.Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
         var target = CreateNavigator(Vector3d.Zero, profile: source.NavigationProfile);
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
         target.Steering!.AcquisitionMode.Should().Be(NavigationAcquisitionMode.Scheduled);
         target.Steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Immediate);
@@ -348,6 +357,7 @@ public class NavigatorSerializationTests : IDisposable
         Vector3d shellPosition = target.Position;
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
 
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<InvalidOperationException>();
@@ -417,6 +427,7 @@ public class NavigatorSerializationTests : IDisposable
         target.ApplyGuidedTrekRequest(shellQuery);
         Vector3d shellPosition = target.Position;
 
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<InvalidOperationException>();
@@ -446,6 +457,7 @@ public class NavigatorSerializationTests : IDisposable
         PathQuery shellQuery = TestRequire.NotNull(target.Steering).CurrentQuery!.Value;
         Vector3d shellPosition = target.Position;
 
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<InvalidOperationException>();
@@ -470,6 +482,7 @@ public class NavigatorSerializationTests : IDisposable
             PathQuery shellQuery = steering.CurrentQuery!.Value;
             Vector3d shellPosition = target.Position;
             object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
+            source.Reset();
             object[] invalidRecords =
             [
                 SerializationUtility.SetPayloadValue(payload, useMemoryPack, 9, "SchemaVersion"),
@@ -519,6 +532,7 @@ public class NavigatorSerializationTests : IDisposable
 
         target.Simulate();
         Assert.True(turning.IsTurnPrepared);
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<InvalidOperationException>();
@@ -526,7 +540,7 @@ public class NavigatorSerializationTests : IDisposable
         target.Rotation.Should().Be(shellRotation);
         target.Turning.Should().BeSameAs(turning);
         Assert.True(turning.IsTurnPrepared);
-        target.CommitFrameMotion();
+        target.LateSimulate();
         target.Rotation.Should().Be(FixedQuaternion.FromDirection(Vector3d.Left));
         turning.TargetReached.Should().BeTrue();
     }
@@ -569,6 +583,7 @@ public class NavigatorSerializationTests : IDisposable
             allowTransitions: true);
         target.ApplyGuidedTrekRequest(shellQuery);
 
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<InvalidOperationException>();
@@ -619,6 +634,7 @@ public class NavigatorSerializationTests : IDisposable
         Fixed64 maxGroundAcceleration = move.MaxGroundAcceleration;
         Fixed64 maxAirAcceleration = move.MaxAirAcceleration;
 
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(
             target,
             payload,
@@ -661,6 +677,7 @@ public class NavigatorSerializationTests : IDisposable
         ApplyGuidedRequest(target);
         PathQuery? query = steering.CurrentQuery;
 
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<InvalidOperationException>();
@@ -693,6 +710,7 @@ public class NavigatorSerializationTests : IDisposable
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
         var target = CreateNavigator(new Vector3d(-3, 0, -3), profile: source.NavigationProfile);
 
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         NavSteering restored = TestRequire.NotNull(target.Steering);
@@ -716,6 +734,7 @@ public class NavigatorSerializationTests : IDisposable
         steering.GroupFactor = Fixed64.Zero;
         steering.AvoidFactor = Fixed64.Zero;
 
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         steering.GroupFactor.Should().Be((Fixed64)10);
@@ -735,9 +754,67 @@ public class NavigatorSerializationTests : IDisposable
         var target = CreateNavigator(new Vector3d(-3, 0, -3), profile: source.NavigationProfile);
         target.IsGuided.Should().BeFalse();
 
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.IsGuided.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void DuplicateIdentityLeavesTheLiveGuideAndBothReservationsIntact(bool useMemoryPack)
+    {
+        var world = TestWorld.Context;
+        Assert.True(Grid.TryNormalize(out var binding));
+        var start = new VoxelIndex(8, 8, 8);
+        var end = new VoxelIndex(9, 8, 9);
+        var floor = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        var map = new NavigationMapBuilder("bend", binding)
+            .AddCell(start, floor).AddCell(new VoxelIndex(9, 8, 8), floor).AddCell(end, floor).Build();
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(world, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        world.LateSimulate();
+
+        var foot = GuidedPathTestScene.Anchor(binding, start);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Zero, Fixed64.One, Fixed64.Quarter),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var target = CreateNavigator(foot + Vector3d.Up * profile.Shape.RootToFootOffsetY, profile: profile);
+        var query = new PathQuery(new NavigationEndpoint(foot, "bend"),
+            new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, end), "bend"), profile, policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.FlowField,
+            new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 0), allowTransitions: false);
+        var source = CreateNavigator(Vector3d.Left, profile: profile);
+        var record = SerializationUtility.SerializeRecord(source, useMemoryPack);
+        var originalId = target.GlobalId;
+        var recordedId = source.GlobalId;
+        target.ApplyGuidedTrekRequest(query, TrekRate.Stationary);
+        world.Simulate();
+        target.Simulate();
+        var steering = TestRequire.NotNull(target.Steering);
+        Assert.True(steering.HasNavigationGuidance);
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, record, useMemoryPack));
+        Assert.Equal(originalId, target.GlobalId);
+        Assert.True(target.HasPreparedFrame);
+        Assert.True(steering.HasNavigationGuidance);
+        Assert.Equal(query, steering.CurrentQuery);
+        target.LateSimulate();
+        world.LateSimulate();
+
+        var probe = new TestNavigator(world);
+        void Reserve(Guid id) => probe.Setup(foot, profile, globalId: id);
+        Assert.Throws<InvalidOperationException>(() => Reserve(originalId));
+        Assert.Throws<InvalidOperationException>(() => Reserve(recordedId));
+        source.Reset();
+        SerializationUtility.PopulateRecord(target, record, useMemoryPack);
+        Assert.Equal(recordedId, target.GlobalId);
+        Assert.Throws<InvalidOperationException>(() => Reserve(recordedId));
+        Reserve(originalId);
+        probe.Reset();
+        target.Reset();
     }
 
     [Theory]
@@ -832,13 +909,14 @@ public class NavigatorSerializationTests : IDisposable
         sourceTurning.Settings = TurnSettings.AngularSpeed(Fixed64.FromFraction(7, 20));
         sourceTurning.RequestTurnDirection(source.Forward, Vector3d.Right, interpolation: Fixed64.Half);
         source.Simulate();
-        source.CommitFrameMotion();
+        source.LateSimulate();
 
         sourceTurning.TargetReached.Should().BeFalse();
         sourceTurning.TargetRotation.Should().NotBe(FixedQuaternion.Identity);
         sourceTurning.RequestTurnDirection(source.Forward, Vector3d.Left, interpolation: Fixed64.One);
 
-        var target = CreateNavigator(new Vector3d(-4, 0, -4), profile: source.NavigationProfile);
+        using var replay = CreateReplayContext();
+        var target = CreateNavigator(new Vector3d(-4, 0, -4), profile: source.NavigationProfile, context: replay);
         SerializationUtility.PopulateRecord(target, SerializationUtility.SerializeRecord(source, useMemoryPack), useMemoryPack);
         NavTurning targetTurning = TestRequire.NotNull(target.Turning);
 
@@ -849,9 +927,9 @@ public class NavigatorSerializationTests : IDisposable
         for (int frame = 0; frame < 6; frame++)
         {
             source.Simulate();
-            source.CommitFrameMotion();
+            source.LateSimulate();
             target.Simulate();
-            target.CommitFrameMotion();
+            target.LateSimulate();
 
             target.Rotation.Should().Be(source.Rotation, "turn continuation must replay exactly at frame {0}", frame);
             target.Forward.Should().Be(source.Forward);
@@ -879,7 +957,9 @@ public class NavigatorSerializationTests : IDisposable
 
         var target = CreateNavigator(new Vector3d(-4, 0, -4), profile: source.NavigationProfile);
 
-        SerializationUtility.PopulateRecord(target, SerializationUtility.SerializeRecord(source, useMemoryPack), useMemoryPack);
+        object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
+        source.Reset();
+        SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.HeightmapGrounding.Mode.Should().Be(HeightmapGroundingMode.SurfaceLevelAndPosition);
         target.HeightmapGrounding.LayerName.Should().Be("Ground");
@@ -915,6 +995,7 @@ public class NavigatorSerializationTests : IDisposable
             snapTolerance: Fixed64.Half);
         Vector3d shellPosition = target.Position;
 
+        source.Reset();
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         populate.Should().Throw<ArgumentOutOfRangeException>();
@@ -939,11 +1020,13 @@ public class NavigatorSerializationTests : IDisposable
         source.HeightmapGrounding.ActiveLayerName.Should().Be("MissingAfterLoad");
 
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
+        var profile = source.NavigationProfile;
+        source.Reset();
         TestWorld.Context.Reset();
 
         var target = CreateNavigator(
             new Vector3d(Fixed64.Zero, (Fixed64)4 + footOffset, Fixed64.Zero),
-            profile: source.NavigationProfile);
+            profile: profile);
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.HeightmapGrounding.Mode.Should().Be(HeightmapGroundingMode.SurfaceLevelAndPosition);
@@ -980,9 +1063,11 @@ public class NavigatorSerializationTests : IDisposable
         targetTurning.Settings = TurnSettings.AngularSpeed(Fixed64.FromFraction(72, 100));
         targetMotor.Handler.Move.MaxFastSpeed = (Fixed64)8;
 
+        var position = source.Position;
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
-        target.Position.Should().Be(source.Position);
+        target.Position.Should().Be(position);
         // since we removed the occupantGroupId entry, it should fall back to the default value of 1
         // regardless of the source and target values before population
         target.OccupantGroupId.Should().Be(1);
@@ -1010,11 +1095,13 @@ public class NavigatorSerializationTests : IDisposable
             includeTurning: false,
             includeMotor: false);
 
+        var expected = (source.Position, source.LastPosition, source.NavigationProfile);
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
-        target.Position.Should().Be(source.Position);
-        target.LastPosition.Should().Be(source.LastPosition);
-        target.NavigationProfile.Should().Be(source.NavigationProfile);
+        target.Position.Should().Be(expected.Position);
+        target.LastPosition.Should().Be(expected.LastPosition);
+        target.NavigationProfile.Should().Be(expected.NavigationProfile);
         target.Steering.Should().BeNull();
         target.Turning.Should().BeNull();
         target.Motor.Should().BeNull();
@@ -1039,6 +1126,7 @@ public class NavigatorSerializationTests : IDisposable
             groundOffset: Fixed64.One,
             snapTolerance: Fixed64.One);
 
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack: false);
 
         target.HeightmapGrounding.Mode.Should().Be(HeightmapGroundingMode.Disabled);
@@ -1060,6 +1148,7 @@ public class NavigatorSerializationTests : IDisposable
         payload = SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "FrameRequest", "FacingDirection");
 
         var target = CreateNavigator(new Vector3d(-4, 0, -4), profile: source.NavigationProfile);
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.FrameRequest.FacingDirection.Should().BeNull();
@@ -1078,6 +1167,7 @@ public class NavigatorSerializationTests : IDisposable
         payload = SerializationUtility.RemovePayloadEntry(payload, useMemoryPack, "FrameRequest", "CanAffordJump");
 
         var target = CreateNavigator(new Vector3d(-4, 0, -4), profile: source.NavigationProfile);
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.FrameRequest.CanAffordJump.Should().BeTrue();
@@ -1100,6 +1190,7 @@ public class NavigatorSerializationTests : IDisposable
             "IsRequestingControlledDescent");
 
         var target = CreateNavigator(new Vector3d(-4, 0, -4), profile: source.NavigationProfile);
+        source.Reset();
         SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
         target.FrameRequest.IsRequestingControlledDescent.Should().BeFalse();
@@ -1339,11 +1430,16 @@ public class NavigatorSerializationTests : IDisposable
         targetClimb.AttachmentId.Should().BeNull();
     }
 
+    // Continuation comparisons need two live copies of the same actor in independent worlds.
+    private static TrailblazerWorldContext CreateReplayContext() =>
+        PathTestFactory.CreateContextWithGrid(new Vector3d(-8, -8, -8), new Vector3d(16, 16, 16));
+
     private static TestNavigator CreateNavigator(
         Vector3d position,
         Fixed64? size = null,
         Fixed64? rootToFootOffsetY = null,
-        NavigationAgentProfile? profile = null)
+        NavigationAgentProfile? profile = null,
+        TrailblazerWorldContext? context = null)
     {
         Fixed64 bodySize = size ?? (Fixed64)2;
         NavigationAgentProfile defaultProfile = PathTestFactory.DefaultNavigationProfile;
@@ -1356,7 +1452,7 @@ public class NavigatorSerializationTests : IDisposable
             defaultProfile.MaxDropDown,
             defaultProfile.AllowedMedia,
             defaultProfile.Capabilities);
-        var navigator = new TestNavigator(TestWorld.Context);
+        var navigator = new TestNavigator(context ?? TestWorld.Context);
         navigator.Setup(
             position,
             navigationProfile,

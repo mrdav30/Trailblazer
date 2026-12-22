@@ -66,16 +66,15 @@ settings.
 ```csharp
 using var truck = new GravitasNavigator2D(navigation, body, mapId, actorId,
     profile, settings: default, modules: NavigatorModules.Steering);
-truck.HostDisplacement = travel => braking ? Vector2d.Zero : travel;
+truck.SelectHostDisplacement = travel => braking ? Vector2d.Zero : travel;
 ```
 
-Start a trek and call
-`truck.PrepareHostFrameMotion(speed * navigation.DeltaTime)` where you would
-normally prepare the guard. The callback holds the truck while braking and
+Start a trek and call `truck.Simulate(speed * navigation.DeltaTime)` where you
+would normally prepare the guard. The callback holds the truck while braking and
 otherwise requests the full step. A blocked truck still commits its resolved
-pose. For a spatial vehicle, pass `modules:` to `Activate` and call `Simulate()`
-as usual. Its callback receives a direction. Return the displacement you want
-Gravitas to resolve.
+pose. For a spatial vehicle, pass `modules:` to `Activate` and use the same
+distance budget. In both dimensions the callback receives suggested world
+displacement and returns the travel you want Gravitas to resolve.
 
 With steering and a motor,
 [choose a rate](Navigator.md#choose-speed-on-a-guided-leg) on the adapter before
@@ -101,15 +100,17 @@ flowchart TD
     Commands["Host applies ordered commands"] --> Simulate["navigation.Simulate() and physics.Simulate()"]
     Simulate --> Prepare["Prepare all actors in order"]
     Prepare --> Resolve["physics.LateSimulate() resolves all targets"]
-    Resolve --> Commit["Every adapter runs CommitFrameMotion() in the same order"]
+    Resolve --> Commit["Every adapter runs LateSimulate() in the same order"]
     Commit --> Complete["navigation.LateSimulate()"]
 ```
 
 Advance each context once and prepare every kinematic target before the single
-physics resolution. For 3D actors, prepare by calling `Simulate()` on each
-adapter. During commit, each adapter reads the accepted pose, samples support,
-and finalizes navigation. Read committed cells and publish presentation
-snapshots after `navigation.LateSimulate()`.
+physics resolution. Call `Simulate` on each adapter in stable order. For a
+[held action](Navigator.md#submit-a-held-action), only a successful submission
+joins the batch. Call `LateSimulate()` on each prepared actor in the same order.
+During commit, each adapter reads the accepted pose, samples support, and
+finalizes navigation. Read committed cells and publish presentation snapshots
+after `navigation.LateSimulate()`.
 
 Do not resolve physics separately for each agent. Do not multiply the requested
 displacement by delta time again. Do not first commit the requested pose and
@@ -212,8 +213,8 @@ and commit sequence.
 
 When both queries succeed, a wet actor can still have a floor witness. Read
 `navigator.Motor!.CurrentState.GroundState` in 3D or
-`navigator2D.Motor.CurrentState.Support` in 2D. The active water surface and the
-floor are separate observations. Check the adapter's `SupportStatus` to
+`navigator2D.Motor!.CurrentState.Support` in 2D. The active water surface and
+the floor are separate observations. Check the adapter's `SupportStatus` to
 distinguish an unavailable probe from a completed miss. See
 [contact history](NavMotor.md#read-the-last-accepted-contact).
 
@@ -260,8 +261,8 @@ Planar `Vector2d.X` and `Vector2d.Y` map to world X and Z. Positive planar
 rotation turns from Right toward Forward. The adapter preserves the physics
 transform's world Y, while navigation uses the map's embedding Y for occupancy.
 
-Set [`navigator.Turning.Settings`](NavTurning.md#turn-with-planar-motion) on the
-controller. It combines motor travel and turning in one submission. Gravitas
+Set [`navigator.Turning!.Settings`](NavTurning.md#turn-with-planar-motion) on
+the controller. It combines motor travel and turning in one submission. Gravitas
 represents the submitted angle as a quaternion. Reading it back can change the
 low bits. The adapter checks the exact represented angle on a final step,
 including when two angles encode the same orientation. On a tiny intermediate
@@ -282,9 +283,9 @@ and the top-down navigator are initialized and share a fixed frame rate.
 ```csharp
 navigation.Simulate();
 physics.Simulate();
-navigator.PrepareFrameMotion(Vector2d.Right);
+navigator.Simulate(Vector2d.Right);
 physics.LateSimulate();
-navigator.CommitFrameMotion();
+navigator.LateSimulate();
 navigation.LateSimulate();
 ```
 
@@ -294,7 +295,7 @@ physics frame. Commit after `physics.LateSimulate()` returns successfully. At 16
 Hz with a move speed of 128 world units per second, the rightward command
 requests an eight-unit step. In the wall fixture, Gravitas accepts three units
 before contact. The navigator publishes that pose and a velocity of 48 units per
-second. Call `PrepareFrameMotion()` without input to follow a published guide.
+second. Call `Simulate()` without input to follow a published guide.
 [Wall and corner tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.AcceptedMotion.Tests.cs)
 and
 [portal and group tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Guidance.Tests.cs)
@@ -362,16 +363,16 @@ for both directions and a clipped landing.
 
 Between frames, `TryReplaceNavigationProfile(...)` checks navigation clearance
 and native collider fit in the same transaction. Side-view replacement preserves
-the nominal foot. For a ladder, read the exact instruction, use
-`PrepareActionFrameMotion` to submit bounded climbing poses through the same
-physics step, then call `CompletePendingTransition` after the accepted pose
-meets its destination. The host owns the climb commands.
+the nominal foot. For a ladder, read the exact instruction, use `Simulate` to
+submit bounded climbing poses through the same physics step, then call
+`CompletePendingTransition` after the accepted pose meets its destination. The
+host owns the climb commands.
 
 For [manual side-view climbing](Navigator.md#climb-a-side-view-ladder), bind a
-probe to `navigator.Motor.Handler.Climb!.ClimbResolver` and pass climb input to
-`PrepareFrameMotion`. Use the usual shared resolve and commit. An admitted grab
-retires any pending action. Leave obstacle clipping and final support to
-Gravitas, even when the host has cleared the ledge exit.
+probe to `navigator.Motor!.Handler.Climb!.ClimbResolver` and pass climb input to
+`Simulate`. Use the usual shared resolve and commit. An admitted grab retires
+any pending action. Leave obstacle clipping and final support to Gravitas, even
+when the host has cleared the ledge exit.
 [Support and posture tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Tests.cs)
 and
 [ladder tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)

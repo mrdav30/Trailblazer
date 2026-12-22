@@ -59,11 +59,11 @@ public partial class NavSteering
         Vector3d cohesionCM = Vector3d.Zero;
         int groupCount = 0;
 
-        ISteer? closest = null;
+        ISteeringNeighbor? closest = null;
         Fixed64 closestDistSq = avoidRadius * avoidRadius;
 
         // Independent agents continue to steer around each other when terrain overlays change.
-        GridScanManager.Resident.ScanRadiusInto<ISteer>(
+        GridScanManager.Resident.ScanRadiusInto<ISteeringNeighbor>(
             context.World,
             position,
             scanRadius,
@@ -72,7 +72,7 @@ public partial class NavSteering
 
         for (int i = 0; i < _nearbySteerAgents.Count; i++)
         {
-            ISteer other = _nearbySteerAgents[i];
+            ISteeringNeighbor other = _nearbySteerAgents[i];
             if (other.Radius <= Fixed64.Zero)
                 continue;
 

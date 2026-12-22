@@ -74,8 +74,8 @@ public sealed class HeightmapMeshPhysicsTests
 
             physics.LateSimulate();
             var accepted = vehicle.Body.Position3d;
-            infantry.CommitFrameMotion();
-            vehicle.Navigator.CommitFrameMotion();
+            infantry.LateSimulate();
+            vehicle.Navigator.LateSimulate();
             navigation.LateSimulate();
 
             // On the raised-corner quad the mesh is flat here while bilinear sampling already rises.

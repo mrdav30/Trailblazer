@@ -74,8 +74,8 @@ public sealed class NavMotor2DSerializationTests
 
         // The motor accepts host facing with no turn installed.
         sourceContext.Simulate();
-        var jump = source.PrepareFrameMotion(input);
-        source.CommitFrameMotion(new NavigationMotionResult2D(jump.Target, NavigationSupportStatus.Unavailable), -Vector2d.Right);
+        var jump = source.Simulate(input);
+        source.LateSimulate(new NavigationMotionResult2D(jump.Target, NavigationSupportStatus.Unavailable), -Vector2d.Right);
         sourceContext.LateSimulate();
         source.Handler.JumpCount.Should().Be(1);
         source.Handler.Facing.Should().Be(-Vector2d.Right);
@@ -135,10 +135,10 @@ public sealed class NavMotor2DSerializationTests
         void Advance(TrailblazerWorldContext context, NavMotor2D motor, NavTurning2D turn)
         {
             context.Simulate();
-            var motion = motor.PrepareFrameMotion(input);
-            var facing = turn.PrepareTurn(motor.Facing);
-            turn.CommitTurn(facing);
-            motor.CommitFrameMotion(new NavigationMotionResult2D(motion.Target, NavigationSupportStatus.Unavailable), facing);
+            var motion = motor.Simulate(input);
+            var facing = turn.Simulate(motor.Facing);
+            turn.LateSimulate(facing);
+            motor.LateSimulate(new NavigationMotionResult2D(motion.Target, NavigationSupportStatus.Unavailable), facing);
             context.LateSimulate();
         }
     }
@@ -189,7 +189,7 @@ public sealed class NavMotor2DSerializationTests
         target.Pose.Should().Be(source.Pose);
         target.Velocity.Should().Be(source.Velocity);
         target.CurrentState.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
-        Assert.Throws<InvalidOperationException>(() => target.PrepareFrameMotion(input));
+        Assert.Throws<InvalidOperationException>(() => target.Simulate(input));
         context.LateSimulate();
 
         // Finish the active turn at the saved speed, then spend the buffered override once.
@@ -208,14 +208,14 @@ public sealed class NavMotor2DSerializationTests
 
         static NavigationPose2D Prepare(NavMotor2D motor, NavTurning2D turn, TrekRequest2D request)
         {
-            var motion = motor.PrepareFrameMotion(request);
-            return new NavigationPose2D(motion.Target.Center, turn.PrepareTurn(motor.Pose.RotationRadians));
+            var motion = motor.Simulate(request);
+            return new NavigationPose2D(motion.Target.Center, turn.Simulate(motor.Pose.RotationRadians));
         }
 
         static void Commit(NavMotor2D motor, NavTurning2D turn, NavigationPose2D accepted)
         {
-            turn.CommitTurn(accepted.RotationRadians);
-            motor.CommitFrameMotion(new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable));
+            turn.LateSimulate(accepted.RotationRadians);
+            motor.LateSimulate(new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable));
         }
     }
 
@@ -327,12 +327,12 @@ public sealed class NavMotor2DSerializationTests
 
         context.Simulate();
         var reentrant = new LeafRecord(mode, leaves,
-            () => Assert.Throws<InvalidOperationException>(() => target.PrepareFrameMotion(default)));
+            () => Assert.Throws<InvalidOperationException>(() => target.Simulate(default)));
         record.RecordData(reentrant);
         target.HasPreparedMotion.Should().BeFalse();
         target.Pose.Should().Be(mode == SerializationMode.Loading ? source.Pose : accepted);
-        var request = target.PrepareFrameMotion(default);
-        target.CommitFrameMotion(OnGround(request.Target));
+        var request = target.Simulate(default);
+        target.LateSimulate(OnGround(request.Target));
         context.LateSimulate();
     }
 
@@ -377,8 +377,8 @@ public sealed class NavMotor2DSerializationTests
         NavigationSupportStatus supportStatus)
     {
         context.Simulate();
-        var request = motor.PrepareFrameMotion(input);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(request.Target, supportStatus));
+        var request = motor.Simulate(input);
+        motor.LateSimulate(new NavigationMotionResult2D(request.Target, supportStatus));
         context.LateSimulate();
     }
 

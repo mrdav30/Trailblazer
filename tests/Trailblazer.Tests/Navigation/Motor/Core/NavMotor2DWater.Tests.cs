@@ -48,10 +48,10 @@ public sealed class NavMotor2DWaterTests
                 var direction = i < 8 ? Vector2d.Right : -Vector2d.Right;
                 bool active = i % 8 < 4;
                 context.Simulate();
-                var target = motor.PrepareFrameMotion(active ? Swim(direction) : default).Target;
-                var angle = turn.PrepareTurn(motor.Pose.RotationRadians, null, motor.PreparedTravelHeading);
-                turn.CommitTurn(angle);
-                motor.CommitFrameMotion(Pool(new NavigationPose2D(target.Center, angle)));
+                var target = motor.Simulate(active ? Swim(direction) : default).Target;
+                var angle = turn.Simulate(motor.Pose.RotationRadians, null, motor.PreparedTravelHeading);
+                turn.LateSimulate(angle);
+                motor.LateSimulate(Pool(new NavigationPose2D(target.Center, angle)));
                 context.LateSimulate();
                 if (verify)
                 {
@@ -124,8 +124,8 @@ public sealed class NavMotor2DWaterTests
         void Commit(TrekRequest2D input, NavigationWaterContact2D sample)
         {
             context.Simulate();
-            motor.PrepareFrameMotion(input);
-            motor.CommitFrameMotion(Sample(sample));
+            motor.Simulate(input);
+            motor.LateSimulate(Sample(sample));
             context.LateSimulate();
         }
     }
@@ -151,8 +151,8 @@ public sealed class NavMotor2DWaterTests
         spatial.Handler.Move.WaterDragFactor = water.WaterDragFactor;
         var request = new TrekRequest { IsRequestingSwim = true, Rate = TrekRate.Fast, Direction = Vector3d.Up };
         context.Simulate();
-        Assert.True(spatial.TryTraversal(request, out var motion, out _, out _));
-        spatial.FinalizeTraversal(motion, default, request.Rotation, pool);
+        Assert.True(spatial.Simulate(request, out var motion, out _, out _));
+        spatial.LateSimulate(motion, default, request.Rotation, pool);
         context.LateSimulate();
         Assert.Equal(water.FrameVelocity.Y, spatial.Handler.Move.FrameVelocity.Y);
         Assert.Equal(water.UnderwaterTimer, module.UnderwaterTimer);
@@ -196,8 +196,8 @@ public sealed class NavMotor2DWaterTests
         void Advance(NavigationWaterContact2D? sample)
         {
             context.Simulate();
-            var target = motor.PrepareFrameMotion(Swim(Vector2d.Right)).Target;
-            motor.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NotApplicable, water: sample));
+            var target = motor.Simulate(Swim(Vector2d.Right)).Target;
+            motor.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NotApplicable, water: sample));
             context.LateSimulate();
         }
     }
@@ -210,17 +210,17 @@ public sealed class NavMotor2DWaterTests
         var water = WaterLocomotion2D.Default;
         var motor = Side(context, water, Dry);
         context.Simulate();
-        var fall = motor.PrepareFrameMotion(default).Target.Center.Y;
+        var fall = motor.Simulate(default).Target.Center.Y;
         Assert.Equal((Fixed64)(-16), fall);
         // Accept the downward step. Together with the maximum horizontal correction,
         // its velocity exceeds the replayable vector length on both entry and refresh.
         var far = new NavigationPose2D(new Vector2d(Fixed64.MaxValue, fall), default);
-        Assert.Throws<OverflowException>(() => motor.CommitFrameMotion(Result(far, Deep)));
+        Assert.Throws<OverflowException>(() => motor.LateSimulate(Result(far, Deep)));
         Assert.Equal(Vector2d.Zero, motor.Pose.Center);
         context.LateSimulate();
         context.Simulate();
-        motor.PrepareFrameMotion(default);
-        motor.CommitFrameMotion(Result(far, Dry));
+        motor.Simulate(default);
+        motor.LateSimulate(Result(far, Dry));
         context.LateSimulate();
         Assert.Equal(fall, motor.Velocity.Y);
         Assert.Throws<OverflowException>(() => motor.RefreshSupport(Result(far, Deep)));
@@ -240,9 +240,9 @@ public sealed class NavMotor2DWaterTests
             motor.SetLocomotionProfile(motor.Handler.Profile.WithJump(null));
         var jump = new TrekRequest2D(null, true);
         context.Simulate();
-        var target = motor.PrepareFrameMotion(jump).Target;
+        var target = motor.Simulate(jump).Target;
         Assert.Equal((Fixed64)3 * context.DeltaTime, target.Center.Y);
-        motor.CommitFrameMotion(Result(motor.Pose, Surface));
+        motor.LateSimulate(Result(motor.Pose, Surface));
         context.LateSimulate();
         Assert.False(motor.Handler.IsCoolingDown);
         Assert.Equal(0, motor.Handler.JumpCount);
@@ -303,11 +303,11 @@ public sealed class NavMotor2DWaterTests
         var command = new TrekRequest2D(Vector2d.Right, true).WithFlight(Vector2d.Right, true)
             .WithSwim(Vector2d.Forward).WithControlledDescent().WithJumpHeld();
         context.Simulate();
-        var target = motor.PrepareFrameMotion(command).Target;
+        var target = motor.Simulate(command).Target;
         Assert.Equal(-Vector2d.Forward * Fixed64.Half * context.DeltaTime, target.Center);
         var ramp = new NavigationSupport2D(default, new Vector2d(Fixed64.FromFraction(12, 13),
             Fixed64.FromFraction(5, 13)), default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.Found, ramp, Deep));
+        motor.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.Found, ramp, Deep));
         context.LateSimulate();
         Assert.True(water.IsDiving);
         Assert.False(water.IsSwimming);
@@ -336,10 +336,10 @@ public sealed class NavMotor2DWaterTests
         Step(context, motor, new TrekRequest2D(null, true, blockJump: true), Surface);
         Assert.Equal(Vector2d.Zero, motor.Velocity);
         context.Simulate();
-        var target = motor.PrepareFrameMotion(jump.WithSwim(Vector2d.Forward)).Target;
+        var target = motor.Simulate(jump.WithSwim(Vector2d.Forward)).Target;
         Assert.Equal((Fixed64)5 * context.DeltaTime, target.Center.Y);
         var partial = new NavigationPose2D(Vector2d.Forward * Fixed64.Two * context.DeltaTime, default);
-        motor.CommitFrameMotion(Result(partial, Dry));
+        motor.LateSimulate(Result(partial, Dry));
         context.LateSimulate();
         Assert.Equal(0, motor.Handler.JumpCount);
         Assert.False(motor.Handler.IsHoldingJump);
@@ -360,8 +360,8 @@ public sealed class NavMotor2DWaterTests
         var water = WaterLocomotion2D.Default;
         var motor = Side(context, water, Deep);
         context.Simulate();
-        Assert.Throws<ArgumentException>(() => motor.PrepareFrameMotion(Swim(new Vector2d(0, 2))));
-        motor.PrepareFrameMotion(Swim(Vector2d.Right));
+        Assert.Throws<ArgumentException>(() => motor.Simulate(Swim(new Vector2d(0, 2))));
+        motor.Simulate(Swim(Vector2d.Right));
         motor.AbortFrameMotion();
         context.LateSimulate();
         Assert.False(water.IsSwimming);
@@ -394,8 +394,8 @@ public sealed class NavMotor2DWaterTests
         NavigationWaterContact2D? sample)
     {
         context.Simulate();
-        var target = motor.PrepareFrameMotion(input).Target;
-        motor.CommitFrameMotion(Result(target, sample));
+        var target = motor.Simulate(input).Target;
+        motor.LateSimulate(Result(target, sample));
         context.LateSimulate();
     }
 }

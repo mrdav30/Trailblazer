@@ -21,7 +21,7 @@ public partial class NavMotor
     /// </summary>
     /// <remarks>
     /// This method opens a traversal phase for the current frame so duplicate motion accumulation is rejected
-    /// until the host calls <see cref="FinalizeTraversal"/> or <see cref="AbortTraversalFrame"/>.
+    /// until the host calls <see cref="LateSimulate"/> or <see cref="AbortTraversalFrame"/>.
     /// <see cref="HasPendingFlight"/> and <see cref="HasPendingClimb"/> describe proposed control.
     /// Read <see cref="IsFlying"/> and <see cref="IsClimbing"/> after finalization for the accepted modes.
     /// A proposed jump affects the requested displacement only. Finalization spends an accepted launch
@@ -34,18 +34,24 @@ public partial class NavMotor
     /// <param name="locomotionDisplacement">The world-space locomotion displacement, in world units, for this fixed frame.</param>
     /// <param name="platformDisplacement">The additional world-space platform displacement, in world units.</param>
     /// <param name="platformRotationDelta">The platform rotation delta to apply to the object.</param>
+    /// <param name="approachTarget">
+    /// Optional world-space endpoint for controlled travel, measured from the request's foot position
+    /// or its origin when omitted. Pass the current steering leg's foot target for ordinary guidance.
+    /// Walking follows the support plane. Gravity, jump and platform motion remain independent.
+    /// </param>
     /// <exception cref="OverflowException">An unrepresentable slide speed, mantle displacement or uncapped fall speed aborts the pending traversal.</exception>
-    public bool TryTraversal(
+    public bool Simulate(
         TrekRequest request,
         out Vector3d locomotionDisplacement,
         out Vector3d platformDisplacement,
-        out FixedQuaternion platformRotationDelta)
+        out FixedQuaternion platformRotationDelta,
+        Vector3d? approachTarget = null)
     {
         RequireStandalone();
-        return TryTraversal(request, null, out locomotionDisplacement, out platformDisplacement, out platformRotationDelta);
+        return Simulate(request, approachTarget, out locomotionDisplacement, out platformDisplacement, out platformRotationDelta);
     }
 
-    internal bool TryTraversal(
+    internal bool Simulate(
         TrekRequest request,
         Vector3d? approachTarget,
         out Vector3d locomotionDisplacement,

@@ -343,7 +343,7 @@ public class NavigationGuidedFrameBenchmarks
         for (int i = 0; i < AgentCount; i++)
         {
             _agents[i].Simulate();
-            _agents[i].CommitFrameMotion();
+            _agents[i].LateSimulate();
         }
     }
 
@@ -364,7 +364,7 @@ public class NavigationGuidedFrameBenchmarks
                 observations[frame * MaximumAgentCount + i] = observed ? (byte)1 : (byte)0;
             if (observed)
                 rayCount++;
-            _agents[i].CommitFrameMotion();
+            _agents[i].LateSimulate();
         }
         return rayCount;
     }

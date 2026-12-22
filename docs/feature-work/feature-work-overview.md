@@ -22,9 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Controller Composition and Actor Identity Parity](2026-12-22-controller-composition-and-actor-identity-plan.md)
-  - Prove public composition, separate route inputs from neighbor discovery,
-    and align actor ownership and fixed-frame calls across dimensions.
 - [Configurable Trek Speeds](2026-12-22-configurable-trek-speeds-plan.md)
   - Give both motors actor-specific speeds for each rate. Compare ground,
     swimming and flight through direct and guided calls.
@@ -55,6 +52,11 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Controller Composition and Actor Identity Parity](done/2026-12-22-controller-composition-and-actor-identity-plan.md)
+  - Direct hosts and Navigators follow the same short legs, turns and retries.
+    Both reserve actor IDs in the world. See the [migration guide](../MIGRATION.md#unreleased)
+    for phase names, displacement units and spatial neighbor discovery.
 
 - [Deterministic Turning and Dimensional Parity](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
   - Aim independently or combine steering, motor and turning on either

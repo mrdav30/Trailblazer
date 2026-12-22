@@ -5,7 +5,7 @@ using Trailblazer.Pathing;
 
 namespace Trailblazer.Tests.Navigation.Steering;
 
-public class MockSteerAgent : ISteer
+public class MockSteerAgent : ISteer, ISteeringNeighbor
 {
     public Guid GlobalId { get; private set; } = Guid.NewGuid();
     public Vector3d Position { get; set; }

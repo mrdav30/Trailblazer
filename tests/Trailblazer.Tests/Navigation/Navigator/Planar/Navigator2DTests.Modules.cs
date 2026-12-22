@@ -13,6 +13,41 @@ namespace Trailblazer.Tests.Navigation;
 public sealed partial class Navigator2DTests
 {
     [Theory]
+    [InlineData(8)]
+    [InlineData(32)]
+    public void MotorlessStepUsesWorldDistanceOnceAndStopsAtTheCenter(int frameRate)
+    {
+        using var context = CreateScene(false);
+        context.SetFrameRate(frameRate);
+        using var actor = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        actor.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success,
+            actor.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+        var budget = (Fixed64)6 * context.DeltaTime;
+        actor.SelectHostDisplacement = suggested =>
+        {
+            Assert.Equal(Vector2d.Right * budget, suggested);
+            return suggested * Fixed64.Half;
+        };
+        StepHost(budget);
+        Assert.Equal(Vector2d.Right * (budget * Fixed64.Half), actor.Pose.Center);
+        Assert.Equal(Vector2d.Right * (Fixed64)3, actor.Velocity);
+        actor.SelectHostDisplacement = null;
+        StepHost(Fixed64.Two);
+        Assert.Equal(Vector2d.Right, actor.Pose.Center);
+        Assert.True(actor.HasArrived);
+
+        void StepHost(Fixed64 distance)
+        {
+            context.Simulate();
+            actor.Simulate(distance);
+            actor.Accept(actor.Request.Target.Center);
+            actor.LateSimulate();
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(NavigatorModules.All)]
     [InlineData(NavigatorModules.Motor)]
     [InlineData(NavigatorModules.Turning)]
@@ -38,13 +73,15 @@ public sealed partial class Navigator2DTests
         }
         else
         {
+            Assert.Null(actor.Steering);
             Assert.Throws<InvalidOperationException>(() => Order());
             Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
         }
         if (!powered)
         {
-            Assert.Throws<InvalidOperationException>(() => actor.Motor);
-            actor.HostDisplacement = proposed =>
+            Assert.Null(actor.Motor);
+            Assert.Throws<InvalidOperationException>(() => actor.SetLocomotionProfile(default));
+            actor.SelectHostDisplacement = proposed =>
             {
                 calls++;
                 Assert.Throws<InvalidOperationException>(actor.Dispose);
@@ -52,25 +89,25 @@ public sealed partial class Navigator2DTests
             };
         }
         if (!turns)
-            Assert.Throws<InvalidOperationException>(() => actor.Turning);
+            Assert.Null(actor.Turning);
         for (int i = 0; i <= 4; i++)
         {
             context.Simulate();
             var facing = turns ? Vector2d.Forward : (Vector2d?)null;
             if (powered)
-                actor.PrepareFrameMotion(new TrekRequest2D(guided ? null : Vector2d.Right, false, facing));
+                actor.Simulate(new TrekRequest2D(guided ? null : Vector2d.Right, false, facing));
             else
-                actor.PrepareHostFrameMotion(Fixed64.Quarter, facing);
+                actor.Simulate(Fixed64.Quarter, facing);
             Assert.True(actor.HasPreparedFrame);
-            Assert.Throws<InvalidOperationException>(() => actor.PrepareFrameMotion());
+            Assert.Throws<InvalidOperationException>(() => actor.Simulate());
             Assert.Equal(actor.Pose.Center + Vector2d.Right * Fixed64.Quarter, actor.Request.Target.Center);
             if (!turns)
                 Assert.Equal(actor.Pose.RotationRadians, actor.Request.Target.RotationRadians);
             actor.Accept(i == 0 ? actor.Pose.Center : actor.Request.Target.Center, turns ? null : Fixed64.Half);
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             Assert.False(actor.HasPreparedFrame);
-            Assert.Throws<InvalidOperationException>(actor.CommitFrameMotion);
-            Assert.Throws<InvalidOperationException>(() => actor.PrepareFrameMotion());
+            Assert.Throws<InvalidOperationException>(actor.LateSimulate);
+            Assert.Throws<InvalidOperationException>(() => actor.Simulate());
             Assert.Equal(i == 0 ? NavigationStepOutcome.Blocked : NavigationStepOutcome.Accepted, actor.LastStepOutcome);
             context.LateSimulate();
         }
@@ -108,10 +145,10 @@ public sealed partial class Navigator2DTests
             return (TrekRate)255;
         };
         context.Simulate();
-        Assert.Throws<ArgumentException>(() => actor.PrepareFrameMotion());
+        Assert.Throws<ArgumentException>(() => actor.Simulate());
         context.LateSimulate();
         Assert.False(actor.HasPreparedFrame);
-        Assert.False(actor.Steering.HasPreparedStep);
+        Assert.False(actor.Steering!.HasPreparedStep);
         Assert.Equal(default, actor.Pose.Center);
 
         actor.SelectGuidedRate = (_, _) => TrekRate.Moderate;
@@ -133,27 +170,27 @@ public sealed partial class Navigator2DTests
         using (var manual = Install(NavigatorModules.Motor))
         {
             Assert.False(manual.FaceMovement);
-            Assert.Null(manual.HostDisplacement);
+            Assert.Null(manual.SelectHostDisplacement);
             Assert.Null(manual.PendingTransition);
             Assert.Equal(-1, manual.MovementGroupId);
             Assert.Equal(default, manual.GuideCost);
             Assert.Throws<InvalidOperationException>(() => manual.FaceMovement = true);
-            Assert.Throws<InvalidOperationException>(() => manual.HostDisplacement = d => d);
-            Assert.Throws<InvalidOperationException>(() => manual.PrepareHostFrameMotion(default));
-            Assert.Throws<InvalidOperationException>(() => manual.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Right)));
+            Assert.Throws<InvalidOperationException>(() => manual.SelectHostDisplacement = d => d);
+            Assert.Throws<InvalidOperationException>(() => manual.Simulate(Fixed64.Zero));
+            Assert.Throws<InvalidOperationException>(() => manual.Simulate(new TrekRequest2D(null, false, Vector2d.Right)));
             Assert.Throws<InvalidOperationException>(manual.CancelGuidance);
-            manual.PrepareFrameMotion();
-            Assert.Throws<InvalidOperationException>(() => manual.CommitFrameMotion(Vector2d.Right));
+            manual.Simulate();
+            Assert.Throws<InvalidOperationException>(() => manual.LateSimulate(Vector2d.Right));
             manual.AbortFrameMotion();
         }
 
         using var vehicle = Install(NavigatorModules.Steering);
-        Assert.Throws<InvalidOperationException>(() => vehicle.PrepareFrameMotion(Vector2d.Right));
-        Assert.Throws<InvalidOperationException>(() => vehicle.PrepareHostFrameMotion(default, Vector2d.Right));
-        Assert.Throws<ArgumentOutOfRangeException>(() => vehicle.PrepareHostFrameMotion(-Fixed64.One));
-        vehicle.HostDisplacement = _ => new Vector2d(Fixed64.MaxValue, default);
-        Assert.Throws<OverflowException>(() => vehicle.PrepareFrameMotion());
-        Assert.False(vehicle.Steering.HasPreparedStep);
+        Assert.Throws<InvalidOperationException>(() => vehicle.Simulate(Vector2d.Right));
+        Assert.Throws<InvalidOperationException>(() => vehicle.Simulate(Fixed64.Zero, Vector2d.Right));
+        Assert.Throws<ArgumentOutOfRangeException>(() => vehicle.Simulate(-Fixed64.One));
+        vehicle.SelectHostDisplacement = _ => new Vector2d(Fixed64.MaxValue, default);
+        Assert.Throws<OverflowException>(() => vehicle.Simulate());
+        Assert.False(vehicle.Steering!.HasPreparedStep);
         Assert.False(vehicle.HasPreparedFrame);
         Assert.Equal(Vector2d.Right, vehicle.Facing);
     }
@@ -170,11 +207,11 @@ public sealed partial class Navigator2DTests
         vehicle.ConfigurePathRechecks(1, 0);
         Assert.Equal(NavigationGuideStatus.Success,
             vehicle.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
-        vehicle.HostDisplacement = travel => travel * Fixed64.Quarter;
+        vehicle.SelectHostDisplacement = travel => travel * Fixed64.Quarter;
         Drive();
         Assert.Equal(Vector2d.Right * Fixed64.Quarter, vehicle.Pose.Center);
         Assert.Equal(NavigationStepOutcome.Accepted, vehicle.LastStepOutcome);
-        Assert.Equal(NavigationStepOutcome.Clipped, vehicle.Steering.LastStepOutcome);
+        Assert.Equal(NavigationStepOutcome.Clipped, vehicle.Steering!.LastStepOutcome);
         Assert.False(vehicle.HasArrived);
         var velocity = vehicle.Velocity;
         var checkpoint = SerializationUtility.SerializeRecord(vehicle, memoryPack);
@@ -183,14 +220,14 @@ public sealed partial class Navigator2DTests
             Assert.DoesNotContain("\"Motor\"", (string)checkpoint);
             Assert.DoesNotContain("\"Turning\"", (string)checkpoint);
         }
-        vehicle.HostDisplacement = null;
+        vehicle.SelectHostDisplacement = null;
         context.Simulate();
-        vehicle.PrepareHostFrameMotion(Fixed64.One);
+        vehicle.Simulate(Fixed64.One);
         Reject(SerializationUtility.RemovePayloadEntry(checkpoint, memoryPack, "Center"));
         Reject(SerializationUtility.RemovePayloadEntry(checkpoint, memoryPack, "Modules"));
         Reject(SerializationUtility.SetPayloadValue(checkpoint, memoryPack, Fixed64.Pi * (Fixed64)4, "RotationRadians"));
         vehicle.Accept(vehicle.Request.Target.Center);
-        vehicle.CommitFrameMotion();
+        vehicle.LateSimulate();
         Assert.True(vehicle.HasArrived);
         context.LateSimulate();
         vehicle.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
@@ -218,9 +255,9 @@ public sealed partial class Navigator2DTests
         void Drive()
         {
             context.Simulate();
-            vehicle.PrepareHostFrameMotion(Fixed64.One);
+            vehicle.Simulate(Fixed64.One);
             vehicle.Accept(vehicle.Request.Target.Center);
-            vehicle.CommitFrameMotion();
+            vehicle.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -234,9 +271,9 @@ public sealed partial class Navigator2DTests
         object saved;
         using (var actor = new Host(context, default, Fixed64.Quarter, modules: modules))
         {
-            actor.PrepareFrameMotion();
+            actor.Simulate();
             actor.Accept(Vector2d.Right);
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             saved = SerializationUtility.SerializeRecord(actor, false);
             Assert.DoesNotContain("\"Trek\"", (string)saved);
         }
@@ -262,35 +299,35 @@ public sealed partial class Navigator2DTests
         Assert.Throws<InvalidOperationException>(() => new Host(context, default, Fixed64.Quarter, modules: modules));
         if (modules != NavigatorModules.Motor)
         {
-            host.HostDisplacement = d => d;
-            Assert.NotNull(host.HostDisplacement);
+            host.SelectHostDisplacement = d => d;
+            Assert.NotNull(host.SelectHostDisplacement);
         }
         host.OnSubmit = () => throw new FormatException();
-        Assert.Throws<FormatException>(() => host.PrepareFrameMotion());
+        Assert.Throws<FormatException>(() => host.Simulate());
         Assert.False(host.HasPreparedFrame);
         host.OnSubmit = null;
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.AbortFrameMotion();
         Assert.False(host.HasPreparedFrame);
         context.LateSimulate();
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.OnRead = () => throw new FormatException();
-        Assert.Throws<FormatException>(host.CommitFrameMotion);
+        Assert.Throws<FormatException>(host.LateSimulate);
         Assert.False(host.HasPreparedFrame);
         context.LateSimulate();
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.OnRead = null;
         context.LateSimulate();
         context.Simulate();
-        Assert.Throws<InvalidOperationException>(host.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(host.LateSimulate);
         Assert.Null(host.LastCommittedCell);
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Accept(Vector2d.Right);
         host.CommittedCellChanged += _ => throw new FormatException();
-        Assert.Throws<FormatException>(host.CommitFrameMotion);
+        Assert.Throws<FormatException>(host.LateSimulate);
         Assert.Equal(Vector2d.Right, host.Pose.Center);
         Assert.Equal(Cell(1, 0), host.LastCommittedCell!.Value.Address);
         Assert.False(host.HasPreparedFrame);
@@ -302,9 +339,9 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(false);
         using var host = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Motor);
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Accept(Vector2d.Right * (Fixed64)20);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         Assert.Null(host.LastCommittedCell);
         Assert.Equal(Vector2d.Right * (Fixed64)20, host.Pose.Center);
     }
@@ -326,7 +363,7 @@ public sealed partial class Navigator2DTests
                 memoryPack, NavigatorModules.Turning, "Modules");
         }
         using var host = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Turning);
-        var turn = host.Turning;
+        var turn = host.Turning!;
         turn.Settings = TurnSettings.Immediate;
         turn.RetargetTurnDirection(default(Fixed64), Vector2d.Forward);
         turn.RequestTurnDirection(default(Fixed64), -Vector2d.Right);
@@ -338,16 +375,16 @@ public sealed partial class Navigator2DTests
         turn.CanTurn = true;
         SerializationUtility.PopulateRecord(host, checkpoint, memoryPack);
         Assert.False(turn.CanTurn);
-        host.PrepareFrameMotion();
-        Assert.Throws<InvalidOperationException>(() => host.CommitFrameMotion(Vector2d.Right));
+        host.Simulate();
+        Assert.Throws<InvalidOperationException>(() => host.LateSimulate(Vector2d.Right));
         Assert.Equal(Fixed64.Zero, host.Request.Target.RotationRadians);
         host.Accept(default);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         Assert.True(turn.HasPendingTurn);
         Assert.False(turn.TargetReached);
         turn.CanTurn = true;
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         Assert.NotEqual(Fixed64.Zero, host.Request.Target.RotationRadians);
         host.AbortFrameMotion();
         context.LateSimulate();
@@ -362,12 +399,12 @@ public sealed partial class Navigator2DTests
         Assert.Equal(NavigationGuideStatus.Pending,
             host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
         Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
-        host.PrepareHostFrameMotion(Fixed64.One);
+        host.Simulate(Fixed64.One);
         context.Reset();
         Assert.False(host.HasPreparedFrame);
-        Assert.False(host.Steering.HasPreparedStep);
+        Assert.False(host.Steering!.HasPreparedStep);
         Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
         Assert.Null(host.GuidanceStatus);
-        Assert.Throws<InvalidOperationException>(host.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(host.LateSimulate);
     }
 }

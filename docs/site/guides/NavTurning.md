@@ -44,16 +44,16 @@ for (int step = 1; step <= 18; step++)
     if (NavTurning2D.IsAligned(angle, aim, Fixed64.Deg2Rad * 5))
         Console.WriteLine($"Ready on step {step}");
 
-    var proposed = turret.PrepareTurn(angle);
+    var proposed = turret.Simulate(angle);
     var accepted = step == 16 ? angle : proposed;
-    turret.CommitTurn(accepted);
+    turret.LateSimulate(accepted);
     angle = accepted;
     context.LateSimulate();
 }
 ```
 
 In a game, pass the body's accepted `NavigationPose2D.RotationRadians` to
-`CommitTurn`. If the host always accepts the proposal, use
+`LateSimulate`. If the host always accepts the proposal, use
 `turret.TrySimulateTurn(angle, out angle)` instead of the prepare and commit
 pair. Positive angles turn from Right toward Forward. Each step follows the
 shortest arc in `[-π, π)`. An exact half turn takes the negative arc.
@@ -89,8 +89,8 @@ var facing = Vector2d.Right;
 
 context.Simulate();
 sprite.RequestTurnDirection(facing, -Vector2d.Right);
-facing = sprite.PrepareTurn(facing);
-sprite.CommitTurn(facing);
+facing = sprite.Simulate(facing);
+sprite.LateSimulate(facing);
 context.LateSimulate();
 Console.WriteLine(facing == -Vector2d.Right);
 ```
@@ -191,9 +191,9 @@ next step the turret tracks the scout from the angle it actually reached. In a
 game, read the rotation back from the resolved body.
 
 ```csharp
-var proposed = turning.PrepareTurn(Vector3d.Zero, Vector3d.Zero, forward, rotation);
+var proposed = turning.Simulate(Vector3d.Zero, Vector3d.Zero, forward, rotation);
 var accepted = frame == 0 ? rotation : proposed;
-turning.CommitTurn(accepted);
+turning.LateSimulate(accepted);
 rotation = accepted;
 ```
 
@@ -210,12 +210,12 @@ the accepted world facing.
 
 A parent transform can change the last few bits of a rotation. Keep the exact
 value submitted to physics. For a standalone spatial or top-down turn, use
-`CommitTurn(accepted, acceptedTurnProposal: true)` only when the resolver
+`LateSimulate(accepted, acceptedTurnProposal: true)` only when the resolver
 accepted that representation unchanged and no carrier rotation intervened. Pass
 the **actual** rotation or angle, even when reporting full acceptance.
 
 This lets an encoded final step finish. An intermediate step can also round onto
-the goal. A real deflection still needs `CommitTurn(accepted)`, however small
+the goal. A real deflection still needs `LateSimulate(accepted)`, however small
 the difference. The [Gravitas adapter](Gravitas.md#one-fixed-frame) handles this
 comparison for its Navigator.
 
@@ -300,11 +300,10 @@ the guard **actually covered** after resolution. Subtract any platform carry. A
 blocked guard with no movement has no new heading.
 
 For a custom controller, call `navigator.NotifyCollision()` just after
-`CommitFrameMotion()`. Both Navigators use the last accepted movement. If you
-know the exact contribution of a push, call
-`navigator.NotifyCollision(acceptedPush)` instead. Both calls work without a
-motor and do nothing without turning. [Gravitas](Gravitas.md#one-fixed-frame)
-reports physical clipping automatically.
+`LateSimulate()`. Both Navigators use the last accepted movement. If you know
+the exact contribution of a push, call `navigator.NotifyCollision(acceptedPush)`
+instead. Both calls work without a motor and do nothing without turning.
+[Gravitas](Gravitas.md#one-fixed-frame) reports physical clipping automatically.
 
 For a standalone actor, pass a `Vector2d` or `Vector3d` to its turn. In this
 console example a wall redirects the guard from Right to Forward. The first idle
@@ -364,7 +363,7 @@ veto or pause.
 ## Turn with planar motion
 
 A guard can follow a patrol route while watching a doorway. Set
-`navigator.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Pi)` for a
+`navigator.Turning!.Settings = TurnSettings.AngularSpeed(Fixed64.Pi)` for a
 top-down guard that can turn half a revolution per second. Send a
 `TrekRequest2D` with a null `Move` and the direction to the doorway as `Facing`.
 Update that direction each frame to track a moving target. A zero `Move` would
@@ -399,22 +398,22 @@ var turn = new NavTurning2D(context, NavigationMode2D.TopDown)
 
 context.Simulate();
 var input = new TrekRequest2D(-Vector2d.Forward, false, Vector2d.Forward);
-var motion = motor.PrepareFrameMotion(input);
-var angle = turn.PrepareTurn(
+var motion = motor.Simulate(input);
+var angle = turn.Simulate(
     motor.Pose.RotationRadians, input.Facing, motor.PreparedTravelHeading);
 var accepted = new NavigationPose2D(motion.Target.Center, angle);
-turn.CommitTurn(accepted.RotationRadians);
-motor.CommitFrameMotion(new NavigationMotionResult2D(
+turn.LateSimulate(accepted.RotationRadians);
+motor.LateSimulate(new NavigationMotionResult2D(
     accepted, NavigationSupportStatus.NotApplicable));
 context.LateSimulate();
 Console.WriteLine($"Moving {motor.Velocity}, facing {motor.Facing}");
 ```
 
-- **Choose a goal.** Pass explicit aim to `PrepareTurn` to replace the active
-  and waiting goals on commit. Otherwise an active turn finishes before the
-  waiting request starts. Only an idle turn follows travel. The heading comes
-  from voluntary movement before speed limiting. Braking, sliding, buoyancy,
-  gravity and platform carry alone supply no heading.
+- **Choose a goal.** Pass explicit aim to `Simulate` to replace the active and
+  waiting goals on commit. Otherwise an active turn finishes before the waiting
+  request starts. Only an idle turn follows travel. The heading comes from
+  voluntary movement before speed limiting. Braking, sliding, buoyancy, gravity
+  and platform carry alone supply no heading.
 - **Strafe or pause.** Omit the travel heading or set
   `navigator.FaceMovement = false` to keep moving without starting a travel
   turn. An existing goal still runs. Set `CanTurn = false` to pause voluntary
@@ -429,12 +428,12 @@ Console.WriteLine($"Moving {motor.Velocity}, facing {motor.Facing}");
   With a Navigator, use its frame methods alone.
 
 For side-view, keep the collider upright. When `motor.PreparedGripFacing` has a
-value, skip turning and call `motor.CommitFrameMotion(result)`. The grip
-supplies its sign through the mantle. Otherwise prepare with `motor.Facing`
-instead of an angle. Pass the accepted horizontal sign to both
-`turn.CommitTurn(sign)` and `motor.CommitFrameMotion(result, sign)`. A flip can
-succeed even if translation was blocked. Integrated controllers also leave the
-queue alone during host-authored action poses.
+value, skip turning and call `motor.LateSimulate(result)`. The grip supplies its
+sign through the mantle. Otherwise prepare with `motor.Facing` instead of an
+angle. Pass the accepted horizontal sign to both `turn.LateSimulate(sign)` and
+`motor.LateSimulate(result, sign)`. A flip can succeed even if translation was
+blocked. Integrated controllers also leave the queue alone during host-authored
+action poses.
 
 Top-down starts at zero radians per second. Set
 `TurnSettings.AngularSpeed(Fixed64.One)` to match the former direct motor
@@ -448,7 +447,7 @@ between frames.
 
 Let the spatial controller prepare the turn in `Simulate()`. The current
 rotation, forward vector and turn state still describe the last commit. Call
-`CommitFrameMotion()` to publish the accepted pose. Use `AbortFrameMotion()` if
+`LateSimulate()` to publish the accepted pose. Use `AbortFrameMotion()` if
 submission fails. You can command the exposed module, but only its Navigator can
 step or restore it.
 
@@ -540,7 +539,7 @@ for older saves.
 ### Expecting an immediate turn
 
 `RequestTurnDirection(...)` buffers a target. Rotation happens during
-`TrySimulateTurn(...)`, `CommitTurn(...)` or the owning Navigator’s commit.
+`TrySimulateTurn(...)`, `LateSimulate(...)` or the owning Navigator’s commit.
 
 ### Using `TargetReached` as “nothing is pending”
 
@@ -553,8 +552,8 @@ turn.
 
 ### Simulating Navigator-owned turning twice
 
-Send requests to `Turning` and let the Navigator step it. Calling `PrepareTurn`,
-`CommitTurn`, `TrySimulateTurn` or `AbortTurn` directly on an owned module
+Send requests to `Turning` and let the Navigator step it. Calling `Simulate`,
+`LateSimulate`, `TrySimulateTurn` or `AbortTurn` directly on an owned module
 throws.
 
 ## Related guides

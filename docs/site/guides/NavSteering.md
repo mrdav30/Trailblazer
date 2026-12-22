@@ -4,28 +4,50 @@ If your vehicle already has a controller, let Trailblazer choose the next leg
 and keep control of movement yourself. Use `NavSteering2D` for a top-down circle
 or side-view capsule and `NavSteering` for a spatial actor. Each actor needs its
 own session. Neither requires a motor, a turning module or an occupancy ticket.
-Register bodies with GridForge yourself if other actors need to discover them.
-Give each actor a unique ID in the world. Planar controllers and standalone
-sessions reserve the same ID until disposed. Spatial hosts supply that identity
-through `ISteer` and keep it unique themselves.
+Register bodies with GridForge yourself if other actors need to discover them. A
+host can also
+[pair steering with a standalone motor](NavMotor.md#follow-a-guide-with-independent-modules).
 
 For built-in occupancy with host propulsion,
 [install steering without a motor](Navigator.md#choose-controller-modules). Use
-`HostDisplacement` during preparation. The controller already sampled the guide,
-so read the current proposal there and avoid a second heading call.
+`SelectHostDisplacement` during preparation. The controller already sampled the
+guide, so read the current proposal there and avoid a second heading call.
 
 For a complete controller, start a trek through [Navigator](Navigator.md) or
 `Navigator2D`. They drive their installed steering sessions and publish
 occupancy. To choose your own steering algorithm, acquire a
 [guide lease](Pathing.md) instead.
 
+## Reserve one actor ID
+
+Each context reserves a nonempty ID per actor across all maps and modes.
+Installed modules borrow the controller's reservation. Direct motor and turning
+calls need none.
+
+- Planar controllers and standalone steering reserve at construction and release
+  on disposal. Spatial controllers reserve at `Setup` and release on `Reset`,
+  even if steering is omitted.
+- Supply a stable ID or pass null to generate one in setup order. Calling
+  `context.Reset()` restarts the counter and skips live IDs. Exhausting the
+  counter throws before it wraps. A different context has its own sequence.
+- Standalone spatial steering takes its ID from `ISteer` when the trek starts
+  and releases it when the trek ends. Call `StopMove()` before switching actors.
+  Rebinding an active trek first checks the new world. A conflict leaves the
+  original route intact.
+
+For spatial avoidance, register a body implementing `ISteeringNeighbor` with
+GridForge. Supply its accepted position, velocity, radius and the same ID. A
+Navigator already handles registration. A direct host keeps its own ticket.
+GridForge's occupant group filters scans. The trek's movement group coordinates
+formation travel. Planar actors don't participate in that spatial neighbor scan.
+
 ## Drive a top-down vehicle
 
 This console example publishes a small map with a blocked shortcut. The vehicle
-aims while stopped, gets blocked once, then takes the corner. `PrepareStep`
-returns an **absolute center** limited to the distance you allow this frame.
-Read `PreparedHeading` before commit for the full vector toward the waypoint.
-Using that vector as a movement target would bypass the limit.
+aims while stopped, gets blocked once, then takes the corner. `Simulate` returns
+an **absolute center** limited to the distance you allow this frame. Read
+`PreparedHeading` before commit for the full vector toward the waypoint. Using
+that vector as a movement target would bypass the limit.
 
 ```csharp
 using System;
@@ -76,10 +98,10 @@ if (status != NavigationGuideStatus.Success)
 for (int frame = 0; frame < 11 && !steering.HasArrived; frame++)
 {
     context.Simulate();
-    var target = steering.PrepareStep(frame < 2 ? Fixed64.Zero : Fixed64.Quarter);
+    var target = steering.Simulate(frame < 2 ? Fixed64.Zero : Fixed64.Quarter);
     Console.WriteLine($"Aim {steering.PreparedHeading}, request {target}");
     var accepted = frame == 2 ? steering.Pose.Center : target;
-    steering.CommitStep(At(accepted));
+    steering.LateSimulate(At(accepted));
     if (frame == 2 && steering.LastStepOutcome != NavigationStepOutcome.Blocked)
         throw new InvalidOperationException("Expected the first moving step to be blocked.");
     context.LateSimulate();
@@ -163,21 +185,20 @@ swimming, report water at the accepted pose on commit or use `RefreshSupport`
 there. Wet contact lasts through the next fixed step. Supply `canFly` for
 flight.
 
-If a platform will move a side-view rider, pass `carried: true` to
-`PrepareStep`. Supply the platform travel yourself. A live static floor route
-loses its source when carried. A queued request can still return through a
-validated connector. Even at zero speed, aiming back at the anchor requires a
-validation turn.
+If a platform will move a side-view rider, pass `carried: true` to `Simulate`.
+Supply the platform travel yourself. A live static floor route loses its source
+when carried. A queued request can still return through a validated connector.
+Even at zero speed, aiming back at the anchor requires a validation turn.
 
 A standalone session compares the accepted center with its own proposal or the
 instructed landing on an action step. An integrated controller uses the complete
 motor request, including carry. To measure your own combined request, use
 `MotionAcceptance.Classify(start, requested, accepted)`.
 
-When `PendingTransition` appears, save that exact instruction. Call
-`PrepareActionStep` before moving the body and `CommitStep` with its actual pose
-on each successful preparation. Call `CompletePendingTransition` only after
-landing. `InvalidEnd` allows another attempt with the same instruction. A stale
+When `PendingTransition` appears, save that exact instruction. Call `Simulate`
+before moving the body and `LateSimulate` with its actual pose on each
+successful preparation. Call `CompletePendingTransition` only after landing.
+`InvalidEnd` allows another attempt with the same instruction. A stale
 instruction cannot advance a replacement route. See the
 [side-view bend and landing tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Steering.cs).
 
@@ -185,21 +206,25 @@ instruction cannot advance a replacement route. See the
 
 Create `new NavSteering(context)` and call
 `steering.ApplyGuidedTrekRequest(query, vessel, medium)`. Your `ISteer` supplies
-a stable nonempty ID, root position, body shape, profile and motion. The start
-**foot** and medium must match the query. Supply the latest accepted state to
-`GetHeading` each fixed frame. The host limits and resolves movement. If an
-external effect changes the medium outside an action, start a new trek from that
-state.
+a stable nonempty ID, root position, navigation profile and motion. The profile
+provides the body shape. Reuse a class instance to avoid boxing a struct on
+every step. The start **foot** and medium must match the query. Supply the
+latest accepted state to `Simulate` each fixed frame. The host limits and
+resolves movement. If an external effect changes the medium outside an action,
+start a new trek from that state.
 
-Read `ApproachTarget` from the **same** heading call. Limit controlled travel to
-that foot-space waypoint. At four frames per second a vehicle moving three units
-per second can travel 0.75 units. If the corner is only 0.5 units ahead, stop at
-the corner. Otherwise the next heading may point backwards. After resolution,
-use `MotionAcceptance.Classify` on the three root positions if you need the
+A motorless host can call
+`NavSteering.SuggestDisplacement(heading, speed * context.DeltaTime, foot, steering.ApproachTarget)`.
+The result is world travel for this frame. The host still checks clearance. Read
+`ApproachTarget` from the **same** heading call. Limit controlled travel to that
+foot-space waypoint. At four frames per second a vehicle moving three units per
+second can travel 0.75 units. If the corner is only 0.5 units ahead, stop at the
+corner. Otherwise the next heading may point backwards. After resolution, use
+`MotionAcceptance.Classify` on the three root positions if you need the
 displacement outcome. Steering observes accepted progress through the next
 vessel sample.
 
-When `GetHeading` hands you an instruction, execute the action and update the
+When `Simulate` hands you an instruction, execute the action and update the
 vessel. Call
 `steering.CompletePendingTransition(instruction, vessel, medium, canOccupyExit)`
 with the accepted medium and current support or flight/swim permission. Call
@@ -237,12 +262,12 @@ foot/profile/medium, and a host fixed-frame loop that advances the context
 before its Navigators:
 
 ```csharp
-navigator.Steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+navigator.Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
 navigator.ApplyGuidedTrekRequest(query);
 // On each fixed host frame:
 context.Simulate();
 navigator.Simulate();
-navigator.CommitFrameMotion();
+navigator.LateSimulate();
 ```
 
 Opting in does not choose a workload-appropriate budget. Configure
@@ -316,7 +341,7 @@ capacity and public request ownership.
 This C# fragment assumes a configured steering instance and `ISteer` host:
 
 ```csharp
-Vector3d heading = steering.GetHeading(
+Vector3d heading = steering.Simulate(
     vessel,
     out NavigationTransitionInstruction? pending);
 ```

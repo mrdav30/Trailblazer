@@ -66,12 +66,12 @@ public class LocomotionForcesTests
 
     private static void Step((NavMotor2D planar, NavMotor spatial) pair, Fixed64 speed)
     {
-        var target = pair.planar.PrepareFrameMotion(default).Target;
-        Assert.True(pair.spatial.TryTraversal(default, out var travel, out _, out _));
+        var target = pair.planar.Simulate(default).Target;
+        Assert.True(pair.spatial.Simulate(default, out var travel, out _, out _));
         Assert.Equal(-speed / 16, travel.Y);
         Assert.Equal(travel.Y, target.Center.Y - pair.planar.Pose.Center.Y);
-        pair.planar.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
-        pair.spatial.FinalizeTraversal(travel, default, FixedQuaternion.Identity, Air);
+        pair.planar.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
+        pair.spatial.LateSimulate(travel, default, FixedQuaternion.Identity, Air);
     }
 
     [Fact]
@@ -214,12 +214,12 @@ public class LocomotionForcesTests
         var side = Side(context);
         var spatial = new NavMotor(context, Air);
         context.Simulate();
-        var target = side.PrepareFrameMotion(default).Target;
-        spatial.TryTraversal(default, out var step, out _, out _);
+        var target = side.Simulate(default).Target;
+        spatial.Simulate(default, out var step, out _, out _);
         Assert.Equal(-Fixed64.FromFraction(1, 16), step.Y);
-        side.CommitFrameMotion(new NavigationMotionResult2D(new NavigationPose2D(target.Center * Fixed64.Half, default),
+        side.LateSimulate(new NavigationMotionResult2D(new NavigationPose2D(target.Center * Fixed64.Half, default),
             NavigationSupportStatus.NoSupport));
-        spatial.FinalizeTraversal(step * Fixed64.Half, default, FixedQuaternion.Identity, Air);
+        spatial.LateSimulate(step * Fixed64.Half, default, FixedQuaternion.Identity, Air);
         context.LateSimulate();
         var copy = Side(context);
         var restored = new NavMotor(context, Air);
@@ -241,20 +241,20 @@ public class LocomotionForcesTests
         var spatial = new NavMotor(context, Air);
         var planar = Side(context);
         context.Simulate();
-        spatial.TryTraversal(default, out var step, out _, out _);
-        var target = planar.PrepareFrameMotion(default).Target;
+        spatial.Simulate(default, out var step, out _, out _);
+        var target = planar.Simulate(default).Target;
         Assert.Equal(-Fixed64.MaxValue, step.Y);
         Assert.Equal(step.Y, target.Center.Y);
-        spatial.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
-        planar.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
+        spatial.LateSimulate(step, default, FixedQuaternion.Identity, Air);
+        planar.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
         var control = spatial.Handler.IsInControl;
         context.LateSimulate();
         context.Simulate();
-        Assert.Throws<OverflowException>(() => spatial.TryTraversal(default, out _, out _, out _));
+        Assert.Throws<OverflowException>(() => spatial.Simulate(default, out _, out _, out _));
         Assert.False(spatial.TraversalInProgress);
         Assert.Equal(control, spatial.Handler.IsInControl);
         Assert.Equal(step, spatial.Handler.Move.FrameVelocity);
-        Assert.Throws<OverflowException>(() => planar.PrepareFrameMotion(default));
+        Assert.Throws<OverflowException>(() => planar.Simulate(default));
         Assert.False(planar.HasPreparedMotion);
         Assert.Equal(target, planar.Pose);
         Assert.Equal(step.Y, planar.Velocity.Y);
@@ -271,12 +271,12 @@ public class LocomotionForcesTests
         for (int i = 1; i <= 2; i++)
         {
             world.Simulate();
-            var target = pair.Item1.PrepareFrameMotion(default).Target;
-            pair.Item2.TryTraversal(default, out var travel, out _, out _);
+            var target = pair.Item1.Simulate(default).Target;
+            pair.Item2.Simulate(default, out var travel, out _, out _);
             Assert.Equal(i == 1 ? Fixed64.Zero : -Fixed64.MinIncrement, travel.Y);
             Assert.Equal(travel.Y, target.Center.Y);
-            pair.Item1.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
-            pair.Item2.FinalizeTraversal(travel, default, FixedQuaternion.Identity, Air);
+            pair.Item1.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
+            pair.Item2.LateSimulate(travel, default, FixedQuaternion.Identity, Air);
             Assert.Equal(-Fixed64.FromRaw(i), pair.Item2.Handler.Move.FrameVelocity.Y);
             world.LateSimulate();
         }
@@ -294,18 +294,18 @@ public class LocomotionForcesTests
         world.Simulate();
         side.Handler.Forces.ClearGravityForceOverride();
         spatial.Handler.Forces.ClearGravityForceOverride();
-        spatial.TryTraversal(default, out var travel, out _, out _);
+        spatial.Simulate(default, out var travel, out _, out _);
         world.Forces.GravityForce = (Fixed64)8;
         world.Forces.TerminalVelocity = Fixed64.Zero;
-        var target = side.PrepareFrameMotion(default).Target;
+        var target = side.Simulate(default).Target;
         Assert.Throws<InvalidOperationException>(() => spatial.Handler.Forces.GravityForce = Fixed64.Zero);
         Assert.Throws<InvalidOperationException>(() => side.Handler.Forces.ClearTerminalVelocityOverride());
         Assert.Throws<InvalidOperationException>(() => spatial.BindContext(other));
         Assert.Equal((Fixed64)16, spatial.Handler.Forces.GravityForce);
         Assert.Equal(travel.Y, target.Center.Y);
         Assert.Equal(Fixed64.FromFraction(-1, 16), travel.Y);
-        spatial.FinalizeTraversal(travel, default, FixedQuaternion.Identity, Air);
-        side.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
+        spatial.LateSimulate(travel, default, FixedQuaternion.Identity, Air);
+        side.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
         world.LateSimulate();
         world.Simulate();
         Step((side, spatial), Fixed64.Zero);
@@ -366,10 +366,10 @@ public class LocomotionForcesTests
         Step((side, spatial), Fixed64.One);
         world.LateSimulate();
         world.Simulate();
-        side.PrepareFrameMotion(default(TrekRequest2D).WithControlledDescent());
-        spatial.TryTraversal(new TrekRequest { IsRequestingControlledDescent = true }, out _, out _, out _);
-        spatial.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
-        side.CommitFrameMotion(new NavigationMotionResult2D(side.Pose, NavigationSupportStatus.NoSupport));
+        side.Simulate(default(TrekRequest2D).WithControlledDescent());
+        spatial.Simulate(new TrekRequest { IsRequestingControlledDescent = true }, out _, out _, out _);
+        spatial.LateSimulate(default, default, FixedQuaternion.Identity, Air);
+        side.LateSimulate(new NavigationMotionResult2D(side.Pose, NavigationSupportStatus.NoSupport));
         Assert.False(side.Handler.Fall!.IsControlledDescending);
         Assert.False(fall.IsControlledDescending);
         world.LateSimulate();
@@ -377,12 +377,12 @@ public class LocomotionForcesTests
         foreach (var speed in new[] { Fixed64.One, Fixed64.Half })
         {
             world.Simulate();
-            var target = side.PrepareFrameMotion(default(TrekRequest2D).WithControlledDescent()).Target;
-            spatial.TryTraversal(new TrekRequest { IsRequestingControlledDescent = true }, out var travel, out _, out _);
+            var target = side.Simulate(default(TrekRequest2D).WithControlledDescent()).Target;
+            spatial.Simulate(new TrekRequest { IsRequestingControlledDescent = true }, out var travel, out _, out _);
             Assert.Equal(-speed / 16, travel.Y);
             Assert.Equal(travel.Y, target.Center.Y - side.Pose.Center.Y);
-            spatial.FinalizeTraversal(travel, default, FixedQuaternion.Identity, Air);
-            side.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
+            spatial.LateSimulate(travel, default, FixedQuaternion.Identity, Air);
+            side.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
             world.LateSimulate();
         }
     }
@@ -412,8 +412,8 @@ public class LocomotionForcesTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var spatial = new NavMotor(world, Air);
         world.Simulate();
-        spatial.TryTraversal(default, out var travel, out _, out _);
-        spatial.FinalizeTraversal(travel + Vector3d.Down, default, FixedQuaternion.Identity, Air,
+        spatial.Simulate(default, out var travel, out _, out _);
+        spatial.LateSimulate(travel + Vector3d.Down, default, FixedQuaternion.Identity, Air,
             acceptedExternalDisplacement: Vector3d.Down);
         Assert.Equal((travel.Y - Fixed64.One) * world.InvDeltaTime, spatial.Handler.Move.FrameVelocity.Y);
         world.LateSimulate();
@@ -431,15 +431,15 @@ public class LocomotionForcesTests
         spatial.Handler.Fall.ControlledDescentDeceleration = Fixed64.One;
         spatial.Handler.Fall.ControlledDescentTerminalSpeed = Fixed64.One;
         context.Simulate();
-        spatial.TryTraversal(default, out var step, out _, out _);
-        spatial.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        spatial.Simulate(default, out var step, out _, out _);
+        spatial.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         context.LateSimulate();
         context.Forces.GravityForce = Fixed64.MaxValue;
         context.Simulate();
         var brake = new TrekRequest { IsRequestingControlledDescent = true };
-        Assert.True(spatial.TryTraversal(brake, out step, out _, out _));
+        Assert.True(spatial.Simulate(brake, out step, out _, out _));
         Assert.Equal((Fixed64)(-7), step.Y);
-        spatial.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        spatial.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         context.LateSimulate();
     }
 }

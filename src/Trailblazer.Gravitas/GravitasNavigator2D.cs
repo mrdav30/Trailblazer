@@ -55,7 +55,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// Return null when unavailable or <see cref="NavigationWaterContact2D.Dry"/> for a confirmed exit.</param>
     /// <param name="modules">The installed controller modules. Without a motor, supply host movement before resolution.</param>
     public GravitasNavigator2D(TrailblazerWorldContext context, SolidBody2D body, string initialMapId,
-        Guid globalId, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings = default,
+        Guid? globalId, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings = default,
         TraversalMedium medium = TraversalMedium.Solid, PhysicsLayerMask? supportLayers = null,
         Fixed64 supportProbeDistance = default, Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null,
         Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null,
@@ -71,7 +71,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// and read-only. Return null for unavailable contact or <see cref="NavigationWaterContact2D.Dry"/> for an exit.
     /// </remarks>
     public GravitasNavigator2D(LocomotionProfile2D locomotionProfile, TrailblazerWorldContext context, SolidBody2D body,
-        string initialMapId, Guid globalId, NavigationAgentProfile2D profile, TraversalMedium medium = TraversalMedium.Solid,
+        string initialMapId, Guid? globalId, NavigationAgentProfile2D profile, TraversalMedium medium = TraversalMedium.Solid,
         PhysicsLayerMask? supportLayers = null, Fixed64 supportProbeDistance = default,
         Func<LSCollider2D, (int StableId, long Lifetime)?>? carrierIdentity = null,
         Func<NavigationPose2D, NavigationWaterContact2D?>? waterContact = null,
@@ -257,7 +257,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     {
         // Prefer walkable support at any distance. Slide also accepts upward-facing steep hits.
         var walkable = NavigationProfile.MinimumSupportNormalDot;
-        bool slide = (Modules & NavigatorModules.Motor) != 0 && Motor.Handler.Slide?.IsEnabled == true;
+        bool slide = Motor?.Handler.Slide?.IsEnabled == true;
         var minimum = slide ? Fixed64.MinIncrement : walkable;
         var probe = new Physics2DSupportQuery(Body.Collider, lowerCap, NavigationProfile.Radius, Vector2d.Forward,
             _supportProbeDistance, minimum, walkable, _supportLayers);

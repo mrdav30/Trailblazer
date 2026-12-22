@@ -20,6 +20,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D
 {
     private readonly TrailblazerWorldContext _context;
+    internal TrailblazerWorldContext Context => _context;
     internal PlanarMotionFrame MotionFrame;
     private (object Clock, long Spawn, ulong WorldReset) _stateLifetime;
     private Fixed64 _minimumSupportNormalDot;
@@ -130,7 +131,34 @@ public sealed partial class NavMotor2D
     /// in world units. Supply nonzero carry only while grounded on a carrier.
     /// Water control, climbing, admitted flight or disabled Platform ignores carry. Jump transfer uses only the horizontal component on later airborne frames.
     /// </remarks>
-    public NavigationMotionRequest2D PrepareFrameMotion(in TrekRequest2D input, Vector2d carrierDisplacement = default)
+    public NavigationMotionRequest2D Simulate(in TrekRequest2D input, Vector2d carrierDisplacement = default)
+    {
+        var epoch = CaptureStandaloneFrame(input, carrierDisplacement);
+        BeginStandaloneFrame(epoch);
+        if (!TryPrepareManualMotion(input, out var target))
+        {
+            target = PrepareTarget(Pose.Center, input);
+            PrepareStandaloneCarry(carrierDisplacement);
+        }
+        return SubmitStandaloneTarget(target);
+    }
+
+    internal void PrepareStandaloneCarry(Vector2d carrierDisplacement)
+    {
+        if (Handler.Platform is { IsEnabled: true })
+            PreparedCarry = carrierDisplacement;
+    }
+
+    internal void ValidateBody(in NavigationAgentProfile2D profile, NavigationPose2D pose)
+    {
+        ChronicleGuard.ThrowIfArgument((Mode != profile.Mode) | (_capabilities != profile.Capabilities)
+            | (_minimumSupportNormalDot != profile.MinimumSupportNormalDot), nameof(profile),
+            "Use the same mode, capabilities and support policy for steering and movement.");
+        ChronicleGuard.ThrowIfArgument((Pose.Center != pose.Center) | (Pose.RotationRadians != pose.RotationRadians),
+            nameof(pose), "The motor and steering session must have the same accepted pose.");
+    }
+
+    internal NavigatorFrame CaptureStandaloneFrame(in TrekRequest2D input, Vector2d carrierDisplacement)
     {
         RequireStandalone();
         EnsureIdle();
@@ -139,15 +167,18 @@ public sealed partial class NavMotor2D
         ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         ChronicleGuard.ThrowIfArgument(carrierDisplacement != Vector2d.Zero
             && (!IsGrounded || CurrentState.Support!.Value.Carrier == null), nameof(carrierDisplacement));
+        return epoch;
+    }
+
+    internal void BeginStandaloneFrame(in NavigatorFrame epoch)
+    {
         MotionFrame.Epoch = epoch;
         BeginMotorStep(_context.InvDeltaTime);
-        if (!TryPrepareManualMotion(input, out var target))
-        {
-            target = PrepareTarget(Pose.Center, input);
-            if (Handler.Platform is { IsEnabled: true })
-                PreparedCarry = carrierDisplacement;
-        }
-        var request = new NavigationMotionRequest2D(epoch.Frame,
+    }
+
+    internal NavigationMotionRequest2D SubmitStandaloneTarget(Vector2d target)
+    {
+        var request = new NavigationMotionRequest2D(MotionFrame.Epoch.Frame,
             new NavigationPose2D(ApplyPreparedCarry(target), Pose.RotationRadians));
         MotionFrame.Pending = request;
         return request;
@@ -159,7 +190,7 @@ public sealed partial class NavMotor2D
     /// Ordinary jumps spend an allowance only for accepted ascent beyond the motion remaining after gravity and carry.
     /// Advance the context before preparing another step.
     /// </remarks>
-    public void CommitFrameMotion(in NavigationMotionResult2D result)
+    public void LateSimulate(in NavigationMotionResult2D result)
     {
         RequireStandalone();
         CommitStandalone(result, default);
@@ -179,7 +210,7 @@ public sealed partial class NavMotor2D
 
     /// <summary>Commits an upright side-view result with the host's accepted horizontal facing.</summary>
     /// <remarks>Omit facing to retain the prior sign. A prepared grip supplies its own sign.</remarks>
-    public void CommitFrameMotion(in NavigationMotionResult2D result, Vector2d acceptedFacing)
+    public void LateSimulate(in NavigationMotionResult2D result, Vector2d acceptedFacing)
     {
         RequireStandalone();
         ChronicleGuard.ThrowIfArgument(Mode != NavigationMode2D.SideView, nameof(acceptedFacing));
@@ -301,7 +332,8 @@ public sealed partial class NavMotor2D
     }
 
     private void RequireStandalone() =>
-        ChronicleGuard.ThrowIfTrue(NavigatorOwned, message: "Use the owning Navigator2D for this operation.");
+        ChronicleGuard.ThrowIfTrue(NavigatorOwned | _navigatorBusy,
+            message: "Use an idle standalone motor outside controller or guided movement preparation.");
 
     private void EnsureIdle()
     {

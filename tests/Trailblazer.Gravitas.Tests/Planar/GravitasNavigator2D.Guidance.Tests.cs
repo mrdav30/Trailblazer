@@ -125,7 +125,7 @@ public sealed class GravitasNavigator2DGuidanceTests
 
         int proposals = 0;
         if (propelled)
-            first.HostDisplacement = delta =>
+            first.SelectHostDisplacement = delta =>
             {
                 proposals++;
                 return guided ? delta : Vector2d.Right * Fixed64.Quarter;
@@ -138,14 +138,14 @@ public sealed class GravitasNavigator2DGuidanceTests
             navigation.Simulate();
             physics.Simulate();
             if (propelled)
-                first.PrepareHostFrameMotion(Fixed64.Quarter);
+                first.Simulate(Fixed64.Quarter);
             else
-                first.PrepareFrameMotion(guided ? null : Vector2d.Right);
+                first.Simulate(guided ? null : Vector2d.Right);
             first.HasPreparedFrame.Should().BeTrue();
-            other.PrepareFrameMotion();
+            other.Simulate();
             physics.LateSimulate();
-            first.CommitFrameMotion();
-            other.CommitFrameMotion();
+            first.LateSimulate();
+            other.LateSimulate();
             navigation.LateSimulate();
             first.HasPreparedFrame.Should().BeFalse();
             AssertAcceptedPose(other, new Vector2d(4, 1));
@@ -196,12 +196,12 @@ public sealed class GravitasNavigator2DGuidanceTests
     {
         navigation.Simulate();
         physics.Simulate();
-        first.PrepareFrameMotion(firstMove);
-        second?.PrepareFrameMotion();
+        first.Simulate(firstMove);
+        second?.Simulate();
         Vector2d firstTarget = first.Body.Agent.Transform.WorldPositionXZ;
         physics.LateSimulate();
-        first.CommitFrameMotion();
-        second?.CommitFrameMotion();
+        first.LateSimulate();
+        second?.LateSimulate();
         navigation.LateSimulate();
         return firstTarget;
     }

@@ -200,7 +200,7 @@ public class NavigationScheduledFrameBenchmarks
         for (int i = 0; i < _agents.Length; i++)
         {
             _agents[i].Simulate();
-            _agents[i].CommitFrameMotion();
+            _agents[i].LateSimulate();
         }
     }
 

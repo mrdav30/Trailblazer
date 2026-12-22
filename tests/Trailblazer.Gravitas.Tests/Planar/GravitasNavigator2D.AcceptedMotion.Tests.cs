@@ -44,7 +44,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         actor.LastSupportQueryWork.Should().BeNull();
         actor.TryReplaceNavigationProfile(WithCapabilities(TraversalCapability.Fly | TraversalCapability.Jump))
             .Should().Be(NavigationProfileReplacementStatus.Applied);
-        actor.Motor.Handler.Fly!.IsFlying.Should().BeTrue();
+        actor.Motor!.Handler.Fly!.IsFlying.Should().BeTrue();
         actor.TryReplaceNavigationProfile(CircleProfile).Should().Be(NavigationProfileReplacementStatus.Applied);
         actor.Motor.Handler.Fly.IsFlying.Should().BeFalse();
         AssertHorizontalStep(navigation, physics, actor, flight, requested: 0, accepted: 0);
@@ -73,7 +73,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
                 return NavigationWaterContact2D.TopDown(submerged: true);
             });
         var water = new WaterLocomotion2D((Fixed64)12, (Fixed64)64, waterDragFactor: Fixed64.Zero);
-        actor.SetLocomotionProfile(actor.Motor.Handler.Profile.WithWater(water));
+        actor.SetLocomotionProfile(actor.Motor!.Handler.Profile.WithWater(water));
         actor.RefreshSupport();
         var swim = default(TrekRequest2D).WithSwim(Vector2d.Right);
         AssertWallRestart(navigation, physics, actor, wall, swim);
@@ -107,14 +107,14 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
 
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion(Vector2d.Right);
+        navigator.Simulate(Vector2d.Right);
 
         body.Agent.Transform.WorldPosition.Should().Be(new Vector3d((Fixed64)4, HostY, Fixed64.Zero));
         body.Position.Should().Be(start);
         navigator.Pose.Center.Should().Be(start);
 
         physics.LateSimulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigation.LateSimulate();
 
         Vector2d accepted = -Vector2d.Right;
@@ -144,18 +144,18 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         using var navigator = CreateNavigator(navigation, body,
             new Guid("d42827f4-46e6-41d6-86ba-145eeec65a41"), (Fixed64)16);
         navigator.FaceMovement = false;
-        var turn = navigator.Turning;
+        var turn = navigator.Turning!;
         turn.RetargetTurnDirection(Fixed64.Zero, new Vector2d(2, 1));
         turn.RequestTurnDirection(Fixed64.Zero, -Vector2d.Forward);
 
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion(Vector2d.Right);
+        navigator.Simulate(Vector2d.Right);
         body.Agent.Transform.WorldRotationXZRadians.Should().BeGreaterThan(Fixed64.Zero);
         // The host allows travel to the wall but holds the actor's orientation.
         body.Agent.Transform.LocalRotation = FixedQuaternion.Identity;
         physics.LateSimulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigation.LateSimulate();
         navigator.Pose.Should().Be(new NavigationPose2D(Vector2d.Right, Fixed64.Zero));
         turn.TargetReached.Should().BeFalse();
@@ -198,7 +198,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         var body = CreateCircle(physics, Vector2d.Zero);
         using var navigator = CreateNavigator(navigation, body,
             new Guid("ac3b5d10-65e1-4e31-bc74-038fad66a61f"), Fixed64.One);
-        var turn = navigator.Turning;
+        var turn = navigator.Turning!;
         // This first step projects to one raw unit below the goal. Both angles
         // encode the same quaternion, so Gravitas retains its preceding scalar.
         turn.RetargetTurnDirection(Fixed64.Zero, new Vector2d(2, 1), Fixed64.FromRaw(1991358294L * 16));
@@ -228,7 +228,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         var body = CreateCircle(physics, Vector2d.Zero);
         using var navigator = CreateNavigator(navigation, body,
             new Guid("27442969-37c5-4db4-8c7d-9ebb726881bd"), Fixed64.One);
-        navigator.Turning.Settings = TurnSettings.Interpolated(Fixed64.One);
+        navigator.Turning!.Settings = TurnSettings.Interpolated(Fixed64.One);
         navigator.Turning.RetargetTurnDirection(Fixed64.Zero, new Vector2d(x, y));
         // At 16 Hz, (15/16)^256 of the initial angle is below the final snap.
         for (int frame = 0; frame < 256 && !navigator.Turning.TargetReached; frame++)
@@ -249,7 +249,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         var body = CreateCircle(physics, -Vector2d.Right * Fixed64.FromFraction(3, 2));
         using var navigator = CreateNavigator(navigation, body,
             new Guid("bc88e928-c4e5-41ae-b1c1-183dd90b24a6"), (Fixed64)12);
-        navigator.SetLocomotionProfile(navigator.Motor.Handler.Profile.WithMove(
+        navigator.SetLocomotionProfile(navigator.Motor!.Handler.Profile.WithMove(
             new MoveLocomotion2D((Fixed64)64, (Fixed64)16, (Fixed64)32, (Fixed64)8)));
 
         AssertWallRestart(navigation, physics, navigator, wall, new TrekRequest2D(Vector2d.Right, false));
@@ -276,11 +276,11 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         var previous = navigator.Pose.Center;
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion(input);
+        navigator.Simulate(input);
         navigator.Body.Agent.Transform.WorldPositionXZ.Should()
             .Be(previous + Vector2d.Right * Fixed64.FromFraction(requested, 16));
         physics.LateSimulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigation.LateSimulate();
         navigator.Velocity.Should().Be(Vector2d.Right * (Fixed64)accepted);
         navigator.Pose.Center.Should().Be(previous + Vector2d.Right * Fixed64.FromFraction(accepted, 16));
@@ -307,8 +307,8 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
 
         navigation.Simulate();
         physics.Simulate();
-        first.PrepareFrameMotion(Vector2d.Right);
-        second.PrepareFrameMotion(Vector2d.Forward);
+        first.Simulate(Vector2d.Right);
+        second.Simulate(Vector2d.Forward);
         firstBody.Position.Should().Be(firstStart);
         secondBody.Position.Should().Be(secondStart);
 
@@ -318,8 +318,8 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         first.Pose.Center.Should().Be(firstStart);
         second.Pose.Center.Should().Be(secondStart);
 
-        first.CommitFrameMotion();
-        second.CommitFrameMotion();
+        first.LateSimulate();
+        second.LateSimulate();
         navigation.LateSimulate();
         first.Pose.Center.Should().Be(firstBody.Position);
         second.Pose.Center.Should().Be(secondBody.Position);
@@ -362,10 +362,10 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         {
             navigation.Simulate();
             physics.Simulate();
-            navigator.PrepareFrameMotion(input);
+            navigator.Simulate(input);
             body.Agent.Transform.WorldPosition.Should().Be(target.ToVector3d(HostY));
             physics.LateSimulate();
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             navigation.LateSimulate();
 
             navigator.Pose.Center.Should().Be(accepted);
@@ -394,13 +394,13 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
 
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion(Vector2d.Right);
+        navigator.Simulate(Vector2d.Right);
         for (int i = 0; i < passes; i++)
             physics.LateSimulate();
         if (advancePhysics)
             physics.Simulate();
 
-        Action commit = navigator.CommitFrameMotion;
+        Action commit = navigator.LateSimulate;
         commit.Should().Throw<InvalidOperationException>();
         navigator.Pose.Center.Should().Be(Vector2d.Zero);
         navigator.Velocity.Should().Be(Vector2d.Zero);
@@ -478,7 +478,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
     {
         var navigator = new GravitasNavigator2D(context, body, MapId, id, CircleProfile,
             NavigationMotorSettings2D.TopDown(speed));
-        navigator.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Pi * (Fixed64)16);
+        navigator.Turning!.Settings = TurnSettings.AngularSpeed(Fixed64.Pi * (Fixed64)16);
         return navigator;
     }
 }

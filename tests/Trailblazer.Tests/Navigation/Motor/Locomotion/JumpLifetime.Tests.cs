@@ -31,8 +31,8 @@ public sealed class JumpLifetimeTests
     {
         context.Simulate();
         var input = new TrekRequest { IsRequestingJump = press, IsHoldingJump = hold, IsRequestingControlledDescent = brake };
-        Assert.True(motor.TryTraversal(input, out var motion, out _, out _));
-        motor.FinalizeTraversal(land ? default : motion, default, FixedQuaternion.Identity, land ? Floor : Air);
+        Assert.True(motor.Simulate(input, out var motion, out _, out _));
+        motor.LateSimulate(land ? default : motion, default, FixedQuaternion.Identity, land ? Floor : Air);
         context.LateSimulate();
         return motor.Handler.Move.FrameVelocity.Y;
     }
@@ -100,8 +100,8 @@ public sealed class JumpLifetimeTests
             }
 
             world.Simulate();
-            Assert.True(motor.TryTraversal(new TrekRequest(), out _, out _, out _));
-            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, contact);
+            Assert.True(motor.Simulate(new TrekRequest(), out _, out _, out _));
+            motor.LateSimulate(default, default, FixedQuaternion.Identity, contact);
             world.LateSimulate();
         }
     }
@@ -208,8 +208,8 @@ public sealed class JumpLifetimeTests
         Step(world, motor, press: true);
         world.Simulate();
         var held = new TrekRequest { IsHoldingJump = true };
-        motor.TryTraversal(held, out _, out _, out _);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.Simulate(held, out _, out _, out _);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.False(motor.Handler.Jump!.IsHoldingJump);
         Assert.Equal(-Fixed64.Half, Step(world, motor, hold: true));
@@ -221,7 +221,7 @@ public sealed class JumpLifetimeTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = CreateMotor(world);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out _, out _, out _);
+        motor.Simulate(new TrekRequest { IsRequestingJump = true }, out _, out _, out _);
         Assert.Throws<InvalidOperationException>(() => motor.Handler.Jump!.IsEnabled = false);
         motor.AbortTraversalFrame();
         world.LateSimulate();

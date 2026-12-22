@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using System.Runtime.CompilerServices;
 using FixedMathSharp;
 using Trailblazer.Navigation.MovementGroups;
@@ -42,13 +43,21 @@ public partial class NavSteering
 
         _isAtDestination = false;
 
+        ReleaseActor();
         _currentQuery = null;
         _pendingCommittedAreaPolicy = null;
         _navigationGuideLease = null;
         _navigationFlowFieldLease = null;
         _requestedDestination = Vector3d.Zero;
-        _movementGroupSession.Reset();
         ClearPhasedPathRecheckSchedule();
+    }
+
+    private void ReleaseActor()
+    {
+        if (_standaloneActorId == Guid.Empty)
+            return;
+        _context!.Navigation.NavigatorIds.Release(_standaloneActorId);
+        _standaloneActorId = Guid.Empty;
     }
 
     internal void Reset()
@@ -90,7 +99,7 @@ public partial class NavSteering
     /// While an action is held, the heading stays zero and the same instruction
     /// is returned until completion, cancellation or invalidation.
     /// </remarks>
-    public virtual Vector3d GetHeading(
+    public virtual Vector3d Simulate(
         ISteer vessel,
         out NavigationTransitionInstruction? pendingTransition)
     {
@@ -114,7 +123,6 @@ public partial class NavSteering
             ApproachTarget = null;
             if (_acquisitionState != null)
                 _acquisitionState.ConnectorWaiting = false;
-            CacheOwner(vessel);
             if (_acquisitionState != null || _acquisitionMode == NavigationAcquisitionMode.Scheduled)
             {
                 EnsureAcquisitionLifetime();
@@ -138,8 +146,11 @@ public partial class NavSteering
                 return Vector3d.Zero;
             }
 
-            Vector3d pathPosition = FootPosition(vessel);
-            UpdateMovementGroupState(vessel.Position, vessel.Radius);
+            var shape = vessel.NavigationProfile.Shape;
+            Vector3d pathPosition = FootPosition(vessel, shape);
+            // An idle sample has no actor reservation and cannot claim group membership.
+            CacheOwner(vessel);
+            UpdateMovementGroupState(vessel.Position, shape.Radius);
 
             if (!TryPrepareMovementPathForHeading(pathPosition))
                 return Vector3d.Zero;
@@ -147,6 +158,7 @@ public partial class NavSteering
             UpdateTargetDirection(
                 vessel,
                 pathPosition,
+                shape.Radius,
                 out pendingTransition);
             if (_acquisitionState != null && _acquisitionState.DeferAcquisition)
             {
@@ -363,6 +375,7 @@ public partial class NavSteering
     private void UpdateTargetDirection(
         ISteer vessel,
         Vector3d pathPosition,
+        Fixed64 radius,
         out NavigationTransitionInstruction? pendingTransition)
     {
         _ordinaryWaypoint = false;
@@ -377,7 +390,7 @@ public partial class NavSteering
             vessel.Position,
             vessel.Velocity,
             vessel.Speed,
-            vessel.Radius,
+            radius,
             vessel.GlobalId);
         if (localSteering == Vector3d.Zero)
             return;
@@ -441,7 +454,7 @@ public partial class NavSteering
 
         ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
         ValidateActor(vessel, _currentQuery!.Value.Agent);
-        return CompleteLanding(held, FootPosition(vessel), medium, canOccupyExit);
+        return CompleteLanding(held, FootPosition(vessel, vessel.NavigationProfile.Shape), medium, canOccupyExit);
     }
 
     internal NavigationGuideStatus CompleteLanding(in NavigationTransitionInstruction instruction,
@@ -587,6 +600,7 @@ public partial class NavSteering
         _navigator?.NotifySteeringSessionEnded();
         ReleaseNavigationGuidance();
         _targetDirection = Vector3d.Zero;
+        ReleaseActor();
         _currentQuery = null;
         _requestedDestination = Vector3d.Zero;
         _destination = Vector3d.Zero;

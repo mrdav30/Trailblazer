@@ -30,7 +30,7 @@ internal sealed class PlanarActorBinding
     internal string? AcceptedMapId;
     internal string CurrentMapId => AcceptedMapId ?? MapId;
 
-    internal PlanarActorBinding(TrailblazerWorldContext context, string initialMapId, Guid globalId,
+    internal PlanarActorBinding(TrailblazerWorldContext context, string initialMapId, Guid? globalId,
         NavigationPose2D initialPose, in NavigationAgentProfile2D profile, TraversalMedium medium)
     {
         ChronicleGuard.ThrowIfNull(context, nameof(context));
@@ -47,10 +47,23 @@ internal sealed class PlanarActorBinding
         Medium = medium;
         Context = context;
         MapId = initialMapId;
-        GlobalId = globalId;
+        GlobalId = globalId ?? context.Navigation.CreateNavigatorId();
     }
 
-    internal string ResetOwner => $"Navigator2D:{GlobalId:N}";
+    internal IDisposable Register(Action reset)
+    {
+        var ids = Context.Navigation.NavigatorIds;
+        ids.Reserve(GlobalId);
+        try
+        {
+            return Context.RegisterOnReset($"Navigator2D:{GlobalId:N}", 0, reset);
+        }
+        catch
+        {
+            ids.Release(GlobalId);
+            throw;
+        }
+    }
 
     internal void RecordShell(IChronicler chronicler, bool loading, string expectedKind, int version)
     {

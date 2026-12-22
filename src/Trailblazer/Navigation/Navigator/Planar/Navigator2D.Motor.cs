@@ -8,7 +8,6 @@
 using System;
 using FixedMathSharp;
 using Trailblazer.Navigation.Motor;
-using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
@@ -35,7 +34,7 @@ public abstract partial class Navigator2D
     public void SetLocomotionProfile(LocomotionProfile2D profile)
     {
         EnsureAvailable();
-        Motor.ReplaceProfile(profile);
+        RequireMotor().ReplaceProfile(profile);
     }
 
     /// <summary>Samples support and water at the current pose without advancing breath time or publishing occupancy.</summary>
@@ -81,19 +80,6 @@ public abstract partial class Navigator2D
         else
             _host!.Condition = new TrekCondition2D(InitialSupport);
         ClearHostSupport();
-    }
-
-    // Let the existing motor choose travel along the sampled leg, including gradual acceleration.
-    private readonly struct MotorTravel : IPlanarTravel
-    {
-        private readonly Navigator2D _owner;
-        private readonly TrekRate _rate;
-
-        internal MotorTravel(Navigator2D owner, TrekRate rate) => (_owner, _rate) = (owner, rate);
-
-        public Fixed64 GetDistance(Vector2d delta, Fixed64 length) =>
-            _owner.Motor.PrepareGuideDistance(delta, length, _owner._context.DeltaTime,
-                _owner.ResolveGuidedRate(delta, _rate));
     }
 
     private Vector2d PrepareMotorTarget(Vector2d center, in TrekRequest2D input, bool carrierSampled)

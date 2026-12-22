@@ -109,12 +109,14 @@ public sealed class GravitasNavigator3DContactTests
         fixture.Prepare(actor);
         fixture.Gravitas.LateSimulate();
 
-        Action commit = actor.Navigator.CommitFrameMotion;
+        Action commit = actor.Navigator.LateSimulate;
 
         commit.Should().Throw<ArgumentException>();
-        actor.Navigator.Motor!.TraversalInProgress.Should().BeTrue();
+        var motor = actor.Navigator.Motor!;
+        motor.TraversalInProgress.Should().BeTrue();
         actor.Navigator.Reset();
-        actor.Navigator.Motor.TraversalInProgress.Should().BeFalse();
+        actor.Navigator.Motor.Should().BeNull();
+        motor.TraversalInProgress.Should().BeFalse();
     }
 
     [Fact]

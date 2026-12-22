@@ -20,17 +20,17 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
         navigator.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, PathAlgorithm.AStar));
 
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
         navigator.SetTestPosition(middle);
 
         for (int completedHeading = 1; completedHeading < 16; completedHeading++)
         {
-            steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+            steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
             steering.HasLineOfSightPath.Should().BeFalse();
             cache.ActiveLeaseCount.Should().Be(1);
         }
 
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
         steering.HasLineOfSightPath.Should().BeTrue();
         steering.HasNavigationGuidance.Should().BeFalse();
         cache.ActiveLeaseCount.Should().Be(0);
@@ -48,11 +48,11 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
         navigator.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, PathAlgorithm.AStar));
 
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
         steering.HasNavigationGuidance.Should().BeTrue();
 
         navigator.SetTestPosition(middle);
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
 
         steering.HasLineOfSightPath.Should().BeTrue();
         steering.HasNavigationGuidance.Should().BeFalse();
@@ -68,13 +68,13 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
         NavSteering steering = TestRequire.NotNull(navigator.Steering);
         navigator.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, PathAlgorithm.AStar));
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
         navigator.SetTestPosition(middle);
 
         for (int frame = 0; frame < 32; frame++)
             TestWorld.Context.Simulate();
 
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
         steering.HasLineOfSightPath.Should().BeFalse();
         steering.HasNavigationGuidance.Should().BeTrue();
         navigator.Reset();
@@ -89,15 +89,15 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
         NavSteering steering = TestRequire.NotNull(navigator.Steering);
         navigator.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, PathAlgorithm.AStar));
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
         navigator.SetTestPosition(middle);
         steering.CanMove = false;
 
         for (int skippedHeading = 0; skippedHeading < 32; skippedHeading++)
-            steering.GetHeading(navigator, out _).Should().Be(Vector3d.Zero);
+            steering.Simulate(navigator, out _).Should().Be(Vector3d.Zero);
 
         steering.CanMove = true;
-        steering.GetHeading(navigator, out _).Should().Be(Vector3d.Right);
+        steering.Simulate(navigator, out _).Should().Be(Vector3d.Right);
         steering.HasLineOfSightPath.Should().BeFalse();
         steering.HasNavigationGuidance.Should().BeTrue();
         navigator.Reset();
@@ -113,7 +113,7 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
         source.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, PathAlgorithm.AStar));
         NavSteering sourceSteering = TestRequire.NotNull(source.Steering);
-        sourceSteering.GetHeading(source, out _).Should().Be(Vector3d.Right);
+        sourceSteering.Simulate(source, out _).Should().Be(Vector3d.Right);
         sourceSteering.HasLineOfSightPath.Should().BeTrue();
         object payload = SerializationUtility.SerializeRecord(source, useMemoryPack: true);
         source.Reset();
@@ -127,7 +127,7 @@ public sealed partial class NavSteeringLineOfSightPhaseTests
         targetSteering.HasLineOfSightPath.Should().BeFalse();
         targetSteering.HasNavigationGuidance.Should().BeFalse();
         cache.ActiveLeaseCount.Should().Be(0);
-        targetSteering.GetHeading(target, out _).Should().Be(Vector3d.Right);
+        targetSteering.Simulate(target, out _).Should().Be(Vector3d.Right);
         targetSteering.HasLineOfSightPath.Should().BeTrue();
         cache.ActiveLeaseCount.Should().Be(0);
         target.Reset();

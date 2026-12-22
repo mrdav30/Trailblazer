@@ -17,15 +17,15 @@ public abstract partial class Navigator2D
     public NavigationTransitionInstruction2D? PendingTransition => _steering?.PendingTransition;
 
     /// <summary>Submits a host-owned target for the current held action.</summary>
-    public NavigationGuideStatus PrepareActionFrameMotion(in NavigationTransitionInstruction2D instruction, NavigationPose2D target)
-        => PrepareActionFrameMotion(instruction, target, null);
+    public NavigationGuideStatus Simulate(in NavigationTransitionInstruction2D instruction, NavigationPose2D target)
+        => Simulate(instruction, target, null);
 
     /// <summary>Submits host motion with fresh flight permission when departing a Gas anchor.</summary>
-    public NavigationGuideStatus PrepareActionFrameMotion(in NavigationTransitionInstruction2D instruction,
+    public NavigationGuideStatus Simulate(in NavigationTransitionInstruction2D instruction,
         NavigationPose2D target, bool? canFly)
     {
         EnsureIdle();
-        var status = Steering.CheckAction(instruction, AdmitsVolume(CurrentMedium, canFly));
+        var status = RequireSteering().CheckAction(instruction, AdmitsVolume(CurrentMedium, canFly));
         if (status != NavigationGuideStatus.Success)
             return status;
         ChronicleGuard.ThrowIfArgument(_binding.Mode == NavigationMode2D.SideView && target.RotationRadians != Fixed64.Zero,
@@ -36,7 +36,7 @@ public abstract partial class Navigator2D
             _turning?.HoldStep();
             if (_host != null)
                 _host.Carried = false;
-            Steering.IsActionStep = true;
+            RequireSteering().IsActionStep = true;
             SubmitPreparedTarget(target);
             return NavigationGuideStatus.Success;
         }
@@ -55,7 +55,7 @@ public abstract partial class Navigator2D
     {
         EnsureIdle();
         var previous = CurrentMedium;
-        var status = Steering.CompleteAction(instruction, AdmitsVolume(instruction.DestinationMedium, canFly));
+        var status = RequireSteering().CompleteAction(instruction, AdmitsVolume(instruction.DestinationMedium, canFly));
         if (previous != CurrentMedium)
             PublishMediumChange();
         return status;

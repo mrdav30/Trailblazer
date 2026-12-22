@@ -109,7 +109,7 @@ public class MoveLocomotionTests : IDisposable
         };
 
         // Act
-        agent.Motor.TryTraversal(frameRequest, out _, out _, out _);
+        agent.Motor.Simulate(frameRequest, out _, out _, out _);
 
         // Assert
         TestRequire.NotNull(TestRequire.NotNull(agent.Motor).Handler.Slide).IsSliding.Should().BeFalse();
@@ -128,8 +128,8 @@ public class MoveLocomotionTests : IDisposable
             Rate = TrekRate.Slow
         };
 
-        bool first = agent.Motor.TryTraversal(frameRequest, out _, out _, out _);
-        bool second = agent.Motor.TryTraversal(frameRequest, out _, out _, out _);
+        bool first = agent.Motor.Simulate(frameRequest, out _, out _, out _);
+        bool second = agent.Motor.Simulate(frameRequest, out _, out _, out _);
 
         first.Should().BeTrue();
         second.Should().BeFalse();
@@ -152,11 +152,11 @@ public class MoveLocomotionTests : IDisposable
             Rate = TrekRate.Slow
         };
 
-        agent.Motor.TryTraversal(frameRequest, out _, out _, out _).Should().BeTrue();
+        agent.Motor.Simulate(frameRequest, out _, out _, out _).Should().BeTrue();
 
         TestWorld.Context.Simulate();
 
-        Action act = () => agent.Motor.TryTraversal(frameRequest, out _, out _, out _);
+        Action act = () => agent.Motor.Simulate(frameRequest, out _, out _, out _);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*never finalized or aborted before frame*");
@@ -179,11 +179,11 @@ public class MoveLocomotionTests : IDisposable
             Rate = TrekRate.Slow
         };
 
-        agent.Motor.TryTraversal(frameRequest, out _, out _, out _).Should().BeTrue();
+        agent.Motor.Simulate(frameRequest, out _, out _, out _).Should().BeTrue();
 
         TestWorld.Context.Simulate();
 
-        Action act = () => agent.Motor.FinalizeTraversal(
+        Action act = () => agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -210,16 +210,16 @@ public class MoveLocomotionTests : IDisposable
             Rate = TrekRate.Slow
         };
 
-        agent.Motor.TryTraversal(frameRequest, out _, out _, out _).Should().BeTrue();
+        agent.Motor.Simulate(frameRequest, out _, out _, out _).Should().BeTrue();
 
         TestWorld.Context.Simulate();
         agent.Motor.AbortTraversalFrame();
 
         agent.Motor.TraversalInProgress.Should().BeFalse();
-        agent.Motor.TryTraversal(frameRequest, out _, out _, out _).Should().BeTrue();
+        agent.Motor.Simulate(frameRequest, out _, out _, out _).Should().BeTrue();
         agent.Motor.TraversalInProgress.Should().BeTrue();
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -347,7 +347,7 @@ public class MoveLocomotionTests : IDisposable
         agent.FrameRequest.Rate = TrekRate.Slow;
 
         // Act
-        agent.Motor.TryTraversal(
+        agent.Motor.Simulate(
                 agent.FrameRequest,
                 out Vector3d displacement,
                 out _,
@@ -386,7 +386,7 @@ public class MoveLocomotionTests : IDisposable
         agent.FrameRequest.Direction = Vector3d.Forward;
         agent.FrameRequest.Rate = TrekRate.Slow;
 
-        agent.Motor.TryTraversal(
+        agent.Motor.Simulate(
                 agent.FrameRequest,
                 out Vector3d displacement,
                 out _,
@@ -412,7 +412,7 @@ public class MoveLocomotionTests : IDisposable
         agent.FrameRequest.Direction = new Vector3d(Fixed64.One, Fixed64.One, Fixed64.Zero).Normalized;
         agent.FrameRequest.Rate = TrekRate.Slow;
 
-        agent.Motor.TryTraversal(
+        agent.Motor.Simulate(
                 agent.FrameRequest,
                 out Vector3d displacement,
                 out _,

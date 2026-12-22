@@ -55,7 +55,7 @@ public sealed class ContextBoundNavigatorTests : IDisposable
         navigator.Setup(Vector3d.Zero, profile);
         navigator.Initialize(new TrekCondition());
         Assert.Throws<ArgumentException>(() => navigator.ApplyRotationDelta(FixedQuaternion.Zero));
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.Rotation.Should().Be(FixedQuaternion.Identity);
         navigator.Forward.Should().Be(Vector3d.Forward);
     }
@@ -82,7 +82,7 @@ public sealed class ContextBoundNavigatorTests : IDisposable
     }
 
     [Fact]
-    public void ContextReset_ShouldResetOnlyThatContextsNavigatorIdAllocator()
+    public void ContextResetRestartsGenerationButSkipsLiveActors()
     {
         using TrailblazerWorldContext contextA = CreateContextWithGrid();
         using TrailblazerWorldContext contextB = CreateContextWithGrid();
@@ -102,8 +102,15 @@ public sealed class ContextBoundNavigatorTests : IDisposable
         replayA.Setup(Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
         nextB.Setup(new Vector3d(1, 0, 0), PathTestFactory.DefaultNavigationProfile);
 
-        replayA.GlobalId.Should().Be(originalAId);
+        replayA.GlobalId.Should().NotBe(originalAId);
+        replayA.GlobalId.Should().Be(nextB.GlobalId);
         nextB.GlobalId.Should().NotBe(originalBId);
+
+        originalA.Reset();
+        contextA.Reset();
+        var released = new TestNavigator(contextA);
+        released.Setup(Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
+        released.GlobalId.Should().Be(originalAId);
     }
 
     [Fact]
@@ -183,9 +190,9 @@ public sealed class ContextBoundNavigatorTests : IDisposable
 
     private static int ScanNavigatorCount(TrailblazerWorldContext context, Vector3d position)
     {
-        var results = new SwiftList<ISteer>();
+        var results = new SwiftList<ISteeringNeighbor>();
         var scratch = new GridScanScratch();
-        GridScanManager.ScanRadiusInto<ISteer>(
+        GridScanManager.ScanRadiusInto<ISteeringNeighbor>(
             context.World,
             position,
             Fixed64.One,

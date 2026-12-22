@@ -89,7 +89,7 @@ public sealed class GravitasNavigator2DTraversalTests
         using var navigator = CreateActor(new Guid("253a97dd-7719-4112-9e43-c351a85b9499"));
         var body = navigator.Body;
         if (manual)
-            navigator.SetLocomotionProfile(navigator.Motor.Handler.Profile.WithClimb(new ClimbLocomotion2D((Fixed64)4, (Fixed64)128)));
+            navigator.SetLocomotionProfile(navigator.Motor!.Handler.Profile.WithClimb(new ClimbLocomotion2D((Fixed64)4, (Fixed64)128)));
 
         var frames = new List<ClimbFrame>();
         GravitasNavigator2D? waiting = null;
@@ -137,7 +137,7 @@ public sealed class GravitasNavigator2DTraversalTests
         if (manual)
         {
             var input = default(TrekRequest2D).WithClimb(Fixed64.One);
-            var module = navigator.Motor.Handler.Climb!;
+            var module = navigator.Motor!.Handler.Climb!;
             module.ClimbResolver = new Ledge(sourceCenter, landingCenter);
             Step(input: input);
             navigator.Pose.Center.Should().Be(sourceCenter);
@@ -273,17 +273,17 @@ public sealed class GravitasNavigator2DTraversalTests
             physics.Simulate();
             if (instruction is NavigationTransitionInstruction2D climb)
             {
-                navigator.PrepareActionFrameMotion(climb, new NavigationPose2D(target, Fixed64.Zero))
+                navigator.Simulate(climb, new NavigationPose2D(target, Fixed64.Zero))
                     .Should().Be(NavigationGuideStatus.Success);
                 body.Agent.Transform.WorldPosition.Should().Be(target.ToVector3d(HostY));
             }
             else
-                navigator.PrepareFrameMotion(input);
+                navigator.Simulate(input);
             var requested = body.Agent.Transform.WorldPosition;
-            waiting?.PrepareFrameMotion();
+            waiting?.Simulate();
             physics.LateSimulate();
-            navigator.CommitFrameMotion();
-            waiting?.CommitFrameMotion();
+            navigator.LateSimulate();
+            waiting?.LateSimulate();
             navigation.LateSimulate();
             if (waiting != null)
             {
@@ -296,7 +296,7 @@ public sealed class GravitasNavigator2DTraversalTests
             navigator.Pose.RotationRadians.Should().Be(body.Rotation);
             body.Collider.Center.Should().Be(body.Position);
             body.Agent.Transform.WorldPosition.Should().Be(body.Position.ToVector3d(HostY));
-            var state = navigator.Motor.CurrentState;
+            var state = navigator.Motor!.CurrentState;
             var occupied = Assert.Single(GridOccupantManager.GetOccupiedIndices(world, navigator));
             frames.Add(new ClimbFrame(requested, navigator.Pose, navigator.Velocity, state.PreviousState,
                 state.ToTrekCondition(), navigator.IsGrounded, navigator.PendingTransition.HasValue,

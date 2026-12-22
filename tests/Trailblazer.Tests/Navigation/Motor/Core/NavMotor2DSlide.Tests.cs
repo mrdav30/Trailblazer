@@ -42,10 +42,10 @@ public sealed class NavMotor2DSlideTests
         Assert.Equal(Vector2d.Zero, motor.Handler.MoveVelocity);
         var turn = new NavTurning2D(context, motor.Mode);
         context.Simulate();
-        var target = motor.PrepareFrameMotion(new TrekRequest2D(-downhill, false)).Target;
-        var facing = turn.PrepareTurn(motor.Facing, null, motor.PreparedTravelHeading);
-        turn.CommitTurn(facing);
-        motor.CommitFrameMotion(Result(target, ramp), facing);
+        var target = motor.Simulate(new TrekRequest2D(-downhill, false)).Target;
+        var facing = turn.Simulate(motor.Facing, null, motor.PreparedTravelHeading);
+        turn.LateSimulate(facing);
+        motor.LateSimulate(Result(target, ramp), facing);
         context.LateSimulate();
         AssertVelocity(motor, new Vector2d(3 * direction, -4) * Fixed64.Half);
         Assert.Equal(-downhill, motor.Facing);
@@ -102,8 +102,8 @@ public sealed class NavMotor2DSlideTests
         Assert.True(motor.Handler.MoveVelocity.X > Fixed64.Zero);
         context.Simulate();
         var prior = motor.Pose.Center;
-        var target = motor.PrepareFrameMotion(default).Target;
-        motor.CommitFrameMotion(Result(new NavigationPose2D((target.Center + prior) * Fixed64.Half, default), null));
+        var target = motor.Simulate(default).Target;
+        motor.LateSimulate(Result(new NavigationPose2D((target.Center + prior) * Fixed64.Half, default), null));
         context.LateSimulate();
         AssertVelocity(motor, new Vector2d(3, -4) * Fixed64.Half);
         Assert.False(motor.Handler.Slide!.IsSliding);
@@ -122,8 +122,8 @@ public sealed class NavMotor2DSlideTests
         using var context = CreateContext();
         var motor = Create(context, Profile(), Ramp(1));
         context.Simulate();
-        motor.PrepareFrameMotion(default);
-        motor.CommitFrameMotion(Result(motor.Pose, null));
+        motor.Simulate(default);
+        motor.LateSimulate(Result(motor.Pose, null));
         context.LateSimulate();
         Assert.Equal(Vector2d.Zero, motor.Velocity);
         Step(context, motor, null);
@@ -140,8 +140,8 @@ public sealed class NavMotor2DSlideTests
         var motor = Create(context, profile, new NavigationSupport2D(default, Floor.Normal, default, carrier));
         var jump = new TrekRequest2D(null, true);
         context.Simulate();
-        var launch = motor.PrepareFrameMotion(jump, Vector2d.Right * Fixed64.Quarter);
-        motor.CommitFrameMotion(Result(launch.Target, ramp));
+        var launch = motor.Simulate(jump, Vector2d.Right * Fixed64.Quarter);
+        motor.LateSimulate(Result(launch.Target, ramp));
         context.LateSimulate();
         var slide = profile.Slide!;
         Assert.False(slide.IsSliding);
@@ -151,9 +151,9 @@ public sealed class NavMotor2DSlideTests
         Assert.True(slide.IsSliding);
         Assert.False(motor.IsGrounded);
         context.Simulate();
-        Assert.Throws<ArgumentException>(() => motor.PrepareFrameMotion(default, Vector2d.Right));
-        var request = motor.PrepareFrameMotion(jump);
-        motor.CommitFrameMotion(Result(request.Target, ramp));
+        Assert.Throws<ArgumentException>(() => motor.Simulate(default, Vector2d.Right));
+        var request = motor.Simulate(jump);
+        motor.LateSimulate(Result(request.Target, ramp));
         context.LateSimulate();
         AssertVelocity(motor, new Vector2d(3, -4));
         Assert.Equal(Fixed64.Zero, profile.Platform!.FramePlatformVelocity);
@@ -182,7 +182,7 @@ public sealed class NavMotor2DSlideTests
         Assert.Throws<InvalidOperationException>(() => other.SetLocomotionProfile(copy.WithMove().WithSlide(slide)));
         Assert.Same(copy.Move, other.Handler.Move);
         context.Simulate();
-        motor.PrepareFrameMotion(default);
+        motor.Simulate(default);
         Assert.Throws<InvalidOperationException>(() => slide.IsEnabled = false);
         motor.AbortFrameMotion();
         context.LateSimulate();
@@ -215,7 +215,7 @@ public sealed class NavMotor2DSlideTests
         Assert.Throws<ArgumentException>(() => new SlideLocomotion2D(Fixed64.One, Fixed64.One + Fixed64.MinIncrement));
         var motor = Create(context, Profile().WithSlide(new SlideLocomotion2D(Fixed64.MaxValue)), Ramp(1));
         context.Simulate();
-        Assert.Throws<OverflowException>(() => motor.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right, false)));
+        Assert.Throws<OverflowException>(() => motor.Simulate(new TrekRequest2D(Vector2d.Right, false)));
         Assert.False(motor.HasPreparedMotion);
         Assert.Equal(Vector2d.Zero, motor.Pose.Center);
         context.LateSimulate();
@@ -310,8 +310,8 @@ public sealed class NavMotor2DSlideTests
         TrekRequest2D input = default)
     {
         context.Simulate();
-        var target = motor.PrepareFrameMotion(input).Target;
-        motor.CommitFrameMotion(Result(target, sample));
+        var target = motor.Simulate(input).Target;
+        motor.LateSimulate(Result(target, sample));
         context.LateSimulate();
     }
 }

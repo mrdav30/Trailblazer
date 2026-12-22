@@ -221,9 +221,8 @@ public sealed class NavigatorHeightmapGroundingTests : IDisposable
         RegisterSurface("Ground", height: 0, (Fixed64)(-4), (Fixed64)4);
         Guid sharedId = SharedOccupancyId;
         Fixed64 footOffset = PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
-        HeightmapTestNavigator incumbent = CreateNavigator(
-            new Vector3d(Fixed64.Zero, footOffset, Fixed64.Zero),
-            globalId: sharedId);
+        var incumbent = TestRequire.RegisterHostBody(TestWorld.Context,
+            new Vector3d(Fixed64.Zero, footOffset, Fixed64.Zero), sharedId);
         HeightmapTestNavigator duplicate = CreateNavigator(
             new Vector3d(Fixed64.Zero, (Fixed64)3 + footOffset, Fixed64.Zero),
             globalId: sharedId);
@@ -356,7 +355,7 @@ public sealed class NavigatorHeightmapGroundingTests : IDisposable
         Vector3d acceptedRoot = upperEndFoot
             + Vector3d.Up * (rootToFootOffset + Fixed64.Quarter);
         navigator.AddPositionDelta(acceptedRoot - navigator.Position);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
 
         navigator.LastCommittedCell.Should().NotBeNull();
         navigator.LastCommittedCell!.Value.Address.Should().Be(upperEndAddress);

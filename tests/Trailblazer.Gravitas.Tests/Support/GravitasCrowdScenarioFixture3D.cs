@@ -64,7 +64,7 @@ internal sealed class GravitasCrowdScenarioFixture3D : GravitasNavigatorScenario
             new Vector3d(-99, 1, -99)), out _))
             throw new InvalidOperationException("Crowd topology change failed.");
         foreach (var navigator in Navigators)
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
         Trailblazer.LateSimulate();
     }
 

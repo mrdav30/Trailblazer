@@ -136,7 +136,7 @@ public class NavigationMovementGroupFrameBenchmarks
         foreach (BenchmarkNavigator agent in _agents)
         {
             agent.Simulate();
-            agent.CommitFrameMotion();
+            agent.LateSimulate();
         }
         _fixture.Context.LateSimulate();
     }
@@ -262,10 +262,11 @@ public class NavigationMovementGroupFrameBenchmarks
         coordinator.Remove(sessions[1]);
         var groups = (SwiftDictionary<int, MovementGroupState>)typeof(MovementGroupCoordinatorState)
             .GetField("_movementGroups", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(coordinator);
-        object[] arguments = { groups[17], Vector3d.Zero, context.FrameCount - 1, Vector3d.Zero, Fixed64.Zero, 0 };
+        // Measure the committed group. Only a replacement preview excludes a previous member.
+        object[] arguments = { groups[17], Vector3d.Zero, context.FrameCount - 1, null, Vector3d.Zero, Fixed64.Zero, 0 };
         bool valid = (bool)typeof(MovementGroupCoordinatorState).GetMethod("TryGetFormationMetrics",
             BindingFlags.Instance | BindingFlags.NonPublic).Invoke(coordinator, arguments);
-        Require(valid && (Vector3d)arguments[3] == Vector3d.Zero && (int)arguments[5] == 3,
+        Require(valid && (Vector3d)arguments[4] == Vector3d.Zero && (int)arguments[6] == 3,
             "Saturated formation sum lost baseline slot order after non-tail removal.");
         Console.WriteLine("MOVEMENT_GROUP_ORDER_CONTROL center=0 members=3 passed=true");
     }

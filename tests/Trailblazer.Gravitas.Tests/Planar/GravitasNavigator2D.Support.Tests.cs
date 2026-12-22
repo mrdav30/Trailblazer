@@ -51,7 +51,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         Step(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
         AssertAcceptedPose(free, new Vector2d(-Fixed64.Two, floor + Fixed64.One));
         AssertAcceptedPose(clipped, new Vector2d(2, 2));
-        clipped.Motor.Handler.Fly!.IsFlying.Should().BeTrue();
+        clipped.Motor!.Handler.Fly!.IsFlying.Should().BeTrue();
         clipped.Velocity.Should().Be(Vector2d.Zero);
 
         Step(default(TrekRequest2D).WithFlight(Vector2d.Forward, null));
@@ -63,7 +63,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         clipped.IsGrounded.Should().BeTrue();
         clipped.Motor.Handler.Fly.IsFlying.Should().BeFalse();
         free.Velocity.Should().Be(-Vector2d.Forward * (Fixed64)8);
-        free.Motor.Handler.Fly!.IsFlying.Should().BeTrue();
+        free.Motor!.Handler.Fly!.IsFlying.Should().BeTrue();
         Step(descend);
         AssertAcceptedPose(free, new Vector2d(-Fixed64.Two, floor));
         free.IsGrounded.Should().BeTrue();
@@ -96,7 +96,7 @@ public sealed partial class GravitasNavigator2DSupportTests
             MapId, new Guid("43324722-d06d-4622-b70f-952f8ffa1000"), Standing, supportProbeDistance: Fixed64.Quarter,
             waterContact: _ => water);
         actor.RefreshSupport();
-        var state = actor.Motor.CurrentState;
+        var state = actor.Motor!.CurrentState;
         Assert.True(state.IsGrounded);
         Assert.Null(state.PreviousState);
         var standalone = new NavMotor2D(navigation, NavigationMode2D.SideView,
@@ -128,14 +128,14 @@ public sealed partial class GravitasNavigator2DSupportTests
             water = sample;
             navigation.Simulate();
             physics.Simulate();
-            standalone.PrepareFrameMotion(default);
-            actor.PrepareFrameMotion();
+            standalone.Simulate(default);
+            actor.Simulate();
             physics.LateSimulate();
             Assert.Equal(before, state.ToTrekCondition());
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             Assert.Equal(NavigationSupportStatus.Found, state.SupportStatus);
             Assert.Equal(before, state.PreviousState);
-            standalone.CommitFrameMotion(new NavigationMotionResult2D(actor.Pose, actor.SupportStatus, actor.Support, sample));
+            standalone.LateSimulate(new NavigationMotionResult2D(actor.Pose, actor.SupportStatus, actor.Support, sample));
             navigation.LateSimulate();
             Assert.Equal(state.ToTrekCondition(), standalone.CurrentState.ToTrekCondition());
             Assert.Equal(state.PreviousState, standalone.CurrentState.PreviousState);
@@ -164,8 +164,8 @@ public sealed partial class GravitasNavigator2DSupportTests
         StepPair(navigation, physics, free, clipped, default(TrekRequest2D).WithSwim(Vector2d.Forward));
         AssertAcceptedPose(free, new Vector2d(-Fixed64.Two, Fixed64.FromFraction(5, 2)));
         AssertAcceptedPose(clipped, new Vector2d(2, 2));
-        free.Motor.Handler.Water!.IsInLiquid.Should().BeFalse();
-        var swimmer = clipped.Motor.Handler.Water!;
+        free.Motor!.Handler.Water!.IsInLiquid.Should().BeFalse();
+        var swimmer = clipped.Motor!.Handler.Water!;
         swimmer.IsSwimming.Should().BeTrue();
         swimmer.IsDiving.Should().BeTrue();
         swimmer.FrameVelocity.Should().Be(Vector2d.Forward * (Fixed64)8);
@@ -197,11 +197,11 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var free = Create(-Fixed64.Two, new Guid("a5516b0d-b6e6-4a36-ae5c-c0e807b95fca"), out var left);
         using var blocked = Create(Fixed64.One, new Guid("3c7b225a-92c2-498d-b2ee-f2282bb5e69a"), out var right);
         int slips = 0;
-        blocked.Motor.Events.OnClimbSlip = () => slips++;
+        blocked.Motor!.Events.OnClimbSlip = () => slips++;
         var input = default(TrekRequest2D).WithClimb(Fixed64.One);
         StepPair(navigation, physics, free, blocked, input);
         StepPair(navigation, physics, free, blocked, input);
-        Assert.True(free.Motor.Handler.Climb!.IsMantling);
+        Assert.True(free.Motor!.Handler.Climb!.IsMantling);
         Assert.True(blocked.Motor.Handler.Climb!.IsMantling);
         var halfway = right.Exit - Vector2d.Right * Fixed64.Half;
         AssertAcceptedPose(blocked, halfway);
@@ -226,8 +226,8 @@ public sealed partial class GravitasNavigator2DSupportTests
             var actor = new GravitasNavigator2D(profile.CreateForActor(), navigation, capsule, MapId, id, body,
                 supportProbeDistance: Fixed64.FromFraction(1, 64));
             actor.RefreshSupport();
-            probe = new ClearanceProbe(physics, actor.Motor, center);
-            actor.Motor.Handler.Climb!.ClimbResolver = probe;
+            probe = new ClearanceProbe(physics, actor.Motor!, center);
+            actor.Motor!.Handler.Climb!.ClimbResolver = probe;
             return actor;
         }
     }
@@ -270,11 +270,11 @@ public sealed partial class GravitasNavigator2DSupportTests
     {
         navigation.Simulate();
         physics.Simulate();
-        free.PrepareFrameMotion(input);
-        clipped.PrepareFrameMotion(input);
+        free.Simulate(input);
+        clipped.Simulate(input);
         physics.LateSimulate();
-        free.CommitFrameMotion();
-        clipped.CommitFrameMotion();
+        free.LateSimulate();
+        clipped.LateSimulate();
         navigation.LateSimulate();
     }
 
@@ -333,14 +333,14 @@ public sealed partial class GravitasNavigator2DSupportTests
         {
             navigation.Simulate();
             physics.Simulate();
-            var request = standalone.PrepareFrameMotion(input);
-            controlled.PrepareFrameMotion(input);
-            free.PrepareFrameMotion(input);
+            var request = standalone.Simulate(input);
+            controlled.Simulate(input);
+            free.Simulate(input);
             controlled.Body.Agent.Transform.WorldPositionXZ.Should().Be(request.Target.Center);
             physics.LateSimulate();
-            controlled.CommitFrameMotion();
-            free.CommitFrameMotion();
-            standalone.CommitFrameMotion(new NavigationMotionResult2D(controlled.Pose, controlled.SupportStatus, controlled.Support));
+            controlled.LateSimulate();
+            free.LateSimulate();
+            standalone.LateSimulate(new NavigationMotionResult2D(controlled.Pose, controlled.SupportStatus, controlled.Support));
             standalone.Pose.Should().Be(controlled.Pose);
             standalone.Velocity.Should().Be(controlled.Velocity);
             standalone.IsGrounded.Should().Be(controlled.IsGrounded);
@@ -364,7 +364,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var actor = new GravitasNavigator2D(profile, navigation, CreateCapsule(physics, start, Standing),
             MapId, new Guid("d94ffc3a-c535-4665-9089-999efcc48063"), Standing,
             supportProbeDistance: Fixed64.FromFraction(1, 64));
-        actor.Motor.Handler.Forces.TerminalVelocity = (Fixed64)3;
+        actor.Motor!.Handler.Forces.TerminalVelocity = (Fixed64)3;
         var move = new TrekRequest2D(Vector2d.Right, false);
         var brake = default(TrekRequest2D).WithControlledDescent();
 
@@ -393,9 +393,9 @@ public sealed partial class GravitasNavigator2DSupportTests
         {
             navigation.Simulate();
             physics.Simulate();
-            actor.PrepareFrameMotion(input);
+            actor.Simulate(input);
             physics.LateSimulate();
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             navigation.LateSimulate();
             actor.Velocity.Should().Be(new Vector2d(horizontal, vertical));
         }
@@ -435,18 +435,18 @@ public sealed partial class GravitasNavigator2DSupportTests
         Step(null, 0, 0);
         faller.IsGrounded.Should().BeTrue();
         Step(Vector2d.Right, 2, 2);
-        walker.Motor.Handler.Move.IsEnabled = false;
+        walker.Motor!.Handler.Move.IsEnabled = false;
         Step(Vector2d.Right, 0, 4);
 
         void Step(Vector2d? input, int walkerSpeed, int fallerSpeed)
         {
             navigation.Simulate();
             physics.Simulate();
-            walker.PrepareFrameMotion(input);
-            faller.PrepareFrameMotion(input);
+            walker.Simulate(input);
+            faller.Simulate(input);
             physics.LateSimulate();
-            walker.CommitFrameMotion();
-            faller.CommitFrameMotion();
+            walker.LateSimulate();
+            faller.LateSimulate();
             navigation.LateSimulate();
             walker.Velocity.Should().Be(Vector2d.Right * (Fixed64)walkerSpeed);
             faller.Velocity.X.Should().Be((Fixed64)fallerSpeed);
@@ -512,13 +512,13 @@ public sealed partial class GravitasNavigator2DSupportTests
         {
             navigation.Simulate();
             physics.Simulate();
-            tap.PrepareFrameMotion(tapped);
-            hold.PrepareFrameMotion(held);
-            clipped.PrepareFrameMotion(held);
+            tap.Simulate(tapped);
+            hold.Simulate(held);
+            clipped.Simulate(held);
             physics.LateSimulate();
-            tap.CommitFrameMotion();
-            hold.CommitFrameMotion();
-            clipped.CommitFrameMotion();
+            tap.LateSimulate();
+            hold.LateSimulate();
+            clipped.LateSimulate();
             navigation.LateSimulate();
         }
     }
@@ -553,13 +553,13 @@ public sealed partial class GravitasNavigator2DSupportTests
             Assert.Equal(cell, jumper.LastCommittedCell);
             order.Add("cell");
         };
-        jumper.Motor.Events.OnStartJump = _ =>
+        jumper.Motor!.Events.OnStartJump = _ =>
         {
             Assert.Equal(1, jumper.Motor.Handler.JumpCount);
             AssertAcceptedPose(jumper, left + new Vector2d(Fixed64.One, Fixed64.FromFraction(3, 16)));
             order.Add("jump");
         };
-        walker.Motor.Events.OnStartJump = _ => order.Add("walker");
+        walker.Motor!.Events.OnStartJump = _ => order.Add("walker");
 
         var command = new TrekRequest2D(Vector2d.Right, true);
         AdvanceBoth();
@@ -590,11 +590,11 @@ public sealed partial class GravitasNavigator2DSupportTests
         {
             navigation.Simulate();
             physics.Simulate();
-            jumper.PrepareFrameMotion(command);
-            walker.PrepareFrameMotion(command);
+            jumper.Simulate(command);
+            walker.Simulate(command);
             physics.LateSimulate();
-            jumper.CommitFrameMotion();
-            walker.CommitFrameMotion();
+            jumper.LateSimulate();
+            walker.LateSimulate();
             navigation.LateSimulate();
         }
     }
@@ -668,7 +668,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         Vector2d start = Vector2d.Forward * Fixed64.Two;
         SolidBody2D body = CreateCapsule(physics, start, Standing);
         using var navigator = CreateNavigator(navigation, body, Standing);
-        navigator.Motor.Handler.Forces.GravityForce = (Fixed64)256;
+        navigator.Motor!.Handler.Forces.GravityForce = (Fixed64)256;
 
         navigator.RefreshSupport();
         navigator.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
@@ -708,7 +708,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         var start = new Vector2d(Fixed64.Zero, Fixed64.One + Fixed64.Half);
         SolidBody2D body = CreateCapsule(physics, start, Standing);
         using var navigator = CreateNavigator(navigation, body, Standing);
-        navigator.Motor.Handler.Forces.GravityForce = (Fixed64)128;
+        navigator.Motor!.Handler.Forces.GravityForce = (Fixed64)128;
 
         navigator.RefreshSupport();
         navigator.IsGrounded.Should().BeTrue();
@@ -971,13 +971,13 @@ public sealed partial class GravitasNavigator2DSupportTests
         navigator.LastSupportQueryWork.Should().BeNull();
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         Action configure = () => navigator.ConfigureSupportQueryBudget(SupportBudget, scratch);
         configure.Should().Throw<InvalidOperationException>();
         Action clear = navigator.ClearSupportQueryBudget;
         clear.Should().Throw<InvalidOperationException>();
         physics.LateSimulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigation.LateSimulate();
         AssertUnavailable(start);
 
@@ -1113,9 +1113,9 @@ public sealed partial class GravitasNavigator2DSupportTests
     {
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion(new TrekRequest2D(move, jumpRequested));
+        navigator.Simulate(new TrekRequest2D(move, jumpRequested));
         physics.LateSimulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigation.LateSimulate();
     }
 

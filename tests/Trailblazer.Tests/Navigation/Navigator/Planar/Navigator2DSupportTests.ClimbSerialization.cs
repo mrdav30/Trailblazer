@@ -25,7 +25,7 @@ public sealed partial class Navigator2DSupportTests
         using var source = new Host(profile, sourceContext, body);
         using var target = new Host(profile.CreateForActor(), targetContext, body);
         var ledge = new LedgeProbe();
-        source.Motor.Handler.Climb!.ClimbResolver = ledge;
+        source.Motor!.Handler.Climb!.ClimbResolver = ledge;
         var input = default(TrekRequest2D).WithClimb(Fixed64.One);
         Step(sourceContext, source, input);
         Step(sourceContext, source, input);
@@ -41,7 +41,7 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(Vector2d.Zero, target.Pose.Center);
 
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
-        var climb = target.Motor.Handler.Climb!;
+        var climb = target.Motor!.Handler.Climb!;
         Assert.True(climb.ValidateActiveMantleWithHost);
         Assert.Null(climb.ClimbResolver);
         Assert.Equal(ledge.Exit, climb.MantleTargetPosition);
@@ -66,9 +66,9 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(renewed.Exit, target.Pose.Center);
         Assert.True(climb.IsMantling);
         targetContext.Simulate();
-        target.PrepareFrameMotion(input);
+        target.Simulate(input);
         target.Accept(renewed.Exit, Ground);
-        target.CommitFrameMotion();
+        target.LateSimulate();
         targetContext.LateSimulate();
         Assert.True(target.IsGrounded);
         Assert.False(climb.IsClimbing);

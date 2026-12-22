@@ -424,7 +424,7 @@ internal sealed class NavigationRecoveryScenario : IDisposable
         foreach (BenchmarkNavigator agent in _agents)
         {
             agent.Simulate();
-            agent.CommitFrameMotion();
+            agent.LateSimulate();
         }
     }
 

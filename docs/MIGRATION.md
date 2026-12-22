@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+### Schedule controllers and standalone modules
+
+Rebuild hosts, custom subclasses and the Gravitas adapter together. Update
+overrides and calls in the same change. Call each installed controller once per
+phase. Schedule individual modules only for actors you compose yourself.
+
+| Previous call                                                       | Current call                                                                             |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `Navigator2D.PrepareFrameMotion` or `NavMotor2D.PrepareFrameMotion` | `Simulate` with the same input                                                           |
+| `PrepareHostFrameMotion(distance, …)`                               | `Simulate(distance, …)`                                                                  |
+| `PrepareActionFrameMotion(instruction, pose)`                       | `Simulate(instruction, pose)`                                                            |
+| `CommitFrameMotion` including adapter overrides                     | `LateSimulate` with the same accepted evidence                                           |
+| `NavMotor.TryTraversal` and `FinalizeTraversal`                     | `Simulate` and `LateSimulate`. Check the Boolean before resolving.                       |
+| `PrepareTurn` and `CommitTurn`                                      | `Simulate` and `LateSimulate`. The immediate shortcut `TrySimulateTurn` stays available. |
+| `NavSteering.GetHeading`                                            | `Simulate(actor, out var action)`. The next sample observes accepted motion.             |
+| `NavSteering2D.PrepareStep`, `PrepareActionStep` and `CommitStep`   | `Simulate(distance)`, `Simulate(instruction)` and `LateSimulate(result)`                 |
+
+Replace `HostDisplacement` with `SelectHostDisplacement`. Both callbacks now
+receive **displacement**, including spatial hosts that previously received a
+direction. Move the speed calculation into
+`actor.Simulate(speed * context.DeltaTime)`. Return the suggested travel or
+adjust it once. Omitting the budget gives zero suggested travel. The host checks
+clearance for spatial motion and deviations from a certified planar leg. Pass a
+typed distance such as `Fixed64.Zero` to distinguish overloads.
+
+For standalone Solid guidance, replace the separate planar steering and motor
+preparations with
+[one shared step](site/guides/NavMotor.md#follow-a-guide-with-independent-modules).
+Spatial motors accept an optional `approachTarget` from the same steering
+sample. Both controllers can submit
+[held actions](site/guides/Navigator.md#submit-a-held-action). Recheck
+permission after a blocked departure. Upgrade replay peers together.
+
+### Reserve actor IDs and opt into discovery
+
+- Check `Modules` or the nullable peer properties. Planar access to an omitted
+  peer now returns null. In spatial subclasses read `GlobalId` and `IsActive`
+  instead of changing `_globalId`, `_isSet` or `_isInitialized`. Call `Setup`
+  before `Initialize` or population. After `Reset`, install the actor again.
+- Use one [ID per live actor](site/guides/NavSteering.md#reserve-one-actor-id).
+  Planar constructors now take `Guid?`. Pass null to generate an ID. Dispose or
+  reset the previous owner before restoring that ID in the same world. Duplicate
+  IDs reject before taking another actor's route. These changes add no record
+  fields. Existing same-version saves with unique IDs need no conversion. Assign
+  distinct IDs to duplicates before saving.
+- `ISteer` no longer extends `IVoxelOccupant`. Read geometry from
+  `NavigationProfile.Shape`. For a discoverable spatial body implement
+  `ISteeringNeighbor` and register the body with GridForge. Change neighbor
+  scans from `ISteer` to `ISteeringNeighbor`. `INavigate` provides both views.
+
 ### Upgrade a turning actor
 
 Rebuild hosts and the Gravitas adapter against the same core, then upgrade all
@@ -32,7 +82,7 @@ handler during traversal. Restore a controller once through its
   the returned boolean.
 - **Lossy transforms.** Direct top-down and spatial hosts can now pass
   [proof of unchanged acceptance](site/guides/NavTurning.md#when-the-host-rounds-rotations)
-  to `CommitTurn`. Keep the single-argument call for a deflected pose.
+  to `LateSimulate`. Keep the single-argument call for a deflected pose.
 - **Replay order.** An interpolated turn can now finish the final 0.0001° when
   its positive step fraction produces a zero increment. A parented Gravitas body
   can also finish a turn after a world-to-local rounding change. Either fix can
@@ -84,10 +134,9 @@ final argument. The added parameter changes binary signatures.
 For example, a spatial host that used `actor.Initialize(condition)` and disabled
 movement can now call
 `actor.Initialize(condition, NavigatorModules.Steering | NavigatorModules.Turning)`
-and supply `actor.HostDisplacement`. A planar vehicle can pass
-`modules: NavigatorModules.Steering` at construction and replace
-`PrepareFrameMotion()` with `PrepareHostFrameMotion(speed * context.DeltaTime)`.
-See
+and supply `actor.SelectHostDisplacement`. A planar vehicle can pass
+`modules: NavigatorModules.Steering` at construction and replace `Simulate()`
+with `Simulate(speed * context.DeltaTime)`. See
 [module choices and callback units](site/guides/Navigator.md#choose-controller-modules).
 Keep a paused module installed to preserve its state. Read `Modules` before
 accessing optional peers.
@@ -104,7 +153,7 @@ away from a floor can lose support while still inside probe range.
 ### Give each actor its own steering session
 
 Rebuild hosts and adapters together. If you used an installed spatial
-`NavSteering` with another actor in `GetHeading` or `PrewarmMovementGroup`, or
+`NavSteering` with another actor in `Simulate` or `PrewarmMovementGroup`, or
 rebound it to another context with `BindContext`, those calls now throw. Create
 `new NavSteering(context)` per independent actor, call
 `ApplyGuidedTrekRequest(query, vessel, medium)` and call `StopMove()` before
@@ -144,8 +193,8 @@ issuing commands.
 
 Planar callers must dispose the previous session before reusing its ID in the
 same world, including when switching between standalone and integrated control.
-Recompile calls to `NavSteering2D.PrepareStep` for the optional `carried`
-argument. A stationary side-view rider can now face an adopted connector after a
+Recompile calls to `NavSteering2D.Simulate` for the optional `carried` argument.
+A stationary side-view rider can now face an adopted connector after a
 successful validation turn. Unrepresentable flight and swim legs report
 `CostOverflow` in either planar entry point.
 
@@ -188,12 +237,12 @@ value to the actor's turn after construction. Side-view actors
   Automatic facing waits for active and buffered goals to finish.
 - **Motor alone.** Resolve orientation in the host. Top-down holds its angle
   until the accepted pose changes. Side-view keeps its sign unless a grip takes
-  control or you call `CommitFrameMotion(result, acceptedFacing)`.
+  control or you call `LateSimulate(result, acceptedFacing)`.
 - **Motor and turn.** Create a separate `new NavTurning2D(context, mode)`. Set
   its top-down speed with `TurnSettings.AngularSpeed(turnRateRadians)`.
   [Prepare both, resolve once and commit both](site/guides/NavTurning.md#turn-with-planar-motion).
-  Pass `input.Facing` and `motor.PreparedTravelHeading` to `PrepareTurn`. Omit
-  the heading to disable automatic travel turns.
+  Pass `input.Facing` and `motor.PreparedTravelHeading` to `Simulate`. Omit the
+  heading to disable automatic travel turns.
 
 For development builds that used `TopDown(speed, turnRateRadians)`, remove the
 second argument. Move `motor.Turning` and `motor.FaceMovement` to the Navigator
@@ -212,7 +261,7 @@ fixed-frame boundary.
 ### Aim a planar actor without a controller
 
 For independent aiming, replace a host-written angle update with
-[`PrepareTurn` and `CommitTurn`](site/guides/NavTurning.md#aim-a-top-down-turret)
+[`Simulate` and `LateSimulate`](site/guides/NavTurning.md#aim-a-top-down-turret)
 or use `TrySimulateTurn` for full acceptance. Rebuild callers that adopt the
 API. Save the module separately alongside its accepted orientation. Its new
 planar turn record requires the same mode on restore.
@@ -224,9 +273,9 @@ blocked final turn now retries before its queued successor. This can change
 replay order. The turn record migration above applies.
 
 - Move reads of `Navigator.Rotation`, `Forward` and turn completion from
-  immediately after `Simulate()` to after `CommitFrameMotion()`. Commit or abort
-  each preparation once. Use the Navigator to step, bind and restore its
-  `Turning` module.
+  immediately after `Simulate()` to after `LateSimulate()`. Commit or abort each
+  preparation once. Use the Navigator to step, bind and restore its `Turning`
+  module.
 - Custom spatial adapters should submit `GetPendingFrameRotation()` in place of
   `Rotation`. Replace a pose overwrite and `CommitResolvedMotion(root, carry)`
   with `CommitResolvedMotion(root, carry, acceptedRotation, notifyCollision)`.
@@ -284,7 +333,7 @@ from restoring it.
 
 ### Check occupancy after accepted motion
 
-Keep calling `CommitFrameMotion()` once per fixed frame, including at rest.
+Keep calling `LateSimulate()` once per fixed frame, including at rest.
 Previously a spatial move into a full voxel left the actor registered at its old
 address. Planar movement released the old ticket silently. Both controllers now
 release it, warn and retry registration on the next commit. Use
@@ -407,10 +456,10 @@ controller, including its nested motor, to preserve frame ownership.
 
 Rebuild hosts and adapters together. Move spatial
 `navigator.CompletePendingTransition(action)` from before
-`navigator.CommitFrameMotion()` to after it. Resolve the accepted root and
-report contact before commit. Match the exact destination foot and medium. Solid
-needs walkable support. Gas and Liquid need the corresponding Fly or Swim
-capability and an enabled, permitted Fly or Water module.
+`navigator.LateSimulate()` to after it. Resolve the accepted root and report
+contact before commit. Match the exact destination foot and medium. Solid needs
+walkable support. Gas and Liquid need the corresponding Fly or Swim capability
+and an enabled, permitted Fly or Water module.
 
 - On `InvalidEnd`, keep the same instruction. Commit a corrected landing or
   restore permission and retry. Avoid repeating one-time gameplay effects.
@@ -444,15 +493,15 @@ ends the old grip.
 
 ### Commit flight after resolving motion
 
-If you read `NavMotor.IsFlying` or `FlyLocomotion.IsFlying` during
-`TryTraversal` or `Navigator.Simulate`, switch to
+If you read `NavMotor.IsFlying` or `FlyLocomotion.IsFlying` during `Simulate` or
+`Navigator.Simulate`, switch to
 [`NavMotor.HasPendingFlight`](site/guides/NavMotor.md#controlled-flight) for the
 proposed step. Read `IsFlying` and `LocomotionHandler.IsInControl` after
 finalization for the accepted frame.
 
 - Call `SyncTraversalState` and use `updateMotorState: true` only before
-  preparation. During resolution supply contact to `FinalizeTraversal` or use
-  the Navigator contact setters with their default deferred update. Change Fly
+  preparation. During resolution supply contact to `LateSimulate` or use the
+  Navigator contact setters with their default deferred update. Change Fly
   enablement and load its record between traversals.
 - Remove workarounds for lost flight velocity on compatible retuning and for
   [near-floor takeoff](site/guides/Gravitas.md#fly-clear-of-a-nearby-floor) in
@@ -492,8 +541,8 @@ Rebuild hosts and adapters, recreate spatial motor and Navigator snapshots, and
 regenerate movement replays. Spatial records require the Platform child and its
 horizontal `FramePlatformVelocity`, including zero.
 
-- Apply both outputs of `NavMotor.TryTraversal` once, including on a jump
-  proposal. Remove any manual carry you added for blocked jumps.
+- Apply both outputs of `NavMotor.Simulate` once, including on a jump proposal.
+  Remove any manual carry you added for blocked jumps.
 - Set `GroundCondition.MotionTransferState` on the grounded sample. An airborne
   refresh can clear the carrier. A retained launch contact is no longer needed
   to transfer speed.
@@ -542,12 +591,12 @@ unchanged.
 ### Commit jumps after resolving motion
 
 Rebuild hosts and adapters together. Spatial `OnStartJump` and
-`OnStartWaterBreach` now run in `FinalizeTraversal`. Move takeoff effects to
-those notifications. If you used the event to skip grounding during resolution,
-check `motor.HasPendingLaunch` and test actual separation instead. A nearby
-floor can still support a blocked actor.
+`OnStartWaterBreach` now run in `LateSimulate`. Move takeoff effects to those
+notifications. If you used the event to skip grounding during resolution, check
+`motor.HasPendingLaunch` and test actual separation instead. A nearby floor can
+still support a blocked actor.
 
-The optional final argument of `NavMotor.FinalizeTraversal` is now
+The optional final argument of `NavMotor.LateSimulate` is now
 `Vector3d? acceptedExternalDisplacement`. Omitting it lets the motor infer
 carrier travel when the full step succeeds. Pass `Vector3d.Zero` when the host
 blocked all external motion. A descending lift and a jump can cancel out at the
@@ -556,10 +605,10 @@ the change for a lift (host fragment).
 
 ```csharp
 // Previously
-motor.FinalizeTraversal(position, previous, rotation, contact, foot);
+motor.LateSimulate(position, previous, rotation, contact, foot);
 
 // Supply the accepted part of the lift movement.
-motor.FinalizeTraversal(position, previous, rotation, contact, foot,
+motor.LateSimulate(position, previous, rotation, contact, foot,
     acceptedExternalDisplacement: liftTravel);
 ```
 
@@ -601,12 +650,12 @@ made with Move disabled for exact velocity replay. Older records lack
 ### Defer spatial module changes until traversal closes
 
 Move profile changes and direct `NavMotor.Handler` composition edits out of
-traversal callbacks. Apply them after `FinalizeTraversal()` or
-`Navigator.CommitFrameMotion()` returns. Direct motor and handler loads also
-require a closed traversal. These operations now throw
-`InvalidOperationException` while traversal is open. The host can abort an
-unaccepted standalone traversal after a preparation callback fails. Movement
-observers run after the frame closes. This guard needs no saved-data conversion.
+traversal callbacks. Apply them after `LateSimulate()` or
+`Navigator.LateSimulate()` returns. Direct motor and handler loads also require
+a closed traversal. These operations now throw `InvalidOperationException` while
+traversal is open. The host can abort an unaccepted standalone traversal after a
+preparation callback fails. Movement observers run after the frame closes. This
+guard needs no saved-data conversion.
 
 ### Check falling speed and replay
 
@@ -732,11 +781,11 @@ Solid-to-Solid trek can now use authored detours through media the profile
 permits. Restrict `AllowedMedia` to Solid for ground-only routes.
 
 For guided flight, supply `WithFlightPermission(true)` each permitted frame and
-let the guide choose the direction. Pass `canFly: true` to
-`PrepareActionFrameMotion` when leaving Gas and to `CompletePendingTransition`
-when entering Gas. Liquid requires fresh water contact. Side-view Solid requires
-walkable support. Only completion of the exact accepted action changes
-`CurrentMedium` during traversal.
+let the guide choose the direction. Pass `canFly: true` to `Simulate` when
+leaving Gas and to `CompletePendingTransition` when entering Gas. Liquid
+requires fresh water contact. Side-view Solid requires walkable support. Only
+completion of the exact accepted action changes `CurrentMedium` during
+traversal.
 
 Passive water now pauses a Solid trek. Call `CancelGuidance()` to abandon it
 explicitly. Expect gravity and buoyancy on horizontal guided legs and

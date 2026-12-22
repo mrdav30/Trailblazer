@@ -234,9 +234,9 @@ public sealed partial class NavigationTransitionSimulationTests
             if (host == null)
             {
                 var intent = new TrekRequest { Origin = position, IsRequestingSwim = swim, IsRequestingClimb = climb };
-                Assert.True(motor.TryTraversal(intent, out var move, out var carry, out _));
+                Assert.True(motor.Simulate(intent, out var move, out var carry, out _));
                 target = position + move + carry;
-                motor.FinalizeTraversal(accepted, position, FixedQuaternion.Identity, contact, acceptedExternalDisplacement: carry);
+                motor.LateSimulate(accepted, position, FixedQuaternion.Identity, contact, acceptedExternalDisplacement: carry);
             }
             else
             {
@@ -249,7 +249,7 @@ public sealed partial class NavigationTransitionSimulationTests
                 Assert.Equal(host.PendingTransition.HasValue, climb);
                 host.ResolveAcceptedFramePosition(accepted);
                 host.ReplaceTrekCondition(contact, updateMotorState: false);
-                host.CommitFrameMotion();
+                host.LateSimulate();
                 Assert.Equal(accepted, host.Position);
                 Assert.Equal((accepted - position) * 16, host.Velocity);
                 occupied = Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, host)).VoxelIndex;

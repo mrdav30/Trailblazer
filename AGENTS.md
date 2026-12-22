@@ -196,12 +196,20 @@ then commit each successfully prepared request. See the
 [motor guide](docs/site/guides/NavMotor.md) for inputs, accepted results, and
 abort rules.
 
-| Entry point        | Prepare                                                                      | Commit                      |
-| ------------------ | ---------------------------------------------------------------------------- | --------------------------- |
-| Spatial motor      | `NavMotor.TryTraversal(...)`                                                 | `FinalizeTraversal(...)`    |
-| Planar motor       | `NavMotor2D.PrepareFrameMotion(...)`                                         | `CommitFrameMotion(result)` |
-| Spatial controller | `Navigator.Simulate()`                                                       | `CommitFrameMotion()`       |
-| Planar controller  | `PrepareFrameMotion`, `PrepareHostFrameMotion` or `PrepareActionFrameMotion` | `CommitFrameMotion()`       |
+| Entry point                           | Simulate                                                    | LateSimulate                        |
+| ------------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
+| Either controller or Gravitas adapter | Ordinary input, motorless distance or exact action and pose | Read resolved motion once           |
+| Standalone spatial steering           | Actor snapshot and action output                            | Next sample observes accepted state |
+| Standalone planar steering            | Travel budget or held instruction                           | Accepted motion result              |
+| Standalone motor                      | Trek request and any travel constraint                      | Resolved pose and physical evidence |
+| Standalone turning                    | Actor pose, optional aim and heading                        | Accepted rotation or facing         |
+
+For a guided planar Solid leg, `PlanarMovement.Simulate` prepares both direct
+peers. Commit both with the same result. For a spatial leg, pass the current
+`ApproachTarget` to the motor. Never schedule an installed peer separately.
+Reserve one ID per actor across all modes. Keep registration, group slots and
+ownership of that ID independent. See
+[actor identity](docs/site/guides/NavSteering.md#reserve-one-actor-id).
 
 Finish the frame with `context.LateSimulate()` after all commits. At teardown,
 dispose caller-owned leases and Navigators before disposing the context.

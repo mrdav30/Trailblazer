@@ -32,10 +32,10 @@ public sealed partial class Navigator2DSupportTests
         void Frame(Vector2d center, Vector2d facing)
         {
             context.Simulate();
-            host.PrepareFrameMotion();
+            host.Simulate();
             Assert.Equal(new NavigationPose2D(center, default), host.Request.Target);
             host.Accept(center, SupportAt(center));
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(facing, host.Facing);
             Assert.Equal(SupportAt(center).HasValue, host.IsGrounded);
@@ -53,7 +53,7 @@ public sealed partial class Navigator2DSupportTests
         var contact = flying ? NavigationWaterContact2D.Dry : NavigationWaterContact2D.TopDown(true);
         host.Result = Sample(host.Pose);
         host.RefreshSupport();
-        host.Turning.Settings = TurnSettings.Immediate;
+        host.Turning!.Settings = TurnSettings.Immediate;
         host.SelectGuidedRate = (leg, rate) =>
             NavTurning2D.IsAligned(host.Pose.RotationRadians, leg) ? rate : TrekRate.Stationary;
         Assert.Equal(NavigationGuideStatus.Success,
@@ -71,10 +71,10 @@ public sealed partial class Navigator2DSupportTests
         void Frame(Fixed64 distance, Fixed64 rotation)
         {
             context.Simulate();
-            host.PrepareFrameMotion(default(TrekRequest2D).WithFlightPermission(flying).WithRate(TrekRate.Moderate));
+            host.Simulate(default(TrekRequest2D).WithFlightPermission(flying).WithRate(TrekRate.Moderate));
             Assert.Equal(new NavigationPose2D(Vector2d.Right + Vector2d.Forward * distance, rotation), host.Request.Target);
             host.Result = Sample(host.Request.Target);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(medium, host.CurrentMedium);
         }

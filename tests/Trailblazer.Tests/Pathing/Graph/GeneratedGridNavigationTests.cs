@@ -428,7 +428,7 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
             {
                 context.Simulate();
                 navigator.Simulate();
-                navigator.CommitFrameMotion();
+                navigator.LateSimulate();
                 context.LateSimulate();
                 Assert.True(navigator.Motor!.CurrentState.Medium == medium, "Navigator changed medium.");
                 Vector3d foot = navigator.FootPosition;

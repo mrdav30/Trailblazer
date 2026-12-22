@@ -72,13 +72,13 @@ internal sealed class GravitasLadderScenarioFixture : GravitasNavigatorScenarioF
     {
         if (!actor.Navigator.PendingTransition.HasValue || ActionFrames >= ActionFrameCount)
             return;
-        ActionFrames++;
-        Vector3d target = new(
-            Fixed64.One + (Fixed64)System.Math.Max(0, ActionFrames - 4) / (Fixed64)32,
-            Fixed64.FromFraction(-3, 8) + Fixed64.Half * (Fixed64)System.Math.Min(ActionFrames, 4),
-            Fixed64.Zero);
-        actor.Body.PositionTransform.LocalPosition = target;
+        actor.Body.PositionTransform.LocalPosition = ActionTarget(++ActionFrames);
     }
+
+    internal static Vector3d ActionTarget(int frame) => new(
+        Fixed64.One + (Fixed64)System.Math.Max(0, frame - 4) / (Fixed64)32,
+        Fixed64.FromFraction(-3, 8) + Fixed64.Half * (Fixed64)System.Math.Min(frame, 4),
+        Fixed64.Zero);
 
     public bool TryResolveClimbAffordance(TrekRequest request, TransitState currentState,
         out ClimbAffordanceSnapshot snapshot)

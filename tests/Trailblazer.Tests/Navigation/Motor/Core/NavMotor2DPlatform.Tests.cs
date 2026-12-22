@@ -67,9 +67,9 @@ public sealed class NavMotor2DPlatformTests
         var accepted = new NavigationPose2D(lift + Vector2d.Forward * Fixed64.FromFraction(1, 16), default);
 
         context.Simulate();
-        var requested = rider.PrepareFrameMotion(Launch, lift).Target;
+        var requested = rider.Simulate(Launch, lift).Target;
         Assert.True(requested.Center.Y > accepted.Center.Y);
-        rider.CommitFrameMotion(Air(accepted));
+        rider.LateSimulate(Air(accepted));
         context.LateSimulate();
 
         Assert.Equal((Fixed64)(16 * verticalCarry + 1), rider.Velocity.Y);
@@ -93,8 +93,8 @@ public sealed class NavMotor2DPlatformTests
         var rider = Create(context, new LocomotionProfile2D(Settings).WithPlatform());
         var lift = Carry + Vector2d.Forward;
         context.Simulate();
-        rider.PrepareFrameMotion(Launch, lift);
-        rider.CommitFrameMotion(Floor(new NavigationPose2D(lift, default)));
+        rider.Simulate(Launch, lift);
+        rider.LateSimulate(Floor(new NavigationPose2D(lift, default)));
         context.LateSimulate();
         Assert.True(rider.IsGrounded);
         Assert.Equal(0, rider.Handler.JumpCount);
@@ -117,19 +117,19 @@ public sealed class NavMotor2DPlatformTests
         Assert.Equal(Carry.X, rider.Pose.Center.X);
         var platform = profile.Platform!;
         context.Simulate();
-        var target = rider.PrepareFrameMotion(new TrekRequest2D(-Vector2d.Right, false)).Target;
+        var target = rider.Simulate(new TrekRequest2D(-Vector2d.Right, false)).Target;
         Assert.Equal(Fixed64.FromFraction(3, 8), target.Center.X);
         var clipped = new NavigationPose2D(new Vector2d(Fixed64.FromFraction(5, 16), target.Center.Y), default);
-        rider.CommitFrameMotion(Air(clipped));
+        rider.LateSimulate(Air(clipped));
         context.LateSimulate();
         Assert.Equal(Fixed64.One, rider.Velocity.X);
         Assert.Equal(-Vector2d.Right, rider.Handler.MoveVelocity);
         Assert.Equal(Fixed64.Two, platform.FramePlatformVelocity);
         profile.Move.IsEnabled = false;
         context.Simulate();
-        var next = rider.PrepareFrameMotion(default).Target;
+        var next = rider.Simulate(default).Target;
         Assert.Equal(clipped.Center.X + Fixed64.FromFraction(1, 8), next.Center.X);
-        rider.CommitFrameMotion(Air(clipped));
+        rider.LateSimulate(Air(clipped));
         context.LateSimulate();
         Assert.Equal(Fixed64.Zero, platform.FramePlatformVelocity);
         Step(context, rider);
@@ -144,11 +144,11 @@ public sealed class NavMotor2DPlatformTests
         var platform = rider.Handler.Platform!;
         Step(context, rider, Launch, Carry);
         context.Simulate();
-        var target = rider.PrepareFrameMotion(Launch).Target;
+        var target = rider.Simulate(Launch).Target;
         Assert.Throws<InvalidOperationException>(() => platform.IsEnabled = false);
         // Accept exactly the previous ascent after gravity, with no extra impulse.
         var continued = new Vector2d(target.Center.X, rider.Pose.Center.Y + Fixed64.FromFraction(3, 16));
-        rider.CommitFrameMotion(Air(new NavigationPose2D(continued, default)));
+        rider.LateSimulate(Air(new NavigationPose2D(continued, default)));
         context.LateSimulate();
         Assert.Equal(1, rider.Handler.JumpCount);
         Assert.Equal((Fixed64)4, platform.FramePlatformVelocity);
@@ -166,13 +166,13 @@ public sealed class NavMotor2DPlatformTests
         var rider = Create(context, new LocomotionProfile2D(Settings).WithPlatform());
         var platform = rider.Handler.Platform!;
         context.Simulate();
-        rider.PrepareFrameMotion(Launch, Carry);
+        rider.Simulate(Launch, Carry);
         rider.AbortFrameMotion();
         context.LateSimulate();
         Assert.Equal(Fixed64.Zero, platform.FramePlatformVelocity);
         Step(context, rider, Launch, Carry);
         context.Simulate();
-        rider.PrepareFrameMotion(default);
+        rider.Simulate(default);
         rider.AbortFrameMotion();
         context.LateSimulate();
         Assert.Equal((Fixed64)4, platform.FramePlatformVelocity);
@@ -203,7 +203,7 @@ public sealed class NavMotor2DPlatformTests
         using var context = CreateContext();
         var rider = Create(context, new LocomotionProfile2D(Settings).WithPlatform());
         context.Simulate();
-        Assert.Throws<OverflowException>(() => rider.PrepareFrameMotion(Launch, new Vector2d(Fixed64.MaxValue, default)));
+        Assert.Throws<OverflowException>(() => rider.Simulate(Launch, new Vector2d(Fixed64.MaxValue, default)));
         Assert.False(rider.HasPreparedMotion);
         Assert.Equal(Vector2d.Zero, rider.Pose.Center);
         Assert.Equal(Fixed64.Zero, rider.Handler.Platform!.FramePlatformVelocity);
@@ -260,8 +260,8 @@ public sealed class NavMotor2DPlatformTests
             for (int i = 0; i < 5; i++)
                 Step(context, rider);
             context.Simulate();
-            var landing = rider.PrepareFrameMotion(default).Target;
-            rider.CommitFrameMotion(Floor(landing));
+            var landing = rider.Simulate(default).Target;
+            rider.LateSimulate(Floor(landing));
             context.LateSimulate();
         };
         for (int i = 0; i < 8; i++)
@@ -293,8 +293,8 @@ public sealed class NavMotor2DPlatformTests
         Vector2d carry = default)
     {
         context.Simulate();
-        var target = motor.PrepareFrameMotion(input, carry).Target;
-        motor.CommitFrameMotion(Air(target));
+        var target = motor.Simulate(input, carry).Target;
+        motor.LateSimulate(Air(target));
         context.LateSimulate();
     }
 }

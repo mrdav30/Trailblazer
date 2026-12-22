@@ -159,7 +159,7 @@ public class NavigationHeightmapFrameBenchmarks
             agent.Calls = agent.Fallbacks = 0;
             agent.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Slow);
             agent.Simulate();
-            agent.CommitFrameMotion();
+            agent.LateSimulate();
         }
         _fixture.Context.LateSimulate();
     }

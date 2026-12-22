@@ -41,7 +41,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.Support!.Value.Normal.Should().Be(new Vector2d(Diagonal * downhill, Diagonal));
         actor.Support.Value.Friction.Should().Be(material.DynamicFriction);
         actor.IsGrounded.Should().BeFalse();
-        actor.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
+        actor.Motor!.Handler.Slide!.IsSliding.Should().BeTrue();
 
         AdvanceRider(navigation, physics, actor);
 
@@ -77,15 +77,15 @@ public sealed partial class GravitasNavigator2DSupportTests
         AddBox(physics, start - Vector2d.Forward * (Fixed64.One + Fixed64.Half + floorDrop), new Vector2d(9, 1));
         using var actor = CreateSlider(navigation, physics, start, Fixed64.FromFraction(1, 64));
         actor.RefreshSupport();
-        actor.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
+        actor.Motor!.Handler.Slide!.IsSliding.Should().BeTrue();
 
         navigation.Simulate();
         physics.Simulate();
-        actor.PrepareFrameMotion();
+        actor.Simulate();
         var target = actor.Body.Agent.Transform.WorldPositionXZ;
         target.Y.Should().BeLessThan(start.Y - floorDrop);
         physics.LateSimulate();
-        actor.CommitFrameMotion();
+        actor.LateSimulate();
         navigation.LateSimulate();
 
         actor.Pose.Center.X.Should().BeGreaterThan(Fixed64.Zero);
@@ -110,7 +110,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         var start = Vector2d.Forward * (RampContactHeight + Fixed64.FromFraction(1, 64));
         using var actor = CreateSlider(navigation, physics, start, Fixed64.Quarter);
         actor.ConfigureSupportQueryBudget(SupportBudget, new PhysicsQueryScratch(128, 16));
-        actor.Motor.Handler.Slide!.IsEnabled = false;
+        actor.Motor!.Handler.Slide!.IsEnabled = false;
         actor.RefreshSupport();
         var firstPass = actor.LastSupportQueryWork!.Value;
 
@@ -135,7 +135,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var actor = CreateSlider(navigation, physics, start, Fixed64.Quarter);
         var scratch = new PhysicsQueryScratch(128, 16);
         actor.ConfigureSupportQueryBudget(SupportBudget, scratch);
-        actor.Motor.Handler.Slide!.IsEnabled = false;
+        actor.Motor!.Handler.Slide!.IsEnabled = false;
         actor.RefreshSupport();
         actor.SupportStatus.Should().Be(NavigationSupportStatus.NoSupport);
         var firstPass = actor.LastSupportQueryWork!.Value;
@@ -192,7 +192,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         using var actor = CreateSlider(navigation, physics, Vector2d.Forward, Fixed64.Quarter,
             minimumThreshold ? Fixed64.MinIncrement : Fixed64.Half);
         actor.ConfigureSupportQueryBudget(SupportBudget, new PhysicsQueryScratch(128, 16));
-        actor.Motor.Handler.Slide!.IsEnabled = false;
+        actor.Motor!.Handler.Slide!.IsEnabled = false;
         actor.RefreshSupport();
         var firstPass = actor.LastSupportQueryWork!.Value;
         actor.Motor.Handler.Slide.IsEnabled = true;

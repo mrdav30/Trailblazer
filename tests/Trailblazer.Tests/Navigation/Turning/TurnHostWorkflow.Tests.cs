@@ -52,8 +52,8 @@ public sealed class TurnHostWorkflowTests
             // A direct host can either lower the rate to zero or release the stick at full rate.
             var input = new TrekRequest2D(releaseStick && !aligned2D ? null : Vector2d.Forward * (Fixed64)travelSign,
                 false, Vector2d.Forward).WithRate(releaseStick || aligned2D ? TrekRate.Fast : TrekRate.Stationary);
-            var target = motor2D.PrepareFrameMotion(input).Target;
-            var nextAngle = planar.PrepareTurn(angle, input.Facing, motor2D.PreparedTravelHeading);
+            var target = motor2D.Simulate(input).Target;
+            var nextAngle = planar.Simulate(angle, input.Facing, motor2D.PreparedTravelHeading);
 
             var request = new TrekRequest
             {
@@ -63,8 +63,8 @@ public sealed class TurnHostWorkflowTests
                 FacingDirection = Vector3d.Forward,
                 Rate = releaseStick || aligned ? TrekRate.Fast : TrekRate.Stationary
             };
-            Assert.True(motor.TryTraversal(request, out var move, out var carry, out var delta));
-            var next = spatial.PrepareTurn(position, previous, forward, rotation,
+            Assert.True(motor.Simulate(request, out var move, out var carry, out var delta));
+            var next = spatial.Simulate(position, previous, forward, rotation,
                 request.FacingDirection, request.Direction) * delta;
             bool proposedAlignment = frame is >= 16 and <= 19 or >= 35;
             Assert.Equal(proposedAlignment, NavTurning2D.IsAligned(nextAngle, Vector2d.Forward, Fixed64.Deg2Rad * 5));
@@ -76,10 +76,10 @@ public sealed class TurnHostWorkflowTests
             previous = position;
             position += move + carry;
             position.Y = Fixed64.Zero; // Resolve gravity against the floor.
-            planar.CommitTurn(acceptedAngle);
-            motor2D.CommitFrameMotion(TopDown(new NavigationPose2D(target.Center, acceptedAngle)));
-            spatial.CommitTurn(rotation);
-            motor.FinalizeTraversal(position, previous, rotation, ground);
+            planar.LateSimulate(acceptedAngle);
+            motor2D.LateSimulate(TopDown(new NavigationPose2D(target.Center, acceptedAngle)));
+            spatial.LateSimulate(rotation);
+            motor.LateSimulate(position, previous, rotation, ground);
             context.LateSimulate();
 
             // ¼ and ½ unit/s take the scout 1/64 and 2/64. Both brake another 1/64
@@ -110,15 +110,15 @@ public sealed class TurnHostWorkflowTests
             var forward = rotation.Rotate(Vector3d.Forward);
             planar.RetargetTurnDirection(angle, aim);
             spatial.RetargetTurnDirection(forward, aim3D);
-            var nextAngle = planar.PrepareTurn(angle);
-            var next = spatial.PrepareTurn(default, default, forward, rotation);
+            var nextAngle = planar.Simulate(angle);
+            var next = spatial.Simulate(default, default, forward, rotation);
             if (step != 3)
             {
                 angle = nextAngle;
                 rotation = next;
             }
-            planar.CommitTurn(angle);
-            spatial.CommitTurn(rotation);
+            planar.LateSimulate(angle);
+            spatial.LateSimulate(rotation);
             context.LateSimulate();
             Assert.Equal(FixedMath.Atan2(aim.Y, aim.X), nextAngle);
             Assert.Equal(FixedQuaternion.FromDirection(aim3D), next);
@@ -140,12 +140,12 @@ public sealed class TurnHostWorkflowTests
         for (int step = 1; step <= 3; step++)
         {
             context.Simulate();
-            var target = motor.PrepareFrameMotion(default, carry).Target;
-            var flip = turn.PrepareTurn(motor.Facing, null, motor.PreparedTravelHeading);
+            var target = motor.Simulate(default, carry).Target;
+            var flip = turn.Simulate(motor.Facing, null, motor.PreparedTravelHeading);
             Assert.Equal(-Vector2d.Right, flip);
             var accepted = step == 1 ? motor.Facing : flip;
-            turn.CommitTurn(accepted);
-            motor.CommitFrameMotion(OnDeck(target), accepted);
+            turn.LateSimulate(accepted);
+            motor.LateSimulate(OnDeck(target), accepted);
             context.LateSimulate();
             Assert.Equal(carry * (Fixed64)step, motor.Pose.Center);
             Assert.Equal(Fixed64.Zero, motor.Pose.RotationRadians);

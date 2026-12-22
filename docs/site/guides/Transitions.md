@@ -195,11 +195,12 @@ With a [direct lease](PathGuides.md#transition-barrier), you own the landing
 checks. Pass the exact instruction to the producing lease's
 `CompletePendingTransition` after accepting the outcome.
 
-With [Navigator2D](Navigator.md), use `PrepareActionFrameMotion` for each host
-target and `CommitFrameMotion` for its accepted pose. Complete at the
-destination center with fresh evidence. Supply flight permission at a Gas
-departure or arrival and water contact for Liquid. A rejected landing keeps the
-source medium active.
+With [either Navigator](Navigator.md#submit-a-held-action), use
+`Simulate(instruction, target)` for each host target. On success, resolve and
+call `LateSimulate()`. Complete at the exact spatial foot or planar center with
+fresh evidence. Supply flight permission at a Gas departure or arrival and water
+contact for Liquid. A rejected landing keeps the guide in the source medium.
+Report actual physical contact separately.
 
 ## Locomotion Hints
 

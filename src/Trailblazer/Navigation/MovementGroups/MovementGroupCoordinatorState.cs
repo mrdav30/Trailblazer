@@ -79,7 +79,7 @@ internal sealed class MovementGroupCoordinatorState
             resetFormationOffset = true;
 
         UpdateMemberState(self, requestedDestination, position, radius, resetFormationOffset);
-        UpdateMembership(session, self, requestedDestination);
+        UpdateMembership(self);
 
         return ResolveTarget(group, requestedDestination, position, radius, self, null);
     }
@@ -124,14 +124,13 @@ internal sealed class MovementGroupCoordinatorState
 
         if (_movementGroups.TryGetValue(session.GroupId, out MovementGroupState group))
         {
-            if (group.Members.TryGetValue(session.GroupIndex, out MovementGroupMember member) && member.HasOccupantId)
-                _movementGroupMemberships.Remove(member.OccupantId);
-
-            group.Members.TryRemoveAt(session.GroupIndex);
+            // A surviving session's old slot may have been reused after world reset.
+            if (TryGetMember(session, group, out _))
+                group.Members.TryRemoveAt(session.GroupIndex);
             if (group.Members.Count == 0)
                 _movementGroups.Remove(session.GroupId);
         }
-        else if (session.HasOwnerId)
+        if (session.HasOwnerId)
         {
             _movementGroupMemberships.Remove(session.OwnerId);
         }
@@ -171,15 +170,19 @@ internal sealed class MovementGroupCoordinatorState
         return group;
     }
 
+    private static bool TryGetMember(MovementGroupSession session, MovementGroupState group,
+        out MovementGroupMember member) =>
+        group.Members.TryGetValue(session.GroupIndex, out member) && member.Session == session;
+
     private static MovementGroupMember GetOrCreateMember(
         MovementGroupSession session,
         MovementGroupState group,
         ref bool resetFormationOffset)
     {
-        if (group.Members.TryGetValue(session.GroupIndex, out MovementGroupMember self))
+        if (TryGetMember(session, group, out var self))
             return self;
 
-        self = new();
+        self = new(session);
         session.GroupIndex = group.Members.Add(self);
         resetFormationOffset = true;
         return self;
@@ -201,19 +204,11 @@ internal sealed class MovementGroupCoordinatorState
             self.HasFormationOffset = false;
     }
 
-    private void UpdateMembership(
-        MovementGroupSession session,
-        MovementGroupMember self,
-        Vector3d requestedDestination)
+    private void UpdateMembership(MovementGroupMember self)
     {
+        var session = self.Session;
         if (!session.HasOwnerId)
             return;
-
-        if (self.HasOccupantId && self.OccupantId != session.OwnerId)
-            _movementGroupMemberships.Remove(self.OccupantId);
-
-        self.OccupantId = session.OwnerId;
-        self.HasOccupantId = true;
 
         if (!_movementGroupMemberships.TryGetValue(session.OwnerId, out var membership))
         {
@@ -222,7 +217,7 @@ internal sealed class MovementGroupCoordinatorState
         }
 
         membership.GroupId = session.GroupId;
-        membership.RequestedDestination = requestedDestination;
+        membership.RequestedDestination = self.RequestedDestination;
         membership.LastSeenFrame = self.LastSeenFrame;
     }
 

@@ -27,10 +27,10 @@ public sealed partial class Navigator2DSupportTests
         var moved = Vector2d.Right * Fixed64.Quarter;
         host.CarrierPose = new NavigationPose2D(moved, Fixed64.Zero);
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Request.Target.Center.Should().Be(moved);
         host.Accept(moved, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
 
         WaitForSideViewConnector(context, host);
@@ -39,20 +39,20 @@ public sealed partial class Navigator2DSupportTests
 
         // A stationary rider gets the same proved heading without consuming the connector.
         context.Simulate();
-        host.PrepareFrameMotion(default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        host.Simulate(default(TrekRequest2D).WithRate(TrekRate.Stationary));
         Assert.Equal(moved, host.Request.Target.Center);
-        Assert.Equal(-moved, host.Steering.PreparedHeading);
+        Assert.Equal(-moved, host.Steering!.PreparedHeading);
         host.Accept(moved, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         Assert.Equal(1, scheduler.RetainedValidationInterestCount);
 
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         var firstTarget = Vector2d.Right * Fixed64.FromFraction(1, 8);
         host.Request.Target.Center.Should().Be(firstTarget);
         host.Accept((moved + firstTarget) * Fixed64.Half, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         scheduler.RetainedValidationInterestCount.Should().Be(1);
         Step(context, host, default);
@@ -125,12 +125,12 @@ public sealed partial class Navigator2DSupportTests
             ReleaseCapacity();
         }
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Accept(host.Request.Target.Center, Ground);
         host.OnRead = ExhaustCapacity;
         try
         {
-            host.CommitFrameMotion();
+            host.LateSimulate();
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.CapacityExceeded);
         }
         finally
@@ -170,12 +170,12 @@ public sealed partial class Navigator2DSupportTests
         Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
         host.Facing.Should().Be(-Vector2d.Right);
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Request.Target.Center.Should().Be(Vector2d.Zero);
         context.World.TryAddGrid(new GridConfiguration(new Vector3d(20, 0, 20), new Vector3d(21, 1, 21)), out _)
             .Should().BeTrue();
         host.Accept(Vector2d.Zero, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.Pose.Center.Should().Be(Vector2d.Zero);
         host.HasArrived.Should().BeFalse();
@@ -257,10 +257,10 @@ public sealed partial class Navigator2DSupportTests
         host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         ApplySideView(host).Should().Be(NavigationGuideStatus.Pending);
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Request.Target.Center.Should().Be(anchor);
         host.Accept(moved, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
     }
 

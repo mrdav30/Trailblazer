@@ -389,7 +389,7 @@ public class NavigationDirectVisibilityFrameBenchmarks
             observations[frame * MaximumAgentCount + i] = observed ? (byte)1 : (byte)0;
             if (observed)
                 rayCount++;
-            _agents[i].CommitFrameMotion();
+            _agents[i].LateSimulate();
         }
         return rayCount;
     }

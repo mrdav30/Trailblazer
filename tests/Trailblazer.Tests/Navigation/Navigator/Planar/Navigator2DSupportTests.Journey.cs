@@ -85,7 +85,7 @@ public sealed partial class Navigator2DSupportTests
         {
             SerializationUtility.PopulateRecord(host, SerializationUtility.SerializeRecord(host, memoryPack), memoryPack);
             Assert.Null(host.PendingTransition);
-            Assert.Equal(NavigationGuideStatus.Stale, host.PrepareActionFrameMotion(original, target));
+            Assert.Equal(NavigationGuideStatus.Stale, host.Simulate(original, target));
             host.RefreshSupport();
         }
         var action = AwaitEntry();
@@ -95,7 +95,7 @@ public sealed partial class Navigator2DSupportTests
 
         var events = new List<string>();
         host.CommittedCellChanged += cell => events.Add(cell!.Value.Medium.ToString());
-        host.Motor.Events.OnStartFlight = () => events.Add("fly");
+        host.Motor!.Events.OnStartFlight = () => events.Add("fly");
         host.Motor.Events.OnStartSwim = () => events.Add("swim");
         Cross(action, Sample(target, admitted: false));
         Assert.Equal(NavigationGuideStatus.InvalidEnd, host.CompletePendingTransition(action, canFly: false));
@@ -118,17 +118,17 @@ public sealed partial class Navigator2DSupportTests
             var direction = i == 0 ? Vector2d.Zero : Vector2d.Forward;
             var intent = flying ? default(TrekRequest2D).WithFlight(direction, true)
                 : default(TrekRequest2D).WithSwim(direction);
-            var request = direct.PrepareFrameMotion(intent);
+            var request = direct.Simulate(intent);
             context.Simulate();
-            host.PrepareFrameMotion(default(TrekRequest2D).WithFlightPermission(flying));
+            host.Simulate(default(TrekRequest2D).WithFlightPermission(flying));
             var pose = host.Request.Target;
             Assert.Equal(Vector2d.Right + Vector2d.Forward * (Fixed64)i * Fixed64.Quarter, pose.Center);
             Assert.Equal(request.Target, pose);
             host.Result = Sample(pose, admitted: true);
-            direct.CommitFrameMotion(host.Result);
+            direct.LateSimulate(host.Result);
             world.LateSimulate();
             var prior = host.Pose.Center;
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(pose, host.Pose);
             Assert.Equal(direct.Velocity, host.Velocity);
@@ -149,9 +149,9 @@ public sealed partial class Navigator2DSupportTests
             for (int i = 0; i < 128 && !host.PendingTransition.HasValue; i++)
             {
                 context.Simulate();
-                host.PrepareFrameMotion();
+                host.Simulate();
                 Assert.Equal(source.Accepted, host.Request.Target);
-                host.CommitFrameMotion();
+                host.LateSimulate();
                 context.LateSimulate();
             }
             var entry = host.PendingTransition!.Value;
@@ -163,9 +163,9 @@ public sealed partial class Navigator2DSupportTests
         void Cross(NavigationTransitionInstruction2D entry, NavigationMotionResult2D result)
         {
             context.Simulate();
-            Assert.Equal(NavigationGuideStatus.Success, host.PrepareActionFrameMotion(entry, target));
+            Assert.Equal(NavigationGuideStatus.Success, host.Simulate(entry, target));
             host.Result = result;
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(result.Accepted, host.Pose);
         }
@@ -250,8 +250,8 @@ public sealed partial class Navigator2DSupportTests
         {
             context.Simulate();
             var previous = motor.Pose;
-            host?.PrepareFrameMotion(input);
-            var target = host?.Request.Target ?? motor.PrepareFrameMotion(input, carry).Target;
+            host?.Simulate(input);
+            var target = host?.Request.Target ?? motor.Simulate(input, carry).Target;
             Assert.Equal(Vector2d.Right * x, target.Center);
             var accepted = blocked ? previous : target;
             var result = landing ? new NavigationMotionResult2D(accepted, NavigationSupportStatus.Found, Ground)
@@ -259,11 +259,11 @@ public sealed partial class Navigator2DSupportTests
                     water: NavigationWaterContact2D.SideView(Fixed64.One))
                 : DryAir(accepted);
             if (host == null)
-                motor.CommitFrameMotion(result);
+                motor.LateSimulate(result);
             else
             {
                 host.Result = result;
-                host.CommitFrameMotion();
+                host.LateSimulate();
                 Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, host));
             }
             context.LateSimulate();

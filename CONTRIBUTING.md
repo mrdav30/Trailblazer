@@ -35,9 +35,9 @@ usually shows the sequence. Open a companion such as `.Validation` or
   [locomotion modules](src/Trailblazer/Navigation/Motor/Locomotion) live
   together by behavior.
 - **The actor follows the wrong waypoint.** Start with
-  [`NavSteering.GetHeading`](src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+  [`NavSteering.Simulate`](src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
   in 3D or
-  [`NavSteering2D.PrepareStep`](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Frame.cs)
+  [`NavSteering2D.Simulate`](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Frame.cs)
   for standalone 2D. Both planar hosts share
   [route stepping](src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs).
   Compare the proposal with the motion the host accepted. For an integrated

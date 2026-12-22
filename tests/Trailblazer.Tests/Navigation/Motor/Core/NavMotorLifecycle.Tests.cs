@@ -24,14 +24,14 @@ public sealed class NavMotorLifecycleTests : IDisposable
         var condition = new TrekCondition { Medium = TraversalMedium.Gas };
         var motor = new NavMotor(context, condition);
         context.Simulate();
-        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        Assert.True(motor.Simulate(default, out _, out _, out _));
         context.World.Reset();
-        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(
+        Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(
             Vector3d.Right, Vector3d.Zero, FixedQuaternion.Identity, condition));
-        Assert.Throws<InvalidOperationException>(() => motor.TryTraversal(default, out _, out _, out _));
+        Assert.Throws<InvalidOperationException>(() => motor.Simulate(default, out _, out _, out _));
         motor.AbortTraversalFrame();
-        Assert.True(motor.TryTraversal(default, out _, out _, out _));
-        motor.FinalizeTraversal(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, condition);
+        Assert.True(motor.Simulate(default, out _, out _, out _));
+        motor.LateSimulate(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, condition);
         Assert.False(motor.TraversalInProgress);
         context.LateSimulate();
     }
@@ -105,7 +105,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         var agent = MockMotorAgentTestFactory.CreateJumpReadyAgent();
         agent.Motor.SetVelocity(Vector3d.Right);
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -139,7 +139,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
             Rate = TrekRate.Moderate
         };
 
-        motor.TryTraversal(
+        motor.Simulate(
                 request,
                 locomotionDisplacement: out Vector3d locomotionDisplacement,
                 platformDisplacement: out Vector3d platformDisplacement,
@@ -160,8 +160,8 @@ public sealed class NavMotorLifecycleTests : IDisposable
         var state = motor.CurrentState;
         Assert.Null(state.PreviousState);
         context.Simulate();
-        Assert.True(motor.TryTraversal(default, out _, out _, out _));
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+        Assert.True(motor.Simulate(default, out _, out _, out _));
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, pool);
         context.LateSimulate();
         Assert.Equal(floor, state.PreviousState);
         var snapshot = new TransitState(state.ToTrekCondition(), state.PreviousState);
@@ -171,14 +171,14 @@ public sealed class NavMotorLifecycleTests : IDisposable
         Assert.Equal(pool, state.ToTrekCondition());
         Assert.Equal(floor, state.PreviousState);
         context.Simulate();
-        Assert.True(motor.TryTraversal(default, out _, out _, out _));
+        Assert.True(motor.Simulate(default, out _, out _, out _));
         motor.AbortTraversalFrame();
         context.LateSimulate();
         Assert.Equal(floor, state.PreviousState);
         Assert.Equal(pool, state.ToTrekCondition());
         context.Simulate();
-        Assert.True(motor.TryTraversal(default, out _, out _, out _));
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, floor);
+        Assert.True(motor.Simulate(default, out _, out _, out _));
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, floor);
         context.LateSimulate();
         Assert.Equal(Fixed64.Zero, snapshot.SurfaceLevel);
         Assert.Equal(floor, snapshot.PreviousState);
@@ -194,8 +194,8 @@ public sealed class NavMotorLifecycleTests : IDisposable
         var pool = new TrekCondition { Medium = TraversalMedium.Liquid, SurfaceLevel = Fixed64.One };
         var motor = new NavMotor(context, air);
         context.Simulate();
-        Assert.True(motor.TryTraversal(default, out _, out _, out _));
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+        Assert.True(motor.Simulate(default, out _, out _, out _));
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, pool);
         context.LateSimulate();
         Assert.True(motor.WasInGas);
         Assert.True(motor.StateChanged);
@@ -312,10 +312,10 @@ public sealed class NavMotorLifecycleTests : IDisposable
         staleTraversalAgent.FrameRequest.Origin = staleTraversalAgent.Position;
         staleTraversalAgent.FrameRequest.FootPosition = staleTraversalAgent.GetFootPosition();
         staleTraversalAgent.FrameRequest.Rotation = staleTraversalAgent.Rotation;
-        staleTraversalAgent.Motor.TryTraversal(staleTraversalAgent.FrameRequest, out _, out _, out _).Should().BeTrue();
+        staleTraversalAgent.Motor.Simulate(staleTraversalAgent.FrameRequest, out _, out _, out _).Should().BeTrue();
         TestWorld.Context.Simulate();
 
-        staleTraversalAgent.Motor.Invoking(m => m.TryTraversal(staleTraversalAgent.FrameRequest, out _, out _, out _))
+        staleTraversalAgent.Motor.Invoking(m => m.Simulate(staleTraversalAgent.FrameRequest, out _, out _, out _))
             .Should().Throw<InvalidOperationException>()
             .WithMessage("*never finalized*");
     }
@@ -380,7 +380,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
 
         OpenTraversal(agent);
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -411,7 +411,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         OpenTraversal(agent);
         agent.Motor.Handler.Jump!.IsJumping = true;
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -438,7 +438,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         OpenTraversal(jumpingAgent);
         jumpingAgent.Motor.Handler.Jump!.IsJumping = true;
 
-        jumpingAgent.Motor.FinalizeTraversal(
+        jumpingAgent.Motor.LateSimulate(
             jumpingAgent.Position,
             jumpingAgent.LastPosition,
             jumpingAgent.Rotation,
@@ -461,7 +461,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         fallingAgent.Motor.Events.OnLandedFall += () => landed = true;
 
         OpenTraversal(fallingAgent);
-        fallingAgent.Motor.FinalizeTraversal(
+        fallingAgent.Motor.LateSimulate(
             fallingAgent.Position,
             fallingAgent.LastPosition,
             fallingAgent.Rotation,
@@ -489,7 +489,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
 
         OpenTraversal(agent);
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -519,7 +519,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
 
         OpenTraversal(agent);
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -544,7 +544,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
     {
         var motor = NavMotor.CreateUninitialized(TestWorld.Context);
 
-        motor.FinalizeTraversal(
+        motor.LateSimulate(
             Vector3d.Zero,
             Vector3d.Zero,
             FixedQuaternion.Identity,
@@ -564,7 +564,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         agent.Motor.Handler.Jump.IsHoldingJump = true;
         agent.Motor.Handler.Move.FrameVelocity = new Vector3d(0, 4, 0);
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             new Vector3d(0, 2, 0),
             agent.LastPosition,
             agent.Rotation,
@@ -590,7 +590,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         OpenTraversal(agent);
         agent.Motor.Handler.Move.FrameVelocity = new Vector3d(0, 4, 0);
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             new Vector3d(0, 2, 0),
             agent.LastPosition,
             agent.Rotation,
@@ -694,7 +694,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         platform.IsEnabled = !disablePlatform;
         OpenTraversal(agent);
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -725,13 +725,13 @@ public sealed class NavMotorLifecycleTests : IDisposable
         var zeroFriction = MockMotorAgentTestFactory.CreatePlatformAgent(surfaceFriction: Fixed64.Zero);
         zeroFriction.Motor.SetVelocity(Vector3d.Right);
 
-        withoutGround.Motor.TryTraversal(
+        withoutGround.Motor.Simulate(
                 withoutGround.FrameRequest,
                 out Vector3d withoutGroundLocomotionDisplacement,
                 out Vector3d withoutGroundPlatformDisplacement,
                 out FixedQuaternion withoutGroundPlatformRotationDelta)
             .Should().BeTrue();
-        zeroFriction.Motor.TryTraversal(
+        zeroFriction.Motor.Simulate(
                 zeroFriction.FrameRequest,
                 out Vector3d zeroFrictionLocomotionDisplacement,
                 out Vector3d zeroFrictionPlatformDisplacement,
@@ -819,7 +819,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         jump.IsJumping = true;
         jump.IsHoldingJump = true;
 
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             new Vector3d(0, 1, 0),
             Vector3d.Zero,
             agent.Rotation,
@@ -847,7 +847,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
 
         OpenTraversal(agent);
         platform.PlatformVelocity = new Vector3d(2, 0, 0);
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -860,7 +860,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         TestWorld.Context.Simulate();
         OpenTraversal(agent);
         platform.PlatformVelocity = new Vector3d(2, 0, 0);
-        agent.Motor.FinalizeTraversal(
+        agent.Motor.LateSimulate(
             agent.Position,
             agent.LastPosition,
             agent.Rotation,
@@ -971,13 +971,13 @@ public sealed class NavMotorLifecycleTests : IDisposable
         flatAgent.FrameRequest.Direction = Vector3d.Backward;
         flatAgent.FrameRequest.Rate = TrekRate.Slow;
 
-        slopedAgent.Motor.TryTraversal(
+        slopedAgent.Motor.Simulate(
                 slopedAgent.FrameRequest,
                 out Vector3d slopedDisplacement,
                 out _,
                 out _)
             .Should().BeTrue();
-        flatAgent.Motor.TryTraversal(
+        flatAgent.Motor.Simulate(
                 flatAgent.FrameRequest,
                 out Vector3d flatDisplacement,
                 out _,
@@ -1006,7 +1006,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         agent.FrameRequest.Direction = Vector3d.Right;
         agent.FrameRequest.Rate = TrekRate.Fast;
 
-        agent.Motor.TryTraversal(agent.FrameRequest, out Vector3d locomotionDisplacement, out _, out _)
+        agent.Motor.Simulate(agent.FrameRequest, out Vector3d locomotionDisplacement, out _, out _)
             .Should().BeTrue();
 
         locomotionDisplacement.X.Should().BeGreaterThan(Fixed64.Zero);
@@ -1051,8 +1051,8 @@ public sealed class NavMotorLifecycleTests : IDisposable
     private static void CommitContact(NavMotor motor, TraversalMedium medium)
     {
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(default, out _, out _, out _));
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, new TrekCondition { Medium = medium });
+        Assert.True(motor.Simulate(default, out _, out _, out _));
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, new TrekCondition { Medium = medium });
         TestWorld.Context.LateSimulate();
     }
 
@@ -1064,6 +1064,6 @@ public sealed class NavMotorLifecycleTests : IDisposable
         agent.FrameRequest.FootPosition = agent.GetFootPosition();
         agent.FrameRequest.Rotation = agent.Rotation;
 
-        agent.Motor.TryTraversal(agent.FrameRequest, out _, out _, out _).Should().BeTrue();
+        agent.Motor.Simulate(agent.FrameRequest, out _, out _, out _).Should().BeTrue();
     }
 }

@@ -31,9 +31,9 @@ public class WaterLocomotionTests : IDisposable
         void Step(TrekCondition sample)
         {
             TestWorld.Context.Simulate();
-            if (!motor.TryTraversal(request, out _, out _, out _))
+            if (!motor.Simulate(request, out _, out _, out _))
                 throw new InvalidOperationException("Traversal was not admitted.");
-            motor.FinalizeTraversal(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, sample);
+            motor.LateSimulate(Vector3d.Zero, Vector3d.Zero, FixedQuaternion.Identity, sample);
             TestWorld.Context.LateSimulate();
             if (motor.IsInLiquid != (sample.Medium == TraversalMedium.Liquid))
                 throw new InvalidOperationException("The accepted medium was lost.");
@@ -393,13 +393,13 @@ public class WaterLocomotionTests : IDisposable
         var request = new TrekRequest { IsRequestingSwim = true, IsRequestingJump = true };
 
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.True(step.Y > Fixed64.Zero);
         Assert.Equal(0, breaches);
         var accepted = partialAscent ? step * Fixed64.Half : Vector3d.Zero;
         // The water rose with the actor. A positive step alone does not establish a breach.
         agent.FrameCondition.SurfaceLevel = accepted.Y;
-        motor.FinalizeTraversal(accepted, agent.Position, agent.Rotation, agent.FrameCondition);
+        motor.LateSimulate(accepted, agent.Position, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         Assert.True(motor.IsInLiquid);
         Assert.True(jump.CanJump);
@@ -408,10 +408,10 @@ public class WaterLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         request.Origin = accepted;
-        Assert.True(motor.TryTraversal(request, out step, out _, out _));
+        Assert.True(motor.Simulate(request, out step, out _, out _));
         Assert.Equal(0, breaches);
         agent.FrameCondition.Medium = TraversalMedium.Gas;
-        motor.FinalizeTraversal(accepted + step, accepted, agent.Rotation, agent.FrameCondition);
+        motor.LateSimulate(accepted + step, accepted, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         Assert.True(motor.IsInGas);
         Assert.Equal(1, jump.JumpCount);

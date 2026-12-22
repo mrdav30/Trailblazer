@@ -158,7 +158,7 @@ public sealed partial class NavTurning2D : IRecordable
     }
 
     /// <summary>Proposes top-down radians from the accepted angle. Commit or abort even when idle.</summary>
-    public Fixed64 PrepareTurn(Fixed64 rotationRadians)
+    public Fixed64 Simulate(Fixed64 rotationRadians)
     {
         RequireMode(NavigationMode2D.TopDown);
         return PrepareStandaloneMotion(NavigationPose2D.WrapRadians(rotationRadians), null, default);
@@ -168,7 +168,7 @@ public sealed partial class NavTurning2D : IRecordable
     /// <remarks>At a positive rate or in immediate mode, a nonzero facing replaces both requests
     /// on commit. Without explicit aim, only an idle actor follows the voluntary travel heading.
     /// Omit travel to strafe. Abort if resolution fails.</remarks>
-    public Fixed64 PrepareTurn(Fixed64 rotationRadians, Vector2d? facing, Vector2d travelHeading = default)
+    public Fixed64 Simulate(Fixed64 rotationRadians, Vector2d? facing, Vector2d travelHeading = default)
     {
         RequireMode(NavigationMode2D.TopDown);
         return PrepareStandaloneMotion(NavigationPose2D.WrapRadians(rotationRadians), facing, travelHeading);
@@ -213,7 +213,7 @@ public sealed partial class NavTurning2D : IRecordable
     }
 
     /// <summary>Proposes a horizontal unit facing from the accepted nonzero side-view direction.</summary>
-    public Vector2d PrepareTurn(Vector2d facing)
+    public Vector2d Simulate(Vector2d facing)
     {
         RequireMode(NavigationMode2D.SideView);
         var sign = PrepareStandaloneMotion(NavigationPose2D.HorizontalSign(facing), null, default);
@@ -223,7 +223,7 @@ public sealed partial class NavTurning2D : IRecordable
     /// <summary>Stages a logical side-view flip. The collider stays upright.</summary>
     /// <remarks>Use a horizontal facing to override travel for this frame. Only the horizontal
     /// component of travel can start a flip. Leave the turn idle while a grip controls facing.</remarks>
-    public Vector2d PrepareTurn(Vector2d currentFacing, Vector2d? facing, Vector2d travelHeading = default)
+    public Vector2d Simulate(Vector2d currentFacing, Vector2d? facing, Vector2d travelHeading = default)
     {
         RequireMode(NavigationMode2D.SideView);
         ChronicleGuard.ThrowIfArgument(facing is Vector2d aim && aim.Y != Fixed64.Zero, nameof(facing));
@@ -241,7 +241,7 @@ public sealed partial class NavTurning2D : IRecordable
     }
 
     /// <summary>Commits the actual top-down angle. Clipped or rejected turns keep their target.</summary>
-    public void CommitTurn(Fixed64 acceptedRotationRadians)
+    public void LateSimulate(Fixed64 acceptedRotationRadians)
     {
         RequireMode(NavigationMode2D.TopDown);
         Accept(NavigationPose2D.WrapRadians(acceptedRotationRadians));
@@ -250,15 +250,15 @@ public sealed partial class NavTurning2D : IRecordable
     /// <summary>Commits a top-down turn through a host with a lossy angle format.</summary>
     /// <remarks>Supply the actual angle. Set <paramref name="acceptedTurnProposal"/> only when the
     /// host accepted the exact encoded proposal and no additional rotation intervened.</remarks>
-    public void CommitTurn(Fixed64 acceptedRotationRadians, bool acceptedTurnProposal)
+    public void LateSimulate(Fixed64 acceptedRotationRadians, bool acceptedTurnProposal)
     {
         // Match Navigator2D's final-step check. An intermediate proposal
         // can itself round onto the target, so keep the actual angle then.
-        CommitTurn(acceptedTurnProposal && ProposedGoal ? _proposal : acceptedRotationRadians);
+        LateSimulate(acceptedTurnProposal && ProposedGoal ? _proposal : acceptedRotationRadians);
     }
 
     /// <summary>Commits the accepted nonzero horizontal facing independently of translation.</summary>
-    public void CommitTurn(Vector2d acceptedFacing)
+    public void LateSimulate(Vector2d acceptedFacing)
     {
         RequireMode(NavigationMode2D.SideView);
         Accept(NavigationPose2D.HorizontalSign(acceptedFacing));
@@ -274,14 +274,14 @@ public sealed partial class NavTurning2D : IRecordable
     /// <summary>Accepts a full top-down step. Returns false when idle or paused and outputs the current angle.</summary>
     public bool TrySimulateTurn(Fixed64 rotationRadians, out Fixed64 appliedRotationRadians)
     {
-        appliedRotationRadians = PrepareTurn(rotationRadians);
+        appliedRotationRadians = Simulate(rotationRadians);
         return Accept(appliedRotationRadians);
     }
 
     /// <summary>Accepts a full side-view step. Returns false when idle or paused and outputs the current facing.</summary>
     public bool TrySimulateTurn(Vector2d facing, out Vector2d appliedFacing)
     {
-        appliedFacing = PrepareTurn(facing);
+        appliedFacing = Simulate(facing);
         return Accept(appliedFacing.X);
     }
 
@@ -291,7 +291,7 @@ public sealed partial class NavTurning2D : IRecordable
         RequireStandalone();
         ChronicleGuard.ThrowIfTrue(!IsTurnPrepared, message: "Prepare a turn before committing it.");
         _frame.Validate(_context);
-        return CommitStep(accepted);
+        return AcceptStep(accepted);
     }
 
     private void RequireStandalone() =>

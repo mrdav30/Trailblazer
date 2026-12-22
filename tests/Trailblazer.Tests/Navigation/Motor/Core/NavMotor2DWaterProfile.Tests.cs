@@ -136,9 +136,9 @@ public sealed class NavMotor2DWaterProfileTests
                 waterDragFactor: Fixed64.Zero, holdBreathTime: Fixed64.FromFraction(1, 8)));
         var source = new NavMotor2D(context, mode, initial, profile, Capabilities);
         context.Simulate();
-        var request = source.PrepareFrameMotion(Swim);
+        var request = source.Simulate(Swim);
         var clipped = new NavigationPose2D(request.Target.Center * Fixed64.Half, default);
-        source.CommitFrameMotion(new NavigationMotionResult2D(clipped, status, water: contact));
+        source.LateSimulate(new NavigationMotionResult2D(clipped, status, water: contact));
         context.LateSimulate();
         Assert.Equal(Vector2d.Right * Fixed64.Half, profile.Water!.FrameVelocity);
         Assert.False(profile.Water.IsDrowning);
@@ -175,8 +175,8 @@ public sealed class NavMotor2DWaterProfileTests
         context.Simulate();
         foreach (var actor in new[] { source, target })
         {
-            var accepted = actor.PrepareFrameMotion(Swim).Target;
-            actor.CommitFrameMotion(new NavigationMotionResult2D(accepted, status, water: contact));
+            var accepted = actor.Simulate(Swim).Target;
+            actor.LateSimulate(new NavigationMotionResult2D(accepted, status, water: contact));
         }
         context.LateSimulate();
         Assert.Equal(source.Pose, target.Pose);
@@ -198,8 +198,8 @@ public sealed class NavMotor2DWaterProfileTests
         NavigationWaterContact2D? water)
     {
         context.Simulate();
-        var target = motor.PrepareFrameMotion(input).Target;
-        motor.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NotApplicable, water: water));
+        var target = motor.Simulate(input).Target;
+        motor.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NotApplicable, water: water));
         context.LateSimulate();
     }
 }

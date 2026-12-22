@@ -25,7 +25,7 @@ public sealed class GravitasNavigator3DWaterTests
         world.Prepare(actor);
         world.Gravitas.LateSimulate();
 
-        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
         navigator.AbortFrameMotion();
         Assert.Equal(support, navigator.SupportStatus);
         Assert.Equal(committed, navigator.Rotation);
@@ -50,7 +50,7 @@ public sealed class GravitasNavigator3DWaterTests
         beforeLookup = () =>
         {
             beforeLookup = null;
-            Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
             Assert.Throws<InvalidOperationException>(navigator.AbortFrameMotion);
             Assert.Throws<InvalidOperationException>(navigator.Reset);
             Assert.Throws<InvalidOperationException>(() => GravitasRecordSnapshot.Load(navigator, snapshot));
@@ -62,13 +62,13 @@ public sealed class GravitasNavigator3DWaterTests
         world.Gravitas.LateSimulate();
         var travel = actor.Body.Position3d - world.StartRoot;
         Assert.NotEqual(Vector3d.Zero, travel);
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.LateSimulate));
         Assert.Equal(world.StartRoot, navigator.Position);
         Assert.Equal(initial, navigator.Rotation);
         Assert.False(navigator.Turning.TargetReached);
         Assert.True(navigator.Motor!.TraversalInProgress);
 
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         world.Trailblazer.LateSimulate();
         Assert.Equal(actor.Body.Position3d, navigator.Position);
         Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);

@@ -144,7 +144,7 @@ public abstract partial class Navigator
         ValidateInputModules(isRequestingFlight, isRequestingSwim, isRequestingClimb, isRequestingJump,
             isRequestingControlledDescent, isHoldingJump);
         NavSteering.ValidateGuidedQuery(query, NavigationProfile, FootPosition, _frameCondition.Medium);
-        _acceptedTransitionLanding = false;
+        _acceptedTransitionLanding = _actionStarted = false;
         _isGuided = true;
         _frameRequest.SetRequest(
             direction: Vector3d.Zero,
@@ -251,7 +251,7 @@ public abstract partial class Navigator
         if (status != NavigationGuideStatus.Success)
             return status;
 
-        _acceptedTransitionLanding = false;
+        _acceptedTransitionLanding = _actionStarted = false;
         ApplyTransitionLocomotionHints(held.LocomotionHints, pending: false);
         return NavigationGuideStatus.Success;
     }
@@ -260,17 +260,17 @@ public abstract partial class Navigator
     {
         if (_motionPhase != MotionPhase.Idle || HasPreparedFrame || !_acceptedTransitionLanding)
             return false;
-        return AdmitsTransitionExit(medium, canOccupyExit);
+        return AdmitsTransitionMedium(medium, canOccupyExit);
     }
 
     private bool HasLandingSupport => Motor?.HasWalkableSupport
         ?? (_frameCondition.GroundState.GetValueOrDefault().SurfaceNormal.Y > Fixed64.Zero);
 
-    private bool AdmitsTransitionExit(TraversalMedium medium, bool canOccupyExit)
+    private bool AdmitsTransitionMedium(TraversalMedium medium, bool hostAllowsMedium)
     {
         var motor = Motor;
         if (motor == null)
-            return canOccupyExit && (medium != TraversalMedium.Solid || HasLandingSupport);
+            return hostAllowsMedium && (medium != TraversalMedium.Solid || HasLandingSupport);
 
         if (motor.CurrentState.Medium != medium)
             return false;
@@ -292,7 +292,7 @@ public abstract partial class Navigator
         if (PendingTransition == null)
             return;
 
-        _acceptedTransitionLanding = false;
+        _acceptedTransitionLanding = _actionStarted = false;
         ApplyTransitionLocomotionHints(TraversalTransitionLocomotionHints.None, pending: false);
     }
 
@@ -325,7 +325,7 @@ public abstract partial class Navigator
         // Only this call can sample inside Simulate. Host propulsion must
         // not advance a second heading before the first one is resolved.
         _motionPhase = MotionPhase.Sampling;
-        var heading = Steering!.GetHeading(this, out var transition);
+        var heading = Steering!.Simulate(this, out var transition);
         _motionPhase = MotionPhase.Preparing;
         if (transition is NavigationTransitionInstruction pending)
             ApplyTransitionLocomotionHints(pending.LocomotionHints, pending: true);

@@ -81,11 +81,11 @@ public sealed partial class Navigator2DTests
             navigator.ConfigurePathRechecks(1, 0);
         navigator.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         navigator.ApplyGuidedTrekRequest(Cell(4, 0), Policy.Key, algorithm, Budget).Should().Be(NavigationGuideStatus.Pending);
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Request.Target.Center.Should().Be(initial);
         Vector2d moved = movedOntoAnchor ? Vector2d.Zero : offset;
         navigator.Accept(moved);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.Velocity.Should().Be((moved - initial) * (Fixed64)16);
         var scheduler = context.Guides.Scheduler;
         bool switched = false;
@@ -93,11 +93,11 @@ public sealed partial class Navigator2DTests
         for (int i = 0; i < 128 && !navigator.HasArrived; i++)
         {
             context.Simulate();
-            navigator.PrepareFrameMotion();
+            navigator.Simulate();
             if (!switched && scheduler.RetainedValidationInterestCount > 0)
                 navigator.Request.Target.Center.Should().Be(moved);
             navigator.Accept(navigator.Request.Target.Center);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
             if (!switched && scheduler.RetainedValidationInterestCount > 0)
             {
@@ -230,9 +230,9 @@ public sealed partial class Navigator2DTests
             var target = TestRequire.Created(grid.TryGetVoxel(goal.Index, out var voxel), voxel);
             var blocker = OccupancyFixture.Fill(grid, target);
             context.Simulate();
-            navigator.PrepareFrameMotion(Vector2d.Zero);
+            navigator.Simulate(Vector2d.Zero);
             navigator.Accept(new Vector2d(6, 0));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
             Assert.Equal(goal, navigator.LastCommittedCell?.Address);
             Assert.Empty(GridOccupantManager.GetOccupiedIndices(context.World, navigator));
@@ -298,12 +298,12 @@ public sealed partial class Navigator2DTests
         for (int i = 0; i < 20 && (!left.HasArrived || !right.HasArrived); i++)
         {
             context.Simulate();
-            left.PrepareFrameMotion();
-            right.PrepareFrameMotion();
+            left.Simulate();
+            right.Simulate();
             left.Accept(left.Request.Target.Center);
             right.Accept(right.Request.Target.Center);
-            left.CommitFrameMotion();
-            right.CommitFrameMotion();
+            left.LateSimulate();
+            right.LateSimulate();
             context.LateSimulate();
         }
         left.LastCommittedCell!.Value.Address.Should().Be(Cell(2, 1));
@@ -366,12 +366,12 @@ public sealed partial class Navigator2DTests
         navigator.ApplyGuidedTrekRequest(Cell(0, 1), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Success);
         context.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Request.Target.Center.Should().Be(new Vector2d(Fixed64.Zero, Fixed64.Quarter));
         navigator.Accept(navigator.Request.Target.Center);
         context.World.TryAddGrid(new GridConfiguration(new Vector3d(10, 0, 10), new Vector3d(11, 1, 11)), out _)
             .Should().BeTrue();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.Pose.Center.Should().Be(new Vector2d(Fixed64.Zero, Fixed64.Quarter));
         navigator.GuidanceStatus.Should().Be(NavigationGuideStatus.Stale);
         navigator.HasArrived.Should().BeFalse();
@@ -434,11 +434,11 @@ public sealed partial class Navigator2DTests
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
         navigator.CompletePendingTransition(default).Should().Be(NavigationGuideStatus.Stale);
         // The ordinary controller can turn on the lip without executing the jump or climb.
-        navigator.Turning.Settings = TurnSettings.Immediate;
+        navigator.Turning!.Settings = TurnSettings.Immediate;
         context.Simulate();
-        navigator.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Forward).WithRate(TrekRate.Stationary));
+        navigator.Simulate(new TrekRequest2D(null, false, Vector2d.Forward).WithRate(TrekRate.Stationary));
         navigator.Accept(navigator.Request.Target.Center);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         navigator.Pose.RotationRadians.Should().Be(Fixed64.HalfPi);
         navigator.Pose.Center.Should().Be(action.SourcePosition);
@@ -446,7 +446,7 @@ public sealed partial class Navigator2DTests
         if (cancel)
         {
             navigator.CancelGuidance();
-            navigator.PrepareActionFrameMotion(action, default).Should().Be(NavigationGuideStatus.Stale);
+            navigator.Simulate(action, default).Should().Be(NavigationGuideStatus.Stale);
             navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
             return;
         }
@@ -456,21 +456,21 @@ public sealed partial class Navigator2DTests
             var store = context.Pathing.NavigationGraphStore;
             store.MarkSafetyPending();
             navigator.PendingTransition.Should().BeNull();
-            navigator.PrepareActionFrameMotion(action, default).Should().Be(NavigationGuideStatus.CapacityExceeded);
+            navigator.Simulate(action, default).Should().Be(NavigationGuideStatus.CapacityExceeded);
             navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.CapacityExceeded);
             store.ClearSafetyPending();
 
             context.Simulate();
-            navigator.PrepareFrameMotion();
+            navigator.Simulate();
             navigator.Accept(action.DestinationPosition);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
             navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
             context.Simulate();
-            navigator.PrepareActionFrameMotion(action, default).Should().Be(NavigationGuideStatus.InvalidStart);
-            navigator.PrepareFrameMotion();
+            navigator.Simulate(action, default).Should().Be(NavigationGuideStatus.InvalidStart);
+            navigator.Simulate();
             navigator.Accept(action.SourcePosition);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
         }
 
@@ -479,10 +479,10 @@ public sealed partial class Navigator2DTests
         {
             context.Simulate();
             var target = new NavigationPose2D(new Vector2d(Fixed64.One + i * Fixed64.Quarter, Fixed64.Zero), Fixed64.Quarter);
-            navigator.PrepareActionFrameMotion(action, target).Should().Be(NavigationGuideStatus.Success);
+            navigator.Simulate(action, target).Should().Be(NavigationGuideStatus.Success);
             navigator.Request.Target.Should().Be(target);
             navigator.Accept(target.Center);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             navigator.Turning.HasPendingTurn.Should().BeTrue();
             context.LateSimulate();
             if (i < 8)
@@ -518,9 +518,9 @@ public sealed partial class Navigator2DTests
     private static void Step(TrailblazerWorldContext context, Host navigator)
     {
         context.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Accept(navigator.Request.Target.Center);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
     }
 }

@@ -71,8 +71,8 @@ public class NavTurning2DSerializationTests
         var source = new NavTurning2D(context, NavigationMode2D.SideView);
         var right = Vector2d.Right;
         source.RequestTurnDirection(right, -right);
-        Assert.Equal(-right, source.PrepareTurn(right));
-        source.CommitTurn(right);
+        Assert.Equal(-right, source.Simulate(right));
+        source.LateSimulate(right);
         object saved = SerializationUtility.SerializeRecord(source, memoryPack);
         var restored = new NavTurning2D(context, NavigationMode2D.SideView) { CanTurn = false };
         restored.RequestTurnDirection(-right, right);
@@ -106,10 +106,10 @@ public class NavTurning2DSerializationTests
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(planar, spatialSave, memoryPack));
 
         planar.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
-        var proposed = planar.PrepareTurn(Vector2d.Right);
+        var proposed = planar.Simulate(Vector2d.Right);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(planar, memoryPack));
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(planar, planarSave, memoryPack));
-        planar.CommitTurn(proposed);
+        planar.LateSimulate(proposed);
         Assert.Equal(-Vector2d.Right, planar.TargetFacing);
         Assert.True(planar.TargetReached);
     }

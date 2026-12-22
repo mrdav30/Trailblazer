@@ -254,11 +254,16 @@ Negative `GroupFactor` or `AvoidFactor` records reject with
 Their wire names and canonical defaults (10 and 3) are unchanged, and zero is
 valid. The full transactional guarantee above applies to Navigator population.
 
-Restore grids before actors and give each live actor a unique ID. Both
-controllers check destination capacity before discarding the live frame. A full
-or blocked voxel without a ticket for this actor rejects the load. Free a slot
-and retry. Spatial restores also reject ambiguous physical geometry. A known
-sparse hole or a point outside the world needs no ticket.
+Restore grids first. A saved [actor ID](NavSteering.md#reserve-one-actor-id)
+must be available in the destination context. To replay two versions of the same
+actor side by side, use independent worlds. For a handoff in one world, retire
+the old owner first. Planar shells must match the saved ID. A spatial controller
+reserves the incoming ID before retiring its old one. A conflict preserves the
+current route and reservation. Both controllers check destination capacity
+before discarding the live frame. A full or blocked voxel without a ticket for
+this actor rejects the load. Free a slot and retry. Spatial restores also reject
+ambiguous physical geometry. A known sparse hole or a point outside the world
+needs no ticket.
 
 Restoring the same identity transfers only the controller's ticket. Other host
 registrations survive. A spatial load that changes `GlobalId` retires all
@@ -493,8 +498,8 @@ Gas and Liquid routes reacquire from the cell containing the restored center in
 either planar mode. For swimming, call `RefreshSupport` with fresh water contact
 at that pose. For guided flight, supply
 `TrekRequest2D.WithFlightPermission(true)` on each eligible motor frame, or
-`canFly: true` to `PrepareHostFrameMotion` when the host supplies propulsion.
-The guide supplies the direction.
+`canFly: true` to `Simulate` when the host supplies propulsion. The guide
+supplies the direction.
 
 Successful population silently rebuilds occupancy and the committed-cell sample.
 It retires prepared targets, route leases, scheduled requests, and action

@@ -89,9 +89,9 @@ public abstract partial class Navigator
     /// Updates the current traversal medium and surface information.
     /// </summary>
     /// <remarks>
-    /// Make sure to update this before the next <see cref="CommitFrameMotion"/> so <see cref="NavMotor.FinalizeTraversal"/> can update its state.
+    /// Make sure to update this before the next <see cref="LateSimulate"/> so <see cref="NavMotor.LateSimulate"/> can update its state.
     /// During an open traversal, leave <paramref name="updateMotorState"/> false for commit.
-    /// If the motor must see the new snapshot before the next <see cref="Simulate"/>, either pass
+    /// If the motor must see the new snapshot before the next <see cref="Simulate()"/>, either pass
     /// <paramref name="updateMotorState"/> as <c>true</c> or call <see cref="SyncCurrentTrekConditionToMotor"/>.
     /// </remarks>
     /// <param name="medium">The traversal medium (e.g., ground, air, water).</param>

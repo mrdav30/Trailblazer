@@ -57,8 +57,8 @@ public partial class NavigatorTests
                 };
             }
             else
-                actor.HostDisplacement = heading =>
-                    heading != default && MayMove(heading) ? heading * Fixed64.Quarter : default;
+                actor.SelectHostDisplacement = suggested =>
+                    suggested != default && MayMove(actor.Steering.TargetDirection) ? suggested : default;
 
             context.Simulate();
             actor.ApplyGuidedTrekRequest(WithRayBudget(CreateSurfaceQuery(start, end, profile, algorithm, "navigator-overlay-restore")),
@@ -67,7 +67,7 @@ public partial class NavigatorTests
             actor.FaceMovement = false;
             actor.Turning.RetargetTurnDirection(actor.Forward, Vector3d.Left);
             actor.Simulate();
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             context.LateSimulate();
             Assert.Equal(start, actor.FootPosition);
             Assert.True(NavTurning.IsAligned(actor.Forward, Vector3d.Left));
@@ -95,13 +95,16 @@ public partial class NavigatorTests
         {
             context.Simulate();
             var previous = actor.FootPosition;
-            actor.Simulate();
+            if (powered)
+                actor.Simulate();
+            else
+                actor.Simulate(Fixed64.Quarter);
             Assert.Equal(expected.X, actor.RequestedFramePosition.X);
             Assert.Equal(expected.Z, actor.RequestedFramePosition.Z);
             if (rejectTurn)
                 actor.AcceptRotation(actor.Rotation);
             else
-                actor.CommitFrameMotion();
+                actor.LateSimulate();
             context.LateSimulate();
             Assert.Equal(expected, actor.FootPosition);
             Assert.Equal((expected - previous) * (Fixed64)16, actor.Velocity);
@@ -127,7 +130,7 @@ public partial class NavigatorTests
             actor.SelectGuidedRate = (_, _) => TrekRate.Stationary;
             context.Simulate();
             actor.Simulate();
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             context.LateSimulate();
             Assert.Equal(start, actor.FootPosition);
             var record = SerializationUtility.SerializeRecord(actor, memoryPack);
@@ -141,7 +144,7 @@ public partial class NavigatorTests
             SerializationUtility.PopulateRecord(actor, record, memoryPack);
             context.Simulate();
             actor.Simulate();
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             context.LateSimulate();
             Assert.Equal(TrekRate.Fast, observed);
             Assert.True(actor.FootPosition.X > start.X);
@@ -174,7 +177,7 @@ public partial class NavigatorTests
             context.Simulate();
             actor.Simulate();
             Assert.Equal(start.X, actor.RequestedFramePosition.X);
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             context.LateSimulate();
         }
         finally { actor.Reset(); }
@@ -198,7 +201,7 @@ public partial class NavigatorTests
                 Assert.Equal(Vector3d.Right, heading);
                 Assert.Equal(TrekRate.Moderate, requested);
                 Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedRate = null);
-                Assert.Throws<InvalidOperationException>(() => actor.Steering!.GetHeading(actor, out _));
+                Assert.Throws<InvalidOperationException>(() => actor.Steering!.Simulate(actor, out _));
                 return (TrekRate)255;
             };
             context.Simulate();

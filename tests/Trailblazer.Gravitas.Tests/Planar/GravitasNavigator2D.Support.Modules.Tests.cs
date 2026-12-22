@@ -26,24 +26,24 @@ public sealed partial class GravitasNavigator2DSupportTests
             modules: NavigatorModules.Turning);
         actor.FaceMovement = false;
         int checks = 0;
-        actor.Turning.CanTurnOnCollision = () => { checks++; return true; };
+        actor.Turning!.CanTurnOnCollision = () => { checks++; return true; };
         var back = -Vector2d.Right * Fixed64.Quarter;
         var down = Vector2d.Forward * Fixed64.FromFraction(1, 16);
-        actor.HostDisplacement = _ => back - down;
+        actor.SelectHostDisplacement = _ => back - down;
         navigation.Simulate();
         physics.Simulate();
-        actor.PrepareHostFrameMotion(default);
+        actor.Simulate(Fixed64.Zero);
         var accepted = start + back;
         Assert.Equal(accepted - down, body.Agent.Transform.WorldPositionXZ);
         // Constrain the capsule to the floor without changing its horizontal travel.
         body.Agent.Transform.LocalPositionXZ = accepted;
         physics.LateSimulate();
-        actor.CommitFrameMotion();
+        actor.LateSimulate();
         navigation.LateSimulate();
         AssertAcceptedPose(actor, accepted);
         Assert.True(actor.IsGrounded);
 
-        actor.HostDisplacement = null;
+        actor.SelectHostDisplacement = null;
         AdvanceRider(navigation, physics, actor);
         Assert.Equal(0, checks);
         Assert.False(actor.Turning.HasPendingTurn);
@@ -69,7 +69,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         rider.FaceMovement = false;
         rider.RefreshSupport();
         int checks = 0;
-        rider.Turning.CanTurnOnCollision = () => { checks++; return true; };
+        rider.Turning!.CanTurnOnCollision = () => { checks++; return true; };
         if (carried)
         {
             Assert.True(floor.Agent.Transform.TrySetWorldPosition(new Vector3d(-Fixed64.One, HostY, Fixed64.Zero)));
@@ -107,7 +107,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.RefreshSupport();
         actor.IsGrounded.Should().BeTrue();
         var step = new Vector2d(followRamp ? rise : Fixed64.Zero, rise);
-        actor.HostDisplacement = _ => step;
+        actor.SelectHostDisplacement = _ => step;
         AdvanceRider(navigation, physics, actor);
         AssertAcceptedPose(actor, start + step);
         actor.IsGrounded.Should().Be(followRamp);
@@ -136,7 +136,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         actor.RefreshSupport();
         actor.IsGrounded.Should().BeTrue();
         var step = Vector2d.Right * Fixed64.Quarter;
-        actor.HostDisplacement = _ => step;
+        actor.SelectHostDisplacement = _ => step;
         AdvanceRider(navigation, physics, actor);
         AssertAcceptedPose(actor, center + step);
         actor.IsGrounded.Should().BeTrue();

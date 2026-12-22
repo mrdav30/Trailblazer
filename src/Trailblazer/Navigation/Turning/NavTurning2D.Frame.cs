@@ -118,7 +118,7 @@ public sealed partial class NavTurning2D
     internal void DiscardStep() => _step = TurnStep.None;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool CommitStep(Fixed64 accepted)
+    internal bool AcceptStep(Fixed64 accepted)
     {
         var step = _step;
         DiscardStep();

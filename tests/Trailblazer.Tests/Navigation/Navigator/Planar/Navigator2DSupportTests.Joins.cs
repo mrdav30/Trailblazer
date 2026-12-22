@@ -46,7 +46,7 @@ public sealed partial class Navigator2DSupportTests
             for (int i = 0; i < 128 && !host.HasArrived; i++)
             {
                 context.Simulate();
-                host.PrepareFrameMotion();
+                host.Simulate();
                 var target = host.Request.Target.Center;
                 if (!acceptedCorner)
                     (reverse ? target.X >= corner.X : target.X <= corner.X).Should().BeTrue();
@@ -56,7 +56,7 @@ public sealed partial class Navigator2DSupportTests
                     clipped = true;
                 }
                 host.Accept(target, loseSupport && target == corner ? null : Ground);
-                host.CommitFrameMotion();
+                host.LateSimulate();
                 context.LateSimulate();
                 replay.Add((host.Pose.Center, host.Velocity, host.GuidanceStatus));
                 acceptedCorner |= target == corner;

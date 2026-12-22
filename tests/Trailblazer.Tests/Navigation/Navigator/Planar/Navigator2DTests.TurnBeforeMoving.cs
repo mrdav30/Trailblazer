@@ -25,7 +25,7 @@ public sealed partial class Navigator2DTests
         var end = corner + Vector2d.Right;
         var modules = powered ? NavigatorModules.All : NavigatorModules.Steering | NavigatorModules.Turning;
         using var host = new Host(context, start, Fixed64.Quarter, modules: modules);
-        host.Turning.Settings = TurnSettings.Immediate;
+        host.Turning!.Settings = TurnSettings.Immediate;
         host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         var tolerance = FixedMath.DegToRad((Fixed64)5);
         bool Aligned(Vector2d leg) => NavTurning2D.IsAligned(host.Pose.RotationRadians, leg, tolerance);
@@ -40,7 +40,7 @@ public sealed partial class Navigator2DTests
                 return Aligned(leg) ? requested : TrekRate.Stationary;
             };
         else
-            host.HostDisplacement = travel => Aligned(host.Steering.PreparedHeading) ? travel : default;
+            host.SelectHostDisplacement = travel => Aligned(host.Steering!.PreparedHeading) ? travel : default;
 
         // Submit after this frame's scheduler pass. Aim while waiting, then accept the source anchor.
         context.Simulate();
@@ -81,17 +81,17 @@ public sealed partial class Navigator2DTests
             selections = 0;
             if (powered)
             {
-                host.PrepareFrameMotion(new TrekRequest2D(null, false, facing));
+                host.Simulate(new TrekRequest2D(null, false, facing));
                 Assert.Equal(leg == default ? 0 : 1, selections);
                 Assert.Equal(leg, selectedLeg);
             }
             else
-                host.PrepareHostFrameMotion(Fixed64.Quarter, facing);
-            Assert.Equal(leg, host.Steering.PreparedHeading);
+                host.Simulate(Fixed64.Quarter, facing);
+            Assert.Equal(leg, host.Steering!.PreparedHeading);
             Assert.Equal(expected, host.Request.Target.Center);
             Assert.True(NavTurning2D.IsAligned(host.Request.Target.RotationRadians, aim));
             host.Accept(expected, rejectTurn ? prior.RotationRadians : null);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(!rejectTurn, Aligned(aim));
             Assert.Equal(expected, host.Pose.Center);
@@ -105,7 +105,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(false);
         using var host = new Host(context, default, Fixed64.Quarter);
-        host.Turning.Settings = TurnSettings.Immediate;
+        host.Turning!.Settings = TurnSettings.Immediate;
         host.SelectGuidedRate = (leg, rate) =>
             NavTurning2D.IsAligned(host.Pose.RotationRadians, leg) ? rate : TrekRate.Stationary;
         Assert.Equal(NavigationGuideStatus.Success,
@@ -115,11 +115,11 @@ public sealed partial class Navigator2DTests
         var original = Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, host));
 
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         Assert.Equal(Vector2d.Zero, host.Request.Target.Center);
         var pushed = Vector2d.Forward * Fixed64.FromFraction(3, 4);
         host.Accept(pushed);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         Assert.Equal(pushed, host.Pose.Center);
         Assert.Equal(pushed * (Fixed64)16, host.Velocity);
@@ -128,10 +128,10 @@ public sealed partial class Navigator2DTests
         Assert.False(host.HasArrived);
 
         context.Simulate();
-        host.PrepareFrameMotion();
-        Assert.Equal(Vector2d.Forward - pushed, host.Steering.PreparedHeading);
+        host.Simulate();
+        Assert.Equal(Vector2d.Forward - pushed, host.Steering!.PreparedHeading);
         host.Accept(host.Request.Target.Center);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         Assert.Equal(Vector2d.Forward, host.Pose.Center);
         Assert.True(host.HasArrived);

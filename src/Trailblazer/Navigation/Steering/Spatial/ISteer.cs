@@ -5,18 +5,27 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using FixedMathSharp;
-using GridForge.Spatial;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation;
 
 /// <summary>
-/// Defines the contract for an agent that can move and steer within a voxel-based world, providing access
-/// to its velocity, speed, acceleration, and spatial characteristics.
+/// Supplies a spatial steering session with the actor's last accepted state.
 /// </summary>
-public interface ISteer : IVoxelOccupant
+/// <remarks>
+/// A route needs no grid registration. To let other agents discover this actor, register
+/// an <see cref="ISteeringNeighbor"/> with the same ID at the accepted position.
+/// </remarks>
+public interface ISteer
 {
+    /// <summary>The actor's stable, nonempty identity in its world.</summary>
+    Guid GlobalId { get; }
+
+    /// <summary>The accepted world-space root position, before subtracting the profile's foot offset.</summary>
+    Vector3d Position { get; }
+
     /// <summary>
     /// The current simulation velocity of the object in world units per second.
     /// </summary>
@@ -38,17 +47,7 @@ public interface ISteer : IVoxelOccupant
     Fixed64 StuckThresholdSpeed { get; }
 
     /// <summary>
-    /// Gets the exact immutable navigation profile that owns the agent body shape.
+    /// Gets the exact navigation profile that defines the actor's foot offset and radius.
     /// </summary>
     NavigationAgentProfile NavigationProfile { get; }
-
-    /// <summary>
-    /// Gets the authoritative body shape from <see cref="NavigationProfile"/>.
-    /// </summary>
-    KinematicBodyShape BodyShape { get; }
-
-    /// <summary>
-    /// Body radius used for spatial checks.
-    /// </summary>
-    Fixed64 Radius { get; }
 }

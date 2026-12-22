@@ -38,13 +38,13 @@ public abstract partial class Navigator2D
         _selectGuidedRate == null ? rate : GuidedRate.Select(_selectGuidedRate, delta, rate, MotionFrame.Epoch, _context);
 
     /// <summary>Gets the policy used for future guide acquisition.</summary>
-    public NavigationAcquisitionMode AcquisitionMode => Steering.AcquisitionMode;
+    public NavigationAcquisitionMode AcquisitionMode => RequireSteering().AcquisitionMode;
 
     /// <summary>Changes acquisition policy, preserving any adopted guide and its connector obligations.</summary>
     public void ConfigureAcquisitionMode(NavigationAcquisitionMode mode)
     {
         EnsureIdle();
-        Steering.SetAcquisitionMode(mode);
+        RequireSteering().SetAcquisitionMode(mode);
     }
 
     /// <summary>Sets an optional fixed-frame phase for looking ahead from an already accepted route center.</summary>
@@ -55,7 +55,7 @@ public abstract partial class Navigator2D
     public void ConfigurePathRechecks(int intervalFrames, int? phase = null)
     {
         EnsureIdle();
-        Steering.SetPathRechecks(intervalFrames, phase);
+        RequireSteering().SetPathRechecks(intervalFrames, phase);
     }
 
     /// <summary>Gets the movement group ID or -1 outside a group.</summary>
@@ -80,7 +80,7 @@ public abstract partial class Navigator2D
         Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
     {
         EnsureIdle();
-        return Steering.RequestTopDown(destination, policy, algorithm, budget, groupId, allowTransitions,
+        return RequireSteering().RequestTopDown(destination, policy, algorithm, budget, groupId, allowTransitions,
             arrivalRadius, destinationMedium);
     }
 
@@ -106,7 +106,7 @@ public abstract partial class Navigator2D
         bool allowTransitions, Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
     {
         EnsureIdle();
-        return Steering.RequestSideView(source, destination, policy, algorithm, budget, allowTransitions,
+        return RequireSteering().RequestSideView(source, destination, policy, algorithm, budget, allowTransitions,
             arrivalRadius, destinationMedium);
     }
 }

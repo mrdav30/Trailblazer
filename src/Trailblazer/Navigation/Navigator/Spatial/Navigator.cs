@@ -58,7 +58,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Hosts can override it during setup
     /// when a broader simulation stack already owns stable agent ids.
     /// </remarks>
-    protected Guid _globalId;
+    private Guid _globalId;
 
     private byte _occupantGroupId = 1;
 
@@ -95,12 +95,12 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <summary>
     /// Indicates whether the Navigator has been set.
     /// </summary>
-    protected bool _isSet;
+    private bool _isSet;
 
     /// <summary>
     /// Indicates whether the Navigator has been initialized.
     /// </summary>
-    protected bool _isInitialized;
+    private bool _isInitialized;
 
     /// <inheritdoc cref="TrekCondition"/>
     protected TrekCondition _frameCondition = new();
@@ -181,44 +181,15 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Gets the controller-owned motor for inspecting state, subscribing to events and configuring locomotion.
     /// </summary>
     /// <remarks>Use the Navigator for frame motion, contact updates, reset and restore.
+    /// Reset hides the pooled motor until the next installation.
     /// Override <see cref="CreateLocomotionProfile"/> to select modules at initialization.</remarks>
-    public NavMotor? Motor => _motor;
+    public NavMotor? Motor => Modules != default ? _motor : null;
 
     /// <summary>Gets the modules selected at initialization. Zero means no active installation.</summary>
     public NavigatorModules Modules { get; private set; }
 
     /// <summary>Whether a successful simulation still needs a commit or abort.</summary>
     public bool HasPreparedFrame { get; private set; }
-
-    /// <summary>Supplies displacement for a motorless actor from the current manual or guided direction.</summary>
-    /// <remarks>
-    /// Called once during preparation, even with a zero direction. Return world displacement for this step,
-    /// including any timestep conversion. Limit guided motion to the steering approach target and respect
-    /// pending actions. Without this callback the host can still queue external motion.
-    /// The binding is transient and cleared on reset or reinitialization.
-    /// </remarks>
-    public Func<Vector3d, Vector3d>? HostDisplacement
-    {
-        get => _host?.Displacement;
-        set
-        {
-            Steering?.RequireOutsideSampling();
-            RequireIdleGuidance();
-            if (_host == null)
-                throw new InvalidOperationException("Host propulsion requires an initialized controller without a motor.");
-            _host.Displacement = value;
-        }
-    }
-
-    // A motor already stamps its prepared travel. Allocate equivalent
-    // storage only when the host supplies that travel directly.
-    private sealed class HostMotion
-    {
-        internal NavigatorFrame Frame;
-        internal Func<Vector3d, Vector3d>? Displacement;
-    }
-
-    private HostMotion? _host;
 
     /// <summary>
     /// Indicates whether the current traversal session owns navigation guidance.
@@ -320,9 +291,7 @@ public abstract partial class Navigator : INavigate, IRecordable
             message: "Navigator context cannot be changed after setup. Call Reset() before rebinding.");
 
         _context = context;
-        _steering?.BindContext(context);
         _motor?.BindMotorContext(context);
-        _turning?.BindTurnContext(context);
     }
 
     /// <summary>
@@ -375,7 +344,15 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         modules.Validate();
         Setup(position, navigationProfile, rotation, velocity, globalId);
-        Initialize(condition, modules);
+        try
+        {
+            Initialize(condition, modules);
+        }
+        catch
+        {
+            Reset();
+            throw;
+        }
     }
 
     /// <summary>
@@ -430,7 +407,9 @@ public abstract partial class Navigator : INavigate, IRecordable
             paramName: nameof(globalId),
             message: "Navigator globalId cannot be Guid.Empty.");
 
-        _globalId = globalId ?? GenerateGUID();
+        var id = globalId ?? GenerateGUID();
+        _context!.Navigation.NavigatorIds.Reserve(id);
+        _globalId = id;
 
         LastStepOutcome = default;
         _lastExternal = default;
@@ -458,6 +437,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         RequireOutsideFrame();
         TrailblazerWorldContext context = RequireContext();
+        RequireSetup();
         modules.Validate();
         ChronicleGuard.ThrowIfTrue(HasPreparedFrame, message: "Finish the prepared frame before replacing modules.");
         _motor?.Handler.RequireClosedTraversal();
@@ -551,8 +531,11 @@ public abstract partial class Navigator : INavigate, IRecordable
         _lastCommittedCell = null;
         _heightmapGrounding.Reset();
         RetireSteering();
+        _turning = null;
 
         Occupancy = default;
+        if (_isSet)
+            _context!.Navigation.NavigatorIds.Release(_globalId);
         _isSet = false;
         Modules = default;
         _host = null;
@@ -566,10 +549,14 @@ public abstract partial class Navigator : INavigate, IRecordable
         // End ownership without firing stop callbacks into a half-initialized actor.
         _frameRequest.Reset();
         _isGuided = false;
-        _acceptedTransitionLanding = false;
+        _acceptedTransitionLanding = _actionStarted = false;
         _steering?.UnbindNavigator(this);
         _steering?.Reset();
+        _steering = null;
     }
+
+    private void RequireSetup() =>
+        ChronicleGuard.ThrowIfTrue(!_isSet, message: "Call Setup to reserve this actor's identity first.");
 
     private void RetireOccupantIdentity(GridWorld world)
     {
@@ -577,13 +564,22 @@ public abstract partial class Navigator : INavigate, IRecordable
         _motor?.RequireOutsideTraversalCallback();
         // GridForge deregisters a snapshot. A callback can register again, so
         // keep the old identity addressable rather than orphaning its tickets.
-        GridOccupantManager.TryDeregister(world, this);
+        var previous = _motionPhase;
+        _motionPhase = MotionPhase.Retiring;
+        try
+        {
+            GridOccupantManager.TryDeregister(world, this);
+        }
+        finally
+        {
+            _motionPhase = previous;
+        }
         using var remaining = GridOccupantManager.GetOccupiedIndices(world, this).GetEnumerator();
         ChronicleGuard.ThrowIfTrue(remaining.MoveNext(),
             message: "A callback registered the retiring Navigator again. Clear its registrations before retrying.");
     }
 
-    private enum MotionPhase : byte { Idle, Sampling, Preparing, Committing, DirectOccupancy }
+    private enum MotionPhase : byte { Idle, Sampling, Preparing, Committing, Retiring, DirectOccupancy }
 
     private MotionPhase _motionPhase;
     private bool _motionConsumed;
@@ -601,6 +597,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// <summary>Releases the prepared frame if an adapter cannot submit its requested pose.</summary>
     protected void DiscardPreparedMotion()
     {
+        _actionPrepared = false;
         _motor?.DiscardTraversal();
         _motionConsumed |= HasPreparedFrame;
         HasPreparedFrame = false;
@@ -640,6 +637,12 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     public virtual void Simulate()
     {
+        RequireReadyForMotion();
+        PrepareFrame(null);
+    }
+
+    private void RequireReadyForMotion()
+    {
         ChronicleGuard.ThrowIfTrue(
             !IsActive,
             message: "Navigator must be Setup and Initialized before Simulate().");
@@ -648,11 +651,18 @@ public abstract partial class Navigator : INavigate, IRecordable
         Motor?.RequireIdleEvents();
         ChronicleGuard.ThrowIfTrue(HasPreparedFrame,
             message: "Commit or abort the prepared Navigator frame before preparing another.");
+    }
+
+    private void PrepareFrame(Vector3d? actionTarget, Fixed64 maxDistance = default)
+    {
         _motionPhase = MotionPhase.Preparing;
         try
         {
             var frame = NavigatorFrame.Capture(_context!);
-            PrepareMotion(frame);
+            if (actionTarget is Vector3d target)
+                PrepareActionMotion(frame, target);
+            else
+                PrepareMotion(frame, maxDistance);
             frame.Validate(_context!);
             HasPreparedFrame = true;
             _motionConsumed = false;
@@ -669,7 +679,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         }
     }
 
-    private void PrepareMotion(in NavigatorFrame frame)
+    private void PrepareMotion(in NavigatorFrame frame, Fixed64 maxDistance)
     {
         Vector3d heading = IsGuided ? PrepareGuidance(frame) : Vector3d.Zero;
         _frameRequest.SetTransientState(
@@ -682,11 +692,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         if (_motor != null)
             PrepareMotor(frame);
         else
-        {
-            _host!.Frame = frame;
-            if (_host.Displacement != null)
-                AddLocomotionDisplacement(_host.Displacement(_frameRequest.Direction));
-        }
+            PrepareHostMotion(frame, maxDistance);
 
         if (_turning != null)
             PrepareFrameTurn();
@@ -706,7 +712,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
         // The initialized, idle motor belongs to this Navigator. Duplicate
         // preparation was rejected before guidance could advance.
-        Motor!.TryTraversal(
+        Motor!.Simulate(
             request,
             IsGuided && !Steering!.PendingTransition.HasValue
                 ? Steering!.ApproachTarget : null,
@@ -722,7 +728,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Commits queued motion and finalizes controller and motor state for one authoritative fixed step.
     /// </summary>
     /// <remarks>
-    /// Call once per fixed simulation frame after <see cref="Simulate"/>, not once per rendering frame.
+    /// Call once per fixed simulation frame after <see cref="Simulate()"/>, not once per rendering frame.
     /// The queued locomotion and platform values are displacements with the timestep already applied.
     /// After traversal-state corrections, velocity and acceleration are derived from committed motion
     /// using the context's fixed timestep. This method does not resolve engine physics or semantic actions.
@@ -731,7 +737,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Hosts resolving collisions can pass the accepted pose and external contribution to
     /// <see cref="CommitResolvedMotion(Vector3d, Vector3d, FixedQuaternion, bool, bool)"/> from their override.
     /// </remarks>
-    public virtual void CommitFrameMotion() =>
+    public virtual void LateSimulate() =>
         CommitResolvedMotion(_position + (_positionDelta + _locomotionDisplacement), _positionDelta);
 
     /// <summary>Commits an accepted world position and identifies how much travel came from outside the motor.</summary>
@@ -756,7 +762,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         RequireOutsideFrame();
         ChronicleGuard.ThrowIfTrue(!IsActive,
-            message: "Navigator must be Setup and Initialized before CommitFrameMotion().");
+            message: "Navigator must be Setup and Initialized before LateSimulate().");
         ChronicleGuard.ThrowIfTrue(_motionConsumed,
             message: "This prepared frame was already committed or aborted.");
         ValidatePendingFrameMotion();
@@ -789,6 +795,9 @@ public abstract partial class Navigator : INavigate, IRecordable
     {
         // Host-only commits do not consume a simulated step. Prepared frames
         // retire before callbacks, even when neither motor nor turn is installed.
+        // A blocked departure still needs the source permission on its next attempt.
+        _actionStarted |= _actionPrepared && acceptedPosition != _position;
+        _actionPrepared = false;
         _motionConsumed = HasPreparedFrame;
         HasPreparedFrame = false;
         if (_motionConsumed)
@@ -909,7 +918,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     #region Motion - Position / Locomotion / Rotation
 
     /// <summary>
-    /// Queues an additional world-space displacement for the next <see cref="CommitFrameMotion"/>.
+    /// Queues an additional world-space displacement for the next <see cref="LateSimulate"/>.
     /// </summary>
     /// <remarks>
     /// The base commit includes this external displacement in velocity but excludes it when confirming a jump.
@@ -947,7 +956,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     }
 
     /// <summary>
-    /// Queues a world-space locomotion displacement for the next <see cref="CommitFrameMotion"/>.
+    /// Queues a world-space locomotion displacement for the next <see cref="LateSimulate"/>.
     /// </summary>
     /// <remarks>
     /// The supplied displacement is in world units, not a velocity change, force, or impulse.
@@ -975,10 +984,11 @@ public abstract partial class Navigator : INavigate, IRecordable
     #region Utilities
 
     /// <summary>
-    /// Generates a new globally unique identifier (GUID) for use in object identification or tracking.
+    /// Proposes a deterministic ID in this context. Setup reserves it for this actor.
     /// </summary>
-    /// <remarks>Override this method to customize GUID generation logic if a different strategy is required by derived classes.</remarks>
-    /// <returns>A new <see cref="Guid"/> value that is guaranteed to be unique across space and time.</returns>
+    /// <remarks>A context reset restarts generation and skips IDs still reserved.
+    /// Overrides must return a nonempty ID that is free in this context.</remarks>
+    /// <exception cref="OverflowException">The context has exhausted its ID sequence.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected virtual Guid GenerateGUID()
     {

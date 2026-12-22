@@ -25,9 +25,9 @@ public partial class NavTurning
 
     /// <summary>
     /// Proposes a voluntary rotation from committed snapshots. Returns the input rotation when idle.
-    /// Finish every standalone step with <see cref="CommitTurn(FixedQuaternion)"/> or <see cref="AbortTurn"/>.
+    /// Finish every standalone step with <see cref="LateSimulate(FixedQuaternion)"/> or <see cref="AbortTurn"/>.
     /// </summary>
-    public FixedQuaternion PrepareTurn(
+    public FixedQuaternion Simulate(
         Vector3d position, Vector3d lastPosition, Vector3d forward, FixedQuaternion rotation)
     {
         BeginStep(rotation);
@@ -45,9 +45,9 @@ public partial class NavTurning
     /// Supply voluntary travel before speed limiting, excluding passive carry. Omit it for strafing.
     /// A zero configured rate holds frame aim without replacing requests.
     /// Compose the proposal with any platform delta in that order and pass the resolved
-    /// orientation to <see cref="CommitTurn(FixedQuaternion)"/>. Call <see cref="AbortTurn"/> if submission fails.
+    /// orientation to <see cref="LateSimulate(FixedQuaternion)"/>. Call <see cref="AbortTurn"/> if submission fails.
     /// </remarks>
-    public FixedQuaternion PrepareTurn(
+    public FixedQuaternion Simulate(
         Vector3d position, Vector3d lastPosition, Vector3d forward, FixedQuaternion rotation,
         Vector3d? facing, Vector3d travelHeading = default)
     {
@@ -73,13 +73,13 @@ public partial class NavTurning
     /// Commits the actual nonzero orientation for this fixed step. The caller owns the pose.
     /// A blocked turn remains active and its successor waits.
     /// </summary>
-    public void CommitTurn(FixedQuaternion acceptedRotation) =>
-        CommitTurn(acceptedRotation, acceptedTurnProposal: false);
+    public void LateSimulate(FixedQuaternion acceptedRotation) =>
+        LateSimulate(acceptedRotation, acceptedTurnProposal: false);
 
     /// <summary>Commits a spatial turn through a host with a lossy rotation format.</summary>
     /// <remarks>Supply the actual rotation. Set <paramref name="acceptedTurnProposal"/> only when the
     /// host accepted the exact encoded proposal and no additional rotation intervened.</remarks>
-    public void CommitTurn(FixedQuaternion acceptedRotation, bool acceptedTurnProposal)
+    public void LateSimulate(FixedQuaternion acceptedRotation, bool acceptedTurnProposal)
     {
         RequireStandalone();
         ChronicleGuard.ThrowIfTrue(!IsTurnPrepared, message: "Prepare a turn before committing it.");

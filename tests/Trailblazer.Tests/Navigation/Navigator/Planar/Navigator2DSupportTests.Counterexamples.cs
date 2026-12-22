@@ -52,28 +52,28 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         host.CarrierPose = after;
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         // The anchor moves from (5,5) to (3,8), while the passenger stays upright.
         host.Request.Target.Center.Should().Be(new Vector2d(-2, 3));
         host.Request.Target.RotationRadians.Should().Be(Fixed64.Zero);
         host.Accept(host.Request.Target.Center, Carried(after));
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         after = new NavigationPose2D(after.Center, Fixed64.Zero);
         host.CarrierPose = after;
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         host.Request.Target.Center.Should().Be(new Vector2d(1, 2));
         host.Accept(host.Request.Target.Center, Carried(after));
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.CarrierPose = null;
         var rebound = new NavigationPose2D(new Vector2d(9, 6), after.RotationRadians);
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         host.Request.Target.Center.Should().Be(host.Pose.Center);
         host.Accept(host.Request.Target.Center, Carried(rebound));
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.CarrierPose = rebound;
         Step(context, host, new TrekRequest2D(Vector2d.Zero, false));
@@ -93,13 +93,13 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         host.CarrierPose = new NavigationPose2D(Vector2d.Forward, Fixed64.Zero);
         context.Simulate();
-        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, true));
+        host.Simulate(new TrekRequest2D(Vector2d.Zero, true));
         host.Request.Target.Center.Y.Should().Be(Fixed64.One + Fixed64.FromFraction(3, 16));
         host.Accept(Vector2d.Zero, null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         host.Request.Target.Center.Y.Should().Be(-Fixed64.FromFraction(1, 16));
     }
 
@@ -114,9 +114,9 @@ public sealed partial class Navigator2DSupportTests
         var cell = host.LastCommittedCell;
         cell.Should().NotBeNull();
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         host.Accept(new Vector2d(Fixed64.MaxValue, Fixed64.Zero), null);
-        host.Invoking(h => h.CommitFrameMotion()).Should().Throw<OverflowException>();
+        host.Invoking(h => h.LateSimulate()).Should().Throw<OverflowException>();
         host.Pose.Center.Should().Be(Vector2d.Zero);
         host.Velocity.Should().Be(Vector2d.Zero);
         host.LastCommittedCell.Should().Be(cell);
@@ -133,14 +133,14 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(Ground);
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         host.Accept(new Vector2d(Fixed64.MaxValue, Fixed64.Zero), null);
 
-        Assert.Throws<OverflowException>(host.CommitFrameMotion);
+        Assert.Throws<OverflowException>(host.LateSimulate);
         host.Pose.Should().Be(pose);
         host.Velocity.Should().Be(Vector2d.Zero);
         host.Support.Should().Be(Ground);
-        Assert.Throws<InvalidOperationException>(host.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(host.LateSimulate);
     }
 
     [Fact]
@@ -157,9 +157,9 @@ public sealed partial class Navigator2DSupportTests
             for (int i = 0; i < 32; i++)
             {
                 context.Simulate();
-                host.PrepareFrameMotion(new TrekRequest2D(i < 16 ? Vector2d.Right : -Vector2d.Right, i is 2 or 3));
+                host.Simulate(new TrekRequest2D(i < 16 ? Vector2d.Right : -Vector2d.Right, i is 2 or 3));
                 host.Accept(host.Request.Target.Center, i < 2 || i == 20 ? Ground : null);
-                host.CommitFrameMotion();
+                host.LateSimulate();
                 context.LateSimulate();
                 if (i == 2)
                     host.Velocity.Y.Should().Be(Fixed64.FromFraction(3, 1));
@@ -209,12 +209,12 @@ public sealed partial class Navigator2DSupportTests
         host.CarrierPose = new NavigationPose2D(new Vector2d(Fixed64.Zero, Fixed64.MaxValue), Fixed64.Zero);
         context.Simulate();
         if (subtractionOverflow)
-            host.Invoking(h => h.PrepareFrameMotion(Vector2d.Zero)).Should().Throw<OverflowException>();
+            host.Invoking(h => h.Simulate(Vector2d.Zero)).Should().Throw<OverflowException>();
         else
         {
-            host.PrepareFrameMotion(Vector2d.Zero);
+            host.Simulate(Vector2d.Zero);
             host.Accept(-Vector2d.Forward, null);
-            host.Invoking(h => h.CommitFrameMotion()).Should().Throw<OverflowException>();
+            host.Invoking(h => h.LateSimulate()).Should().Throw<OverflowException>();
         }
         host.Pose.Center.Should().Be(Vector2d.Zero);
     }
@@ -229,9 +229,9 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         host.CarrierPose = new NavigationPose2D(new Vector2d(Fixed64.Zero, Fixed64.MinValue / 2), Fixed64.Zero);
         context.Simulate();
-        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, true));
+        host.Simulate(new TrekRequest2D(Vector2d.Zero, true));
         host.Accept(Vector2d.Zero, null);
-        host.Invoking(h => h.CommitFrameMotion()).Should().Throw<OverflowException>();
+        host.Invoking(h => h.LateSimulate()).Should().Throw<OverflowException>();
         host.Pose.Center.Should().Be(Vector2d.Zero);
     }
 
@@ -240,26 +240,26 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         using var host = new Host(context, settings: NavigationMotorSettings2D.SideView(Fixed64.Zero));
-        host.Motor.Handler.Forces.GravityForce = Fixed64.MaxValue;
+        host.Motor!.Handler.Forces.GravityForce = Fixed64.MaxValue;
         host.Motor.Handler.Forces.TerminalVelocity = null;
         // Accept every step so gravity accumulates through the last representable downward speed.
         for (int i = 0; i < 16; i++)
         {
             context.Simulate();
-            host.PrepareFrameMotion(Vector2d.Zero);
+            host.Simulate(Vector2d.Zero);
             host.Accept(host.Request.Target.Center, null);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
         var last = host.Pose;
         host.Velocity.Y.Should().Be(Fixed64.MinValue);
         context.Simulate();
-        host.Invoking(h => h.PrepareFrameMotion(Vector2d.Zero)).Should().Throw<OverflowException>();
+        host.Invoking(h => h.Simulate(Vector2d.Zero)).Should().Throw<OverflowException>();
         host.Pose.Should().Be(last);
         host.Velocity.Y.Should().Be(Fixed64.MinValue);
         host.Dispose();
         using var below = new Host(context, pose: new NavigationPose2D(new Vector2d(Fixed64.Zero, Fixed64.MinValue), Fixed64.Zero));
-        below.Invoking(h => h.PrepareFrameMotion(Vector2d.Zero)).Should().Throw<OverflowException>();
+        below.Invoking(h => h.Simulate(Vector2d.Zero)).Should().Throw<OverflowException>();
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed partial class Navigator2DSupportTests
         host.OnCarrier = () => carrierReads++;
 
         context.Simulate();
-        Assert.Throws<OverflowException>(() => host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Zero, true)));
+        Assert.Throws<OverflowException>(() => host.Simulate(new TrekRequest2D(Vector2d.Zero, true)));
         carrierReads.Should().Be(0);
         host.Request.Should().Be(default(NavigationMotionRequest2D));
         host.Pose.Should().Be(pose);

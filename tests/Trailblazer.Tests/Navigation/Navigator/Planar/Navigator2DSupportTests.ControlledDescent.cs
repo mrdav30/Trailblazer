@@ -22,9 +22,9 @@ public sealed partial class Navigator2DSupportTests
         var walk = new TrekRequest2D(Vector2d.Right * Fixed64.Half, false);
         var deploy = walk.WithControlledDescent();
         context.Simulate();
-        host.PrepareFrameMotion(new TrekRequest2D(walk.Move, true).WithControlledDescent());
+        host.Simulate(new TrekRequest2D(walk.Move, true).WithControlledDescent());
         host.Accept(host.Request.Target.Center, null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.Velocity.Should().Be(new Vector2d(Fixed64.Two, (Fixed64)3));
         foreach (int vertical in new[] { 2, 1, 0, -1 })
@@ -34,12 +34,12 @@ public sealed partial class Navigator2DSupportTests
         }
 
         context.Simulate();
-        host.PrepareFrameMotion(deploy);
+        host.Simulate(deploy);
         var target = host.Request.Target.Center;
         (target - host.Pose.Center).Should().Be(new Vector2d(Fixed64.FromFraction(1, 16), -Fixed64.FromFraction(1, 16)));
         Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(locked));
         host.Accept(target - Vector2d.Right * Fixed64.FromFraction(1, 32), null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         host.Velocity.Should().Be(new Vector2d(Fixed64.Half, -Fixed64.One));
         Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(locked));
         context.LateSimulate();
@@ -68,7 +68,7 @@ public sealed partial class Navigator2DSupportTests
             .WithControlledDescent(Fixed64.One, (Fixed64)8).WithMove();
         using var host = new Host(profile.CreateForActor(), context);
         using var restored = new Host(profile.CreateForActor(), restoredContext);
-        host.Motor.Handler.Forces.TerminalVelocity = Fixed64.Two;
+        host.Motor!.Handler.Forces.TerminalVelocity = Fixed64.Two;
         Step(context, host, default);
         Step(context, host, default);
         Step(context, host, default(TrekRequest2D).WithControlledDescent());
@@ -79,7 +79,7 @@ public sealed partial class Navigator2DSupportTests
             restoredContext.LateSimulate();
         }
 
-        restored.Motor.Handler.Fall!.IsEnabled = false;
+        restored.Motor!.Handler.Fall!.IsEnabled = false;
         SerializationUtility.PopulateRecord(restored, payload, memoryPack);
         Assert.True(restored.Motor.Handler.Fall.IsControlledDescending);
         Assert.True(restored.Motor.Handler.Fall.IsFalling);
@@ -123,9 +123,9 @@ public sealed partial class Navigator2DSupportTests
 
         host.SetLocomotionProfile(profile);
         context.Simulate();
-        host.PrepareFrameMotion(deploy);
+        host.Simulate(deploy);
         host.Accept(new Vector2d(host.Request.Target.Center.X, Fixed64.Zero), Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.IsGrounded.Should().BeTrue();
         Step(context, host, deploy);
@@ -168,7 +168,7 @@ public sealed partial class Navigator2DSupportTests
         Assert.Throws<ArgumentException>(() => new Host(controlled, context, body));
         using var host = new Host(ordinary, context, body);
         Assert.Throws<ArgumentException>(() => host.SetLocomotionProfile(controlled));
-        host.Motor.Handler.Profile.ControlledDescentEnabled.Should().BeFalse();
+        host.Motor!.Handler.Profile.ControlledDescentEnabled.Should().BeFalse();
     }
 
     [Theory]

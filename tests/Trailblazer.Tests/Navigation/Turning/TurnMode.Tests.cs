@@ -20,13 +20,13 @@ public class TurnModeTests
         var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.Immediate };
         var close = Fixed64.HalfPi - Fixed64.FromRaw(1);
         turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
-        turn.PrepareTurn(Fixed64.Zero);
-        turn.CommitTurn(close);
+        turn.Simulate(Fixed64.Zero);
+        turn.LateSimulate(close);
         turn.RequestTurnDirection(close, Vector2d.Right, Fixed64.Pi * 16);
         turn.Settings = TurnSettings.Interpolated(Fixed64.FromRaw(rawRate));
         bool enabled = rawRate >= 16;
-        Assert.Equal(enabled ? Fixed64.HalfPi : close, turn.PrepareTurn(close));
-        turn.CommitTurn(close);
+        Assert.Equal(enabled ? Fixed64.HalfPi : close, turn.Simulate(close));
+        turn.LateSimulate(close);
         Assert.False(turn.TargetReached);
         Assert.True(turn.HasPendingTurn);
         turn.TrySimulateTurn(close, out var next);
@@ -49,13 +49,13 @@ public class TurnModeTests
         var close = new FixedQuaternion(default, Fixed64.FromRaw(1), default, Fixed64.One);
         var forward = close.Rotate(Vector3d.Forward);
         turn.RequestTurnDirection(Vector3d.Right, Vector3d.Forward);
-        turn.PrepareTurn(default, default, Vector3d.Right, FixedQuaternion.FromDirection(Vector3d.Right));
-        turn.CommitTurn(close);
+        turn.Simulate(default, default, Vector3d.Right, FixedQuaternion.FromDirection(Vector3d.Right));
+        turn.LateSimulate(close);
         turn.RequestTurnDirection(forward, Vector3d.Left, Fixed64.One);
         turn.Settings = TurnSettings.Interpolated(Fixed64.FromRaw(rawRate));
         bool enabled = rawRate >= 16;
-        Assert.Equal(enabled ? FixedQuaternion.Identity : close, turn.PrepareTurn(default, default, forward, close));
-        turn.CommitTurn(close);
+        Assert.Equal(enabled ? FixedQuaternion.Identity : close, turn.Simulate(default, default, forward, close));
+        turn.LateSimulate(close);
         Assert.False(turn.TargetReached);
         Assert.True(turn.HasPendingTurn);
         turn.TrySimulateTurn(default, default, forward, close, out var next);
@@ -72,8 +72,8 @@ public class TurnModeTests
         var turn = new NavTurning(context, Fixed64.One);
         var heading = Vector3d.Forward;
         turn.RequestTurnDirection(heading, Vector3d.Right, Fixed64.FromFraction(1, 10000));
-        var next = turn.PrepareTurn(default, default, heading, FixedQuaternion.Identity);
-        turn.CommitTurn(next);
+        var next = turn.Simulate(default, default, heading, FixedQuaternion.Identity);
+        turn.LateSimulate(next);
         Assert.True(next.Rotate(heading).X > Fixed64.Zero);
         Assert.False(turn.TargetReached);
     }
@@ -108,15 +108,15 @@ public class TurnModeTests
                 Settings = TurnSettings.AngularSpeed((Fixed64.HalfPi - Fixed64.FromRaw(5000)) * 16)
             };
             turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right);
-            var next = turn.PrepareTurn(default, default, Vector3d.Forward, FixedQuaternion.Identity);
-            turn.CommitTurn(negate ? -next : next);
+            var next = turn.Simulate(default, default, Vector3d.Forward, FixedQuaternion.Identity);
+            turn.LateSimulate(negate ? -next : next);
             Assert.False(turn.TargetReached);
-            var final = turn.PrepareTurn(default, default, next.Rotate(Vector3d.Forward), next);
+            var final = turn.Simulate(default, default, next.Rotate(Vector3d.Forward), next);
             Assert.Equal(turn.TargetRotation, final);
-            turn.CommitTurn(next);
+            turn.LateSimulate(next);
             Assert.False(turn.TargetReached);
-            turn.PrepareTurn(default, default, next.Rotate(Vector3d.Forward), next);
-            turn.CommitTurn(-final);
+            turn.Simulate(default, default, next.Rotate(Vector3d.Forward), next);
+            turn.LateSimulate(-final);
             Assert.True(turn.TargetReached);
         }
     }
@@ -204,19 +204,19 @@ public class TurnModeTests
         spatial.RetargetTurnDirection(Vector3d.Forward, Vector3d.Right);
         planar.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward, Fixed64.One);
         spatial.RequestTurnDirection(Vector3d.Forward, Vector3d.Left, Fixed64.Half);
-        var angle = planar.PrepareTurn(Fixed64.Zero);
-        var next = spatial.PrepareTurn(default, default, Vector3d.Forward, rotation);
+        var angle = planar.Simulate(Fixed64.Zero);
+        var next = spatial.Simulate(default, default, Vector3d.Forward, rotation);
         Assert.Equal(-Fixed64.HalfPi, angle);
         Assert.Equal(FixedQuaternion.Slerp(rotation, spatial.TargetRotation, Fixed64.Half), next);
         spatial.Settings = planar.Settings = TurnSettings.Immediate;
-        planar.CommitTurn(angle);
-        spatial.CommitTurn(next);
+        planar.LateSimulate(angle);
+        spatial.LateSimulate(next);
         Assert.False(planar.TargetReached);
         Assert.False(spatial.TargetReached);
-        Assert.Equal(-Fixed64.Pi, planar.PrepareTurn(angle));
-        Assert.Equal(spatial.TargetRotation, spatial.PrepareTurn(default, default, next.Rotate(Vector3d.Forward), next));
-        planar.CommitTurn(angle);
-        spatial.CommitTurn(next);
+        Assert.Equal(-Fixed64.Pi, planar.Simulate(angle));
+        Assert.Equal(spatial.TargetRotation, spatial.Simulate(default, default, next.Rotate(Vector3d.Forward), next));
+        planar.LateSimulate(angle);
+        spatial.LateSimulate(next);
         Assert.False(planar.TargetReached);
         Assert.False(spatial.TargetReached);
         Assert.True(planar.HasPendingTurn);
@@ -242,12 +242,12 @@ public class TurnModeTests
         };
         var start = Fixed64.Pi - Fixed64.Half;
         turn.RequestTurnDirection(start, -Vector2d.Right);
-        var angle = turn.PrepareTurn(start);
+        var angle = turn.Simulate(start);
         Assert.Equal(Fixed64.Pi - Fixed64.Quarter, angle);
         var close = Fixed64.Pi - Fixed64.FromRaw(128);
-        turn.CommitTurn(close);
-        Assert.Equal(-Fixed64.Pi, turn.PrepareTurn(close));
-        turn.CommitTurn(close);
+        turn.LateSimulate(close);
+        Assert.Equal(-Fixed64.Pi, turn.Simulate(close));
+        turn.LateSimulate(close);
         Assert.False(turn.TargetReached);
         turn.TrySimulateTurn(close, out var end);
         Assert.Equal(-Fixed64.Pi, end);
@@ -293,11 +293,11 @@ public class TurnModeTests
 
         turn.RetargetTurnDirection(Vector3d.Forward, Vector3d.Up);
         var rolled = new FixedQuaternion(Fixed64.Zero, Fixed64.Zero, Fixed64.One, Fixed64.Zero);
-        var proposal = turn.PrepareTurn(default, default, Vector3d.Forward, rolled);
+        var proposal = turn.Simulate(default, default, Vector3d.Forward, rolled);
         turn.AbortTurn();
-        Assert.Equal(proposal, turn.PrepareTurn(default, default, Vector3d.Forward, -rolled));
+        Assert.Equal(proposal, turn.Simulate(default, default, Vector3d.Forward, -rolled));
         Assert.True(FixedQuaternion.Angle(proposal, turn.TargetRotation) < (Fixed64)180);
-        turn.CommitTurn(proposal);
+        turn.LateSimulate(proposal);
     }
 
     [Fact]
@@ -307,8 +307,8 @@ public class TurnModeTests
         var turn = new NavTurning(context, Fixed64.One) { Settings = TurnSettings.Interpolated(Fixed64.Zero) };
         turn.RequestTurnDirection(Vector3d.Right, Vector3d.Forward);
         var pose = -FixedQuaternion.Identity;
-        Assert.Equal(pose, turn.PrepareTurn(default, default, Vector3d.Forward, pose));
-        turn.CommitTurn(pose);
+        Assert.Equal(pose, turn.Simulate(default, default, Vector3d.Forward, pose));
+        turn.LateSimulate(pose);
         Assert.True(turn.TargetReached);
     }
 }

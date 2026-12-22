@@ -43,19 +43,19 @@ public sealed class NavSteeringDiagnosticsTests : IDisposable
 
         var invalid = new DiagnosticSteering(DiagnosticSteeringMode.InvalidPath);
         invalid.ApplyPathQuery(CreateQuery());
-        invalid.GetHeading(vessel, out _).Should().Be(Vector3d.Zero);
+        invalid.Simulate(vessel, out _).Should().Be(Vector3d.Zero);
         invalid.IsAtDestination.Should().BeFalse();
         invalid.ShouldMove.Should().BeFalse();
 
         var noHeading = new DiagnosticSteering(DiagnosticSteeringMode.NoHeading);
         noHeading.ApplyPathQuery(CreateQuery());
-        noHeading.GetHeading(vessel, out _);
+        noHeading.Simulate(vessel, out _);
         noHeading.IsAtDestination.Should().BeFalse();
 
         var stuck = new DiagnosticSteering(DiagnosticSteeringMode.Stuck);
         stuck.ApplyPathQuery(CreateQuery());
         for (int frame = 0; stuck.ShouldMove && frame < 64; frame++)
-            stuck.GetHeading(vessel, out _);
+            stuck.Simulate(vessel, out _);
         stuck.IsStuck.Should().BeTrue();
         stuck.IsAtDestination.Should().BeFalse();
         stuck.ShouldMove.Should().BeFalse();

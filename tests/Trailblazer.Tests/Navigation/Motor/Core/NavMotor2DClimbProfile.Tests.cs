@@ -187,8 +187,8 @@ public sealed class NavMotor2DClimbProfileTests
     private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input)
     {
         context.Simulate();
-        var request = motor.PrepareFrameMotion(input);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NoSupport));
+        var request = motor.Simulate(input);
+        motor.LateSimulate(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NoSupport));
         context.LateSimulate();
     }
 }

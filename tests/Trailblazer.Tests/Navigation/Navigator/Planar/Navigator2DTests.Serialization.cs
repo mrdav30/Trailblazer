@@ -41,7 +41,7 @@ public sealed partial class Navigator2DTests
         Assert.Equal(Vector2d.Right, direct.Pose.Center);
         Assert.Equal(NavigationGuideStatus.Success, direct.GuidanceStatus);
         Assert.Equal(Fixed64.One, direct.GuideCost);
-        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(host.Steering, saved, memoryPack));
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(host.Steering!, saved, memoryPack));
 
         SerializationUtility.PopulateRecord(direct, saved, memoryPack);
         Assert.Equal(Vector2d.Zero, direct.Pose.Center);
@@ -54,25 +54,25 @@ public sealed partial class Navigator2DTests
         host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         Assert.Equal(NavigationGuideStatus.Pending, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, algorithm, Budget));
         // Reacquire before advancing the world so both actors enter the same frozen cohort.
-        Assert.Equal(Vector2d.Zero, direct.PrepareStep(Fixed64.One));
-        direct.CommitStep(At(default));
+        Assert.Equal(Vector2d.Zero, direct.Simulate(Fixed64.One));
+        direct.LateSimulate(At(default));
         Assert.Equal(2, scheduler.RetainedRequestCount);
         for (int i = 0; i < 128 && !host.HasArrived; i++)
         {
             context.Simulate();
-            direct.PrepareStep(Fixed64.Quarter);
-            host.PrepareFrameMotion();
-            direct.CommitStep(At(default));
+            direct.Simulate(Fixed64.Quarter);
+            host.Simulate();
+            direct.LateSimulate(At(default));
             host.Accept(host.Request.Target.Center);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
         Assert.True(host.HasArrived);
         Assert.False(direct.HasArrived);
         Assert.Equal(0, scheduler.RetainedRequestCount);
         context.Simulate();
-        Assert.Equal(Vector2d.Right, direct.PrepareStep(Fixed64.One));
-        direct.CommitStep(At(Vector2d.Right));
+        Assert.Equal(Vector2d.Right, direct.Simulate(Fixed64.One));
+        direct.LateSimulate(At(Vector2d.Right));
         context.LateSimulate();
         Assert.True(direct.HasArrived);
         Assert.Equal(-1, direct.MovementGroupId);
@@ -91,19 +91,19 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(portal: false);
         using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         context.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Accept(Vector2d.Zero);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
 
         object payload = SerializationUtility.SerializeRecord(navigator, memoryPack);
         SerializationUtility.PopulateRecord(navigator, payload, memoryPack);
-        Assert.Throws<InvalidOperationException>(() => navigator.PrepareFrameMotion());
+        Assert.Throws<InvalidOperationException>(() => navigator.Simulate());
 
         context.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Accept(navigator.Request.Target.Center);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
     }
 
@@ -188,9 +188,9 @@ public sealed partial class Navigator2DTests
         void Step()
         {
             context.Simulate();
-            navigator.PrepareFrameMotion();
+            navigator.Simulate();
             navigator.Accept(navigator.Request.Target.Center);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -216,9 +216,9 @@ public sealed partial class Navigator2DTests
         for (int frame = 0; frame < 128 && !navigator.HasArrived; frame++)
         {
             context.Simulate();
-            navigator.PrepareFrameMotion();
+            navigator.Simulate();
             navigator.Accept(navigator.Request.Target.Center);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
         }
 

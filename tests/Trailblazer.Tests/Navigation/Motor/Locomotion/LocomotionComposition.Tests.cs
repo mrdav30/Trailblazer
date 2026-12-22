@@ -237,7 +237,8 @@ public class LocomotionCompositionTests : IDisposable
             GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
         };
         navigator.Activate(context, ground, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
-        var handler = navigator.Motor!.Handler;
+        var motor = navigator.Motor!;
+        var handler = motor.Handler;
         var steering = navigator.Steering;
         context.Simulate();
         navigator.Simulate();
@@ -247,14 +248,15 @@ public class LocomotionCompositionTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => navigator.Initialize(ground));
         Assert.Same(steering, navigator.Steering);
         navigator.Reset();
-        Assert.False(navigator.Motor.TraversalInProgress);
+        Assert.Null(navigator.Motor);
+        Assert.False(motor.TraversalInProgress);
         context.LateSimulate();
 
         navigator.Activate(context, ground, Vector3d.Zero, PathTestFactory.DefaultNavigationProfile);
-        Assert.Same(handler, navigator.Motor.Handler);
+        Assert.Same(handler, navigator.Motor!.Handler);
         context.Simulate();
         navigator.Simulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         Assert.Equal(Fixed64.Zero, navigator.Position.X);
         Assert.Equal(Fixed64.Zero, navigator.Position.Z);

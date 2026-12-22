@@ -30,7 +30,7 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         ApplySideView(host).Should().Be(NavigationGuideStatus.Success);
         var ladder = new Ladder();
-        host.Motor.Handler.Climb!.ClimbResolver = ladder;
+        host.Motor!.Handler.Climb!.ClimbResolver = ladder;
         var input = default(TrekRequest2D).WithClimb(Fixed64.Half)
             .WithFlight(Vector2d.Right, false).WithJumpHeld().WithSwim(Vector2d.Right).WithControlledDescent();
         Step(context, host, input);
@@ -44,11 +44,11 @@ public sealed partial class Navigator2DSupportTests
         host.OnCarrier = () => Assert.Fail("A manual grab should bypass carrier motion.");
         ladder.Available = true;
         context.Simulate();
-        host.PrepareFrameMotion(input);
+        host.Simulate(input);
         climb.IsClimbing.Should().BeFalse();
         host.Request.Target.Center.Should().Be(host.Pose.Center + Vector2d.Forward * Fixed64.Quarter);
         host.Accept(host.Pose.Center + Vector2d.Forward * Fixed64.FromFraction(1, 8), null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.GuidanceStatus.Should().BeNull();
         host.HasArrived.Should().BeFalse();
@@ -65,13 +65,13 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene(flat: true);
         using var host = new PostureHost(context, initial: Posture(Profile.AxisLength, TraversalCapability.Climb));
-        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithClimb());
+        host.SetLocomotionProfile(host.Motor!.Handler.Profile.WithClimb());
         host.Motor.Handler.Climb!.ClimbResolver = new Ladder { Available = true };
         host.RefreshSupport();
-        host.Turning.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
+        host.Turning!.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
         context.Simulate();
-        host.PrepareFrameMotion(default(TrekRequest2D).WithClimb(Fixed64.Zero));
-        host.CommitFrameMotion();
+        host.Simulate(default(TrekRequest2D).WithClimb(Fixed64.Zero));
+        host.LateSimulate();
         context.LateSimulate();
         var climb = host.Motor.Handler.Climb!;
         climb.IsClimbing.Should().BeTrue();
@@ -91,8 +91,8 @@ public sealed partial class Navigator2DSupportTests
         host.Turning.CollisionRadius.Should().Be(compact.Radius);
         host.Turning.HasPendingTurn.Should().BeTrue();
         context.Simulate();
-        host.PrepareFrameMotion();
-        host.CommitFrameMotion();
+        host.Simulate();
+        host.LateSimulate();
         context.LateSimulate();
         host.Facing.Should().Be(-Vector2d.Right);
     }

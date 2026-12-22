@@ -29,7 +29,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         fixture.Trailblazer.Reset();
         for (int i = 0; i < prepared; i++) fixture.Trailblazer.Simulate();
 
-        Action commit = actor.Navigator.CommitFrameMotion;
+        Action commit = actor.Navigator.LateSimulate;
         commit.Should().Throw<InvalidOperationException>();
         actor.Navigator.Position.Should().Be(before);
         actor.Navigator.Velocity.Should().Be(Vector3d.Zero);
@@ -79,7 +79,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         Assert.Equal(committed, actor.Body.PositionTransform.WorldPosition);
         Assert.False(navigator.Turning.IsTurnPrepared);
         Assert.False(navigator.Motor!.TraversalInProgress);
-        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
         Assert.False(navigator.Turning.TargetReached);
         Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
-        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
         Assert.Equal(proposal, actor.Body.RotationTransform.WorldRotation);
         actor.Body.RotationTransform.LocalRotation = navigator.Rotation;
         fixture.Resolve();
@@ -115,7 +115,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         using var actor = world.CreateActor();
         actor.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
         world.Prepare(actor);
-        Assert.Throws<InvalidOperationException>(actor.Navigator.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(actor.Navigator.LateSimulate);
         Assert.Equal(world.StartRoot, actor.Navigator.Position);
         Assert.Null(actor.Navigator.LastCommittedCell);
         world.Resolve(actor);
@@ -131,7 +131,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         int committedCellChanges = 0;
         actor.Navigator.CommittedCellChanged += _ => committedCellChanges++;
 
-        Action commitWithoutPrepare = actor.Navigator.CommitFrameMotion;
+        Action commitWithoutPrepare = actor.Navigator.LateSimulate;
         commitWithoutPrepare.Should().Throw<InvalidOperationException>();
         committedCellChanges.Should().Be(0);
 
@@ -150,7 +150,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         handler.Replace(replacement);
         Assert.Same(replacement, handler.Move);
 
-        Action duplicateCommit = actor.Navigator.CommitFrameMotion;
+        Action duplicateCommit = actor.Navigator.LateSimulate;
         duplicateCommit.Should().Throw<InvalidOperationException>();
         committedCellChanges.Should().Be(1);
     }
@@ -167,15 +167,17 @@ public sealed class GravitasNavigator3DLifecycleTests
         fixture.Gravitas.LateSimulate();
         fixture.Trailblazer.Simulate();
 
-        Action staleCommit = actor.Navigator.CommitFrameMotion;
+        Action staleCommit = actor.Navigator.LateSimulate;
         staleCommit.Should().Throw<InvalidOperationException>();
-        actor.Navigator.Motor!.TraversalInProgress.Should().BeTrue();
+        var motor = actor.Navigator.Motor!;
+        motor.TraversalInProgress.Should().BeTrue();
         committedCellChanges.Should().Be(0);
 
         actor.Navigator.Reset();
 
         actor.Navigator.IsActive.Should().BeFalse();
-        actor.Navigator.Motor.TraversalInProgress.Should().BeFalse();
+        actor.Navigator.Motor.Should().BeNull();
+        motor.TraversalInProgress.Should().BeFalse();
         committedCellChanges.Should().Be(0);
     }
 
@@ -189,13 +191,15 @@ public sealed class GravitasNavigator3DLifecycleTests
         actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
 
         fixture.Prepare(actor);
-        actor.Navigator.Motor!.TraversalInProgress.Should().BeTrue();
+        var motor = actor.Navigator.Motor!;
+        motor.TraversalInProgress.Should().BeTrue();
 
         actor.Navigator.Reset();
         actor.Navigator.Reset();
 
         actor.Navigator.IsActive.Should().BeFalse();
-        actor.Navigator.Motor.TraversalInProgress.Should().BeFalse();
+        actor.Navigator.Motor.Should().BeNull();
+        motor.TraversalInProgress.Should().BeFalse();
         actor.Navigator.LastCommittedCell.Should().BeNull();
         committedCellChanges.Should().Be(0);
     }
@@ -301,7 +305,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         actor.Navigator.Motor!.TraversalInProgress.Should().BeFalse();
         actor.Navigator.Turning.TargetReached.Should().BeFalse();
         actor.Navigator.Rotation.Should().Be(FixedQuaternion.Identity);
-        Assert.Throws<InvalidOperationException>(actor.Navigator.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(actor.Navigator.LateSimulate);
 
         actor.Body.PositionTransform.SetParentKeepingLocal(null);
         actor.Navigator.Simulate();

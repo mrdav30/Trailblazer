@@ -24,8 +24,8 @@ public sealed partial class NavSteering2D
             && _guide!.Value.Status == NavigationGuideStatus.Success
             ? instruction : null;
 
-    /// <summary>Opens a host-executed action. Supply the actual landing to CommitStep.</summary>
-    public NavigationGuideStatus PrepareActionStep(in NavigationTransitionInstruction2D instruction, bool canFly = false)
+    /// <summary>Opens a host-executed action. Supply the actual landing to LateSimulate.</summary>
+    public NavigationGuideStatus Simulate(in NavigationTransitionInstruction2D instruction, bool canFly = false)
     {
         EnsureIdle();
         var status = CheckAction(instruction, AdmitsVolume(_actor.Medium, canFly));
@@ -113,7 +113,7 @@ public sealed partial class NavSteering2D
     {
         if (_heldTransition is not NavigationTransitionInstruction2D action)
             return;
-        _actionStarted |= IsActionStep;
+        _actionStarted |= IsActionStep && Pose.Center != action.SourcePosition;
         _actionLandingAccepted = acceptedLanding && (action.DestinationMedium != TraversalMedium.Solid || HasActionSupport());
         // A stale lease can still leave the body at a candidate for a fresh anchor proof.
         if (_actionLandingAccepted && _binding.Mode == NavigationMode2D.SideView)

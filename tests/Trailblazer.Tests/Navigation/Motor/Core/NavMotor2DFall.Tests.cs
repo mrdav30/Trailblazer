@@ -78,7 +78,7 @@ public sealed class NavMotor2DFallTests
         Assert.False(detached.IsFalling);
 
         context.Simulate();
-        motor.PrepareFrameMotion(default);
+        motor.Simulate(default);
         Assert.Throws<InvalidOperationException>(() => fall.IsEnabled = false);
         Assert.Throws<InvalidOperationException>(() => ((ILocomotion)fall).ClearTransientState());
         motor.AbortFrameMotion();
@@ -260,13 +260,13 @@ public sealed class NavMotor2DFallTests
             landed++;
         };
         context.Simulate();
-        motor.PrepareFrameMotion(default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(new NavigationPose2D(
+        motor.Simulate(default);
+        motor.LateSimulate(new NavigationMotionResult2D(new NavigationPose2D(
             new Vector2d(default, accepted + Fixed64.Half), default), NavigationSupportStatus.NoSupport));
         context.LateSimulate();
         context.Simulate();
-        motor.PrepareFrameMotion(default);
-        motor.CommitFrameMotion(Floor(new NavigationPose2D(new Vector2d(default, accepted - Fixed64.Half), default)));
+        motor.Simulate(default);
+        motor.LateSimulate(Floor(new NavigationPose2D(new Vector2d(default, accepted - Fixed64.Half), default)));
         context.LateSimulate();
         Assert.Equal(1, landed);
     }
@@ -330,9 +330,9 @@ public sealed class NavMotor2DFallTests
         void Drop(Fixed64 y, bool landed = false)
         {
             context.Simulate();
-            motor.PrepareFrameMotion(default);
+            motor.Simulate(default);
             var pose = new NavigationPose2D(new Vector2d(default, y), default);
-            motor.CommitFrameMotion(landed ? Floor(pose) : new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
+            motor.LateSimulate(landed ? Floor(pose) : new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
             context.LateSimulate();
         }
     }
@@ -354,8 +354,8 @@ public sealed class NavMotor2DFallTests
     private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input = default)
     {
         context.Simulate();
-        var target = motor.PrepareFrameMotion(input).Target;
-        motor.CommitFrameMotion(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
+        var target = motor.Simulate(input).Target;
+        motor.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
         context.LateSimulate();
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Grids;
@@ -15,6 +16,58 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
     private readonly ITestOutputHelper _output;
 
     public GravitasNavigator3DLadderAcceptanceTests(ITestOutputHelper output) => _output = output;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AuthoredStepsSubmitOnlyTheHeldActionAndWaitForThePhysicsBatch(bool obstructed)
+    {
+        using var fixture = new GravitasLadderScenarioFixture(obstructClimb: obstructed);
+        using var actor = fixture.CreateActor();
+        var navigator = actor.Navigator;
+        navigator.Motor!.Handler.Climb!.ClimbResolver = fixture;
+        navigator.ApplyGuidedTrekRequest(fixture.Query(PathAlgorithm.AStar), TrekRate.Fast);
+        // This host supplies each ladder step through the adapter instead of editing the body transform.
+        for (int i = 0; i < 512 && !navigator.PendingTransition.HasValue; i++)
+        {
+            fixture.Trailblazer.Simulate();
+            fixture.Gravitas.Simulate();
+            navigator.Simulate();
+            fixture.Resolve(actor);
+        }
+        var action = navigator.PendingTransition!.Value;
+        Assert.Equal(action.SourcePosition, navigator.FootPosition);
+        int frames = obstructed ? 2 : GravitasLadderScenarioFixture.ActionFrameCount;
+        for (int frame = 1; frame <= frames; frame++)
+        {
+            fixture.Trailblazer.Simulate();
+            fixture.Gravitas.Simulate();
+            var origin = navigator.Position;
+            var target = GravitasLadderScenarioFixture.ActionTarget(frame);
+            Assert.Equal(NavigationGuideStatus.Stale, navigator.Simulate(default, target));
+            Assert.Equal(origin, actor.Body.PositionTransform.WorldPosition);
+            Assert.False(navigator.HasPreparedFrame);
+            Assert.Equal(NavigationGuideStatus.Success, navigator.Simulate(action, target));
+            Assert.Equal(target, actor.Body.PositionTransform.WorldPosition);
+            Assert.Equal(origin, navigator.Position);
+            Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
+            fixture.Resolve(actor);
+            Assert.Equal(actor.Body.Position3d, navigator.Position);
+            Assert.True(navigator.Motor.IsClimbing);
+            Assert.Equal(action, navigator.PendingTransition);
+        }
+
+        if (obstructed)
+        {
+            Assert.True(navigator.Position.Y < Fixed64.Half);
+            Assert.Equal(NavigationGuideStatus.InvalidEnd, navigator.CompletePendingTransition(action));
+            Assert.Equal(action, navigator.PendingTransition);
+            return;
+        }
+        Assert.Equal(action.DestinationPosition, navigator.FootPosition);
+        Assert.Equal(NavigationGuideStatus.Success, navigator.CompletePendingTransition(action));
+        Assert.Equal(NavigationGuideStatus.Stale, navigator.CompletePendingTransition(action));
+    }
 
     [Theory]
     [InlineData(PathAlgorithm.AStar)]

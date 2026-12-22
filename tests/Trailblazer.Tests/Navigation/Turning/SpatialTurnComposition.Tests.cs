@@ -37,11 +37,11 @@ public sealed class SpatialTurnCompositionTests
                 actor.Simulate();
                 // The host stores Y with eight fewer fractional bits and reconstructs positive W.
                 var proposal = actor.ProposedRotation;
-                Assert.Equal(proposal, direct.PrepareTurn(actor.Position, actor.LastPosition, actor.Forward, actor.Rotation));
+                Assert.Equal(proposal, direct.Simulate(actor.Position, actor.LastPosition, actor.Forward, actor.Rotation));
                 var y = Fixed64.FromRaw(proposal.Y.m_rawValue & ~255L);
                 var encoded = new FixedQuaternion(default, y, default, FixedMath.Sqrt(Fixed64.One - y * y));
                 Assert.NotEqual(proposal, encoded);
-                direct.CommitTurn(encoded, acceptedTurnProposal: true);
+                direct.LateSimulate(encoded, acceptedTurnProposal: true);
                 actor.AcceptRotation(encoded, acceptedTurnProposal: true);
                 context.LateSimulate();
                 Assert.Equal(encoded, actor.Rotation);
@@ -85,8 +85,8 @@ public sealed class SpatialTurnCompositionTests
             var moved = GroundOn(Fixed4x4.CreateTransform(Vector3d.Forward, halfTurn, Vector3d.One));
             motor.SyncTraversalState(moved);
             var input = new TrekRequest { Origin = origin, FootPosition = foot, Rate = TrekRate.Stationary };
-            Assert.True(motor.TryTraversal(input, out var move, out var carry, out var delta));
-            var voluntary = turn.PrepareTurn(origin, origin, Vector3d.Forward, input.Rotation,
+            Assert.True(motor.Simulate(input, out var move, out var carry, out var delta));
+            var voluntary = turn.Simulate(origin, origin, Vector3d.Forward, input.Rotation,
                 input.FacingDirection, input.Direction);
             var combined = voluntary * delta;
             var position = origin + move + carry;
@@ -101,8 +101,8 @@ public sealed class SpatialTurnCompositionTests
             Assert.Equal(combined, actor.ProposedRotation);
 
             // Accept the entire motion with the other sign of the same orientation.
-            turn.CommitTurn(-combined);
-            motor.FinalizeTraversal(position, origin, -combined, moved, foot + move + carry, carry);
+            turn.LateSimulate(-combined);
+            motor.LateSimulate(position, origin, -combined, moved, foot + move + carry, carry);
             actor.AcceptRotation(-combined);
             context.LateSimulate();
             Assert.Equal(position, actor.Position);

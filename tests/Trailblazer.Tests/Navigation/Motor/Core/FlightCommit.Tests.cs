@@ -26,7 +26,7 @@ public sealed class FlightCommitTests
 
     private static Vector3d Prepare(NavMotor motor, TrekRequest request)
     {
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         return step;
     }
 
@@ -50,7 +50,7 @@ public sealed class FlightCommitTests
             actor.Handler.Fall.ControlledDescentTerminalSpeed = Fixed64.One;
             actor.Handler.Fall.ControlledDescentDeceleration = (Fixed64)8;
             var step = Prepare(actor, request);
-            actor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+            actor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
             Assert.Equal(jumping, actor.Handler.Jump.IsHoldingJump);
             Assert.Equal(!jumping, actor.IsFalling);
         }
@@ -70,8 +70,8 @@ public sealed class FlightCommitTests
         Assert.Equal(jumping, motor.IsJumping);
         Assert.Equal(jumping, motor.Handler.Jump!.IsHoldingJump);
         Assert.Equal(!jumping, motor.IsFalling);
-        motor.FinalizeTraversal(actual, default, FixedQuaternion.Identity, Air);
-        control.FinalizeTraversal(expected, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(actual, default, FixedQuaternion.Identity, Air);
+        control.LateSimulate(expected, default, FixedQuaternion.Identity, Air);
         Assert.Equal(control.Handler.Fall.IsControlledDescending, motor.Handler.Fall.IsControlledDescending);
         Assert.Equal(control.Handler.Move.FrameVelocity, motor.Handler.Move.FrameVelocity);
         world.LateSimulate();
@@ -86,7 +86,7 @@ public sealed class FlightCommitTests
         Assert.True(flight.Z > Fixed64.Zero);
         Assert.Equal(!jumping, motor.Handler.Fall.IsControlledDescending);
         Assert.Equal(jumping, motor.Handler.Jump.IsHoldingJump);
-        motor.FinalizeTraversal(flight, default, turn.Rotation, Air);
+        motor.LateSimulate(flight, default, turn.Rotation, Air);
         Assert.True(motor.IsFlying);
         Assert.False(motor.InLimbo);
         Assert.False(motor.IsFalling);
@@ -116,7 +116,7 @@ public sealed class FlightCommitTests
         Assert.Throws<InvalidOperationException>(() => motor.SyncTraversalState(Floor));
         Assert.True(motor.HasPendingFlight);
         var clipped = rise / 2;
-        motor.FinalizeTraversal(clipped, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(clipped, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         var speed = clipped * 16;
         motor.Handler.Replace(new MoveLocomotion());
@@ -137,7 +137,7 @@ public sealed class FlightCommitTests
             Assert.Equal(speed, actor.Handler.Move.FrameVelocity);
             var step = Prepare(actor, Flight);
             Assert.Equal(Vector3d.Up * Fixed64.FromFraction(3, 32), step);
-            actor.FinalizeTraversal(clipped + step, clipped, FixedQuaternion.Identity, Air);
+            actor.LateSimulate(clipped + step, clipped, FixedQuaternion.Identity, Air);
             Assert.True(actor.IsFlying);
             actor.SyncTraversalState(Floor);
             Assert.False(actor.IsFlying);
@@ -176,7 +176,7 @@ public sealed class FlightCommitTests
         {
             world.Simulate();
             Prepare(motor, input);
-            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, contact);
+            motor.LateSimulate(default, default, FixedQuaternion.Identity, contact);
             world.LateSimulate();
         }
 
@@ -204,7 +204,7 @@ public sealed class FlightCommitTests
         var motor = new NavMotor(world, Air);
         world.Simulate();
         Prepare(motor, Flight);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         var saved = SerializationUtility.SerializeRecord(motor, memoryPack);
         int starts = 0, stops = 0;
@@ -236,7 +236,7 @@ public sealed class FlightCommitTests
         world.Simulate();
         Prepare(motor, request);
         Assert.True(motor.HasPendingFlight);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity,
+        motor.LateSimulate(default, default, FixedQuaternion.Identity,
             new TrekCondition { Medium = TraversalMedium.Liquid });
         Assert.False(motor.IsFlying);
         Assert.True(motor.Handler.Water!.IsSwimming);
@@ -252,7 +252,7 @@ public sealed class FlightCommitTests
         Assert.False(motor.IsFlying);
         world.Simulate();
         var step = Prepare(motor, Flight);
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.True(motor.IsFlying);
         motor.Handler.Replace(new FlyLocomotion { IsEnabled = false });
@@ -272,12 +272,12 @@ public sealed class FlightCommitTests
         motor.Handler.Fly!.MaxFlyAcceleration = (Fixed64)16;
         world.Simulate();
         Prepare(motor, new TrekRequest());
-        motor.FinalizeTraversal(Vector3d.Up * Fixed64.Quarter, default, FixedQuaternion.Identity, Floor);
+        motor.LateSimulate(Vector3d.Up * Fixed64.Quarter, default, FixedQuaternion.Identity, Floor);
         world.LateSimulate();
 
         world.Simulate();
         Assert.Equal(default, Prepare(motor, new TrekRequest { IsRequestingFlight = true }));
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Floor);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Floor);
         Assert.False(motor.IsFlying);
         world.LateSimulate();
     }
@@ -291,7 +291,7 @@ public sealed class FlightCommitTests
         var motor = new NavMotor(world, Air);
         world.Simulate();
         var down = Prepare(motor, new TrekRequest());
-        motor.FinalizeTraversal(down, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(down, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.True(motor.IsFalling);
 
@@ -300,9 +300,9 @@ public sealed class FlightCommitTests
         Prepare(motor, Flight);
         Assert.True(motor.IsFalling);
         var support = steep ? Ramp : Floor;
-        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(down, down, FixedQuaternion.Identity, support));
+        Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(down, down, FixedQuaternion.Identity, support));
         Assert.False(motor.TraversalInProgress);
-        motor.FinalizeTraversal(down, down, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(down, down, FixedQuaternion.Identity, Air);
         Assert.Equal(support, motor.CurrentState.ToTrekCondition());
         Assert.Equal(Air, motor.CurrentState.PreviousState);
         Assert.False(motor.IsFlying);
@@ -331,7 +331,7 @@ public sealed class FlightCommitTests
         {
             world.Simulate();
             var step = Prepare(motor, new TrekRequest { IsRequestingControlledDescent = true });
-            motor.FinalizeTraversal(position + step, position, FixedQuaternion.Identity, Air);
+            motor.LateSimulate(position + step, position, FixedQuaternion.Identity, Air);
             position += step;
             world.LateSimulate();
         }
@@ -349,12 +349,12 @@ public sealed class FlightCommitTests
         Prepare(motor, Flight);
         if (steep)
         {
-            motor.FinalizeTraversal(default, position, FixedQuaternion.Identity, Ramp);
+            motor.LateSimulate(default, position, FixedQuaternion.Identity, Ramp);
             Assert.True(motor.IsFalling);
         }
         else
         {
-            Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(default, position, FixedQuaternion.Identity, Floor));
+            Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(default, position, FixedQuaternion.Identity, Floor));
             Assert.False(motor.TraversalInProgress);
             Assert.Equal(default, fall.FallStart);
         }
@@ -363,7 +363,7 @@ public sealed class FlightCommitTests
 
         world.Simulate();
         var rise = Prepare(motor, Flight);
-        motor.FinalizeTraversal(rise, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(rise, default, FixedQuaternion.Identity, Air);
         Assert.True(motor.IsFlying);
         Assert.False(fall.IsControlledDescending);
         Assert.Equal(default, fall.FallStart);
@@ -379,7 +379,7 @@ public sealed class FlightCommitTests
         Assert.True(Prepare(motor, Flight).Y > Fixed64.Zero);
         Assert.False(motor.IsFlying);
         Assert.False(motor.Handler.Fly!.IsFlying);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         Assert.True(motor.IsFlying);
         Assert.Equal(default, motor.Handler.Move.FrameVelocity);
         world.LateSimulate();
@@ -394,7 +394,7 @@ public sealed class FlightCommitTests
         var fall = Prepare(motor, Flight);
         Assert.True(motor.IsFlying);
         Assert.True(fall.Y < Fixed64.Zero);
-        motor.FinalizeTraversal(fall, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(fall, default, FixedQuaternion.Identity, Air);
         Assert.False(motor.IsFlying);
         Assert.True(motor.IsFalling);
         world.LateSimulate();

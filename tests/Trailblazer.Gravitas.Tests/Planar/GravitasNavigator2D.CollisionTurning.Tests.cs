@@ -24,15 +24,15 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
             new Guid("1e14fc39-20c2-441f-b232-e6d33a9357a8"), CircleProfile, modules: NavigatorModules.Turning);
         using var second = new GravitasNavigator2D(navigation, CreateCircle(physics, new Vector2d(2, 0)), MapId,
             new Guid("eead115f-4ce3-45b5-80d8-ac31a3bbfa80"), CircleProfile, modules: NavigatorModules.Turning);
-        first.Turning.Settings = second.Turning.Settings = TurnSettings.Immediate;
-        first.HostDisplacement = second.HostDisplacement = _ => Vector2d.Forward * Fixed64.Two;
+        first.Turning!.Settings = second.Turning!.Settings = TurnSettings.Immediate;
+        first.SelectHostDisplacement = second.SelectHostDisplacement = _ => Vector2d.Forward * Fixed64.Two;
 
         Step();
         Assert.Equal(Vector2d.Forward, first.Pose.Center);
         Assert.Equal(new Vector2d(2, 1), second.Pose.Center);
         Assert.False(first.Turning.HasPendingTurn);
         Assert.False(second.Turning.HasPendingTurn);
-        first.HostDisplacement = second.HostDisplacement = null;
+        first.SelectHostDisplacement = second.SelectHostDisplacement = null;
         Step();
         Assert.True(first.Turning.HasPendingTurn);
         Assert.True(second.Turning.HasPendingTurn);
@@ -54,8 +54,8 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         {
             navigation.Simulate();
             physics.Simulate();
-            first.PrepareHostFrameMotion(default);
-            second.PrepareHostFrameMotion(default);
+            first.Simulate(Fixed64.Zero);
+            second.Simulate(Fixed64.Zero);
             if (limitYaw)
             {
                 var blocked = first.Body.Agent.Transform;
@@ -66,8 +66,8 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
                 partial.LocalRotationXZRadians = Fixed64.Pi * Fixed64.Quarter;
             }
             physics.LateSimulate();
-            first.CommitFrameMotion();
-            second.CommitFrameMotion();
+            first.LateSimulate();
+            second.LateSimulate();
             navigation.LateSimulate();
         }
     }
@@ -85,14 +85,14 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         var body = CreateCircle(physics, default);
         using var actor = CreateNavigator(navigation, body, new Guid("d892191f-8c41-415b-8193-a7b93ba82c49"), (Fixed64)16);
         actor.FaceMovement = false;
-        var turn = actor.Turning;
+        var turn = actor.Turning!;
         turn.Settings = TurnSettings.Immediate;
         int checks = 0;
         turn.CanTurnOnCollision = () => { checks++; return true; };
         turn.RequestTurnDirection(Fixed64.Zero, new Vector2d(x, y));
         navigation.Simulate();
         physics.Simulate();
-        actor.PrepareFrameMotion(Vector2d.Forward);
+        actor.Simulate(Vector2d.Forward);
         var transform = body.Agent.Transform;
         // A non-cardinal yaw can round on decode. A half-turn wraps at the seam.
         // Negating either quaternion still represents the requested direction.
@@ -101,7 +101,7 @@ public sealed partial class GravitasNavigator2DAcceptedMotionTests
         else
             transform.LocalRotation = -transform.WorldRotation;
         physics.LateSimulate();
-        actor.CommitFrameMotion();
+        actor.LateSimulate();
         navigation.LateSimulate();
         Assert.Equal(Vector2d.Forward, actor.Pose.Center);
         Assert.True(turn.TargetReached);

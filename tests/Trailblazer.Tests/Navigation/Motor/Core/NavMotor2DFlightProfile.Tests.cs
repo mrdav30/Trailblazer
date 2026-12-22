@@ -57,7 +57,7 @@ public sealed partial class NavMotor2DFlightTests
         Assert.Equal(fly.FrameVelocity, copy.Fly.FrameVelocity);
 
         context.Simulate();
-        other.PrepareFrameMotion(default);
+        other.Simulate(default);
         Assert.Throws<InvalidOperationException>(state.ClearTransientState);
         Assert.Throws<InvalidOperationException>(() => state.IsEnabled = false);
         other.AbortFrameMotion();
@@ -93,10 +93,10 @@ public sealed partial class NavMotor2DFlightTests
             .WithFly(new FlyLocomotion2D(Fixed64.Two, (Fixed64)16, Fixed64.Two));
         var source = new NavMotor2D(context, mode, initial, profile, Capabilities);
         context.Simulate();
-        var request = source.PrepareFrameMotion(Ascend);
+        var request = source.Simulate(Ascend);
         Assert.Equal(Vector2d.Forward * Fixed64.FromFraction(1, 16), request.Target.Center);
         var clipped = new NavigationPose2D(request.Target.Center * Fixed64.Half, default);
-        source.CommitFrameMotion(new NavigationMotionResult2D(clipped, status));
+        source.LateSimulate(new NavigationMotionResult2D(clipped, status));
         context.LateSimulate();
 
         var tuning = profile.WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)16, (Fixed64)3, Fixed64.One));
@@ -200,8 +200,8 @@ public sealed partial class NavMotor2DFlightTests
         var flight = rider.Handler;
         var launch = new TrekRequest2D(Vector2d.Right, true);
         context.Simulate();
-        var jump = jumper.PrepareFrameMotion(launch, Vector2d.Right * Fixed64.Quarter);
-        jumper.CommitFrameMotion(new NavigationMotionResult2D(jump.Target, NavigationSupportStatus.NoSupport));
+        var jump = jumper.Simulate(launch, Vector2d.Right * Fixed64.Quarter);
+        jumper.LateSimulate(new NavigationMotionResult2D(jump.Target, NavigationSupportStatus.NoSupport));
         context.LateSimulate();
         Step(context, rider, launch);
         Step(context, rider, Fly(Vector2d.Zero));

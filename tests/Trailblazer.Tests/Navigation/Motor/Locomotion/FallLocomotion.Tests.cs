@@ -50,9 +50,9 @@ public class FallLocomotionTests : IDisposable
         {
             context.Simulate();
             var request = new TrekRequest { Origin = previous, Rotation = FixedQuaternion.Identity };
-            Assert.True(motor.TryTraversal(request, out _, out _, out _));
+            Assert.True(motor.Simulate(request, out _, out _, out _));
             var position = Vector3d.Up * (Fixed64)elevation;
-            motor.FinalizeTraversal(position, previous, FixedQuaternion.Identity,
+            motor.LateSimulate(position, previous, FixedQuaternion.Identity,
                 landed ? new TrekCondition { Medium = TraversalMedium.Solid } : air);
             previous = position;
             context.LateSimulate();
@@ -81,9 +81,9 @@ public class FallLocomotionTests : IDisposable
         int starts = 0;
         motor.Events.OnStartFall = () => starts++;
         context.Simulate();
-        Assert.True(motor.TryTraversal(new TrekRequest { Rotation = FixedQuaternion.Identity }, out var step, out _, out _));
+        Assert.True(motor.Simulate(new TrekRequest { Rotation = FixedQuaternion.Identity }, out var step, out _, out _));
         Assert.True(step.Y < Fixed64.Zero);
-        motor.FinalizeTraversal(Vector3d.Up * Fixed64.Quarter, default, FixedQuaternion.Identity, air);
+        motor.LateSimulate(Vector3d.Up * Fixed64.Quarter, default, FixedQuaternion.Identity, air);
         context.LateSimulate();
         Assert.True(motor.Handler.Move.FrameVelocity.Y > Fixed64.Zero);
         Assert.False(motor.IsFalling);
@@ -117,9 +117,9 @@ public class FallLocomotionTests : IDisposable
                 Rotation = FixedQuaternion.Identity,
                 IsRequestingControlledDescent = controlled
             };
-            Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+            Assert.True(motor.Simulate(request, out var step, out _, out _));
             Assert.Equal(Vector3d.Down * Fixed64.FromFraction(quarterSpeed, 64), step);
-            motor.FinalizeTraversal(position + step, position, FixedQuaternion.Identity, air);
+            motor.LateSimulate(position + step, position, FixedQuaternion.Identity, air);
             position += step;
             context.LateSimulate();
             Assert.Equal(Fixed64.FromFraction(-quarterSpeed, 4), motor.Handler.Move.FrameVelocity.Y);
@@ -298,9 +298,9 @@ public class FallLocomotionTests : IDisposable
         void Accept(Fixed64 y, TrekCondition contact)
         {
             world.Simulate();
-            Assert.True(motor.TryTraversal(new TrekRequest { Origin = position }, out _, out _, out _));
+            Assert.True(motor.Simulate(new TrekRequest { Origin = position }, out _, out _, out _));
             var next = new Vector3d(default, y, default);
-            motor.FinalizeTraversal(next, position, FixedQuaternion.Identity, contact);
+            motor.LateSimulate(next, position, FixedQuaternion.Identity, contact);
             position = next;
             world.LateSimulate();
         }

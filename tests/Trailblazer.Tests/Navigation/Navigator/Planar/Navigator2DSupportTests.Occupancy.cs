@@ -88,9 +88,9 @@ public sealed partial class Navigator2DSupportTests
         void Commit(Vector2d center)
         {
             context.Simulate();
-            host.PrepareFrameMotion();
+            host.Simulate();
             host.Accept(center, Ground);
-            try { host.CommitFrameMotion(); }
+            try { host.LateSimulate(); }
             finally { context.LateSimulate(); }
         }
     }

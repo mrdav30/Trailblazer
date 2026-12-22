@@ -74,7 +74,7 @@ public sealed class NavMotor2DJumpTests
         Assert.Equal(1, modules.JumpCount);
 
         context.Simulate();
-        other.PrepareFrameMotion(Hold);
+        other.Simulate(Hold);
         context.LateSimulate();
         Assert.Throws<InvalidOperationException>(() => secondJump.IsEnabled = false);
         Assert.Throws<InvalidOperationException>(() => secondMove.ClearTransientState());
@@ -208,11 +208,11 @@ public sealed class NavMotor2DJumpTests
         Step(context, motor, Launch);
         motor.Pose.Center.Y.Should().Be(Fixed64.FromFraction(firstHeight, 16));
         context.Simulate();
-        var step = motor.PrepareFrameMotion(Launch);
+        var step = motor.Simulate(Launch);
         step.Target.Center.Y.Should().Be(Fixed64.FromFraction(requestedHeight, 16));
         // The host accepts exactly the remaining upward motion after gravity.
         var pose = new NavigationPose2D(Vector2d.Forward * Fixed64.FromFraction(acceptedHeight, 16), default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
+        motor.LateSimulate(new NavigationMotionResult2D(pose, NavigationSupportStatus.NoSupport));
         context.LateSimulate();
         motor.Handler.JumpCount.Should().Be(1);
         motor.Handler.IsCoolingDown.Should().BeFalse();
@@ -347,10 +347,10 @@ public sealed class NavMotor2DJumpTests
         motor.Velocity.Should().Be(new Vector2d(-3, 4));
         motor.Handler.MoveVelocity.Should().Be(Vector2d.Zero);
         context.Simulate();
-        var target = motor.PrepareFrameMotion(Launch).Target;
+        var target = motor.Simulate(Launch).Target;
         (target.Center - motor.Pose.Center).Should().Be(new Vector2d(-6, 7) * context.DeltaTime);
         var clipped = new NavigationPose2D(new Vector2d(motor.Pose.Center.X, target.Center.Y), default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(clipped, NavigationSupportStatus.NoSupport));
+        motor.LateSimulate(new NavigationMotionResult2D(clipped, NavigationSupportStatus.NoSupport));
         context.LateSimulate();
         Step(context, motor, default);
         motor.Velocity.Should().Be(new Vector2d(0, 6));
@@ -410,12 +410,12 @@ public sealed class NavMotor2DJumpTests
         for (int i = 1; i <= 3; i++)
         {
             context.Simulate();
-            var expected = source.PrepareFrameMotion(Hold).Target;
-            var actual = target.PrepareFrameMotion(Hold).Target;
+            var expected = source.Simulate(Hold).Target;
+            var actual = target.Simulate(Hold).Target;
             actual.Should().Be(expected);
             var result = new NavigationMotionResult2D(actual, NavigationSupportStatus.NoSupport);
-            source.CommitFrameMotion(result);
-            target.CommitFrameMotion(result);
+            source.LateSimulate(result);
+            target.LateSimulate(result);
             context.LateSimulate();
             target.Handler.IsHoldingJump.Should().Be(i <= 2);
             target.Pose.Should().Be(source.Pose);
@@ -451,7 +451,7 @@ public sealed class NavMotor2DJumpTests
         context.Forces.GravityForce = (Fixed64)8;
         var motor = Create(context, JumpLocomotion2D.Default);
         context.Simulate();
-        motor.PrepareFrameMotion(Launch);
+        motor.Simulate(Launch);
         motor.AbortFrameMotion();
         context.LateSimulate();
         motor.Handler.IsCoolingDown.Should().BeFalse();
@@ -504,8 +504,8 @@ public sealed class NavMotor2DJumpTests
     private static void Step(TrailblazerWorldContext context, NavMotor2D motor, TrekRequest2D input)
     {
         context.Simulate();
-        var target = motor.PrepareFrameMotion(input).Target;
-        motor.CommitFrameMotion(target.Center.Y <= Fixed64.Zero
+        var target = motor.Simulate(input).Target;
+        motor.LateSimulate(target.Center.Y <= Fixed64.Zero
             ? Floor(new Vector2d(target.Center.X, Fixed64.Zero))
             : new NavigationMotionResult2D(target, NavigationSupportStatus.NoSupport));
         context.LateSimulate();

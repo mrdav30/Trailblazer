@@ -19,12 +19,12 @@ public sealed partial class Navigator2DSupportTests
         using var source = new Host(world, modules: NavigatorModules.Turning);
         using var restored = new Host(replay, modules: NavigatorModules.Turning);
         var right = Vector2d.Right;
-        source.Turning.CanTurn = false;
+        source.Turning!.CanTurn = false;
         source.Turning.RequestTurnDirection(right, -right);
         world.Simulate();
-        source.PrepareFrameMotion();
+        source.Simulate();
         source.Accept(right * Fixed64.Quarter, null);
-        source.CommitFrameMotion();
+        source.LateSimulate();
         world.LateSimulate();
         replay.Simulate();
         replay.LateSimulate();
@@ -33,7 +33,7 @@ public sealed partial class Navigator2DSupportTests
         restored.NotifyCollision();
         Step(right, pending: true);
 
-        source.Turning.CanTurn = restored.Turning.CanTurn = true;
+        source.Turning.CanTurn = restored.Turning!.CanTurn = true;
         source.Turning.CanTurnOnCollision = restored.Turning.CanTurnOnCollision = () => false;
         Step(-right, pending: false);
         Step(-right, pending: false); // Veto while stationary and facing left.
@@ -63,7 +63,7 @@ public sealed partial class Navigator2DSupportTests
             Assert.Equal(source.Pose, restored.Pose);
             Assert.Equal(Fixed64.Zero, restored.Pose.RotationRadians);
             Assert.Equal(pending, source.Turning.HasPendingTurn);
-            Assert.Equal(pending, restored.Turning.HasPendingTurn);
+            Assert.Equal(pending, restored.Turning!.HasPendingTurn);
         }
     }
 }

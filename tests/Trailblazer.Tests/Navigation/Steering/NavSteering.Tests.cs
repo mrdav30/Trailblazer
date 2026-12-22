@@ -42,7 +42,7 @@ public class NavSteeringTests : IDisposable
         var steer = new TestableNavSteering();
         steer.ForceMissingRequestState(new Vector3d(2, 0, 0));
 
-        Vector3d heading = steer.GetHeading(agent, out _);
+        Vector3d heading = steer.Simulate(agent, out _);
 
         heading.Should().Be(Vector3d.Zero);
         steer.ShouldMove.Should().BeFalse();
@@ -59,7 +59,7 @@ public class NavSteeringTests : IDisposable
         bool arrived = false;
         steer.Events.OnArrive += () => arrived = true;
 
-        Vector3d heading = steer.GetHeading(agent, out NavigationTransitionInstruction? pending);
+        Vector3d heading = steer.Simulate(agent, out NavigationTransitionInstruction? pending);
 
         heading.Should().Be(Vector3d.Zero);
         pending.Should().BeNull();
@@ -75,7 +75,7 @@ public class NavSteeringTests : IDisposable
         var steer = new SequencedPathValidationNavSteering(false);
         steer.ApplyPathQuery(CreateSurfaceQuery());
 
-        Vector3d heading = steer.GetHeading(agent, out NavigationTransitionInstruction? pending);
+        Vector3d heading = steer.Simulate(agent, out NavigationTransitionInstruction? pending);
 
         heading.Should().Be(Vector3d.Zero);
         pending.Should().BeNull();
@@ -91,7 +91,7 @@ public class NavSteeringTests : IDisposable
         var steer = new SessionEndingPathValidationNavSteering();
         steer.ApplyPathQuery(CreateSurfaceQuery());
 
-        Action resolveHeading = () => steer.GetHeading(agent, out _);
+        Action resolveHeading = () => steer.Simulate(agent, out _);
 
         resolveHeading.Should().NotThrow();
         steer.ShouldMove.Should().BeFalse();
@@ -358,7 +358,7 @@ public class NavSteeringTests : IDisposable
             owner.Speed,
             owner.Radius,
             owner.GlobalId);
-        Vector3d heading = ownerSteering.GetHeading(owner, out _);
+        Vector3d heading = ownerSteering.Simulate(owner, out _);
 
         combined.Should().Be(Vector3d.Right * cohesion,
             "the regression requires group forces to oppose the selected path heading");
@@ -375,7 +375,7 @@ public class NavSteeringTests : IDisposable
             Velocity = Vector3d.Right,
             Speed = Fixed64.One
         };
-        var neighbor = new ZeroRadiusSteerAgent(Vector3d.Right);
+        var neighbor = new Neighbor(Vector3d.Right, Fixed64.Zero);
         TestWorld.World.TryGetGrid(neighbor.Position, out VoxelGrid? grid).Should().BeTrue();
         grid!.TryAddVoxelOccupant(neighbor).Should().BeTrue();
         var steer = new NavSteering(TestWorld.Context);
@@ -389,6 +389,45 @@ public class NavSteeringTests : IDisposable
 
         force.Should().Be(Vector3d.Zero);
         grid!.TryRemoveVoxelOccupant(neighbor).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AlignmentUsesOnlyRegisteredNeighborBodiesAndTheirCommittedVelocity()
+    {
+        var owner = new MockSteerAgent();
+        var peer = new MockSteerAgent(Vector3d.Right) { Velocity = Vector3d.Left };
+        var steering = new NavSteering(TestWorld.Context)
+        {
+            GroupFactor = (Fixed64)4,
+            BehaviorWeights = new GroupBehaviorWeights { Alignment = Fixed64.One }
+        };
+        var peerSteering = new NavSteering(TestWorld.Context);
+        var query = CreateSurfaceQuery();
+        steering.ApplyPathQuery(query, groupId: 7);
+        peerSteering.ApplyPathQuery(query, groupId: 7);
+        steering.PrewarmMovementGroup(owner);
+        peerSteering.PrewarmMovementGroup(peer);
+
+        // The route and the registered body can belong to different host objects.
+        var body = new Neighbor(peer.Position, peer.Radius) { GlobalId = peer.GlobalId, Velocity = Vector3d.Forward };
+        var scenery = new NonSteeringOccupant(Vector3d.Right * Fixed64.Half);
+        Assert.True(TestWorld.World.TryGetGrid(owner.Position, out var grid));
+        Assert.NotNull(grid);
+        Assert.True(grid.TryAddVoxelOccupant(scenery));
+        Assert.Equal(Vector3d.Zero, Align(owner.GlobalId));
+        Assert.True(grid.TryAddVoxelOccupant(body));
+        Assert.Equal(Vector3d.Forward, Align(owner.GlobalId));
+        Assert.Equal(Vector3d.Zero, Align(peer.GlobalId));
+        body.Velocity = Vector3d.Backward;
+        Assert.Equal(Vector3d.Backward, Align(owner.GlobalId));
+        Assert.True(grid.TryRemoveVoxelOccupant(body));
+        Assert.Equal(Vector3d.Zero, Align(owner.GlobalId));
+        Assert.True(grid.TryRemoveVoxelOccupant(scenery));
+        peerSteering.StopMove();
+        steering.StopMove();
+
+        Vector3d Align(Guid id) => steering.ComputeCombinedSteering(
+            owner.Position, Vector3d.Right, Fixed64.One, owner.Radius, id);
     }
 
     [Fact]
@@ -692,7 +731,7 @@ public class NavSteeringTests : IDisposable
             out _).Should().BeTrue();
 
         var neighbors = new MockSteerAgent?[32];
-        var results = new SwiftList<ISteer>();
+        var results = new SwiftList<ISteeringNeighbor>();
         var scratch = new GridScanScratch();
 
         for (int i = 0; i < neighbors.Length; i++)
@@ -714,7 +753,7 @@ public class NavSteeringTests : IDisposable
 
         try
         {
-            GridScanManager.ScanRadiusInto<ISteer>(world, new Vector3d(4, 0, 2), (Fixed64)5, results, scratch);
+            GridScanManager.ScanRadiusInto<ISteeringNeighbor>(world, new Vector3d(4, 0, 2), (Fixed64)5, results, scratch);
 
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -724,7 +763,7 @@ public class NavSteeringTests : IDisposable
             long allocated = AllocationTestUtility.MeasureAllocatedBytes(() =>
             {
                 for (int i = 0; i < iterations; i++)
-                    GridScanManager.ScanRadiusInto<ISteer>(world, new Vector3d(4, 0, 2), (Fixed64)5, results, scratch);
+                    GridScanManager.ScanRadiusInto<ISteeringNeighbor>(world, new Vector3d(4, 0, 2), (Fixed64)5, results, scratch);
             });
 
             allocated.Should().BeLessThan(512);
@@ -815,7 +854,7 @@ public class NavSteeringTests : IDisposable
 
         var agent = new MockSteerAgent();
         for (int i = 0; i < TestWorld.Context.FrameRate / 8; i++)
-            steer.GetHeading(agent, out _);
+            steer.Simulate(agent, out _);
 
         steer.CanAutoStop.Should().BeTrue();
     }
@@ -1035,7 +1074,7 @@ public class NavSteeringTests : IDisposable
         Vector3d startedDirection = Vector3d.Zero;
         steer.Events.OnStartTraversal += direction => startedDirection = direction;
 
-        steer.GetHeading(agent, out _).Should().Be(Vector3d.Zero);
+        steer.Simulate(agent, out _).Should().Be(Vector3d.Zero);
         startedDirection.Should().Be(Vector3d.Zero);
     }
 
@@ -1147,14 +1186,14 @@ public class NavSteeringTests : IDisposable
         for (int frame = 0; frame < TestWorld.Context.FrameRate / 4; frame++)
         {
             TestWorld.Context.Simulate();
-            steer.GetHeading(agent, out NavigationTransitionInstruction? pending).Should().Be(Vector3d.Right);
+            steer.Simulate(agent, out NavigationTransitionInstruction? pending).Should().Be(Vector3d.Right);
             pending.Should().BeNull();
             steer.ApproachTarget.Should().Be(entry);
             steer.HasNavigationGuidance.Should().BeTrue();
         }
 
         TestWorld.Context.Simulate();
-        steer.GetHeading(agent, out NavigationTransitionInstruction? retryTransition).Should().Be(Vector3d.Zero);
+        steer.Simulate(agent, out NavigationTransitionInstruction? retryTransition).Should().Be(Vector3d.Zero);
         retryTransition.Should().BeNull();
         steer.ShouldMove.Should().BeTrue();
         steer.PathRetryRequested.Should().BeTrue();
@@ -1165,7 +1204,7 @@ public class NavSteeringTests : IDisposable
         agent.Speed = agent.StuckThresholdSpeed;
         agent.Acceleration = Vector3d.Right * (Fixed64)64;
         TestWorld.Context.Simulate();
-        steer.GetHeading(agent, out NavigationTransitionInstruction? reacquiredTransition).Should().Be(Vector3d.Right);
+        steer.Simulate(agent, out NavigationTransitionInstruction? reacquiredTransition).Should().Be(Vector3d.Right);
         reacquiredTransition.Should().BeNull();
         steer.PathRetryRequested.Should().BeFalse();
         steer.HasNavigationGuidance.Should().BeTrue();
@@ -1198,7 +1237,7 @@ public class NavSteeringTests : IDisposable
 
         int frameCount = 0;
         while (steer.ShouldMove && frameCount++ < 64)
-            steer.GetHeading(agent, out _);
+            steer.Simulate(agent, out _);
 
         frameCount.Should().BeLessThanOrEqualTo(64);
         steer.IsAtDestination.Should().BeFalse();
@@ -1477,29 +1516,14 @@ public class NavSteeringTests : IDisposable
         }
     }
 
-    private sealed class ZeroRadiusSteerAgent : ISteer
+    private sealed class Neighbor(Vector3d position, Fixed64 radius) : ISteeringNeighbor
     {
-        public ZeroRadiusSteerAgent(Vector3d position) => Position = position;
-
-        public Guid GlobalId { get; } =
+        public Guid GlobalId { get; init; } =
             new("40000000-0000-0000-0000-000000000001");
 
-        public Vector3d Position { get; }
-
-        public Vector3d Velocity => Vector3d.Zero;
-
-        public Fixed64 Speed => Fixed64.Zero;
-
-        public Vector3d Acceleration => Vector3d.Zero;
-
-        public Fixed64 StuckThresholdSpeed => Fixed64.Zero;
-
-        public NavigationAgentProfile NavigationProfile => PathTestFactory.DefaultNavigationProfile;
-
-        public KinematicBodyShape BodyShape => default;
-
-        public Fixed64 Radius => Fixed64.Zero;
-
+        public Vector3d Position => position;
+        public Vector3d Velocity { get; set; }
+        public Fixed64 Radius => radius;
         public byte OccupantGroupId => 1;
     }
 }

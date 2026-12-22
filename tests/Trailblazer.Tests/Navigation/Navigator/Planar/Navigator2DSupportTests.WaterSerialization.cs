@@ -38,15 +38,15 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(Vector2d.Zero, target.Pose.Center);
 
         SerializationUtility.PopulateRecord(target, saved, memoryPack);
-        Assert.Null(target.Motor.CurrentState.WaterContact);
+        Assert.Null(target.Motor!.CurrentState.WaterContact);
         Assert.Null(target.Motor.CurrentState.PreviousState);
         Assert.Equal(TraversalMedium.Unknown, target.Motor.CurrentState.Medium);
         targetContext.Simulate();
-        target.PrepareFrameMotion(input);
+        target.Simulate(input);
         Assert.Equal(target.Pose.Center.X, target.Request.Target.Center.X);
         Assert.True(target.Request.Target.Center.Y < target.Pose.Center.Y);
         target.Result = new NavigationMotionResult2D(target.Request.Target, NavigationSupportStatus.NoSupport);
-        target.CommitFrameMotion();
+        target.LateSimulate();
         targetContext.LateSimulate();
         var water = target.Motor.Handler.Water!;
         Assert.False(water.IsSwimming);
@@ -67,7 +67,7 @@ public sealed partial class Navigator2DSupportTests
         target.RefreshSupport();
         SwimStep(sourceContext, source);
         SwimStep(targetContext, target);
-        Assert.Equal(source.Motor.CurrentState.ToTrekCondition(), target.Motor.CurrentState.ToTrekCondition());
+        Assert.Equal(source.Motor!.CurrentState.ToTrekCondition(), target.Motor.CurrentState.ToTrekCondition());
         Assert.Equal(source.Motor.CurrentState.PreviousState, target.Motor.CurrentState.PreviousState);
         Assert.True(target.Motor.CurrentState.WasSubmerged);
         Assert.Equal(source.Pose, target.Pose);
@@ -79,9 +79,9 @@ public sealed partial class Navigator2DSupportTests
         void SwimStep(TrailblazerWorldContext context, Host host)
         {
             context.Simulate();
-            host.PrepareFrameMotion(input);
+            host.Simulate(input);
             host.Result = InPool(host.Request.Target);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
 

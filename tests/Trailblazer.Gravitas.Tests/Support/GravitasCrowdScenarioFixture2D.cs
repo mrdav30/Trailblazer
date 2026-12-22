@@ -84,7 +84,7 @@ internal sealed class GravitasCrowdScenarioFixture2D : IDisposable
         Navigation.Simulate();
         Physics.Simulate();
         foreach (var navigator in Navigators)
-            navigator.PrepareFrameMotion();
+            navigator.Simulate();
     }
 
     internal void Resolve(bool invalidateView = false)
@@ -94,7 +94,7 @@ internal sealed class GravitasCrowdScenarioFixture2D : IDisposable
             new Vector3d(-99, 0, -99)), out _))
             throw new InvalidOperationException("Crowd topology change failed.");
         foreach (var navigator in Navigators)
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
         Navigation.LateSimulate();
     }
 

@@ -50,6 +50,10 @@ public partial class NavSteering
             ChronicleGuard.ThrowIfTrue(_standaloneActorId != staged._standaloneActorId
                 || _currentQuery.Value.Agent != staged._currentQuery.Value.Agent,
                 message: "An active steering session requires the same actor and profile.");
+        if (!staged._currentQuery.HasValue)
+            ReleaseActor();
+        else if (!_currentQuery.HasValue)
+            _context!.Navigation.NavigatorIds.Reserve(staged._standaloneActorId);
         RestoreValidatedSteering(staged, staged._currentQuery);
     }
 

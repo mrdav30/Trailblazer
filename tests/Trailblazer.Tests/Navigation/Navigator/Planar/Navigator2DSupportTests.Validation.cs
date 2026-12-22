@@ -133,7 +133,7 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         host.OnCarrier = context.Reset;
         context.Simulate();
-        host.Invoking(h => h.PrepareFrameMotion(Vector2d.Zero)).Should().Throw<InvalidOperationException>();
+        host.Invoking(h => h.Simulate(Vector2d.Zero)).Should().Throw<InvalidOperationException>();
         host.Request.Frame.Should().Be(0);
     }
 
@@ -144,21 +144,21 @@ public sealed partial class Navigator2DSupportTests
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter, Fixed64.Zero,
             Fixed64.Zero, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
         using var host = new Host(context, profile, NavigationMotorSettings2D.TopDown((Fixed64)4));
-        host.Turning.Settings = TurnSettings.AngularSpeed((Fixed64)4);
+        host.Turning!.Settings = TurnSettings.AngularSpeed((Fixed64)4);
         context.Simulate();
-        host.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right, false, Vector2d.Forward));
+        host.Simulate(new TrekRequest2D(Vector2d.Right, false, Vector2d.Forward));
         host.Request.Target.RotationRadians.Should().Be(Fixed64.Quarter);
         host.Pose.RotationRadians.Should().Be(Fixed64.Zero);
         host.Result = new NavigationMotionResult2D(new NavigationPose2D(host.Request.Target.Center, Fixed64.FromFraction(1, 8)),
             NavigationSupportStatus.NotApplicable);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.Facing.Should().Be(Vector2d.Rotate(Vector2d.Right, Fixed64.FromFraction(1, 8)));
         host.SupportStatus.Should().Be(NavigationSupportStatus.NotApplicable);
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         host.Accept(host.Pose.Center, Ground);
-        host.Invoking(h => h.CommitFrameMotion()).Should().Throw<ArgumentException>();
+        host.Invoking(h => h.LateSimulate()).Should().Throw<ArgumentException>();
         Action create = () => new Host(context, profile, NavigationMotorSettings2D.SideView(Fixed64.Zero));
         create.Should().Throw<ArgumentException>();
         create = () => new Host(context, profile, NavigationMotorSettings2D.SideView(Fixed64.Zero, Fixed64.One));
@@ -204,8 +204,8 @@ public sealed partial class Navigator2DSupportTests
         create.Should().Throw<ArgumentException>();
         using var host = new Host(context);
         context.Simulate();
-        host.Invoking(h => h.PrepareFrameMotion(new TrekRequest2D(null, false, Vector2d.Zero)))
+        host.Invoking(h => h.Simulate(new TrekRequest2D(null, false, Vector2d.Zero)))
             .Should().Throw<ArgumentException>();
-        host.Invoking(h => h.PrepareFrameMotion(new Vector2d(2, 0))).Should().Throw<ArgumentException>();
+        host.Invoking(h => h.Simulate(new Vector2d(2, 0))).Should().Throw<ArgumentException>();
     }
 }

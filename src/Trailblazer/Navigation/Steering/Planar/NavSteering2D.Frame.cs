@@ -27,11 +27,25 @@ public sealed partial class NavSteering2D
     /// <summary>Whether an accepted result or abort is due for this step.</summary>
     public bool HasPreparedStep { get; private set; }
 
+    internal bool SamplingGround { get; set; }
+
+    internal void BeginGroundStep(TrailblazerWorldContext context)
+    {
+        EnsureIdle();
+        ChronicleGuard.ThrowIfArgument(!ReferenceEquals(context, _context), nameof(context),
+            "The steering session and motor must share a world.");
+        ChronicleGuard.ThrowIfTrue((CurrentMedium != TraversalMedium.Solid) | _heldTransition.HasValue,
+            message: "Use an ordinary Solid step outside of a pending transition.");
+        BeginStep();
+    }
+
+    internal void SetGroundTarget(Vector2d target) => _target = target;
+
     /// <summary>Samples one leg and returns the absolute target reachable within maxDistance world units.</summary>
     /// <remarks>Call after Simulate. Zero travel can still expose an aiming direction or accept an
     /// occupied anchor. Supply current flight permission for Gas. For nonzero side-view platform
     /// travel, set carried and resolve that displacement yourself. Commit even when stationary.</remarks>
-    public Vector2d PrepareStep(Fixed64 maxDistance, bool canFly = false, bool carried = false)
+    public Vector2d Simulate(Fixed64 maxDistance, bool canFly = false, bool carried = false)
     {
         EnsureIdle();
         ChronicleGuard.ThrowIfArgumentOutOfRange(maxDistance < Fixed64.Zero, actualValue: null, nameof(maxDistance));
@@ -65,7 +79,7 @@ public sealed partial class NavSteering2D
     }
 
     /// <summary>Commits the accepted pose and support. A blocked step preserves the remaining route.</summary>
-    public void CommitStep(in NavigationMotionResult2D result)
+    public void LateSimulate(in NavigationMotionResult2D result)
     {
         EnsureStandalone();
         ChronicleGuard.ThrowIfTrue(!HasPreparedStep || !_context.MatchesMotionFrame(_frame, _clock, _worldReset),

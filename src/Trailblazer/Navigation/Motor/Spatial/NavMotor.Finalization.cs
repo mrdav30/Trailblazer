@@ -37,7 +37,7 @@ public partial class NavMotor
     /// included in the positions. Excluded from the jump test. If the entire target was accepted,
     /// omitting this argument infers the returned carrier travel. Report clipped carry explicitly, including zero.</param>
     /// <exception cref="System.InvalidOperationException">The pending frame is stale or a traversal callback is still executing.</exception>
-    public void FinalizeTraversal(
+    public void LateSimulate(
         Vector3d newPosition,
         Vector3d lastPosition,
         FixedQuaternion newRotation,

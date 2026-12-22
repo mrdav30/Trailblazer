@@ -35,7 +35,7 @@ public abstract partial class Navigator2D
     /// <summary>Maps the suggested displacement to the host's requested travel for a motorless frame.</summary>
     /// <remarks>Called once before ordinary submission. Without guidance the suggestion is zero.
     /// A null callback accepts the suggestion. The host owns clearance for any deviation.</remarks>
-    public Func<Vector2d, Vector2d>? HostDisplacement
+    public Func<Vector2d, Vector2d>? SelectHostDisplacement
     {
         get => _host?.Displacement;
         set
@@ -51,11 +51,11 @@ public abstract partial class Navigator2D
     /// <remarks>Omit the motor at construction. The distance limits guided travel in world units.
     /// Supply current flight permission for Gas. For nonzero side-view carry, set carried and
     /// include the actual carrier travel in the host's displacement.</remarks>
-    public void PrepareHostFrameMotion(Fixed64 maxDistance, Vector2d? facing = null, bool canFly = false, bool carried = false)
+    public void Simulate(Fixed64 maxDistance, Vector2d? facing = null, bool canFly = false, bool carried = false)
     {
         EnsureIdle();
         if (_host == null)
-            throw new InvalidOperationException("Use PrepareFrameMotion with an installed motor.");
+            throw new InvalidOperationException("Use Simulate with an installed motor.");
         ChronicleGuard.ThrowIfArgumentOutOfRange(maxDistance < Fixed64.Zero, actualValue: null, nameof(maxDistance));
         RequireTurningFor(facing);
         if (facing.HasValue)

@@ -76,9 +76,9 @@ public sealed class NavMotorApproachTests : IDisposable
             context.Simulate();
             spatial.Motor.SetVelocity(Vector3d.Right * planar.Velocity.X);
             var expected = Traverse(spatial, CreateRequest(spatial, Vector3d.Right * sign));
-            var request = planar.PrepareFrameMotion(new TrekRequest2D(Vector2d.Right * (Fixed64)sign, false));
+            var request = planar.Simulate(new TrekRequest2D(Vector2d.Right * (Fixed64)sign, false));
             (request.Target.Center - planar.Pose.Center).Should().Be(Vector2d.Right * expected.Move.X);
-            planar.CommitFrameMotion(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NotApplicable));
+            planar.LateSimulate(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NotApplicable));
             context.LateSimulate();
         }
     }
@@ -238,8 +238,8 @@ public sealed class NavMotorApproachTests : IDisposable
         Vector3d target = request.FootPosition!.Value + Vector3d.Right * remaining;
 
         var expected = Traverse(unbounded, request);
-        Assert.True(bounded.Motor.TryTraversal(request, target, out var actual, out _, out _));
-        bounded.Motor.FinalizeTraversal(bounded.Position + actual, bounded.Position, bounded.Rotation, bounded.FrameCondition);
+        Assert.True(bounded.Motor.Simulate(request, target, out var actual, out _, out _));
+        bounded.Motor.LateSimulate(bounded.Position + actual, bounded.Position, bounded.Rotation, bounded.FrameCondition);
 
         bounded.Motor.Handler.IsInControl.Should().BeFalse();
         bounded.Motor.Handler.Slide!.IsSliding.Should().BeTrue();
@@ -257,8 +257,8 @@ public sealed class NavMotorApproachTests : IDisposable
         Vector3d target = request.FootPosition!.Value + Vector3d.Right * remaining;
 
         var expected = Traverse(unbounded, request);
-        Assert.True(bounded.Motor.TryTraversal(request, target, out var actual, out _, out _));
-        bounded.Motor.FinalizeTraversal(bounded.Position + actual, bounded.Position, bounded.Rotation, bounded.FrameCondition);
+        Assert.True(bounded.Motor.Simulate(request, target, out var actual, out _, out _));
+        bounded.Motor.LateSimulate(bounded.Position + actual, bounded.Position, bounded.Rotation, bounded.FrameCondition);
 
         bounded.Motor.InLimbo.Should().BeTrue();
         bounded.Motor.Handler.IsInControl.Should().BeFalse();
@@ -368,7 +368,7 @@ public sealed class NavMotorApproachTests : IDisposable
 
         Vector3d controlled = Traverse(noEnvironment, request).Move;
         Vector3d total = Traverse(unbounded, request).Move;
-        Assert.True(bounded.Motor.TryTraversal(request, target, out var actual, out _, out _));
+        Assert.True(bounded.Motor.Simulate(request, target, out var actual, out _, out _));
         bounded.Motor.HasPendingFlight.Should().Be(flying);
         bounded.Motor.IsFlying.Should().BeFalse();
         bounded.Motor.Handler.Water!.IsSwimming.Should().Be(!flying);
@@ -404,9 +404,9 @@ public sealed class NavMotorApproachTests : IDisposable
         request.IsRequestingClimb = true;
         foreach (MockMotorAgent agent in new[] { unbounded, bounded })
         {
-            agent.Motor.TryTraversal(request, out var move, out _, out _).Should().BeTrue();
+            agent.Motor.Simulate(request, out var move, out _, out _).Should().BeTrue();
             move.Y.Should().BeGreaterThan(Fixed64.Zero);
-            agent.Motor.FinalizeTraversal(agent.Position, agent.Position, FixedQuaternion.Identity, agent.FrameCondition);
+            agent.Motor.LateSimulate(agent.Position, agent.Position, FixedQuaternion.Identity, agent.FrameCondition);
         }
         climbStarts.Should().Be(2);
         Fixed64 remaining = Fixed64.FromFraction(1, 64);
@@ -535,8 +535,8 @@ public sealed class NavMotorApproachTests : IDisposable
             Vector3d platform;
             FixedQuaternion rotation;
             bool opened = approachTarget.HasValue
-                ? agent.Motor.TryTraversal(request, approachTarget, out movement, out platform, out rotation)
-                : agent.Motor.TryTraversal(request, out movement, out platform, out rotation);
+                ? agent.Motor.Simulate(request, approachTarget, out movement, out platform, out rotation)
+                : agent.Motor.Simulate(request, out movement, out platform, out rotation);
             opened.Should().BeTrue();
             return (movement, platform, rotation);
         }

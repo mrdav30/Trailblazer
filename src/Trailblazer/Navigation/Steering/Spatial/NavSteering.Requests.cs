@@ -34,7 +34,7 @@ public partial class NavSteering
     /// <remarks>
     /// Give each actor its own steering instance. Use the same nonempty global ID and exact
     /// profile for every heading and transition. No occupancy registration is required.
-    /// A nonnegative group ID opts into coordinated movement. Call <see cref="GetHeading"/>
+    /// A nonnegative group ID opts into coordinated movement. Call <see cref="Simulate"/>
     /// each fixed step with the latest accepted state and <see cref="StopMove"/> before teardown.
     /// A Navigator starts its own treks through its controller API.
     /// </remarks>
@@ -44,9 +44,14 @@ public partial class NavSteering
         ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
         var profile = vessel.NavigationProfile;
         profile.Validate(nameof(vessel));
-        ValidateGuidedQuery(query, profile, FootPosition(vessel), medium);
+        ValidateGuidedQuery(query, profile, FootPosition(vessel, profile.Shape), medium);
         ValidateActor(vessel, profile);
-        _standaloneActorId = vessel.GlobalId;
+        if (_standaloneActorId == Guid.Empty)
+        {
+            var id = vessel.GlobalId;
+            _context!.Navigation.NavigatorIds.Reserve(id);
+            _standaloneActorId = id;
+        }
         ApplyPathQuery(query, groupId);
     }
 
@@ -68,9 +73,10 @@ public partial class NavSteering
         ChronicleGuard.ThrowIfNull(vessel, nameof(vessel));
         ChronicleGuard.ThrowIfArgument(_navigator != null && !ReferenceEquals(_navigator, vessel),
             nameof(vessel), "Only the owning Navigator may supply actor state to an installed session.");
-        if (_standaloneActorId != Guid.Empty && _currentQuery.HasValue)
+        // A standalone reservation spans exactly one active trek, including replacements.
+        if (_standaloneActorId != Guid.Empty)
         {
-            ValidateActor(vessel, _currentQuery.Value.Agent);
+            ValidateActor(vessel, _currentQuery!.Value.Agent);
             ResolveContext();
         }
     }
@@ -78,15 +84,14 @@ public partial class NavSteering
     private void ValidateActor(ISteer vessel, in NavigationAgentProfile profile)
     {
         ChronicleGuard.ThrowIfArgument(vessel.GlobalId == Guid.Empty
-            || (_standaloneActorId != Guid.Empty && _currentQuery.HasValue && _standaloneActorId != vessel.GlobalId),
+            || (_standaloneActorId != Guid.Empty && _standaloneActorId != vessel.GlobalId),
             nameof(vessel), "Use the same nonempty actor ID throughout a trek.");
-        ChronicleGuard.ThrowIfArgument(vessel.NavigationProfile != profile
-            || vessel.BodyShape != profile.Shape || vessel.Radius != profile.Shape.Radius,
-            nameof(vessel), "The actor's profile, shape and radius must match its trek.");
+        ChronicleGuard.ThrowIfArgument(vessel.NavigationProfile != profile,
+            nameof(vessel), "The actor's profile must match its trek.");
     }
 
-    private static Vector3d FootPosition(ISteer vessel) =>
-        vessel.Position + Vector3d.Down * vessel.BodyShape.RootToFootOffsetY;
+    private static Vector3d FootPosition(ISteer vessel, in KinematicBodyShape shape) =>
+        vessel.Position + Vector3d.Down * shape.RootToFootOffsetY;
 
     #region Public Interface
 
@@ -171,9 +176,7 @@ public partial class NavSteering
 
     private void ReleaseGroup()
     {
-        RemoveMovementGroupSession();
-        _movementGroupSession.GroupId = -1;
-        _movementGroupSession.GroupIndex = -1;
+        ResetMovementGroupSession();
         _destination = _requestedDestination;
     }
 
@@ -183,7 +186,7 @@ public partial class NavSteering
     /// <remarks>
     /// Call this after loading multiple grouped steering sessions when you want the coordinator warmed
     /// before the next simulation frame. If it is skipped, grouped steering will still recover lazily
-    /// during <see cref="GetHeading"/>.
+    /// during <see cref="Simulate"/>.
     /// </remarks>
     /// <param name="vessel">The owning Navigator or the standalone actor whose position, radius and ID seed the coordinator.</param>
     public void PrewarmMovementGroup(ISteer vessel)
@@ -199,7 +202,7 @@ public partial class NavSteering
             vessel.GlobalId,
             _requestedDestination,
             vessel.Position,
-            vessel.Radius);
+            vessel.NavigationProfile.Shape.Radius);
     }
 
     #endregion

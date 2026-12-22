@@ -33,23 +33,23 @@ public sealed partial class Navigator2DSupportTests
             Assert.Equal(NavigationGuideStatus.Success, host.ApplySideViewGuidedTrekRequest(
                 GuidedAddress(0), GuidedAddress(1), SideViewPolicy, PathAlgorithm.AStar, SideViewBudget));
         else if (!motor)
-            host.HostDisplacement = _ => Vector2d.Right * Fixed64.Quarter;
+            host.SelectHostDisplacement = _ => Vector2d.Right * Fixed64.Quarter;
 
         for (int i = 0; i < 64 && (steering ? !host.HasArrived : host.Pose.Center.X < Fixed64.One); i++)
         {
             context.Simulate();
             if (motor)
-                host.PrepareFrameMotion(new TrekRequest2D(steering ? null : Vector2d.Right, false, turning ? -Vector2d.Right : null));
+                host.Simulate(new TrekRequest2D(steering ? null : Vector2d.Right, false, turning ? -Vector2d.Right : null));
             else
-                host.PrepareHostFrameMotion(Fixed64.Quarter, turning ? -Vector2d.Right : null);
+                host.Simulate(Fixed64.Quarter, turning ? -Vector2d.Right : null);
             host.Accept(host.Request.Target.Center, Ground);
             if (turning)
-                host.CommitFrameMotion();
+                host.LateSimulate();
             else
             {
-                Assert.Throws<ArgumentException>(() => host.CommitFrameMotion(Vector2d.Forward));
+                Assert.Throws<ArgumentException>(() => host.LateSimulate(Vector2d.Forward));
                 Assert.True(host.HasPreparedFrame);
-                host.CommitFrameMotion(-Vector2d.Right);
+                host.LateSimulate(-Vector2d.Right);
             }
             context.LateSimulate();
             Assert.Equal(-Vector2d.Right, host.Facing);
@@ -87,13 +87,13 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(guided ? NavigationGuideStatus.Pending : null, host.GuidanceStatus);
         if (guided)
         {
-            Assert.Equal(compact, host.Steering.NavigationProfile);
+            Assert.Equal(compact, host.Steering!.NavigationProfile);
             host.RefreshSupport();
             for (int i = 0; i < 64 && !host.HasArrived; i++)
             {
                 context.Simulate();
-                host.PrepareHostFrameMotion(Fixed64.Quarter);
-                host.CommitFrameMotion();
+                host.Simulate(Fixed64.Quarter);
+                host.LateSimulate();
                 context.LateSimulate();
             }
             Assert.True(host.HasArrived);
@@ -107,17 +107,17 @@ public sealed partial class Navigator2DSupportTests
         var body = new NavigationAgentProfile2D(Profile.Mode, Profile.Radius, Profile.AxisLength, Profile.MaxStepUp,
             Profile.MaxDropDown, Profile.MinimumSupportNormalDot, Profile.AllowedMedia, TraversalCapability.Swim);
         using var host = new Host(context, body, modules: NavigatorModules.Motor);
-        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithWater(new WaterLocomotion2D((Fixed64)4, (Fixed64)64, Fixed64.Zero)));
+        host.SetLocomotionProfile(host.Motor!.Handler.Profile.WithWater(new WaterLocomotion2D((Fixed64)4, (Fixed64)64, Fixed64.Zero)));
         host.Result = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NoSupport,
             water: NavigationWaterContact2D.SideView(Fixed64.One));
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion();
-        host.CommitFrameMotion();
+        host.Simulate();
+        host.LateSimulate();
         Assert.True(host.Motor.Handler.Water!.IsInLiquid);
         context.LateSimulate();
         context.Simulate();
-        host.PrepareFrameMotion(default(TrekRequest2D).WithSwim(Vector2d.Forward));
+        host.Simulate(default(TrekRequest2D).WithSwim(Vector2d.Forward));
         Assert.Equal(Vector2d.Forward * Fixed64.Quarter, host.Request.Target.Center);
         host.AbortFrameMotion();
     }
@@ -129,7 +129,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = new PostureHost(context, modules: NavigatorModules.Steering)
             { Water = NavigationWaterContact2D.SideView(Fixed64.One) };
         host.RefreshSupport();
-        Assert.True(host.Steering.AdmitsVolume(TraversalMedium.Liquid, false));
+        Assert.True(host.Steering!.AdmitsVolume(TraversalMedium.Liquid, false));
         Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)));
         Assert.False(host.Steering.AdmitsVolume(TraversalMedium.Liquid, false));
     }
@@ -143,16 +143,16 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene(flat: true);
         using var host = new Host(context, modules: NavigatorModules.Turning);
-        Assert.Throws<ArgumentException>(() => host.PrepareHostFrameMotion(default, Vector2d.Forward));
-        host.PrepareHostFrameMotion(default, -Vector2d.Right);
+        Assert.Throws<ArgumentException>(() => host.Simulate(Fixed64.Zero, Vector2d.Forward));
+        host.Simulate(Fixed64.Zero, -Vector2d.Right);
         host.Accept(Vector2d.Right, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         var saved = SerializationUtility.SerializeRecord(host, memoryPack);
         var velocity = host.Velocity;
         context.Simulate();
-        host.PrepareHostFrameMotion(default, Vector2d.Right);
+        host.Simulate(Fixed64.Zero, Vector2d.Right);
         host.Accept(default, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         Assert.Equal(Vector2d.Right, host.Facing);
         var invalid = SerializationUtility.SetPayloadValue(saved, memoryPack, Vector2d.Forward, "Facing");
@@ -175,7 +175,7 @@ public sealed partial class Navigator2DSupportTests
         var push = -Vector2d.Right * (compact.Radius / context.FrameRate * Fixed64.Half);
         host.NotifyCollision(push);
         Frame();
-        Assert.False(host.Turning.HasPendingTurn);
+        Assert.False(host.Turning!.HasPendingTurn);
         Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(compact));
         Frame();
         Assert.True(host.Turning.HasPendingTurn);
@@ -184,23 +184,23 @@ public sealed partial class Navigator2DSupportTests
 
         using var rider = new Host(context, modules: NavigatorModules.Turning) { DetectClipping = true };
         context.Simulate();
-        rider.PrepareHostFrameMotion(default, carried: true);
+        rider.Simulate(Fixed64.Zero, carried: true);
         rider.Accept(-Vector2d.Right, Ground);
-        rider.CommitFrameMotion();
+        rider.LateSimulate();
         rider.NotifyCollision();
         context.LateSimulate();
         context.Simulate();
-        rider.PrepareFrameMotion();
+        rider.Simulate();
         rider.Accept(rider.Pose.Center, Ground);
-        rider.CommitFrameMotion();
+        rider.LateSimulate();
         context.LateSimulate();
-        Assert.False(rider.Turning.HasPendingTurn);
+        Assert.False(rider.Turning!.HasPendingTurn);
 
         void Frame()
         {
             context.Simulate();
-            host.PrepareFrameMotion();
-            host.CommitFrameMotion();
+            host.Simulate();
+            host.LateSimulate();
             context.LateSimulate();
         }
     }

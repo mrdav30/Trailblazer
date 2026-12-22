@@ -5,7 +5,6 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using System;
 using FixedMathSharp;
 
 namespace Trailblazer.Navigation.MovementGroups;
@@ -13,9 +12,9 @@ namespace Trailblazer.Navigation.MovementGroups;
 /// <summary>Tracks an agent's position, requested destination, and formation offset within a movement group.</summary>
 internal sealed class MovementGroupMember
 {
-    public Guid OccupantId;
+    internal readonly MovementGroupSession Session;
 
-    public bool HasOccupantId;
+    internal MovementGroupMember(MovementGroupSession session) => Session = session;
 
     public Vector3d Position;
 

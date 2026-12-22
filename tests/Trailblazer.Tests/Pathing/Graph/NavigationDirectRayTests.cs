@@ -63,7 +63,7 @@ public sealed partial class NavigationDirectRayTests
         steering.ConfigurePathRechecks(-1);
         navigator.ApplyGuidedTrekRequest(scene.Query(algorithm: algorithm));
 
-        Vector3d first = steering.GetHeading(navigator, out var transition);
+        Vector3d first = steering.Simulate(navigator, out var transition);
         first.Should().NotBe(Vector3d.Zero);
         transition.Should().BeNull();
         steering.HasNavigationGuidance.Should().BeTrue();
@@ -71,7 +71,7 @@ public sealed partial class NavigationDirectRayTests
         int firstTrace = scene.Context.Pathing.ImmediateRayWorkspace.WorkMeter.TraceIntervals;
         firstTrace.Should().BeLessThan(31, "the initial check should use the strict-slab decision");
 
-        steering.GetHeading(navigator, out transition).Should().Be(first);
+        steering.Simulate(navigator, out transition).Should().Be(first);
         transition.Should().BeNull();
         steering.HasNavigationGuidance.Should().BeTrue();
         steering.HasLineOfSightPath.Should().BeFalse();
@@ -573,18 +573,18 @@ public sealed partial class NavigationDirectRayTests
         NavSteering steering = TestRequire.NotNull(navigator.Steering);
         steering.ConfigurePathRechecks(-1);
         navigator.ApplyGuidedTrekRequest(scene.Query(algorithm: algorithm));
-        steering.GetHeading(navigator, out _).Should().NotBe(Vector3d.Zero);
+        steering.Simulate(navigator, out _).Should().NotBe(Vector3d.Zero);
         steering.HasLineOfSightPath.Should().BeTrue();
         scene.PublishWall();
         long frame = scene.Context.FrameCount;
 
-        steering.GetHeading(navigator, out var action).Should().Be(Vector3d.Zero);
+        steering.Simulate(navigator, out var action).Should().Be(Vector3d.Zero);
         action.Should().BeNull();
         steering.HasLineOfSightPath.Should().BeFalse();
         steering.HasNavigationGuidance.Should().BeFalse();
         scene.Context.Pathing.ImmediateRayWorkspace.WorkMeter.TraceIntervals.Should().BeLessThan(16);
 
-        steering.GetHeading(navigator, out action).Should().NotBe(Vector3d.Zero);
+        steering.Simulate(navigator, out action).Should().NotBe(Vector3d.Zero);
         action.Should().BeNull();
         steering.HasNavigationGuidance.Should().BeTrue();
         scene.Context.FrameCount.Should().Be(frame, "retry is the next heading boundary, not necessarily the next simulated frame");
@@ -613,12 +613,12 @@ public sealed partial class NavigationDirectRayTests
         navigator.ApplyGuidedTrekRequest(scene.Query(algorithm: algorithm));
         if (hasGuide)
         {
-            steering.GetHeading(navigator, out _).Should().NotBe(Vector3d.Zero);
+            steering.Simulate(navigator, out _).Should().NotBe(Vector3d.Zero);
             steering.HasNavigationGuidance.Should().BeTrue();
         }
         scene.Grid.TryGetVoxel(new VoxelIndex(11, 0, 11), out Voxel? voxel).Should().BeTrue();
         scene.Grid.TryAddObstacle(voxel!, scene.Context.World.AllocateObstacleToken()).Should().BeTrue();
-        steering.GetHeading(navigator, out var action).Should().Be(Vector3d.Zero);
+        steering.Simulate(navigator, out var action).Should().Be(Vector3d.Zero);
         action.Should().BeNull();
         steering.HasNavigationGuidance.Should().BeFalse();
         steering.HasLineOfSightPath.Should().BeFalse();
@@ -626,13 +626,13 @@ public sealed partial class NavigationDirectRayTests
         scene.Context.Pathing.NavigationFlowAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
 
         scene.PublishWall();
-        Vector3d recovered = steering.GetHeading(navigator, out _);
+        Vector3d recovered = steering.Simulate(navigator, out _);
         if (algorithm == PathAlgorithm.FlowField && hasGuide)
         {
             // The complete-ray control has the same cached-Flow stale-result retry boundary.
             recovered.Should().Be(Vector3d.Zero);
             steering.HasNavigationGuidance.Should().BeFalse();
-            recovered = steering.GetHeading(navigator, out _);
+            recovered = steering.Simulate(navigator, out _);
         }
         recovered.Should().NotBe(Vector3d.Zero);
         steering.HasNavigationGuidance.Should().BeTrue();

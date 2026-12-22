@@ -179,17 +179,18 @@ GridForge committed changes enter the same graph maintenance authority.
 
 `Navigator` owns one exact `NavigationAgentProfile`, current host-reported
 `TrekCondition`, one guided session, and at most one surfaced pending action.
-After `context.Simulate()`, update physical contacts and prepare movement. Use
-`Navigator.Simulate()` in 3D. In 2D, use `Navigator2D.PrepareFrameMotion(...)`
-for ordinary motion or `PrepareActionFrameMotion(...)` for a held action.
+After `context.Simulate()`, update physical contacts and prepare movement. Call
+`Simulate()` on each controller. To use host propulsion, pass a distance budget.
+For a [held action](Navigator.md#submit-a-held-action), pass the exact
+instruction and proposed pose instead.
 
 With steering and a motor installed, both controllers let the host
 [choose a rate from the current leg](Navigator.md#choose-speed-on-a-guided-leg)
 before the motor computes travel.
 
-Resolve movement before calling `CommitFrameMotion()` on each successfully
-prepared controller. Read `LastCommittedCell` from the accepted pose. Finish the
-shared frame with `context.LateSimulate()` after all commits.
+Resolve movement before calling `LateSimulate()` on each successfully prepared
+controller. Read `LastCommittedCell` from the accepted pose. Finish the shared
+frame with `context.LateSimulate()` after all commits.
 
 Both Navigators publish the cell entered after motion. A version-only graph
 refresh updates metadata without repeating an entry event. To react to a jump,

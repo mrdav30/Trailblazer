@@ -59,7 +59,7 @@ public sealed class GravitasNavigator3DRestoreLifecycleTests
         GravitasRecordSnapshot.Load(actor.Body, body);
         GravitasRecordSnapshot.Load(actor.Navigator, navigator);
 
-        Action discardedCommit = actor.Navigator.CommitFrameMotion;
+        Action discardedCommit = actor.Navigator.LateSimulate;
         discardedCommit.Should().Throw<InvalidOperationException>();
         actor.Navigator.Position.Should().Be(checkpoint);
         actor.Navigator.Motor!.TraversalInProgress.Should().BeFalse();

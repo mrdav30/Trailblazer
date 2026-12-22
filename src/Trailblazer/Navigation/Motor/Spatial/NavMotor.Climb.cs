@@ -140,27 +140,7 @@ public partial class NavMotor
         if (length <= travel)
             return offset;
 
-        return ScaleMantleStep(offset, length, travel);
-    }
-
-    private static Vector3d ScaleMantleStep(Vector3d offset, Fixed64 length, Fixed64 travel)
-    {
-        Fixed64.TryMultiplyDivide(offset.X, travel, length, out var x);
-        Fixed64.TryMultiplyDivide(offset.Y, travel, length, out var y);
-        Fixed64.TryMultiplyDivide(offset.Z, travel, length, out var z);
-        var step = new Vector3d(x, y, z);
-        if (Vector3d.CompareMagnitudeSquared(step, new Vector3d(travel, default, default)) > 0)
-            step -= Vector3d.Sign(step) * Fixed64.MinIncrement;
-        if (step != default)
-            return step;
-
-        // Rounding can erase a one-unit diagonal. Advance one raw unit on the dominant axis.
-        var unit = Vector3d.Sign(offset) * Fixed64.MinIncrement;
-        if (offset.X.Abs() >= FixedMath.Max(offset.Y.Abs(), offset.Z.Abs()))
-            return new Vector3d(unit.X, default, default);
-        return offset.Y.Abs() >= offset.Z.Abs()
-            ? new Vector3d(default, unit.Y, default)
-            : new Vector3d(default, default, unit.Z);
+        return SpatialMotion.ScaleStep(offset, length, travel);
     }
 
     private Vector3d GetClimbVelocity(in TrekRequest frameRequest)

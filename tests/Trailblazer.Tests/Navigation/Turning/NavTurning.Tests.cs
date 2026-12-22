@@ -19,7 +19,7 @@ public class NavTurningTests
     }
 
     private static FixedQuaternion Prepare(NavTurning turn, FixedQuaternion pose) =>
-        turn.PrepareTurn(Vector3d.Zero, Vector3d.Zero, pose.Rotate(Vector3d.Forward), pose);
+        turn.Simulate(Vector3d.Zero, Vector3d.Zero, pose.Rotate(Vector3d.Forward), pose);
 
     [Fact]
     public void FrameAimOverridesTravelOnlyOnCommitAndTravelWaitsForBothRequests()
@@ -34,12 +34,12 @@ public class NavTurningTests
         FixedQuaternion Propose(Vector3d? facing)
         {
             context.Simulate();
-            return turn.PrepareTurn(default, default, pose.Rotate(Vector3d.Forward), pose,
+            return turn.Simulate(default, default, pose.Rotate(Vector3d.Forward), pose,
                 facing, travelHeading: Vector3d.Backward);
         }
         void Accept(FixedQuaternion resolved)
         {
-            turn.CommitTurn(resolved);
+            turn.LateSimulate(resolved);
             pose = resolved;
             context.LateSimulate();
         }
@@ -96,7 +96,7 @@ public class NavTurningTests
             Assert.Equal(proposed, applied);
             if (!moved)
                 Assert.Equal(pose, applied);
-            split.CommitTurn(proposed);
+            split.LateSimulate(proposed);
             pose = proposed;
             context.LateSimulate();
         }
@@ -118,7 +118,7 @@ public class NavTurningTests
         turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.Half);
         var first = Prepare(turn, FixedQuaternion.Identity);
         var clipped = FixedQuaternion.Slerp(FixedQuaternion.Identity, first, Fixed64.Half);
-        turn.CommitTurn(clipped);
+        turn.LateSimulate(clipped);
         turn.RequestTurnDirection(clipped.Rotate(Vector3d.Forward), Vector3d.Left, Fixed64.One);
 
         var saved = SerializationUtility.SerializeRecord(turn, memoryPack);
@@ -131,7 +131,7 @@ public class NavTurningTests
             Assert.False(controller.TargetReached);
             Assert.True(controller.HasPendingTurn);
             // A deflection can also reach the target earlier than proposed.
-            controller.CommitTurn(right);
+            controller.LateSimulate(right);
             Assert.True(controller.TargetReached);
             Assert.True(controller.HasPendingTurn);
             Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Left), Step(controller, right));
@@ -145,13 +145,13 @@ public class NavTurningTests
         var turn = new NavTurning(context, Fixed64.One);
         var pose = FixedQuaternion.Identity;
         turn.RequestTurnDirection(Vector3d.Forward, Vector3d.Right, Fixed64.One);
-        Assert.Throws<ArgumentException>(() => turn.PrepareTurn(default, default, Vector3d.Forward, FixedQuaternion.Zero));
+        Assert.Throws<ArgumentException>(() => turn.Simulate(default, default, Vector3d.Forward, FixedQuaternion.Zero));
         var proposal = Prepare(turn, pose);
         Assert.Throws<InvalidOperationException>(() => Prepare(turn, pose));
         Assert.Throws<InvalidOperationException>(turn.CancelTurn);
         Assert.Throws<InvalidOperationException>(() => turn.BindContext(context));
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(turn, false));
-        Assert.Throws<ArgumentException>(() => turn.CommitTurn(FixedQuaternion.Zero));
+        Assert.Throws<ArgumentException>(() => turn.LateSimulate(FixedQuaternion.Zero));
         Assert.True(turn.IsTurnPrepared);
         Assert.True(turn.HasPendingTurn);
         Assert.True(turn.TargetReached);
@@ -159,10 +159,10 @@ public class NavTurningTests
         Assert.False(turn.IsTurnPrepared);
         Assert.True(turn.HasPendingTurn);
         Assert.Equal(proposal, Prepare(turn, pose));
-        turn.CommitTurn(pose);
+        turn.LateSimulate(pose);
         Assert.False(turn.HasPendingTurn);
         Assert.False(turn.TargetReached);
-        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        Assert.Throws<InvalidOperationException>(() => turn.LateSimulate(proposal));
         Assert.Equal(proposal, Step(turn, pose));
     }
 
@@ -175,20 +175,20 @@ public class NavTurningTests
         var pose = FixedQuaternion.Identity;
         var proposal = Prepare(turn, pose);
         context.World.Reset();
-        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        Assert.Throws<InvalidOperationException>(() => turn.LateSimulate(proposal));
         turn.AbortTurn();
         Assert.True(turn.HasPendingTurn);
         Assert.Equal(proposal, Prepare(turn, pose));
         context.Reset();
-        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        Assert.Throws<InvalidOperationException>(() => turn.LateSimulate(proposal));
         turn.AbortTurn();
         Assert.Equal(proposal, Prepare(turn, pose));
         context.Simulate();
-        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(proposal));
+        Assert.Throws<InvalidOperationException>(() => turn.LateSimulate(proposal));
         turn.AbortTurn();
         Assert.Equal(proposal, Prepare(turn, pose));
         context.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => turn.CommitTurn(proposal));
+        Assert.Throws<ObjectDisposedException>(() => turn.LateSimulate(proposal));
         turn.AbortTurn();
         Assert.True(turn.HasPendingTurn);
     }
@@ -211,16 +211,16 @@ public class NavTurningTests
             turn.TrySimulateTurn(Vector3d.Right, default, Vector3d.Forward, pose, out _));
         Assert.False(turn.IsTurnPrepared);
         turn.CanTurnOnCollision = null;
-        turn.PrepareTurn(Vector3d.Right, default, Vector3d.Forward, pose);
+        turn.Simulate(Vector3d.Right, default, Vector3d.Forward, pose);
         turn.AbortTurn();
         Assert.False(turn.HasPendingTurn);
-        turn.PrepareTurn(Vector3d.Right, default, Vector3d.Forward, pose);
-        turn.CommitTurn(pose);
+        turn.Simulate(Vector3d.Right, default, Vector3d.Forward, pose);
+        turn.LateSimulate(pose);
         Assert.True(turn.HasPendingTurn);
         turn.CancelTurn();
         turn.NotifyCollision();
-        turn.PrepareTurn(Vector3d.Forward, default, Vector3d.Forward, pose);
-        turn.CommitTurn(pose);
+        turn.Simulate(Vector3d.Forward, default, Vector3d.Forward, pose);
+        turn.LateSimulate(pose);
         Assert.False(turn.HasPendingTurn);
     }
 

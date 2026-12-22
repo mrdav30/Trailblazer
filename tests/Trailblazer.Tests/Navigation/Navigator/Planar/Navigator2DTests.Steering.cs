@@ -86,19 +86,19 @@ public sealed partial class Navigator2DTests
         {
             context.Simulate();
             var origin = steering.Pose.Center;
-            var proposal = steering.PrepareStep(stationary ? Fixed64.Zero : Fixed64.Quarter);
-            host.PrepareFrameMotion(default(TrekRequest2D).WithRate(stationary ? TrekRate.Stationary : TrekRate.Fast));
+            var proposal = steering.Simulate(stationary ? Fixed64.Zero : Fixed64.Quarter);
+            host.Simulate(default(TrekRequest2D).WithRate(stationary ? TrekRate.Stationary : TrekRate.Fast));
             Assert.Equal(waypoint - origin, steering.PreparedHeading);
-            Assert.Equal(host.Motor.PreparedTravelHeading, steering.PreparedHeading);
+            Assert.Equal(host.Motor!.PreparedTravelHeading, steering.PreparedHeading);
             Assert.Equal(expected, proposal);
             Assert.Equal(host.Request.Target.Center, proposal);
             Assert.Equal(origin, steering.Pose.Center);
             Assert.Equal(host.GuidanceStatus, steering.GuidanceStatus);
 
             var accepted = reject ? origin : proposal;
-            steering.CommitStep(At(accepted));
+            steering.LateSimulate(At(accepted));
             host.Accept(accepted);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(accepted, steering.Pose.Center);
             Assert.Equal(host.Pose, steering.Pose);
@@ -141,12 +141,12 @@ public sealed partial class Navigator2DTests
         void Step(Vector2d expected)
         {
             context.Simulate();
-            Assert.Equal(expected, direct.PrepareStep(Fixed64.Quarter));
-            host.PrepareFrameMotion();
+            Assert.Equal(expected, direct.Simulate(Fixed64.Quarter));
+            host.Simulate();
             Assert.Equal(expected, host.Request.Target.Center);
-            direct.CommitStep(At(expected));
+            direct.LateSimulate(At(expected));
             host.Accept(expected);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -175,8 +175,8 @@ public sealed partial class Navigator2DTests
 
         // The preview retired the starting anchor. Abort must retain this progress and the last outcome.
         context.Simulate();
-        var retry = direct.PrepareStep(Fixed64.Quarter);
-        host.PrepareFrameMotion();
+        var retry = direct.Simulate(Fixed64.Quarter);
+        host.Simulate();
         Assert.Equal(quarter + quarter * Fixed64.Half, retry);
         Assert.Equal(retry, host.Request.Target.Center);
         direct.AbortStep();
@@ -201,13 +201,13 @@ public sealed partial class Navigator2DTests
         void Step(Vector2d expected, Vector2d accepted, NavigationStepOutcome outcome)
         {
             context.Simulate();
-            Assert.Equal(expected, direct.PrepareStep(Fixed64.Quarter));
-            host.PrepareFrameMotion();
+            Assert.Equal(expected, direct.Simulate(Fixed64.Quarter));
+            host.Simulate();
             Assert.Equal(expected, host.Request.Target.Center);
-            Assert.Equal(direct.PreparedHeading, host.Steering.PreparedHeading);
-            direct.CommitStep(At(accepted));
+            Assert.Equal(direct.PreparedHeading, host.Steering!.PreparedHeading);
+            direct.LateSimulate(At(accepted));
             host.Accept(accepted);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(outcome, host.LastStepOutcome);
             Assert.Equal(outcome, direct.LastStepOutcome);
@@ -232,7 +232,7 @@ public sealed partial class Navigator2DTests
         Assert.Throws<InvalidOperationException>(() => new Host(context, default, profile.Radius));
         standalone.Dispose();
         using var rebound = new Host(context, default, profile.Radius);
-        Assert.Equal(id, rebound.Steering.GlobalId);
+        Assert.Equal(id, rebound.Steering!.GlobalId);
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, default, Fixed64.Quarter);
-        var installed = host.Steering;
+        var installed = host.Steering!;
         var initial = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NotApplicable);
         Assert.Equal(host.GlobalId, installed.GlobalId);
         Assert.Equal(host.NavigationProfile, installed.NavigationProfile);
@@ -250,13 +250,13 @@ public sealed partial class Navigator2DTests
             host.NavigationProfile, TraversalMedium.Gas));
 
         Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
-        Assert.Throws<InvalidOperationException>(() => installed.PrepareStep(Fixed64.One));
+        Assert.Throws<InvalidOperationException>(() => installed.Simulate(Fixed64.One));
         Assert.Throws<InvalidOperationException>(installed.Dispose);
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         Assert.True(installed.HasPreparedStep);
         Assert.Throws<InvalidOperationException>(installed.CancelGuidance);
-        Assert.Throws<InvalidOperationException>(() => installed.CommitStep(initial));
+        Assert.Throws<InvalidOperationException>(() => installed.LateSimulate(initial));
         Assert.Throws<InvalidOperationException>(installed.AbortStep);
         host.AbortFrameMotion();
         Assert.False(installed.HasPreparedStep);
@@ -276,35 +276,35 @@ public sealed partial class Navigator2DTests
         steering.ConfigurePathRechecks(1, 0);
         Assert.Equal(NavigationGuideStatus.Success,
             steering.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.FlowField, Budget));
-        Assert.Throws<ArgumentOutOfRangeException>(() => steering.PrepareStep(-Fixed64.One));
-        Assert.Throws<InvalidOperationException>(() => steering.CommitStep(initial));
+        Assert.Throws<ArgumentOutOfRangeException>(() => steering.Simulate(-Fixed64.One));
+        Assert.Throws<InvalidOperationException>(() => steering.LateSimulate(initial));
 
         context.Simulate();
-        var step = steering.PrepareStep(Fixed64.Half);
+        var step = steering.Simulate(Fixed64.Half);
         Assert.Equal(Vector2d.Right * Fixed64.Half, step);
-        Assert.Throws<InvalidOperationException>(() => steering.PrepareStep(default));
+        Assert.Throws<InvalidOperationException>(() => steering.Simulate(default));
         Assert.Throws<InvalidOperationException>(steering.CancelGuidance);
         steering.AbortStep();
         Assert.False(steering.HasPreparedStep);
         Assert.Equal(Vector2d.Zero, steering.PreparedHeading);
-        Assert.Throws<InvalidOperationException>(() => steering.PrepareStep(Fixed64.One));
+        Assert.Throws<InvalidOperationException>(() => steering.Simulate(Fixed64.One));
         context.LateSimulate();
 
         context.Simulate();
-        Assert.Equal(step, steering.PrepareStep(Fixed64.Half));
+        Assert.Equal(step, steering.Simulate(Fixed64.Half));
         context.LateSimulate();
         context.Simulate();
-        Assert.Throws<InvalidOperationException>(() => steering.CommitStep(initial));
+        Assert.Throws<InvalidOperationException>(() => steering.LateSimulate(initial));
         steering.AbortStep();
         Assert.Equal(initial.Accepted, steering.Pose);
-        Assert.Equal(step, steering.PrepareStep(Fixed64.Half));
+        Assert.Equal(step, steering.Simulate(Fixed64.Half));
         context.World.Reset();
         Assert.False(steering.HasPreparedStep);
-        Assert.Throws<InvalidOperationException>(() => steering.CommitStep(initial));
+        Assert.Throws<InvalidOperationException>(() => steering.LateSimulate(initial));
         Assert.Null(steering.GuidanceStatus);
         context.LateSimulate();
         context.Reset();
-        Assert.Throws<InvalidOperationException>(() => steering.PrepareStep(Fixed64.One));
+        Assert.Throws<InvalidOperationException>(() => steering.Simulate(Fixed64.One));
         context.World.Dispose();
         Assert.Throws<InvalidOperationException>(steering.CancelGuidance);
         context.Dispose();
@@ -342,15 +342,15 @@ public sealed partial class Navigator2DTests
         for (int i = 1; i <= 2; i++)
         {
             context.Simulate();
-            Assert.Equal(steering.Pose.Center, steering.PrepareStep(Fixed64.Quarter));
-            steering.CommitStep(At(offset * (Fixed64.Half * i)));
+            Assert.Equal(steering.Pose.Center, steering.Simulate(Fixed64.Quarter));
+            steering.LateSimulate(At(offset * (Fixed64.Half * i)));
             context.LateSimulate();
         }
         for (int i = 0; i < 128 && scheduler.RetainedValidationInterestCount == 0; i++)
         {
             context.Simulate();
-            Assert.Equal(offset, steering.PrepareStep(Fixed64.Quarter));
-            steering.CommitStep(At(offset));
+            Assert.Equal(offset, steering.Simulate(Fixed64.Quarter));
+            steering.LateSimulate(At(offset));
             context.LateSimulate();
         }
         Assert.Equal(1, scheduler.RetainedValidationInterestCount);
@@ -359,17 +359,17 @@ public sealed partial class Navigator2DTests
             steering.ApplyGuidedTrekRequest(Cell(1000, 0), Policy.Key, algorithm, Budget));
         Assert.Equal(1, scheduler.RetainedValidationInterestCount);
         context.Simulate();
-        Assert.Equal(Vector2d.Zero, steering.PrepareStep(Fixed64.Quarter));
+        Assert.Equal(Vector2d.Zero, steering.Simulate(Fixed64.Quarter));
         steering.AbortStep();
         context.LateSimulate();
         Assert.Equal(offset, steering.Pose.Center);
         for (int i = 0; i < 128 && !steering.HasArrived; i++)
         {
             context.Simulate();
-            var target = steering.PrepareStep(Fixed64.Quarter);
+            var target = steering.Simulate(Fixed64.Quarter);
             if (i == 0)
                 Assert.Equal(Vector2d.Zero, target);
-            steering.CommitStep(At(target));
+            steering.LateSimulate(At(target));
             context.LateSimulate();
         }
         Assert.True(steering.HasArrived);
@@ -398,8 +398,8 @@ public sealed partial class Navigator2DTests
         steering.CancelGuidance();
         Assert.Equal(-1, steering.MovementGroupId);
         context.Simulate();
-        Assert.Equal(initial.Accepted.Center, steering.PrepareStep(Fixed64.One));
-        steering.CommitStep(initial);
+        Assert.Equal(initial.Accepted.Center, steering.Simulate(Fixed64.One));
+        steering.LateSimulate(initial);
         context.LateSimulate();
         Assert.Null(steering.GuidanceStatus);
         Assert.False(steering.HasArrived);

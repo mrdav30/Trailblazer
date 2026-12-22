@@ -29,7 +29,7 @@ public class NavSteeringConnectorTests
         steering.BeforeTarget = () => GetTestGuide(steering)!.Value.Dispose();
         try
         {
-            steering.GetHeading(host, out var action).Should().Be(Vector3d.Zero);
+            steering.Simulate(host, out var action).Should().Be(Vector3d.Zero);
             action.Should().BeNull();
             steering.BeforeTarget.Should().BeNull();
             steering.IsAwaitingGuidance.Should().BeTrue();
@@ -37,12 +37,12 @@ public class NavSteeringConnectorTests
             steering.ShouldMove.Should().BeTrue();
             steering.StuckChecks.Should().Be(0);
             for (int repeat = 0; repeat < 3; repeat++)
-                steering.GetHeading(host, out action).Should().Be(Vector3d.Zero);
+                steering.Simulate(host, out action).Should().Be(Vector3d.Zero);
             action.Should().BeNull();
             invalid.Should().Be(0);
             arrived.Should().Be(0);
             context.Simulate();
-            steering.GetHeading(host, out _).Should().NotBe(Vector3d.Zero);
+            steering.Simulate(host, out _).Should().NotBe(Vector3d.Zero);
         }
         finally { steering.StopMove(); }
     }
@@ -76,7 +76,7 @@ public class NavSteeringConnectorTests
         };
         var worker = new Thread(() =>
         {
-            try { heading = steering.GetHeading(host, out action); }
+            try { heading = steering.Simulate(host, out action); }
             catch (Exception exception) { failure = exception; }
         })
         { IsBackground = true };
@@ -135,13 +135,13 @@ public class NavSteeringConnectorTests
         steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         steering.ConfigurePathRechecks(10000);
         steering.ApplyPathQuery(query);
-        steering.GetHeading(new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent }, out _);
+        steering.Simulate(new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent }, out _);
         if (recurring)
         {
             for (int i = 0; i < 100 && !steering.HasNavigationGuidance; i++)
             {
                 context.Simulate();
-                steering.GetHeading(host, out _);
+                steering.Simulate(host, out _);
             }
             steering.HasNavigationGuidance.Should().BeTrue();
         }
@@ -161,7 +161,7 @@ public class NavSteeringConnectorTests
             for (int i = 0; i < 100 && steering.BeforeTarget != null; i++)
             {
                 context.Simulate();
-                heading = steering.GetHeading(host, out action);
+                heading = steering.Simulate(host, out action);
             }
             steering.BeforeTarget.Should().BeNull();
             heading.Should().Be(Vector3d.Zero);
@@ -174,16 +174,16 @@ public class NavSteeringConnectorTests
             steering.IsAwaitingGuidance.Should().BeTrue();
             steering.StuckChecks.Should().Be(stuckChecks);
             for (int repeat = 0; repeat < 3; repeat++)
-                steering.GetHeading(host, out action).Should().Be(Vector3d.Zero);
+                steering.Simulate(host, out action).Should().Be(Vector3d.Zero);
             context.Pathing.ImmediateRayWorkspace.WorkMeter.LookupProbes.Should().Be(0);
             context.Pathing.ImmediateRayWorkspace.WorkMeter.CoveredVoxelIntervals.Should().Be(0);
             action.Should().BeNull();
             invalid.Should().Be(0);
             arrived.Should().Be(0);
             context.Simulate();
-            steering.GetHeading(host, out _).Should().Be(Vector3d.Zero, "the next charged turn retires the stale local proof");
+            steering.Simulate(host, out _).Should().Be(Vector3d.Zero, "the next charged turn retires the stale local proof");
             context.Simulate();
-            steering.GetHeading(host, out _).X.Should().BeGreaterThan(Fixed64.Zero);
+            steering.Simulate(host, out _).X.Should().BeGreaterThan(Fixed64.Zero);
             guide.CurrentStepIndex.Should().Be(0);
             context.Pathing.NavigationAStarAdmissionGate.PayloadCache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
         }
@@ -217,7 +217,7 @@ public class NavSteeringConnectorTests
         try
         {
             context.Simulate();
-            steering.GetHeading(host, out var action).Should().Be(Vector3d.Zero);
+            steering.Simulate(host, out var action).Should().Be(Vector3d.Zero);
             action.Should().BeNull();
             steering.CurrentQuery.Should().Be(query);
             steering.ShouldMove.Should().BeTrue();
@@ -225,7 +225,7 @@ public class NavSteeringConnectorTests
             steering.IsAtDestination.Should().BeFalse();
             steering.StuckChecks.Should().Be(stuckChecks);
             for (int repeat = 0; repeat < 3; repeat++)
-                steering.GetHeading(host, out action).Should().Be(Vector3d.Zero);
+                steering.Simulate(host, out action).Should().Be(Vector3d.Zero);
             action.Should().BeNull();
             context.Pathing.ImmediateRayWorkspace.WorkMeter.LookupProbes.Should().Be(0);
             context.Pathing.ImmediateRayWorkspace.WorkMeter.CoveredVoxelIntervals.Should().Be(0);
@@ -236,7 +236,7 @@ public class NavSteeringConnectorTests
                 guide.Status.Should().Be(NavigationGuideStatus.Success);
                 guide.CurrentStepIndex.Should().Be(0);
                 context.Simulate();
-                steering.GetHeading(host, out _).X.Should().BeGreaterThan(Fixed64.Zero);
+                steering.Simulate(host, out _).X.Should().BeGreaterThan(Fixed64.Zero);
                 context.Pathing.NavigationAStarAdmissionGate.PayloadCache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
             }
             else if (change == "PathingReset")
@@ -292,7 +292,7 @@ public class NavSteeringConnectorTests
         {
             steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
             steering.ApplyPathQuery(query);
-            steering.GetHeading(host, out _);
+            steering.Simulate(host, out _);
             var ticket = NavSteeringAcquisitionTests.GetTicket(steering)!;
             for (int i = 0; i < 128 && ticket.Status == NavigationGuideStatus.Pending; i++) context.Simulate();
             ticket.Status.Should().Be(NavigationGuideStatus.Success);
@@ -311,7 +311,7 @@ public class NavSteeringConnectorTests
         var worker = new Thread(() =>
         {
             started.Set();
-            try { heading = steering.GetHeading(host, out action); }
+            try { heading = steering.Simulate(host, out action); }
             catch (Exception exception) { failure = exception; }
         })
         { IsBackground = true };
@@ -362,7 +362,7 @@ public class NavSteeringConnectorTests
                 held.Add(snapshot);
             }
             context.Pathing.NavigationGraphStore.TryAcquire().Should().BeNull();
-            steering.GetHeading(new MockSteerAgent(query.Start.Position + Vector3d.Right)
+            steering.Simulate(new MockSteerAgent(query.Start.Position + Vector3d.Right)
             { NavigationProfile = query.Agent, Speed = (Fixed64)20 }, out _).Should().Be(Vector3d.Zero);
             steering.LastAcquisitionStatus.Should().Be(NavigationGuideStatus.CapacityExceeded);
             steering.ShouldMove.Should().BeTrue();
@@ -372,7 +372,7 @@ public class NavSteeringConnectorTests
         }
         finally { foreach (var snapshot in held) snapshot.Dispose(); }
         context.Simulate();
-        steering.GetHeading(new MockSteerAgent(query.Start.Position + Vector3d.Right)
+        steering.Simulate(new MockSteerAgent(query.Start.Position + Vector3d.Right)
         { NavigationProfile = query.Agent, Speed = (Fixed64)20 }, out _).X.Should().BeLessThan(Fixed64.Zero);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
         steering.StopMove();
@@ -442,7 +442,7 @@ public class NavSteeringConnectorTests
             scheduler.RetainedValidationInterestCount.Should().Be(0);
             steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
             var host = new MockSteerAgent(query.Start.Position + Vector3d.Right) { NavigationProfile = query.Agent };
-            steering.GetHeading(host, out var action).Should().Be(Vector3d.Zero);
+            steering.Simulate(host, out var action).Should().Be(Vector3d.Zero);
             action.Should().BeNull();
             invalid.Should().Be(0);
             arrived.Should().Be(0);
@@ -462,7 +462,7 @@ public class NavSteeringConnectorTests
         var steering = AdoptConnector(context, query);
         var guide = GetTestGuide(steering)!.Value;
         var host = new MockSteerAgent(query.Start.Position + Vector3d.Right) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
-        steering.GetHeading(host, out _).Should().Be(Vector3d.Zero);
+        steering.Simulate(host, out _).Should().Be(Vector3d.Zero);
         steering.IsAwaitingGuidance.Should().BeTrue();
         var cache = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         long bytes = cache.LeasedBytes;
@@ -470,9 +470,9 @@ public class NavSteeringConnectorTests
         guide.HasConnector.Should().BeTrue();
         cache.LeasedBytes.Should().Be(bytes);
         context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(1);
-        steering.GetHeading(host, out _).Should().Be(Vector3d.Zero);
+        steering.Simulate(host, out _).Should().Be(Vector3d.Zero);
         context.Simulate();
-        steering.GetHeading(host, out _).X.Should().BeLessThan(Fixed64.Zero);
+        steering.Simulate(host, out _).X.Should().BeLessThan(Fixed64.Zero);
         cache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
         steering.StopMove();
         cache.LeasedBytes.Should().Be(0);
@@ -522,7 +522,7 @@ public class NavSteeringConnectorTests
         target.HasNavigationGuidance.Should().BeTrue();
         target.LastAcquisitionStatus.Should().Be(NavigationGuideStatus.Success);
         var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
-        target.GetHeading(host, out var action).X.Should().BeGreaterThan(Fixed64.Zero);
+        target.Simulate(host, out var action).X.Should().BeGreaterThan(Fixed64.Zero);
         action.Should().BeNull();
         source.StopMove();
         target.StopMove();
@@ -551,7 +551,7 @@ public class NavSteeringConnectorTests
         }
         Assert.True(steering.HasNavigationGuidance);
         context.Simulate();
-        Assert.True(steering.GetHeading(host, out _).X < Fixed64.Zero);
+        Assert.True(steering.Simulate(host, out _).X < Fixed64.Zero);
         steering.StopMove();
         Assert.Equal(0, context.Guides.Scheduler.RetainedValidationInterestCount);
     }
@@ -565,11 +565,11 @@ public class NavSteeringConnectorTests
         steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         steering.ConfigurePathRechecks(10000);
         steering.ApplyPathQuery(query);
-        steering.GetHeading(new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent }, out _);
+        steering.Simulate(new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent }, out _);
         for (int i = 0; i < 100 && !steering.Reentered; i++)
         {
             context.Simulate();
-            var heading = steering.GetHeading(host, out _);
+            var heading = steering.Simulate(host, out _);
             if (steering.Reentered)
                 heading.X.Should().BeLessThan(Fixed64.Zero);
             else
@@ -582,7 +582,7 @@ public class NavSteeringConnectorTests
         guide.HasConnector.Should().BeTrue();
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
         context.Simulate();
-        steering.GetHeading(host, out _).X.Should().BeLessThan(Fixed64.Zero);
+        steering.Simulate(host, out _).X.Should().BeLessThan(Fixed64.Zero);
         steering.StopMove();
         context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(0);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.LeasedBytes.Should().Be(0);
@@ -610,7 +610,7 @@ public class NavSteeringConnectorTests
             if (ReentrantHost != null && !Reentered && HasNavigationGuidance)
             {
                 Reentered = true;
-                InnerHeading = base.GetHeading(ReentrantHost, out _);
+                InnerHeading = base.Simulate(ReentrantHost, out _);
             }
             return result;
         }
@@ -630,12 +630,12 @@ public class NavSteeringConnectorTests
         var target = new BoundarySteering(context) { PendingComponentRecord = record };
         target.ApplyPathQuery(query);
         var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
-        System.Action loadDuringSampling = () => target.GetHeading(host, out _);
+        System.Action loadDuringSampling = () => target.Simulate(host, out _);
         loadDuringSampling.Should().Throw<InvalidOperationException>();
         target.CurrentQuery.Should().Be(query);
         target.TargetSamples.Should().Be(0);
         context.Guides.Scheduler.RetainedRequestCount.Should().Be(0);
-        target.GetHeading(host, out _).X.Should().BeGreaterThan(Fixed64.Zero);
+        target.Simulate(host, out _).X.Should().BeGreaterThan(Fixed64.Zero);
         target.ShouldMove.Should().BeTrue();
         source.StopMove();
         target.StopMove();
@@ -667,7 +667,7 @@ public class NavSteeringConnectorTests
         context.Simulate();
         var moved = new MockSteerAgent(new Vector3d(Fixed64.Zero, query.Start.Position.Y, query.Start.Position.Z))
         { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
-        steering.GetHeading(moved, out var action).Should().Be(Vector3d.Zero);
+        steering.Simulate(moved, out var action).Should().Be(Vector3d.Zero);
         action.Should().BeNull();
         steering.LastAcquisitionStatus.Should().Be(exhaustTraceBudget
             ? NavigationGuideStatus.BudgetExceeded : NavigationGuideStatus.Stale);
@@ -677,11 +677,11 @@ public class NavSteeringConnectorTests
         cache.ReservedPayloadBytes.Should().Be(0);
         cache.LeasedBytes.Should().Be(exhaustTraceBudget ? 0 : baseline);
         context.Guides.Scheduler.RetainedRequestCount.Should().Be(0);
-        for (int i = 0; i < 3; i++) steering.GetHeading(moved, out _).Should().Be(Vector3d.Zero);
+        for (int i = 0; i < 3; i++) steering.Simulate(moved, out _).Should().Be(Vector3d.Zero);
         if (!exhaustTraceBudget)
         {
             context.Simulate();
-            steering.GetHeading(moved, out _).X.Should().BeGreaterThan(Fixed64.Zero);
+            steering.Simulate(moved, out _).X.Should().BeGreaterThan(Fixed64.Zero);
             guide.CurrentStepIndex.Should().Be(0);
             guide.HasConnector.Should().BeTrue();
         }
@@ -729,7 +729,7 @@ public class NavSteeringConnectorTests
                     ? Fixed64.One : (frame % 2 == 0 ? (Fixed64)1.25m : (Fixed64)0.75m);
                 var host = new MockSteerAgent(new Vector3d(x, query.Start.Position.Y, query.Start.Position.Z))
                 { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
-                var heading = steering.GetHeading(host, out var action);
+                var heading = steering.Simulate(host, out var action);
                 action.Should().BeNull();
                 var guide = GetTestGuide(steering);
                 bool connector = guide?.HasConnector == true;
@@ -738,7 +738,7 @@ public class NavSteeringConnectorTests
                 {
                     if (heading == Vector3d.Zero) connectorWaits++;
                     else connectorRays++;
-                    steering.GetHeading(host, out _).Should().Be(Vector3d.Zero, "same-frame replay must not get a second connector turn");
+                    steering.Simulate(host, out _).Should().Be(Vector3d.Zero, "same-frame replay must not get a second connector turn");
                 }
                 if (cursor > 0) advanced++;
                 if (steering.LastAcquisitionStatus == NavigationGuideStatus.Stale) staleFrames++;
@@ -816,7 +816,7 @@ public class NavSteeringConnectorTests
             long bytes = cache.LeasedBytes;
             for (int repeat = 0; repeat < 3; repeat++)
             {
-                steering.GetHeading(moved, out var action).Should().Be(Vector3d.Zero);
+                steering.Simulate(moved, out var action).Should().Be(Vector3d.Zero);
                 action.Should().BeNull();
                 steering.ShouldMove.Should().BeTrue();
                 steering.IsAtDestination.Should().BeFalse();
@@ -830,17 +830,17 @@ public class NavSteeringConnectorTests
             scheduler.ReleaseValidation(competitor);
             context.Simulate();
             // The next granted frame observes failure, never an immediate acquisition fallback.
-            steering.GetHeading(moved, out _).Should().Be(Vector3d.Zero);
+            steering.Simulate(moved, out _).Should().Be(Vector3d.Zero);
             foreach (var snapshot in held) snapshot.Dispose();
             held.Clear();
             for (int repeat = 0; repeat < 3; repeat++)
-                steering.GetHeading(moved, out _).Should().Be(Vector3d.Zero);
+                steering.Simulate(moved, out _).Should().Be(Vector3d.Zero);
             cache.AcquisitionDiagnostics.BuildStarts.Should().Be(builds);
             Vector3d recovered = Vector3d.Zero;
             for (int frame = 0; frame < 256 && recovered == Vector3d.Zero; frame++)
             {
                 context.Simulate();
-                recovered = steering.GetHeading(moved, out _);
+                recovered = steering.Simulate(moved, out _);
             }
             recovered.X.Should().NotBe(Fixed64.Zero);
             steering.ShouldMove.Should().BeTrue();
@@ -893,7 +893,7 @@ public class NavSteeringConnectorTests
         cache.LeasedBytes.Should().Be(bytes);
         context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(1);
         context.Simulate();
-        steering.GetHeading(agent, out _).X.Should().BeLessThan(Fixed64.Zero);
+        steering.Simulate(agent, out _).X.Should().BeLessThan(Fixed64.Zero);
         cache.LeasedBytes.Should().Be(bytes);
         SerializationUtility.PopulateRecord(agent, saved, memoryPack);
         steering.AcquisitionMode.Should().Be(NavigationAcquisitionMode.Scheduled);
@@ -949,7 +949,7 @@ public class NavSteeringConnectorTests
         var foot = query.Start.Position + (exact ? Vector3d.Zero : Vector3d.Right * (Fixed64)0.1m);
         var reached = new MockSteerAgent(foot) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
         context.Simulate();
-        steering.GetHeading(reached, out _);
+        steering.Simulate(reached, out _);
         cache.LeasedBytes.Should().Be(cache.CachedBytes);
         context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(0);
         steering.ShouldMove.Should().BeTrue();
@@ -980,7 +980,7 @@ public class NavSteeringConnectorTests
 
             var reached = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
             context.Simulate();
-            steering.GetHeading(reached, out _).Should().Be(Vector3d.Zero);
+            steering.Simulate(reached, out _).Should().Be(Vector3d.Zero);
             steering.IsAtDestination.Should().BeTrue();
             arrived.Should().Be(1);
             context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(0);
@@ -1022,7 +1022,7 @@ public class NavSteeringConnectorTests
                 agent.TryReplaceNavigationProfile(profile).Should().Be(NavigationProfileReplacementStatus.Applied);
                 break;
             case 6: JsonRecordSerializer.Populate(agent, JsonRecordSerializer.Serialize(agent)); break;
-            case 7: context.Reset(); steering.GetHeading(agent, out _); break;
+            case 7: context.Reset(); steering.Simulate(agent, out _); break;
             case 8: context.Dispose(); break;
         }
         cache.LeasedBytes.Should().Be(0);
@@ -1041,10 +1041,10 @@ public class NavSteeringConnectorTests
         steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Immediate);
         steering.ConfigureAcquisitionMode(mode);
         var moved = new MockSteerAgent(query.Start.Position + Vector3d.Right) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
-        steering.GetHeading(moved, out _).Should().Be(Vector3d.Zero);
+        steering.Simulate(moved, out _).Should().Be(Vector3d.Zero);
         steering.HasNavigationGuidance.Should().BeTrue();
         context.Reset();
-        steering.GetHeading(moved, out _).Should().Be(Vector3d.Zero);
+        steering.Simulate(moved, out _).Should().Be(Vector3d.Zero);
         steering.HasNavigationGuidance.Should().BeFalse();
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.LeasedBytes.Should().Be(0);
         steering.StopMove();
@@ -1057,12 +1057,12 @@ public class NavSteeringConnectorTests
         steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         steering.ConfigurePathRechecks(10000);
         steering.ApplyPathQuery(query);
-        steering.GetHeading(new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 }, out _);
+        steering.Simulate(new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 }, out _);
         var moved = new MockSteerAgent(movedFoot ?? query.Start.Position + Vector3d.Right) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
         for (int i = 0; i < 100 && !steering.HasNavigationGuidance; i++)
         {
             context.Simulate();
-            steering.GetHeading(moved, out _);
+            steering.Simulate(moved, out _);
         }
         steering.HasNavigationGuidance.Should().BeTrue();
         return steering;
@@ -1076,12 +1076,12 @@ public class NavSteeringConnectorTests
         var steering = agent.Steering!;
         steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
         agent.ApplyGuidedTrekRequest(query);
-        steering.GetHeading(agent, out _);
+        steering.Simulate(agent, out _);
         agent.SetTestPosition(query.Start.Position + Vector3d.Right);
         for (int i = 0; i < 100 && !steering.HasNavigationGuidance; i++)
         {
             context.Simulate();
-            steering.GetHeading(agent, out _);
+            steering.Simulate(agent, out _);
         }
         steering.HasNavigationGuidance.Should().BeTrue();
         return agent;
@@ -1131,25 +1131,25 @@ public class NavSteeringConnectorTests
         var initial = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
         var moved = new MockSteerAgent(query.Start.Position + Vector3d.Right) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
         steering.ApplyPathQuery(query);
-        steering.GetHeading(initial, out _);
+        steering.Simulate(initial, out _);
         Vector3d heading = Vector3d.Zero;
         for (int frame = 0; frame < 100 && heading == Vector3d.Zero; frame++)
         {
             context.Simulate();
-            heading = steering.GetHeading(moved, out _);
+            heading = steering.Simulate(moved, out _);
         }
         heading.X.Should().BeLessThan(Fixed64.Zero, "the original ordinary anchor is behind the moved foot");
         var cache = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         cache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
         cache.LeasedBytes.Should().BeGreaterThan(cache.CachedBytes, "the independently owned connector has a real charge");
         steering.ConfigureAcquisitionMode(nextMode);
-        steering.GetHeading(moved, out _).Should().Be(Vector3d.Zero, "same-frame calls cannot repeat connector work");
+        steering.Simulate(moved, out _).Should().Be(Vector3d.Zero, "same-frame calls cannot repeat connector work");
         context.Simulate();
-        steering.GetHeading(moved, out _).X.Should().BeLessThan(Fixed64.Zero);
+        steering.Simulate(moved, out _).X.Should().BeLessThan(Fixed64.Zero);
         var offMap = new MockSteerAgent(query.Start.Position + Vector3d.Forward * 3) { NavigationProfile = query.Agent, Speed = Fixed64.One };
         context.Simulate();
-        steering.GetHeading(offMap, out _).Should().Be(Vector3d.Zero, "unchanged dependencies do not prove a newly moved segment");
-        for (int repeat = 0; repeat < 3; repeat++) steering.GetHeading(offMap, out _).Should().Be(Vector3d.Zero);
+        steering.Simulate(offMap, out _).Should().Be(Vector3d.Zero, "unchanged dependencies do not prove a newly moved segment");
+        for (int repeat = 0; repeat < 3; repeat++) steering.Simulate(offMap, out _).Should().Be(Vector3d.Zero);
         steering.ShouldMove.Should().BeTrue("connector recovery cannot synchronously retry in the same frame after a mode change");
         cache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
         steering.StopMove();
@@ -1172,13 +1172,13 @@ public class NavSteeringConnectorTests
             owners[i].ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
             owners[i].ConfigurePathRechecks(10000);
             owners[i].ApplyPathQuery(query);
-            owners[i].GetHeading(initial, out _);
+            owners[i].Simulate(initial, out _);
             for (int frame = 0; frame < 512 && !owners[i].HasNavigationGuidance; frame++)
             {
                 context.Simulate();
                 for (int j = 0; j <= i; j++)
                 {
-                    var h = owners[j].GetHeading(moved, out _);
+                    var h = owners[j].Simulate(moved, out _);
                     if (h.X < Fixed64.Zero) progresses[j]++;
                     owners[j].CurrentQuery?.Start.Position.Should().Be(query.Start.Position);
                 }
@@ -1193,7 +1193,7 @@ public class NavSteeringConnectorTests
         {
             context.Simulate();
             for (int i = 0; i < owners.Length; i++)
-                if (owners[i].GetHeading(moved, out _).X < Fixed64.Zero)
+                if (owners[i].Simulate(moved, out _).X < Fixed64.Zero)
                 {
                     progresses[i]++;
                     lookupWork += context.Pathing.ImmediateRayWorkspace.WorkMeter.LookupProbes;

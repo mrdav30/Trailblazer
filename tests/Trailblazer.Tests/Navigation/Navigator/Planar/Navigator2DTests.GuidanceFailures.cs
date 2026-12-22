@@ -32,11 +32,11 @@ public sealed partial class Navigator2DTests
             context.Pathing.Reset();
         else
             store.MarkSafetyPending();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Request.Target.Center.Should().Be(Vector2d.Zero);
         navigator.GuidanceStatus.Should().Be(resetPathing ? NavigationGuideStatus.Stale : NavigationGuideStatus.CapacityExceeded);
         navigator.Accept(Vector2d.Zero);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         cache.ActiveLeaseCount.Should().Be(0);
         store.ClearSafetyPending();
         if (!resetPathing)
@@ -59,17 +59,17 @@ public sealed partial class Navigator2DTests
         navigator.ApplyGuidedTrekRequest(Cell(0, 0), Policy.Key, PathAlgorithm.AStar, budget)
             .Should().Be(NavigationGuideStatus.Pending);
         var moved = exhausted ? new Vector2d(Fixed64.Quarter, Fixed64.Zero) : new Vector2d(6, 0);
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Accept(moved);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         var expected = exhausted ? NavigationGuideStatus.BudgetExceeded : NavigationGuideStatus.Stale;
         for (int i = 0; i < 32 && navigator.GuidanceStatus != expected; i++)
         {
             context.Simulate();
-            navigator.PrepareFrameMotion();
+            navigator.Simulate();
             navigator.Request.Target.Center.Should().Be(moved);
             navigator.Accept(moved);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
         }
         navigator.GuidanceStatus.Should().Be(expected);
@@ -80,16 +80,16 @@ public sealed partial class Navigator2DTests
             Step(context, navigator);
             navigator.GuidanceStatus.Should().Be(NavigationGuideStatus.BudgetExceeded);
             context.Simulate();
-            navigator.PrepareFrameMotion(Vector2d.Zero);
+            navigator.Simulate(Vector2d.Zero);
             navigator.Accept(Vector2d.Zero);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
             context.Simulate();
             navigator.ApplyGuidedTrekRequest(Cell(0, 0), Policy.Key, PathAlgorithm.AStar, Budget)
                 .Should().Be(NavigationGuideStatus.Pending);
-            navigator.PrepareFrameMotion();
+            navigator.Simulate();
             navigator.Accept(moved);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             context.LateSimulate();
             for (int i = 0; i < 16 && !navigator.HasArrived; i++)
                 Step(context, navigator);
@@ -113,11 +113,11 @@ public sealed partial class Navigator2DTests
         navigator.ApplyGuidedTrekRequest(Cell(0, 1), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Success);
         context.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         var target = new Vector2d(Fixed64.Zero, (Fixed64)speed / (Fixed64)16);
         navigator.Request.Target.Center.Should().Be(target);
         navigator.Accept(block ? Vector2d.Zero : target);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.HasArrived.Should().Be(speed == 16);
         context.LateSimulate();
         if (block)
@@ -197,10 +197,10 @@ public sealed partial class Navigator2DTests
         navigator.ApplyGuidedTrekRequest(Cell(0, 1), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Pending);
         context.Pathing.Reset();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.GuidanceStatus.Should().Be(NavigationGuideStatus.Cancelled);
         navigator.Accept(Vector2d.Zero);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Step(context, navigator);
         navigator.GuidanceStatus.Should().Be(NavigationGuideStatus.NoMap);
     }
@@ -297,9 +297,9 @@ public sealed partial class Navigator2DTests
         Step(context, navigator);
         navigator.Pose.Center.Should().Be(Vector2d.Zero);
         context.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Accept(Vector2d.Right);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         navigator.HasArrived.Should().BeFalse();
         Step(context, navigator);
@@ -314,10 +314,10 @@ public sealed partial class Navigator2DTests
         navigator.ConfigurePathRechecks(1, 0);
         navigator.ApplyGuidedTrekRequest(Cell(0, 1), Policy.Key, PathAlgorithm.AStar, Budget)
             .Should().Be(NavigationGuideStatus.Success);
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.Request.Target.Center.Should().Be(Vector2d.Zero);
         navigator.Accept(Vector2d.Zero);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Step(context, navigator);
         navigator.Pose.Center.Should().Be(new Vector2d(Fixed64.Zero, Fixed64.Quarter));
     }

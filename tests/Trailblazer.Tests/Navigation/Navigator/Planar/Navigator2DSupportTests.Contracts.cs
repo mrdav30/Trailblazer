@@ -40,10 +40,10 @@ public sealed partial class Navigator2DSupportTests
         void Travel(TrekRequest2D request, Fixed64 speed)
         {
             context.Simulate();
-            var next = motor.PrepareFrameMotion(request);
+            var next = motor.Simulate(request);
             var distance = next.Target.Center.X - motor.Pose.Center.X;
             distance.Should().Be(speed * context.DeltaTime);
-            motor.CommitFrameMotion(new NavigationMotionResult2D(next.Target, condition));
+            motor.LateSimulate(new NavigationMotionResult2D(next.Target, condition));
             context.LateSimulate();
         }
     }
@@ -80,14 +80,14 @@ public sealed partial class Navigator2DSupportTests
         using var host = new Host(context);
         host.Sample(Ground);
         host.RefreshSupport();
-        var motor = new NavMotor2D(context, Profile.Mode, host.Result, host.Motor.Handler.Profile.CreateForActor());
+        var motor = new NavMotor2D(context, Profile.Mode, host.Result, host.Motor!.Handler.Profile.CreateForActor());
         var turn = new NavTurning2D(context, motor.Mode);
-        foreach (var module in new[] { turn, host.Turning })
+        foreach (var module in new[] { turn, host.Turning! })
             module.RequestTurnDirection(Vector2d.Right, -Vector2d.Right);
 
         Frame(new TrekRequest2D(-Vector2d.Right, false, Vector2d.Right), Vector2d.Right);
-        Assert.False(host.Turning.HasPendingTurn);
-        foreach (var module in new[] { turn, host.Turning })
+        Assert.False(host.Turning!.HasPendingTurn);
+        foreach (var module in new[] { turn, host.Turning! })
             module.RetargetTurnDirection(Vector2d.Right, -Vector2d.Right);
         Frame(new TrekRequest2D(null, false, Vector2d.Right), Vector2d.Right);
         Assert.True(host.Turning.TargetReached);
@@ -98,16 +98,16 @@ public sealed partial class Navigator2DSupportTests
         void Frame(TrekRequest2D input, Vector2d expected)
         {
             context.Simulate();
-            var request = motor.PrepareFrameMotion(input);
-            var facing = turn.PrepareTurn(motor.Facing, input.Facing, motor.PreparedTravelHeading);
-            host.PrepareFrameMotion(input);
+            var request = motor.Simulate(input);
+            var facing = turn.Simulate(motor.Facing, input.Facing, motor.PreparedTravelHeading);
+            host.Simulate(input);
             Assert.Equal(request.Target, host.Request.Target);
             Assert.Equal(Fixed64.Zero, request.Target.RotationRadians);
             Assert.Equal(motor.Facing, host.Facing);
             host.Accept(Vector2d.Zero, null);
-            host.CommitFrameMotion();
-            motor.CommitFrameMotion(host.Result, facing);
-            turn.CommitTurn(motor.Facing);
+            host.LateSimulate();
+            motor.LateSimulate(host.Result, facing);
+            turn.LateSimulate(motor.Facing);
             Assert.False(host.IsGrounded);
             Assert.Equal(expected, host.Facing);
             Assert.Equal(expected, motor.Facing);
@@ -120,7 +120,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         using var host = new Host(context);
-        var motor = host.Motor;
+        var motor = host.Motor!;
         var floor = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.Found, Ground);
         var saved = SerializationUtility.SerializeRecord(motor, false);
         Assert.Throws<InvalidOperationException>(() => motor.SetLocomotionProfile(new LocomotionProfile2D(Settings)));
@@ -129,13 +129,13 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(Ground);
         host.RefreshSupport();
         context.Simulate();
-        Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(default));
-        host.PrepareFrameMotion(Vector2d.Right);
+        Assert.Throws<InvalidOperationException>(() => motor.Simulate(default));
+        host.Simulate(Vector2d.Right);
         Assert.Throws<InvalidOperationException>(motor.AbortFrameMotion);
-        Assert.Throws<InvalidOperationException>(() => motor.CommitFrameMotion(floor));
+        Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(floor));
         motor.HasPreparedMotion.Should().BeTrue();
         host.Accept(host.Request.Target.Center, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         motor.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
         motor.IsGrounded.Should().BeTrue();

@@ -25,8 +25,8 @@ public sealed class TrekCondition2DTests
         Assert.False(motor.CurrentState.IsGrounded);
 
         context.Simulate();
-        motor.PrepareFrameMotion(default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(motor.Pose, wetFloor));
+        motor.Simulate(default);
+        motor.LateSimulate(new NavigationMotionResult2D(motor.Pose, wetFloor));
         context.LateSimulate();
         Assert.Equal(context.DeltaTime, handler.Water!.UnderwaterTimer);
 

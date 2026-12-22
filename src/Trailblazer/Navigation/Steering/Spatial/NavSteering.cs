@@ -400,7 +400,7 @@ public partial class NavSteering : IRecordable
 
     private readonly MovementGroupSession _movementGroupSession = new();
 
-    private readonly SwiftList<ISteer> _nearbySteerAgents = new();
+    private readonly SwiftList<ISteeringNeighbor> _nearbySteerAgents = new();
 
     private readonly GridScanScratch _scanScratch = new();
 
@@ -457,6 +457,11 @@ public partial class NavSteering : IRecordable
 
         if (_context != null)
         {
+            if (_standaloneActorId != Guid.Empty)
+            {
+                context.Navigation.NavigatorIds.Reserve(_standaloneActorId);
+                _context.Navigation.NavigatorIds.Release(_standaloneActorId);
+            }
             // Even an immediate, unphased trek can own a lease or a direct
             // visibility result. Neither is evidence in a different world.
             if (_currentQuery.HasValue)

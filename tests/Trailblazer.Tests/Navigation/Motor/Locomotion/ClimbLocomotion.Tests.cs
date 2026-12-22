@@ -667,12 +667,12 @@ public sealed class ClimbLocomotionTests : IDisposable
         SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Stationary);
         TestWorld.Context.Simulate();
         var request = new TrekRequest { IsRequestingClimb = true, Rate = TrekRate.Fast, Direction = Vector3d.Up };
-        agent.Motor.TryTraversal(request, out var step, out _, out _).Should().BeTrue();
+        agent.Motor.Simulate(request, out var step, out _, out _).Should().BeTrue();
         Assert.False(agent.Motor.HasPendingClimb);
         Assert.True(agent.Motor.IsClimbing);
         Assert.True(step.Y <= Fixed64.Zero);
         Assert.Equal(0, slipCount);
-        agent.Motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, agent.FrameCondition);
+        agent.Motor.LateSimulate(step, default, FixedQuaternion.Identity, agent.FrameCondition);
 
         Assert.False(agent.Motor.IsClimbing);
         Assert.Equal(1, resolver.ValidationCallCount);
@@ -772,13 +772,13 @@ public sealed class ClimbLocomotionTests : IDisposable
         var request = new TrekRequest { IsRequestingClimb = true, IsRequestingJump = true };
 
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.True(horizontal ? step.Z < Fixed64.Zero : step.Y > Fixed64.Zero);
         Assert.True(motor.IsClimbing);
         Assert.Equal((0, 0), (stops, starts));
         // A host correction upward does not move a horizontal jumper away from the ladder.
         var clipped = horizontal ? Vector3d.Up * Fixed64.MinIncrement : Vector3d.Zero;
-        motor.FinalizeTraversal(clipped, Vector3d.Zero, agent.Rotation, agent.FrameCondition);
+        motor.LateSimulate(clipped, Vector3d.Zero, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         Assert.True(motor.IsClimbing);
         Assert.Equal(0, jump.JumpCount);
@@ -786,8 +786,8 @@ public sealed class ClimbLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         request.Origin = clipped;
-        Assert.True(motor.TryTraversal(request, out step, out _, out _));
-        motor.FinalizeTraversal(clipped + step, clipped, agent.Rotation, agent.FrameCondition);
+        Assert.True(motor.Simulate(request, out step, out _, out _));
+        motor.LateSimulate(clipped + step, clipped, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         Assert.False(motor.IsClimbing);
         Assert.Equal(1, jump.JumpCount);
@@ -809,9 +809,9 @@ public sealed class ClimbLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         var request = new TrekRequest { IsRequestingClimb = true, IsRequestingJump = true };
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.True(step.Y > Fixed64.Zero);
-        motor.FinalizeTraversal(default, default, agent.Rotation, new TrekCondition { Medium = TraversalMedium.Liquid });
+        motor.LateSimulate(default, default, agent.Rotation, new TrekCondition { Medium = TraversalMedium.Liquid });
         TestWorld.Context.LateSimulate();
         Assert.False(motor.IsClimbing);
         Assert.Equal((1, 0), (stops, starts));

@@ -27,7 +27,7 @@ public sealed partial class Navigator2DSupportTests
         PublishGuidedMap(context, map, 1);
         using var host = new PostureHost(context, initial: Body(TraversalCapability.Fly | TraversalCapability.Jump),
             tuning: default(NavigationMotorSettings2D));
-        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithFly());
+        host.SetLocomotionProfile(host.Motor!.Handler.Profile.WithFly());
         int stops = 0;
         host.Motor.Events.OnStopFlight = () =>
         {
@@ -37,8 +37,8 @@ public sealed partial class Navigator2DSupportTests
             stops++;
         };
         context.Simulate();
-        host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
-        host.CommitFrameMotion();
+        host.Simulate(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
+        host.LateSimulate();
         context.LateSimulate();
         var fly = host.Motor.Handler.Fly!;
         Assert.True(fly.IsFlying);
@@ -55,8 +55,8 @@ public sealed partial class Navigator2DSupportTests
         // A direct module edit between frames has no surrounding Navigator commit guard.
         Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(Body(TraversalCapability.Fly)));
         context.Simulate();
-        host.PrepareFrameMotion(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
-        host.CommitFrameMotion();
+        host.Simulate(default(TrekRequest2D).WithFlight(Vector2d.Zero, true));
+        host.LateSimulate();
         context.LateSimulate();
         host.Motor.Events.OnStopFlight = () =>
         {
@@ -77,11 +77,11 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = GuidedStepScene(flat: true);
         using var host = new PostureHost(context) { Water = NavigationWaterContact2D.SideView(Fixed64.One) };
-        host.SetLocomotionProfile(host.Motor.Handler.Profile.WithWater());
+        host.SetLocomotionProfile(host.Motor!.Handler.Profile.WithWater());
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion();
-        host.CommitFrameMotion();
+        host.Simulate();
+        host.LateSimulate();
         context.LateSimulate();
         var water = host.Motor.Handler.Water!;
         host.AcceptReplacement = false;
@@ -290,8 +290,8 @@ public sealed partial class Navigator2DSupportTests
         }
         using var host = new PostureHost(context);
         context.Simulate();
-        host.PrepareFrameMotion();
-        host.CommitFrameMotion();
+        host.Simulate();
+        host.LateSimulate();
         context.LateSimulate();
         host.LastCommittedCell.Should().BeNull();
         host.TryReplaceNavigationProfile(Posture(Fixed64.Zero)).Should()
@@ -326,8 +326,8 @@ public sealed partial class Navigator2DSupportTests
         for (int frame = 0; frame < 16 && !host.HasArrived; frame++)
         {
             context.Simulate();
-            host.PrepareFrameMotion();
-            host.CommitFrameMotion();
+            host.Simulate();
+            host.LateSimulate();
             context.LateSimulate();
         }
         host.HasArrived.Should().BeTrue();
@@ -336,12 +336,12 @@ public sealed partial class Navigator2DSupportTests
         // Changing posture at the goal must not turn a completed trek back into a pending one.
         var cost = host.GuideCost;
         host.TryReplaceNavigationProfile(profiles[0]).Should().Be(NavigationProfileReplacementStatus.Applied);
-        host.Steering.NavigationProfile.Should().Be(profiles[0]);
+        host.Steering!.NavigationProfile.Should().Be(profiles[0]);
         host.Steering.Pose.Should().Be(host.Pose);
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion();
-        host.CommitFrameMotion();
+        host.Simulate();
+        host.LateSimulate();
         context.LateSimulate();
         host.HasArrived.Should().BeTrue();
         host.GuideCost.Should().Be(cost);
@@ -419,8 +419,8 @@ public sealed partial class Navigator2DSupportTests
         grid.TryRemoveVoxelOccupant(voxel, last).Should().BeTrue();
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion();
-        host.CommitFrameMotion();
+        host.Simulate();
+        host.LateSimulate();
         context.LateSimulate();
         voxel.HasVacancy.Should().BeFalse();
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, host, voxel.WorldIndex, out var ticket));
@@ -659,8 +659,8 @@ public sealed partial class Navigator2DSupportTests
         void Frame()
         {
             context.Simulate();
-            host.PrepareFrameMotion();
-            host.CommitFrameMotion();
+            host.Simulate();
+            host.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -705,8 +705,8 @@ public sealed partial class Navigator2DSupportTests
         void JumpFrame()
         {
             context.Simulate();
-            host.PrepareFrameMotion(new TrekRequest2D(null, true));
-            host.CommitFrameMotion();
+            host.Simulate(new TrekRequest2D(null, true));
+            host.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -735,9 +735,9 @@ public sealed partial class Navigator2DSupportTests
         // A terminal refusal must not leave an invalid destination in the profile guard.
         host.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.Applied);
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.TryReplaceNavigationProfile(Profile).Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.HostCalls.Should().Be(1);
 

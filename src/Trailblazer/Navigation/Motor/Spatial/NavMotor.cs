@@ -50,7 +50,7 @@ public partial class NavMotor : IRecordable
     /// <remarks>
     /// This is set on <see cref="OnInitialize"/>, can be explicitly synchronized before traversal
     /// through <see cref="SyncTraversalState(TrekCondition, bool)"/>, and is refreshed at the end of
-    /// the frame in <see cref="FinalizeTraversal"/>.
+    /// the frame in <see cref="LateSimulate"/>.
     /// </remarks>
     public TransitState CurrentState { get; } = new();
 
@@ -352,7 +352,7 @@ public partial class NavMotor : IRecordable
     /// Walkable support ends a fall silently. A missing contact sample does not replenish jumps.
     /// Set <paramref name="isInitializing"/> to clear previous contact when seeding a new lifetime.
     /// </remarks>
-    /// <exception cref="System.InvalidOperationException">A traversal is open. Supply its result to <see cref="FinalizeTraversal"/> instead.</exception>
+    /// <exception cref="System.InvalidOperationException">A traversal is open. Supply its result to <see cref="LateSimulate"/> instead.</exception>
     public void SyncTraversalState(TrekCondition newCondition, bool isInitializing = false)
     {
         RequireStandalone();

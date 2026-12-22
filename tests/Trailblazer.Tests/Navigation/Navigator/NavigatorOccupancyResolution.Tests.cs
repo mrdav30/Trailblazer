@@ -52,7 +52,7 @@ public sealed class NavigatorOccupancyResolutionTests
         {
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, previous.WorldIndex, out OccupantTicket original));
             navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             Assert.Empty(events);
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, previous.WorldIndex, out OccupantTicket retained));
@@ -61,7 +61,7 @@ public sealed class NavigatorOccupancyResolutionTests
 
             Vector3d targetRoot = target.WorldPosition + rootOffset;
             navigator.AddPositionDelta(targetRoot - navigator.Position);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             Assert.Equal(targetRoot, navigator.Position);
             Assert.Equal(2, events.Count);
@@ -109,7 +109,7 @@ public sealed class NavigatorOccupancyResolutionTests
 
             Vector3d targetRoot = target.WorldPosition + Vector3d.Up * holeRoot.Y;
             navigator.AddPositionDelta(targetRoot - navigator.Position);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             Assert.Equal(targetRoot, navigator.Position);
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, previous.WorldIndex, out OccupantTicket retained));
@@ -121,7 +121,7 @@ public sealed class NavigatorOccupancyResolutionTests
             Assert.Equal((byte)1, target.OccupantCount);
 
             navigator.AddPositionDelta(holeRoot - targetRoot);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             Assert.Equal(new[] { previous.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
         }
         finally { navigator.Reset(); }
@@ -137,9 +137,9 @@ public sealed class NavigatorOccupancyResolutionTests
         Assert.True(grid.TryRemoveVoxelOccupant(source, navigator));
         Assert.True(grid.TryAddVoxelOccupant(source, navigator));
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out OccupantTicket replacement));
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.AddPositionDelta(target.WorldPosition - source.WorldPosition);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out _));
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out var retained));
         Assert.Equal(replacement, retained);
@@ -161,7 +161,7 @@ public sealed class NavigatorOccupancyResolutionTests
             GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out replacement);
         };
         navigator.AddPositionDelta(target.WorldPosition - source.WorldPosition);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Assert.True(replacement.IsValid);
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out var kept));
         Assert.Equal(replacement, kept);
@@ -208,7 +208,7 @@ public sealed class NavigatorOccupancyResolutionTests
         {
             Vector3d targetRoot = target.WorldPosition + rootOffset;
             navigator.AddPositionDelta(targetRoot - navigator.Position);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             Assert.Equal(1, additions);
             Assert.True(replacedAndRegistered);

@@ -1,4 +1,6 @@
+using System;
 using FixedMathSharp;
+using GridForge.Spatial;
 using GridForge.Grids;
 using Xunit;
 
@@ -38,6 +40,20 @@ internal static class TestRequire
     {
         Assert.True(success);
         return (NotNull(first), NotNull(second));
+    }
+
+    // Foreign GridForge bodies can collide with a navigation ID without a second controller.
+    public static IVoxelOccupant RegisterHostBody(TrailblazerWorldContext context, Vector3d position, Guid id)
+    {
+        var body = new HostBody(id, position);
+        var (grid, voxel) = GridAndVoxelAt(context, position);
+        Assert.True(grid.TryAddVoxelOccupant(voxel, body));
+        return body;
+    }
+
+    private sealed record HostBody(Guid GlobalId, Vector3d Position) : IVoxelOccupant
+    {
+        public byte OccupantGroupId => 0;
     }
 
     public static Voxel VoxelAt(TrailblazerWorldContext context, Vector3d position)

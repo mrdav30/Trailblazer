@@ -73,7 +73,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         var profile = LocomotionProfile.CreateCoreOnly();
         var standalone = new LocomotionHandler(LocomotionProfile.CreateCoreOnly());
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+        Assert.True(motor.Simulate(agent.FrameRequest, out _, out _, out _));
 
         Assert.Throws<InvalidOperationException>(() => handler.Install(replacement));
         Assert.Throws<InvalidOperationException>(() => handler.Replace(replacement));
@@ -99,7 +99,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
     {
         var motor = MockMotorAgentTestFactory.CreateJumpReadyAgent().Motor;
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(new TrekRequest { Rotation = FixedQuaternion.Identity }, out _, out _, out _));
+        Assert.True(motor.Simulate(new TrekRequest { Rotation = FixedQuaternion.Identity }, out _, out _, out _));
         bool called = false;
         Assert.Throws<InvalidOperationException>(() => motor.ConfigureLocomotions(builder => called = true));
         Assert.False(called);
@@ -124,7 +124,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         var motorRecord = SerializationUtility.RemovePayloadEntry(
             SerializationUtility.SerializeRecord(motor, memoryPack), memoryPack, "Handler");
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+        Assert.True(motor.Simulate(agent.FrameRequest, out _, out _, out _));
         Assert.True(handler.IsInControl);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(handler, memoryPack));
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.SerializeRecord(motor, memoryPack));
@@ -133,7 +133,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         Assert.True(motor.TraversalInProgress);
         Assert.True(handler.IsInControl);
         Assert.Same(jump, handler.Jump);
-        motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, agent.FrameCondition);
+        motor.LateSimulate(agent.Position, agent.Position, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         SerializationUtility.PopulateRecord(handler, record, memoryPack);
         Assert.False(handler.IsInControl);
@@ -150,12 +150,12 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         {
             started = true;
             Assert.False(motor.TraversalInProgress);
-            Assert.Throws<InvalidOperationException>(() => motor.TryTraversal(default, out _, out _, out _));
+            Assert.Throws<InvalidOperationException>(() => motor.Simulate(default, out _, out _, out _));
             Assert.Throws<InvalidOperationException>(motor.Handler.ClearAllTransientState);
             Assert.Throws<InvalidOperationException>(motor.Handler.ClearTransientState<JumpLocomotion>);
             Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
             Assert.Throws<InvalidOperationException>(() =>
-                motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, agent.FrameCondition));
+                motor.LateSimulate(agent.Position, agent.Position, agent.Rotation, agent.FrameCondition));
             Assert.Throws<InvalidOperationException>(() => motor.OnInitialize(agent.FrameCondition));
             Assert.Throws<InvalidOperationException>(() => motor.Handler.ApplyProfile(LocomotionProfile.CreateCoreOnly()));
         };
@@ -182,14 +182,14 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         };
 
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
+        Assert.True(motor.Simulate(agent.FrameRequest, out _, out _, out _));
         var ground = new TrekCondition
         {
             Medium = TraversalMedium.Solid,
             GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
         };
         Assert.Throws<InvalidOperationException>(() =>
-            motor.FinalizeTraversal(agent.Position, agent.Position, agent.Rotation, ground));
+            motor.LateSimulate(agent.Position, agent.Position, agent.Rotation, ground));
         Assert.Same(original, motor.Handler.Fall);
         Assert.False(motor.TraversalInProgress);
         motor.Handler.Replace(replacement);
@@ -205,7 +205,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         agent.FrameRequest.FootPosition = agent.GetFootPosition();
         agent.FrameRequest.Rotation = agent.Rotation;
 
-        agent.Motor.TryTraversal(agent.FrameRequest, out _, out _, out _).Should().BeTrue();
+        agent.Motor.Simulate(agent.FrameRequest, out _, out _, out _).Should().BeTrue();
         Action act = () => agent.Motor.SetLocomotionProfile(LocomotionProfile.CreateCoreOnly());
 
         act.Should().Throw<InvalidOperationException>();
@@ -257,8 +257,8 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
 
         var air = new TrekCondition { Medium = TraversalMedium.Gas };
         TestWorld.Context.Simulate();
-        Assert.True(agent.Motor.TryTraversal(default, out _, out _, out _));
-        agent.Motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, air);
+        Assert.True(agent.Motor.Simulate(default, out _, out _, out _));
+        agent.Motor.LateSimulate(default, default, FixedQuaternion.Identity, air);
         TestWorld.Context.LateSimulate();
         agent.Motor.StateChanged.Should().BeTrue();
 

@@ -177,12 +177,12 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         {
             var pose = navigator.Rotation;
             fixture.Prepare(actor);
-            var expected = control.PrepareTurn(default, default, navigator.Forward, pose);
+            var expected = control.Simulate(default, default, navigator.Forward, pose);
             Assert.Equal(expected, actor.Body.RotationTransform.WorldRotation);
             if (frame == 0)
                 actor.Body.RotationTransform.LocalRotation = pose;
             fixture.Resolve(actor);
-            control.CommitTurn(actor.Body.Rotation);
+            control.LateSimulate(actor.Body.Rotation);
             Assert.Equal(actor.Body.Rotation, navigator.Rotation);
             Assert.Equal(control.TargetReached, turning.TargetReached);
             if (frame == 0)
@@ -264,12 +264,12 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         navigator.Motor.Events.OnStartFall = () => throw failure;
         fixture.Prepare(actor);
         fixture.Gravitas.LateSimulate();
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.LateSimulate));
         fixture.Trailblazer.LateSimulate();
         Assert.False(navigator.Motor.TraversalInProgress);
         Assert.True(navigator.Motor.IsFalling);
         Assert.Equal(actor.Body.Position3d, navigator.Position);
-        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
         fixture.Step(actor);
     }
 
@@ -296,7 +296,7 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
             Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
             Assert.Equal(Vector3d.Forward, navigator.Forward);
             Assert.True(navigator.Turning.TargetReached);
-            Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+            Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
             Assert.Throws<InvalidOperationException>(navigator.AbortFrameMotion);
             throw failure;
         };
@@ -304,12 +304,12 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         navigator.ApplyInputTrekRequest(isRequestingJump: true);
         fixture.Prepare(actor);
         fixture.Gravitas.LateSimulate();
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion));
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.LateSimulate));
         fixture.Trailblazer.LateSimulate();
         Assert.Equal(fixture.StartRoot + Vector3d.Up / 8, navigator.Position);
         Assert.Equal(fixture.Trailblazer.FrameCount, navigator.LastCommittedCell!.Value.SimulationFrame);
         Assert.False(motor.TraversalInProgress);
-        Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
 
         // A stale manual request would spend the second launch on this step.
         fixture.Step(actor);

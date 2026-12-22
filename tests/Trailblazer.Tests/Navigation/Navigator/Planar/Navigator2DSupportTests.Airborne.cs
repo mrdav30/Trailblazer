@@ -27,15 +27,15 @@ public sealed partial class Navigator2DSupportTests
         host.IsGrounded.Should().BeFalse();
         Step(context, host, new TrekRequest2D(null, true, blockJump: true));
         host.Velocity.Y.Should().Be(Fixed64.Two);
-        host.Motor.Handler.JumpCount.Should().Be(1);
+        host.Motor!.Handler.JumpCount.Should().Be(1);
 
         context.Simulate();
-        host.PrepareFrameMotion(jump);
+        host.Simulate(jump);
         host.Motor.Handler.JumpCount.Should().Be(1);
         Vector2d launch = host.Request.Target.Center - host.Pose.Center;
         launch.Y.Should().Be(Fixed64.FromFraction(3, 16));
         host.Accept(host.Pose.Center + launch * Fixed64.Half, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.Velocity.Y.Should().Be(Fixed64.FromFraction(3, 2));
         host.Motor.Handler.JumpCount.Should().Be(2);
@@ -47,13 +47,13 @@ public sealed partial class Navigator2DSupportTests
         for (int frame = 0; frame < 12 && !host.IsGrounded; frame++)
         {
             context.Simulate();
-            host.PrepareFrameMotion(jump);
+            host.Simulate(jump);
             var target = host.Request.Target.Center;
             if (target.Y <= Fixed64.Zero)
                 host.Accept(Vector2d.Zero, Ground);
             else
                 host.Accept(target, null);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
 
@@ -78,13 +78,13 @@ public sealed partial class Navigator2DSupportTests
         Step(context, host, jump);
 
         context.Simulate();
-        host.PrepareFrameMotion(jump);
+        host.Simulate(jump);
         Assert.Equal(Fixed64.FromFraction(6, 16), host.Request.Target.Center.Y);
         var height = Fixed64.FromFraction(5, 16) + (acceptIncrement ? Fixed64.MinIncrement : Fixed64.Zero);
         host.Accept(Vector2d.Forward * height, null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
-        Assert.Equal(acceptIncrement ? 2 : 1, host.Motor.Handler.JumpCount);
+        Assert.Equal(acceptIncrement ? 2 : 1, host.Motor!.Handler.JumpCount);
 
         Step(context, host, jump);
         Assert.Equal(acceptIncrement ? Fixed64.One + Fixed64.MinIncrement * 16 : (Fixed64)3, host.Velocity.Y);

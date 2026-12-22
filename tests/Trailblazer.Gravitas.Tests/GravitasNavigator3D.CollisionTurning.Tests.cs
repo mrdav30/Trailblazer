@@ -25,10 +25,10 @@ public sealed class GravitasNavigator3DCollisionTurningTests
         var turn = navigator.Turning!;
         turn.Settings = TurnSettings.Immediate;
         turn.CanTurnOnCollision = () => false;
-        navigator.HostDisplacement = _ => Vector3d.Forward * Fixed64.Two;
+        navigator.SelectHostDisplacement = _ => Vector3d.Forward * Fixed64.Two;
         world.Step(actor);
         Assert.Equal(world.StartRoot + Vector3d.Forward, navigator.Position);
-        navigator.HostDisplacement = null;
+        navigator.SelectHostDisplacement = null;
         world.Step(actor);
         Assert.False(turn.HasPendingTurn);
 
@@ -75,7 +75,7 @@ public sealed class GravitasNavigator3DCollisionTurningTests
         turn.CanTurnOnCollision = () => { checks++; return true; };
         var strafe = Vector3d.Right * Fixed64.Quarter;
         var down = Vector3d.Up * Fixed64.FromFraction(1, 16);
-        navigator.HostDisplacement = _ => strafe - down;
+        navigator.SelectHostDisplacement = _ => strafe - down;
         world.Prepare(actor);
         var accepted = world.StartRoot + strafe;
         Assert.Equal(accepted - down, actor.NavigatorRequestedPosition);
@@ -86,7 +86,7 @@ public sealed class GravitasNavigator3DCollisionTurningTests
         Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
         Assert.Equal(TraversalMedium.Solid, navigator.LastCommittedCell!.Value.Medium);
 
-        navigator.HostDisplacement = null;
+        navigator.SelectHostDisplacement = null;
         world.Step(actor);
         Assert.Equal(0, checks);
         Assert.False(turn.HasPendingTurn);
@@ -104,14 +104,14 @@ public sealed class GravitasNavigator3DCollisionTurningTests
         var first = blocked.Navigator;
         var second = partial.Navigator;
         first.Turning!.Settings = second.Turning!.Settings = TurnSettings.Immediate;
-        first.HostDisplacement = second.HostDisplacement = _ => Vector3d.Forward * Fixed64.Two;
+        first.SelectHostDisplacement = second.SelectHostDisplacement = _ => Vector3d.Forward * Fixed64.Two;
 
         world.Step(blocked, partial);
         Assert.Equal(world.StartRoot + Vector3d.Forward, first.Position);
         Assert.Equal(world.EndRoot + Vector3d.Forward, second.Position);
         Assert.False(first.Turning.HasPendingTurn);
         Assert.False(second.Turning.HasPendingTurn);
-        first.HostDisplacement = second.HostDisplacement = null;
+        first.SelectHostDisplacement = second.SelectHostDisplacement = null;
         world.Step(blocked, partial);
         Assert.True(first.Turning.HasPendingTurn);
         Assert.True(second.Turning.HasPendingTurn);

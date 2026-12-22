@@ -47,7 +47,7 @@ public sealed class CollisionTurnTests
         Assert.False(turn.TrySimulateTurn(Fixed64.Zero, out _));
         Assert.Equal(0, calls);
         context.SetFrameRate(64);
-        Assert.Equal(Fixed64.Zero, turn.PrepareTurn(Fixed64.Zero));
+        Assert.Equal(Fixed64.Zero, turn.Simulate(Fixed64.Zero));
         Assert.Throws<InvalidOperationException>(() => turn.NotifyCollision(-Vector2d.Right));
         turn.AbortTurn();
         Assert.Equal(1, calls);
@@ -121,14 +121,14 @@ public sealed class CollisionTurnTests
         var turn = new NavTurning2D(context, NavigationMode2D.SideView);
         var right = Vector2d.Right;
         turn.NotifyCollision(-right);
-        Assert.Equal(right, turn.PrepareTurn(right, right));
+        Assert.Equal(right, turn.Simulate(right, right));
         turn.AbortTurn();
         Assert.False(turn.TrySimulateTurn(right, out _));
         Assert.True(turn.HasPendingTurn);
         turn.CancelTurn();
 
         turn.NotifyCollision(-right);
-        turn.CommitTurn(turn.PrepareTurn(right, right));
+        turn.LateSimulate(turn.Simulate(right, right));
         Assert.False(turn.TrySimulateTurn(right, out _));
         Assert.False(turn.HasPendingTurn);
         turn.NotifyCollision(-right);
@@ -145,11 +145,11 @@ public sealed class CollisionTurnTests
         var spatial = new NavTurning(context, Fixed64.One) { Settings = TurnSettings.Immediate };
         planar.NotifyCollision(-Vector2d.Right);
         spatial.NotifyCollision(Vector3d.Left);
-        var angle = planar.PrepareTurn(Fixed64.Zero, null, Vector2d.Forward);
-        var orientation = spatial.PrepareTurn(default, default, Vector3d.Forward,
+        var angle = planar.Simulate(Fixed64.Zero, null, Vector2d.Forward);
+        var orientation = spatial.Simulate(default, default, Vector3d.Forward,
             FixedQuaternion.Identity, null, Vector3d.Right);
-        planar.CommitTurn(angle);
-        spatial.CommitTurn(orientation);
+        planar.LateSimulate(angle);
+        spatial.LateSimulate(orientation);
         Assert.Equal(Fixed64.HalfPi, angle);
         Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Right), orientation);
         Assert.False(planar.HasPendingTurn);
@@ -169,8 +169,8 @@ public sealed class CollisionTurnTests
         var turn = new NavTurning2D(context, NavigationMode2D.TopDown) { Settings = TurnSettings.Immediate };
         turn.NotifyCollision(-Vector2d.Forward);
         var near = Fixed64.FromFraction(1, 10000);
-        Assert.Equal(near, turn.PrepareTurn(near, Vector2d.Right));
-        turn.CommitTurn(deflect ? Fixed64.Quarter : near);
+        Assert.Equal(near, turn.Simulate(near, Vector2d.Right));
+        turn.LateSimulate(deflect ? Fixed64.Quarter : near);
         Assert.Equal(!deflect, turn.TargetReached);
         Assert.Equal(deflect, turn.TrySimulateTurn(deflect ? Fixed64.Quarter : near, out _));
         Assert.False(turn.HasPendingTurn);
@@ -190,7 +190,7 @@ public sealed class CollisionTurnTests
         turn.NotifyCollision(Vector2d.Forward);
         turn.CanTurnOnCollision = () =>
         {
-            Assert.Throws<InvalidOperationException>(() => turn.PrepareTurn(Fixed64.Zero));
+            Assert.Throws<InvalidOperationException>(() => turn.Simulate(Fixed64.Zero));
             Assert.Throws<InvalidOperationException>(turn.AbortTurn);
             Assert.Throws<InvalidOperationException>(() => turn.NotifyCollision(Vector2d.Right));
             switch (action)
@@ -205,7 +205,7 @@ public sealed class CollisionTurnTests
             return true;
         };
         if (action is "reset" or "throw")
-            Assert.Throws<InvalidOperationException>(() => turn.PrepareTurn(Fixed64.Zero));
+            Assert.Throws<InvalidOperationException>(() => turn.Simulate(Fixed64.Zero));
         else
             Assert.False(turn.TrySimulateTurn(Fixed64.Zero, out _));
         Assert.False(turn.IsTurnPrepared);

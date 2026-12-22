@@ -33,7 +33,7 @@ Preserve the [existing replacement checks](../../tests/Trailblazer.Tests/Navigat
 
 ## G2 — Discover eligible neighbors once
 
-Use the [actor and discovery contracts](2026-12-22-controller-composition-and-actor-identity-plan.md#c3--separate-actor-input-from-neighbor-discovery)
+Use the [actor and discovery contracts](done/2026-12-22-controller-composition-and-actor-identity-plan.md#c3--separate-actor-input-from-neighbor-discovery)
 before implementing this phase. Keep direct route following usable without
 registration. Let a host register its own discoverable body and use local
 steering independently of pathfinding. An installed controller uses its

@@ -182,13 +182,13 @@ public sealed partial class GravitasNavigator2DSupportTests
         missingScratch.Should().Throw<ArgumentNullException>().WithParameterName("scratch");
         navigation.Simulate();
         physics.Simulate();
-        navigator.PrepareFrameMotion();
+        navigator.Simulate();
         navigator.TryReplaceNavigationProfile(Standing, SupportBudget, scratch, out status, out work)
             .Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
         status.Should().BeNull();
         work.Should().Be(default(PhysicsQueryWork));
         physics.LateSimulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigation.LateSimulate();
     }
 

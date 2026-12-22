@@ -67,7 +67,7 @@ forces.ClearTerminalVelocityOverride();
 ## Override one motor
 
 Use `motor.Handler.Forces` in either dimension. For a Navigator, use
-`navigator.Motor!.Handler.Forces` or `navigator2D.Motor.Handler.Forces`. Edit
+`navigator.Motor!.Handler.Forces` or `navigator2D.Motor!.Handler.Forces`. Edit
 the actor between steps. A prepared motion locks its choices until you commit or
 abort.
 

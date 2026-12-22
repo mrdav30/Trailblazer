@@ -151,7 +151,7 @@ public class NavigationPlanarFrameBenchmarks
     private void Move(Vector2d input, Vector2d accepted, bool verify)
     {
         AdvanceClocks();
-        _navigator.PrepareFrameMotion(input);
+        _navigator.Simulate(input);
         ResolveAndCommit();
         if (verify)
         {
@@ -171,7 +171,7 @@ public class NavigationPlanarFrameBenchmarks
         Check(_navigator.ApplySideViewGuidedTrekRequest(source, destination, Policy, PathAlgorithm.AStar,
             Budget, allowTransitions: true) == NavigationGuideStatus.Success, "Ladder route acquisition failed.");
         AdvanceClocks();
-        _navigator.PrepareFrameMotion();
+        _navigator.Simulate();
         ResolveAndCommit();
         var action = _navigator.PendingTransition ?? throw new InvalidOperationException("The ladder source did not hold the action.");
         if (verify)
@@ -194,7 +194,7 @@ public class NavigationPlanarFrameBenchmarks
     private void CommitAction(in NavigationTransitionInstruction2D action, Vector2d target, bool verify)
     {
         AdvanceClocks();
-        Check(_navigator.PrepareActionFrameMotion(action, new NavigationPose2D(target, Fixed64.Zero))
+        Check(_navigator.Simulate(action, new NavigationPose2D(target, Fixed64.Zero))
             == NavigationGuideStatus.Success, "Ladder target preparation failed.");
         ResolveAndCommit();
         if (verify)
@@ -210,7 +210,7 @@ public class NavigationPlanarFrameBenchmarks
     private void ResolveAndCommit()
     {
         _physics.LateSimulate();
-        _navigator.CommitFrameMotion();
+        _navigator.LateSimulate();
         _navigation.LateSimulate();
     }
 

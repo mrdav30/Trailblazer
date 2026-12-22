@@ -22,9 +22,9 @@ namespace Trailblazer.Navigation;
 /// Adapts one Trailblazer navigator to a host-owned Gravitas kinematic body.
 /// </summary>
 /// <remarks>
-/// The host advances Trailblazer and Gravitas, calls <see cref="Simulate"/> to
+/// The host advances Trailblazer and Gravitas, calls <see cref="Simulate()"/> to
 /// publish the requested pose, advances Gravitas late simulation once for the
-/// actor batch, and then calls <see cref="CommitFrameMotion"/> to accept the
+/// actor batch, and then calls <see cref="LateSimulate"/> to accept the
 /// resolved pose.
 /// <para>
 /// Gravitas supplies ground contact and the accepted pose. The inherited
@@ -157,17 +157,10 @@ public sealed class GravitasNavigator3D : Navigator
 
     /// <inheritdoc/>
     /// <remarks>Advance both contexts before submitting targets. Without a motor, use
-    /// <see cref="Navigator.HostDisplacement"/> to supply propulsion for this step.</remarks>
+    /// <see cref="Navigator.SelectHostDisplacement"/> to supply propulsion for this step.</remarks>
     public override void Simulate()
     {
-        ChronicleGuard.ThrowIfTrue(
-            _processingFrame || HasPreparedFrame,
-            nameof(GravitasNavigator3D),
-            "The current frame is already in progress. Commit or abort before preparing another frame.");
-        ValidateBody();
-
-        // Steering can invoke host callbacks before motor traversal opens.
-        _processingFrame = true;
+        BeginSubmission();
         try
         {
             base.Simulate();
@@ -177,6 +170,52 @@ public sealed class GravitasNavigator3D : Navigator
         {
             _processingFrame = false;
         }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Use the same batch barrier as an ordinary step. The distance is in world units.</remarks>
+    public override void Simulate(Fixed64 maxDistance)
+    {
+        BeginSubmission();
+        try
+        {
+            base.Simulate(maxDistance);
+            SubmitPose();
+        }
+        finally
+        {
+            _processingFrame = false;
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Only Success submits a target. Resolve the shared physics batch before accepting the landing.</remarks>
+    public override NavigationGuideStatus Simulate(in NavigationTransitionInstruction instruction,
+        Vector3d target, bool canOccupySource = false)
+    {
+        BeginSubmission();
+        try
+        {
+            var status = base.Simulate(instruction, target, canOccupySource);
+            if (status == NavigationGuideStatus.Success)
+                SubmitPose();
+            return status;
+        }
+        finally
+        {
+            _processingFrame = false;
+        }
+    }
+
+    private void BeginSubmission()
+    {
+        ChronicleGuard.ThrowIfTrue(
+            _processingFrame || HasPreparedFrame,
+            nameof(GravitasNavigator3D),
+            "The current frame is already in progress. Commit or abort before preparing another frame.");
+        ValidateBody();
+        // Steering can invoke host callbacks before motor traversal opens.
+        _processingFrame = true;
     }
 
     private void SubmitPose()
@@ -220,7 +259,7 @@ public sealed class GravitasNavigator3D : Navigator
     /// <inheritdoc/>
     /// <remarks>Resolve the entire Gravitas batch once before committing. An early call leaves the
     /// request pending. Resolve once and retry in this frame, or abort and restore host state.</remarks>
-    public override void CommitFrameMotion()
+    public override void LateSimulate()
     {
         RequireOutsideMotionCallback();
         ChronicleGuard.ThrowIfTrue(

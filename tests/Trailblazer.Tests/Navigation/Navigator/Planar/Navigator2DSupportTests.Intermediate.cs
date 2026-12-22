@@ -47,7 +47,7 @@ public sealed partial class Navigator2DSupportTests
         Accept(enter, supported: false);
 
         // The acquired route remains valid. The missing locomotion blocks the physical handoff.
-        var profile = host.Motor.Handler.Profile;
+        var profile = host.Motor!.Handler.Profile;
         host.SetLocomotionProfile(flying ? profile.WithoutFly() : profile.WithoutWater());
         host.CompletePendingTransition(enter, canFly: flying).Should().Be(NavigationGuideStatus.InvalidEnd);
         host.CurrentMedium.Should().Be(TraversalMedium.Solid);
@@ -87,9 +87,9 @@ public sealed partial class Navigator2DSupportTests
             for (int frame = 0; frame < 128 && !host.PendingTransition.HasValue; frame++)
             {
                 context.Simulate();
-                host.PrepareFrameMotion(input);
+                host.Simulate(input);
                 host.Result = Sample(host.Request.Target, supported);
-                host.CommitFrameMotion();
+                host.LateSimulate();
                 context.LateSimulate();
             }
             host.PendingTransition.Should().NotBeNull(
@@ -102,10 +102,10 @@ public sealed partial class Navigator2DSupportTests
             context.Simulate();
             var pose = new NavigationPose2D(action.DestinationPosition, default);
             if (action.SourceMedium == TraversalMedium.Gas)
-                host.PrepareActionFrameMotion(action, pose).Should().Be(NavigationGuideStatus.InvalidStart);
-            host.PrepareActionFrameMotion(action, pose, canFly: flying).Should().Be(NavigationGuideStatus.Success);
+                host.Simulate(action, pose).Should().Be(NavigationGuideStatus.InvalidStart);
+            host.Simulate(action, pose, canFly: flying).Should().Be(NavigationGuideStatus.Success);
             host.Result = Sample(pose, supported);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
     }

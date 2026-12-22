@@ -19,17 +19,17 @@ drive the motor. Both expose the actor's modules through `motor.Handler`. A
 composed motor rejects direct frame operations and population. Use the
 [controller loop](Navigator.md#fixed-step-lifecycle) for that actor.
 
-- **Planar.** Pass a `TrekRequest2D` to `PrepareFrameMotion`. Resolve the
-  absolute target. Pair the accepted pose with a `TrekCondition2D` in a
-  `NavigationMotionResult2D` and call `CommitFrameMotion`.
-- **Spatial.** Pass a `TrekRequest` to `TryTraversal`. Resolve the displacements
-  and rotation. Call `FinalizeTraversal` with the accepted transform and a
+- **Planar.** Pass a `TrekRequest2D` to `Simulate`. Resolve the absolute target.
+  Pair the accepted pose with a `TrekCondition2D` in a
+  `NavigationMotionResult2D` and call `LateSimulate`.
+- **Spatial.** Pass a `TrekRequest` to `Simulate`. Resolve the displacements and
+  rotation. Call `LateSimulate` with the accepted transform and a
   `TrekCondition`. A standalone [NavTurning](NavTurning.md) can supply the
   voluntary rotation. [Choose its mode](NavTurning.md#choose-how-to-turn), then
-  call `PrepareTurn` from the committed pose, compose the result with the
-  platform delta in that order and resolve once. Pass the same accepted rotation
-  to `CommitTurn` and `FinalizeTraversal`. If submission fails, abort both open
-  steps.
+  call `Simulate` from the committed pose, compose the result with the platform
+  delta in that order and resolve once. Pass the same accepted rotation to
+  `turn.LateSimulate` and `motor.LateSimulate`. If submission fails, abort both
+  open steps.
 
 Both motors accept host orientation. For automatic facing,
 [compose a turn](NavTurning.md#turn-with-planar-motion) alongside the motor.
@@ -37,6 +37,28 @@ Replacing locomotion leaves the turn settings and queue intact. For a
 [collision response](NavTurning.md#collision-driven-turning), report accepted
 travel without carry to the turn after committing both modules. The motor does
 not own the facing decision.
+
+### Follow a guide with independent modules
+
+When a turn or a short leg limits travel, feed steering and the motor the same
+accepted pose. These examples run alongside equivalent Navigators in the test
+suite.
+
+- [Top-down vehicle and side-view walker](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Composition/PlanarRouteTests.cs).
+  For ordinary Solid travel, `PlanarMovement.Simulate(motor, steering, rate)`
+  prepares **both** peers. It uses the motor's support and acceleration and asks
+  steering to check only the distance the actor can travel. Pass
+  `selectGuidedRate` to aim before moving. Resolve the absolute target once.
+  Give `motor.LateSimulate` and `steering.LateSimulate` the same result.
+- [Spatial walker](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Composition/SpatialRouteTests.cs).
+  Call `steering.Simulate(actor, out var action)` once. On an ordinary step,
+  pass the heading in the request and `approachTarget: steering.ApproachTarget`
+  to `motor.Simulate`. This bounds controlled travel without shortening platform
+  carry, gravity or a jump. The next steering sample observes the accepted
+  position. Handle an action separately.
+
+For either route, prepare the optional turn independently and return its
+accepted rotation or facing. Abort each open proposal if submission fails.
 
 ## Drive a planar motor directly
 
@@ -67,9 +89,9 @@ var motor = new NavMotor2D(
 context.Simulate();
 var input = new TrekRequest2D(Vector2d.Right,
     jumpRequested: false).WithRate(TrekRate.Moderate);
-var request = motor.PrepareFrameMotion(input);
+var request = motor.Simulate(input);
 var accepted = ResolveBodyTarget(request.Target);
-motor.CommitFrameMotion(new NavigationMotionResult2D(
+motor.LateSimulate(new NavigationMotionResult2D(
     accepted, NavigationSupportStatus.NotApplicable));
 context.LateSimulate();
 ```
@@ -97,8 +119,8 @@ release the stick at Fast. On a Navigator a null move follows any active guide.
 
 A direct motor leaves `Facing` intent to you. Top-down holds the last angle
 until you supply a different resolved pose. In side-view, pass the accepted
-horizontal sign to `CommitFrameMotion(result, sign)` or omit it to keep facing.
-A prepared grip overrides that sign.
+horizontal sign to `LateSimulate(result, sign)` or omit it to keep facing. A
+prepared grip overrides that sign.
 
 For a shared physics world, prepare all motors, resolve once, then commit every
 accepted result within the same context frame. Call `AbortFrameMotion()` if the
@@ -125,10 +147,10 @@ walkability threshold, which defaults to `1/2` in side-view. It uses walkable
 support for slope movement and jump admission. To replace the sample at the
 current accepted pose outside a prepared motion, call `RefreshSupport`. For a
 grounded motor riding a registered carrier, pass the host's fixed-frame anchor
-displacement to `PrepareFrameMotion`. Transform the same local anchor through
-the previous and current poses of the same live registration. Pass zero if the
-carrier is unavailable or replaced. The target already includes enabled carry.
-Use [`WithPlatform()`](Navigator.md#jump-from-a-moving-carrier) to retain the
+displacement to `Simulate`. Transform the same local anchor through the previous
+and current poses of the same live registration. Pass zero if the carrier is
+unavailable or replaced. The target already includes enabled carry. Use
+[`WithPlatform()`](Navigator.md#jump-from-a-moving-carrier) to retain the
 anchor's horizontal speed after a jump. Supply no further carry in the air. See
 [tuned jumps](Navigator.md#tune-side-view-jumps) for press and hold inputs and
 [side-view motion](Navigator.md#prepare-and-commit-side-view-motion) for gravity
@@ -137,17 +159,16 @@ and controlled descent. Side-view target rotation is zero.
 For [swimming](Navigator.md#swim-in-either-planar-mode), pass a profile with
 `WithWater()` and add `TraversalCapability.Swim` to the motor's capabilities.
 Supply `water` on the initial `NavigationMotionResult2D` and each accepted
-result. Pass `TrekRequest2D.WithSwim` to `PrepareFrameMotion`. If contact
-changes between steps, use `RefreshSupport` to replace both physical samples.
-The
+result. Pass `TrekRequest2D.WithSwim` to `Simulate`. If contact changes between
+steps, use `RefreshSupport` to replace both physical samples. The
 [standalone pool tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DWater.Tests.cs)
 show surface crossing, breath recovery and clipped breaches.
 
 For a [side-view ladder or ledge](Navigator.md#climb-a-side-view-ladder),
 install `WithClimb()`, include `TraversalCapability.Climb` and bind
 `motor.Handler.Climb!.ClimbResolver` between frames. Pass
-`default(TrekRequest2D).WithClimb(Fixed64.One)` to `PrepareFrameMotion` to
-ascend. Return the actual accepted pose and support to `CommitFrameMotion`. The
+`default(TrekRequest2D).WithClimb(Fixed64.One)` to `Simulate` to ascend. Return
+the actual accepted pose and support to `LateSimulate`. The
 [standalone climb tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
 cover inclined ladders, clipped jumps and blocked exits without a map.
 
@@ -157,8 +178,8 @@ step against the published map.
 
 For [manual flight](Navigator.md#fly-in-either-planar-mode), pass a profile with
 `WithFly()` and include `TraversalCapability.Fly` in the motor's `capabilities`.
-Send the same `TrekRequest2D.WithFlight` command to `motor.PrepareFrameMotion`
-as a Navigator would receive. The host grants flight each frame and resolves
+Send the same `TrekRequest2D.WithFlight` command to `motor.Simulate` as a
+Navigator would receive. The host grants flight each frame and resolves
 collisions. Both modes enter flight from accepted motion and retain the
 unblocked components on commit. See the
 [standalone flight tests](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DFlight.Tests.cs)
@@ -217,7 +238,7 @@ is swimming and the guide is waiting for the host to finish a transition. Each
 answer comes from a different part of the actor.
 
 ```csharp
-// After navigator2D.CommitFrameMotion()
+// After navigator2D.LateSimulate()
 var motor = navigator2D.Motor;
 var state = motor.CurrentState;
 var floor = state.Support;
@@ -309,11 +330,11 @@ interchangeable:
 The shorthand `velocity = acceleration * time` assumes constant acceleration and
 an initial velocity of zero. It is not the general velocity update.
 
-`TryTraversal(...)` returns `locomotionDisplacement` for the current fixed step:
-the motor has already multiplied its resolved velocity by `DeltaTime`.
+`Simulate(...)` returns `locomotionDisplacement` for the current fixed step: the
+motor has already multiplied its resolved velocity by `DeltaTime`.
 `platformDisplacement` is additional platform displacement, and
 `platformRotationDelta` is the platform rotation delta. The built-in Navigator
-adds both displacement outputs to position during `CommitFrameMotion()`. Do not
+adds both displacement outputs to position during `LateSimulate()`. Do not
 multiply either displacement by time again.
 
 These outputs are not physical forces or impulses. A host using mass-based
@@ -356,14 +377,14 @@ peer is not itself a desynchronization.
 
 Direct motor integration has two phases in the same simulation frame:
 
-1. Call `TryTraversal(...)` with the frame's `TrekRequest`.
+1. Call `Simulate(...)` with the frame's `TrekRequest`.
 2. Apply its locomotion/platform displacements and rotation delta.
 3. Refresh contact, medium, surface, ceiling, and platform state.
-4. Call `FinalizeTraversal(...)` with the resulting snapshots.
+4. Call `LateSimulate(...)` with the resulting snapshots.
 
 ```csharp
 context.Simulate();
-if (motor.TryTraversal(
+if (motor.Simulate(
         frameRequest,
         out Vector3d locomotionDisplacement,
         out Vector3d platformDisplacement,
@@ -372,7 +393,7 @@ if (motor.TryTraversal(
     ApplyMotion(locomotionDisplacement, platformDisplacement, platformRotationDelta);
     TrekCondition refreshed = ProbeTraversalState();
 
-    motor.FinalizeTraversal(
+    motor.LateSimulate(
         newPosition,
         lastPosition,
         newRotation,
@@ -390,13 +411,13 @@ collision resolution. Include any other accepted host displacement too. Pass
 `Vector3d.Zero` when none was accepted. If omitted, the motor assumes the full
 carrier motion when the pose matches the target and zero otherwise.
 
-Pass the actual accepted positions to `FinalizeTraversal(...)`, after the host
-has resolved movement and collisions. The motor derives frame velocity from that
+Pass the actual accepted positions to `LateSimulate(...)`, after the host has
+resolved movement and collisions. The motor derives frame velocity from that
 displacement, not from an unfulfilled requested destination. See
 [Navigator's committed motion](Navigator.md#committed-motion-and-locomotion-state)
 for the distinction between observed controller motion and locomotion state.
 
-Calling `TryTraversal(...)` again while the traversal is open returns `false` so
+Calling `Simulate(...)` again while the traversal is open returns `false` so
 motion is not accumulated twice. Leaving a traversal open across a frame
 boundary is an error: finalize it in the opening frame or call
 `AbortTraversalFrame()` when the host intentionally discards that frame.
@@ -411,7 +432,7 @@ With `Navigator`, the equivalent public lifecycle is simpler:
 ```csharp
 context.Simulate();
 navigator.Simulate();
-navigator.CommitFrameMotion();
+navigator.LateSimulate();
 context.LateSimulate();
 ```
 
@@ -420,12 +441,12 @@ into finalization.
 
 ### Retry a blocked jump
 
-Imagine a scout under a low ceiling. After `TryTraversal`, the scout can have
+Imagine a scout under a low ceiling. After `Simulate`, the scout can have
 `HasPendingLaunch` set and a positive requested step. Resolve the step first. If
 the scout moves sideways but stays on the floor, report the accepted pose and
 Solid contact. The scout keeps its jump. Clear the obstruction and press again
 on the next eligible frame. Once the host accepts the ascent into Gas,
-`FinalizeTraversal` spends one jump and raises `OnStartJump`.
+`LateSimulate` spends one jump and raises `OnStartJump`.
 
 Use `HasPendingLaunch` when checking whether the foot actually left support. A
 probe may still reach a floor below the foot. A blocked actor standing on a
@@ -506,8 +527,8 @@ installed module sets without global controller state.
 
 Use `SetLocomotionProfile(...)` to replace the complete composition, or
 `ConfigureLocomotions(...)` to start from the current handler settings. A
-traversal keeps the same modules from `TryTraversal` through the return of
-`FinalizeTraversal`. While it is open, profile changes and direct edits through
+traversal keeps the same modules from `Simulate` through the return of
+`LateSimulate`. While it is open, profile changes and direct edits through
 `Handler.Install`, `Replace`, `Remove` or `ApplyProfile` throw
 `InvalidOperationException` before any swap or configuration callback. Removing
 a required or absent module still returns `false`.
@@ -527,7 +548,7 @@ has to finish before another launch.
 
 For example, if a jump should disable future jumps, record that intent in
 `OnStartJump` and call `motor.Handler.Remove<JumpLocomotion>()` after
-finalization or after `Navigator.CommitFrameMotion()` returns. A callback cannot
+finalization or after `Navigator.LateSimulate()` returns. A callback cannot
 simulate, finalize or abort its own traversal.
 
 A failed [movement observer](#events) leaves the frame closed. A failure
@@ -625,14 +646,14 @@ vertical steering and gravity compensation. The defaults target 1.5 units/s in
 each direction with acceleration 20 units/s² and full gravity compensation. Use
 neutral input to brake to a hover.
 
-Suppose a falling actor switches on a jetpack. Before `TryTraversal`, set
+Suppose a falling actor switches on a jetpack. Before `Simulate`, set
 `IsRequestingFlight` for this step. Once the motor admits flight,
 `HasPendingFlight` is true. The actor can steer immediately while `IsFalling`
 still describes the last accepted frame.
 
-- Report Gas to `FinalizeTraversal` for an airborne result. Even zero travel can
-  be a hover. Flight ends the fall or jump hold and keeps spent jumps. On the
-  next frame, keep requesting flight to stay in control.
+- Report Gas to `LateSimulate` for an airborne result. Even zero travel can be a
+  hover. Flight ends the fall or jump hold and keeps spent jumps. On the next
+  frame, keep requesting flight to stay in control.
 - Report Solid if the actor stays on the floor, or Liquid if it enters water. A
   previous floor correction cannot launch a hovering actor.
 - To discard a standalone step, call `AbortTraversalFrame()`. The previous fall,
@@ -703,11 +724,11 @@ Water enablement between traversals.
 ### Climbing and mantling
 
 A grab can steer the current step while the actor is still flying. After
-`TryTraversal`, read `HasPendingClimb` for that proposal. If you abort, the
-previous flight, jump hold or grip survives. After `FinalizeTraversal`, read
-`IsClimbing` and `Handler.Climb.IsMantling` to drive animation. The start and
-stop events run with the committed state. If an observer throws, the step is
-already closed when the exception reaches you.
+`Simulate`, read `HasPendingClimb` for that proposal. If you abort, the previous
+flight, jump hold or grip survives. After `LateSimulate`, read `IsClimbing` and
+`Handler.Climb.IsMantling` to drive animation. The start and stop events run
+with the committed state. If an observer throws, the step is already closed when
+the exception reaches you.
 
 For a spatial ladder, bind an `IClimbAffordanceResolver` to
 `motor.Handler.Climb!.ClimbResolver`. Keep `IsRequestingClimb` true, including

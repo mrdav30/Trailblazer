@@ -6,7 +6,7 @@
 //=======================================================================
 
 using System;
-using System.Threading;
+using SwiftCollections;
 
 namespace Trailblazer.Navigation;
 
@@ -15,11 +15,33 @@ namespace Trailblazer.Navigation;
 /// </summary>
 internal sealed class NavigatorGlobalIdAllocatorState
 {
-    private long _nextId;
+    // All binding changes run in host command order. Never enumerate the set to choose an ID.
+    private readonly SwiftHashSet<Guid> _live = new();
+    private ulong _nextId;
+
+    internal void Reserve(Guid id)
+    {
+        ChronicleGuard.ThrowIfTrue(id == Guid.Empty || !_live.Add(id),
+            message: "An actor ID must be nonempty and unique in this context.");
+    }
+
+    internal void Release(Guid id) => _live.Remove(id);
 
     internal Guid Create()
     {
-        long next = Interlocked.Increment(ref _nextId);
+        // Distinct counters give distinct IDs, so at most Count + 1 probes.
+        // Exhaustion fails before wrapping into the same sequence.
+        Guid id;
+        do
+        {
+            id = Encode(checked(++_nextId));
+        } while (_live.Contains(id));
+
+        return id;
+    }
+
+    private static Guid Encode(ulong next)
+    {
         return new Guid(
             unchecked((int)next),
             unchecked((short)(next >> 32)),
@@ -36,6 +58,7 @@ internal sealed class NavigatorGlobalIdAllocatorState
 
     internal void Reset()
     {
-        Interlocked.Exchange(ref _nextId, 0);
+        // Reset restarts generation. Only an actor ending its lifetime releases its ID.
+        _nextId = 0;
     }
 }

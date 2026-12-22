@@ -22,7 +22,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         using var host = new Host(new LocomotionProfile2D(Settings).WithPlatform(), context);
-        host.Motor.Handler.Platform!.IsEnabled = enabled;
+        host.Motor!.Handler.Platform!.IsEnabled = enabled;
         host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One,
             new NavigationCarrier2D(7, 11, default, default)));
         host.RefreshSupport();
@@ -48,13 +48,13 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         host.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, default);
         context.Simulate();
-        host.PrepareFrameMotion(new TrekRequest2D(null, true));
+        host.Simulate(new TrekRequest2D(null, true));
         host.Request.Target.Center.Should().Be(new Vector2d(Fixed64.Quarter, Fixed64.Quarter));
         host.Accept(new Vector2d(Fixed64.FromFraction(1, 8), Fixed64.Quarter), null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.Velocity.Should().Be(new Vector2d(2, 4));
-        host.Motor.Handler.IsCoolingDown.Should().BeTrue();
+        host.Motor!.Handler.IsCoolingDown.Should().BeTrue();
         host.Motor.Handler.Platform!.FramePlatformVelocity.Should().Be(Fixed64.Zero);
         Step(context, host, default);
         host.Velocity.Should().Be(new Vector2d(0, 3));
@@ -77,7 +77,7 @@ public sealed partial class Navigator2DSupportTests
         host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.Success);
 
-        host.Motor.Handler.Jump!.IsEnabled = true;
+        host.Motor!.Handler.Jump!.IsEnabled = true;
         Step(context, host, launch);
         host.Pose.Center.Should().Be(new Vector2d(Fixed64.Quarter, Fixed64.Quarter));
         host.GuidanceStatus.Should().BeNull();
@@ -98,22 +98,22 @@ public sealed partial class Navigator2DSupportTests
 
         // Clip the launch to 1 unit/s so the actor lands well before the eight-step cooldown expires.
         context.Simulate();
-        host.PrepareFrameMotion(jump);
+        host.Simulate(jump);
         host.Request.Target.Center.Should().Be(Vector2d.Forward * Fixed64.Quarter);
         host.Accept(Vector2d.Forward * Fixed64.FromFraction(1, 16), null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.GuidanceStatus.Should().BeNull();
         host.Velocity.Y.Should().Be(Fixed64.One);
         Step(context, host, default);
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Request.Target.Center.Should().Be(Vector2d.Zero);
         host.Accept(Vector2d.Zero, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.IsGrounded.Should().BeTrue();
-        host.Motor.Handler.IsCoolingDown.Should().BeTrue();
+        host.Motor!.Handler.IsCoolingDown.Should().BeTrue();
 
         for (int elapsed = 3; elapsed <= 5; elapsed++)
             Step(context, host, default);
@@ -143,7 +143,7 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         Step(context, host, new TrekRequest2D(null, false, blockJump: true).WithJumpHeld());
         host.Velocity.Y.Should().Be((Fixed64)4);
-        host.Motor.Handler.IsCoolingDown.Should().BeFalse();
+        host.Motor!.Handler.IsCoolingDown.Should().BeFalse();
         Step(context, host, default);
         host.Velocity.Y.Should().Be((Fixed64)3);
         host.Motor.Handler.IsHoldingJump.Should().BeFalse();
@@ -173,12 +173,12 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         var jump = new TrekRequest2D(null, true).WithJumpHeld();
         context.Simulate();
-        host.PrepareFrameMotion(jump);
+        host.Simulate(jump);
         host.Request.Target.Center.Should().Be(Vector2d.Forward * Fixed64.Quarter);
         host.Accept(Vector2d.Zero, Ground);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
-        host.Motor.Handler.IsHoldingJump.Should().BeFalse();
+        host.Motor!.Handler.IsHoldingJump.Should().BeFalse();
         host.Motor.Handler.IsCoolingDown.Should().BeFalse();
         Step(context, host, jump);
         host.Motor.Handler.IsHoldingJump.Should().BeTrue();

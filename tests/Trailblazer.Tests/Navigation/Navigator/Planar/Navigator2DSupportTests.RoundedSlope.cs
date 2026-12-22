@@ -48,7 +48,7 @@ public sealed partial class Navigator2DSupportTests
             {
                 context.Simulate();
                 var before = host.Pose.Center;
-                host.PrepareFrameMotion();
+                host.Simulate();
                 var target = host.Request.Target.Center;
                 var delta = target - before;
                 Vector2d.CompareDistanceSquared(before, target, Vector2d.Zero,
@@ -65,7 +65,7 @@ public sealed partial class Navigator2DSupportTests
                     clipped = true;
                 }
                 host.Accept(target, Ground);
-                host.CommitFrameMotion();
+                host.LateSimulate();
                 context.LateSimulate();
                 replay.Add((host.Pose.Center, host.Velocity));
             }

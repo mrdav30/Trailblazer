@@ -27,16 +27,16 @@ public sealed partial class Navigator2DSupportTests
         var action = host.PendingTransition!.Value;
         var target = new NavigationPose2D(action.DestinationPosition, default);
         context.Simulate();
-        host.PrepareActionFrameMotion(action, target).Should().Be(NavigationGuideStatus.Success);
+        host.Simulate(action, target).Should().Be(NavigationGuideStatus.Success);
         host.Accept(target.Center, null);
-        WithNoSnapshots(context, host.CommitFrameMotion);
+        WithNoSnapshots(context, host.LateSimulate);
         context.LateSimulate();
         host.CompletePendingTransition(action, true).Should().Be(NavigationGuideStatus.InvalidEnd);
         host.CurrentMedium.Should().Be(TraversalMedium.Solid);
 
         context.Simulate();
-        host.PrepareActionFrameMotion(action, target).Should().Be(NavigationGuideStatus.Success);
-        host.CommitFrameMotion();
+        host.Simulate(action, target).Should().Be(NavigationGuideStatus.Success);
+        host.LateSimulate();
         context.LateSimulate();
         host.CommittedCellChanged += changed =>
         {
@@ -64,9 +64,9 @@ public sealed partial class Navigator2DSupportTests
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(1), UpperVolume, SideViewPolicy, algorithm, MediaBudget)
             .Should().Be(NavigationGuideStatus.Pending);
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Accept(Vector2d.Right + Vector2d.Forward * Fixed64.Half, null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         var scheduler = context.Guides.Scheduler;
         for (int i = 0; i < 128 && scheduler.RetainedValidationInterestCount == 0; i++)
@@ -78,10 +78,10 @@ public sealed partial class Navigator2DSupportTests
         scheduler.RetainedValidationInterestCount.Should().Be(0);
 
         context.Simulate();
-        WithNoSnapshots(context, () => host.PrepareFrameMotion(input));
+        WithNoSnapshots(context, () => host.Simulate(input));
         host.Request.Target.Center.Should().Be(Vector2d.Right);
         host.Accept(host.Request.Target.Center, null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.GuidanceStatus.Should().Be(NavigationGuideStatus.CapacityExceeded);
         for (int i = 0; i < 3; i++)
@@ -114,9 +114,9 @@ public sealed partial class Navigator2DSupportTests
         {
             // The host moved into a Solid-only cell while permission was absent.
             context.Simulate();
-            host.PrepareFrameMotion();
+            host.Simulate();
             host.Accept(Vector2d.Zero, null);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             Step(context, host, grant);
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.NoPath);
@@ -125,12 +125,12 @@ public sealed partial class Navigator2DSupportTests
         else
         {
             context.Simulate();
-            host.PrepareFrameMotion(grant);
+            host.Simulate(grant);
             host.Request.Target.Center.Should().Be(Vector2d.Right + Vector2d.Forward * Fixed64.Quarter);
             context.World.TryAddGrid(new GridConfiguration(new Vector3d(20, 0, 20), new Vector3d(21, 1, 21)), out _)
                 .Should().BeTrue();
             host.Accept(host.Request.Target.Center, null);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.Stale);
         }
@@ -149,12 +149,12 @@ public sealed partial class Navigator2DSupportTests
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(1), UpperVolume, SideViewPolicy, PathAlgorithm.AStar,
             MediaBudget).Should().Be(NavigationGuideStatus.Success);
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Right);
+        host.Simulate(Vector2d.Right);
         host.Request.Target.Center.Should().Be(Vector2d.Right);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         host.GuidanceStatus.Should().BeNull();
-        host.Motor.Handler.Water!.IsInLiquid.Should().BeTrue();
+        host.Motor!.Handler.Water!.IsInLiquid.Should().BeTrue();
         host.Motor.Handler.Water.IsSwimming.Should().BeFalse();
     }
 
@@ -166,7 +166,7 @@ public sealed partial class Navigator2DSupportTests
         using var context = GuidedScene(MediaMap(NavigationMode2D.SideView, TraversalMedium.Gas));
         using var host = MediaHost(context, NavigationMode2D.SideView, TraversalMedium.Gas, Vector2d.Right);
         if (!waterEnabled)
-            host.SetLocomotionProfile(host.Motor.Handler.Profile.WithoutWater());
+            host.SetLocomotionProfile(host.Motor!.Handler.Profile.WithoutWater());
         var wet = NavigationWaterContact2D.SideView(Fixed64.Two);
         host.Result = new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NoSupport, water: wet);
         host.RefreshSupport();
@@ -175,14 +175,14 @@ public sealed partial class Navigator2DSupportTests
         for (int frame = 0; frame < 2; frame++)
         {
             context.Simulate();
-            host.PrepareFrameMotion(default(TrekRequest2D).WithFlightPermission(true));
+            host.Simulate(default(TrekRequest2D).WithFlightPermission(true));
             host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NoSupport, water: wet);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
         host.GuidanceStatus.Should().Be(waterEnabled ? NavigationGuideStatus.Pending : NavigationGuideStatus.Success);
         host.Pose.Center.Y.Should().Be(waterEnabled ? Fixed64.Zero : Fixed64.Quarter);
-        host.Motor.Handler.Fly!.IsFlying.Should().Be(!waterEnabled);
+        host.Motor!.Handler.Fly!.IsFlying.Should().Be(!waterEnabled);
     }
 
     private static void WithNoSnapshots(TrailblazerWorldContext context, Action action)

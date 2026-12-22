@@ -16,8 +16,11 @@ before the actor starts its next leg.
 
 To drive your own vehicle, use [standalone steering](../guides/NavSteering.md).
 `NavSteering2D` proposes a limited center from the accepted pose. `NavSteering`
-reads spatial motion from an `ISteer` host. Use `MotionAcceptance.Classify` or a
-controller’s `LastStepOutcome` to distinguish
+reads spatial motion from an `ISteer` host. Register an `ISteeringNeighbor` only
+for spatial discovery.
+[Pair a motor with steering](../guides/NavMotor.md#follow-a-guide-with-independent-modules)
+through `PlanarMovement.Simulate` or a spatial approach target. Use
+`MotionAcceptance.Classify` or a controller’s `LastStepOutcome` to distinguish
 [blocked, clipped and deflected steps](../guides/NavSteering.md#read-the-result-of-a-step)
 from the state of the route. Save
 [standalone steering records](../guides/Serialization.md#standalone-steering-records)
@@ -43,7 +46,7 @@ Use [NavTurning](../guides/NavTurning.md) for spatial rotation or
 angles and upright side-view flips. Neither requires a motor or map.
 [Choose immediate, interpolated or angular-speed turning](../guides/NavTurning.md#choose-how-to-turn)
 through `TurnSettings`. Side-view flips are immediate. Accept the full step with
-`TrySimulateTurn` or pair `PrepareTurn` with `CommitTurn` when a host resolves
+`TrySimulateTurn` or pair `Simulate` with `LateSimulate` when a host resolves
 the pose. Either Navigator owns these steps for its `Turning` module. Direct
 callers can
 [combine independent modules](../guides/NavTurning.md#turn-with-planar-motion)

@@ -34,13 +34,13 @@ public partial class NavigatorTests
             if (!carryOnly)
                 actor.AddPositionDelta(Vector3d.Right);
             actor.Simulate();
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             context.LateSimulate();
             Assert.Equal(!carryOnly, turn.HasPendingTurn);
 
             context.Simulate();
             actor.Simulate();
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             context.LateSimulate();
             Assert.Equal(carryOnly ? FixedQuaternion.Identity : FixedQuaternion.FromDirection(Vector3d.Right), actor.Rotation);
         }
@@ -69,7 +69,7 @@ public partial class NavigatorTests
             {
                 context.Simulate();
                 actor.Simulate();
-                actor.CommitFrameMotion();
+                actor.LateSimulate();
                 context.LateSimulate();
             }
         }

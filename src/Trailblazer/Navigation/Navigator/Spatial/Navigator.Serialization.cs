@@ -61,6 +61,7 @@ public abstract partial class Navigator
         PathQuery? restoredQuery = null;
         if (isLoading)
         {
+            RequireSetup();
             ChronicleGuard.ThrowIfTrue(
                 schemaVersion != CurrentSerializationSchemaVersion && schemaVersion != LegacyZeroRotationSchemaVersion,
                 message: "Serialized Navigator schema is missing, retired, or unsupported.");
@@ -143,7 +144,18 @@ public abstract partial class Navigator
             // must retire every registration still keyed by the old ID first.
             if (globalId != _globalId)
             {
-                RetireOccupantIdentity(world);
+                var ids = RequireContext().Navigation.NavigatorIds;
+                ids.Reserve(globalId);
+                try
+                {
+                    RetireOccupantIdentity(world);
+                }
+                catch
+                {
+                    ids.Release(globalId);
+                    throw;
+                }
+                ids.Release(_globalId);
                 Occupancy = default;
             }
             DiscardPreparedMotion();
@@ -183,7 +195,7 @@ public abstract partial class Navigator
         if (isLoading)
         {
             TrailblazerWorldContext context = RequireContext();
-            _acceptedTransitionLanding = false;
+            _acceptedTransitionLanding = _actionStarted = false;
 
             Forward = Rotation != FixedQuaternion.Identity
                 ? Rotation.Rotate(Vector3d.Forward)

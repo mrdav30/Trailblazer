@@ -165,7 +165,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             capabilities: TraversalCapability.Jump);
         var navigator = CreateNavigator(new Vector3d(0, 2, 0), standing);
         navigator.AddPositionDelta(Vector3d.Right);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Vector3d foot = navigator.FootPosition;
         Vector3d velocity = navigator.Velocity;
         Guid identity = navigator.GlobalId;
@@ -319,18 +319,18 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             .Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
         navigator.RequestedFramePosition.Should().Be(Vector3d.Up + Vector3d.Right);
 
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.AddLocomotionDisplacement(Vector3d.Forward);
         navigator.TryReplaceNavigationProfile(crouching)
             .Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         FixedQuaternion turn = FixedQuaternion.FromAxisAngle(
             Vector3d.Up,
             Fixed64.Half);
         navigator.ApplyRotationDelta(turn);
         navigator.TryReplaceNavigationProfile(crouching)
             .Should().Be(NavigationProfileReplacementStatus.UnsafeLifecycle);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         _context.Simulate();
         navigator.Simulate();
         navigator.TryReplaceNavigationProfile(crouching)
@@ -338,7 +338,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
 
         navigator.NavigationProfile.Should().Be(standing);
         navigator.PhysicalReplacementCallCount.Should().Be(0);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.TryReplaceNavigationProfile(crouching)
             .Should().Be(NavigationProfileReplacementStatus.Applied);
 
@@ -422,7 +422,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             navigator.ApplyInputTrekRequest(isRequestingJump: true);
             navigator.Simulate();
             navigator.SetAirborne(surfaceLevel: Fixed64.Zero);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             _context.LateSimulate();
             Assert.Equal((Fixed64)4, navigator.Velocity.Y);
 
@@ -433,7 +433,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             Assert.True(navigator.FrameRequest.IsHoldingJump);
             _context.Simulate();
             navigator.Simulate();
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             _context.LateSimulate();
             Assert.Equal((Fixed64)4, navigator.Velocity.Y);
             Assert.Equal(1, motor.Handler.Jump.JumpCount);
@@ -591,7 +591,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             allowTransitions: false);
         navigator.ApplyGuidedTrekRequest(query);
         navigator.AddPositionDelta(end - start);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.LastCommittedCell!.Value.Address.MapId
             .Should().Be("profile-map-b");
 
@@ -667,7 +667,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.ApplyGuidedTrekRequest(query, groupId: 13);
         NavSteering steering = TestRequire.NotNull(navigator.Steering);
         steering.ConfigurePathRechecks(16, 15);
-        steering.GetHeading(navigator, out _);
+        steering.Simulate(navigator, out _);
         ActiveLeaseCount().Should().Be(1);
 
         navigator.TryReplaceNavigationProfile(crouching)
@@ -686,7 +686,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         steering.PathRecheckCooldownFrames.Should().Be(16);
         steering.PathRecheckPhase.Should().Be(15);
 
-        steering.GetHeading(navigator, out _);
+        steering.Simulate(navigator, out _);
 
         steering.HasNavigationGuidance.Should().BeTrue();
         ActiveLeaseCount().Should().Be(1);
@@ -723,7 +723,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         source.TryReplaceNavigationProfile(crouching)
             .Should().Be(NavigationProfileReplacementStatus.Applied);
         NavSteering sourceSteering = TestRequire.NotNull(source.Steering);
-        sourceSteering.GetHeading(source, out _).Should().NotBe(Vector3d.Zero);
+        sourceSteering.Simulate(source, out _).Should().NotBe(Vector3d.Zero);
         NavigationAStarPayloadCache cache =
             _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         cache.ActiveLeaseCount.Should().Be(1);
@@ -757,7 +757,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         targetSteering.HasNavigationGuidance.Should().BeFalse();
         cache.ActiveLeaseCount.Should().Be(0);
 
-        targetSteering.GetHeading(target, out _).Should().NotBe(Vector3d.Zero);
+        targetSteering.Simulate(target, out _).Should().NotBe(Vector3d.Zero);
         targetSteering.HasNavigationGuidance.Should().BeTrue();
         cache.ActiveLeaseCount.Should().Be(1);
         target.Reset();
@@ -806,7 +806,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.ApplyGuidedTrekRequest(query);
         navigator.Simulate();
         NavigationTransitionInstruction pending = navigator.PendingTransition!.Value;
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
 
         navigator.TryReplaceNavigationProfile(crouching)
             .Should().Be(NavigationProfileReplacementStatus.ActionInProgress);
@@ -819,7 +819,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.Simulate();
         navigator.ResolveAcceptedFramePosition(pending.DestinationPosition + Vector3d.Up * standing.Shape.RootToFootOffsetY);
         navigator.SetAirborne();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.CompletePendingTransition(pending).Should().Be(NavigationGuideStatus.Success);
         NavigationProfileReplacementStatus replacementStatus =
             navigator.TryReplaceNavigationProfile(crouching);
@@ -842,7 +842,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         PathQuery query = CreateQuery(start, end, climbing, "profile-guidance");
         navigator.ApplyGuidedTrekRequest(query);
         NavSteering steering = TestRequire.NotNull(navigator.Steering);
-        steering.GetHeading(navigator, out _).Should().NotBe(Vector3d.Zero);
+        steering.Simulate(navigator, out _).Should().NotBe(Vector3d.Zero);
         NavigationAStarPayloadCache cache =
             _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         cache.ActiveLeaseCount.Should().Be(1);
@@ -1088,7 +1088,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         var navigator = CreateNavigator(
             foot + Vector3d.Up * standing.Shape.RootToFootOffsetY,
             standing);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.LastCommittedCell.Should().NotBeNull();
 
         navigator.TryReplaceNavigationProfile(crouching)
@@ -1113,7 +1113,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         var navigator = CreateNavigator(
             foot + Vector3d.Up * standing.Shape.RootToFootOffsetY,
             standing);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.LastCommittedCell.Should().NotBeNull();
         var removal = new NavigationMapRemoveOperation(
             "profile-clearance",
@@ -1484,7 +1484,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             isRequestingFlight: true);
         _context.Simulate();
         navigator.Simulate();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         _context.LateSimulate();
         motor.IsFlying.Should().BeTrue();
 
@@ -1498,7 +1498,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.Simulate();
         motor.HasPendingFlight.Should().BeFalse();
         motor.IsFlying.Should().BeFalse();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         _context.LateSimulate();
         motor.IsFlying.Should().BeFalse();
 
@@ -1511,7 +1511,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.FrameCondition.Medium.Should().Be(TraversalMedium.Gas);
         motor.IsFlying.Should().BeFalse();
         motor.HasPendingFlight.Should().BeTrue();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         _context.LateSimulate();
         motor.IsFlying.Should().BeTrue();
         navigator.Reset();

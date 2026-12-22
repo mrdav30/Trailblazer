@@ -75,7 +75,7 @@ public class NavigationColdFrameBenchmarks
             {
                 _agents[i].ApplyInputTrekRequest(Vector3d.Right, TrekRate.Slow);
                 _agents[i].Simulate();
-                _agents[i].CommitFrameMotion();
+                _agents[i].LateSimulate();
             }
         }
         for (int i = 0; i < _agents.Length; i++)
@@ -103,7 +103,7 @@ public class NavigationColdFrameBenchmarks
         {
             BenchmarkNavigator agent = _agents[i];
             agent.Simulate();
-            agent.CommitFrameMotion();
+            agent.LateSimulate();
             checksum = unchecked(checksum + agent.Position.X.m_rawValue);
         }
         for (int i = 0; i < _burst; i++)

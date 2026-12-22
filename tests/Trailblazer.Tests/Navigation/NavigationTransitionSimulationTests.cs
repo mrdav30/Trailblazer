@@ -47,7 +47,7 @@ public sealed partial class NavigationTransitionSimulationTests
         // The root occupies the destination voxel before the foot reaches the action target.
         navigator.SetAirborne();
         navigator.ResolveAcceptedFramePosition(landing - Vector3d.Up * Fixed64.Quarter);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         var clipped = navigator.LastCommittedCell!.Value;
         clipped.Address.Should().Be(action.DestinationAddress);
@@ -60,7 +60,7 @@ public sealed partial class NavigationTransitionSimulationTests
         navigator.Simulate();
         navigator.ResolveAcceptedFramePosition(landing);
         navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Up);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         navigator.FootPosition.Should().Be(action.DestinationPosition);
         Reject();
@@ -71,14 +71,14 @@ public sealed partial class NavigationTransitionSimulationTests
         navigator.Simulate();
         navigator.ResolveAcceptedFramePosition(landing);
         Reject();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         // Even a certified landing cannot be consumed while another proposal is open.
         context.Simulate();
         navigator.Simulate();
         Reject();
         navigator.ResolveAcceptedFramePosition(landing);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         var arrived = navigator.LastCommittedCell!.Value;
         // Recheck current evidence even if the last commit certified arrival.
@@ -129,7 +129,7 @@ public sealed partial class NavigationTransitionSimulationTests
         var navigator = StartTakeoff(context, algorithm);
         var old = navigator.PendingTransition!.Value;
         navigator.ResolveAcceptedFramePosition(navigator.Position);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         var record = SerializationUtility.SerializeRecord(navigator, memoryPack);
         SerializationUtility.PopulateRecord(navigator, record, memoryPack);
@@ -143,7 +143,7 @@ public sealed partial class NavigationTransitionSimulationTests
         navigator.SetAirborne();
         navigator.ResolveAcceptedFramePosition(fresh.DestinationPosition
             + Vector3d.Up * navigator.NavigationProfile.Shape.RootToFootOffsetY);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         navigator.CompletePendingTransition(old).Should().Be(NavigationGuideStatus.Stale);
         navigator.PendingTransition.Should().Be(fresh);
@@ -166,7 +166,7 @@ public sealed partial class NavigationTransitionSimulationTests
         var action = navigator.PendingTransition!.Value;
         navigator.SetAirborne();
         navigator.ResolveAcceptedFramePosition(navigator.Position + Vector3d.Up * Fixed64.Quarter);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         context.LateSimulate();
         navigator.Steering!.CurrentQuery!.Value.Traversal.StartMedium.Should().Be(TraversalMedium.Solid);
         navigator.PendingTransition.Should().Be(action);
@@ -198,7 +198,7 @@ public sealed partial class NavigationTransitionSimulationTests
         var action = navigator.PendingTransition!.Value;
         navigator.SetAirborne();
         navigator.ResolveAcceptedFramePosition(action.DestinationPosition + Vector3d.Up * navigator.BodyShape.RootToFootOffsetY);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
         navigator.PendingTransition.Should().Be(action);
         navigator.Reset();
@@ -260,7 +260,7 @@ public sealed partial class NavigationTransitionSimulationTests
         var action = navigator.PendingTransition!.Value;
         navigator.ResolveAcceptedFramePosition(action.DestinationPosition);
         navigator.SetWaterContact(action.DestinationPosition.Y + Fixed64.One);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         var handler = navigator.Motor!.Handler;
         handler.Water!.CanSwim = false;
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
@@ -353,7 +353,7 @@ public sealed partial class NavigationTransitionSimulationTests
         navigator.PendingTransition.Should().NotBeNull();
         NavigationTransitionInstruction heldInstruction =
             navigator.PendingTransition!.Value;
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
 
         PublishOverlay(
             context,
@@ -444,7 +444,7 @@ public sealed partial class NavigationTransitionSimulationTests
 
         navigator.ResolveAcceptedFramePosition(action.DestinationPosition);
         navigator.SetGroundContact(action.DestinationPosition.Y, new Vector3d(4, 1, 0).Normalized);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
         navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Up, updateMotorState: true);
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
@@ -452,7 +452,7 @@ public sealed partial class NavigationTransitionSimulationTests
         context.Simulate();
         navigator.Simulate();
         navigator.ResolveAcceptedFramePosition(action.DestinationPosition);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.SetGroundContact(action.DestinationPosition.Y, Vector3d.Zero);
         navigator.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.InvalidEnd);
         navigator.SyncCurrentTrekConditionToMotor();

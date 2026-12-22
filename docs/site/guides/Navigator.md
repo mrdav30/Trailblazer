@@ -46,10 +46,10 @@ controller owns its own instances. To give two guards the same turning speed,
 copy `Turning.Settings` between them. Their active and waiting targets stay
 independent.
 
-Check `Modules` before using a peer. A missing planar module throws on access.
-Spatial module properties return null, as they also do before setup. Guided
-commands need Steering. Locomotion commands need a Motor. Explicit turn requests
-need Turning. To pause a turn and keep both requests, leave it installed and set
+Check `Modules` or read the nullable `Steering`, `Motor` and `Turning`
+properties. An omitted peer returns null in either dimension. Guided commands
+need Steering. Locomotion commands need a Motor. Explicit turn requests need
+Turning. To pause a turn and keep both requests, leave it installed and set
 `CanTurn = false`.
 
 ### Drive a vehicle without a motor
@@ -62,38 +62,44 @@ Construct it with `modules: NavigatorModules.Steering` and start a trek as
 static void PrepareVehicle(Navigator2D vehicle, Fixed64 speed,
     TrailblazerWorldContext context, bool braking)
 {
-    vehicle.HostDisplacement = braking ? static _ => Vector2d.Zero : null;
-    vehicle.PrepareHostFrameMotion(speed * context.DeltaTime);
+    vehicle.SelectHostDisplacement = braking ? static _ => Vector2d.Zero : null;
+    vehicle.Simulate(speed * context.DeltaTime);
 }
 ```
 
 The callback receives a **displacement** limited to the next certified leg. Null
 accepts that suggestion. Without a route the suggestion is zero. The host owns
 clearance for any deviation. A shortened target can be accepted while
-`vehicle.Steering.LastStepOutcome` still reports a clipped leg. Check
-`HasArrived` separately. For authored actions use `PrepareActionFrameMotion`
-with the exact held instruction and host target. That submission bypasses
-ordinary propulsion.
+`vehicle.Steering!.LastStepOutcome` still reports a clipped leg. Check
+`HasArrived` separately. For authored actions use `Simulate` with the exact held
+instruction and host target. That submission bypasses ordinary propulsion.
 
 For a side-view vehicle, report the actual support and water at the accepted
 pose. Use `RefreshSupport()` before starting from rest or resuming after load.
 Supply `canFly: true` for eligible Gas travel. If a carrier moves the vehicle,
 include that travel in the callback and pass `carried: true`. With Turning
-omitted, call `CommitFrameMotion(acceptedFacing)` with a horizontal sign to
-update logical facing. A grip takes priority. Top-down hosts return rotation in
-the accepted pose.
+omitted, call `LateSimulate(acceptedFacing)` with a horizontal sign to update
+logical facing. A grip takes priority. Top-down hosts return rotation in the
+accepted pose.
 
-For a spatial vehicle, the callback receives a **direction** during
-`Simulate()`. This setup fragment assumes a concrete `navigator`, a matching
-profile and a host function `Drive` that returns world displacement for the
-step. Limit guided travel to the current foot-space approach target.
+The spatial version uses the same units. For example, at 32 Hz a speed of six
+world units per second gives a budget of 3/16 per frame. The next foot target
+may be nearer. The spatial suggestion limits approach travel, and the host
+checks clearance. Passing no distance gives a motorless actor a zero suggestion
+in either dimension.
+
+This fragment assumes a configured spatial actor and an admitted route.
 
 ```csharp
 navigator.Activate(context, condition, position, profile,
     modules: NavigatorModules.Steering | NavigatorModules.Turning);
-navigator.HostDisplacement = heading =>
-    Drive(heading, navigator.Steering!.ApproachTarget, context.DeltaTime);
 navigator.ApplyGuidedTrekRequest(query);
+navigator.SelectHostDisplacement = travel => braking ? Vector3d.Zero : travel;
+
+// Once per fixed frame, after context.Simulate()
+navigator.Simulate(speed * context.DeltaTime);
+// After your resolver has accepted or corrected the proposal
+navigator.LateSimulate();
 ```
 
 Use a zero displacement to hold position. Supply current contact and medium. A
@@ -138,8 +144,25 @@ needs explicit completion. For exact ordinary A* corners in 3D, set
 `navigator.Steering!.WaypointTolerance = Fixed64.Zero`.
 
 [Without a motor](#drive-a-vehicle-without-a-motor), return zero from
-`HostDisplacement` to hold. Check the supplied spatial heading or the planar
-`Steering.PreparedHeading` inside that callback.
+`SelectHostDisplacement` to hold. Use the suggested travel to decide whether to
+move. Planar hosts can also inspect `Steering!.PreparedHeading` while
+stationary.
+
+### Submit a held action
+
+Keep the guide's exact `PendingTransition` until completion. In place of the
+ordinary step, call `Simulate(instruction, target)` with the next planar pose or
+spatial **root** position. A spatial instruction describes **feet**, so add the
+actor's root offset to its destination. A side-view pose must stay upright. Pass
+`canOccupySource: true` for a motorless spatial departure only when the host
+permits that medium. A planar Gas departure needs current flight permission.
+
+Only `Success` opens a frame. Resolve it once and call `LateSimulate()`, or
+abort if submission failed. A fully blocked departure still needs source
+permission on retry. An accepted partial crossing can continue away from the
+source. Reuse the same instruction and call `CompletePendingTransition` after
+accepting the exact landing and its support or medium. An ordinary step must
+never consume a held action.
 
 ## Report a collision
 
@@ -176,8 +199,8 @@ To play a sequence, leave that input empty and use
 
 ## Resolve a spatial turn
 
-Read `Rotation`, `Forward` and `Turning` together after `CommitFrameMotion()`.
-During `Simulate()` the controller prepares one proposal. A host can accept the
+Read `Rotation`, `Forward` and `Turning` together after `LateSimulate()`. During
+`Simulate()` the controller prepares one proposal. A host can accept the
 position while blocking rotation or do the reverse. A blocked final turn retries
 before the next queued turn starts.
 
@@ -248,7 +271,7 @@ the destination marker. A refused order leaves the old route active. Save and
 including its steering session.
 
 For [planar turning](NavTurning.md#turn-with-planar-motion), configure
-`navigator.Turning.Settings`. Supply `Facing` to look away from the route while
+`navigator.Turning!.Settings`. Supply `Facing` to look away from the route while
 continuing to follow it. Omit `Facing` to let voluntary travel start an idle
 turn. Set `FaceMovement = false` to keep a heading while strafing. The
 controller commits the accepted facing and motor pose together. Use a separate
@@ -292,12 +315,12 @@ original goal region.
 
 Opt in to [authored actions](#guide-a-swimmer-or-flyer) with `allowTransitions`.
 Once the controller accepts the action's source center, `PendingTransition`
-exposes the exact lease stamp. Use `PrepareActionFrameMotion` with that stamp
-for each host-controlled action frame. Complete with `CompletePendingTransition`
-after the accepted result reaches the exact destination center. The accepted
-landing selects the action's destination map, including at coincident layers. A
-wrong landing leaves the action held. A stale, cancelled, or completed stamp
-cannot submit another action frame or complete it again.
+exposes the exact lease stamp. Use `Simulate` with that stamp for each
+host-controlled action frame. Complete with `CompletePendingTransition` after
+the accepted result reaches the exact destination center. The accepted landing
+selects the action's destination map, including at coincident layers. A wrong
+landing leaves the action held. A stale, cancelled, or completed stamp cannot
+submit another action frame or complete it again.
 
 If a publication invalidates the guide between prepare and commit, the valid
 host pose still commits and the guide is released. A temporarily unavailable
@@ -345,13 +368,13 @@ requires a map action, even when both states occupy the same cell.
    momentum. At the exact center the motor holds for acceptance. A clip along
    the request keeps the waypoint. An off-segment correction commits the
    physical pose and retires the route.
-2. **Act.** At `PendingTransition`, use its exact stamp with
-   `PrepareActionFrameMotion` for each host-controlled frame. Pass
-   `canFly: true` to start an action from Gas. The host owns the trajectory and
-   any grip, breach or landing checks. If gravity or buoyancy moves the actor
-   off a Gas or Liquid source before the action starts, resume normal frames
-   with fresh admission. The guide returns to the source. Retry the same stamp
-   there. Once started, the host controls the rest of the trajectory.
+2. **Act.** At `PendingTransition`, use its exact stamp with `Simulate` for each
+   host-controlled frame. Pass `canFly: true` to start an action from Gas. The
+   host owns the trajectory and any grip, breach or landing checks. If gravity
+   or buoyancy moves the actor off a Gas or Liquid source before the action
+   starts, resume normal frames with fresh admission. The guide returns to the
+   source. Retry the same stamp there. Once started, the host controls the rest
+   of the trajectory.
 3. **Handoff.** Call `CompletePendingTransition` after the accepted pose reaches
    the exact destination and its cell resolves. Side-view Solid needs walkable
    support, Liquid needs fresh wet contact, and Gas needs `canFly: true`. Retry
@@ -359,9 +382,9 @@ requires a map action, even when both states occupy the same cell.
    `CurrentMedium` and publishes the new medium on the occupied cell.
 4. **Continue.** For swimming, return water contact with each accepted pose. For
    flight, pass `default(TrekRequest2D).WithFlightPermission(canFly)` to
-   `PrepareFrameMotion` every frame. The guide supplies direction. Missing
-   admission or a removed module pauses cursor progress. Passive water or
-   gravity can still move the body. Refresh evidence after restoring a
+   `Simulate` every frame. The guide supplies direction. Missing admission or a
+   removed module pauses cursor progress. Passive water or gravity can still
+   move the body. Refresh evidence after restoring a
    [checkpoint](Serialization.md) and let the controller reacquire the route.
 
 An admitted manual swim, breach, climb or flight replaces guidance. Enabled
@@ -415,7 +438,7 @@ Omit `.WithoutJump()` to use the configured jump speed. Disabling native jump
 input keeps movement, gravity, support, and carrier motion active. The body
 profile still controls navigation capabilities, including admission for authored
 traversal actions. The handler exposes the installed tuning through
-`navigator.Motor.Handler.Profile`.
+`navigator.Motor!.Handler.Profile`.
 
 All planar modules implement `ILocomotion`. Both modes can add
 [Water](#swim-in-either-planar-mode) and [Fly](#fly-in-either-planar-mode).
@@ -427,7 +450,7 @@ installs Jump. Add [Slide](#slide-down-a-steep-ramp) for steep ramps and
 `WithMove(null)` for immediate movement or `WithJump(null)` for settings-only
 launches.
 
-Between frames, set `navigator.Motor.Handler.Move.IsEnabled = false` to pause
+Between frames, set `navigator.Motor!.Handler.Move.IsEnabled = false` to pause
 ordinary manual and guided travel. Fly, Water and Climb still accept their own
 commands. Valid guidance remains active until a manual override. Free motion
 still applies gravity, carrier displacement or neutral sliding. Disabling Jump
@@ -449,7 +472,7 @@ var move = new MoveLocomotion2D(
     maxAirAcceleration: (Fixed64)12,
     maxGroundBraking: (Fixed64)16,
     maxAirSpeed: (Fixed64)3);
-var profile = navigator.Motor.Handler.Profile;
+var profile = navigator.Motor!.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithMove(move));
 ```
@@ -491,7 +514,7 @@ example, see [Gravitas](Gravitas.md#native-planar-bodies).
 
 ```csharp
 // Between fixed frames
-var profile = navigator.Motor.Handler.Profile;
+var profile = navigator.Motor!.Handler.Profile;
 var water = new WaterLocomotion2D(
     maxSwimSpeed: (Fixed64)4,
     maxSwimAcceleration: (Fixed64)16,
@@ -503,7 +526,7 @@ navigator.RefreshSupport();
 // After context.Simulate()
 var input = default(TrekRequest2D)
     .WithSwim(Vector2d.Forward);
-navigator.PrepareFrameMotion(input);
+navigator.Simulate(input);
 ```
 
 Resolve and commit as usual. At 16 Hz, this command accelerates from rest by 1
@@ -557,14 +580,14 @@ assumes a side-view Navigator and a host
 ```csharp
 var climb = ClimbLocomotion2D.Default;
 climb.ClimbResolver = ladder;
-var profile = navigator.Motor.Handler.Profile;
+var profile = navigator.Motor!.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithClimb(climb));
 
 // After context.Simulate()
 var input = default(TrekRequest2D)
     .WithClimb(Fixed64.One);
-navigator.PrepareFrameMotion(input);
+navigator.Simulate(input);
 ```
 
 Resolve and commit as usual. Read `climb.IsClimbing` after commit. It stays true
@@ -615,21 +638,21 @@ var fly = new FlyLocomotion2D(
     maxFlyAcceleration: (Fixed64)32,
     maxAscendSpeed: (Fixed64)4,
     maxDescendSpeed: (Fixed64)3);
-var profile = navigator.Motor.Handler.Profile;
+var profile = navigator.Motor!.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithFly(fly));
 
 // After context.Simulate()
 var input = default(TrekRequest2D)
     .WithFlight(Vector2d.Forward, canFly);
-navigator.PrepareFrameMotion(input);
+navigator.Simulate(input);
 ```
 
-Continue with the usual host resolve and `CommitFrameMotion()`. Outside water
-control or an admitted climb, a true grant admits an enabled Fly with the
-required capability. A false or unavailable (`null`) grant leaves the ordinary
-inputs and guidance in effect. Omit `WithFlight` to release flight. A zero
-direction actively brakes toward hover.
+Continue with the usual host resolve and `LateSimulate()`. Outside water control
+or an admitted climb, a true grant admits an enabled Fly with the required
+capability. A false or unavailable (`null`) grant leaves the ordinary inputs and
+guidance in effect. Omit `WithFlight` to release flight. A zero direction
+actively brakes toward hover.
 
 - **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
   flies across the plane. The same turning settings apply.
@@ -678,7 +701,7 @@ like the one below, use zero surface influence. Both `NavMotor2D` and
 
 ```csharp
 // Between frames on a side-view Navigator
-var forces = navigator.Motor.Handler.Forces;
+var forces = navigator.Motor!.Handler.Forces;
 forces.GravityForce = (Fixed64)8;
 var settings = NavigationMotorSettings2D
     .SideView(moveSpeed: (Fixed64)2,
@@ -742,7 +765,7 @@ tune the slower, controlled descent on Fall. This fragment assumes an existing
 side-view Navigator between frames.
 
 ```csharp
-var actor = navigator.Motor.Handler;
+var actor = navigator.Motor!.Handler;
 actor.Forces.TerminalVelocity = (Fixed64)3;
 var profile = actor.Profile
     .WithControlledDescent(
@@ -761,7 +784,7 @@ automatically. Top-down omits it. `WithFall(null)` resets descent control.
 Disabling Fall stops braking and fall reporting. Gravity and the ordinary limit
 still apply in both cases.
 
-Read `navigator.Motor.Handler.Fall!.IsFalling` and `IsControlledDescending`
+Read `navigator.Motor!.Handler.Fall!.IsFalling` and `IsControlledDescending`
 after commit. A walkable landing clears both. `Velocity` reports accepted body
 motion. A clipped step reduces downward motor speed, while a fully accepted step
 retains it even if the distance rounded to zero.
@@ -789,7 +812,7 @@ that needs braking.
 
 ```csharp
 // Between fixed frames
-var profile = navigator.Motor.Handler.Profile;
+var profile = navigator.Motor!.Handler.Profile;
 var chute = profile.WithControlledDescent(
     terminalSpeed: Fixed64.One,
     deceleration: (Fixed64)4,
@@ -801,7 +824,7 @@ navigator.SetLocomotionProfile(chute);
 var input = new TrekRequest2D(
     Vector2d.Right, jumpRequested: false)
     .WithControlledDescent();
-navigator.PrepareFrameMotion(input);
+navigator.Simulate(input);
 ```
 
 The request takes effect once the actor has downward motor velocity from an
@@ -856,7 +879,7 @@ between frames. This example assumes an existing side-view Navigator.
 ```csharp
 var slide = new SlideLocomotion2D(
     (Fixed64)5, Fixed64.Half);
-var profile = navigator.Motor.Handler.Profile;
+var profile = navigator.Motor!.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithSlide(slide));
 navigator.RefreshSupport();
@@ -892,7 +915,7 @@ on the rider's profile. This example assumes an existing side-view Navigator
 between frames.
 
 ```csharp
-var profile = navigator.Motor.Handler.Profile;
+var profile = navigator.Motor!.Handler.Profile;
 navigator.SetLocomotionProfile(
     profile.WithPlatform());
 ```
@@ -987,12 +1010,11 @@ For [changes of medium](#guide-a-swimmer-or-flyer), use the destination medium's
 admission rules. Pass `allowTransitions: true` for Solid-to-Solid actions as
 well. The controller holds at the accepted source anchor and exposes
 `PendingTransition`. For each action frame, pass that instruction and the host's
-upright target to `PrepareActionFrameMotion`, then resolve and commit through
-the usual barrier. The host owns the trajectory. Call
-`CompletePendingTransition` after the exact destination center is accepted with
-fresh walkable support. A displaced or unsupported landing returns `InvalidEnd`
-and the host can continue the held action. A cancelled, stale, or consumed token
-cannot submit another action.
+upright target to `Simulate`, then resolve and commit through the usual barrier.
+The host owns the trajectory. Call `CompletePendingTransition` after the exact
+destination center is accepted with fresh walkable support. A displaced or
+unsupported landing returns `InvalidEnd` and the host can continue the held
+action. A cancelled, stale, or consumed token cannot submit another action.
 
 ## Setup
 
@@ -1121,7 +1143,7 @@ intermediate 3D steps. Authored actions retain exact source and landing checks.
 ## Inspect a controller-owned motor
 
 Read `navigator.Motor!.Handler` after spatial initialization or
-`navigator2D.Motor.Handler` for a planar actor. Use the controller to advance
+`navigator2D.Motor!.Handler` for a planar actor. Use the controller to advance
 motion, refresh contacts and restore a checkpoint. For planar retuning call
 `navigator2D.SetLocomotionProfile(...)` between frames. Calling the
 corresponding standalone motor operations directly throws
@@ -1142,7 +1164,7 @@ a rate with no Move command.
 ```csharp
 var slower = default(TrekRequest2D)
     .WithRate(TrekRate.Moderate);
-navigator2D.PrepareFrameMotion(slower);
+navigator2D.Simulate(slower);
 ```
 
 Resolve and commit normally. On the next frame, omit the override to resume full
@@ -1157,11 +1179,11 @@ The normal order is:
 1. update host contacts/current traversal state;
 2. call `Simulate()` to prepare travel through the motor or host callback;
 3. resolve the requested motion;
-4. call `CommitFrameMotion()`;
+4. call `LateSimulate()`;
 5. publish the resulting state for the next lockstep frame.
 
 With steering installed, `Simulate()` asks `NavSteering` for ordinary heading or
-one transition instruction. `CommitFrameMotion()` applies accumulated
+one transition instruction. `LateSimulate()` applies accumulated
 locomotion/platform displacements and rotation deltas; it does not execute
 semantic actions. Both calls belong to the authoritative fixed-step lifecycle,
 not the render loop. Configure optional stable fixed-frame alignment for
@@ -1182,11 +1204,11 @@ pose and contact. If either throws, handle the failure and advance to the next
 step. Retrying cannot replay the events. Queue resets and restores until the
 callback returns. A rejected reset or restore leaves the current ticket intact.
 
-After the frame request and motor state are fully finalized,
-`CommitFrameMotion()` resolves the root position against the current published
-navigation graph. `LastCommittedCell` then exposes the cell address, area,
-physical medium, graph version, optional active policy key, and simulation
-frame. `CommittedCellChanged` fires only when the stable cell entry
+After the frame request and motor state are fully finalized, `LateSimulate()`
+resolves the root position against the current published navigation graph.
+`LastCommittedCell` then exposes the cell address, area, physical medium, graph
+version, optional active policy key, and simulation frame.
+`CommittedCellChanged` fires only when the stable cell entry
 (address/area/medium) changes or becomes absent; graph-version, frame, or policy
 refreshes update the property without repeating the entry callback. Setup,
 querying, guide sampling, and `Simulate()` never publish this notification.
@@ -1214,9 +1236,9 @@ gameplay effects.
 
 ## Committed motion and locomotion state
 
-The base `CommitFrameMotion()` implementation derives `Velocity` from the
-committed position change divided by the context's fixed `DeltaTime`. `Speed` is
-that velocity's magnitude, and `Acceleration` is the change from the previous
+The base `LateSimulate()` implementation derives `Velocity` from the committed
+position change divided by the context's fixed `DeltaTime`. `Speed` is that
+velocity's magnitude, and `Acceleration` is the change from the previous
 velocity divided by the same timestep. These describe the resulting controller
 motion, not the requested steering heading or desired speed.
 
@@ -1260,31 +1282,30 @@ the action is pending, the movement direction stays at zero and the frame
 request carries the authored locomotion hints. The producing lease waits at the
 source action without sampling another ordinary leg.
 
-Resolve the host action over as many frames as it takes. In this spatial loop
-fragment, `nav.Simulate()` just ran. The host helper `ResolveActionFrame`
-supplies the accepted root and contact for this frame. `HandleCompletion`
-decides whether to resume, retry or cancel.
+Resolve the host action over as many frames as it takes. If ordinary
+`Simulate()` just surfaced the instruction, finish that frame. On subsequent
+steps [submit the held action](#submit-a-held-action) instead of the ordinary
+step. This spatial example assumes a motor, one actor, and a host resolver that
+updates its accepted contact and medium. In a shared physics world,
+[resolve the whole batch](Gravitas.md#one-fixed-frame) before acceptance.
 
 ```csharp
 if (nav.PendingTransition is { } action)
 {
-    ResolveActionFrame(nav, action);
-    nav.CommitFrameMotion();
-
-    var target = action.DestinationPosition;
-    if (nav.FootPosition == target)
+    var target = action.DestinationPosition
+        + Vector3d.Up * nav.NavigationProfile.Shape.RootToFootOffsetY;
+    var status = nav.Simulate(action, target);
+    if (status == NavigationGuideStatus.Success)
     {
-        var status = nav
-            .CompletePendingTransition(action);
-        HandleCompletion(status);
+        ResolveActionFrame(nav, action);
+        nav.LateSimulate();
+        if (nav.FootPosition == action.DestinationPosition)
+            HandleCompletion(nav.CompletePendingTransition(action));
     }
+    else
+        HandleFailedDeparture(status);
 }
 ```
-
-`DestinationPosition` is the foot target. For a root target, add
-`Vector3d.Up * nav.NavigationProfile.Shape.RootToFootOffsetY`. Commit the
-destination medium with the pose. Check the exit again if conditions change
-before completion.
 
 For a [motorless vehicle](#drive-a-vehicle-without-a-motor), call
 `CompletePendingTransition(action, canOccupyExit: true)` after confirming the
@@ -1357,7 +1378,7 @@ navigator.ApplyInputTrekRequest();
 ```
 
 Press again during ascent to request the second launch. Check
-`navigator.Motor.Handler.JumpCount` after commit. A blocked launch leaves the
+`navigator.Motor!.Handler.JumpCount` after commit. A blocked launch leaves the
 count unchanged. Replacing one enabled Jump module with another keeps the count
 and an active [hold window](Gravity.md#jump-height-and-held-input). New height
 settings apply on the next launch.
@@ -1411,7 +1432,7 @@ steering. Default facing already follows that decision.
 In `CheckTrekCondition()`, report the resolved contact. Use `SetAirborne()` for
 a clear takeoff or `SetGroundContact(...)` if the actor stayed on the floor.
 Leave `updateMotorState` off during the step. Read `Motor.IsFlying` after
-`CommitFrameMotion()` to see the outcome.
+`LateSimulate()` to see the outcome.
 [Gravitas](Gravitas.md#fly-clear-of-a-nearby-floor) can distinguish takeoff from
 an external lift while the probe still reaches the floor.
 
@@ -1424,7 +1445,7 @@ Manual input ends guidance. For a pending guided action, use the transition's
 `RequestClimb` hint instead.
 
 After `Simulate()`, facing follows `Motor.HasPendingClimb`. Report contact at
-the position the body actually reached and call `CommitFrameMotion()`. Read
+the position the body actually reached and call `LateSimulate()`. Read
 `Motor.IsClimbing` afterward.
 
 The host

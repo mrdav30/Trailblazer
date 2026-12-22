@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-035`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-037`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -81,9 +81,47 @@ headings and braking magnitudes before considering a fast path. Preserve
 exact boundary decisions for non-unit vectors, near-zero angles and wide
 tolerances. Recheck the full frame including the controller's own turn.
 
+### TRB-Benchmark-036 - Isolate spatial frame cost at 64 actors
+
+**P3 · Inconclusive.** Repeat the [C6 comparison](done/2026-12-22-controller-composition-and-actor-identity-plan.md#cost-comparison)
+against `4a383fb8` on Windows x64 .NET 10. Build with
+`dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
+Keep all peers installed and replay the same 32 Hz straight leg or idle
+frame. Poses and proposals matched with zero warm allocation.
+
+- At 8,192 actor steps per sample, direct spatial travel with the approach
+  point took +1.9%, +2.0%, +1.8% and +3.4% thread cycles. At 16,384 steps
+  median elapsed was 2,732 ns per actor on the baseline, 2,780 without the
+  point and 2,778 with it. At 32,768 steps the baseline to bounded change
+  was -1.0%, +1.4%, +1.0% and +2.8%. Identical baseline runs differed
+  by -2.7%, +1.8%, -1.7% and +0.6%.
+- Idle spatial Navigators took 778 to 809 ns per actor at 8,192 steps,
+  793 to 799 at 16,384 and 785 to 810 at 32,768. The longer runs gave
+  mixed cycle deltas (-1.6% to +1.2%, then +0.3% to +6.2%).
+
+Interleave identical controls with separate measurements of controller
+preparation, acceptance and motor approach correction on a fixed core.
+Keep the short-leg and reset regressions as correctness controls. Check
+whether the differences persist above process variation before tuning.
+
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-035 - Restore movement-group order preflight
+
+**Resolved 2026-12-22.** On Windows x64 .NET 10, `group-capture 1 Churn8`
+on `4a383fb8` threw `TargetParameterCountException` before sampling. The
+[order control](../../tests/Trailblazer.Benchmarks/Pathing/NavigationMovementGroupFrameBenchmarks.cs)
+now passes null for the previous member and reads the shifted results.
+The committed group must keep all three survivors and a zero saturated
+center after non-tail removal. Recheck if the formation scan changes.
+
+With that same fixture correction in both arms, Release and ReleaseLean
+matched every [C6](done/2026-12-22-controller-composition-and-actor-identity-plan.md#c6--prove-the-complete-host-lifecycle)
+frame hash over three 16-frame blocks per size. Churn allocations per
+block fell from 38,272 to 36,608 B at 100 actors and from 185,472 to
+177,408 B at 500. This workload repeatedly replaces members.
 
 ### TRB-Benchmark-031 - Remove first-use allocation on a blocked mantle
 

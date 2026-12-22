@@ -27,7 +27,7 @@ acceleration to reach the cap, then repeat with gradual acceleration.
 Capture exact fixed-point results for defaults, a tuned spatial profile and
 a planar maximum of 9. Demonstrate the missing 2/5/9 configuration. Pin the
 starting revision, allocation and full-frame timing before changing math.
-Use the public composition cases from the [controller plan](2026-12-22-controller-composition-and-actor-identity-plan.md)
+Use the public composition cases from the [controller plan](done/2026-12-22-controller-composition-and-actor-identity-plan.md)
 when available. Speed tuning has no dependency on neighbor discovery.
 
 ## T2 — Share a speed definition

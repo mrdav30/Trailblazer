@@ -55,10 +55,10 @@ public sealed class TrailblazerTimingBoundaryTests
         using var context = TrailblazerWorldContext.CreateOwned();
         var condition = new TrekCondition { Medium = TraversalMedium.Gas };
         var motor = new NavMotor(context, condition);
-        Assert.True(motor.TryTraversal(new TrekRequest(), out _, out _, out _));
+        Assert.True(motor.Simulate(new TrekRequest(), out _, out _, out _));
         context.Reset();
 
-        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(
+        Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(
             Vector3d.Up, Vector3d.Zero, FixedQuaternion.Identity, condition));
         Assert.True(motor.TraversalInProgress);
         Assert.Equal(Vector3d.Zero, motor.Handler.Move.FrameVelocity);

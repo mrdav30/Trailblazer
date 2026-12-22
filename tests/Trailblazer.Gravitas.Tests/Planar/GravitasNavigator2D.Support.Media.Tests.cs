@@ -60,9 +60,9 @@ public sealed partial class GravitasNavigator2DSupportTests
         {
             navigation.Simulate();
             physics.Simulate();
-            clipped.PrepareFrameMotion(input);
+            clipped.Simulate(input);
             physics.LateSimulate();
-            clipped.CommitFrameMotion();
+            clipped.LateSimulate();
             navigation.LateSimulate();
         }
         clipped.HasArrived.Should().BeTrue();

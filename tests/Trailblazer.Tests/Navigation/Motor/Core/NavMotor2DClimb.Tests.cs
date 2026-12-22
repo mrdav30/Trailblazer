@@ -99,7 +99,7 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         ledge.Sample = new(ClimbAffordanceKind.Ledge, 7, 3, Right - Up, Right, faceRight: false, mantleTargetPosition: Right);
         ledge.Decision = MantleValidationSnapshot.Cancel;
         _context.Simulate();
-        var request = motor.PrepareFrameMotion(Grip);
+        var request = motor.Simulate(Grip);
         Assert.Equal(motor.Pose.Center.X, request.Target.Center.X);
         Assert.True(climb.IsMantling);
         Assert.Equal(ClimbAffordanceKind.Ledge, ledge.Proposal.Kind);
@@ -109,7 +109,7 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         Assert.Equal(Right, ledge.Proposal.Top);
         Assert.False(ledge.Proposal.FaceRight);
         Assert.Equal(new[] { "start" }, events);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NoSupport));
+        motor.LateSimulate(new NavigationMotionResult2D(request.Target, NavigationSupportStatus.NoSupport));
         _context.LateSimulate();
         Assert.False(climb.IsClimbing);
         Assert.Equal(new[] { "start", "slip", "release" }, events);
@@ -176,23 +176,23 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         var failure = new InvalidOperationException("Host clearance failed.");
         ledge.OnValidate = () =>
         {
-            Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(Grip));
-            Assert.Throws<InvalidOperationException>(() => motor.CommitFrameMotion(default));
+            Assert.Throws<InvalidOperationException>(() => motor.Simulate(Grip));
+            Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(default));
             Assert.Throws<InvalidOperationException>(motor.AbortFrameMotion);
             Assert.Throws<InvalidOperationException>(() => climb.ClimbResolver = null);
             throw failure;
         };
         _context.Simulate();
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(Ascend)));
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => motor.Simulate(Ascend)));
         Assert.False(motor.HasPreparedMotion);
         Assert.True(climb.IsClimbing);
         Assert.False(climb.IsMantling);
-        Assert.Throws<InvalidOperationException>(() => motor.PrepareFrameMotion(Ascend));
+        Assert.Throws<InvalidOperationException>(() => motor.Simulate(Ascend));
         _context.LateSimulate();
 
         ledge.OnValidate = null;
         _context.Simulate();
-        motor.PrepareFrameMotion(Ascend);
+        motor.Simulate(Ascend);
         motor.AbortFrameMotion();
         _context.LateSimulate();
         Assert.Equal(0, starts);
@@ -316,8 +316,8 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         NavigationSupport2D? support = null, NavigationWaterContact2D? water = null)
     {
         _context.Simulate();
-        var target = motor.PrepareFrameMotion(input).Target;
-        motor.CommitFrameMotion(new NavigationMotionResult2D(new NavigationPose2D(accepted ?? target.Center, default),
+        var target = motor.Simulate(input).Target;
+        motor.LateSimulate(new NavigationMotionResult2D(new NavigationPose2D(accepted ?? target.Center, default),
             support.HasValue ? NavigationSupportStatus.Found : NavigationSupportStatus.NoSupport, support, water));
         _context.LateSimulate();
         return target.Center;
@@ -328,7 +328,7 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     {
         var motor = Motor();
         _sample = default;
-        _onSample = () => Assert.Throws<InvalidOperationException>(() => motor.CommitFrameMotion(default, -Right));
+        _onSample = () => Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(default, -Right));
         Step(motor, Ascend);
         Assert.Equal(Right, motor.Facing);
         Assert.Null(motor.PreparedGripFacing);
@@ -336,10 +336,10 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         _onSample = null;
         _sample = new(ClimbAffordanceKind.Ladder, 7, 1, motor.Pose.Center, motor.Pose.Center + Up, faceRight: false);
         _context.Simulate();
-        var motion = motor.PrepareFrameMotion(Ascend);
+        var motion = motor.Simulate(Ascend);
         Assert.Equal(-Right, motor.PreparedGripFacing);
         var resolved = new NavigationMotionResult2D(motion.Target, NavigationSupportStatus.NoSupport);
-        motor.CommitFrameMotion(resolved, Right);
+        motor.LateSimulate(resolved, Right);
         Assert.Equal(-Right, motor.Facing);
         Assert.Null(motor.PreparedGripFacing);
         _context.LateSimulate();
@@ -492,7 +492,7 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         var motor = Motor();
         _onSample = () => Assert.Throws<InvalidOperationException>(() => motor.AbortFrameMotion());
         _context.Simulate();
-        motor.PrepareFrameMotion(Ascend);
+        motor.Simulate(Ascend);
         motor.AbortFrameMotion();
         _context.LateSimulate();
         Assert.False(motor.Handler.Climb!.IsClimbing);
@@ -525,13 +525,13 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, far);
         var motor = Motor();
         _context.Simulate();
-        Assert.Throws<OverflowException>(() => motor.PrepareFrameMotion(Ascend));
+        Assert.Throws<OverflowException>(() => motor.Simulate(Ascend));
         Assert.False(motor.HasPreparedMotion);
         _context.LateSimulate();
         _sample = new(ClimbAffordanceKind.Ladder, 7, 1, -Up, far);
         motor = Motor(-Up);
         _context.Simulate();
-        Assert.Throws<OverflowException>(() => motor.PrepareFrameMotion(Ascend));
+        Assert.Throws<OverflowException>(() => motor.Simulate(Ascend));
         _context.LateSimulate();
     }
 

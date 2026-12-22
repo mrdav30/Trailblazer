@@ -23,11 +23,11 @@ public class JumpLocomotionTests : IDisposable
         motor.Events.OnStartJump += _ => starts++;
         TestWorld.Context.Simulate();
         agent.FrameRequest.IsRequestingJump = true;
-        Assert.True(motor.TryTraversal(agent.FrameRequest, out var request, out _, out _));
+        Assert.True(motor.Simulate(agent.FrameRequest, out var request, out _, out _));
         Assert.True(request.Y > Fixed64.Zero);
         Assert.Equal(0, starts);
         Assert.Equal(0, jump.JumpCount);
-        motor.FinalizeTraversal(Vector3d.Right, default, agent.Rotation, agent.FrameCondition);
+        motor.LateSimulate(Vector3d.Right, default, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
 
         Assert.Equal(0, starts);
@@ -35,8 +35,8 @@ public class JumpLocomotionTests : IDisposable
         Assert.False(jump.IsHoldingJump);
         Assert.Equal(Vector3d.Right * 32, motor.Handler.Move.FrameVelocity);
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
-        motor.FinalizeTraversal(Vector3d.Right + Vector3d.Up * Fixed64.MinIncrement, Vector3d.Right,
+        Assert.True(motor.Simulate(agent.FrameRequest, out _, out _, out _));
+        motor.LateSimulate(Vector3d.Right + Vector3d.Up * Fixed64.MinIncrement, Vector3d.Right,
             agent.Rotation, new TrekCondition { Medium = TraversalMedium.Gas });
         TestWorld.Context.LateSimulate();
 
@@ -53,8 +53,8 @@ public class JumpLocomotionTests : IDisposable
         var jump = motor.Handler.Jump!;
         TestWorld.Context.Simulate();
         agent.FrameRequest.IsRequestingJump = true;
-        Assert.True(motor.TryTraversal(agent.FrameRequest, out var launch, out _, out _));
-        motor.FinalizeTraversal(launch, default, agent.Rotation,
+        Assert.True(motor.Simulate(agent.FrameRequest, out var launch, out _, out _));
+        motor.LateSimulate(launch, default, agent.Rotation,
             new TrekCondition { Medium = TraversalMedium.Gas, CeilingLevel = launch.Y / 2 });
         TestWorld.Context.LateSimulate();
         Assert.Equal(1, jump.JumpCount);
@@ -63,8 +63,8 @@ public class JumpLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.IsRequestingJump = false;
-        Assert.True(motor.TryTraversal(agent.FrameRequest, out _, out _, out _));
-        motor.FinalizeTraversal(default, launch, agent.Rotation, agent.FrameCondition);
+        Assert.True(motor.Simulate(agent.FrameRequest, out _, out _, out _));
+        motor.LateSimulate(default, launch, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         Assert.Equal(0, jump.JumpCount);
         Assert.True(jump.IsCoolingDown);
@@ -100,9 +100,9 @@ public class JumpLocomotionTests : IDisposable
         var air = new TrekCondition { Medium = TraversalMedium.Gas };
         var request = new TrekRequest { IsRequestingJump = true };
         context.Simulate();
-        Assert.True(motor.TryTraversal(request, out var first, out _, out _));
+        Assert.True(motor.Simulate(request, out var first, out _, out _));
         Assert.True(motor.HasPendingLaunch);
-        motor.FinalizeTraversal(first, default, agent.Rotation, air);
+        motor.LateSimulate(first, default, agent.Rotation, air);
         context.LateSimulate();
 
         // At 32 Hz gravity removes 1/4 unit/s from the accepted 4 units/s.
@@ -110,10 +110,10 @@ public class JumpLocomotionTests : IDisposable
         var start = motor.Handler.Jump.JumpStartTime;
         var remaining = Vector3d.Up * Fixed64.FromFraction(15, 128);
         context.Simulate();
-        Assert.True(motor.TryTraversal(request, out var proposed, out _, out _));
+        Assert.True(motor.Simulate(request, out var proposed, out _, out _));
         Assert.Equal(remaining + first, proposed);
         var position = first + remaining;
-        motor.FinalizeTraversal(position, first, agent.Rotation, air);
+        motor.LateSimulate(position, first, agent.Rotation, air);
         context.LateSimulate();
         Assert.Equal(1, motor.Handler.Jump.JumpCount);
         Assert.Equal(start, motor.Handler.Jump.JumpStartTime);
@@ -128,11 +128,11 @@ public class JumpLocomotionTests : IDisposable
         {
             actor.Events.OnStartJump = _ => starts++;
             Assert.False(actor.HasPendingLaunch);
-            Assert.True(actor.TryTraversal(request, out proposed, out _, out _));
+            Assert.True(actor.Simulate(request, out proposed, out _, out _));
             var baseline = Vector3d.Up * Fixed64.FromFraction(14, 128);
             Assert.Equal(first + baseline, proposed);
             var accepted = baseline + Vector3d.Up * Fixed64.MinIncrement;
-            actor.FinalizeTraversal(position + accepted, position, agent.Rotation, air);
+            actor.LateSimulate(position + accepted, position, agent.Rotation, air);
             Assert.Equal(2, actor.Handler.Jump!.JumpCount);
             Assert.True(actor.Handler.Jump.IsCoolingDown);
             Assert.Equal(context.ElapsedTime, actor.Handler.Jump.JumpStartTime);
@@ -150,32 +150,32 @@ public class JumpLocomotionTests : IDisposable
         var jump = motor.Handler.Jump!;
         var request = new TrekRequest { IsRequestingJump = true };
         context.Simulate();
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.True(motor.HasPendingLaunch);
         motor.AbortTraversalFrame();
         Assert.False(motor.HasPendingLaunch);
         Assert.Equal(default, jump.FrameJumpDirection);
         Assert.True(jump.CanJump);
-        Assert.True(motor.TryTraversal(request, out _, out _, out _));
+        Assert.True(motor.Simulate(request, out _, out _, out _));
         context.LateSimulate();
         context.Simulate();
         var air = new TrekCondition { Medium = TraversalMedium.Gas };
-        Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(step, default, agent.Rotation, air));
+        Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(step, default, agent.Rotation, air));
         motor.AbortTraversalFrame();
         Assert.Equal(0, jump.JumpCount);
-        Assert.True(motor.TryTraversal(request, out _, out _, out _));
-        motor.FinalizeTraversal(step, default, agent.Rotation, air);
+        Assert.True(motor.Simulate(request, out _, out _, out _));
+        motor.LateSimulate(step, default, agent.Rotation, air);
         context.LateSimulate();
 
         context.Simulate();
         request.IsRequestingJump = false;
-        Assert.True(motor.TryTraversal(request, out _, out _, out _));
+        Assert.True(motor.Simulate(request, out _, out _, out _));
         motor.AbortTraversalFrame();
         Assert.True(jump.IsHoldingJump);
         Assert.True(jump.IsCoolingDown);
         Assert.Equal(Fixed64.Zero, jump.CooldownTimer);
-        Assert.True(motor.TryTraversal(request, out var next, out _, out _));
-        motor.FinalizeTraversal(step + next, step, agent.Rotation, air);
+        Assert.True(motor.Simulate(request, out var next, out _, out _));
+        motor.LateSimulate(step + next, step, agent.Rotation, air);
         context.LateSimulate();
         Assert.False(jump.IsHoldingJump);
         Assert.Equal(context.DeltaTime, jump.CooldownTimer);
@@ -189,12 +189,12 @@ public class JumpLocomotionTests : IDisposable
         var jump = motor.Handler.Jump!;
         jump.BaseJumpHeight = Fixed64.Zero;
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(new TrekRequest(), out var ordinary, out _, out _));
+        Assert.True(motor.Simulate(new TrekRequest(), out var ordinary, out _, out _));
         motor.AbortTraversalFrame();
-        Assert.True(motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var step, out _, out _));
+        Assert.True(motor.Simulate(new TrekRequest { IsRequestingJump = true }, out var step, out _, out _));
         Assert.Equal(ordinary, step);
         Assert.False(motor.HasPendingLaunch);
-        motor.FinalizeTraversal(default, default, agent.Rotation, agent.FrameCondition);
+        motor.LateSimulate(default, default, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         Assert.True(jump.CanJump);
     }
@@ -210,13 +210,13 @@ public class JumpLocomotionTests : IDisposable
         };
         var motor = new NavMotor(context, ground);
         var request = new TrekRequest { IsRequestingJump = true };
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.True(motor.HasPendingLaunch);
         context.Reset();
 
         var air = new TrekCondition { Medium = TraversalMedium.Gas };
         Assert.Throws<InvalidOperationException>(() =>
-            motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, air));
+            motor.LateSimulate(step, default, FixedQuaternion.Identity, air));
         motor.AbortTraversalFrame();
         Assert.False(motor.HasPendingLaunch);
         Assert.True(motor.Handler.Jump!.CanJump);
@@ -329,7 +329,7 @@ public class JumpLocomotionTests : IDisposable
         scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
 
-        Assert.True(motor.TryTraversal(scout.FrameRequest, out var displacement, out _, out _));
+        Assert.True(motor.Simulate(scout.FrameRequest, out var displacement, out _, out _));
         Assert.Equal((held ? (Fixed64)4 : Fixed64.FromFraction(15, 4)) * TestWorld.Context.DeltaTime,
             displacement.Y);
         motor.AbortTraversalFrame();
@@ -390,7 +390,7 @@ public class JumpLocomotionTests : IDisposable
         scout.FrameRequest.IsHoldingJump = true;
         scout.FrameRequest.CanAffordJump = false;
 
-        Assert.True(motor.TryTraversal(scout.FrameRequest, out var displacement, out _, out _));
+        Assert.True(motor.Simulate(scout.FrameRequest, out var displacement, out _, out _));
         Assert.Equal(Fixed64.FromFraction(15, 4) * TestWorld.Context.DeltaTime, displacement.Y);
         motor.AbortTraversalFrame();
     }

@@ -70,8 +70,8 @@ public partial class NavigatorTests
             replay.Simulate();
             source.Simulate();
             restored.Simulate();
-            source.CommitFrameMotion();
-            restored.CommitFrameMotion();
+            source.LateSimulate();
+            restored.LateSimulate();
             world.LateSimulate();
             replay.LateSimulate();
             Assert.Equal(FixedQuaternion.FromDirection(expected), source.Rotation);

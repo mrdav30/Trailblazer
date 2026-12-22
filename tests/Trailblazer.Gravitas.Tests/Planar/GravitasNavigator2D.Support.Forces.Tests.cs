@@ -42,7 +42,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         planar.RefreshSupport();
 
         var actor3D = spatial.Navigator;
-        var diver = planarDiver ? planar.Motor.Handler.Forces : actor3D.Motor!.Handler.Forces;
+        var diver = planarDiver ? planar.Motor!.Handler.Forces : actor3D.Motor!.Handler.Forces;
         diver.TerminalVelocity = null;
         Step(Fixed64.One, Fixed64.One);
         Step(Fixed64.Two, Fixed64.Two);
@@ -54,7 +54,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         var spatialRecord = GravitasRecordSnapshot.Save(actor3D, memoryPack);
         navigation.Forces.GravityForce = Fixed64.Zero;
         spatialWorld.Forces.GravityForce = Fixed64.Zero;
-        planar.Motor.Handler.Forces.TerminalVelocity = Fixed64.Zero;
+        planar.Motor!.Handler.Forces.TerminalVelocity = Fixed64.Zero;
         actor3D.Motor!.Handler.Forces.TerminalVelocity = Fixed64.Zero;
         GravitasRecordSnapshot.Load(navigation.Forces, worldRecord);
         GravitasRecordSnapshot.Load(spatialWorld.Forces, worldRecord);
@@ -77,7 +77,7 @@ public sealed partial class GravitasNavigator2DSupportTests
             physics.Simulate();
             spatialWorld.Simulate();
             fixture.Gravitas.Simulate();
-            planar.PrepareFrameMotion();
+            planar.Simulate();
             if (lowerLimit)
             {
                 navigation.Forces.TerminalVelocity = Fixed64.Two;
@@ -86,8 +86,8 @@ public sealed partial class GravitasNavigator2DSupportTests
             actor3D.Simulate();
             physics.LateSimulate();
             fixture.Gravitas.LateSimulate();
-            planar.CommitFrameMotion();
-            actor3D.CommitFrameMotion();
+            planar.LateSimulate();
+            actor3D.LateSimulate();
             navigation.LateSimulate();
             spatialWorld.LateSimulate();
 

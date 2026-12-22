@@ -15,20 +15,20 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D
 {
     private bool AdmitsVolume(TraversalMedium medium, bool? canFly) =>
-        _motor == null ? Steering.AdmitsVolume(medium, canFly == true)
+        _motor == null ? RequireSteering().AdmitsVolume(medium, canFly == true)
         : medium == TraversalMedium.Liquid
             ? _motor.HasFreshWater && _motor.Handler.Water is { IsEnabled: true, CanSwim: true }
             : canFly == true && _motor.Handler.Fly is { IsEnabled: true } && !(_motor.HasFreshWater && _motor.Handler.Water is { IsEnabled: true });
 
     private Vector2d PrepareVolumeFrame(in TrekRequest2D input)
     {
-        Steering.AdvanceAcquisition();
-        if (Steering.TrySampleVolume(AdmitsVolume(CurrentMedium, input.FlightGranted), out var step, out var delta, out var length))
+        RequireSteering().AdvanceAcquisition();
+        if (RequireSteering().TrySampleVolume(AdmitsVolume(CurrentMedium, input.FlightGranted), out var step, out var delta, out var length))
         {
             var rate = ResolveGuidedRate(delta, input.Rate);
             var target = _motor!.PrepareVolumeTarget(rate == input.Rate ? input : input.WithRate(rate),
                 delta, length, CurrentMedium == TraversalMedium.Liquid);
-            if (Steering.TryProveVolume(step, delta, target))
+            if (RequireSteering().TryProveVolume(step, delta, target))
                 return target;
             _motor.DiscardVolumeTarget();
         }

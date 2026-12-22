@@ -46,12 +46,12 @@ public sealed partial class Navigator2DSupportTests
             .Should().BeTrue();
 
         host.PendingTransition.Should().BeNull();
-        host.PrepareActionFrameMotion(default, host.Pose).Should().Be(NavigationGuideStatus.Stale);
+        host.Simulate(default, host.Pose).Should().Be(NavigationGuideStatus.Stale);
         host.CompletePendingTransition(default).Should().Be(NavigationGuideStatus.Stale);
         cache.ActiveLeaseCount.Should().Be(1, "a mismatched token cannot retire the held action");
 
         if (operation == "prepare")
-            host.PrepareActionFrameMotion(action, host.Pose).Should().Be(NavigationGuideStatus.Stale);
+            host.Simulate(action, host.Pose).Should().Be(NavigationGuideStatus.Stale);
         else if (operation == "complete")
             host.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
         else
@@ -138,7 +138,7 @@ public sealed partial class Navigator2DSupportTests
             var payload = SerializationUtility.SerializeRecord(host, false);
             SerializationUtility.PopulateRecord(host, payload, false);
             host.PendingTransition.Should().BeNull();
-            host.PrepareActionFrameMotion(priorAction, new NavigationPose2D(priorAction.SourcePosition, Fixed64.Zero))
+            host.Simulate(priorAction, new NavigationPose2D(priorAction.SourcePosition, Fixed64.Zero))
                 .Should().Be(NavigationGuideStatus.Stale);
             host.CompletePendingTransition(priorAction).Should().Be(NavigationGuideStatus.Stale);
             context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
@@ -152,18 +152,34 @@ public sealed partial class Navigator2DSupportTests
 
             host.Sample(null);
             host.RefreshSupport();
-            host.PrepareActionFrameMotion(action, new NavigationPose2D(action.SourcePosition, Fixed64.Zero))
+            host.Simulate(action, new NavigationPose2D(action.SourcePosition, Fixed64.Zero))
                 .Should().Be(NavigationGuideStatus.InvalidStart);
             host.Sample(FloorSupport(host.Pose.Center, fromHeight));
             host.RefreshSupport();
-            Action rotate = () => host.PrepareActionFrameMotion(action,
+            Action rotate = () => host.Simulate(action,
                 new NavigationPose2D(action.SourcePosition, Fixed64.Quarter));
             rotate.Should().Throw<ArgumentException>();
+
+            // A completely blocked launch must still qualify at the source before retrying.
+            var launch = new NavigationPose2D(action.SourcePosition + Vector2d.Forward * Fixed64.Quarter, default);
+            context.Simulate();
+            host.Simulate(action, launch).Should().Be(NavigationGuideStatus.Success);
+            host.Accept(action.SourcePosition, FloorSupport(action.SourcePosition, fromHeight));
+            host.LateSimulate();
+            context.LateSimulate();
+            host.LastStepOutcome.Should().Be(NavigationStepOutcome.Blocked);
+            host.Sample(null);
+            host.RefreshSupport();
+            host.Simulate(action, launch).Should().Be(NavigationGuideStatus.InvalidStart);
+            host.HasPreparedFrame.Should().BeFalse();
+            host.PendingTransition!.Value.Matches(action).Should().BeTrue();
+            host.Sample(FloorSupport(action.SourcePosition, fromHeight));
+            host.RefreshSupport();
         }
 
         if (jump)
         {
-            host.SetLocomotionProfile(host.Motor.Handler.Profile.WithoutJump().WithMove());
+            host.SetLocomotionProfile(host.Motor!.Handler.Profile.WithoutJump().WithMove());
             host.PendingTransition!.Value.Matches(action).Should().BeTrue();
             AcceptAction(new Vector2d(Fixed64.One, Fixed64.Zero));
             for (int i = 1; i <= 5; i++)
@@ -182,7 +198,7 @@ public sealed partial class Navigator2DSupportTests
         else
         {
             // Let the motor descend between authored targets. The held action resumes at its exact host target.
-            host.SetLocomotionProfile(host.Motor.Handler.Profile.WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
+            host.SetLocomotionProfile(host.Motor!.Handler.Profile.WithControlledDescent(Fixed64.One, (Fixed64)4, Fixed64.Zero));
             AcceptAction(action.SourcePosition + Vector2d.Right * Fixed64.Quarter);
             Step(context, host, default);
             Step(context, host, default(TrekRequest2D).WithControlledDescent());
@@ -211,7 +227,7 @@ public sealed partial class Navigator2DSupportTests
         if (invalidate)
         {
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.Stale);
-            host.PrepareActionFrameMotion(action, new NavigationPose2D(action.DestinationPosition, Fixed64.Zero))
+            host.Simulate(action, new NavigationPose2D(action.DestinationPosition, Fixed64.Zero))
                 .Should().Be(NavigationGuideStatus.Stale);
         }
         else
@@ -239,24 +255,24 @@ public sealed partial class Navigator2DSupportTests
         void AdvanceOnFloor(Fixed64 height)
         {
             context.Simulate();
-            host.PrepareFrameMotion();
+            host.Simulate();
             var target = host.Request.Target.Center;
             host.Accept(target, FloorSupport(target, height));
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
 
         void AcceptAction(Vector2d target, bool supported = false)
         {
             context.Simulate();
-            host.PrepareActionFrameMotion(action, new NavigationPose2D(target, Fixed64.Zero)).Should().Be(NavigationGuideStatus.Success);
+            host.Simulate(action, new NavigationPose2D(target, Fixed64.Zero)).Should().Be(NavigationGuideStatus.Success);
             host.Request.Target.Center.Should().Be(target);
             bool landingAccepted = target == action.DestinationPosition && !checkLandingSupport;
             if (invalidate && landingAccepted)
                 context.World.TryAddGrid(new GridConfiguration(new Vector3d(20, 0, 20), new Vector3d(21, 1, 21)), out _)
                     .Should().BeTrue();
             host.Accept(target, landingAccepted || supported ? FloorSupport(target, toHeight) : null);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
             host.Pose.Center.Should().Be(target);
             if (!landingAccepted)

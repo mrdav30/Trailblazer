@@ -281,7 +281,7 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
     {
         Gravitas.LateSimulate();
         for (int i = 0; i < actors.Length; i++)
-            actors[i].Navigator.CommitFrameMotion();
+            actors[i].Navigator.LateSimulate();
         Trailblazer.LateSimulate();
     }
 

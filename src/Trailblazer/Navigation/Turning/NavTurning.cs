@@ -123,7 +123,7 @@ public partial class NavTurning : IRecordable
         FixedQuaternion rotation,
         out FixedQuaternion appliedRotation)
     {
-        var proposal = PrepareTurn(position, lastPosition, forward, rotation);
+        var proposal = Simulate(position, lastPosition, forward, rotation);
         bool turning = _step is TurnStep.Active or TurnStep.Start;
         appliedRotation = proposal;
         Accept(proposal);

@@ -142,7 +142,7 @@ internal static class NavigationCrowdFirstMotionCapture
                 foreach (BenchmarkNavigator agent in agents)
                 {
                     agent.Simulate();
-                    agent.CommitFrameMotion();
+                    agent.LateSimulate();
                 }
                 context.LateSimulate();
                 ticks[frame - 1] = Stopwatch.GetTimestamp() - timestamp;

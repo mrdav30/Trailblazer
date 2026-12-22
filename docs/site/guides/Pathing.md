@@ -458,16 +458,15 @@ does not bypass these ceilings to make progress.
 
 Navigator steering defaults to `NavigationAcquisitionMode.Immediate`. Opt in
 with
-`navigator.Steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`.
+`navigator.Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`.
 Both A* and Flow then queue mandatory initial/recovery acquisition, including
 the initial direct-heading check; public `Guides.Schedule` still returns graph
 leases. `IsAwaitingGuidance` reports waiting intent and `LastAcquisitionStatus`
 reports the latest attempted acquisition/adoption outcome. Waiting supplies zero
-new guided heading, but hosts must continue motor/contact and
-`CommitFrameMotion` processing. Changing policy cancels pending acquisition and
-defers restart until a later context frame; it preserves already usable
-guidance. The mode is durable save data, while tickets, samples, validation
-turns and queue position are not.
+new guided heading, but hosts must continue motor/contact and `LateSimulate`
+processing. Changing policy cancels pending acquisition and defers restart until
+a later context frame; it preserves already usable guidance. The mode is durable
+save data, while tickets, samples, validation turns and queue position are not.
 
 Adoption uses current-foot validation: direct results are reproved and Flow
 results are sampled once for that heading call. Moved-foot A* results require a

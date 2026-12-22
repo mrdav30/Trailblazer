@@ -24,7 +24,7 @@ public abstract partial class Navigator
     /// </summary>
     /// <remarks>
     /// Call only between fixed frames, after committed motion and before the
-    /// next <see cref="Simulate"/>. The current foot point, physical medium,
+    /// next <see cref="Simulate()"/>. The current foot point, physical medium,
     /// stable identity, destination, controller instances, and unrelated
     /// locomotion state are preserved. Expected rejection does not throw,
     /// queue work, or partially mutate the Navigator. State is coherent before

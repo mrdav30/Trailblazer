@@ -71,7 +71,7 @@ public sealed class GripCommitTests
 
     private static Vector3d Prepare(NavMotor motor, TrekRequest request)
     {
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         return step;
     }
 
@@ -79,7 +79,7 @@ public sealed class GripCommitTests
     {
         world.Simulate();
         Prepare(motor, new TrekRequest { IsRequestingClimb = true });
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.True(motor.IsClimbing);
     }
@@ -94,7 +94,7 @@ public sealed class GripCommitTests
         {
             Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
             Assert.Throws<InvalidOperationException>(() =>
-                motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air));
+                motor.LateSimulate(default, default, FixedQuaternion.Identity, Air));
         };
 
         Hold(world, motor);
@@ -132,7 +132,7 @@ public sealed class GripCommitTests
         Assert.Equal(ledge.Anchor, ledge.Proposed.AttachmentPoint);
         Assert.Equal(ledge.Lifetime, ledge.Proposed.Lifetime);
         Assert.False(motor.HasPendingClimb);
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         Assert.False(motor.IsClimbing);
         world.LateSimulate();
     }
@@ -151,9 +151,9 @@ public sealed class GripCommitTests
         var failure = new InvalidOperationException("Host clearance unavailable.");
         ledge.OnValidate = state =>
         {
-            Assert.False(motor.TryTraversal(Grip, out _, out _, out _));
+            Assert.False(motor.Simulate(Grip, out _, out _, out _));
             Assert.Throws<InvalidOperationException>(motor.AbortTraversalFrame);
-            Assert.Throws<InvalidOperationException>(() => motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air));
+            Assert.Throws<InvalidOperationException>(() => motor.LateSimulate(default, default, FixedQuaternion.Identity, Air));
             Assert.Throws<InvalidOperationException>(() => climb.IsEnabled = false);
             throw failure;
         };
@@ -162,14 +162,14 @@ public sealed class GripCommitTests
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Prepare(motor, Grip)));
         Assert.False(motor.TraversalInProgress);
         Assert.False(motor.HasPendingClimb);
-        motor.FinalizeTraversal(Vector3d.Up, default, FixedQuaternion.Identity, Floor);
+        motor.LateSimulate(Vector3d.Up, default, FixedQuaternion.Identity, Floor);
         Assert.True(motor.IsInGas);
         Assert.True(motor.IsClimbing);
         Assert.False(climb.IsMantling);
         Assert.Equal(0, starts);
         ledge.OnValidate = null;
         var step = Prepare(motor, Grip);
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         Assert.True(climb.IsMantling);
         Assert.Equal(1, starts);
         Assert.Equal(2, ledge.Checks);
@@ -190,7 +190,7 @@ public sealed class GripCommitTests
         world.Simulate();
         Assert.Equal(exit, Prepare(motor, Grip));
         var halfway = exit / 2;
-        motor.FinalizeTraversal(halfway, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(halfway, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
 
         var profile = LocomotionProfile.CreateDefault();
@@ -232,7 +232,7 @@ public sealed class GripCommitTests
         Assert.Equal(exit, ledge.Proposed.MantleTargetPosition);
         Assert.True(restored.IsMantling);
         Assert.Empty(events);
-        motor.FinalizeTraversal(halfway, halfway, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(halfway, halfway, FixedQuaternion.Identity, Air);
         Assert.False(motor.IsClimbing);
         Assert.Equal(new[] { "slip", "stop" }, events);
         world.LateSimulate();
@@ -249,7 +249,7 @@ public sealed class GripCommitTests
         Hold(world, motor);
         world.Simulate();
         Prepare(motor, Grip);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.True(climb.IsMantling);
 
@@ -257,7 +257,7 @@ public sealed class GripCommitTests
         world.Simulate();
         Prepare(motor, Grip);
         Assert.False(motor.HasPendingClimb);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.False(motor.IsClimbing);
         Assert.Equal(1, ledge.Checks);
@@ -276,8 +276,8 @@ public sealed class GripCommitTests
         void Block()
         {
             world.Simulate();
-            motor.TryTraversal(Grip, out _, out _, out _);
-            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+            motor.Simulate(Grip, out _, out _, out _);
+            motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
             world.LateSimulate();
         }
         Block();
@@ -305,11 +305,11 @@ public sealed class GripCommitTests
         }
 
         world.Simulate();
-        Assert.True(motor.TryTraversal(Grip, out var step, out var carry, out _));
+        Assert.True(motor.Simulate(Grip, out var step, out var carry, out _));
         Assert.True(motor.HasPendingClimb);
         Assert.True(motor.IsGrounded);
         Assert.Equal(Vector3d.Zero, carry);
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.True(motor.IsClimbing);
         Assert.False(motor.IsGrounded);
@@ -348,7 +348,7 @@ public sealed class GripCommitTests
         var motor = Create(world, new Resolver { Anchor = Vector3d.Up });
         world.Simulate();
         Prepare(motor, new TrekRequest { IsRequestingFlight = true });
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         int starts = 0;
         motor.Events.OnStartClimb = _ => starts++;
@@ -373,7 +373,7 @@ public sealed class GripCommitTests
         motor.Events.OnClimbSlip = () => slips++;
         world.Simulate();
         var step = Prepare(motor, Grip);
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         Assert.False(motor.IsClimbing);
         Assert.Equal(1, slips);
         world.LateSimulate();
@@ -396,7 +396,7 @@ public sealed class GripCommitTests
         world.Simulate();
         var step = Prepare(motor, Grip);
         var accepted = early ? target / 2 : target;
-        motor.FinalizeTraversal(accepted, default, FixedQuaternion.Identity, early ? Floor : Air);
+        motor.LateSimulate(accepted, default, FixedQuaternion.Identity, early ? Floor : Air);
         Assert.True(motor.Handler.Climb!.IsMantling);
         Assert.Equal(0, stops);
         Assert.Equal(target, step);
@@ -407,7 +407,7 @@ public sealed class GripCommitTests
         retry.Origin = accepted;
         Assert.Equal(target - accepted, Prepare(motor, retry));
         Assert.Equal(2, resolver.Checks);
-        motor.FinalizeTraversal(target, accepted, FixedQuaternion.Identity, Floor);
+        motor.LateSimulate(target, accepted, FixedQuaternion.Identity, Floor);
         Assert.False(motor.IsClimbing);
         Assert.Equal(1, stops);
         world.LateSimulate();
@@ -432,7 +432,7 @@ public sealed class GripCommitTests
         Assert.Throws<InvalidOperationException>(() => old.IsEnabled = false);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(old, module, memoryPack));
         Assert.Equal(default, old.AttachmentPoint);
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         Assert.Equal(resolver.Anchor, old.AttachmentPoint);
         world.LateSimulate();
 
@@ -463,7 +463,7 @@ public sealed class GripCommitTests
             Assert.True(replay.IsClimbing);
             Assert.Equal(0, slips);
             Prepare(replay, Grip);
-            replay.FinalizeTraversal(step, step, FixedQuaternion.Identity, Air);
+            replay.LateSimulate(step, step, FixedQuaternion.Identity, Air);
             Assert.Equal(1, slips);
             Assert.False(replay.IsClimbing);
             world.LateSimulate();
@@ -488,7 +488,7 @@ public sealed class GripCommitTests
         Hold(world, motor);
         world.Simulate();
         Prepare(motor, Grip);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         var climb = motor.Handler.Climb!;
         climb.ValidateActiveMantleWithHost = true;
@@ -542,7 +542,7 @@ public sealed class GripCommitTests
             request.Origin = at;
             Assert.Equal(target - at, Prepare(motor, request));
             var accepted = at == default ? target / 2 : target;
-            motor.FinalizeTraversal(accepted, at, FixedQuaternion.Identity, support);
+            motor.LateSimulate(accepted, at, FixedQuaternion.Identity, support);
             at = accepted;
             bool completed = at == target && support.GroundState?.SurfaceNormal == Vector3d.Up;
             Assert.Equal(completed, motor.Handler.Platform.IsActive);
@@ -573,7 +573,7 @@ public sealed class GripCommitTests
         Hold(world, motor);
         world.Simulate();
         Prepare(motor, Grip);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
 
         resolver.Clear = replace;
@@ -582,7 +582,7 @@ public sealed class GripCommitTests
         world.Simulate();
         Assert.Equal(Fixed64.Zero, Prepare(motor, Grip).X);
         Assert.False(motor.HasPendingClimb);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         Assert.False(motor.IsClimbing);
         world.LateSimulate();
     }
@@ -603,7 +603,7 @@ public sealed class GripCommitTests
             var step = Prepare(motor, request);
             Assert.Equal(Vector3d.Up * Fixed64.FromFraction(expected, 128), step);
             var accepted = expected == 4 ? at : at + step;
-            motor.FinalizeTraversal(accepted, at, FixedQuaternion.Identity, Air);
+            motor.LateSimulate(accepted, at, FixedQuaternion.Identity, Air);
             at = accepted;
             world.LateSimulate();
         }
@@ -633,7 +633,7 @@ public sealed class GripCommitTests
         var step = Prepare(motor, Grip);
         var direction = axis == 0 ? Vector3d.Right : axis == 1 ? Vector3d.Up : new Vector3d(0, 0, -1);
         Assert.Equal(direction * unit, step);
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
     }
 
@@ -670,7 +670,7 @@ public sealed class GripCommitTests
         side.Direction = Vector3d.Right;
         Assert.Equal(default, Prepare(motor, side));
         Assert.True(motor.HasPendingClimb);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         resolver.Id = null;
         Reject();
         motor.Handler.Replace(new ClimbLocomotion { IsEnabled = false });
@@ -700,7 +700,7 @@ public sealed class GripCommitTests
         Assert.True(motor.IsClimbing);
         resolver.Exit = default(Vector3d);
         Prepare(motor, Grip);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Floor);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Floor);
         Assert.False(motor.IsClimbing);
         world.LateSimulate();
     }
@@ -716,7 +716,7 @@ public sealed class GripCommitTests
         motor.SyncTraversalState(Floor);
         world.Simulate();
         var rise = Prepare(motor, new TrekRequest { IsRequestingJump = true, IsHoldingJump = true });
-        motor.FinalizeTraversal(rise, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(rise, default, FixedQuaternion.Identity, Air);
         Assert.True(motor.IsJumping);
         world.LateSimulate();
 
@@ -724,7 +724,7 @@ public sealed class GripCommitTests
         int starts = 0;
         motor.Events.OnStartClimb = _ => starts++;
         Prepare(motor, Grip);
-        motor.FinalizeTraversal(rise, rise, FixedQuaternion.Identity, wet
+        motor.LateSimulate(rise, rise, FixedQuaternion.Identity, wet
             ? new TrekCondition { Medium = TraversalMedium.Liquid } : Air);
         Assert.Equal(!wet, motor.IsClimbing);
         Assert.Equal(wet ? 0 : 1, starts);

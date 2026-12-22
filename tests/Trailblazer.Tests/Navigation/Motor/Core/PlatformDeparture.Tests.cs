@@ -32,8 +32,8 @@ public sealed class PlatformDepartureTests
         var motor = new NavMotor(world, Floor(mode: mode));
         motor.Handler.Jump!.MaxJumpCount = 2;
         world.Simulate();
-        Assert.True(motor.TryTraversal(new TrekRequest { Origin = foot }, out _, out _, out _));
-        motor.FinalizeTraversal(foot, foot, FixedQuaternion.Identity, Floor(shift, mode, rotation));
+        Assert.True(motor.Simulate(new TrekRequest { Origin = foot }, out _, out _, out _));
+        motor.LateSimulate(foot, foot, FixedQuaternion.Identity, Floor(shift, mode, rotation));
         world.LateSimulate();
         return motor;
     }
@@ -41,8 +41,8 @@ public sealed class PlatformDepartureTests
     private static Vector3d Step(TrailblazerWorldContext world, NavMotor motor, bool press = false)
     {
         world.Simulate();
-        Assert.True(motor.TryTraversal(new TrekRequest { IsRequestingJump = press }, out var move, out var carry, out _));
-        motor.FinalizeTraversal(move + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
+        Assert.True(motor.Simulate(new TrekRequest { IsRequestingJump = press }, out var move, out var carry, out _));
+        motor.LateSimulate(move + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         return move + carry;
     }
@@ -61,20 +61,20 @@ public sealed class PlatformDepartureTests
         };
 
         world.Simulate();
-        Assert.True(motor.TryTraversal(new TrekRequest { Origin = foot }, out _, out _, out _));
+        Assert.True(motor.Simulate(new TrekRequest { Origin = foot }, out _, out _, out _));
         var failure = Assert.Throws<InvalidOperationException>(() =>
-            motor.FinalizeTraversal(foot, foot, FixedQuaternion.Identity, Floor()));
+            motor.LateSimulate(foot, foot, FixedQuaternion.Identity, Floor()));
         Assert.Equal("landing", failure.Message);
         Assert.False(motor.TraversalInProgress);
-        motor.FinalizeTraversal(foot, foot, FixedQuaternion.Identity, Floor());
+        motor.LateSimulate(foot, foot, FixedQuaternion.Identity, Floor());
         Assert.Equal(1, calls);
         world.LateSimulate();
 
         world.Simulate();
         motor.SyncTraversalState(Floor(Shift));
-        Assert.True(motor.TryTraversal(new TrekRequest { Origin = foot }, out _, out var carry, out _));
+        Assert.True(motor.Simulate(new TrekRequest { Origin = foot }, out _, out var carry, out _));
         Assert.Equal(Shift, carry);
-        motor.FinalizeTraversal(foot + carry, foot, FixedQuaternion.Identity, Floor(Shift));
+        motor.LateSimulate(foot + carry, foot, FixedQuaternion.Identity, Floor(Shift));
         world.LateSimulate();
         Assert.Equal(1, calls);
     }
@@ -90,9 +90,9 @@ public sealed class PlatformDepartureTests
         platform.HandlePlatformChange(Floor(Shift, MotionTransfer.PermaLocked).GroundState);
 
         world.Simulate();
-        Assert.True(motor.TryTraversal(default, out _, out var carry, out _));
+        Assert.True(motor.Simulate(default, out _, out var carry, out _));
         Assert.Equal(Vector3d.Zero, carry);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, pool);
         world.LateSimulate();
         Assert.False(platform.IsActive);
     }
@@ -109,11 +109,11 @@ public sealed class PlatformDepartureTests
         for (int i = 1; i <= 3; i++)
         {
             world.Simulate();
-            Assert.True(motor.TryTraversal(default, out _, out var carry, out var turn));
+            Assert.True(motor.Simulate(default, out _, out var carry, out var turn));
             Assert.Equal(Vector3d.Zero, carry);
             Assert.Equal(FixedQuaternion.Identity, turn);
             pool.GroundState = Floor(Shift * i, MotionTransfer.PermaLocked).GroundState;
-            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, pool);
+            motor.LateSimulate(default, default, FixedQuaternion.Identity, pool);
             world.LateSimulate();
             Assert.Equal(pool.GroundState, motor.CurrentState.GroundState);
         }
@@ -146,19 +146,19 @@ public sealed class PlatformDepartureTests
         var motor = Attach(world, Shift);
         world.Simulate();
         var request = new TrekRequest { IsRequestingJump = true };
-        motor.TryTraversal(request, out _, out var carry, out _);
+        motor.Simulate(request, out _, out var carry, out _);
         Assert.Equal(Shift, carry);
-        motor.FinalizeTraversal(carry, default, FixedQuaternion.Identity, Floor(Shift * 2), acceptedExternalDisplacement: carry);
+        motor.LateSimulate(carry, default, FixedQuaternion.Identity, Floor(Shift * 2), acceptedExternalDisplacement: carry);
         world.LateSimulate();
         Assert.Equal(0, motor.Handler.JumpCount);
         Assert.Equal(Vector3d.Zero, motor.Handler.Platform.FramePlatformVelocity);
         Assert.Equal(Vector3d.Zero, motor.Handler.Move.FrameVelocity);
         world.Simulate();
         request.Origin = Shift;
-        motor.TryTraversal(request, out var jump, out carry, out _);
+        motor.Simulate(request, out var jump, out carry, out _);
         Assert.Equal(Shift, carry);
         Assert.Equal(Fixed64.Zero, jump.X);
-        motor.FinalizeTraversal(Shift + carry + jump, Shift, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
+        motor.LateSimulate(Shift + carry + jump, Shift, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         Assert.Equal(1, motor.Handler.JumpCount);
         Assert.Equal(Shift.X, Step(world, motor).X);
@@ -191,18 +191,18 @@ public sealed class PlatformDepartureTests
         motor.Handler.Jump!.JumpControlMultiplier = Fixed64.One;
         var request = new TrekRequest { Direction = Vector3d.Left, Rate = TrekRate.Fast };
         world.Simulate();
-        motor.TryTraversal(request, out var step, out var carry, out _);
+        motor.Simulate(request, out var step, out var carry, out _);
         Assert.Equal(Vector3d.Zero, carry);
         Assert.Equal(Fixed64.FromFraction(1, 8), step.X);
         step.X /= 2;
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.Equal(-Fixed64.One, move.FrameVelocity.X);
         Assert.Equal(Vector3d.Right * 2, motor.Handler.Platform.FramePlatformVelocity);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out step, out _, out _);
+        motor.Simulate(new TrekRequest(), out step, out _, out _);
         Assert.Equal(Fixed64.FromFraction(1, 8), step.X);
-        motor.FinalizeTraversal(new Vector3d(step.X, default, default), default, FixedQuaternion.Identity, Floor());
+        motor.LateSimulate(new Vector3d(step.X, default, default), default, FixedQuaternion.Identity, Floor());
         world.LateSimulate();
         Assert.Equal(Vector3d.Zero, motor.Handler.Platform.FramePlatformVelocity);
         Assert.Equal(Vector3d.Zero, move.FrameVelocity);
@@ -214,16 +214,16 @@ public sealed class PlatformDepartureTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = Attach(world, Shift + Vector3d.Forward * Fixed64.Quarter);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
+        motor.Simulate(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
         carry.X /= 2;
-        motor.FinalizeTraversal(jump + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
+        motor.LateSimulate(jump + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         Assert.Equal(Vector3d.Forward * 4, motor.Handler.Platform.FramePlatformVelocity);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out var step, out _, out _);
+        motor.Simulate(new TrekRequest(), out var step, out _, out _);
         Assert.Equal(Fixed64.Quarter, step.Z);
         step.Z = Fixed64.Zero;
-        motor.FinalizeTraversal(step, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.Equal(Vector3d.Zero, motor.Handler.Platform.FramePlatformVelocity);
         Assert.Equal(Fixed64.Zero, Step(world, motor).Z);
@@ -241,14 +241,14 @@ public sealed class PlatformDepartureTests
         Vector3d expected = platform.ActivePlatform!.Value.Transform.TransformPoint(foot) - foot;
         Assert.NotEqual(Vector3d.Zero, expected);
         world.Simulate();
-        motor.TryTraversal(request, out _, out var first, out _);
+        motor.Simulate(request, out _, out var first, out _);
         Assert.Equal(expected, first);
         Assert.Throws<InvalidOperationException>(() => platform.IsEnabled = false);
         motor.AbortTraversalFrame();
         Assert.Equal(Vector3d.Zero, platform.FramePlatformVelocity);
-        motor.TryTraversal(request, out var jump, out var carry, out _);
+        motor.Simulate(request, out var jump, out var carry, out _);
         Assert.Equal(first, carry);
-        motor.FinalizeTraversal(foot + jump + carry, foot, rotation, Air);
+        motor.LateSimulate(foot + jump + carry, foot, rotation, Air);
         world.LateSimulate();
         var air = Step(world, motor);
         air.Y = Fixed64.Zero;
@@ -274,10 +274,10 @@ public sealed class PlatformDepartureTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = Attach(world, Shift + Vector3d.Up * Fixed64.Quarter);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
+        motor.Simulate(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
         carry.Y /= 2;
         carry.Z = Fixed64.Quarter;
-        motor.FinalizeTraversal(jump + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
+        motor.LateSimulate(jump + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         Assert.Equal(new Vector3d(0, 6, 4), motor.Handler.Move.FrameVelocity);
         Assert.Equal(Vector3d.Right * 4, motor.Handler.Platform.FramePlatformVelocity);
@@ -290,13 +290,13 @@ public sealed class PlatformDepartureTests
         var motor = Attach(world, Shift);
         var next = Floor(id: 8);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out _, out var carry, out _);
-        motor.FinalizeTraversal(carry, default, FixedQuaternion.Identity, next, acceptedExternalDisplacement: carry);
+        motor.Simulate(new TrekRequest(), out _, out var carry, out _);
+        motor.LateSimulate(carry, default, FixedQuaternion.Identity, next, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { Origin = Shift, IsRequestingJump = true }, out var jump, out carry, out _);
+        motor.Simulate(new TrekRequest { Origin = Shift, IsRequestingJump = true }, out var jump, out carry, out _);
         Assert.Equal(Vector3d.Zero, carry);
-        motor.FinalizeTraversal(Shift + jump, Shift, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(Shift + jump, Shift, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.Equal(Fixed64.Zero, Step(world, motor).X);
     }
@@ -343,8 +343,8 @@ public sealed class PlatformDepartureTests
         world.Simulate();
         var evidence = Air;
         evidence.GroundState = Floor(Shift).GroundState;
-        motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
-        motor.FinalizeTraversal(jump + carry, default, FixedQuaternion.Identity, evidence);
+        motor.Simulate(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
+        motor.LateSimulate(jump + carry, default, FixedQuaternion.Identity, evidence);
         world.LateSimulate();
         motor.SetLocomotionProfile(motor.Handler.ToProfile());
         Assert.Null(motor.Handler.Platform.ActivePlatform);
@@ -364,10 +364,10 @@ public sealed class PlatformDepartureTests
             var start = Shift * i;
             var contact = Air;
             contact.GroundState = Floor(Shift * (i + 2), MotionTransfer.PermaLocked).GroundState;
-            motor.TryTraversal(new TrekRequest { Origin = start }, out var move, out var carry, out _);
+            motor.Simulate(new TrekRequest { Origin = start }, out var move, out var carry, out _);
             Assert.Equal(Shift, carry);
             Assert.Equal(Fixed64.Zero, move.X);
-            motor.FinalizeTraversal(start + carry, start, FixedQuaternion.Identity, contact, acceptedExternalDisplacement: carry);
+            motor.LateSimulate(start + carry, start, FixedQuaternion.Identity, contact, acceptedExternalDisplacement: carry);
             Assert.Equal(Vector3d.Zero, motor.Handler.Move.FrameVelocity);
             Assert.Equal(Vector3d.Zero, motor.Handler.Platform.FramePlatformVelocity);
             world.LateSimulate();
@@ -382,9 +382,9 @@ public sealed class PlatformDepartureTests
         var motor = Attach(world, Shift);
         Step(world, motor, true);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var second, out _, out _);
+        motor.Simulate(new TrekRequest { IsRequestingJump = true }, out var second, out _, out _);
         second.Y = Fixed64.FromFraction(7, 32);
-        motor.FinalizeTraversal(second, default, FixedQuaternion.Identity, Air);
+        motor.LateSimulate(second, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.Equal(1, motor.Handler.JumpCount);
         Assert.Equal(Shift.X, Step(world, motor, true).X);
@@ -405,18 +405,18 @@ public sealed class PlatformDepartureTests
 
         world.Simulate();
         motor.SyncTraversalState(Floor(Shift));
-        Assert.True(motor.TryTraversal(request, out _, out var carry, out var turn));
+        Assert.True(motor.Simulate(request, out _, out var carry, out var turn));
         Assert.Equal(Shift, carry);
         Assert.Equal(FixedQuaternion.Identity, turn);
-        motor.FinalizeTraversal(request.Origin + carry, request.Origin, request.Rotation, Floor(Shift));
+        motor.LateSimulate(request.Origin + carry, request.Origin, request.Rotation, Floor(Shift));
         world.LateSimulate();
 
         world.Simulate();
         request.Origin += carry;
-        Assert.True(motor.TryTraversal(request, out _, out carry, out turn));
+        Assert.True(motor.Simulate(request, out _, out carry, out turn));
         Assert.Equal(Vector3d.Zero, carry);
         Assert.Equal(FixedQuaternion.Identity, turn);
-        motor.FinalizeTraversal(request.Origin, request.Origin, request.Rotation, Floor(Shift));
+        motor.LateSimulate(request.Origin, request.Origin, request.Rotation, Floor(Shift));
         world.LateSimulate();
     }
 
@@ -431,7 +431,7 @@ public sealed class PlatformDepartureTests
         var request = new TrekRequest { Origin = Vector3d.Right, IsRequestingJump = true };
         world.Simulate();
         motor.SyncTraversalState(Floor(Shift));
-        Assert.True(motor.TryTraversal(request, out _, out var carry, out _));
+        Assert.True(motor.Simulate(request, out _, out var carry, out _));
         Assert.Equal(Shift, carry);
         motor.AbortTraversalFrame();
         world.LateSimulate();
@@ -440,10 +440,10 @@ public sealed class PlatformDepartureTests
         world.Simulate();
         var expected = Shift * steps;
         motor.SyncTraversalState(Floor(expected));
-        Assert.True(motor.TryTraversal(request, out var move, out carry, out _));
+        Assert.True(motor.Simulate(request, out var move, out carry, out _));
         Assert.Equal(expected, carry);
         Assert.Equal(expected * 16, motor.Handler.Platform.PlatformVelocity);
-        motor.FinalizeTraversal(request.Origin + move + carry, request.Origin, request.Rotation,
+        motor.LateSimulate(request.Origin + move + carry, request.Origin, request.Rotation,
             Air, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         Assert.Equal(expected * 16, motor.Handler.Platform.FramePlatformVelocity);
@@ -458,11 +458,11 @@ public sealed class PlatformDepartureTests
 
         world.Simulate();
         motor.SyncTraversalState(replacement);
-        Assert.True(motor.TryTraversal(new TrekRequest { Origin = Vector3d.Right }, out _, out var carry, out var turn));
+        Assert.True(motor.Simulate(new TrekRequest { Origin = Vector3d.Right }, out _, out var carry, out var turn));
         Assert.Equal(Vector3d.Zero, carry);
         Assert.Equal(FixedQuaternion.Identity, turn);
         Assert.Equal(Vector3d.Zero, motor.Handler.Platform.PlatformVelocity);
-        motor.FinalizeTraversal(Vector3d.Right, Vector3d.Right, FixedQuaternion.Identity, replacement);
+        motor.LateSimulate(Vector3d.Right, Vector3d.Right, FixedQuaternion.Identity, replacement);
         world.LateSimulate();
     }
 
@@ -473,9 +473,9 @@ public sealed class PlatformDepartureTests
         var motor = new NavMotor(world, Floor(Shift));
         motor.Handler.Platform.PreviousPlatform = null;
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out _, out var carry, out _);
+        motor.Simulate(new TrekRequest(), out _, out var carry, out _);
         Assert.Equal(Vector3d.Zero, carry);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Floor(Shift));
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Floor(Shift));
         world.LateSimulate();
         Assert.Equal(Fixed64.Zero, Step(world, motor, true).X);
     }
@@ -498,9 +498,9 @@ public sealed class PlatformDepartureTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = Attach(world, Shift);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var step, out var carry, out _);
+        motor.Simulate(new TrekRequest { IsRequestingJump = true }, out var step, out var carry, out _);
         var external = carry + Shift / 2;
-        motor.FinalizeTraversal(step + external, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: external);
+        motor.LateSimulate(step + external, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: external);
         world.LateSimulate();
         Assert.Equal(Fixed64.Two, motor.Handler.Move.FrameVelocity.X);
         Assert.Equal(Vector3d.Right * 4, motor.Handler.Platform.FramePlatformVelocity);
@@ -513,11 +513,11 @@ public sealed class PlatformDepartureTests
         var turn = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.Half);
         var motor = Attach(world, default, rotation: turn);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out _, out _, out var riderRotation);
-        motor.FinalizeTraversal(default, default, riderRotation, Floor());
+        motor.Simulate(new TrekRequest(), out _, out _, out var riderRotation);
+        motor.LateSimulate(default, default, riderRotation, Floor());
         world.LateSimulate();
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { Rotation = riderRotation, IsRequestingJump = true }, out _, out _, out var delta);
+        motor.Simulate(new TrekRequest { Rotation = riderRotation, IsRequestingJump = true }, out _, out _, out var delta);
         Assert.Equal(riderRotation.Inverse(), delta);
         motor.AbortTraversalFrame();
         world.LateSimulate();
@@ -532,8 +532,8 @@ public sealed class PlatformDepartureTests
         motor.Handler.Platform.FramePlatformVelocity += Vector3d.Up;
         Assert.Equal(Fixed64.Zero, motor.Handler.Platform.FramePlatformVelocity.Y);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out var move, out _, out _);
-        motor.FinalizeTraversal(move, default, FixedQuaternion.Identity, new TrekCondition { Medium = TraversalMedium.Liquid });
+        motor.Simulate(new TrekRequest(), out var move, out _, out _);
+        motor.LateSimulate(move, default, FixedQuaternion.Identity, new TrekCondition { Medium = TraversalMedium.Liquid });
         world.LateSimulate();
         Assert.Equal(Vector3d.Zero, motor.Handler.Platform.FramePlatformVelocity);
         Assert.Equal(Fixed64.Zero, motor.Handler.Move.FrameVelocity.X);
@@ -557,13 +557,13 @@ public sealed class PlatformDepartureTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = Attach(world, -Vector3d.Up * Fixed64.Quarter);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
+        motor.Simulate(new TrekRequest { IsRequestingJump = true }, out var jump, out var carry, out _);
         Assert.Equal(-jump, carry);
         // Both scenarios end at the original position. Only one accepted the lift motion.
         if (blocked)
-            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: Vector3d.Zero);
+            motor.LateSimulate(default, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: Vector3d.Zero);
         else
-            motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Air);
+            motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.Equal(blocked ? 0 : 1, motor.Handler.JumpCount);
     }
@@ -574,8 +574,8 @@ public sealed class PlatformDepartureTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = new NavMotor(world, Air);
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out _, out _, out _);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Floor());
+        motor.Simulate(new TrekRequest(), out _, out _, out _);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Floor());
         world.LateSimulate();
         Assert.True(motor.Handler.Platform.IsHoldingPlatform);
         Vector3d position = default;
@@ -583,10 +583,10 @@ public sealed class PlatformDepartureTests
         {
             var ground = Floor(Shift * i, id: 8);
             world.Simulate();
-            motor.TryTraversal(new TrekRequest { Origin = position }, out var move, out var carry, out _);
+            motor.Simulate(new TrekRequest { Origin = position }, out var move, out var carry, out _);
             Assert.Equal(Fixed64.Zero, move.X);
             Assert.Equal(i < 2 ? Vector3d.Zero : Shift, carry);
-            motor.FinalizeTraversal(position + carry, position, FixedQuaternion.Identity, ground, acceptedExternalDisplacement: carry);
+            motor.LateSimulate(position + carry, position, FixedQuaternion.Identity, ground, acceptedExternalDisplacement: carry);
             world.LateSimulate();
             position += carry;
             Assert.False(motor.Handler.Platform.IsHoldingPlatform);
@@ -601,11 +601,11 @@ public sealed class PlatformDepartureTests
         var motor = Attach(world, Shift + Vector3d.Forward);
         world.Simulate();
         var request = new TrekRequest { IsRequestingJump = true, Direction = Vector3d.Right, Rate = TrekRate.Fast };
-        motor.TryTraversal(request, out var step, out var carry, out _);
+        motor.Simulate(request, out var step, out var carry, out _);
         Assert.True(step.X > Fixed64.Zero);
         step.X = Fixed64.Zero;
         carry.Z /= 2;
-        motor.FinalizeTraversal(step + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
+        motor.LateSimulate(step + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         Assert.Equal(Vector3d.Zero, motor.Handler.Platform.FramePlatformVelocity);
     }
@@ -617,10 +617,10 @@ public sealed class PlatformDepartureTests
         var motor = Attach(world, Shift + Vector3d.Forward);
         world.Simulate();
         var request = new TrekRequest { IsRequestingJump = true, Direction = Vector3d.Forward, Rate = TrekRate.Fast };
-        motor.TryTraversal(request, out var step, out var carry, out _);
+        motor.Simulate(request, out var step, out var carry, out _);
         Assert.True(step.Z > Fixed64.Zero);
         step.Z = Fixed64.Zero;
-        motor.FinalizeTraversal(step + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
+        motor.LateSimulate(step + carry, default, FixedQuaternion.Identity, Air, acceptedExternalDisplacement: carry);
         world.LateSimulate();
         Assert.Equal(Vector3d.Right * 4, motor.Handler.Platform.FramePlatformVelocity);
         motor.SetVelocity(default);
@@ -635,10 +635,10 @@ public sealed class PlatformDepartureTests
         Step(world, motor, true);
         motor.Handler.Platform.IsEnabled = false;
         world.Simulate();
-        motor.TryTraversal(new TrekRequest(), out var step, out var carry, out _);
+        motor.Simulate(new TrekRequest(), out var step, out var carry, out _);
         Assert.Equal(Fixed64.Zero, step.X);
         Assert.Equal(Vector3d.Zero, carry);
-        motor.FinalizeTraversal(default, default, FixedQuaternion.Identity, Floor());
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Floor());
         world.LateSimulate();
         Assert.Null(motor.Handler.Platform.ActivePlatform);
         Assert.False(motor.Handler.Platform.IsHoldingPlatform);

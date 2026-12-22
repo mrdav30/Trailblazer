@@ -29,22 +29,22 @@ public sealed class TransitState2DTests
         Assert.Equal(Fixed64.Zero, state.SlopeAngle);
 
         context.Simulate();
-        Assert.True(motor.PrepareFrameMotion(jump).Target.Center.Y > Fixed64.Zero);
+        Assert.True(motor.Simulate(jump).Target.Center.Y > Fixed64.Zero);
         motor.AbortFrameMotion();
         context.LateSimulate();
         Assert.Null(state.PreviousState);
 
         context.Simulate();
-        motor.PrepareFrameMotion(jump);
-        Assert.Throws<ArgumentException>(() => motor.CommitFrameMotion(default));
+        motor.Simulate(jump);
+        Assert.Throws<ArgumentException>(() => motor.LateSimulate(default));
         Assert.Null(state.PreviousState);
         Assert.Equal(Ground.Condition, state.ToTrekCondition());
         context.LateSimulate();
 
         context.Simulate();
-        Assert.True(motor.PrepareFrameMotion(jump).Target.Center.Y > Fixed64.Zero);
+        Assert.True(motor.Simulate(jump).Target.Center.Y > Fixed64.Zero);
         Assert.Null(state.PreviousState);
-        motor.CommitFrameMotion(Ground);
+        motor.LateSimulate(Ground);
         context.LateSimulate();
         Assert.True(state.WasGrounded);
         Assert.True(state.IsGrounded);
@@ -52,8 +52,8 @@ public sealed class TransitState2DTests
         Assert.Equal(Ground.Condition, state.PreviousState);
 
         context.Simulate();
-        var accepted = motor.PrepareFrameMotion(jump).Target;
-        motor.CommitFrameMotion(new NavigationMotionResult2D(accepted, NavigationSupportStatus.NoSupport));
+        var accepted = motor.Simulate(jump).Target;
+        motor.LateSimulate(new NavigationMotionResult2D(accepted, NavigationSupportStatus.NoSupport));
         context.LateSimulate();
         Assert.Equal(TraversalMedium.Gas, state.Medium);
         Assert.True(motor.IsInGas);
@@ -66,8 +66,8 @@ public sealed class TransitState2DTests
         Assert.Equal(Fixed64.Zero, state.SlopeAngle);
 
         context.Simulate();
-        motor.PrepareFrameMotion(default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(accepted, NavigationSupportStatus.Unavailable));
+        motor.Simulate(default);
+        motor.LateSimulate(new NavigationMotionResult2D(accepted, NavigationSupportStatus.Unavailable));
         context.LateSimulate();
         Assert.True(motor.WasInGas);
         motor.RefreshSupport(new NavigationMotionResult2D(accepted, NavigationSupportStatus.Unavailable));
@@ -90,8 +90,8 @@ public sealed class TransitState2DTests
         Assert.Equal(TraversalMedium.Liquid, state.Medium);
         Assert.False(motor.IsGrounded);
         context.Simulate();
-        motor.PrepareFrameMotion(default);
-        motor.CommitFrameMotion(new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable,
+        motor.Simulate(default);
+        motor.LateSimulate(new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable,
             water: NavigationWaterContact2D.Dry));
         context.LateSimulate();
         Assert.True(state.WasSubmerged);

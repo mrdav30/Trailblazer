@@ -85,7 +85,7 @@ public class PlatformLocomotionTests : IDisposable
         scout.FrameRequest.FootPosition = scout.GetFootPosition();
         scout.FrameRequest.Rotation = scout.Rotation;
 
-        if (scout.Motor.TryTraversal(
+        if (scout.Motor.Simulate(
                 scout.FrameRequest,
                 out var locomotionDisplacement,
                 out var platformDisplacement,
@@ -99,7 +99,7 @@ public class PlatformLocomotionTests : IDisposable
         }
 
         scout.FrameCondition = refreshedCondition;
-        scout.Motor.FinalizeTraversal(scout.Position, scout.LastPosition, scout.Rotation, scout.FrameCondition, scout.GetFootPosition());
+        scout.Motor.LateSimulate(scout.Position, scout.LastPosition, scout.Rotation, scout.FrameCondition, scout.GetFootPosition());
         scout.FrameRequest.Reset();
 
         PlatformSnapshot activePlatform = TestRequire.NotNull(platformLocomotion.ActivePlatform);
@@ -268,9 +268,9 @@ public class PlatformLocomotionTests : IDisposable
         Assert.True(platform.IsLockedToPlatform);
         Assert.True(platform.IsActive);
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(actor.FrameRequest, out var step, out var carry, out _));
+        Assert.True(motor.Simulate(actor.FrameRequest, out var step, out var carry, out _));
         Assert.Equal(Vector3d.Zero, carry);
-        motor.FinalizeTraversal(actor.Position + step, actor.Position, actor.Rotation, actor.FrameCondition);
+        motor.LateSimulate(actor.Position + step, actor.Position, actor.Rotation, actor.FrameCondition);
         TestWorld.Context.LateSimulate();
     }
 
@@ -292,10 +292,10 @@ public class PlatformLocomotionTests : IDisposable
         var request = new TrekRequest { FootPosition = agent.GetFootPosition(), IsRequestingJump = true };
 
         TestWorld.Context.Simulate();
-        Assert.True(motor.TryTraversal(request, out var step, out _, out _));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.True(step.Y > lift.Y);
         // The carrier lifts the actor, but the ceiling blocks the launch.
-        motor.FinalizeTraversal(lift, agent.Position, agent.Rotation, agent.FrameCondition, agent.GetFootPosition() + lift);
+        motor.LateSimulate(lift, agent.Position, agent.Rotation, agent.FrameCondition, agent.GetFootPosition() + lift);
         TestWorld.Context.LateSimulate();
         Assert.True(motor.IsOnSolid);
         Assert.Equal(0, motor.Handler.Jump!.JumpCount);
@@ -304,10 +304,10 @@ public class PlatformLocomotionTests : IDisposable
         TestWorld.Context.Simulate();
         request.Origin = lift;
         request.FootPosition += lift;
-        Assert.True(motor.TryTraversal(request, out step, out var carry, out _));
+        Assert.True(motor.Simulate(request, out step, out var carry, out _));
         Assert.Equal(Vector3d.Zero, carry);
         agent.FrameCondition.Medium = TraversalMedium.Gas;
-        motor.FinalizeTraversal(lift + step, lift, agent.Rotation, agent.FrameCondition);
+        motor.LateSimulate(lift + step, lift, agent.Rotation, agent.FrameCondition);
         TestWorld.Context.LateSimulate();
         Assert.Equal(1, motor.Handler.Jump.JumpCount);
     }
@@ -321,14 +321,14 @@ public class PlatformLocomotionTests : IDisposable
         var motor = agent.Motor;
         TestWorld.Context.Simulate();
         var request = new TrekRequest { IsRequestingJump = true };
-        Assert.True(motor.TryTraversal(request, out var step, out var carry, out _));
+        Assert.True(motor.Simulate(request, out var step, out var carry, out _));
         Assert.True(step.Y > Fixed64.Zero);
         Assert.Equal(Vector3d.Zero, carry);
         // A descending carrier can hide a full jump. A rising one can mimic a jump by itself.
         var external = descending ? -step : step;
         var accepted = descending ? Vector3d.Zero : step;
         var air = new TrekCondition { Medium = TraversalMedium.Gas };
-        motor.FinalizeTraversal(accepted, agent.Position, agent.Rotation, air, acceptedExternalDisplacement: external);
+        motor.LateSimulate(accepted, agent.Position, agent.Rotation, air, acceptedExternalDisplacement: external);
         TestWorld.Context.LateSimulate();
 
         Assert.Equal(descending ? 1 : 0, motor.Handler.Jump!.JumpCount);
@@ -495,7 +495,7 @@ public class PlatformLocomotionTests : IDisposable
 
         scout.FrameCondition.Medium = TraversalMedium.Solid;
 
-        scout.Motor.FinalizeTraversal(scout.Position, scout.LastPosition, scout.Rotation, scout.FrameCondition, scout.GetFootPosition());
+        scout.Motor.LateSimulate(scout.Position, scout.LastPosition, scout.Rotation, scout.FrameCondition, scout.GetFootPosition());
         platformLocomotion.FramePlatformVelocity.Should().Be(Vector3d.Zero);
     }
 

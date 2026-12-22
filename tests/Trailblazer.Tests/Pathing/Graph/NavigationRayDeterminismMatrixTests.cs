@@ -313,7 +313,7 @@ public sealed class NavigationRayDeterminismMatrixTests
         navigator.Initialize(CreateTrekCondition());
         navigator.ApplyGuidedTrekRequest(query);
         NavSteering steering = navigator.Steering!;
-        Vector3d heading = steering.GetHeading(navigator, out _);
+        Vector3d heading = steering.Simulate(navigator, out _);
         Assert.Equal(Vector3d.Right, heading);
         Assert.True(steering.HasLineOfSightPath);
         Assert.False(steering.HasNavigationGuidance);
@@ -425,9 +425,10 @@ public sealed class NavigationRayDeterminismMatrixTests
         source.Setup(query.Start.Position, query.Agent);
         source.Initialize(CreateTrekCondition());
         source.ApplyGuidedTrekRequest(query, TrekRate.Moderate, groupId: 17);
-        Vector3d sourceHeading = source.Steering!.GetHeading(source, out _);
+        Vector3d sourceHeading = source.Steering!.Simulate(source, out _);
         Assert.True(source.Steering.HasLineOfSightPath);
         string json = JsonRecordSerializer.Serialize(source);
+        source.Reset();
         var restored = new TestNavigator(context);
         restored.Setup(query.Start.Position, query.Agent);
         restored.Initialize(CreateTrekCondition());
@@ -442,9 +443,8 @@ public sealed class NavigationRayDeterminismMatrixTests
         Append(builder, "move", steering.ShouldMove);
         Append(builder, "group", steering.MovementGroupID);
         AppendVector(builder, "destination", steering.Destination);
-        source.Reset();
         Assert.False(steering.HasLineOfSightPath);
-        Assert.Equal(sourceHeading, steering.GetHeading(restored, out _));
+        Assert.Equal(sourceHeading, steering.Simulate(restored, out _));
         Assert.True(steering.HasLineOfSightPath);
         restored.Reset();
         return builder.ToString();

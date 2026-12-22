@@ -1012,14 +1012,14 @@ public sealed partial class NavigationAutomaticSeamTests
                 GroundState = new GroundCondition() }, startFoot, profile);
             var steps = new List<NavigationCellAddress>();
             var occupied = new List<NavigationCellAddress>();
-            walker.CommitFrameMotion();
+            walker.LateSimulate();
             walker.LastCommittedCell!.Value.Address.Should().Be(west);
             for (int i = 0; i < result.StepCount; i++)
             {
                 result.TryGetCurrentStep(out NavigationGuideStep step).Should().Be(NavigationGuideStatus.Success);
                 steps.Add(step.Address);
                 walker.AddPositionDelta(step.Position - walker.Position);
-                walker.CommitFrameMotion();
+                walker.LateSimulate();
                 occupied.Add(walker.LastCommittedCell!.Value.Address);
                 var registrations = GridOccupantManager.GetOccupiedIndices(context.World, walker);
                 registrations.Should().Equal(walker.Occupancy.Index!.Value);

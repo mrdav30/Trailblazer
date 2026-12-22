@@ -56,7 +56,7 @@ public class MockMotorAgent
         FrameRequest.FootPosition = GetFootPosition();
         FrameRequest.Rotation = Rotation;
 
-        if (Motor.TryTraversal(
+        if (Motor.Simulate(
                 FrameRequest,
                 out var locomotionDisplacement,
                 out var platformDisplacement,
@@ -84,7 +84,7 @@ public class MockMotorAgent
         _positionDelta = Vector3d.Zero;
         _locomotionDisplacement = Vector3d.Zero;
 
-        Motor.FinalizeTraversal(Position, LastPosition, Rotation, FrameCondition, GetFootPosition());
+        Motor.LateSimulate(Position, LastPosition, Rotation, FrameCondition, GetFootPosition());
 
         // Reset travel request for next frame
         FrameRequest.Reset();

@@ -16,10 +16,10 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
-        var turn = host.Turning;
+        var turn = host.Turning!;
         Assert.Throws<InvalidOperationException>(() => turn.BindContext(context));
         Assert.Throws<InvalidOperationException>(() => turn.TrySimulateTurn(Fixed64.Zero, out _));
-        Assert.Throws<InvalidOperationException>(() => turn.CommitTurn(Fixed64.Zero));
+        Assert.Throws<InvalidOperationException>(() => turn.LateSimulate(Fixed64.Zero));
         Assert.Throws<InvalidOperationException>(turn.AbortTurn);
         turn.Settings = TurnSettings.Immediate;
         turn.RetargetTurnDirection(Fixed64.Zero, Vector2d.Forward);
@@ -34,21 +34,21 @@ public sealed partial class Navigator2DTests
             Assert.Throws<InvalidOperationException>(host.AbortFrameMotion);
             throw new ApplicationException();
         };
-        Assert.Throws<ApplicationException>(() => host.PrepareFrameMotion(aim));
+        Assert.Throws<ApplicationException>(() => host.Simulate(aim));
         Assert.False(turn.IsTurnPrepared);
         host.OnSubmit = null;
         context.LateSimulate();
 
         context.Simulate();
-        host.PrepareFrameMotion(aim);
+        host.Simulate(aim);
         host.AbortFrameMotion();
-        Assert.Throws<InvalidOperationException>(host.CommitFrameMotion);
+        Assert.Throws<InvalidOperationException>(host.LateSimulate);
         context.LateSimulate();
 
         context.Simulate();
-        host.PrepareFrameMotion(aim);
+        host.Simulate(aim);
         host.OnRead = () => throw new ApplicationException();
-        Assert.Throws<ApplicationException>(host.CommitFrameMotion);
+        Assert.Throws<ApplicationException>(host.LateSimulate);
         host.OnRead = null;
         context.LateSimulate();
         Assert.False(turn.IsTurnPrepared);
@@ -56,18 +56,18 @@ public sealed partial class Navigator2DTests
         Assert.False(turn.TargetReached);
 
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Right);
+        host.Simulate(Vector2d.Right);
         Assert.Equal(turn.TargetRotationRadians, host.Request.Target.RotationRadians);
         host.Accept(host.Request.Target.Center, Fixed64.Zero);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         Assert.False(turn.TargetReached);
         Assert.True(turn.HasPendingTurn);
         context.LateSimulate();
 
         context.Simulate();
-        host.PrepareFrameMotion(aim);
+        host.Simulate(aim);
         host.Accept(host.Pose.Center);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         Assert.True(turn.TargetReached);
         Assert.False(turn.HasPendingTurn);
@@ -80,14 +80,14 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
-        host.Turning.Settings = TurnSettings.Immediate;
+        host.Turning!.Settings = TurnSettings.Immediate;
         host.OnSubmit = disposeContext ? context.Dispose : context.World.Dispose;
 
         context.Simulate();
         var aim = new TrekRequest2D(null, false, Vector2d.Forward);
-        Assert.Throws<InvalidOperationException>(() => host.PrepareFrameMotion(aim));
+        Assert.Throws<InvalidOperationException>(() => host.Simulate(aim));
         Assert.False(host.Turning.IsTurnPrepared);
-        Assert.False(host.Motor.HasPreparedMotion);
+        Assert.False(host.Motor!.HasPreparedMotion);
         Assert.Equal(Fixed64.Zero, host.Pose.RotationRadians);
     }
 
@@ -96,7 +96,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
-        host.Turning.Settings = TurnSettings.Immediate;
+        host.Turning!.Settings = TurnSettings.Immediate;
         Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
         var look = new TrekRequest2D(null, false, Vector2d.Forward);
         Frame(look.WithRate(TrekRate.Stationary));
@@ -110,9 +110,9 @@ public sealed partial class Navigator2DTests
         void Frame(TrekRequest2D input)
         {
             context.Simulate();
-            host.PrepareFrameMotion(input);
+            host.Simulate(input);
             host.Accept(host.Request.Target.Center);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -122,7 +122,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
-        var turn = host.Turning;
+        var turn = host.Turning!;
         var direct = new NavTurning2D(context, NavigationMode2D.TopDown);
         turn.Settings = direct.Settings = TurnSettings.AngularSpeed(Fixed64.One);
         turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
@@ -137,13 +137,13 @@ public sealed partial class Navigator2DTests
         void Frame()
         {
             context.Simulate();
-            host.PrepareFrameMotion();
-            Assert.Equal(host.Request.Target.RotationRadians, direct.PrepareTurn(host.Pose.RotationRadians));
+            host.Simulate();
+            Assert.Equal(host.Request.Target.RotationRadians, direct.Simulate(host.Pose.RotationRadians));
             var projected = host.Request.Target.RotationRadians - Fixed64.MinIncrement;
             host.RepresentedRotation = projected;
             host.Accept(host.Pose.Center, projected);
-            direct.CommitTurn(projected, acceptedTurnProposal: true);
-            host.CommitFrameMotion();
+            direct.LateSimulate(projected, acceptedTurnProposal: true);
+            host.LateSimulate();
             context.LateSimulate();
             Assert.Equal(turn.TargetReached, direct.TargetReached);
         }
@@ -155,17 +155,17 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter) { DetectClipping = true };
         var direct = new NavTurning2D(context, NavigationMode2D.TopDown);
-        direct.Settings = host.Turning.Settings = TurnSettings.Immediate;
+        direct.Settings = host.Turning!.Settings = TurnSettings.Immediate;
         var aim = new Vector2d(Fixed64.One, Fixed64.FromFraction(1, 10000));
         context.Simulate();
-        host.PrepareFrameMotion(new TrekRequest2D(null, false, aim));
+        host.Simulate(new TrekRequest2D(null, false, aim));
         Assert.Equal(Fixed64.Zero, host.Request.Target.RotationRadians);
-        Assert.Equal(Fixed64.Zero, direct.PrepareTurn(Fixed64.Zero, aim));
+        Assert.Equal(Fixed64.Zero, direct.Simulate(Fixed64.Zero, aim));
         var encoded = Fixed64.MinIncrement;
         host.RepresentedRotation = encoded;
         host.Accept(host.Pose.Center, encoded);
-        host.CommitFrameMotion();
-        direct.CommitTurn(encoded, acceptedTurnProposal: true);
+        host.LateSimulate();
+        direct.LateSimulate(encoded, acceptedTurnProposal: true);
         context.LateSimulate();
         Assert.Equal(encoded, host.Pose.RotationRadians);
         Assert.True(host.Turning.TargetRotationRadians > encoded);
@@ -179,20 +179,20 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(portal: false);
         using var host = new Host(context, Vector2d.Zero, Fixed64.Quarter);
-        var turn = host.Turning;
+        var turn = host.Turning!;
         turn.Settings = TurnSettings.Immediate;
         turn.RequestTurnDirection(Fixed64.Zero, -Vector2d.Right);
         context.Reset();
         Assert.False(turn.HasPendingTurn);
-        host.Motor.Handler.Move.IsEnabled = false;
+        host.Motor!.Handler.Move.IsEnabled = false;
         host.FaceMovement = false;
         turn.RequestTurnDirection(Fixed64.Zero, Vector2d.Forward);
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Right);
+        host.Simulate(Vector2d.Right);
         Assert.Equal(Vector2d.Zero, host.Request.Target.Center);
         Assert.True(host.Request.Target.RotationRadians > Fixed64.One);
         host.Accept(host.Request.Target.Center);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         Assert.True(turn.TargetReached);
         Assert.False(turn.HasPendingTurn);
@@ -208,7 +208,7 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(false);
         using var host = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Turning);
-        var turn = host.Turning;
+        var turn = host.Turning!;
         Assert.Equal(Fixed64.Quarter, turn.CollisionRadius);
         turn.Settings = TurnSettings.Immediate;
         turn.CanTurn = false;
@@ -231,10 +231,10 @@ public sealed partial class Navigator2DTests
         void Frame(Vector2d center)
         {
             context.Simulate();
-            host.PrepareFrameMotion();
+            host.Simulate();
             Assert.Throws<InvalidOperationException>(host.NotifyCollision);
             host.Accept(center);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -248,7 +248,7 @@ public sealed partial class Navigator2DTests
         using var host = new Host(context, default, Fixed64.Quarter, modules: modules);
         bool installed = modules == NavigatorModules.Turning;
         if (installed)
-            host.Turning.Settings = TurnSettings.Immediate;
+            host.Turning!.Settings = TurnSettings.Immediate;
         host.NotifyCollision(Vector2d.Forward);
 
         Frame();
@@ -261,9 +261,9 @@ public sealed partial class Navigator2DTests
         void Frame()
         {
             context.Simulate();
-            host.PrepareFrameMotion();
+            host.Simulate();
             host.Accept(host.Request.Target.Center);
-            host.CommitFrameMotion();
+            host.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -276,7 +276,7 @@ public sealed partial class Navigator2DTests
         using var omitted = new Host(context, default, Fixed64.Quarter, alternateId: true, modules: NavigatorModules.Motor);
         omitted.NotifyCollision();
         omitted.NotifyCollision(Vector2d.Forward);
-        host.Turning.Settings = TurnSettings.Immediate;
+        host.Turning!.Settings = TurnSettings.Immediate;
         host.NotifyCollision(Vector2d.Forward);
         host.Turning.CanTurnOnCollision = () =>
         {
@@ -285,7 +285,7 @@ public sealed partial class Navigator2DTests
             return true;
         };
         context.Simulate();
-        Assert.Throws<InvalidOperationException>(() => host.PrepareFrameMotion());
+        Assert.Throws<InvalidOperationException>(() => host.Simulate());
         Assert.False(host.Turning.IsTurnPrepared);
         Assert.False(host.HasPreparedFrame);
         Assert.False(host.Turning.HasPendingTurn);
@@ -298,19 +298,19 @@ public sealed partial class Navigator2DTests
     {
         using var context = CreateScene(false);
         using var host = new Host(context, default, Fixed64.Quarter) { DetectClipping = true, FaceMovement = false };
-        host.Turning.Settings = TurnSettings.Immediate;
+        host.Turning!.Settings = TurnSettings.Immediate;
         int checks = 0;
         host.Turning.CanTurnOnCollision = () => { checks++; return true; };
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Forward);
+        host.Simulate(Vector2d.Forward);
         host.RepresentedRotation = Fixed64.MinIncrement;
         host.Accept(host.Request.Target.Center, deflect ? Fixed64.Quarter : Fixed64.MinIncrement);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         context.Simulate();
-        host.PrepareFrameMotion();
+        host.Simulate();
         host.Accept(host.Request.Target.Center);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
         Assert.Equal(deflect ? 1 : 0, checks);
         Assert.Equal(deflect, host.Turning.HasPendingTurn);

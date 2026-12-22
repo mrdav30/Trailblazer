@@ -27,7 +27,7 @@ public sealed partial class Navigator2DSupportTests
             Assert.True(profile.Move.IsEnabled);
         }
         using var next = new Host(profile, context);
-        Assert.Same(profile.Jump, next.Motor.Handler.Jump);
+        Assert.Same(profile.Jump, next.Motor!.Handler.Jump);
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(new NavigationSupport2D(default, Vector2d.Forward, Fixed64.One, carrier));
         host.RefreshSupport();
         host.CarrierPose = new NavigationPose2D(Vector2d.Right * Fixed64.Quarter, Fixed64.Zero);
-        host.Motor.Handler.Move.IsEnabled = false;
+        host.Motor!.Handler.Move.IsEnabled = false;
         var walkLeft = new TrekRequest2D(-Vector2d.Right, false);
         Step(context, host, walkLeft);
         host.Pose.Center.Should().Be(Vector2d.Right * Fixed64.Quarter);
@@ -61,13 +61,13 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(slope);
         host.RefreshSupport();
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Right);
+        host.Simulate(Vector2d.Right);
         var target = host.Request.Target.Center;
         target.X.Should().Be(Fixed64.FromFraction(1, 10));
         host.Accept(new Vector2d(target.X * Fixed64.Half, Fixed64.Quarter), slope);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         context.LateSimulate();
-        host.Motor.Handler.MoveVelocity.Should().Be(Vector2d.Right);
+        host.Motor!.Handler.MoveVelocity.Should().Be(Vector2d.Right);
         host.Velocity.Y.Should().Be((Fixed64)4);
 
         Step(context, host, new TrekRequest2D(Vector2d.Right, false));
@@ -89,7 +89,7 @@ public sealed partial class Navigator2DSupportTests
         Step(context, host, deploy);
         host.Velocity.Should().Be(new Vector2d(1, -1));
         host.SetLocomotionProfile(profile.WithoutControlledDescent());
-        host.Motor.Handler.MoveVelocity.Should().Be(Vector2d.Right);
+        host.Motor!.Handler.MoveVelocity.Should().Be(Vector2d.Right);
         Step(context, host, deploy);
         host.Velocity.X.Should().Be(Fixed64.Two);
         host.SetLocomotionProfile(profile.WithMove(null));
@@ -113,7 +113,7 @@ public sealed partial class Navigator2DSupportTests
 
         context.Simulate();
         Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(faster));
-        host.PrepareFrameMotion(command);
+        host.Simulate(command);
         Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(faster));
         CommitTarget();
         Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(faster));
@@ -123,13 +123,13 @@ public sealed partial class Navigator2DSupportTests
         accepted.Should().Be(new NavigationPose2D(Vector2d.Right * Fixed64.FromFraction(1, 16), Fixed64.Zero));
         var cell = host.LastCommittedCell;
         Assert.Throws<ArgumentException>(() => host.SetLocomotionProfile(new LocomotionProfile2D(Settings)));
-        host.Motor.Handler.Profile.Settings.Should().Be(initial);
-        host.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
+        host.Motor!.Handler.Profile.Settings.Should().Be(initial);
+        host.Turning!.Settings = TurnSettings.AngularSpeed(Fixed64.Two);
         host.SetLocomotionProfile(faster);
         host.Pose.Should().Be(accepted);
         host.LastCommittedCell.Should().Be(cell);
         context.Simulate();
-        host.PrepareFrameMotion(command);
+        host.Simulate(command);
         CommitTarget();
         context.LateSimulate();
         host.Pose.Should().Be(new NavigationPose2D(Vector2d.Right * Fixed64.FromFraction(3, 16),
@@ -138,7 +138,7 @@ public sealed partial class Navigator2DSupportTests
         void CommitTarget()
         {
             host.Result = new NavigationMotionResult2D(host.Request.Target, NavigationSupportStatus.NotApplicable);
-            host.CommitFrameMotion();
+            host.LateSimulate();
         }
     }
 
@@ -147,22 +147,22 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         using var host = new Host(context);
-        var walking = host.Motor.Handler.Profile.WithoutJump();
+        var walking = host.Motor!.Handler.Profile.WithoutJump();
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         using (context.RegisterOnLateSimulate("interrupted-late", 0, () => throw new InvalidOperationException()))
             Assert.Throws<InvalidOperationException>(context.LateSimulate);
         host.Accept(host.Request.Target.Center, null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(walking));
 
         // Even if the host calls the late step too early, a submitted target still owns its settings.
         context.Simulate();
-        host.PrepareFrameMotion(Vector2d.Zero);
+        host.Simulate(Vector2d.Zero);
         context.LateSimulate();
         Assert.Throws<InvalidOperationException>(() => host.SetLocomotionProfile(walking));
         host.Accept(host.Request.Target.Center, null);
-        host.CommitFrameMotion();
+        host.LateSimulate();
         host.SetLocomotionProfile(walking);
         host.Motor.Handler.Profile.JumpEnabled.Should().BeFalse();
     }
@@ -191,7 +191,7 @@ public sealed partial class Navigator2DSupportTests
     {
         using var context = Scene();
         using var host = new Host(context);
-        var walking = host.Motor.Handler.Profile.WithoutJump();
+        var walking = host.Motor!.Handler.Profile.WithoutJump();
         context.Simulate();
         using (context.RegisterOnLateSimulate("advance-in-late", 0, context.Simulate))
             context.LateSimulate();
@@ -222,7 +222,7 @@ public sealed partial class Navigator2DSupportTests
 
         var reduced = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(Settings.MoveSpeed, Fixed64.Two, maxJumpCount: 1));
         var restoredProfile = reduced.CreateForActor();
-        host.Motor.Handler.Forces.GravityForce = (Fixed64)8;
+        host.Motor!.Handler.Forces.GravityForce = (Fixed64)8;
         var accepted = host.Pose;
         host.SetLocomotionProfile(reduced.WithoutJump());
         host.Motor.Handler.Forces.GravityForce.Should().Be((Fixed64)8);
@@ -231,7 +231,7 @@ public sealed partial class Navigator2DSupportTests
         object record = SerializationUtility.SerializeRecord(host, memoryPack);
         using var restored = new Host(restoredProfile.WithoutJump(), restoredContext, pose: accepted);
         SerializationUtility.PopulateRecord(restored, record, memoryPack);
-        restored.Motor.Handler.Forces.GravityForce.Should().Be((Fixed64)8);
+        restored.Motor!.Handler.Forces.GravityForce.Should().Be((Fixed64)8);
         Step(context, host, jump);
         Step(restoredContext, restored, jump);
         restored.Pose.Should().Be(host.Pose);
@@ -258,11 +258,11 @@ public sealed partial class Navigator2DSupportTests
         static void AdvanceToFloor(TrailblazerWorldContext context, Host actor)
         {
             context.Simulate();
-            actor.PrepareFrameMotion(Vector2d.Zero);
+            actor.Simulate(Vector2d.Zero);
             var target = actor.Request.Target.Center;
             bool landed = target.Y <= Fixed64.Zero;
             actor.Accept(landed ? Vector2d.Zero : target, landed ? Ground : null);
-            actor.CommitFrameMotion();
+            actor.LateSimulate();
             context.LateSimulate();
         }
     }
@@ -281,7 +281,7 @@ public sealed partial class Navigator2DSupportTests
             pose: new NavigationPose2D(-Vector2d.Right, Fixed64.Zero));
         using var otherJumper = new Host(jumping.CreateForActor(), context, id: Guid.Parse("2bc6d0f1-52e3-4ff2-b3dd-9d2144ac1c85"),
             pose: new NavigationPose2D(Vector2d.Right, Fixed64.Zero));
-        jumper.Motor.Handler.Should().NotBeSameAs(otherJumper.Motor.Handler);
+        jumper.Motor!.Handler.Should().NotBeSameAs(otherJumper.Motor!.Handler);
         jumper.Sample(Ground);
         jumper.RefreshSupport();
         otherJumper.Sample(Ground);
@@ -294,15 +294,15 @@ public sealed partial class Navigator2DSupportTests
 
         context.Simulate();
         var jump = new TrekRequest2D(Vector2d.Right, true);
-        jumper.PrepareFrameMotion(jump);
-        walker.PrepareFrameMotion(jump);
-        otherJumper.PrepareFrameMotion(Vector2d.Zero);
+        jumper.Simulate(jump);
+        walker.Simulate(jump);
+        otherJumper.Simulate(Vector2d.Zero);
         jumper.Accept(jumper.Request.Target.Center, null);
         walker.Accept(walker.Request.Target.Center, platform);
         otherJumper.Accept(otherJumper.Request.Target.Center, Ground);
-        jumper.CommitFrameMotion();
-        walker.CommitFrameMotion();
-        otherJumper.CommitFrameMotion();
+        jumper.LateSimulate();
+        walker.LateSimulate();
+        otherJumper.LateSimulate();
         context.LateSimulate();
 
         jumper.Pose.Center.Should().Be(new Vector2d(Fixed64.Quarter, Fixed64.FromFraction(3, 16)));
@@ -314,12 +314,12 @@ public sealed partial class Navigator2DSupportTests
         walker.Sample(null);
         walker.RefreshSupport();
         context.Simulate();
-        otherJumper.PrepareFrameMotion(jump);
-        walker.PrepareFrameMotion(jump);
+        otherJumper.Simulate(jump);
+        walker.Simulate(jump);
         otherJumper.Accept(otherJumper.Request.Target.Center, null);
         walker.Accept(walker.Request.Target.Center, null);
-        otherJumper.CommitFrameMotion();
-        walker.CommitFrameMotion();
+        otherJumper.LateSimulate();
+        walker.LateSimulate();
         context.LateSimulate();
         otherJumper.Velocity.Y.Should().Be((Fixed64)3);
         walker.Velocity.Y.Should().Be(-Fixed64.One);
@@ -336,7 +336,7 @@ public sealed partial class Navigator2DSupportTests
         using var restoredContext = Scene();
         using var incompatibleContext = Scene();
         using var source = new Host(context);
-        using var restored = new Host(source.Motor.Handler.Profile.CreateForActor(), restoredContext);
+        using var restored = new Host(source.Motor!.Handler.Profile.CreateForActor(), restoredContext);
         using var incompatible = new Host(source.Motor.Handler.Profile.CreateForActor().WithoutJump(), incompatibleContext);
         source.Sample(Ground);
         source.RefreshSupport();

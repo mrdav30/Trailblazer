@@ -76,7 +76,7 @@ public sealed class GravitasNavigator3DTimingTests
             Assert.Equal(frame, second.Navigator.LastCommittedCell!.Value.SimulationFrame);
             Assert.False(first.Navigator.Motor!.TraversalInProgress);
             Assert.False(second.Navigator.Motor!.TraversalInProgress);
-            Assert.Throws<InvalidOperationException>(first.Navigator.CommitFrameMotion);
+            Assert.Throws<InvalidOperationException>(first.Navigator.LateSimulate);
             trace[i * 4] = first.Navigator.Position;
             trace[i * 4 + 1] = first.Navigator.Velocity;
             trace[i * 4 + 2] = second.Navigator.Position;

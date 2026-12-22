@@ -52,14 +52,14 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         var layer = new GridConfiguration(Vector3d.Zero, Vector3d.Zero, storageKind: GridStorageKind.Sparse);
         TestWorld.World.TryRegisterGrid(new GridRegistrationDefinition(layer, "replacement", 1),
             out ushort slot).Should().BeTrue();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().Equal(independent.WorldIndex);
         old.IsOccupied.Should().BeFalse();
         navigator.LastCommittedCell.Should().BeNull();
 
         object hole = SerializationUtility.SerializeRecord(navigator, useMemoryPack: false);
         navigator.AddPositionDelta(Vector3d.Right * 2);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         SerializationUtility.PopulateRecord(navigator, hole, useMemoryPack: false);
         Assert.Equal(start, navigator.Position);
         Assert.Null(navigator.LastCommittedCell);
@@ -67,12 +67,12 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
 
         VoxelGrid bridge = TestWorld.World.ActiveGrids[slot];
         bridge.TryAddVoxel(default(VoxelIndex), out Voxel? cell).Should().BeTrue();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.Occupancy.Index.Should().Be(cell!.WorldIndex);
         GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should()
             .BeEquivalentTo(new[] { independent.WorldIndex, cell.WorldIndex });
         TestWorld.World.TryRemoveGrid(slot).Should().BeTrue();
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         navigator.Occupancy.Index.Should().Be(old.WorldIndex);
         independent.IsOccupied.Should().BeTrue();
         navigator.Reset();
@@ -92,7 +92,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         (_, Voxel shell) = TestRequire.GridAndVoxelAt(TestWorld.Context, saved + Vector3d.Right);
         object record = SerializationUtility.SerializeRecord(navigator, memoryPack);
         navigator.AddPositionDelta(Vector3d.Right);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         var committed = navigator.LastCommittedCell;
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, shell.WorldIndex, out var original));
         var token = TestWorld.World.AllocateObstacleToken();
@@ -108,7 +108,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         Assert.Equal(committed, navigator.LastCommittedCell);
         Assert.True(grid.TryGetVoxelOccupant(shell, original, out var owner));
         Assert.Same(navigator, owner);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Assert.Equal(saved + Vector3d.Right * 2, navigator.Position);
         Assert.Equal(1, entries);
 
@@ -131,7 +131,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         NavigatorTests.PublishGraphLine(bakeVersion: 1);
         Vector3d start = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
         TestNavigator navigator = CreateNavigator(start, SharedOccupancyId);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         var committed = navigator.LastCommittedCell;
         object record = SerializationUtility.SerializeRecord(navigator, useMemoryPack: false);
         (VoxelGrid grid, Voxel origin) = TestRequire.GridAndVoxelAt(TestWorld.Context, start);
@@ -142,15 +142,15 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(navigator, record, useMemoryPack: false));
         int entries = 0;
         navigator.CommittedCellChanged += _ => entries++;
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Assert.True(grid.TryGetVoxelOccupant(origin, ticket, out _));
         Assert.Equal(committed, navigator.LastCommittedCell);
         navigator.AddPositionDelta(Vector3d.Right);
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Assert.Empty(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
         Assert.Equal(0, entries);
         Assert.True(TestWorld.World.TryRemoveGrid(slot));
-        navigator.CommitFrameMotion();
+        navigator.LateSimulate();
         Assert.Single(GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator));
         navigator.Reset();
     }
@@ -182,10 +182,9 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         TrailblazerLogger.LogHandler = (_, message, _) => messages.Add(message);
         Guid sharedId = SharedOccupancyId;
         Fixed64 footOffset = PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
-        TestNavigator incumbent = CreateNavigator(
-            new Vector3d(Fixed64.Zero, footOffset, Fixed64.Zero), sharedId);
-
-        _ = CreateNavigator(new Vector3d(Fixed64.Zero, footOffset, Fixed64.Zero), sharedId);
+        var start = new Vector3d(Fixed64.Zero, footOffset, Fixed64.Zero);
+        var incumbent = TestRequire.RegisterHostBody(TestWorld.Context, start, sharedId);
+        CreateNavigator(start, sharedId).Reset();
 
         var projected = CreateNavigator(
             new Vector3d(Fixed64.Zero, (Fixed64)3 + footOffset, Fixed64.Zero), sharedId);
@@ -225,7 +224,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         try
         {
             navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             navigator.Position.Should().Be(start + Vector3d.Right * Fixed64.FromFraction(1, 8));
             GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, voxel.WorldIndex,
@@ -262,7 +261,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             }
 
             navigator.AddPositionDelta(Vector3d.Right);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             previous.OccupantCount.Should().Be(0);
             target.OccupantCount.Should().Be(fillTarget ? byte.MaxValue : (byte)1);
@@ -293,7 +292,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             for (int i = 0; i < 2; i++)
             {
                 navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-                navigator.CommitFrameMotion();
+                navigator.LateSimulate();
             }
             GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, voxel.WorldIndex,
                 out OccupantTicket originalTicket).Should().BeTrue();
@@ -310,7 +309,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             }
 
             navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             voxel.OccupantCount.Should().Be(reuseSlot ? (byte)2 : (byte)1);
             GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().Equal(voxel.WorldIndex);
@@ -345,7 +344,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             for (int i = 0; i < 2; i++)
             {
                 navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-                navigator.CommitFrameMotion();
+                navigator.LateSimulate();
             }
             GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, voxel.WorldIndex,
                 out OccupantTicket originalTicket).Should().BeTrue();
@@ -356,7 +355,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             replacementTicket.Generation.Should().NotBe(originalTicket.Generation);
 
             navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             GridOccupantManager.TryGetOccupancyTicket(TestWorld.World, navigator, voxel.WorldIndex,
                 out OccupantTicket retainedTicket).Should().BeTrue();
@@ -381,7 +380,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             for (int i = 0; i < 2; i++)
             {
                 navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-                navigator.CommitFrameMotion();
+                navigator.LateSimulate();
             }
             WorldVoxelIndex previousIndex = voxel.WorldIndex;
             GridConfiguration configuration = grid.Configuration;
@@ -393,7 +392,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             replacementVoxel.WorldIndex.GridSpawnToken.Should().NotBe(previousIndex.GridSpawnToken);
 
             navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator)
                 .Should().Equal(replacementVoxel.WorldIndex);
@@ -425,14 +424,14 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             voxel.OnOccupantAdded += removeFirstAddition;
 
             navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             additions.Should().Be(1);
             voxel.OccupantCount.Should().Be(0);
             GridOccupantManager.GetOccupiedIndices(TestWorld.World, navigator).Should().BeEmpty();
 
             navigator.AddPositionDelta(Vector3d.Right * Fixed64.FromFraction(1, 8));
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
 
             additions.Should().Be(2);
             voxel.OccupantCount.Should().Be(1);
@@ -514,13 +513,24 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         Action<OccupantEventInfo> restoreRegistration = _ =>
         {
             callbacks++;
+            Assert.Throws<InvalidOperationException>(navigator.Reset);
             grid.TryAddVoxelOccupant(voxel, navigator).Should().BeTrue();
             navigator.RefreshOccupancy();
             callbackCompleted = true;
         };
         try
         {
+            var replacement = new Guid("30000000-0000-0000-0000-000000000003");
+            var record = SerializationUtility.SerializeRecord(navigator, false);
+            var changed = SerializationUtility.SetPayloadValue(record, false, replacement, "GlobalId");
+            var empty = SerializationUtility.SetPayloadValue(record, false, Guid.Empty, "GlobalId");
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(navigator, empty, false));
             voxel.OnOccupantRemoved += restoreRegistration;
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(navigator, changed, false));
+            Assert.Equal(SharedOccupancyId, navigator.GlobalId);
+            var probe = new TestNavigator(TestWorld.Context);
+            probe.Setup(start, PathTestFactory.DefaultNavigationProfile, globalId: replacement);
+            probe.Reset();
 
             Assert.Throws<InvalidOperationException>(navigator.Reset);
             Assert.True(navigator.IsActive);
@@ -530,7 +540,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             voxel.OnOccupantRemoved -= restoreRegistration;
             navigator.Reset();
             Assert.False(voxel.IsOccupied);
-            callbacks.Should().Be(1);
+            callbacks.Should().Be(2);
             callbackCompleted.Should().BeTrue();
             Guid replacementId = new("30000000-0000-0000-0000-000000000002");
             navigator.Activate(TestWorld.Context, condition, start,
@@ -555,7 +565,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
     public void FailedAdmissionHonorsResetFromTheOccupancyDiagnostic()
     {
         Vector3d start = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
-        TestNavigator owner = CreateNavigator(start, SharedOccupancyId);
+        var owner = TestRequire.RegisterHostBody(TestWorld.Context, start, SharedOccupancyId);
         TestNavigator other = CreateNavigator(start, SharedOccupancyId);
         var originalHandler = GridForgeLogger.LogHandler;
         var originalLevel = GridForgeLogger.MinimumLevel;
@@ -571,7 +581,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
                     other.Reset();
                 }
             };
-            other.CommitFrameMotion();
+            other.LateSimulate();
             reset.Should().BeTrue();
             other.IsActive.Should().BeFalse();
             other.Occupancy.Index.Should().BeNull();
@@ -581,7 +591,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         {
             GridForgeLogger.LogHandler = originalHandler;
             GridForgeLogger.MinimumLevel = originalLevel;
-            owner.Reset();
+            GridOccupantManager.TryDeregister(TestWorld.World, owner);
         }
     }
 
@@ -620,9 +630,9 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             navigator.Simulate();
             navigator.AddPositionDelta(Vector3d.Right);
             if (throwWarning)
-                Assert.Throws<InvalidOperationException>(navigator.CommitFrameMotion);
+                Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
             else
-                navigator.CommitFrameMotion();
+                navigator.LateSimulate();
 
             navigator.Position.Should().Be(start + Vector3d.Right);
             navigator.LastCommittedCell!.Value.Address.Index.Should().Be(target.Index);
@@ -637,7 +647,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
             TestWorld.Context.Simulate();
             navigator.Simulate();
             navigator.ResolveAcceptedFramePosition(navigator.Position);
-            navigator.CommitFrameMotion();
+            navigator.LateSimulate();
             navigator.Position.Should().Be(start + Vector3d.Right);
             entries.Should().Be(1);
             warnings.Should().ContainSingle();

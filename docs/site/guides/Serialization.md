@@ -145,8 +145,10 @@ A spatial `Navigator` records `FaceMovement` and its `Turning` child. A
 standalone [NavTurning](NavTurning.md) uses the same schema. Version 2 stores
 the [turning mode and rate](NavTurning.md#choose-how-to-turn), separate active
 and pending interpolation overrides, targets, pause state and the collision
-signal. A missing child preserves the existing module. Unversioned and version 1
-turn records are rejected before changing the live controller.
+signal. A reported displacement stays with that signal across pauses and vetoes.
+The owning Navigator also records the last accepted external contribution for
+post-commit reports. A missing child preserves the existing module. Unversioned
+and version 1 turn records are rejected before changing the live controller.
 
 Save between steps. Turn proposals never enter the record. Commit or abort a
 standalone proposal before loading. Restore a Navigator-owned turn through the
@@ -296,10 +298,14 @@ Save a standalone [NavTurning2D](NavTurning.md#aim-a-top-down-turret) between
 steps alongside the host's accepted angle or horizontal facing. Restore into a
 turn module of the same mode with the intended world clock. The version 2 planar
 turn record stores the planar mode, turning mode, rate, enabled state, active
-and buffered targets and their separate speed overrides. The proposal and clock
-stay local. A rejected load leaves the live requests intact. Spatial and planar
-turn records are distinct. Recreate version 1 snapshots. Side-view accepts only
-immediate turning with a zero stored rate.
+and buffered targets, their separate speed overrides and any deferred
+[collision displacement](NavTurning.md#collision-driven-turning). Side-view
+stores only horizontal movement. The Navigator keeps the last movement available
+for post-commit reports. The host supplies the radius, clock and
+`CanTurnOnCollision` predicate again. Proposals stay local. A rejected load
+leaves the live requests intact. Spatial and planar turn records are distinct.
+Recreate version 1 snapshots. Side-view accepts only immediate turning with a
+zero stored rate.
 
 ## Standalone planar motor records
 

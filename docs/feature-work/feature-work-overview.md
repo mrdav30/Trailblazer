@@ -23,8 +23,8 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Deterministic Turning and Dimensional Parity](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md)
-  - Standalone steering and optional controller modules are ready. Phase 6
-    addresses collision response from accepted motion.
+  - Both Navigators support optional modules and collision-driven turning.
+    Phase 7 demonstrates host-controlled alignment and independent aiming.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.

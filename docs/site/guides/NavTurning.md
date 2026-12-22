@@ -280,33 +280,71 @@ threshold, the actor stops turning immediately.
 
 ## Collision-driven turning
 
-On spatial `NavTurning`, `NotifyCollision()` records that an automatic turn
-should be considered. It does not rotate immediately.
+A guard slides along a wall. To face along the slide, report the displacement
+the guard **actually covered** after resolution. Subtract any platform carry. A
+blocked guard with no movement has no new heading.
 
-On a later idle update, turning compares the frame's actual movement with a
-radius- and frame-rate-derived threshold. When the movement is large enough, it
-buffers a turn toward that movement direction. The following update may then
-begin rotation. This fragment uses the same host snapshots as a manual turn.
+For a custom controller, call `navigator.NotifyCollision()` just after
+`CommitFrameMotion()`. Both Navigators use the last accepted movement. If you
+know the exact contribution of a push, call
+`navigator.NotifyCollision(acceptedPush)` instead. Both calls work without a
+motor and do nothing without turning. [Gravitas](Gravitas.md#one-fixed-frame)
+reports physical clipping automatically.
+
+For a standalone actor, pass a `Vector2d` or `Vector3d` to its turn. In this
+console example a wall redirects the guard from Right to Forward. The first idle
+frame buffers the turn. The next frame applies it.
 
 ```csharp
-turning.NotifyCollision();
+using System;
+using FixedMathSharp;
+using Trailblazer;
+using Trailblazer.Navigation.Turning;
+using Trailblazer.Pathing;
 
-// The first update may only buffer the collision turn.
-turning.TrySimulateTurn(
-    position,
-    lastPosition,
-    forward,
-    rotation,
-    out _);
+using var context = TrailblazerWorldContext.CreateOwned();
+context.SetFrameRate(32);
+var guard = new NavTurning2D(context, NavigationMode2D.TopDown, Fixed64.Half)
+{
+    Settings = TurnSettings.Immediate
+};
+var angle = Fixed64.Zero;
+guard.NotifyCollision(Vector2d.Forward * Fixed64.Quarter);
+
+for (int step = 1; step <= 2; step++)
+{
+    context.Simulate();
+    guard.TrySimulateTurn(angle, out angle);
+    Console.WriteLine(guard.HasPendingTurn ? "Buffered" : "Facing forward");
+    context.LateSimulate();
+}
 ```
 
-Set `CanTurnOnCollision` when host state needs to veto automatic collision
-turning. Returning `false` defers the pending collision turn; a later idle
-update evaluates it again without introducing an engine dependency into
-Trailblazer.
+Use these rules to decide which way an actor will face.
 
-When driving a full controller, call `navigator.NotifyCollision()` instead so
-the notification remains at the host-facing orchestration boundary.
+- **Direction.** Top-down uses both axes. Side-view uses horizontal travel only,
+  so falling straight down never flips the actor. Spatial walkers use X/Z.
+  Flight, climbing and swimming can use vertical travel too. Standalone spatial
+  callers choose the plane by passing the appropriate vector.
+- **Distance.** The minimum travel in world units is half the body radius
+  divided by the current frame rate. Equality qualifies. A radius of ½ at 32 Hz
+  gives 1/128 unit. The two-argument planar constructor uses zero radius. Zero
+  displacement never starts a turn.
+- **Priority.** Active and buffered turns go first. A voluntary heading that
+  starts a turn also leaves the report waiting. Explicit frame aim replaces
+  deferred work on commit, even when already aligned. A paused turn or zero rate
+  waits. Use `CancelTurn()` or retarget to clear a deferred report.
+- **Retry.** Set `CanTurnOnCollision` to a predicate such as `() => !isAiming`.
+  Returning false keeps the report. The predicate can run on every eligible idle
+  step, even while stationary, so keep it cheap and free of side effects. The
+  latest nonzero report replaces the previous one. Unrelated movement cannot
+  redirect it. An aligned report is consumed without rotating. Abort leaves the
+  decision uncommitted.
+
+The parameterless **standalone** spatial `NavTurning.NotifyCollision()` keeps
+sampling the position pairs you pass on idle steps until movement qualifies. Use
+the displacement overload to keep the heading of one specific impact through a
+veto or pause.
 
 ## Turn with planar motion
 

@@ -22,6 +22,8 @@ public sealed partial class NavTurning2D
         Settings = staged.Settings;
         CanTurn = staged.CanTurn;
         _requests = staged._requests;
+        _collision.Armed = staged._collision.Armed;
+        _collision.Travel = staged._collision.Travel;
     }
 
     /// <inheritdoc />
@@ -34,6 +36,7 @@ public sealed partial class NavTurning2D
         var mode = Mode;
         bool canTurn = CanTurn;
         var requests = _requests;
+        var travel = _collision.Travel;
 
         // Spatial turns also use version 2. A distinct key prevents either reader
         // from accepting the other dimension's record through missing-field defaults.
@@ -46,12 +49,17 @@ public sealed partial class NavTurning2D
         RecordValues.Look(chronicler, ref requests.ActiveRate, "ActiveRateRadians", Fixed64.Zero);
         RecordValues.Look(chronicler, ref requests.PendingTarget, "BufferedTarget", null);
         RecordValues.Look(chronicler, ref requests.PendingRate, "BufferedRateRadians", Fixed64.Zero);
+        RecordValues.Look(chronicler, ref travel, "CollisionTravel", Vector2d.Zero);
         if (chronicler.Mode != SerializationMode.Loading)
             return;
 
         ChronicleGuard.ThrowIfTrue(version != 2 || mode != Mode,
             message: "The saved planar turn requires a supported schema and a matching mode.");
+        ChronicleGuard.ThrowIfTrue(Mode == NavigationMode2D.SideView && travel.Y != Fixed64.Zero,
+            message: "A side-view collision turn requires horizontal travel.");
         ValidateRecordedRequests(requests);
+        _collision.Armed = travel != default;
+        _collision.Travel = travel;
         Settings = settings;
         CanTurn = canTurn;
         _requests = requests;

@@ -86,6 +86,9 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     protected Vector3d _positionDelta;
 
+    // Queued external travel already belongs to the next proposal after commit.
+    private Vector3d _lastExternal;
+
     /// <summary>
     /// The change in rotation to apply during the current simulation frame.
     /// </summary>
@@ -437,6 +440,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         _globalId = globalId ?? GenerateGUID();
 
         LastStepOutcome = default;
+        _lastExternal = default;
         _lastPosition = _position = position;
         _rotation = rotation ?? FixedQuaternion.Identity;
         if (_rotation != FixedQuaternion.Identity)
@@ -758,6 +762,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         try
         {
             PublishAcceptedPose(acceptedPosition, acceptedRotation);
+            _lastExternal = acceptedExternalDisplacement;
             if (notifyCollision)
                 NotifyCollision();
 
@@ -879,13 +884,18 @@ public abstract partial class Navigator : INavigate, IRecordable
     }
 
     /// <summary>
-    /// Notifies the object that a collision occurred so collision-driven subsystem responses can run on the next simulation step.
+    /// Reports the last accepted motion excluding the external contribution supplied at commitment.
     /// </summary>
     public virtual void NotifyCollision()
     {
-        if (!IsActive) return;
+        NotifyCollision(_position - _lastPosition - _lastExternal);
+    }
 
-        Turning?.NotifyCollision();
+    /// <summary>Reports the accepted displacement that should influence facing, such as a push excluding platform carry.</summary>
+    public void NotifyCollision(Vector3d acceptedDisplacement)
+    {
+        if (IsActive)
+            Turning?.NotifyCollision(acceptedDisplacement);
     }
 
     #endregion

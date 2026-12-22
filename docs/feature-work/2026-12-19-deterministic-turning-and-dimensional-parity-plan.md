@@ -1,9 +1,10 @@
 # Deterministic Turning and Dimensional Parity
 
-**[Phase 5C](#phase-5c--choose-controller-modules) complete.**
-[Standalone steering](done/2026-12-20-standalone-navsteering2d-plan.md) and
-[controller selection](../site/guides/Navigator.md#choose-controller-modules)
-are available. Next, [collision response](#phase-6--respond-to-accepted-collision-motion).
+**[Phase 6](#phase-6--respond-to-accepted-collision-motion) complete.**
+Next, [prove the host workflows](#phase-7--prove-the-host-workflows) using
+[standalone steering](done/2026-12-20-standalone-navsteering2d-plan.md),
+[optional modules](../site/guides/Navigator.md#choose-controller-modules)
+and [collision turns](../site/guides/NavTurning.md#collision-driven-turning).
 This follows [Dimensional Locomotion Parity](done/2026-12-16-dimensional-locomotion-parity-plan.md).
 
 A turret can track a moving target without a motor or a map. A scout can
@@ -756,22 +757,84 @@ speedup or throughput-equivalence claim.
 
 ## Phase 6 — Respond to accepted collision motion
 
-Expose the same host notification and veto choices in both dimensions.
-Retain the [existing collision sequence](../site/guides/NavTurning.md#collision-driven-turning).
-While idle, evaluate accepted displacement against the radius and current
-frame-rate threshold. Buffer an eligible response for the next update.
-Explicit requests take priority. Test veto and retry, negligible movement,
-repeated contacts, cancellation and changes in radius or frame rate.
+Report the accepted displacement to either standalone turn or Navigator.
+Both controllers can also use their last committed movement. The host
+retains control of aim through a veto, explicit facing or cancellation.
+[The guide](../site/guides/NavTurning.md#collision-driven-turning) shows the
+two-step response and [migration](../MIGRATION.md#report-the-movement-accepted-during-a-collision)
+covers the spatial snapshot API.
 
-Exercise installed, paused and omitted turning. A motorless host must
-be able to report accepted external motion. Use the relevant movement
-plane. Falling straight down must never flip a side-view actor.
-Distinguish carrier travel and physical clipping from ordinary steering.
-In [GravitasNavigator2D](../../src/Trailblazer.Gravitas/GravitasNavigator2D.cs)
-compare requested and accepted motion in the adapter's native convention.
-Avoid treating angle wrapping or conversion rounding as a collision.
-Exercise both adapters through all-prepare, one-resolve, all-commit with
-two actors, a blocked turn, a partial turn and a successful retry.
+- Both dimensions now share admission, callback protection and commitment of
+  a staged turn. Orientation and carrier attribution stay with their native
+  owners. A veto or pause retains the latest reported displacement. Aborting
+  never promotes a collision goal. A motorless planar host that supplied
+  carry reports the independent push explicitly.
+- Three red tests on `fd434ad8` exposed two spatial defects. Carry alone
+  started a turn, and carry queued for the next frame could hide a real
+  impact. The controller now excludes accepted external movement from the
+  reported frame. At 64 Hz a radius-one actor also admitted a step one raw
+  bit short of 1/128 unit. Both turns now compare squared lengths without
+  rounding them to Fixed64.
+- Each Gravitas batch clips two actors against a wall, blocks one proposed
+  turn and partially accepts the other. Both retry from their resolved
+  orientation. Separate controls cover yaw conversion, quaternion sign,
+  vertical-only landing while strafing and a clipped rider versus a walker.
+
+### Phase 6 frame costs
+
+Windows x64 .NET 10 Release at 32 Hz against `fd434ad8`, with the CI sibling
+pins, tiering and concurrent GC off. Use one pinned thread per process and
+reverse build and workload order across two launches (ABBA and BAAB).
+Warm complete frames, then take four samples of 4,096 actor steps per
+version per launch. Match 673,920 actor observations including the focused
+runs below and check 66,560 new planar observations. All 10,092,544 timed
+actor steps across both builds allocated **0 B** after warmup. One turn
+adds 32 B at setup. Full controllers including their turn add 48 B planar
+and 56 B spatial for accepted history, callback and retry state.
+
+These are median elapsed **ns per actor per complete frame** for the new
+build. Push a motorless actor by ¼ unit on X every fourth frame, alternating
+direction. Use immediate turning and run both context steps, preparation,
+resolution and commitment. Quiet skips the report. Veto returns false.
+
+| Mode | Actors | Quiet | Report | Veto |
+| --- | ---: | ---: | ---: | ---: |
+| Top-down | 1 | 2005 | 1957 | 2029 |
+| Top-down | 64 | 1149 | 1128 | 1153 |
+| Side-view | 1 | 1988 | 1971 | 1963 |
+| Side-view | 64 | 1160 | 1174 | 1169 |
+| Spatial | 1 | 886 | 1153 | 956 |
+| Spatial | 64 | 235 | 473 | 288 |
+
+Controls included paused, idle, tracking, seam, blocked, walking and
+quarter-turn swimming. The latter measured 1,495 to 1,483 ns with one
+actor and 759 to 752 ns at 64. Four further launches with six samples of
+16,384 actor steps each reversed several apparent differences. For example,
+one top-down actor retrying a rejected turn used 4.1% and 4.7% more cycles
+in the first comparison, then +4.0%, +3.7%, −8.8% and −0.1%. Direct planar
+seam turns at 64 ranged from −2.4% to +2.4%. No throughput conclusion.
+
+Another four launches at 16,384 steps reproduced the spatial veto cost at
+64 actors. Top-down walking changed from 1,516 to 1,518 ns and tracking
+from 1,242 to 1,238 ns. Their cycle differences changed sign across runs.
+All 9,437,184 timed steps allocated 0 B. The host supplied motion results
+in all timings, so these figures exclude the Gravitas physics step.
+
+[TRB-Benchmark-033](benchmark-signal-hardening-backlog.md#trb-benchmark-033---isolate-repeated-spatial-collision-vetoes)
+records the longer veto comparison. A separate counter showed why a host
+may see more calls. At 64 actors over 256 frames the old veto ran 4,096
+times. The new one ran 16,320 times, once per actor after the first push
+on every eligible frame. The host can now release a veto while stationary.
+
+### Phase 6 verification
+
+Windows and Linux (WSL) built both targets with the pinned CI siblings
+and `UseLocalLsfStack=true`. On each OS, Release passed 4,756 core and
+255 adapter tests. ReleaseLean passed 4,537 and 234. The raw gate reported
+100% lines, branches and executable methods for both assemblies in every
+run. The guide example printed `Buffered` and `Facing forward` in both
+profiles. Formatting and DocFX with warnings as errors passed. The assembled
+Pages check verified 545 rendered pages and 36 required files.
 
 ## Phase 7 — Prove the host workflows
 

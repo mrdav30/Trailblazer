@@ -120,6 +120,15 @@ arrival. Choose the [turning mode](NavTurning.md#choose-how-to-turn) on
 `Turning.Settings` before preparing the batch. Even an immediate turn waits for
 the resolved pose. Use the committed forward vector for `NavTurning.IsAligned`.
 
+Both adapters automatically report
+[collision movement](NavTurning.md#collision-driven-turning) when resolution
+changes travel in the facing plane or deflects a rotation. A walker landing
+during a strafe keeps its facing. A side-view rider pushed against a wall by the
+platform alone has no independent horizontal travel to face. For top-down turns
+the adapter checks the submitted yaw in the body's representation, so angle
+wrapping and conversion rounding alone cannot trigger a response. Avoid
+reporting the same impact again after commit.
+
 A failed pose submission releases the proposal for retry. If you abandon a
 submitted step, `AbortFrameMotion()` clears the adapter and controller requests.
 Restore the corresponding host transform and physics state yourself.

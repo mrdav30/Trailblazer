@@ -34,6 +34,8 @@ public abstract partial class Navigator2D
         try
         {
             _turning?.HoldStep();
+            if (_host != null)
+                _host.Carried = false;
             Steering.IsActionStep = true;
             SubmitPreparedTarget(target);
             return NavigationGuideStatus.Success;

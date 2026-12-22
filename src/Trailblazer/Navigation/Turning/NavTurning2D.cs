@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using System.Runtime.CompilerServices;
 using Chronicler;
 using FixedMathSharp;
@@ -26,12 +27,43 @@ public sealed partial class NavTurning2D : IRecordable
     private StandaloneTurnFrame _frame;
     internal bool NavigatorOwned { get; set; }
 
-    /// <summary>Current body radius supplied by the owning Navigator, or zero without a navigation body.</summary>
-    public Fixed64 CollisionRadius { get; internal set; }
+    private CollisionTurn<Vector2d> _collision;
+
+    /// <summary>Body radius in world units used to filter small collision movements.</summary>
+    public Fixed64 CollisionRadius
+    {
+        get => _collision.Radius;
+        internal set => _collision.Radius = value;
+    }
+
+    /// <summary>Optional host predicate. Return false to retry the same displacement on a later idle step.</summary>
+    public Func<bool>? CanTurnOnCollision
+    {
+        get => _collision.Predicate;
+        set => _collision.Predicate = value;
+    }
+
+    /// <summary>Reports accepted displacement excluding carry. Only horizontal movement matters in side-view.</summary>
+    /// <remarks>The latest nonzero report survives pause and veto independently of later motion.</remarks>
+    public void NotifyCollision(Vector2d acceptedDisplacement)
+    {
+        RequireNoProposal();
+        _collision.RequireOutsideCallback();
+        if (Mode == NavigationMode2D.SideView)
+            acceptedDisplacement.Y = default;
+        if (acceptedDisplacement != default)
+            _collision.Report(acceptedDisplacement);
+    }
 
     /// <summary>Creates an idle controller facing Right. Top-down angular speed starts at zero.</summary>
     public NavTurning2D(TrailblazerWorldContext context, NavigationMode2D mode)
+        : this(context, mode, Fixed64.Zero) { }
+
+    /// <summary>Creates a turn with a nonnegative collision radius in world units.</summary>
+    public NavTurning2D(TrailblazerWorldContext context, NavigationMode2D mode, Fixed64 radius)
     {
+        ChronicleGuard.ThrowIfArgument(radius < Fixed64.Zero, nameof(radius));
+        CollisionRadius = radius;
         TrailblazerWorldContext.ThrowIfUnusable(context);
         ChronicleGuard.ThrowIfArgument(mode is not NavigationMode2D.TopDown and not NavigationMode2D.SideView, nameof(mode));
         _context = context;
@@ -67,7 +99,7 @@ public sealed partial class NavTurning2D : IRecordable
     public bool HasPendingTurn => _requests.PendingTarget.HasValue;
 
     /// <summary>Whether a proposal, including an idle step, awaits acceptance or abort.</summary>
-    public bool IsTurnPrepared => _step != Step.None;
+    public bool IsTurnPrepared => _step != TurnStep.None;
 
     /// <summary>Active or last target rotation in [-π, π). Side-view colliders stay at zero.</summary>
     public Fixed64 TargetRotationRadians => Mode == NavigationMode2D.TopDown ? _requests.Target : Fixed64.Zero;
@@ -117,20 +149,19 @@ public sealed partial class NavTurning2D : IRecordable
         _requests.Stop();
     }
 
-    /// <summary>Stops the active turn and clears the buffered successor.</summary>
+    /// <summary>Clears active, buffered and deferred collision work.</summary>
     public void CancelTurn()
     {
         RequireNoProposal();
         _requests.Cancel();
+        _collision.Clear();
     }
 
     /// <summary>Proposes top-down radians from the accepted angle. Commit or abort even when idle.</summary>
     public Fixed64 PrepareTurn(Fixed64 rotationRadians)
     {
         RequireMode(NavigationMode2D.TopDown);
-        var rotation = NavigationPose2D.WrapRadians(rotationRadians);
-        var delta = BeginStep();
-        return Propose(rotation, delta);
+        return PrepareStandaloneMotion(NavigationPose2D.WrapRadians(rotationRadians), null, default);
     }
 
     /// <summary>Stages a top-down turn for this frame without changing committed requests.</summary>
@@ -145,15 +176,15 @@ public sealed partial class NavTurning2D : IRecordable
 
     private Fixed64 StepRate => _step switch
     {
-        Step.Active => _requests.ActiveRate,
-        Step.Start => _requests.PendingRate,
+        TurnStep.Active => _requests.ActiveRate,
+        TurnStep.Start => _requests.PendingRate,
         _ => default
     };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Fixed64 Propose(Fixed64 rotation, Fixed64 delta)
     {
-        if (_step is Step.Idle or Step.Aligned)
+        if (_step <= TurnStep.Idle || _step == TurnStep.Aligned)
             return rotation;
         Fixed64 rate = StepRate;
         if (rate == Fixed64.Zero)
@@ -183,9 +214,8 @@ public sealed partial class NavTurning2D : IRecordable
     public Vector2d PrepareTurn(Vector2d facing)
     {
         RequireMode(NavigationMode2D.SideView);
-        var current = NavigationPose2D.HorizontalSign(facing);
-        BeginStep();
-        return new Vector2d(_step == Step.Idle ? current : _nextTarget, Fixed64.Zero);
+        var sign = PrepareStandaloneMotion(NavigationPose2D.HorizontalSign(facing), null, default);
+        return new Vector2d(sign, Fixed64.Zero);
     }
 
     /// <summary>Stages a logical side-view flip. The collider stays upright.</summary>
@@ -244,16 +274,6 @@ public sealed partial class NavTurning2D : IRecordable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Fixed64 BeginStep()
-    {
-        RequireStandalone();
-        RequireNoProposal();
-        var delta = _frame.Capture(_context);
-        _step = CanTurn ? SelectRequest() : Step.Idle;
-        return delta;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool Accept(Fixed64 accepted)
     {
         RequireStandalone();
@@ -263,7 +283,7 @@ public sealed partial class NavTurning2D : IRecordable
     }
 
     private void RequireStandalone() =>
-        ChronicleGuard.ThrowIfTrue(NavigatorOwned, message: "Step and restore this turn through its owning Navigator2D.");
+        ChronicleGuard.ThrowIfTrue(NavigatorOwned || _collision.Evaluating, message: "Step and restore this turn through its owning Navigator2D.");
 
     private void RequireNoProposal() =>
         ChronicleGuard.ThrowIfTrue(IsTurnPrepared,

@@ -752,9 +752,16 @@ public sealed partial class Navigator2DTests
         internal NavigationMotionRequest2D Request { get; private set; }
         internal Action? OnSubmit { get; set; }
         internal Fixed64? RepresentedRotation { get; set; }
+        internal Fixed64? SubmittedTurnGoal { get; private set; }
+        internal bool DetectClipping { get; init; }
+        protected override bool DetectMotionClipping => DetectClipping || base.DetectMotionClipping;
 
-        protected override bool IsRepresentedRotationAccepted(Fixed64 acceptedRotation) =>
-            RepresentedRotation.HasValue ? RepresentedRotation == acceptedRotation : base.IsRepresentedRotationAccepted(acceptedRotation);
+        protected override bool IsRepresentedRotationAccepted(Fixed64 acceptedRotation)
+        {
+            if (!DetectClipping)
+                Assert.Equal(Request.Target.RotationRadians, PreparedTurnGoal);
+            return RepresentedRotation.HasValue ? RepresentedRotation == acceptedRotation : base.IsRepresentedRotationAccepted(acceptedRotation);
+        }
 
         internal Action? OnRead { get; set; }
         private NavigationPose2D _accepted;
@@ -765,6 +772,7 @@ public sealed partial class Navigator2DTests
         protected override void SubmitMotionTarget(in NavigationMotionRequest2D request)
         {
             Request = request;
+            SubmittedTurnGoal = PreparedTurnGoal;
             OnSubmit?.Invoke();
         }
 

@@ -285,6 +285,8 @@ public sealed partial class Navigator2DSupportTests
 
     private sealed class Host : Navigator2D
     {
+        internal bool DetectClipping { get; init; }
+        protected override bool DetectMotionClipping => DetectClipping || base.DetectMotionClipping;
         private static readonly Guid DefaultId = Guid.Parse("bb9033a6-52a5-4cc2-91e7-ddabbb8e1363");
 
         internal Host(TrailblazerWorldContext context, NavigationAgentProfile2D? profile = null,

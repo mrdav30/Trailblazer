@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-033`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-034`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -39,6 +39,27 @@ cost. Repeat complete frames with `UseLocalLsfStack=true`, a pinned thread,
 tiering and concurrent GC off, 128 warm frames and alternating build order.
 Use the same binary on both sides as a noise control. Require an effect
 outside that range and repeat at 64 actors before optimizing.
+
+### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
+
+**P3 · Measured retry cost.** [Phase 6](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
+against `fd434ad8`, Windows x64 .NET 10 Release, pinned CI siblings.
+At 64 spatial actors a persistent veto took 273 to 284 ns per actor per
+frame (+4.0%, +5.4%, +4.8% and +4.0% paired cycles). Identical builds
+ranged from −0.7% to +0.8%. This adds about 0.73 µs per batch and 0 B
+after warmup. Quiet and allowed controls changed +0.8% and +0.1% in
+median cycles. The one-actor veto result varied from −0.8% to +4.9%.
+
+Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
+Run the Phase 6 push workload with only `NavigatorModules.Turning`,
+`FaceMovement = false` and `CanTurnOnCollision = static () => false`.
+After warmup, take eight 65,536-actor-step samples per build per launch.
+Reverse order and pin to each of two cores. Repeat with identical binaries.
+
+A retained push now reaches the veto on stationary frames too. Compare the
+threshold check and callback separately, then repeat at lower veto rates.
+Preserve a successful retry on the first permitted frame with no new push.
+Never cache host permission across frames.
 
 ## Resolved Signals
 

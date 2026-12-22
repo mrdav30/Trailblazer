@@ -41,6 +41,13 @@ public static class MotionAcceptance
         return onSegment ? NavigationStepOutcome.Clipped : NavigationStepOutcome.Deflected;
     }
 
+    /// <summary>Credits carry first on one axis, bounded by the signed travel accepted on that axis.</summary>
+    /// <remarks>Set <paramref name="unchanged"/> when the accepted coordinate equals the request.
+    /// Full acceptance includes opposing carry and voluntary motion that cancel exactly.</remarks>
+    public static Fixed64 AcceptedCarry(Fixed64 external, Fixed64 travel, bool unchanged) => unchanged
+        ? external
+        : FixedMath.Clamp(external, FixedMath.Min(Fixed64.Zero, travel), FixedMath.Max(Fixed64.Zero, travel));
+
     // Reconcile independent velocity contributions against the same accepted travel on one axis.
     internal static Fixed64 Component(Fixed64 speed, Fixed64 requested, Fixed64 accepted)
     {

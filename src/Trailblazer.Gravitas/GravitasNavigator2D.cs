@@ -150,10 +150,14 @@ public sealed class GravitasNavigator2D : Navigator2D
     }
 
     /// <inheritdoc/>
+    protected override bool DetectMotionClipping => true;
+
+    /// <inheritdoc/>
     protected override bool IsRepresentedRotationAccepted(Fixed64 acceptedRotation)
     {
         // SolidBody2D retains its scalar if the submitted orientation still
         // represents that scalar. Otherwise it decodes the submitted world yaw.
+        // Use that same comparison for turn completion and collision detection.
         var prior = FixedQuaternion.FromAxisAngle(Vector3d.Up, -Pose.RotationRadians).Normalized;
         if ((_submittedRotation == prior) | (_submittedRotation == -prior))
             return acceptedRotation == Pose.RotationRadians;

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Report the movement accepted during a collision
+
+Rebuild hosts and the Gravitas adapter together. Replace
+`navigator.Turning!.NotifyCollision()` with `navigator.NotifyCollision()` after
+commit. The parameterless module call now requires standalone spatial turning.
+For an exact push use `NotifyCollision(acceptedPush)` in either dimension.
+Supply displacement in world units, excluding platform carry. A standalone turn
+radius must be nonnegative.
+
+[Collision turns](site/guides/NavTurning.md#collision-driven-turning) can change
+replay. Both Gravitas adapters report clipping, ignore landing-only corrections
+on walkers and retain the reported direction through vetoes. Spatial controllers
+now subtract carry from the accepted frame and compare travel against the exact
+fixed-point threshold. Use the same build on all peers. To keep a deliberate
+strafe through a wall slide, set `CanTurnOnCollision` on the installed turn or
+cancel the report.
+
+Current version 2 turn saves need no conversion. Older saves lack the last carry
+or planar movement sample. Resume at the next fixed step before issuing a new
+parameterless controller report. An older armed spatial signal still uses the
+supplied position history. Older readers cannot reproduce the new deferred
+displacement.
+
 ### Choose which controller modules to install
 
 Rebuild hosts and both adapters together. Existing source calls still install

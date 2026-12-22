@@ -33,7 +33,10 @@ composed motor rejects direct frame operations and population. Use the
 
 Both motors accept host orientation. For automatic facing,
 [compose a turn](NavTurning.md#turn-with-planar-motion) alongside the motor.
-Replacing locomotion leaves the turn settings and queue intact.
+Replacing locomotion leaves the turn settings and queue intact. For a
+[collision response](NavTurning.md#collision-driven-turning), report accepted
+travel without carry to the turn after committing both modules. The motor does
+not own the facing decision.
 
 ## Drive a planar motor directly
 

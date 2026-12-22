@@ -2,12 +2,89 @@ using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Turning;
 using Xunit;
 
 namespace Trailblazer.Gravitas.Tests;
 
 public sealed class GravitasNavigator3DCollisionTurningTests
 {
+    [Fact]
+    public void VerticalCorrectionAloneDoesNotTurnAGroundedStrafingActor()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        using var actor = world.CreateActor(rotation: FixedQuaternion.Identity, modules: NavigatorModules.Turning);
+        var navigator = actor.Navigator;
+        navigator.FaceMovement = false;
+        var turn = navigator.Turning!;
+        turn.Settings = TurnSettings.Immediate;
+        int checks = 0;
+        turn.CanTurnOnCollision = () => { checks++; return true; };
+        var strafe = Vector3d.Right * Fixed64.Quarter;
+        var down = Vector3d.Up * Fixed64.FromFraction(1, 16);
+        navigator.HostDisplacement = _ => strafe - down;
+        world.Prepare(actor);
+        var accepted = world.StartRoot + strafe;
+        Assert.Equal(accepted - down, actor.NavigatorRequestedPosition);
+        // The host's floor constraint removes the downward step before the shared solve.
+        actor.Body.PositionTransform.LocalPosition = accepted;
+        world.Resolve(actor);
+        Assert.Equal(accepted, navigator.Position);
+        Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
+        Assert.Equal(TraversalMedium.Solid, navigator.LastCommittedCell!.Value.Medium);
+
+        navigator.HostDisplacement = null;
+        world.Step(actor);
+        Assert.Equal(0, checks);
+        Assert.False(turn.HasPendingTurn);
+        world.Step(actor);
+        Assert.Equal(FixedQuaternion.Identity, navigator.Rotation);
+    }
+
+    [Fact]
+    public void MotorlessBatchRetriesBlockedAndPartialCollisionTurnsFromAcceptedPoses()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        world.AddBox(new Vector3d(1, 0, 2), new Vector3d(6, 2, 1));
+        using var blocked = world.CreateActor(modules: NavigatorModules.Turning);
+        using var partial = world.CreateActor(world.EndRoot, modules: NavigatorModules.Turning);
+        var first = blocked.Navigator;
+        var second = partial.Navigator;
+        first.Turning!.Settings = second.Turning!.Settings = TurnSettings.Immediate;
+        first.HostDisplacement = second.HostDisplacement = _ => Vector3d.Forward * Fixed64.Two;
+
+        world.Step(blocked, partial);
+        Assert.Equal(world.StartRoot + Vector3d.Forward, first.Position);
+        Assert.Equal(world.EndRoot + Vector3d.Forward, second.Position);
+        Assert.False(first.Turning.HasPendingTurn);
+        Assert.False(second.Turning.HasPendingTurn);
+        first.HostDisplacement = second.HostDisplacement = null;
+        world.Step(blocked, partial);
+        Assert.True(first.Turning.HasPendingTurn);
+        Assert.True(second.Turning.HasPendingTurn);
+
+        world.Prepare(blocked, partial);
+        Assert.Equal(FixedQuaternion.Identity, blocked.Body.RotationTransform.WorldRotation);
+        Assert.Equal(FixedQuaternion.Identity, partial.Body.RotationTransform.WorldRotation);
+        // The host limits yaw independently for each sphere in this batch.
+        var start = first.Rotation;
+        var midway = FixedQuaternion.FromDirection(Vector3d.Right + Vector3d.Forward);
+        blocked.Body.RotationTransform.LocalRotation = start;
+        partial.Body.RotationTransform.LocalRotation = midway;
+        world.Resolve(blocked, partial);
+        Assert.Equal(start, first.Rotation);
+        Assert.Equal(partial.Body.Rotation, second.Rotation);
+        Assert.True(NavTurning.IsAligned(second.Forward, Vector3d.Right + Vector3d.Forward));
+        Assert.False(first.Turning.TargetReached);
+        Assert.False(second.Turning.TargetReached);
+
+        world.Step(blocked, partial);
+        Assert.Equal(FixedQuaternion.Identity, first.Rotation);
+        Assert.Equal(FixedQuaternion.Identity, second.Rotation);
+        Assert.True(first.Turning.TargetReached);
+        Assert.True(second.Turning.TargetReached);
+    }
+
     [Fact]
     public void PartialWallAcceptance_ShouldDriveCollisionTurnOnTheFollowingIdleFrames()
     {

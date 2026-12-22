@@ -24,6 +24,7 @@ public abstract partial class Navigator2D
         internal TrekCondition2D Condition;
         internal Vector2d PreparedFacing;
         internal Vector2d Leg;
+        internal bool Carried;
         internal Fixed64 InvDelta;
         internal Func<Vector2d, Vector2d>? Displacement;
     }
@@ -64,6 +65,7 @@ public abstract partial class Navigator2D
         try
         {
             var center = Pose.Center;
+            _host.Carried = carried;
             _host.Leg = _steering?.SampleStep(maxDistance, canFly, carried) ?? center;
             var target = _host.Leg;
             if (_host.Displacement != null)

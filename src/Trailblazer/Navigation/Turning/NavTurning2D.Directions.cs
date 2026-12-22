@@ -76,6 +76,7 @@ public sealed partial class NavTurning2D
         if (replace)
         {
             _requests.Start(target, rate);
+            _collision.Clear();
             if (aligned)
                 _requests.Stop();
         }

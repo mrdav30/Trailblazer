@@ -325,15 +325,8 @@ public abstract partial class Navigator
             return;
         }
 
-        // Account for carry without changing accepted history if this frame is aborted.
-        var last = _lastPosition;
-        if (turn.HasCollision)
-        {
-            last += _positionDelta;
-            if (!UsesThreeDimensionalFacing())
-                last.Y = _position.Y;
-        }
-        turn.Prepare(_position, last, Forward, _rotation, direction, explicitFacing);
+        turn.Prepare(_position, _lastPosition, Forward, _rotation, direction, explicitFacing,
+            horizontal: turn.HasCollision && !UsesThreeDimensionalFacing());
     }
 
     private Vector3d FrameFacing(bool explicitFacing)
@@ -370,7 +363,8 @@ public abstract partial class Navigator
         return turnDirection != Vector3d.Zero;
     }
 
-    private bool UsesThreeDimensionalFacing() =>
+    /// <summary>Whether vertical travel can affect the current facing, including prepared flight and climbing.</summary>
+    protected bool UsesThreeDimensionalFacing() =>
         Motor == null
             ? _frameCondition.Medium is TraversalMedium.Gas or TraversalMedium.Liquid
             : (Motor.TraversalInProgress

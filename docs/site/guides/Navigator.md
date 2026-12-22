@@ -105,6 +105,20 @@ Planar preparation spends the fixed step even after abort. Spatial hosts retain
 the option to prepare again after consumption and to commit external motion
 without a simulation proposal. A second commit of the same proposal is invalid.
 
+## Report a collision
+
+After committing the resolved pose, call
+[`NotifyCollision()`](NavTurning.md#collision-driven-turning) on either
+Navigator. Spatial hosts using `CommitResolvedMotion` can pass
+`notifyCollision: true` there instead. The spatial calculation excludes the
+accepted external contribution. Planar hosts with a motor get automatic carrier
+subtraction. A motorless planar host using `carried: true` owns the split. Pass
+`NotifyCollision(acceptedDisplacementWithoutCarry)` for that step.
+
+A custom planar resolver can override `DetectMotionClipping` to return `true` if
+every relevant change to the submitted pose means physical clipping. Keep the
+default when scripts or gameplay rules can also change the result.
+
 ## Face a target while moving
 
 Choose the [turning mode](NavTurning.md#choose-how-to-turn) through

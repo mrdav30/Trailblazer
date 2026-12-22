@@ -35,6 +35,24 @@ internal struct TurnRequests<T> where T : struct
         ClearPending();
     }
 
+    // Only commit promotes a request or spends collision evidence. Both dimensions
+    // compare the resulting goal against their native accepted orientation.
+    internal void Commit<TTravel>(TurnStep step, in T next, ref CollisionTurn<TTravel> collision)
+        where TTravel : struct
+    {
+        if (step == TurnStep.Start)
+        {
+            Start(next, PendingRate);
+            return;
+        }
+
+        collision.Clear();
+        if (step == TurnStep.BufferCollision)
+            Buffer(next, default);
+        else if (step != TurnStep.ConsumeCollision)
+            Start(next, default);
+    }
+
     internal void Stop()
     {
         TargetReached = true;

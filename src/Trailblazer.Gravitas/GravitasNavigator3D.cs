@@ -272,8 +272,13 @@ public sealed class GravitasNavigator3D : Navigator
 
         // A resolver may return the opposite quaternion sign for the same pose.
         bool deflected = acceptedRotation != _requestedRotation && acceptedRotation != -_requestedRotation;
-        CommitResolvedMotion(acceptedPosition, external, acceptedRotation, notifyCollision: clipped || deflected);
+        CommitResolvedMotion(acceptedPosition, external, acceptedRotation,
+            notifyCollision: deflected || (clipped && ClippedInMovementPlane(acceptedPosition)));
     }
+
+    // Landing alone must not turn a walking actor toward a deliberate strafe.
+    private bool ClippedInMovementPlane(Vector3d accepted) =>
+        accepted.X != _requestedPosition.X || accepted.Z != _requestedPosition.Z || UsesThreeDimensionalFacing();
 
     private Vector3d ResolveExternalTravel(Vector3d accepted)
     {
@@ -284,13 +289,9 @@ public sealed class GravitasNavigator3D : Navigator
         // bounded by actual travel so a blocked downward correction cannot create ascent.
         var travel = accepted - Position;
         return new Vector3d(
-            Resolve(_positionDelta.X, travel.X, accepted.X == _requestedPosition.X),
-            Resolve(_positionDelta.Y, travel.Y, accepted.Y == _requestedPosition.Y),
-            Resolve(_positionDelta.Z, travel.Z, accepted.Z == _requestedPosition.Z));
-
-        static Fixed64 Resolve(Fixed64 external, Fixed64 travel, bool unchanged) => unchanged
-            ? external
-            : FixedMath.Clamp(external, FixedMath.Min(Fixed64.Zero, travel), FixedMath.Max(Fixed64.Zero, travel));
+            MotionAcceptance.AcceptedCarry(_positionDelta.X, travel.X, accepted.X == _requestedPosition.X),
+            MotionAcceptance.AcceptedCarry(_positionDelta.Y, travel.Y, accepted.Y == _requestedPosition.Y),
+            MotionAcceptance.AcceptedCarry(_positionDelta.Z, travel.Z, accepted.Z == _requestedPosition.Z));
     }
 
     private bool LeavingSupport(Vector3d accepted, Vector3d external) =>

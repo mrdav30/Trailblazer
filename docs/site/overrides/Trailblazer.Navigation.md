@@ -46,7 +46,9 @@ the pose. Either Navigator owns these steps for its `Turning` module. Direct
 callers can
 [combine independent modules](../guides/NavTurning.md#turn-with-planar-motion)
 or supply their own orientation. Disable `FaceMovement` to keep aiming
-independently of travel.
+independently of travel. Both modules can
+[respond to accepted collision motion](../guides/NavTurning.md#collision-driven-turning)
+and let the host defer that response.
 
 The optional `Trailblazer.Gravitas` assembly adds `GravitasNavigator2D` and
 `GravitasNavigator3D`. Read the

@@ -29,6 +29,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     private readonly NavMotor2D? _motor;
     private readonly NavSteering2D? _steering;
     private readonly NavTurning2D? _turning;
+    private Vector2d _lastTurnTravel;
     private readonly HostMotion? _host;
     private bool _disposed;
     private bool _busy;
@@ -98,7 +99,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         if ((modules & NavigatorModules.Steering) != 0)
             _steering = new NavSteering2D(_actor, initialPose);
         if ((modules & NavigatorModules.Turning) != 0)
-            _turning = new NavTurning2D(context, profile.Mode) { NavigatorOwned = true, CollisionRadius = profile.Radius };
+            _turning = new NavTurning2D(context, profile.Mode, profile.Radius) { NavigatorOwned = true };
 
         var initial = new NavigationMotionResult2D(initialPose, InitialSupport);
         if ((modules & NavigatorModules.Motor) != 0)
@@ -270,6 +271,25 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         CommitPrepared(NavigationPose2D.HorizontalSign(acceptedFacing));
     }
 
+    /// <summary>Reports a collision after commitment using the last accepted movement, excluding carrier travel.</summary>
+    /// <remarks>Does nothing without turning. A paused turn keeps the report until it can evaluate it.</remarks>
+    public void NotifyCollision()
+    {
+        EnsureIdle();
+        _turning?.NotifyCollision(_lastTurnTravel);
+    }
+
+    /// <summary>Reports the accepted displacement that should influence facing, such as a push excluding platform carry.</summary>
+    public void NotifyCollision(Vector2d acceptedDisplacement)
+    {
+        EnsureIdle();
+        _turning?.NotifyCollision(acceptedDisplacement);
+    }
+
+    /// <summary>Enable automatic collision reports for physical clipping of submitted positions or angles.</summary>
+    /// <remarks>Leave false when the host can change a target for reasons other than collision.</remarks>
+    protected virtual bool DetectMotionClipping => false;
+
     private void CommitPrepared(Fixed64 facingSign)
     {
         EnsureAvailable();
@@ -280,9 +300,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             MotionFrame.Epoch.Validate(_context);
             var result = ReadAcceptedMotion(request);
             var rotation = result.Accepted.RotationRadians;
-            var proposed = request.Target.RotationRadians;
-            if (rotation != proposed && PreparedTurnGoal == proposed && IsRepresentedRotationAccepted(rotation))
-                rotation = proposed;
+            bool collision = _turning != null && CheckClipping(request.Target, result.Accepted.Center, ref rotation);
             MotionFrame.Epoch.Validate(_context);
             if (facingSign != Fixed64.Zero && _motor?.GripPrepared != true)
             {
@@ -292,7 +310,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                 else
                     _host!.PreparedFacing = facing;
             }
-            CommitAccepted(request, result, rotation);
+            CommitAccepted(request, result, rotation, collision);
         }
         finally
         {
@@ -302,7 +320,42 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
     }
 
-    private void CommitAccepted(in NavigationMotionRequest2D request, in NavigationMotionResult2D result, Fixed64 rotation)
+    private bool CheckClipping(in NavigationPose2D target, Vector2d center, ref Fixed64 rotation)
+    {
+        bool detect = DetectMotionClipping;
+        if (rotation != target.RotationRadians)
+        {
+            // Custom hosts that opted out expect conversion checks only at a final goal.
+            bool final = PreparedTurnGoal == target.RotationRadians;
+            if (!detect && !final)
+                return false;
+            if (!IsRepresentedRotationAccepted(rotation))
+                return detect;
+            if (final)
+                rotation = target.RotationRadians;
+        }
+        return detect && ClippedInMovementPlane(target.Center, center);
+    }
+
+    private bool ClippedInMovementPlane(Vector2d target, Vector2d accepted) =>
+        _binding.Mode == NavigationMode2D.TopDown ? accepted != target : accepted.X != target.X;
+
+    private Vector2d TurnTravel(Vector2d target, Vector2d accepted)
+    {
+        if (_host?.Carried == true)
+            return default; // Only the host can separate its own carry from propulsion.
+        var travel = accepted - Pose.Center;
+        if (_binding.Mode == NavigationMode2D.SideView)
+        {
+            var carry = _motor?.PreparedCarry.X ?? default;
+            travel.X -= MotionAcceptance.AcceptedCarry(carry, travel.X, accepted.X == target.X);
+            travel.Y = default;
+        }
+        return travel;
+    }
+
+    private void CommitAccepted(in NavigationMotionRequest2D request, in NavigationMotionResult2D result,
+        Fixed64 rotation, bool collision)
     {
         var target = request.Target.Center;
         var accepted = result.Accepted;
@@ -332,6 +385,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             outcome = default;
         }
 
+        if (_turning != null)
+            _lastTurnTravel = TurnTravel(target, accepted.Center);
         MotorNotifications notifications = default;
         if (_motor != null)
         {
@@ -346,6 +401,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             SetHostContact(result);
         }
         _turning?.CommitStep(_binding.Mode == NavigationMode2D.TopDown ? rotation : Facing.X);
+        if (collision)
+            Turning.NotifyCollision(_lastTurnTravel);
         _steering?.AcceptStep(accepted, cell, map, outcome, CurrentMedium != TraversalMedium.Liquid || AdmitsVolume(CurrentMedium, true));
         try
         {
@@ -379,9 +436,10 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     /// <remarks>Use during submission to distinguish an intermediate step from the final orientation.</remarks>
     protected Fixed64? PreparedTurnGoal => _turning?.PreparedGoal;
 
-    /// <summary>Recognizes an exact host representation of a final top-down angle that changed during conversion.</summary>
+    /// <summary>Recognizes the submitted representation of a top-down angle that changed during conversion.</summary>
     /// <remarks>Override only for lossy pose formats. Compare the accepted angle against the submitted representation
-    /// exactly. The accepted pose remains authoritative even when this completes the turn.</remarks>
+    /// exactly. With clipping detection enabled, this can also run on intermediate or idle steps.
+    /// The accepted pose remains authoritative even when this completes the turn.</remarks>
     protected virtual bool IsRepresentedRotationAccepted(Fixed64 acceptedRotation) => false;
 
     private void BeginPrepareFrame()
@@ -493,6 +551,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         }
         _turning?.DiscardStep();
         _turning?.CancelTurn();
+        _lastTurnTravel = default;
         ClearHostSupport();
         if (releaseOccupancy)
             _occupancy.Release(_context.World, this);

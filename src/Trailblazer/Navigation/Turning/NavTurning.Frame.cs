@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System.Runtime.CompilerServices;
-using Chronicler;
 using FixedMathSharp;
 
 namespace Trailblazer.Navigation.Turning;
@@ -14,23 +13,15 @@ namespace Trailblazer.Navigation.Turning;
 /// <content>Stages one voluntary turn and reconciles it with the host's accepted pose.</content>
 public partial class NavTurning
 {
-    // Keep the committed request slots intact until acceptance. Only a new goal
-    // needs staged data. An active turn already owns its target and fraction.
-    private enum Step : byte
-    {
-        None, Idle, Active, Start, Retarget, Aligned, ConsumeCollision, BufferCollision
-    }
-
-    private Step _step;
+    private TurnStep _step;
     private FixedQuaternion _nextTarget;
     private FixedQuaternion _proposal;
-    private bool _preparing;
     private StandaloneTurnFrame _frame;
 
     internal bool NavigatorOwned { get; set; }
 
     /// <summary>Whether a proposal, including an idle step, awaits acceptance or abort.</summary>
-    public bool IsTurnPrepared => _step != Step.None;
+    public bool IsTurnPrepared => _step != TurnStep.None;
 
     /// <summary>
     /// Proposes a voluntary rotation from committed snapshots. Returns the input rotation when idle.
@@ -100,7 +91,7 @@ public partial class NavTurning
     }
 
     private void RequireStandalone() =>
-        ChronicleGuard.ThrowIfTrue(NavigatorOwned || _preparing,
+        ChronicleGuard.ThrowIfTrue(NavigatorOwned || _collision.Evaluating,
             message: "Step standalone turns outside callbacks. Step Navigator-owned turns through the Navigator.");
 
     private void RequireNoProposal() =>
@@ -109,61 +100,73 @@ public partial class NavTurning
 
     internal void Discard()
     {
-        _step = Step.None;
+        _step = TurnStep.None;
     }
 
     internal FixedQuaternion Proposal => _proposal;
 
-    internal bool HasCollision => _isColliding;
+    internal bool HasCollision => _collision.Armed;
 
-    internal bool IsIdle => TargetReached && !HasPendingTurn && !_isColliding;
+    internal bool IsIdle => TargetReached && !HasPendingTurn && !_collision.Armed;
 
     internal void PrepareIdle(in FixedQuaternion rotation)
     {
         _proposal = rotation;
-        _step = Step.Idle;
+        _step = TurnStep.Idle;
     }
 
     // Integrated frames use the motor's existing frame and clock lifetime checks.
     internal void Prepare(in Vector3d position, in Vector3d lastPosition,
-        Vector3d forward, in FixedQuaternion rotation, Vector3d direction, bool explicitFacing)
+        Vector3d forward, in FixedQuaternion rotation, Vector3d direction, bool explicitFacing, bool horizontal = false)
     {
         _proposal = rotation;
         _step = CanTurn
-            ? ChooseStep(position, lastPosition, forward, direction, explicitFacing)
-            : Step.Idle;
+            ? ChooseStep(position, lastPosition, forward, direction, explicitFacing, horizontal)
+            : TurnStep.Idle;
     }
 
-    private Step ChooseStep(in Vector3d position, in Vector3d lastPosition, Vector3d forward,
-        Vector3d direction, bool explicitFacing)
+    private TurnStep ChooseStep(in Vector3d position, in Vector3d lastPosition, Vector3d forward,
+        Vector3d direction, bool explicitFacing, bool horizontal)
     {
         if (TryCheckAlignment(forward, direction, TurnSettings.MinimumTurnDegrees, out bool aligned)
             && (explicitFacing || !aligned))
-            return Settings.AcceptsFrameAim ? Aim(direction, explicitFacing, aligned) : Step.Idle;
+            return Settings.AcceptsFrameAim ? Aim(direction, explicitFacing, aligned) : TurnStep.Idle;
 
         if (!TargetReached)
         {
             Propose(TargetRotation, _requests.ActiveRate);
-            return Step.Active;
+            return TurnStep.Active;
         }
 
         if (_requests.PendingTarget is FixedQuaternion waiting)
         {
             _nextTarget = waiting;
             Propose(waiting, _requests.PendingRate);
-            return Step.Start;
+            return TurnStep.Start;
         }
 
-        return _isColliding ? ConsiderCollision(position - lastPosition, forward) : Step.Idle;
+        return _collision.Armed && Settings.AcceptsFrameAim
+            ? EvaluateTravel(position, lastPosition, forward, horizontal) : TurnStep.Idle;
     }
 
-    private Step Aim(Vector3d direction, bool explicitFacing, bool aligned)
+    private TurnStep EvaluateTravel(in Vector3d position, in Vector3d lastPosition, Vector3d forward, bool horizontal)
+    {
+        var travel = _collision.Travel != default ? _collision.Travel : position - lastPosition;
+        if (horizontal)
+            travel.Y = default;
+        // A vertical-only impact on a walker must not reappear on a later flight.
+        if (travel == default)
+            return horizontal ? TurnStep.ConsumeCollision : TurnStep.Idle;
+        return ConsiderCollision(travel, forward);
+    }
+
+    private TurnStep Aim(Vector3d direction, bool explicitFacing, bool aligned)
     {
         _nextTarget = FixedQuaternion.FromDirection(direction);
         if (aligned)
-            return Step.Aligned;
+            return TurnStep.Aligned;
         Propose(_nextTarget, default);
-        return explicitFacing ? Step.Retarget : Step.Start;
+        return explicitFacing ? TurnStep.Retarget : TurnStep.Start;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -239,46 +242,34 @@ public partial class NavTurning
         return sign < Fixed64.Zero ? -rotation : rotation;
     }
 
-    private Step ConsiderCollision(Vector3d delta, Vector3d forward)
+    private TurnStep ConsiderCollision(Vector3d delta, Vector3d forward)
     {
-        if (delta.MagnitudeSquared < GetCollisionTurnThreshold())
-            return Step.Idle;
+        if (Vector3d.CompareMagnitudeSquared(delta,
+                new Vector3d(_collision.MinimumTravel(FrameRate), default, default)) < 0)
+            return TurnStep.Idle;
 
-        _preparing = true;
-        try
-        {
-            bool allowed = AllowCollisionTurn();
-            if (!NavigatorOwned)
-                _frame.Validate(RequireContext());
-            if (!allowed)
-                return Step.Idle;
-            if (!NeedsTurn(forward, delta))
-                return Step.ConsumeCollision;
+        if (!_collision.Allows(RequireContext(), NavigatorOwned, _frame) || !_collision.Armed || !CanStartAutomaticTurn)
+            return TurnStep.Idle;
+        if (!NeedsTurn(forward, delta))
+            return TurnStep.ConsumeCollision;
 
-            _nextTarget = FixedQuaternion.FromDirection(delta);
-            return Step.BufferCollision;
-        }
-        finally
-        {
-            _preparing = false;
-        }
+        _nextTarget = FixedQuaternion.FromDirection(delta);
+        return TurnStep.BufferCollision;
     }
 
     internal void Accept(in FixedQuaternion accepted)
     {
         var step = _step;
         Discard();
-        if (step == Step.Idle)
+        if (step == TurnStep.Idle)
             return;
 
-        if (step is Step.BufferCollision or Step.ConsumeCollision)
+        if (step != TurnStep.Active)
         {
-            CommitCollision(step);
-            return;
+            _requests.Commit(step, _nextTarget, ref _collision);
+            if (step < TurnStep.Idle)
+                return;
         }
-
-        if (step != Step.Active)
-            ActivateTarget(step);
 
         // Snap only proposals. A host that rejects even the last small step
         // must keep the active target ahead of its successor.
@@ -286,28 +277,10 @@ public partial class NavTurning
             StopTurn();
     }
 
-    private void CommitCollision(Step step)
-    {
-        _isColliding = false;
-        if (step == Step.BufferCollision)
-            _requests.Buffer(_nextTarget, default);
-    }
-
-    private void ActivateTarget(Step step)
-    {
-        if (step == Step.Start)
-            _requests.Start(_nextTarget, _requests.PendingRate);
-        else
-        {
-            _requests.Start(_nextTarget, default);
-            _isColliding = false;
-        }
-    }
-
-    private bool Reached(FixedQuaternion accepted, Step step)
+    private bool Reached(FixedQuaternion accepted, TurnStep step)
     {
         if (accepted == _proposal || accepted == -_proposal)
-            return step == Step.Aligned || _proposal == TargetRotation || _proposal == -TargetRotation;
+            return step == TurnStep.Aligned || _proposal == TargetRotation || _proposal == -TargetRotation;
 
         // A carrier or resolver can independently land on the same orientation.
         return FixedQuaternion.Angle(accepted, TargetRotation) == Fixed64.Zero;

@@ -82,6 +82,7 @@ public abstract partial class Navigator
             stagedMotor = ValidateNestedRecords(chronicler, frameCondition, out stagedTurn, out stagedSteering);
         }
 
+        var lastExternal = _lastExternal;
         Vector3d lastPosition = isLoading ? Vector3d.Zero : _lastPosition;
         FixedQuaternion rotation = isLoading ? FixedQuaternion.Identity : _rotation;
         Vector3d velocity = isLoading ? Vector3d.Zero : _velocity;
@@ -99,6 +100,7 @@ public abstract partial class Navigator
             : _heightmapGrounding;
 
         RecordValues.Look(chronicler, ref lastPosition, "LastPosition", Vector3d.Zero);
+        RecordValues.Look(chronicler, ref lastExternal, "LastExternal", Vector3d.Zero);
         RecordValues.Look(chronicler, ref rotation, "Rotation", FixedQuaternion.Identity);
         RecordValues.Look(chronicler, ref velocity, "Velocity", Vector3d.Zero);
         RecordValues.Look(chronicler, ref speed, "Speed", Fixed64.Zero);
@@ -144,6 +146,7 @@ public abstract partial class Navigator
             _motionConsumed = false;
             _position = position;
             _lastPosition = lastPosition;
+            _lastExternal = lastExternal;
             LastStepOutcome = default;
             _rotation = rotation;
             _velocity = velocity;

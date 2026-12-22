@@ -25,17 +25,9 @@ public partial class NavTurning : IRecordable
 
     private TurnRequests<FixedQuaternion> _requests;
 
-    /// <summary>
-    /// Navigator radius cached so collision auto-turn thresholds can track frame-rate changes.
-    /// </summary>
-    private Fixed64 _radius;
+    private CollisionTurn<Vector3d> _collision;
 
     private TrailblazerWorldContext? _context;
-
-    /// <summary>
-    /// Flag indicating that a collision has occurred and an auto-turn should be considered.
-    /// </summary>
-    private bool _isColliding;
 
     #region Properties
 
@@ -59,7 +51,14 @@ public partial class NavTurning : IRecordable
     /// <summary>
     /// Optional predicate that determines whether an auto-turn is permitted after a collision.
     /// </summary>
-    public Func<bool>? CanTurnOnCollision { get; set; } = null;
+    public Func<bool>? CanTurnOnCollision
+    {
+        get => _collision.Predicate;
+        set => _collision.Predicate = value;
+    }
+
+    /// <summary>Body radius in world units used to filter small collision movements.</summary>
+    public Fixed64 CollisionRadius => _collision.Radius;
 
     #endregion
 
@@ -68,6 +67,7 @@ public partial class NavTurning : IRecordable
     /// </summary>
     public NavTurning(TrailblazerWorldContext context, Fixed64 radius)
     {
+        ChronicleGuard.ThrowIfArgument(radius < Fixed64.Zero, nameof(radius));
         BindContext(context);
         OnInitialize(radius);
     }
@@ -99,14 +99,14 @@ public partial class NavTurning : IRecordable
     /// </summary>
     internal void OnInitialize(Fixed64 radius)
     {
-        _radius = radius;
+        _collision.Radius = radius;
         _requests.Target = FixedQuaternion.Identity;
         CancelTurn();
     }
 
     /// <summary>Updates body-radius thresholds without resetting active turn state.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void UpdateRadius(Fixed64 radius) => _radius = radius;
+    internal void UpdateRadius(Fixed64 radius) => _collision.Radius = radius;
 
     /// <summary>
     /// Advances authoritative rotation toward <see cref="TargetRotation"/>, handling buffered and collision turns.
@@ -123,24 +123,13 @@ public partial class NavTurning : IRecordable
         out FixedQuaternion appliedRotation)
     {
         var proposal = PrepareTurn(position, lastPosition, forward, rotation);
-        bool turning = _step is Step.Active or Step.Start;
+        bool turning = _step is TurnStep.Active or TurnStep.Start;
         appliedRotation = turning ? proposal : FixedQuaternion.Identity;
         Accept(proposal);
         return turning;
     }
 
-    // Recheck after calling the host. It may cancel, pause or submit a higher-priority turn.
-    private bool AllowCollisionTurn() =>
-        (CanTurnOnCollision?.Invoke() ?? true) && _isColliding && CanStartAutomaticTurn;
-
     internal bool CanStartAutomaticTurn => CanTurn && TargetReached && !HasPendingTurn;
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Fixed64 GetCollisionTurnThreshold()
-    {
-        Fixed64 threshold = _radius / FrameRate * Fixed64.Half;
-        return threshold * threshold;
-    }
 
     /// <summary>
     /// Buffers a direction, replacing only the waiting request. Zero directions and tiny changes are ignored.
@@ -175,7 +164,7 @@ public partial class NavTurning : IRecordable
             return;
 
         _requests.Start(FixedQuaternion.FromDirection(targetDirection), fraction);
-        _isColliding = false;
+        _collision.Clear();
         if (aligned)
             StopTurn();
     }
@@ -232,16 +221,28 @@ public partial class NavTurning : IRecordable
     {
         RequireNoProposal();
         _requests.Cancel();
-        _isColliding = false;
+        _collision.Clear();
     }
 
     /// <summary>
-    /// Signals that a collision has occurred and an auto-turn should be evaluated on the next call to <see cref="TrySimulateTurn"/>.
+    /// Arms a standalone turn to sample future position pairs until movement qualifies. For an installed turn, notify the Navigator.
     /// </summary>
     public void NotifyCollision()
     {
+        RequireStandalone();
         RequireNoProposal();
-        _isColliding = true;
+        _collision.Report(default);
+    }
+
+    /// <summary>Reports accepted world-space displacement excluding carry. A zero sample has no heading.</summary>
+    /// <remarks>The latest nonzero report survives pause and veto independently of later motion.</remarks>
+    public void NotifyCollision(Vector3d acceptedDisplacement)
+    {
+        RequireNoProposal();
+        _collision.RequireOutsideCallback();
+        if (acceptedDisplacement == default)
+            return;
+        _collision.Report(acceptedDisplacement);
     }
 
     /// <inheritdoc />
@@ -253,7 +254,8 @@ public partial class NavTurning : IRecordable
         int schemaVersion = 2;
         var requests = _requests;
         bool canTurn = CanTurn;
-        bool isColliding = _isColliding;
+        bool isColliding = _collision.Armed;
+        var travel = _collision.Travel;
         RecordValues.Look(chronicler, ref schemaVersion, "SchemaVersion", 0);
         RecordValues.Look(chronicler, ref requests.ActiveRate, "ActiveInterpolation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref canTurn, "CanTurn", true);
@@ -263,8 +265,11 @@ public partial class NavTurning : IRecordable
         RecordValues.Look(chronicler, ref requests.PendingTarget, "PendingTarget", null);
         RecordValues.Look(chronicler, ref requests.PendingRate, "PendingInterpolation", Fixed64.Zero);
         RecordValues.Look(chronicler, ref isColliding, "IsColliding", false);
+        RecordValues.Look(chronicler, ref travel, "CollisionTravel", Vector3d.Zero);
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            ChronicleGuard.ThrowIfTrue(!isColliding && travel != default,
+                message: "Saved collision travel requires an armed signal.");
             ChronicleGuard.ThrowIfTrue(schemaVersion != 2,
                 message: "Serialized turn schema is missing or unsupported.");
             ValidateOverride(requests.ActiveRate, !requests.TargetReached);
@@ -275,7 +280,8 @@ public partial class NavTurning : IRecordable
             _requests = requests;
             CanTurn = canTurn;
             Settings = settings;
-            _isColliding = isColliding;
+            _collision.Armed = isColliding;
+            _collision.Travel = travel;
         }
     }
 
@@ -286,7 +292,8 @@ public partial class NavTurning : IRecordable
         CanTurn = staged.CanTurn;
         Settings = staged.Settings;
         _requests = staged._requests;
-        _isColliding = staged._isColliding;
+        _collision.Armed = staged._collision.Armed;
+        _collision.Travel = staged._collision.Travel;
     }
 
     private static void ValidateOverride(Fixed64 fraction, bool hasTarget) =>

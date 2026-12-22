@@ -168,4 +168,121 @@ public sealed partial class Navigator2DTests
         Assert.False(turn.HasPendingTurn);
         Assert.False(host.FaceMovement);
     }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void CollisionTurnUsesTheMotorlessHostsAcceptedPushAfterVetoAndRestore(bool memoryPack)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter, modules: NavigatorModules.Turning);
+        var turn = host.Turning;
+        Assert.Equal(Fixed64.Quarter, turn.CollisionRadius);
+        turn.Settings = TurnSettings.Immediate;
+        turn.CanTurn = false;
+        turn.CanTurnOnCollision = () => false;
+        Frame(Vector2d.Forward * Fixed64.Quarter);
+        host.NotifyCollision();
+        Frame(Vector2d.Right);
+        turn.CanTurn = true;
+        Frame(Vector2d.Right);
+        Assert.False(turn.HasPendingTurn);
+        var record = SerializationUtility.SerializeRecord(host, memoryPack);
+        turn.CancelTurn();
+        turn.CanTurnOnCollision = () => true;
+        SerializationUtility.PopulateRecord(host, record, memoryPack);
+        Frame(Vector2d.Right);
+        Assert.True(turn.HasPendingTurn);
+        Frame(Vector2d.Right);
+        Assert.Equal(Fixed64.HalfPi, host.Pose.RotationRadians);
+
+        void Frame(Vector2d center)
+        {
+            context.Simulate();
+            host.PrepareFrameMotion();
+            Assert.Throws<InvalidOperationException>(host.NotifyCollision);
+            host.Accept(center);
+            host.CommitFrameMotion();
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(NavigatorModules.Turning)]
+    [InlineData(NavigatorModules.Motor)]
+    public void CollisionReportExposesNoGoalUntilTheBufferedFrame(NavigatorModules modules)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter, modules: modules);
+        bool installed = modules == NavigatorModules.Turning;
+        if (installed)
+            host.Turning.Settings = TurnSettings.Immediate;
+        host.NotifyCollision(Vector2d.Forward);
+
+        Frame();
+        Assert.Null(host.SubmittedTurnGoal);
+        Assert.Equal(Fixed64.Zero, host.Pose.RotationRadians);
+        Frame();
+        Assert.Equal(installed ? Fixed64.HalfPi : (Fixed64?)null, host.SubmittedTurnGoal);
+        Assert.Equal(installed ? Fixed64.HalfPi : Fixed64.Zero, host.Pose.RotationRadians);
+
+        void Frame()
+        {
+            context.Simulate();
+            host.PrepareFrameMotion();
+            host.Accept(host.Request.Target.Center);
+            host.CommitFrameMotion();
+            context.LateSimulate();
+        }
+    }
+
+    [Fact]
+    public void CollisionTurnRejectsStaleVetoAndOmittedTurningIgnoresReports()
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        using var omitted = new Host(context, default, Fixed64.Quarter, alternateId: true, modules: NavigatorModules.Motor);
+        omitted.NotifyCollision();
+        omitted.NotifyCollision(Vector2d.Forward);
+        host.Turning.Settings = TurnSettings.Immediate;
+        host.NotifyCollision(Vector2d.Forward);
+        host.Turning.CanTurnOnCollision = () =>
+        {
+            Assert.Throws<InvalidOperationException>(host.AbortFrameMotion);
+            context.Reset();
+            return true;
+        };
+        context.Simulate();
+        Assert.Throws<InvalidOperationException>(() => host.PrepareFrameMotion());
+        Assert.False(host.Turning.IsTurnPrepared);
+        Assert.False(host.HasPreparedFrame);
+        Assert.False(host.Turning.HasPendingTurn);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CollisionTurnDetectsPhysicalDeflectionButIgnoresRoundTripConversion(bool deflect)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, default, Fixed64.Quarter) { DetectClipping = true, FaceMovement = false };
+        host.Turning.Settings = TurnSettings.Immediate;
+        int checks = 0;
+        host.Turning.CanTurnOnCollision = () => { checks++; return true; };
+        context.Simulate();
+        host.PrepareFrameMotion(Vector2d.Forward);
+        host.RepresentedRotation = Fixed64.MinIncrement;
+        host.Accept(host.Request.Target.Center, deflect ? Fixed64.Quarter : Fixed64.MinIncrement);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        context.Simulate();
+        host.PrepareFrameMotion();
+        host.Accept(host.Request.Target.Center);
+        host.CommitFrameMotion();
+        context.LateSimulate();
+        Assert.Equal(deflect ? 1 : 0, checks);
+        Assert.Equal(deflect, host.Turning.HasPendingTurn);
+    }
 }

@@ -164,4 +164,44 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(velocity, host.Velocity);
         Assert.False(host.IsGrounded);
     }
+
+    [Fact]
+    public void CollisionTurnUsesReplacedRadiusAndIgnoresMotorlessCarry()
+    {
+        using var context = GuidedStepScene(flat: true);
+        using var host = new PostureHost(context, modules: NavigatorModules.Turning);
+        var compact = new NavigationAgentProfile2D(Profile.Mode, Fixed64.FromFraction(1, 8), default, Profile.MaxStepUp,
+            Profile.MaxDropDown, Profile.MinimumSupportNormalDot, Profile.AllowedMedia, Profile.Capabilities);
+        var push = -Vector2d.Right * (compact.Radius / context.FrameRate * Fixed64.Half);
+        host.NotifyCollision(push);
+        Frame();
+        Assert.False(host.Turning.HasPendingTurn);
+        Assert.Equal(NavigationProfileReplacementStatus.Applied, host.TryReplaceNavigationProfile(compact));
+        Frame();
+        Assert.True(host.Turning.HasPendingTurn);
+        Frame();
+        Assert.Equal(-Vector2d.Right, host.Facing);
+
+        using var rider = new Host(context, modules: NavigatorModules.Turning) { DetectClipping = true };
+        context.Simulate();
+        rider.PrepareHostFrameMotion(default, carried: true);
+        rider.Accept(-Vector2d.Right, Ground);
+        rider.CommitFrameMotion();
+        rider.NotifyCollision();
+        context.LateSimulate();
+        context.Simulate();
+        rider.PrepareFrameMotion();
+        rider.Accept(rider.Pose.Center, Ground);
+        rider.CommitFrameMotion();
+        context.LateSimulate();
+        Assert.False(rider.Turning.HasPendingTurn);
+
+        void Frame()
+        {
+            context.Simulate();
+            host.PrepareFrameMotion();
+            host.CommitFrameMotion();
+            context.LateSimulate();
+        }
+    }
 }

@@ -43,6 +43,7 @@ public abstract partial class Navigator2D : IRecordable
                 ?? new PlanarSteeringRecord { Medium = CurrentMedium, AcceptedMap = _actor.AcceptedMapId };
             bool? faceMovement = loading ? null : FaceMovement;
             byte occupantGroup = OccupantGroupId;
+            var travel = _lastTurnTravel;
             NavMotor2D? motor;
             NavTurning2D? turning;
             HostMotion? host;
@@ -60,6 +61,8 @@ public abstract partial class Navigator2D : IRecordable
                 motor = RecordMotor(chronicler, loading);
                 host = RecordHostMotion(chronicler, loading);
                 turning = RecordTurn(chronicler, loading);
+                if (_turning != null)
+                    RecordValues.Look(chronicler, ref travel, "LastTurnTravel", Vector2d.Zero);
                 if (loading)
                 {
                     ChronicleGuard.ThrowIfTrue(_turning != null && !faceMovement.HasValue,
@@ -91,6 +94,7 @@ public abstract partial class Navigator2D : IRecordable
                     _host.Velocity = host.Velocity;
                 }
                 _turning?.RestoreValidatedTurn(turning!);
+                _lastTurnTravel = travel;
                 _faceMovement = faceMovement.GetValueOrDefault();
                 OccupantGroupId = occupantGroup;
                 _actor.Restore(frame, resolvedMap);

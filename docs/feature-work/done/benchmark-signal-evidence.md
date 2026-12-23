@@ -4,6 +4,103 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-034 - Isolate spatial alignment cost
+
+[Phase 7](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-7-frame-costs)
+measured 3,439 ns per actor without a selector and 3,609 ns with a 5°
+check against `fb4dc169`. That added about 11 µs for 64 walkers and
+increased thread cycles by 4.6%, 5.0%, 7.3% and 3.6% across four pairs.
+The pass-through went from 3,429 to 3,420 ns and default travel from
+3,444 to 3,420 ns. Warm frames allocated 0 B.
+
+Both the selector and the controller's own turn evaluated the angle
+between identical directions. Tracing the callback confirmed that
+accepted forward and requested heading were exactly `Vector3d.Right`.
+
+#### Reproduce the alignment comparison
+
+Build `df8a9cef` and the change with
+`dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`
+and the CI sibling pins at that revision. Use Windows x64, .NET 10.0.16,
+an i7-9700K, cores 6 and 7, tiering and concurrent GC off. Verify each
+loaded assembly against its build. Use thread cycles for paired comparisons
+and report elapsed time separately. Wall time varied under host load.
+
+- Give each walker its own solid A* lane with one step right then one
+  forward. Start facing right with all three modules. Supply flat ground,
+  zero gravity and Fast at 1/4096 unit/s. At 32 Hz each accepted step
+  advances X by 32,768 raw units and stays on the first leg.
+- Bind `SelectGuidedRate` once. Compare no selector, a static pass-through,
+  an instance callback checking for nonzero `Forward` and an instance
+  returning the requested rate only when
+  `NavTurning.IsAligned(Forward, heading, (Fixed64)5)`. Repeat with a
+  quarter-length heading or add 1/16 forward to the selector input.
+  Separately start facing forward and reject each proposed move and turn.
+- Warm 128 frames. Include both context steps, all prepares and all commits.
+  Check poses and proposals outside timing. Reverse case order between
+  samples. Compare medians per launch, then take the median paired change.
+- In a disposable driver load the baseline twice and the candidate once in
+  separate assembly contexts. Run all six load orders across the two cores.
+  Take eight samples of 8,192 actor steps at 64 actors. Use six samples at
+  one actor. An eight-sample solo trial left the straight segment after
+  65,536 steps and failed the progress check. Discard that trial.
+
+#### What the angle check costs
+
+A control normalizing and comparing both vectors took 38 ns. Computing
+their cross product and its length instead took 93 ns. Even `Atan2(0, 1)`
+and degree conversion took 26 ns. These are separate controls. An exact
+match after zero and tolerance validation can bypass all of this work.
+
+The first shortcut reduced the median 64-actor selector premium from
+4.5% to 0.8% in cycles. Separate processes showed a 9.1% full-frame gain,
+but leaving the candidate second in load order gave mixed results
+(−8.2% to +2.3%). Rotating all three builds gave a 6.4% gain.
+However, comparing opposite directions in isolation then cost 1.8% more
+on X and 2.5% more on Z. Normalizing the two value parameters with
+`NormalizeInPlace(out _)` removed that repeatable cost. Merely assigning
+the normalized results to separate locals did not.
+
+#### Final results
+
+Median elapsed ns per actor and paired thread cycle change for complete
+frames at 64 actors. Each row compares the same workload across builds.
+
+| Workload | Baseline | Revised | Cycles |
+| --- | ---: | ---: | ---: |
+| No selector | 3,935 | 3,845 | −3.9% |
+| Pass-through | 3,970 | 3,829 | −4.3% |
+| Read forward | 4,000 | 3,806 | −4.2% |
+| 5° check | 4,141 | 3,838 | −7.5% |
+| 5° at quarter length | 4,217 | 4,052 | −2.8% |
+| 5° with offset | 4,521 | 4,393 | −2.9% |
+| Reject motion and turn | 3,388 | 3,353 | −0.3% |
+
+Within each build, adding the 5° check to ordinary travel cost +4.1%
+then +1.0% in cycles. The pass-through measured +0.2% then +0.9%.
+Across builds the 5° frame improved in all six launches (−12.0% to
+−4.0%). Identical baseline copies varied by −4.0% to +5.5%. One actor
+also improved in all six launches with the check (median −7.6%).
+Ordinary solo travel ranged from −11.4% to +3.8%. Treat the smaller
+control differences as inconclusive.
+
+For isolated 5° calls, warm 65,536 calls and take eight samples of
+65,536 per launch. Comparing Right with itself fell from 120 to 15 ns
+(−87.2% cycles). Opposite directions used 2.2% fewer cycles on X and
+2.1% fewer on Z. A mixed sequence saved 7.0%. Hold Right as the first
+input and cycle the second through Right, quarter-length Right, Right
+with Z offsets of 1/16 then one raw unit, Forward, Left, one raw unit
+of X and (1, 1, 1). All timed cases allocated 0 B on the calling thread.
+
+Warm trajectories and sample-end poses and proposals matched. A separate
+comparison of `IsAligned` and `NeedsTurn` matched in all 11,025 cases
+(35 × 35 directions and nine tolerances). Start with zero, Right, Left,
+Up and Forward. Append (a, a, a), (a, 0, 0) and (1, a, 0) for each raw
+value of a in 1, 2, 64, 256, 65,536, 2³⁰, 2³², 2⁵⁵, `long.MaxValue`
+and `long.MinValue`. Keep repeats. Check the default, 0°, 5°, 90°, 180°,
+181°, the original angle and one raw unit on each side, clamping the
+lower bound at zero.
+
 ### TRB-Benchmark-029 - Isolate top-down occupancy crossings
 
 **Resolved 2026-12-19.** Crossing a cell costs more than moving the

@@ -18,6 +18,23 @@ public class NavTurningTests
         Assert.True(NavTurning.IsAligned(right, right, Fixed64.Zero));
     }
 
+    [Fact]
+    public void ExactAlignmentRequiresADirectionAndDistinguishesSmallOffsets()
+    {
+        Assert.False(NavTurning.IsAligned(Vector3d.Zero, Vector3d.Zero));
+        Assert.False(NavTurning.NeedsTurn(Vector3d.Zero, Vector3d.Zero));
+
+        var diagonal = new Vector3d(3, -4, 5);
+        Assert.True(NavTurning.IsAligned(diagonal, diagonal, Fixed64.Zero));
+        Assert.False(NavTurning.NeedsTurn(diagonal, diagonal, Fixed64.Zero));
+
+        var braking = Vector3d.Right * Fixed64.Quarter;
+        Assert.True(NavTurning.IsAligned(Vector3d.Right, braking, Fixed64.Zero));
+        var offset = braking + Vector3d.Up * Fixed64.Epsilon;
+        Assert.False(NavTurning.IsAligned(Vector3d.Right, offset, Fixed64.Zero));
+        Assert.True(NavTurning.NeedsTurn(Vector3d.Right, offset, Fixed64.Zero));
+    }
+
     private static FixedQuaternion Prepare(NavTurning turn, FixedQuaternion pose) =>
         turn.Simulate(Vector3d.Zero, Vector3d.Zero, pose.Rotate(Vector3d.Forward), pose);
 

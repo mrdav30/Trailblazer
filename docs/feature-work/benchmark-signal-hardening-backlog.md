@@ -22,23 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-034 - Isolate spatial alignment cost
-
-**P3 · Optional policy.** [Phase 7](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-7-frame-costs)
-against `fb4dc169`, pinned sources on Windows x64 .NET 10 Release.
-At 64 spatial walkers, checking `NavTurning.IsAligned(Forward, heading, (Fixed64)5)`
-every frame cost 3,609 ns per actor versus 3,439 ns without a selector.
-That adds about 11 µs per batch with 0 B warm. Four paired launches used
-+4.6%, +5.0%, +7.3% and +3.6% cycles. The pass-through measured 3,429 to
-3,420 ns. Default travel measured 3,444 to 3,420 ns.
-
-Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
-Repeat the Phase 7 straight A* lane with the callback bound once. Compare
-unconditional Fast, a pass-through and a 5° check on the same build. Vary
-headings and braking magnitudes before considering a fast path. Preserve
-exact boundary decisions for non-unit vectors, near-zero angles and wide
-tolerances. Recheck the full frame including the controller's own turn.
-
 ### TRB-Benchmark-036 - Isolate spatial frame cost at 64 actors
 
 **P3 · Inconclusive.** Repeat the [C6 comparison](done/2026-12-22-controller-composition-and-actor-identity-plan.md#cost-comparison)
@@ -114,6 +97,19 @@ for spatial idle and paused top-down movement. Both changed sign on repeat.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-034 - Isolate spatial alignment cost
+
+**Resolved 2026-12-22.** Both the 5° selector and the controller were
+measuring the angle between identical headings. At 64 spatial walkers
+the selector added 4.1% in median thread cycles before the change and
+1.0% after. Skipping identical nonzero headings and normalizing other
+inputs in place reduced full-frame cycles by 7.5% with the selector
+and 3.9% without it. Warm frames allocated 0 B.
+
+Reopen if the [same comparison](done/benchmark-signal-evidence.md#trb-benchmark-034---isolate-spatial-alignment-cost)
+again separates the 5° check from the pass-through or a representative
+turning workload shows a repeatable slowdown.
 
 ### TRB-Benchmark-035 - Restore movement-group order preflight
 

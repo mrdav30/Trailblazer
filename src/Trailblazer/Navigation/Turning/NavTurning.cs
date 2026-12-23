@@ -197,8 +197,16 @@ public partial class NavTurning : IRecordable
             return false;
 
         ChronicleGuard.ThrowIfArgument(tolerance < Fixed64.Zero, nameof(tolerance));
-        forward = forward.Normalized;
-        target = target.Normalized;
+        if (forward == target)
+        {
+            aligned = true;
+            return true;
+        }
+
+        // Normalize the two value parameters in place. The parameterless
+        // overload copies the normalized result back into the vector.
+        forward.NormalizeInPlace(out _);
+        target.NormalizeInPlace(out _);
         var dot = Vector3d.Dot(forward, target);
         // Opposite hemispheres cannot be within the tiny request threshold.
         // A host can supply a wider tolerance, including angles beyond 90 degrees.

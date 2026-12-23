@@ -22,23 +22,7 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-168 — Local ZIP creation depends on the checkout name
-
-**P3 · Open · Confirmed at `500b4128` in Release and ReleaseLean.**
-The [local archive script](../../.assets/scripts/set-version-and-build.ps1)
-uses the checkout directory name as the project name. In a checkout named
-`Trailblazer-review`, it looks under `src/Trailblazer-review/bin` and skips
-ZIP creation for both profiles even when `src/Trailblazer/bin` contains valid outputs.
-NuGet CI uses a separate path.
-
-- **Reproduce** by running the script in a renamed checkout and checking
-  `artifacts/releases`. An isolated path check with GitVersion and build
-  calls stubbed and both `src/Trailblazer/bin/<profile>/net10.0` directories
-  present produced two missing-directory warnings and no ZIPs.
-- **Next** resolve the core project independently of the checkout name and
-  fail on missing output. Verify both target frameworks per profile in a
-  renamed checkout. Check that inherited `UseLocalLsfStack=true` cannot put
-  local assemblies in archives labeled with a release version.
+No open issues.
 
 ## Resolved Issues
 
@@ -56,6 +40,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-168--local-zip-creation-depends-on-the-checkout-name"></a> [TRB-Issue-168 — Local core ZIPs in renamed checkouts](done/issue-evidence.md#trb-issue-168---local-core-zips-in-renamed-checkouts) | Fixed 2026-12-22. The helper stages four package-mode ZIPs. Reopen if a renamed checkout skips a target, includes source-mode dependencies or overwrites development outputs. |
 | <a id="trb-issue-171--align-posture-requests-from-physical-exit-callbacks"></a> [TRB-Issue-171 — Posture requests during physical exit callbacks](done/issue-evidence.md#trb-issue-171---posture-requests-during-physical-exit-callbacks) | Fixed 2026-12-22. Both controllers return `UnsafeLifecycle` for nested replacements. Reopen if a listener can replace the same actor's posture or the guard survives a callback failure. |
 | <a id="trb-issue-170--compare-blocked-direct-only-spatial-steering-across-acquisition-modes"></a> [TRB-Issue-170 — Blocked direct-only spatial steering](done/issue-evidence.md#trb-issue-170---blocked-direct-only-spatial-steering) | Fixed 2026-12-22. Both policies count usable samples toward stuck recovery. Reopen if queued frames consume retries or a periodic slot delays a required retry. |
 | <a id="trb-issue-169--flow-transition-race-can-miss-the-final-stale-check"></a> [TRB-Issue-169 — Flow transition race can miss the final stale check](done/issue-evidence.md#trb-issue-169---flow-transition-race-can-miss-the-final-stale-check) | Fixed 2026-12-22. The test waits for the blocked transition ray and verifies that it ran. Reopen if an earlier stale return can pass or the final branch loses coverage. |

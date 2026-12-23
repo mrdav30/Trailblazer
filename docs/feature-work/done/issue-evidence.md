@@ -245,6 +245,42 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-168 - Local core ZIPs in renamed checkouts
+
+**Fixed 2026-12-22.** The original check at `500b4128` stubbed GitVersion
+and the build. In `Trailblazer-review`, the helper looked under
+`src/Trailblazer-review/bin`, warned twice and produced no ZIPs. Reproduced
+at `cc1d80b1` with real GitVersion and both core builds, redirecting only
+the build target from the solution to the core project. The unmodified
+solution build stopped earlier because published Gravitas 3.0.0 lacked
+the eight-argument `Physics2DSupportQuery` constructor used on `develop`.
+
+Run the [local archive command](../../RELEASING.md#local-core-zips) from
+a renamed clone with `UseLocalLsfStack=true`. The
+[helper](../../../.assets/scripts/set-version-and-build.ps1) now builds
+`src/Trailblazer/Trailblazer.csproj` directly in isolated package mode.
+The separate NuGet workflow still builds and tests the full solution.
+
+Windows and Linux (WSL) each produced four ZIPs under `artifacts/releases`.
+GitVersion 6.4.0 reported `MajorMinorPatch` 3.0.0 and `FullSemVer`
+3.0.0-alpha.88 on this development commit. All ZIPs matched the target
+framework, assembly and file versions (3.0.0.0), commit, XML and symbols.
+The direct dependency versions matched the project pins. All bundled
+dependency DLLs matched the restored NuGet assets byte for byte, including
+MemoryPack.Core in Standard and Chronicler.MemoryPackShim in Lean.
+
+On Windows, the helper preserved all 196 existing core `bin` and `obj`
+files after both sibling-source builds, even with inherited output paths
+and `UseArtifactsIntermediateOutput=false`. A second checkout with spaces
+in its name exercised four separate Lean failures. A forced build error, a
+missing target framework, disabled dependency copying and missing symbols
+each stopped the script, removed staging and preserved the previous ZIPs,
+working directory and caller settings.
+
+Ordinary Windows core builds still produced both NuGet packages and both
+symbol packages. Their framework payloads matched the corresponding build
+outputs. The ZIPs had the same XML and dependency graphs as those builds.
+
 ### TRB-Issue-171 - Posture requests during physical exit callbacks
 
 **Fixed 2026-12-22.** Phase 5C (`d7d425fa`) exposed different outcomes

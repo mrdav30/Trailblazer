@@ -20,7 +20,7 @@
 		<IncludeSymbols>true</IncludeSymbols>
 		<DebugType>portable</DebugType>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
-		<DocumentationFile>bin\$(Configuration)\$(TargetFramework)\Trailblazer.xml</DocumentationFile>
+		<DocumentationFile Condition="'$(ArtifactsPath)' == ''">bin\$(Configuration)\$(TargetFramework)\Trailblazer.xml</DocumentationFile>
 	</PropertyGroup>
 
 	<!-- Output Settings -->
@@ -28,7 +28,7 @@
 		<AssemblyName>Trailblazer</AssemblyName>
 		<RootNamespace>Trailblazer</RootNamespace>
 		<ProjectGuid>{0D2EC1AC-B1A0-4C06-B198-79FAA2B58E97}</ProjectGuid>
-		<OutputPath>bin\$(Configuration)\</OutputPath>
+		<OutputPath Condition="'$(ArtifactsPath)' == ''">bin\$(Configuration)\</OutputPath>
 	</PropertyGroup>
 
 	<!-- NuGet Packaging Metadata -->

@@ -61,12 +61,27 @@ After the NuGet publish, the workflow announces the release through
 [Discord](../.github/workflows/github-releases-to-discord.yml). The release
 channel webhook uses the repository Actions secret `WEBHOOK_URL`.
 
-The [local archive script](../.assets/scripts/set-version-and-build.ps1) uses
-GitVersion and writes ZIPs of the core build outputs under `artifacts/releases`.
-Run it from a checkout named `Trailblazer` with `UseLocalLsfStack=false` and
-check the outputs for both profiles. See
-[the checkout name issue](feature-work/issue-tracker.md#trb-issue-168--local-zip-creation-depends-on-the-checkout-name).
-NuGet is the distribution path for the adapter and its dependency closure.
+## Local core ZIPs
+
+With Git history and tags available and `dotnet-gitversion` on your path, run
+the [archive helper](../.assets/scripts/set-version-and-build.ps1) from the
+repository root. The checkout directory can have any name.
+
+```powershell
+pwsh -File .assets/scripts/set-version-and-build.ps1
+```
+
+The helper builds the core project against NuGet packages even in a
+source-enabled shell. It uses fresh build directories and leaves ordinary `bin`
+and `obj` outputs alone. It stages all four ZIPs before replacing any previous
+archives. If a build or validation fails, fix the reported error before using
+the files in `artifacts/releases`.
+
+Expect `Trailblazer-v<MajorMinorPatch>-<framework>-<profile>.zip` for
+`netstandard2.1` and `net10.0` with both `release` and `releaselean`. Check the
+assembly version, XML, symbols and bundled DLLs against the matching
+`.deps.json`. Use the NuGet workflow above for the Gravitas adapter and
+full-solution release checks.
 
 ## Pages and coverage
 

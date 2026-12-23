@@ -22,23 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-037 - Isolate motorless spatial frame cost
-
-**P3 · Repeated across eight launches.** With only turning installed,
-64 spatial actors accepting intermittent pushes without collision reports
-used 8.13% more cycles at `ea729a78` than at `4a383fb8` (about 70 cycles
-per actor). All eight pairs increased, from +4.3% to +10.7%. The increase
-persisted at `c4baf9ea` (+8.81%, 0 B warm). The
-[all-module idle control](#trb-benchmark-036---isolate-spatial-frame-cost-at-64-actors)
-did not reproduce this pattern.
-
-Repeat the [quiet push comparison](done/benchmark-signal-evidence.md#reproduce-the-retry)
-on Windows x64 .NET 10 Release with pinned siblings and six 32,768-step
-samples. Separate preparation from acceptance. Compare stationary and
-pushed actors, then isolate suggestion and checked addition in
-`PrepareHostMotion` with zero distance and no displacement callback.
-Preserve frame validation, overflow checks and callbacks on zero travel.
-
 ### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
 
 **P3 · Inconclusive.** [Phase 5C](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs),
@@ -63,6 +46,21 @@ for spatial idle and paused top-down movement. Both changed sign on repeat.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-037 - Isolate motorless spatial frame cost
+
+**Resolved 2026-12-23.** A spatial Navigator with no motor was preparing
+a displacement suggestion even when its distance budget guaranteed zero.
+Skipping that calculation saved 5.31% of complete frame cycles for 64
+actors accepting intermittent pushes and 6.25% at rest. Warm frames
+allocated 0 B. Keep guidance sampling, callbacks on zero travel, checked
+addition and frame validation.
+
+The pushed case still costs 2.90% more cycles than `4a383fb8`, which
+skipped the virtual displacement call when no selector was installed.
+Reopen if the [matched comparison](done/benchmark-signal-evidence.md#trb-benchmark-037---isolate-motorless-spatial-frame-cost)
+shows a repeatable increase beyond duplicate variation or a host measures
+a material cost with a nonzero budget.
 
 ### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
 

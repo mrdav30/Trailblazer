@@ -24,8 +24,11 @@ public sealed class StandaloneNavSteeringTests
             Vector3d.Right, Fixed64.One, foot, target));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             NavSteering.SuggestDisplacement(default, -Fixed64.One, foot, null));
+        var distant = new Vector3d(Fixed64.MaxValue, default, default);
+        Assert.Equal(Vector3d.Zero, NavSteering.SuggestDisplacement(Vector3d.Zero, Fixed64.One, foot, distant));
+        Assert.Equal(Vector3d.Zero, NavSteering.SuggestDisplacement(Vector3d.Right, Fixed64.Zero, foot, distant));
         Assert.Throws<OverflowException>(() => NavSteering.SuggestDisplacement(
-            Vector3d.Right, Fixed64.One, foot, new Vector3d(Fixed64.MaxValue, default, default)));
+            Vector3d.Right, Fixed64.One, foot, distant));
     }
 
     private sealed class Vehicle(PathQuery query) : ISteer

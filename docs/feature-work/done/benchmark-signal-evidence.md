@@ -4,6 +4,94 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-037 - Isolate motorless spatial frame cost
+
+#### Separate preparation from acceptance
+
+The [quiet push control](#reproduce-the-retry) for #033 found that
+`ea729a78` used 8.13% more thread cycles than `4a383fb8` (+4.3% to
++10.7% across eight launches, about 70 cycles per actor). At `c4baf9ea`
+the increase was 8.81%. The [idle controller with a motor](#trb-benchmark-036---isolate-spatial-frame-cost-at-64-actors)
+did not reproduce it.
+
+Repeat that control and a stationary variant with 64 turning-only
+Navigators. Call `Simulate()` with no order, no distance and no host
+selector. Accept the proposed rotation and either the current position
+or the alternating push without reporting collisions. Measure complete
+frames. In a separate pass read thread cycles around all 64 prepares and
+all 64 commits.
+
+Build `4a383fb8`, `ea729a78` and `a65e2101` with the latter's pinned
+siblings using the following command.
+
+```powershell
+dotnet build src/Trailblazer/Trailblazer.csproj -c Release -f net10.0 -p:UseLocalLsfStack=true
+```
+
+Use the Windows x64 .NET 10.0.16 setup from #033 with 256 warm
+frames, one discarded batch and six samples of
+32,768 actor steps. Rotate the builds and a duplicate of `4a383fb8`
+over eight launches. Check assembly paths, sibling hashes, accepted poses
+and completed frames.
+
+Against `4a383fb8`, pushed frames at `ea729a78` used 8.70% more cycles.
+Preparation added 70 cycles per actor and acceptance varied by +0.45%.
+Stationary frames added 71 preparation cycles. The same pattern persisted
+at `a65e2101` (+9.18% pushed, +9.48% stationary).
+
+#### Identify the avoidable work
+
+On `a65e2101`, substituting zero for the suggestion saved 5.30% of
+pushed frame cycles. Removing checked addition alone saved 0.55%.
+Removing both saved 6.15%. These diagnostic builds only ran with zero
+travel and no selector. The suggestion already returned zero, but the
+caller still prepared the foot position and approach argument and passed
+the vectors into steering.
+
+Skip that call for a zero budget. Keep the frame stamp, selector, checked
+addition and virtual `AddLocomotionDisplacement` call. A selector can
+supply real travel even when the suggestion is zero. An override can
+observe a zero displacement. Planar `SampleStep` still needs to sample
+guidance at zero distance. Spatial guidance already ran before this check.
+
+#### Verify the zero-budget change
+
+Rotate `a65e2101`, an identical copy, the change and `4a383fb8`. Median
+elapsed times are ns per actor for the complete step. The last three
+columns give paired thread cycle changes against `a65e2101`.
+
+| Accepted motion | Before | After | Complete | Prepare | Commit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Intermittent push | 259.3 | 246.6 | −5.31% | −21.94% | −0.04% |
+| Stationary | 249.3 | 234.4 | −6.25% | −20.80% | +0.27% |
+
+Pushed frames saved 3.0% to 6.4% across launches. Identical builds
+varied from −1.1% to +2.0%. Also bypassing checked addition for zero
+travel gave mixed gains in a separate comparison. Keep one overflow
+check for every result.
+
+The new frames still cost 2.90% and 2.54% more cycles respectively
+than `4a383fb8`. That version skipped virtual displacement dispatch
+without a selector. In a separate diagnostic run, keeping only the
+frame stamp took 147 preparation cycles per actor. Adding the virtual
+zero call took 156. These estimates include code layout effects.
+
+For the following controls, rotate the change and two copies of
+`a65e2101` through all six orders. Check poses, velocity and turn state.
+Every timed sample allocated 0 B on the measured thread.
+
+- At 64 actors, use ordinary `LateSimulate()` with no external push.
+  An explicit zero budget saved 6.27% in complete frames. With no budget
+  argument, passing zero through a selector saved 3.34%. Returning ¼ unit
+  right instead saved 2.99%. With half-strength manual input and a ½-unit
+  budget the change was −0.31%. A unit budget and selector halving the
+  suggestion gave −1.12%. Both moving controls varied across launches.
+- For 64 steering-only actors on separate straight A* legs, use six
+  8,192-step samples. Advancing 1/65,536 unit per frame changed cycles
+  by −0.24% and holding at zero by −0.62%. Both changed sign.
+- For one turning-only actor, use six 16,384-step samples. Changes of
+  −0.71% pushed and −1.30% stationary fell within duplicate variation.
+
 ### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
 
 #### Reproduce the retry

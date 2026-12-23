@@ -55,6 +55,35 @@ public partial class NavigatorTests
     }
 
     [Fact]
+    public void ZeroBudgetStillPreparesTheMotorlessFrameAndForwardsZeroTravel()
+    {
+        var context = TestWorld.Context;
+        var actor = new ReusableNavigator();
+        actor.Activate(context, Flat(), Vector3d.Zero, PathTestFactory.DefaultNavigationProfile,
+            modules: NavigatorModules.Turning);
+        try
+        {
+            actor.ApplyInputTrekRequest(Vector3d.Right);
+            context.Simulate();
+            actor.Simulate();
+            Assert.True(actor.HasPreparedFrame);
+            Assert.Equal(1, actor.ZeroTravelCalls);
+            context.LateSimulate();
+
+            context.Simulate();
+            Assert.Throws<InvalidOperationException>(actor.LateSimulate);
+            actor.AbortFrameMotion();
+            actor.AddPositionDelta(Vector3d.Forward);
+            actor.Simulate(Fixed64.Zero);
+            actor.LateSimulate();
+            context.LateSimulate();
+            Assert.Equal(2, actor.ZeroTravelCalls);
+            Assert.Equal(Vector3d.Forward, actor.Position);
+        }
+        finally { actor.Reset(); }
+    }
+
+    [Fact]
     public void MotorlessManualStepsValidateTravelAndPreserveAnalogInput()
     {
         var context = TestWorld.Context;
@@ -67,6 +96,8 @@ public partial class NavigatorTests
             actor.Initialize(Flat(), NavigatorModules.Turning);
             Assert.Throws<ArgumentOutOfRangeException>(() => actor.Simulate(-Fixed64.One));
             actor.SelectHostDisplacement = _ => new Vector3d(Fixed64.MaxValue, default, default);
+            Assert.Throws<OverflowException>(actor.Simulate);
+            Assert.False(actor.HasPreparedFrame);
             Assert.Throws<OverflowException>(() => actor.Simulate(Fixed64.One));
             actor.SelectHostDisplacement = null;
             actor.ApplyInputTrekRequest(new Vector3d(Fixed64.MaxValue, Fixed64.MaxValue, default));
@@ -514,6 +545,14 @@ public partial class NavigatorTests
         public LocomotionProfile Profile { get; } = LocomotionProfile.CreateCoreOnly();
         public bool FailCreation { get; set; }
         public Action<Action>? OnReplacement { get; set; }
+        public int ZeroTravelCalls { get; private set; }
+
+        public override void AddLocomotionDisplacement(Vector3d displacement)
+        {
+            if (displacement == default)
+                ZeroTravelCalls++;
+            base.AddLocomotionDisplacement(displacement);
+        }
 
         protected override bool TryCommitPhysicalProfileReplacement(NavigationAgentProfile replacement,
             Vector3d replacementRootPosition, Action publishNavigationState, out Exception? notificationException)

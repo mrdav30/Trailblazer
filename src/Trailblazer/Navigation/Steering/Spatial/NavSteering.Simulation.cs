@@ -605,7 +605,9 @@ public partial class NavSteering
         ReleaseNavigationGuidance();
         _targetDirection = Vector3d.Zero;
         ReleaseActor();
-        _currentQuery = null;
+        // Manual input stops steering every frame. Avoid zeroing an already empty PathQuery.
+        if (_currentQuery.HasValue)
+            _currentQuery = null;
         _requestedDestination = Vector3d.Zero;
         _destination = Vector3d.Zero;
         _shouldMove = false;

@@ -178,7 +178,9 @@ public partial class NavSteering
     private void ReleaseNavigationGuidance()
     {
         ApproachTarget = null;
-        PendingTransition = null;
+        // Repeated manual input also comes through here with no instruction to clear.
+        if (PendingTransition.HasValue)
+            PendingTransition = null;
         CancelAcquisition();
         _navigationGuideLease?.Dispose();
         _navigationGuideLease = null;

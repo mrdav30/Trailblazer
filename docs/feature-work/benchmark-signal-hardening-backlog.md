@@ -22,30 +22,25 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
-
-**P3 · Inconclusive.** [Phase 5C](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs),
-Windows x64 .NET 10 Release against `d7d425fa` and the same pinned siblings.
-One spatial Navigator at 32 Hz, `Turning.CanTurn = false`, alternated
-`ApplyInputTrekRequest(facingDirection: ...)` between Right and Left with
-no translation. Four 8,192-step comparisons measured +2.1%, +1.9%, +3.8%
-and +1.2% thread cycles (median elapsed 1,165 to 1,203 ns/frame). At 64
-actors the median cycle delta was −0.5%. Zero warm bytes, identical poses.
-
-With 16,384 steps and reversed process order, paired cycles changed +0.3%,
-+4.8%, +0.3% and +15.2%. Identical binaries gave +0.6% and −2.6%.
-The final full comparison reversed sign between orders. Isolate the direction
-setter, frame validation and disabled turn separately before attributing a
-cost. Repeat complete frames with `UseLocalLsfStack=true`, a pinned thread,
-tiering and concurrent GC off, 128 warm frames and alternating build order.
-Use the same binary on both sides as a noise control. Require an effect
-outside that range and repeat at 64 actors before optimizing. Include the
-[Phase 8 controls](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-8-frame-costs)
-for spatial idle and paused top-down movement. Both changed sign on repeat.
+No open signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
+
+**Resolved 2026-12-23.** The Phase 5C slowdown did not repeat. Manual
+input cleared two large steering values on every frame, even when empty.
+Skipping those writes saved 34.94% of input cycles at one actor. The
+median full-frame change stayed within duplicate variation. At 64
+actors paused frames saved 3.37% and tracking frames 2.46%, with 0 B
+allocated after warmup. Keep cancellation, callbacks and frame checks.
+
+The [matched runs](done/benchmark-signal-evidence.md#trb-benchmark-032---isolate-a-paused-spatial-turn-on-one-actor)
+also found an older idle difference without a map. Reopen if paused
+frames regress beyond duplicate variation at both sizes or a host
+finds the residual idle cost material.
 
 ### TRB-Benchmark-037 - Isolate motorless spatial frame cost
 

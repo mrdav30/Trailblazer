@@ -4,6 +4,133 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
+
+#### Recheck the original signal
+
+In [Phase 5C](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-5c-frame-costs)
+one paused spatial actor took 1,165 → 1,203 ns per frame against
+`d7d425fa`. Four 8,192-step pairs changed thread cycles by +2.1%, +1.9%,
++3.8% and +1.2%. At 64 actors the median was −0.5%. Poses matched and
+warm steps allocated 0 B. Reversing process order at 16,384 steps gave
++0.3%, +4.8%, +0.3% and +15.2%. Identical builds gave +0.6% and −2.6%.
+The final comparison changed sign with order.
+
+Build each revision with the sibling pins from `872606bd`.
+
+```powershell
+dotnet build src/Trailblazer/Trailblazer.csproj -c Release -f net10.0 -p:UseLocalLsfStack=true
+```
+
+- Windows x64, i7-9700K, .NET 10.0.16. Pin each process to one CPU.
+  Disable tiering and concurrent GC. Rotate four assembly contexts over
+  eight launches, checking loaded paths and sibling hashes. Reverse case
+  order between launches and sample order between passes. Check 128 warm
+  frames, discard one batch and take six samples per launch. Report median
+  elapsed ns per actor and median paired changes in thread cycles from
+  per-launch medians.
+- At 32 Hz use one or 64 spatial Navigators with all modules, no grid,
+  flat ground, root `(0, 1, 2i)`, radius ½, height 2, foot offset 1,
+  identity rotation, acceleration 1,024 and speed 8. Set interpolation to
+  32 and `CanTurn = false`. Alternate Right and Left via
+  `ApplyInputTrekRequest(facingDirection: ...)` without translation before
+  each actor's `Simulate()`. Commit all actors with `LateSimulate()`
+  (formerly `CommitFrameMotion()`). Include both context steps. Check
+  every pose, zero velocity and empty turn queues.
+- For spatial idle enable turning and omit orders. For paused top-down
+  use a published solid layer, zero gravity, radius ¼ and speed 4. Alternate
+  Right and Left with Forward and Back aim. Accept the target and check
+  travel of ⅛ each step with unchanged angle.
+
+At 16,384 actor steps per sample, `fd434ad8` against `d7d425fa` changed
+one paused actor by **+0.04%** (−3.1% to +3.2%, identical copies −3.3%
+to +2.2%). At 64 actors and 32,768 steps the change was **−0.61%**.
+The original complete-frame slowdown did not repeat.
+For the [Phase 8 controls](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-8-frame-costs)
+compare `5fb71d10` with `c641f45d` at 8,192 steps for one actor and
+16,384 for 64 actors.
+Spatial idle changed −0.18% and −0.15%, paused top-down +2.46% and
++0.16%. All four changed sign across launches.
+
+#### Separate facing from manual input
+
+Against `d7d425fa`, `872606bd` changed paused frames by +0.52% at one
+actor and +3.15% at 64. The latter fell to +1.16% on a 16,384-step
+repeat. Even idle frames at 64 rose +3.50% and +2.21%. This comparison
+spans changes to frame validation and controller composition.
+[The mapped idle control](#trb-benchmark-036---isolate-spatial-frame-cost-at-64-actors)
+used explicit pose acceptance and did not show the same increase.
+
+Time just the alternating input calls without advancing the world,
+using 16,384 calls per sample at both sizes.
+Against `d7d425fa` the setter cost +10.96% at one actor and +8.36%
+at 64 in Phase 5C, then +34.11% and +13.01% at `872606bd`.
+Use separate diagnostic builds of the latter for 64 actors and
+32,768 actor steps per sample. Change one thing per build.
+
+| Diagnostic change | Paused frame cycles |
+| --- | ---: |
+| Omit facing from the stored request | +0.20% |
+| Call `PrepareIdle` directly | −0.54% |
+| Omit input validation | −0.53% |
+| Omit frame capture and post-prepare validation | −0.54% |
+| Omit the controller's commit check | −2.21% |
+| Omit `StopMove()` on manual input | −7.45% |
+
+At one actor and 16,384 steps, direct idle preparation changed cycles
+by +0.11%, omitting the frame stamp by +0.29% and omitting the stop
+by −0.76%. Each changed sign. These estimates include code layout.
+Keep all three operations.
+A paused turn already skips direction resolution. Frame checks reject
+stale motion. Even an apparently idle steering session can own group
+membership or an arrival policy. Preserve the virtual stop and callbacks.
+
+In a separate pass, read cycles around all 64 inputs, then all prepares
+and all commits. At 16,384 steps per sample, skipping writes to an empty
+`PathQuery?` saved 41 cycles per input. Skipping writes to an empty
+`NavigationTransitionInstruction?` saved 27. Together they saved 69,
+and complete frames used 3.60% fewer cycles. Both are large value types.
+Check `HasValue` at the two writes and leave release order intact.
+
+#### Verify manual input and cancellation
+
+Compare `872606bd` with the two checks, loading each build twice.
+The table reports the first pair of copies across eight launches.
+Use 16,384 steps at one actor and 32,768 at 64. Enable turning to
+track the alternating direction. For the last two controls use 16,384
+steps at 64. Send an empty manual request every frame, or submit a
+prebuilt Solid A\* query one unit right for each actor and cancel it
+with manual facing before acquisition. Check that no query survives.
+
+| Workload | Actors | Before (ns) | After (ns) | Paired cycles |
+| --- | ---: | ---: | ---: | ---: |
+| Input call only | 1 | 51.9 | 33.2 | −34.94% |
+| Paused frame | 1 | 1,137.7 | 1,128.7 | −0.97% |
+| Tracking frame | 1 | 1,526.7 | 1,503.0 | −1.15% |
+| Input call only | 64 | 51.7 | 34.8 | −32.66% |
+| Paused frame | 64 | 543.0 | 526.5 | −3.37% |
+| Tracking frame | 64 | 885.5 | 866.1 | −2.46% |
+| Empty manual request | 64 | 550.4 | 535.1 | −3.25% |
+| Cancel a fresh query | 64 | 673.5 | 657.2 | −1.92% |
+
+Single-actor paused frames varied from −5.9% to +0.5% against duplicate
+variation of −5.3% to +4.4%. The input saving is clear. The complete
+single-actor gain is uncertain. At 64 actors the eight primary comparisons
+saved 2.9% to 5.2% on paused frames, versus identical-build changes of
+−2.2% to +1.8%. Comparing the second copies gave −0.46% at one actor
+and −3.50% at 64 (−4.9% to −2.5%). All warm samples allocated **0 B**
+and poses matched. The held-action test checks that the stop callback
+runs once and sees both values cleared.
+
+A final 64-actor repeat gave −3.46% paused and −0.13% idle against
+`872606bd`. Against `d7d425fa` the same build was −1.65% paused but
++2.18% idle (about 8 ns per actor). On `872606bd` the two diagnostic
+frame-check omissions above saved 1.39% and 2.15% separately on idle
+frames. These costs overlap and cannot establish the source of the
+historical difference. Keep the lifetime checks. If idle time becomes
+material, compare mapped and unmapped actors on the same revision with
+both acceptance paths before changing validation.
+
 ### TRB-Benchmark-037 - Isolate motorless spatial frame cost
 
 #### Separate preparation from acceptance

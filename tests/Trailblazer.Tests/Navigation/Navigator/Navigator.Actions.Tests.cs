@@ -111,6 +111,44 @@ public partial class NavigatorTests
         finally { actor.Reset(); }
     }
 
+    [Fact]
+    public void RepeatedManualFacingCancelsAHeldActionOnceWhileTurningIsPaused()
+    {
+        var context = TestWorld.Context;
+        var (start, end, _) = PublishTransitionGraph();
+        var actor = new TestNavigator();
+        try
+        {
+            var action = HoldAction(actor, start, end, NavigatorModules.All, PathAlgorithm.AStar);
+            actor.ConstrainTestMotionToSurface(start.Y);
+            actor.Turning!.CanTurn = false;
+            var rotation = actor.Rotation;
+            var steering = actor.Steering!;
+            Assert.NotNull(steering.CurrentQuery);
+            int stops = 0;
+            steering.Events.OnStopMove += () =>
+            {
+                Assert.Null(steering.CurrentQuery);
+                Assert.Null(actor.PendingTransition);
+                stops++;
+            };
+
+            foreach (var facing in new[] { Vector3d.Right, Vector3d.Left })
+            {
+                context.Simulate();
+                actor.ApplyInputTrekRequest(facingDirection: facing);
+                Assert.Equal(1, stops);
+                Assert.Equal(NavigationGuideStatus.Stale, actor.CompletePendingTransition(action));
+                actor.Simulate();
+                actor.LateSimulate();
+                context.LateSimulate();
+                Assert.Equal(rotation, actor.Rotation);
+                Assert.Equal(start, actor.FootPosition);
+            }
+        }
+        finally { actor.Reset(); }
+    }
+
     private static NavigationTransitionInstruction HoldAction(TestNavigator actor, Vector3d start, Vector3d end,
         NavigatorModules modules, PathAlgorithm algorithm)
     {

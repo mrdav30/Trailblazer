@@ -213,7 +213,8 @@ latest accepted state to `Simulate` each fixed frame. The host limits and
 resolves movement. If an external effect changes the medium outside an action,
 start a new trek from that state.
 
-A motorless host can call
+A motorless host can [resolve an order](NavMotor.md#configure-move-speeds) with
+`var speed = speeds.Resolve(escort);` and call
 `NavSteering.SuggestDisplacement(heading, speed * context.DeltaTime, foot, steering.ApproachTarget)`.
 The result is world travel for this frame. The host still checks clearance. Read
 `ApproachTarget` from the **same** heading call. Limit controlled travel to that
@@ -429,12 +430,12 @@ commits can bring the threshold back to zero.
 
 ## Periodic Line-Of-Sight Rechecks
 
-If a crowd starts moving together, its periodic visibility checks can all
-fall on the same frame. Give each actor a stable slot to spread that work.
-For example, 64 actors numbered 0 through 63 can share 16 slots. During
+If a crowd starts moving together, its periodic visibility checks can all fall
+on the same frame. Give each actor a stable slot to spread that work. For
+example, 64 actors numbered 0 through 63 can share 16 slots. During
 uninterrupted travel, four actors recheck per frame and each actor still
-rechecks every 16 frames. Increasing the interval instead would delay
-discovery of a route change.
+rechecks every 16 frames. Increasing the interval instead would delay discovery
+of a route change.
 
 `ConfigurePathRechecks(int intervalFrames, int? phase = null)` replaces the
 complete periodic-recheck configuration atomically. `PathRecheckCooldownFrames`

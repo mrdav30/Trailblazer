@@ -2,6 +2,7 @@ using System;
 using FixedMathSharp;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -86,7 +87,8 @@ public sealed class GravitasNavigator3DWaterTests
             waterSurface: root => root.Z > world.StartRoot.Z ? world.StartRoot.Y + Fixed64.One : null);
         var navigator = actor.Navigator;
         var motor = navigator.Motor!;
-        motor.Handler.Move.MaxFastSpeed = motor.Handler.Move.MaxSidewaysSpeed = Fixed64.One;
+        motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum(Fixed64.One);
+        motor.Handler.Move.MaxSidewaysSpeed = Fixed64.One;
         motor.Handler.Water!.MaxWaterAcceleration = (Fixed64)4;
 
         navigator.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Fast, isRequestingSwim: true);

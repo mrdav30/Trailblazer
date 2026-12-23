@@ -96,14 +96,13 @@ motor.LateSimulate(new NavigationMotionResult2D(
 context.LateSimulate();
 ```
 
-Here the actor requests half speed. Apply `WithRate` to a fresh request each
-frame. With no rate override, even `default(TrekRequest2D)` uses Fast. Slow
-selects one fifth of the configured maximum, Moderate half and Fast the full
-speed. Half stick at Moderate requests one quarter of the maximum. Stationary
-asks the actor to stop steering. A moving swimmer can still coast or rise under
-buoyancy. A side-view flyer may need more thrust to offset gravity. A stationary
-climber holds the grip and a mantle already underway continues toward its
-cleared exit.
+Here the actor requests [its Moderate pace](#configure-move-speeds). Apply
+`WithRate` to a fresh request each frame. With no rate override, even
+`default(TrekRequest2D)` uses Fast. Half stick requests half the selected speed.
+Stationary asks the actor to stop steering. A moving swimmer can still coast or
+rise under buoyancy. A side-view flyer may need more thrust to offset gravity. A
+stationary climber holds the grip and a mantle already underway continues toward
+its cleared exit.
 
 `request.Target` contains an absolute center in world units and a rotation in
 radians. `motor.Pose` and `motor.Velocity` describe committed motion. Velocity
@@ -223,8 +222,9 @@ var frameRequest = new TrekRequest
 
 Choose the rate explicitly. A new spatial request defaults to Stationary. Flight
 and swimming use the actor's slow or moderate Move speed relative to its fast
-speed, including vertical steering. Set Fast for full thrust. The medium and
-installed modules determine which controls apply.
+speed, including vertical steering. With all three Move presets at zero, a
+moving rate still requests full thrust in these two modes. Planar flight and
+swimming use the standard proportions of their own maximum.
 
 For a vehicle that must turn before it can drive sideways, set
 `motor.Handler.Move.MaxSidewaysSpeed` to zero. A diagonal command keeps its
@@ -474,6 +474,52 @@ horizontal climb detach must add outward travel instead. It grants no upward
 hold. A breach needs an accepted exit from Liquid into Gas.
 [Gravitas](Gravitas.md#one-fixed-frame) resolves all actors together.
 
+## Configure Move speeds
+
+Give a guard and a penguin the same Moderate order. The guard can aim for 5
+units per second while the penguin aims for 2. Choose the speeds once at setup.
+A host can share the same immutable set across actors and dimensions.
+
+```csharp
+using FixedMathSharp;
+using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
+
+var guard = new TrekSpeeds(Fixed64.Two, (Fixed64)5, (Fixed64)9);
+var penguin = new TrekSpeeds(Fixed64.One, Fixed64.Two, (Fixed64)3);
+
+var spatial = LocomotionProfile.CreateDefault();
+spatial.Move.Speeds = guard;
+var topDown = NavigationMotorSettings2D.TopDownWithSpeeds(guard);
+var sideView = NavigationMotorSettings2D.SideViewWithSpeeds(penguin);
+```
+
+Choose nonnegative speeds with Slow ≤ Moderate ≤ Fast. Equal speeds are valid. A
+zero preset supplies no ground propulsion, even in reverse. Spatial actors still
+have separate sideways and backward limits for moving presets. Acceleration,
+slope and collision response can change the accepted speed.
+
+- For one maximum, use `TrekSpeeds.FromMaximum(maximum)` or the existing planar
+  `TopDown(maximum)` and `SideView(maximum)` factories. Slow is about 20%,
+  Moderate 50% and Fast 100%. To preserve custom proportions instead,
+  `guard.ScaleTo((Fixed64)18)` gives 4, 10 and 18.
+- `TrekSpeeds.Default` supplies the spatial defaults of 0.1, 0.25 and 0.5.
+  `default(TrekSpeeds)` is all zero. Give it explicit speeds to start moving.
+- Retune spatial Move between traversals. For a planar actor, replace the
+  [profile between frames](#setup-and-locomotion-profiles). The new set applies
+  the next time the motor selects a speed.
+
+Motor requests and guided selectors take a named `TrekRate`. A host computing
+its own travel can also resolve a `TrekSpeed` directly. For example, the same
+escort request below gives the guard 3.5 and the penguin 3, capped at Fast.
+These values are in units per second, before applying input or the timestep.
+
+```csharp
+var escort = TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(7, 2));
+var guardSpeed = guard.Resolve(escort);
+var penguinSpeed = penguin.Resolve(escort);
+```
+
 ## Share tuning across actors
 
 Keep one template per setup. Call `CreateForActor()` once for each motor or
@@ -492,7 +538,7 @@ var spatial =
     LocomotionProfile.CreateDefault();
 var patrol = spatial.CreateForActor();
 var guard = spatial.CreateForActor();
-guard.Move.MaxFastSpeed = new Fixed64(6);
+guard.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)6);
 ```
 
 Each copy starts with the template's installed kinds, built-in tuning and
@@ -573,7 +619,7 @@ controller again. If physics failed, follow the
 Public modules are available through `Handler`, for example:
 
 ```csharp
-motor.Handler.Move.MaxFastSpeed = new Fixed64(6);
+motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)6);
 motor.Handler.Jump!.BaseJumpHeight = new Fixed64(2);
 motor.Handler.Water!.BuoyancyFactor = Fixed64.One;
 ```

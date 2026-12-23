@@ -64,7 +64,8 @@ public readonly struct TrekRequest2D
     public TrekRate Rate => _rate ?? TrekRate.Fast;
 
     /// <summary>Scales voluntary Move, flight and swim speed for this frame without overriding guidance.</summary>
-    /// <remarks>Slow uses one fifth of maximum speed and Moderate uses half. Stationary requests zero speed.
+    /// <remarks>Move uses the configured presets. With a single maximum, Slow uses about one fifth
+    /// and Moderate uses half. Stationary requests zero speed.
     /// Gravity, buoyancy, carrier travel and authored action targets remain independent.</remarks>
     public TrekRequest2D WithRate(TrekRate rate)
     {

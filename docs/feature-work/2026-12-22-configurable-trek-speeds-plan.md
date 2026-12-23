@@ -1,6 +1,6 @@
 # Configurable Trek Speeds
 
-**T1 complete. T2 is next.**
+**T1 and T2 complete. T3 is next.** See [current setup and examples](../site/guides/NavMotor.md#configure-move-speeds).
 
 Give a guard, a truck and a penguin the same Moderate order.
 Each actor should move at its own pace. The penguin should keep the order
@@ -412,22 +412,70 @@ top-down guided step independent of speed design.
 
 ## T2 — Introduce shared speed configuration and intent
 
-1. Implement the reviewed `TrekSpeeds` and `TrekSpeed` contracts at the
-   common motor boundary. Reuse the existing selection math. Keep named
-   requests unresolved until the active locomotion is known. Preserve
-   one-maximum factories and a valid stationary planar profile.
-2. Validate nonnegative presets and numeric input. Allow equal speeds
-   and zero. Check independently edited and unordered spatial fields before
-   enforcing ordering. Reject invalid configuration and overflow before
-   changing live state. Cover one raw unit, a non-divisible maximum and
-   the largest supported inputs.
-3. Keep one authoritative set per configured source. Ensure replacements,
-   actor copies and installed handlers agree. Avoid deriving ratios from
-   rounded preset values when that changes existing fixed-point results.
-   Keep the ordinary Fast path free of division.
+The [shared set](../../src/Trailblazer/Navigation/Motor/Trek/TrekSpeeds.cs)
+owns selection for ground movement and planar guide budgets. The spatial
+Move module and planar settings each store one immutable set. A host can
+resolve [named or numeric intent](../../src/Trailblazer/Navigation/Motor/Trek/TrekSpeed.cs)
+directly. Keep requests and selectors on `TrekRate` until T3 can move
+the whole order, including omission, guided persistence and replay.
+
+- Preserve the exact rounded Slow ratio of 858993460 raw units on the
+  one-maximum path. `ScaleTo` uses a fused product and division on the
+  authored set. Nonnegative ordered inputs bound each result by the new
+  maximum. [Boundary tests](../../tests/Trailblazer.Tests/Navigation/Motor/Core/TrekSpeed.Tests.cs)
+  include one raw unit, 9, equal speeds, zero and the largest value.
+- Zero ground speed now blocks reverse propulsion even with a positive
+  backward limit. T3 still owns nonzero directional limits. The flight
+  fallback test previously set Fast to zero below 2/5. It now uses an
+  ordered all-zero set. T4 retires the spatial flight and swim dependency
+  on Move, including the full-thrust fallback on zero Fast.
+- [Rebuild and recreate snapshots](../MIGRATION.md#configure-move-speeds-as-a-set).
+  A required speed schema distinguishes old spatial records even when
+  every preset was written. A planar restore checks the full set against
+  its installed profile. Standalone Move stages the whole record before
+  updating live state.
+
+### T2 measurements
+
+Compared with `65d1210e` on the [T1 setup](#t1-measurements) and identical
+CI pins. All 284 ordinary ground samples matched exactly. A separate
+32 Hz host at rest with default lateral and reverse limits, zero Slow and
+full Backward input reproduced a raw Z step of −20,132,659 on the baseline.
+Both [direct and composed](../../tests/Trailblazer.Tests/Navigation/Motor/Core/SidewaysSpeed.Tests.cs)
+ground movement now stay at rest. The guide examples and reverse check
+ran against both target assemblies in both profiles on .NET 10.
+
+Warm the motor host for 128 frames, discard one batch, then measure seven batches of
+32,768 actor steps per launch. Alternate baseline and candidate in eight
+paired launches with the same affinity. The table gives median ns per
+actor for 64 actors, including both world steps. All warm cases at 1 and
+64 actors allocated 0 B and matched final positions.
+
+| Work | Top-down | Side-view | Spatial |
+| --- | ---: | ---: | ---: |
+| Fast | 179 → 178 | 230 → 225 | 476 → 476 |
+| Alternate Fast and Moderate | 182 → 177 | 235 → 226 | 493 → 488 |
+
+An initial switch showed a 1.4% top-down Fast cycle increase on a repeat.
+Checking Fast first removed that signal. Spatial Fast varied in both
+directions. Treat small differences as inconclusive. On .NET 10 x64,
+grouping the planar fields limited the settings increase to 32 → 40 B,
+reflected in the enclosing profile at 96 → 104 B. Accepted the 8 B of
+inline storage to keep all three independent values. Actor copies used
+the same 96 / 216 / 1,752 B as T1 and prebuilt replacements used 0 B.
+Refresh [038 and 039](benchmark-signal-hardening-backlog.md#active-signals)
+against matching controls before optimizing either workload.
+
+Windows and Linux passed 4,862 core and 263 adapter tests in Release,
+4,636 and 240 in ReleaseLean, with full raw coverage in all four lanes.
+Moving limit validation into Move reduced the reported complexity of
+`Navigator.ValidateNestedRecords` from 22 to 10.
 
 ## T3 — Integrate orders, actor effects and facing
 
+- Move both request types, direct guidance, selectors, controller and
+  adapter entry points and saved orders to `TrekSpeed` together. Follow
+  [T1.1](#t11--where-the-order-lives) for omission and persistent orders.
 - Use the same resolution in manual and guided calls. Apply analog magnitude,
   directional constraints, effects, acceleration and timestep conversion
   once. Check the planned route budget and motor proposal at a corner.

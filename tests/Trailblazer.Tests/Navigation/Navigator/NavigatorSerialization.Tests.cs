@@ -627,8 +627,7 @@ public class NavigatorSerializationTests : IDisposable
         Fixed64 avoidFactor = shellSteering.AvoidFactor;
         TurnSettings turnSettings = shellTurning.Settings;
         MoveLocomotion move = shellMotor.Handler.Move;
-        Fixed64 maxSlowSpeed = move.MaxSlowSpeed;
-        Fixed64 maxModerateSpeed = move.MaxModerateSpeed;
+        TrekSpeeds speeds = move.Speeds;
         Fixed64 maxSidewaysSpeed = move.MaxSidewaysSpeed;
         Fixed64 maxBackwardsSpeed = move.MaxBackwardsSpeed;
         Fixed64 maxGroundAcceleration = move.MaxGroundAcceleration;
@@ -647,8 +646,7 @@ public class NavigatorSerializationTests : IDisposable
         shellSteering.GroupFactor.Should().Be(groupFactor);
         shellSteering.AvoidFactor.Should().Be(avoidFactor);
         shellTurning.Settings.Should().Be(turnSettings);
-        move.MaxSlowSpeed.Should().Be(maxSlowSpeed);
-        move.MaxModerateSpeed.Should().Be(maxModerateSpeed);
+        move.Speeds.Should().Be(speeds);
         move.MaxSidewaysSpeed.Should().Be(maxSidewaysSpeed);
         move.MaxBackwardsSpeed.Should().Be(maxBackwardsSpeed);
         move.MaxGroundAcceleration.Should().Be(maxGroundAcceleration);
@@ -1061,7 +1059,7 @@ public class NavigatorSerializationTests : IDisposable
         NavMotor targetMotor = TestRequire.NotNull(target.Motor);
         targetSteering.WaypointTolerance = (Fixed64)0.33f;
         targetTurning.Settings = TurnSettings.AngularSpeed(Fixed64.FromFraction(72, 100));
-        targetMotor.Handler.Move.MaxFastSpeed = (Fixed64)8;
+        targetMotor.Handler.Move.Speeds = new TrekSpeeds((Fixed64)2, (Fixed64)5, (Fixed64)8);
 
         var position = source.Position;
         source.Reset();
@@ -1073,7 +1071,7 @@ public class NavigatorSerializationTests : IDisposable
         target.OccupantGroupId.Should().Be(1);
         targetSteering.WaypointTolerance.Should().Be((Fixed64)0.33f);
         targetTurning.Settings.Should().Be(TurnSettings.AngularSpeed(Fixed64.FromFraction(72, 100)));
-        targetMotor.Handler.Move.MaxFastSpeed.Should().Be((Fixed64)8);
+        targetMotor.Handler.Move.Speeds.Should().Be(new TrekSpeeds((Fixed64)2, (Fixed64)5, (Fixed64)8));
     }
 
     [Theory]
@@ -1497,7 +1495,7 @@ public class NavigatorSerializationTests : IDisposable
         var platform = TestRequire.NotNull(motor.Handler.Platform);
 
         motor.Handler.IsInControl = false;
-        motor.Handler.Move.MaxFastSpeed = (Fixed64)1.75f;
+        motor.Handler.Move.Speeds = new TrekSpeeds(Fixed64.Quarter, Fixed64.Half, Fixed64.FromFraction(7, 4));
         motor.Handler.Move.FrameVelocity = new Vector3d(1, 2, 3);
 
         jump.MaxJumpCount = 2;
@@ -1629,7 +1627,7 @@ public class NavigatorSerializationTests : IDisposable
 
         actualHandler.Move.IsEnabled.Should().Be(expectedHandler.Move.IsEnabled);
         actualHandler.Move.FrameVelocity.Should().Be(expectedHandler.Move.FrameVelocity);
-        actualHandler.Move.MaxFastSpeed.Should().Be(expectedHandler.Move.MaxFastSpeed);
+        actualHandler.Move.Speeds.Should().Be(expectedHandler.Move.Speeds);
 
         actualJump.IsJumping.Should().Be(expectedJump.IsJumping);
         actualJump.IsHoldingJump.Should().Be(expectedJump.IsHoldingJump);

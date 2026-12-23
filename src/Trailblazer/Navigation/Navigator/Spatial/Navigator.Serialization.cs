@@ -246,16 +246,6 @@ public abstract partial class Navigator
             // Installed kinds come from the record. The host factory may return live actor modules.
             var motor = new NavMotor(context, frameCondition);
             RecordDeep.Look(chronicler, ref motor, "Motor");
-            ChronicleGuard.ThrowIfTrue(
-                motor.Handler.Move.MaxSlowSpeed < Fixed64.Zero
-                || motor.Handler.Move.MaxModerateSpeed < Fixed64.Zero
-                || motor.Handler.Move.MaxFastSpeed < Fixed64.Zero
-                || motor.Handler.Move.MaxSidewaysSpeed < Fixed64.Zero
-                || motor.Handler.Move.MaxBackwardsSpeed < Fixed64.Zero
-                || motor.Handler.Move.MaxGroundAcceleration < Fixed64.Zero
-                || motor.Handler.Move.MaxAirAcceleration < Fixed64.Zero,
-                message: "Serialized movement limits must be non-negative.");
-
             // An absent Motor preserves the shell. A present but inactive motor would
             // leave an active Navigator unable to prepare any subsequent traversal.
             if (!motor.Handler.HasLoadedRecord)

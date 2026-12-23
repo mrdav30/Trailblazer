@@ -508,7 +508,7 @@ public sealed class NavMotorApproachTests : IDisposable
     private static void ConfigureMovement(MockMotorAgent agent)
     {
         MoveLocomotion move = agent.Motor.Handler.Move;
-        move.MaxSlowSpeed = move.MaxModerateSpeed = move.MaxFastSpeed = (Fixed64)8;
+        move.Speeds = new TrekSpeeds((Fixed64)8, (Fixed64)8, (Fixed64)8);
         move.MaxSidewaysSpeed = move.MaxBackwardsSpeed = (Fixed64)8;
         move.MaxGroundAcceleration = move.MaxAirAcceleration = (Fixed64)1024;
         move.WaterDragFactor = Fixed64.Zero;

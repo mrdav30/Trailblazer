@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 16;
+    private const int RecordSchemaVersion = 17;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -173,14 +173,14 @@ public sealed partial class NavMotor2D : IRecordable
         var settings = Handler.Profile.Settings;
         int kinds = (int)Handler.InstalledKinds;
         var (mode, capabilities, normal) = (Mode, _capabilities, _minimumSupportNormalDot);
-        var (speed, jump, jumps) = (settings.MoveSpeed, settings.JumpSpeed, settings.MaxJumpCount);
+        var (jump, jumps) = (settings.JumpSpeed, settings.MaxJumpCount);
         RecordValues.Look(chronicler, ref kind, "Kind", null);
         RecordValues.Look(chronicler, ref schema, "SchemaVersion", 0);
         RecordValues.Look(chronicler, ref kinds, "InstalledKinds", 0);
         RecordValues.Look(chronicler, ref mode, "Mode", default);
         RecordValues.Look(chronicler, ref capabilities, "Capabilities", TraversalCapability.None);
         RecordValues.Look(chronicler, ref normal, "MinimumSupportNormalDot", Fixed64.Zero);
-        RecordValues.Look(chronicler, ref speed, "MoveSpeed", Fixed64.Zero);
+        var speeds = settings.Speeds.Record(chronicler);
         RecordValues.Look(chronicler, ref jump, "JumpSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref jumps, "MaxJumpCount", 0);
 
@@ -190,7 +190,7 @@ public sealed partial class NavMotor2D : IRecordable
                 message: "Serialized NavMotor2D kind or schema is unsupported.");
             ChronicleGuard.ThrowIfTrue(kinds != (int)Handler.InstalledKinds
                 | !(mode, capabilities, normal).Equals((Mode, _capabilities, _minimumSupportNormalDot))
-                | !(speed, jump, jumps).Equals((settings.MoveSpeed, settings.JumpSpeed, settings.MaxJumpCount)),
+                | speeds != settings.Speeds | jump != settings.JumpSpeed | jumps != settings.MaxJumpCount,
                 message: "Serialized NavMotor2D must exactly match the configured mode, capabilities, and tuning.");
         }
     }

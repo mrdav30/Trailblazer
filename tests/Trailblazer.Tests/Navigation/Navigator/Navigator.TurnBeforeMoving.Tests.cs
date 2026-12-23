@@ -2,6 +2,7 @@ using System;
 using FixedMathSharp;
 using GridForge.Grids;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
@@ -49,7 +50,8 @@ public partial class NavigatorTests
             {
                 var move = actor.Motor!.Handler.Move;
                 move.MaxGroundAcceleration = (Fixed64)512;
-                move.MaxFastSpeed = move.MaxSidewaysSpeed = (Fixed64)4;
+                move.Speeds = TrekSpeeds.FromMaximum((Fixed64)4);
+                move.MaxSidewaysSpeed = (Fixed64)4;
                 actor.SelectGuidedRate = (heading, rate) =>
                 {
                     Assert.Equal(TrekRate.Fast, rate);

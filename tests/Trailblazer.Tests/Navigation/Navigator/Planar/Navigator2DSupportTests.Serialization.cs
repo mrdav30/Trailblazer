@@ -263,7 +263,7 @@ public sealed partial class Navigator2DSupportTests
         root.GetProperty("Turning").GetProperty("PlanarTurnSchemaVersion").GetInt32().Should().Be(2);
         root.GetProperty("FaceMovement").GetBoolean().Should().BeTrue();
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(16);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(17);
         motor.TryGetProperty("Turning", out _).Should().BeFalse();
         motor.TryGetProperty("FaceMovement", out _).Should().BeFalse();
         motor.TryGetProperty("TurnRateRadians", out _).Should().BeFalse();
@@ -519,6 +519,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 13, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 14, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 15, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 16, "Motor", "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Turning"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "FaceMovement"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Turning", "PlanarTurnSchemaVersion"),
@@ -529,7 +530,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Motor", "Fall", "ControlledDescentControlMultiplier"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, "Trailblazer.Navigator2D", "Motor", "Kind"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack,
-                host.Motor!.Handler.Profile.Settings.MoveSpeed + Fixed64.One, "Motor", "MoveSpeed"),
+                host.Motor!.Handler.Profile.Settings.MoveSpeed + Fixed64.One, "Motor", "MaxFastSpeed"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, Fixed64.One, "Motor", "Rotation"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, -1, "Motor", "CarrierId"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, (NavigationAcquisitionMode)127, "AcquisitionMode"),

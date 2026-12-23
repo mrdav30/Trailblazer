@@ -22,6 +22,12 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
+Both open measurements predate [configurable speeds](2026-12-22-configurable-trek-speeds-plan.md#t2--introduce-shared-speed-configuration-and-intent).
+Keep the original comparisons for provenance. Before optimizing either path,
+rerun its paired control on the same current build with matching speed sets,
+accepted travel and actor counts. Ordinary motor timings alone cannot
+establish the cost of guidance or a zero-width approach.
+
 ### TRB-Benchmark-038 - Isolate top-down guided step cost
 
 **P2 · Baseline signal at `2ecf78f1`.** The [T1 probes and commands](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)

@@ -28,21 +28,6 @@ public class MoveLocomotion : LocomotionModule
     public static readonly Fixed64 VelocityEpsilon = Fixed64.FromRaw(0x418938L); //0.001f;
 
     /// <summary>
-    /// Default maximum walking speed.
-    /// </summary>
-    public static readonly Fixed64 DefaultMaxSlowSpeed = Fixed64.FromFraction(1, 10);//1d;
-
-    /// <summary>
-    /// Default maximum jogging speed.
-    /// </summary>
-    public static readonly Fixed64 DefaultMaxModerateSpeed = Fixed64.Quarter;//2d;
-
-    /// <summary>
-    /// Default maximum sprinting speed.
-    /// </summary>
-    public static readonly Fixed64 DefaultMaxFastSpeed = Fixed64.Half;//3d;
-
-    /// <summary>
     /// Default maximum sideways movement speed.
     /// </summary>
     public static readonly Fixed64 DefaultMaxSidewaysSpeed = Fixed64.FromFraction(3, 20);//2d;
@@ -116,20 +101,21 @@ public class MoveLocomotion : LocomotionModule
         keys.CopyTo(SlopeSpeedMultiplier.Keyframes, 0);
     }
 
-    /// <summary>
-    /// The maximum speed when walking.
-    /// </summary>
-    public Fixed64 MaxSlowSpeed = DefaultMaxSlowSpeed;
+    private TrekSpeeds _speeds = TrekSpeeds.Default;
 
     /// <summary>
-    /// The maximum speed when jogging.
+    /// Gets or replaces forward speed presets in world units per second.
+    /// Retune an installed actor outside traversal and motor callbacks.
     /// </summary>
-    public Fixed64 MaxModerateSpeed = DefaultMaxModerateSpeed;
-
-    /// <summary>
-    /// The maximum speed when sprinting.
-    /// </summary>
-    public Fixed64 MaxFastSpeed = DefaultMaxFastSpeed;
+    public TrekSpeeds Speeds
+    {
+        get => _speeds;
+        set
+        {
+            Owner?.RequireIdleActor();
+            _speeds = value;
+        }
+    }
 
     /// <summary>
     /// The maximum sideways speed. Zero disables strafing while preserving forward and backward input.
@@ -203,28 +189,51 @@ public class MoveLocomotion : LocomotionModule
         if (chronicler.Mode == SerializationMode.Loading)
             BeginModuleLoad();
 
-        RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
-        RecordValues.Look(chronicler, ref MaxSlowSpeed, "MaxSlowSpeed", DefaultMaxSlowSpeed);
-        RecordValues.Look(chronicler, ref MaxModerateSpeed, "MaxModerateSpeed", DefaultMaxModerateSpeed);
-        RecordValues.Look(chronicler, ref MaxFastSpeed, "MaxFastSpeed", DefaultMaxFastSpeed);
-        RecordValues.Look(chronicler, ref MaxSidewaysSpeed, "MaxSidewaysSpeed", DefaultMaxSidewaysSpeed);
-        RecordValues.Look(chronicler, ref MaxBackwardsSpeed, "MaxBackwardsSpeed", DefaultMaxBackwardsSpeed);
-        RecordValues.Look(chronicler, ref MaxGroundAcceleration, "MaxGroundAcceleration", DefaultMaxGroundAcceleration);
-        RecordValues.Look(chronicler, ref MaxAirAcceleration, "MaxAirAcceleration", DefaultMaxAirAcceleration);
-        RecordValues.Look(chronicler, ref MoveSpeedMultiplier, "MoveSpeedMultiplier", Fixed64.One);
-        RecordValues.Look(chronicler, ref ModifySpeedOnSlope, "ModifySpeedOnSlope", true);
-        RecordValues.Look(chronicler, ref SlopeSpeedMultiplier, "SlopeSpeedMultiplier",
+        // Hosts can restore a standalone Move directly, without a staged handler.
+        var speeds = _speeds.Record(chronicler);
+        var enabled = _isEnabled;
+        var sideways = MaxSidewaysSpeed;
+        var backwards = MaxBackwardsSpeed;
+        var ground = MaxGroundAcceleration;
+        var air = MaxAirAcceleration;
+        var multiplier = MoveSpeedMultiplier;
+        var modifyOnSlope = ModifySpeedOnSlope;
+        var slopeCurve = SlopeSpeedMultiplier;
+        var slopeLimit = SlopeLimit;
+        var drag = WaterDragFactor;
+        RecordValues.Look(chronicler, ref enabled, "IsEnabled", true);
+        RecordValues.Look(chronicler, ref sideways, "MaxSidewaysSpeed", DefaultMaxSidewaysSpeed);
+        RecordValues.Look(chronicler, ref backwards, "MaxBackwardsSpeed", DefaultMaxBackwardsSpeed);
+        RecordValues.Look(chronicler, ref ground, "MaxGroundAcceleration", DefaultMaxGroundAcceleration);
+        RecordValues.Look(chronicler, ref air, "MaxAirAcceleration", DefaultMaxAirAcceleration);
+        RecordValues.Look(chronicler, ref multiplier, "MoveSpeedMultiplier", Fixed64.One);
+        RecordValues.Look(chronicler, ref modifyOnSlope, "ModifySpeedOnSlope", true);
+        RecordValues.Look(chronicler, ref slopeCurve, "SlopeSpeedMultiplier",
             chronicler.Mode == SerializationMode.Loading ? CreateDefaultSlopeCurve() : RecordSlopeDefault);
-        RecordValues.Look(chronicler, ref SlopeLimit, "SlopeLimit", DefaultSlopeLimit);
-        RecordValues.Look(chronicler, ref WaterDragFactor, "WaterDragFactor", DefaultWaterDragFactor);
+        RecordValues.Look(chronicler, ref slopeLimit, "SlopeLimit", DefaultSlopeLimit);
+        RecordValues.Look(chronicler, ref drag, "WaterDragFactor", DefaultWaterDragFactor);
 
         // Only restore velocity accumulated under the saved enablement. Turning Move off in an
         // enabled record must still clear its old input while a disabled actor's fall can resume.
         Vector3d frameVelocity = FrameVelocity;
-        RecordValues.Look(chronicler, ref frameVelocity, _isEnabled ? "FrameVelocity" : "DisabledMoveVelocity", Vector3d.Zero);
+        RecordValues.Look(chronicler, ref frameVelocity, enabled ? "FrameVelocity" : "DisabledMoveVelocity", Vector3d.Zero);
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            ChronicleGuard.ThrowIfTrue(
+                sideways < Fixed64.Zero | backwards < Fixed64.Zero | ground < Fixed64.Zero | air < Fixed64.Zero,
+                message: "Serialized movement limits must be non-negative.");
+            _speeds = speeds;
+            _isEnabled = enabled;
+            MaxSidewaysSpeed = sideways;
+            MaxBackwardsSpeed = backwards;
+            MaxGroundAcceleration = ground;
+            MaxAirAcceleration = air;
+            MoveSpeedMultiplier = multiplier;
+            ModifySpeedOnSlope = modifyOnSlope;
+            SlopeSpeedMultiplier = slopeCurve;
+            SlopeLimit = slopeLimit;
+            WaterDragFactor = drag;
             if (!_isEnabled)
                 this.ClearTransientState();
             FrameVelocity = frameVelocity;

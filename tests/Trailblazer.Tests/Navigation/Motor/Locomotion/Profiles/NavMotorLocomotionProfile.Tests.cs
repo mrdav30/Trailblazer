@@ -71,6 +71,8 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         var kinds = handler.InstalledKinds;
         var replacement = new JumpLocomotion();
         var profile = LocomotionProfile.CreateCoreOnly();
+        profile.Move.Speeds = new TrekSpeeds(Fixed64.One, Fixed64.Two, (Fixed64)5);
+        profile.Move.MaxSidewaysSpeed = Fixed64.Two;
         var standalone = new LocomotionHandler(LocomotionProfile.CreateCoreOnly());
         TestWorld.Context.Simulate();
         Assert.True(motor.Simulate(agent.FrameRequest, out _, out _, out _));
@@ -79,6 +81,8 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => handler.Replace(replacement));
         Assert.Throws<InvalidOperationException>(() => handler.Remove<JumpLocomotion>());
         Assert.Throws<InvalidOperationException>(() => handler.ApplyProfile(profile));
+        Assert.Throws<InvalidOperationException>(() => handler.Move.Speeds = profile.Move.Speeds);
+        Assert.Equal(TrekSpeeds.Default, handler.Move.Speeds);
         Assert.False(handler.Remove<MoveLocomotion>());
         Assert.Same(original, handler.Jump);
         Assert.Equal(kinds, handler.InstalledKinds);
@@ -89,6 +93,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         motor.AbortTraversalFrame();
         handler.ApplyProfile(profile);
         Assert.Same(profile.Move, handler.Move);
+        Assert.Equal(Fixed64.Two, motor.MaxHoritzontalSpeedInDirection(Vector3d.Forward, TrekRate.Moderate));
         handler.Install(replacement);
         Assert.Same(replacement, handler.Jump);
         TestWorld.Context.LateSimulate();
@@ -328,16 +333,14 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         var flyingAgent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Gas);
         flyingAgent.Motor.Handler.Fly!.IsFlying = true;
         flyingAgent.Motor.Handler.Fly.MaxFlySpeed = (Fixed64)10;
-        flyingAgent.Motor.Handler.Move.MaxSlowSpeed = (Fixed64)2;
-        flyingAgent.Motor.Handler.Move.MaxModerateSpeed = (Fixed64)5;
-        flyingAgent.Motor.Handler.Move.MaxFastSpeed = (Fixed64)10;
+        flyingAgent.Motor.Handler.Move.Speeds = new TrekSpeeds((Fixed64)2, (Fixed64)5, (Fixed64)10);
 
         flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Stationary).Should().Be(Fixed64.Zero);
         (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Slow) - (Fixed64)2).Abs().Should().BeLessThan((Fixed64)0.0001f);
         (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate) - (Fixed64)5).Abs().Should().BeLessThan((Fixed64)0.0001f);
         (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast) - (Fixed64)10).Abs().Should().BeLessThan((Fixed64)0.0001f);
 
-        flyingAgent.Motor.Handler.Move.MaxFastSpeed = Fixed64.Zero;
+        flyingAgent.Motor.Handler.Move.Speeds = default;
         (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate) - (Fixed64)10).Abs().Should().BeLessThan((Fixed64)0.0001f);
         flyingAgent.Motor.Handler.Fly.CanFly = false;
         flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)

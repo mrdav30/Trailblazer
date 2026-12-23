@@ -33,7 +33,7 @@ public sealed class TurnHostWorkflowTests
         };
         var motor = new NavMotor(context, ground);
         motor.Handler.Move.MaxGroundAcceleration = acceleration;
-        motor.Handler.Move.MaxFastSpeed = motor.Handler.Move.MaxBackwardsSpeed = Fixed64.Half;
+        motor.Handler.Move.MaxBackwardsSpeed = motor.Handler.Move.Speeds.Fast;
         var right = FixedQuaternion.FromDirection(Vector3d.Right);
         var rotation = right;
         var position = Vector3d.Zero;

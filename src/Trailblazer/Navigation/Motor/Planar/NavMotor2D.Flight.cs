@@ -41,7 +41,7 @@ public sealed partial class NavMotor2D
         var delta = _context.DeltaTime;
         TravelHeading = direction;
         if (input.Rate != TrekRate.Fast)
-            direction *= TrekSpeed.Scale(Fixed64.One, input.Rate);
+            direction *= TrekSpeeds.Scale(Fixed64.One, input.Rate);
         var current = fly.IsFlying ? fly.FrameVelocity : Velocity;
         if (Mode == NavigationMode2D.TopDown)
             return SteerTopDown(current, direction * fly.MaxFlySpeed, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);

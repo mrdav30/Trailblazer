@@ -67,7 +67,8 @@ public sealed class StandaloneNavSteeringTests
         navigator.ConstrainTestMotionToSurface(query.Start.Position.Y);
         navigator.Turning!.CanTurn = false;
         var move = navigator.Motor!.Handler.Move;
-        move.MaxFastSpeed = move.MaxSidewaysSpeed = (Fixed64)speed;
+        move.Speeds = TrekSpeeds.FromMaximum((Fixed64)speed);
+        move.MaxSidewaysSpeed = (Fixed64)speed;
         navigator.Steering!.WaypointTolerance = Fixed64.Zero;
         navigator.Steering.BrakingPower = steering.BrakingPower;
         navigator.ApplyGuidedTrekRequest(query, TrekRate.Stationary);

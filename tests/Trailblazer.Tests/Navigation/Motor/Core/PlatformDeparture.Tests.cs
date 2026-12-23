@@ -187,7 +187,8 @@ public sealed class PlatformDepartureTests
         Step(world, motor, true);
         var move = motor.Handler.Move;
         move.MaxAirAcceleration = (Fixed64)256;
-        move.MaxSidewaysSpeed = move.MaxFastSpeed = Fixed64.Two;
+        move.Speeds = TrekSpeeds.FromMaximum(Fixed64.Two);
+        move.MaxSidewaysSpeed = Fixed64.Two;
         motor.Handler.Jump!.JumpControlMultiplier = Fixed64.One;
         var request = new TrekRequest { Direction = Vector3d.Left, Rate = TrekRate.Fast };
         world.Simulate();

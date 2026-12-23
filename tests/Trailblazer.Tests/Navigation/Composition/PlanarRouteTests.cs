@@ -25,16 +25,19 @@ public sealed class PlanarRouteTests
         default, default, default, default, TraversalMedia.Solid, TraversalCapability.None);
 
     [Theory]
-    [InlineData(NavigationMode2D.TopDown)]
-    [InlineData(NavigationMode2D.SideView)]
-    public void GuidedRoute_HoldClipRetryAndShortFinalStep(NavigationMode2D mode)
+    [InlineData(NavigationMode2D.TopDown, false)]
+    [InlineData(NavigationMode2D.SideView, false)]
+    [InlineData(NavigationMode2D.TopDown, true)]
+    [InlineData(NavigationMode2D.SideView, true)]
+    public void GuidedRoute_HoldClipRetryAndShortFinalStep(NavigationMode2D mode, bool changePace)
     {
         using var world = TrailblazerWorldContext.CreateOwned();
         Publish(world, mode);
         bool side = mode == NavigationMode2D.SideView;
         var body = side ? Side : Top;
-        var settings = side ? NavigationMotorSettings2D.SideView((Fixed64)8, (Fixed64)4)
-            : NavigationMotorSettings2D.TopDown((Fixed64)8);
+        var speeds = new TrekSpeeds(Fixed64.Two, (Fixed64)3, (Fixed64)8);
+        var settings = side ? NavigationMotorSettings2D.SideViewWithSpeeds(speeds, (Fixed64)4)
+            : NavigationMotorSettings2D.TopDownWithSpeeds(speeds);
         var profile = new LocomotionProfile2D(settings).WithMove(
             new MoveLocomotion2D((Fixed64)64, (Fixed64)64, maxGroundBraking: (Fixed64)16));
         var initial = At(default, side);
@@ -62,15 +65,21 @@ public sealed class PlanarRouteTests
             return TrekRate.Stationary;
         }
 
-        // Distances in sixteenths. After clipping 4 to 1 the next speed is 5, then 8.
-        // The final two sixteenths are shorter than the manual braking distance.
-        int[] positions = { 0, 0, 4, 6, 14, 16, 16 };
+        // Distances in sixteenths. Clip the first step to 1. Fast accelerates to 5 then 8.
+        // The custom Moderate cap limits the retry to 3, so Fast can reach only 7 next.
+        int[] positions = changePace ? [0, 0, 2, 4, 11, 16, 16] : [0, 0, 4, 6, 14, 16, 16];
         for (int frame = 0; frame < positions.Length; frame++)
         {
             world.Simulate();
             turn.CanTurn = installedTurn.CanTurn = frame != 0;
             Vector2d? aim = frame < 2 ? null : -Vector2d.Right;
-            var rate = frame is 0 or 6 ? TrekRate.Stationary : TrekRate.Fast;
+            var rate = frame switch
+            {
+                0 or 6 => TrekRate.Stationary,
+                2 when changePace => TrekRate.Slow,
+                3 when changePace => TrekRate.Moderate,
+                _ => TrekRate.Fast
+            };
             Func<Vector2d, TrekRate, TrekRate>? selectRate = frame == 1 ? HoldAtCorner : null;
             host.SelectGuidedRate = selectRate;
             host.Simulate(new TrekRequest2D(null, false, aim).WithRate(rate));

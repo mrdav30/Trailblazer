@@ -464,7 +464,7 @@ public sealed class GravitasNavigator3DVerticalTraversalTests
                 GravitasNavigatorActor actor = actors[i];
                 Vector3d displacement = actor.Body.Position3d - priorPositions[i];
                 Fixed64 maximumFrameDisplacement = actor.Navigator.Motor!
-                    .Handler.Move.MaxFastSpeed
+                    .Handler.Move.Speeds.Fast
                     * fixture.Trailblazer.DeltaTime
                     + Fixed64.FromRaw(16);
                 displacement.Magnitude.Should().BeLessThanOrEqualTo(

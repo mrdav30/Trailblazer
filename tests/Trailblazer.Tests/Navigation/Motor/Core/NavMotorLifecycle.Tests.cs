@@ -288,7 +288,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
 
         flyingAgent.Motor.Handler.Fly.CanFly = true;
         flyingAgent.Motor.Handler.Fly.MaxFlySpeed = (Fixed64)3;
-        flyingAgent.Motor.Handler.Move.MaxFastSpeed = (Fixed64)3;
+        flyingAgent.Motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)3);
         flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, (TrekRate)byte.MaxValue)
             .Should().Be(Fixed64.Zero);
     }
@@ -915,8 +915,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         var agent = MockMotorAgentTestFactory.CreateMockAgent(
             startPosition: start,
             startingMedium: TraversalMedium.Gas);
-        agent.Motor.Handler.Move.MaxSlowSpeed = Fixed64.Zero;
-        agent.Motor.Handler.Move.MaxFastSpeed = (Fixed64)4;
+        agent.Motor.Handler.Move.Speeds = new TrekSpeeds(Fixed64.Zero, Fixed64.Quarter, (Fixed64)4);
         agent.FrameRequest.Direction = Vector3d.Right;
         agent.FrameRequest.Rate = TrekRate.Slow;
         agent.FrameRequest.IsRequestingFlight = true;

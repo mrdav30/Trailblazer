@@ -9,6 +9,42 @@ namespace Trailblazer.Tests.Navigation.Motor;
 
 public sealed class SidewaysSpeedTests
 {
+    [Fact]
+    public void ZeroPresetStopsGroundInputEvenWhenBackwardAndSidewaysLimitsArePositive()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.Forces.GravityForce = Fixed64.Zero;
+        var motor = new NavMotor(world, Contact(false));
+        var tuning = LocomotionProfile.CreateCoreOnly();
+        tuning.Move.Speeds = new TrekSpeeds(Fixed64.Zero, Fixed64.One, Fixed64.Two);
+        motor.SetLocomotionProfile(tuning);
+        var actor = new Controller(world, swimming: false);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Half, (Fixed64)2, Fixed64.One),
+            default, default, TraversalMedia.Solid, default);
+        actor.Activate(Contact(false), Vector3d.Up, profile, FixedQuaternion.Identity,
+            globalId: new Guid(1, 0, 0, new byte[8]), modules: NavigatorModules.Motor);
+        actor.Motor!.SetLocomotionProfile(tuning.CreateForActor());
+        var request = new TrekRequest
+        {
+            Direction = (Vector3d.Right + Vector3d.Backward) * Fixed64.Half,
+            Rate = TrekRate.Slow
+        };
+        world.Simulate();
+        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Backward, request.Rate));
+        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, request.Rate));
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
+        Assert.Equal(Vector3d.Zero, step);
+        actor.ApplyInputTrekRequest(request.Direction, request.Rate);
+        actor.Simulate();
+        Assert.Equal(step, actor.Travel);
+        actor.LateSimulate();
+        motor.LateSimulate(step, default, request.Rotation, Contact(false));
+        world.LateSimulate();
+        Assert.Equal(Vector3d.Zero, motor.Handler.Move.FrameVelocity);
+        Assert.Equal(Vector3d.Up, actor.Position);
+        actor.Reset();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -143,7 +179,7 @@ public sealed class SidewaysSpeedTests
         world.Forces.GravityForce = Fixed64.Zero;
         var minimum = Fixed64.FromRaw(raw);
         motor.Handler.Move.MaxSidewaysSpeed = minimum;
-        motor.Handler.Move.MaxFastSpeed = (Fixed64)8;
+        motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
         Assert.Equal(minimum, motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast));
         Assert.Equal((Fixed64)8, motor.MaxHoritzontalSpeedInDirection(Vector3d.Forward, TrekRate.Fast));
         Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Up, TrekRate.Fast));
@@ -162,7 +198,7 @@ public sealed class SidewaysSpeedTests
     private static void Configure(NavMotor motor, bool swimming)
     {
         var move = motor.Handler.Move;
-        move.MaxFastSpeed = (Fixed64)8;
+        move.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
         move.MaxBackwardsSpeed = (Fixed64)4;
         move.MaxGroundAcceleration = (Fixed64)1024;
         move.WaterDragFactor = Fixed64.Zero;

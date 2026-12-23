@@ -33,7 +33,7 @@ public sealed class LocomotionProfileCompositionTests : IDisposable
     public void CreateForActorCopiesTuningWithoutContinuingTheSourceActorsTraversal()
     {
         var source = TestWorld.Bind(new LocomotionHandler()).ToProfile();
-        source.Move.MaxFastSpeed = (Fixed64)9;
+        source.Move.Speeds = new TrekSpeeds((Fixed64)2, (Fixed64)5, (Fixed64)9);
         source.Move.FrameVelocity = Vector3d.Right;
         source.Move.SlopeSpeedMultiplier = new FixedCurve(FixedCurveMode.Step,
             new FixedCurveKey(default, Fixed64.One), new FixedCurveKey(default, Fixed64.Two));
@@ -55,7 +55,9 @@ public sealed class LocomotionProfileCompositionTests : IDisposable
 
         var actor = source.CreateForActor();
         Assert.Equal(LocomotionKind.All, actor.InstalledKinds);
-        Assert.Equal((Fixed64)9, actor.Move.MaxFastSpeed);
+        Assert.Equal(source.Move.Speeds, actor.Move.Speeds);
+        actor.Move.Speeds = default;
+        Assert.Equal(new TrekSpeeds((Fixed64)2, (Fixed64)5, (Fixed64)9), source.Move.Speeds);
         Assert.Equal(Vector3d.Zero, actor.Move.FrameVelocity);
         Assert.Equal(source.Move.SlopeSpeedMultiplier, actor.Move.SlopeSpeedMultiplier);
         Assert.NotSame(source.Move.SlopeSpeedMultiplier.Keyframes, actor.Move.SlopeSpeedMultiplier.Keyframes);

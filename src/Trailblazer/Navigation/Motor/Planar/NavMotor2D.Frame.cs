@@ -89,7 +89,7 @@ public sealed partial class NavMotor2D
     private Fixed64 MoveDistance(Fixed64 deltaTime, TrekRate rate, bool controlled = false)
     {
         var profile = Handler.Profile;
-        Fixed64 speed = TrekSpeed.Scale(profile.Settings.MoveSpeed, rate);
+        Fixed64 speed = profile.Settings.Speeds.Resolve(rate);
         if (controlled)
             speed *= profile.ControlledDescentControlMultiplier;
         return Multiply(speed, deltaTime);

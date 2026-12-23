@@ -37,6 +37,23 @@ public sealed partial class Navigator2DSupportTests
         Travel(input.WithRate(TrekRate.Stationary), Fixed64.Zero);
         Travel(input.WithRate(TrekRate.Slow), Fixed64.FromFraction(1, 10) * (Fixed64)4);
 
+        var speeds = new TrekSpeeds(Fixed64.Two, (Fixed64)5, (Fixed64)9);
+        var custom = side
+            ? NavigationMotorSettings2D.SideViewWithSpeeds(speeds, (Fixed64)4, maxJumpCount: 2)
+            : NavigationMotorSettings2D.TopDownWithSpeeds(speeds);
+        var replacement = new LocomotionProfile2D(custom).WithoutJump();
+        if (gradual)
+            replacement = replacement.WithMove(new MoveLocomotion2D((Fixed64)128, (Fixed64)128));
+        motor.SetLocomotionProfile(replacement.CreateForActor());
+        var installed = motor.Handler.Profile.Settings;
+        Assert.Equal(speeds, installed.Speeds);
+        Assert.Equal(speeds.Fast, installed.MoveSpeed);
+        Assert.Equal(custom.MaxJumpCount, installed.MaxJumpCount);
+        Assert.Null(motor.Handler.Jump);
+        Travel(input.WithRate(TrekRate.Slow), Fixed64.One);
+        Travel(slower, Fixed64.FromFraction(5, 2));
+        Travel(input, Fixed64.FromFraction(9, 2));
+
         void Travel(TrekRequest2D request, Fixed64 speed)
         {
             context.Simulate();

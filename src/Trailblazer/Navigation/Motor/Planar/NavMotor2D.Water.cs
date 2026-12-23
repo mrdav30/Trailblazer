@@ -56,7 +56,7 @@ public sealed partial class NavMotor2D
         var direction = _swimRequested ? input.SwimDirection.GetValueOrDefault() : default;
         TravelHeading = direction;
         var current = CurrentWaterVelocity(water);
-        var desired = direction * TrekSpeed.Scale(water.MaxSwimSpeed, input.Rate) * WaterControl.RetainedSpeed(water.WaterDragFactor);
+        var desired = direction * TrekSpeeds.Scale(water.MaxSwimSpeed, input.Rate) * WaterControl.RetainedSpeed(water.WaterDragFactor);
         if (Mode == NavigationMode2D.TopDown)
             return SteerTopDown(current, desired, water.MaxSwimSpeed, water.MaxSwimAcceleration, delta);
 

@@ -163,7 +163,8 @@ public sealed class SpatialRouteTests
         steering.BrakingPower = (Fixed64)32;
         var move = motor.Handler.Move;
         move.MaxGroundAcceleration = (Fixed64)4;
-        move.MaxFastSpeed = move.MaxSidewaysSpeed = move.MaxBackwardsSpeed = (Fixed64)2;
+        move.Speeds = TrekSpeeds.FromMaximum((Fixed64)2);
+        move.MaxSidewaysSpeed = move.MaxBackwardsSpeed = Fixed64.Two;
         turn.Settings = TurnSettings.Immediate;
     }
 

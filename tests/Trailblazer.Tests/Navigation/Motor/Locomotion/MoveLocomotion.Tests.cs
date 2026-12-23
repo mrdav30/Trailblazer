@@ -17,6 +17,37 @@ public class MoveLocomotionTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void MoveLoadsStationaryPresetsButRejectsInvalidLimitsBeforeMutation(bool memoryPack)
+    {
+        var source = new MoveLocomotion { Speeds = default, IsEnabled = false };
+        var target = new MoveLocomotion { FrameVelocity = Vector3d.Right, MaxSidewaysSpeed = Fixed64.One };
+        object payload = SerializationUtility.SerializeRecord(source, memoryPack);
+        foreach (string field in new[] { "SpeedSchema", "MaxSlowSpeed", "MaxModerateSpeed", "MaxFastSpeed" })
+            Reject(SerializationUtility.RemovePayloadEntry(payload, memoryPack, field));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.One, "MaxSlowSpeed"));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, Fixed64.One, "MaxModerateSpeed"));
+        Reject(SerializationUtility.SetPayloadValue(payload, memoryPack, -Fixed64.One, "MaxSidewaysSpeed"));
+
+        SerializationUtility.PopulateRecord(target, payload, memoryPack);
+        Assert.Equal(default, target.Speeds);
+        Assert.False(target.IsEnabled);
+        Assert.Equal(Vector3d.Zero, target.FrameVelocity);
+
+        void Reject(object invalid)
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, invalid, memoryPack));
+            Assert.Equal(TrekSpeeds.Default, target.Speeds);
+            Assert.Equal(Fixed64.One, target.MaxSidewaysSpeed);
+            Assert.True(target.IsEnabled);
+            Assert.Equal(Vector3d.Right, target.FrameVelocity);
+        }
+    }
+
     [Fact]
     public void IsEnabled_ShouldClearTransientVelocity_WhenDisabled()
     {
@@ -446,7 +477,7 @@ public class MoveLocomotionTests : IDisposable
 
         agent.Motor.FrameSlopeAngle.Should().Be(Fixed64.Zero);
         agent.Motor.Handler.Move.FrameVelocity.Magnitude.Should().BeApproximately(
-            move.MaxSlowSpeed,
+            move.Speeds.Slow,
             Fixed64.FromRaw(16));
     }
 
@@ -510,7 +541,7 @@ public class MoveLocomotionTests : IDisposable
             agent.Simulate();
         }
 
-        agent.Motor.Handler.Move.FrameVelocity.Magnitude.Should().BeGreaterThan(agent.Motor.Handler.Move.MaxSlowSpeed);
+        agent.Motor.Handler.Move.FrameVelocity.Magnitude.Should().BeGreaterThan(agent.Motor.Handler.Move.Speeds.Slow);
     }
 
     [Fact]
@@ -554,7 +585,7 @@ public class MoveLocomotionTests : IDisposable
             agent.Simulate();
         }
 
-        agent.Motor.Handler.Move.FrameVelocity.Magnitude.Should().Be(agent.Motor.Handler.Move.MaxModerateSpeed);
+        agent.Motor.Handler.Move.FrameVelocity.Magnitude.Should().Be(agent.Motor.Handler.Move.Speeds.Moderate);
     }
 
     [Fact]

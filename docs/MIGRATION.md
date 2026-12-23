@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Configure Move speeds as a set
+
+Rebuild hosts, custom locomotions and adapters together. Replace assignments to
+`MoveLocomotion.MaxSlowSpeed`, `MaxModerateSpeed` and `MaxFastSpeed` with one
+assignment to `MoveLocomotion.Speeds`. For example, use
+`move.Speeds = new TrekSpeeds(Fixed64.Two, (Fixed64)5, (Fixed64)9);`. Read the
+old static defaults from `TrekSpeeds.Default.Slow`, `.Moderate` and `.Fast`. To
+change only Fast, pass the current Slow and Moderate values to the constructor.
+`FromMaximum` recalculates both lower presets.
+
+Use nonnegative, nondecreasing values. Review unordered tuning explicitly.
+Upgrade lockstep peers together because a zero ground preset now prevents
+backward propulsion as well. The one-maximum planar factories keep their
+previous rounding. For custom presets use
+[`TopDownWithSpeeds` or `SideViewWithSpeeds`](site/guides/NavMotor.md#configure-move-speeds).
+
+Recreate snapshots containing spatial Move or a planar motor, including nested
+controller records. Spatial Move now requires `SpeedSchema` 1 and all three
+explicit presets. Planar motor schema 17 requires all three to match the restore
+profile. To keep progress, read old data with the previous build, reconstruct
+omitted spatial defaults or derive planar presets from the old maximum, then
+capture a fresh checkpoint with the new build.
+
 ### Defer posture changes requested by contact exit listeners
 
 Spatial `Navigator.TryReplaceNavigationProfile` now matches `Navigator2D`. If a
@@ -383,7 +406,7 @@ at the start of the sample govern the whole proposal. A throwing climb probe
 leaves no mantle proposal to commit. See
 [retrying a blocked ledge](site/guides/NavMotor.md#retry-a-blocked-ledge).
 
-- **Planar.** Recreate standalone and nested motor records for schema 16. Match
+- **Planar.** Recreate standalone and nested motor records for schema 17. Match
   `ValidateActiveMantleWithHost` on the restore shell when Climb is installed.
   If a renewed climb has no resolver, handle `OnClimbSlip` before `OnStopClimb`.
 - **Spatial.** Recreate records containing Climb, including default-profile
@@ -668,8 +691,7 @@ Jump even for settings-only motion. Use `WithoutJump()` to remove it or
 
 Spatial `Move.IsEnabled = false` now suppresses ordinary ground and air input.
 Enable Move if you relied on steering while disabled. Recapture spatial saves
-made with Move disabled for exact velocity replay. Older records lack
-`DisabledMoveVelocity` and resume from zero.
+made with Move disabled for exact velocity replay.
 
 ### Defer spatial module changes until traversal closes
 
@@ -724,7 +746,7 @@ Recreate earlier motor and controller snapshots. Save
 [`context.Forces` alongside the clock](site/guides/Serialization.md#restore-the-environment-before-actors).
 Spatial motors require `Handler.Forces` with explicit override choices. A
 partial spatial Navigator payload can still omit the entire motor. Planar motor
-schema 16 replaces the old gravity and Fall limit fields with `Forces`,
+schema 17 uses `Forces` in place of the old gravity and Fall limit fields,
 including in nested records.
 
 ### Check side-view platform settings
@@ -843,8 +865,8 @@ requested medium under `Trek.DestinationMedium`. For a converted single-medium
 trek, set the destination medium to the recorded current medium. Restore fresh
 support, water contact or flight permission before resuming guidance.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 16.
-Recreate development snapshots that used motor schemas 1 through 15. Restore the
+Both standalone and nested `NavMotor2D` records now require motor schema 17.
+Recreate development snapshots that used motor schemas 1 through 16. Restore the
 same `InstalledKinds` and matching Move, Jump, Fall, Platform, and optional
 Slide, Fly, Water and Climb tuning. The side-view `Platform` child stores the
 transfer policy, enablement, and inherited speed. Save inspectors should read

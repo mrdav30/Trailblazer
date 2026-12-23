@@ -178,7 +178,7 @@ public readonly struct LocomotionProfile2D
 
     /// <summary>Returns a profile that disables native jump input and keeps all other tuning.</summary>
     public LocomotionProfile2D WithoutJump() => Jump != null
-        ? new LocomotionProfile2D(NavigationMotorSettings2D.SideView(Settings.MoveSpeed, maxJumpCount: Settings.MaxJumpCount),
+        ? new LocomotionProfile2D(NavigationMotorSettings2D.SideViewWithSpeeds(Settings.Speeds, maxJumpCount: Settings.MaxJumpCount),
             Move, null, Fall, Platform, Slide, Fly, Water, Climb)
         : this;
 

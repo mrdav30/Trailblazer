@@ -20,7 +20,7 @@ public sealed partial class NavMotor2D
 
     private Fixed64 SpeedLimit(MoveLocomotion2D tuning, TrekRate rate)
     {
-        Fixed64 speed = TrekSpeed.Scale(Handler.Profile.Settings.MoveSpeed, rate);
+        Fixed64 speed = Handler.Profile.Settings.Speeds.Resolve(rate);
         return UsesGroundRates ? speed : FixedMath.Min(speed, tuning.MaxAirSpeed ?? speed);
     }
 
@@ -116,7 +116,7 @@ public sealed partial class NavMotor2D
         var tuning = Handler.Move;
         if (!tuning.IsEnabled)
             return Fixed64.Zero;
-        var speed = TrekSpeed.Scale(Handler.Profile.Settings.MoveSpeed, rate);
+        var speed = Handler.Profile.Settings.Speeds.Resolve(rate);
         var distance = Multiply(speed, deltaTime);
         if (!tuning.IsGradual)
             return distance;

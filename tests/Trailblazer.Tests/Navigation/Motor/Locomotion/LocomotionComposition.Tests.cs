@@ -185,7 +185,7 @@ public class LocomotionCompositionTests : IDisposable
         var source = MockMotorAgentTestFactory.CreateMockAgent(
             startingMedium: TraversalMedium.Solid,
             profile: LocomotionProfile.CreateCoreOnly());
-        source.Motor.Handler.Move.MaxFastSpeed = (Fixed64)2;
+        source.Motor.Handler.Move.Speeds = new TrekSpeeds(Fixed64.Zero, Fixed64.One, Fixed64.Two);
         source.Motor.Handler.Fall.IsFalling = true;
         object payload = SerializationUtility.SerializeRecord(source.Motor, useMemoryPack);
 
@@ -193,7 +193,7 @@ public class LocomotionCompositionTests : IDisposable
         SerializationUtility.PopulateRecord(target.Motor, payload, useMemoryPack);
 
         target.Motor.Handler.InstalledKinds.Should().Be(LocomotionKind.Core);
-        target.Motor.Handler.Move.MaxFastSpeed.Should().Be((Fixed64)2);
+        Assert.Equal(source.Motor.Handler.Move.Speeds, target.Motor.Handler.Move.Speeds);
         target.Motor.Handler.Fall.IsFalling.Should().BeTrue();
         target.Motor.Handler.Jump.Should().BeNull();
         Assert.NotNull(target.Motor.Handler.Platform);

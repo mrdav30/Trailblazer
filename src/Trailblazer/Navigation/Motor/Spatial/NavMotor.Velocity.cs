@@ -171,12 +171,11 @@ public partial class NavMotor
         if (rate == TrekRate.Stationary)
             return Fixed64.Zero;
 
-        var move = Handler.Move;
-        if (move.MaxFastSpeed <= Fixed64.Zero)
+        var speeds = Handler.Move.Speeds;
+        if (speeds.Fast == Fixed64.Zero)
             return Fixed64.One;
 
-        var speed = TrekSpeed.Select(rate, move.MaxSlowSpeed, move.MaxModerateSpeed, move.MaxFastSpeed);
-        return FixedMath.Clamp01(speed / move.MaxFastSpeed);
+        return FixedMath.Clamp01(speeds.Resolve(rate) / speeds.Fast);
     }
 
     private Fixed64 GetAirborneControlMultiplier()
@@ -248,11 +247,11 @@ public partial class NavMotor
 
     private Fixed64 GetGroundDirectionalMaxSpeed(Vector3d desiredMovementDirection, TrekRate rate)
     {
-        if (desiredMovementDirection.Z < Fixed64.Zero)
-            return rate is >= TrekRate.Slow and <= TrekRate.Fast ? Handler.Move.MaxBackwardsSpeed : Fixed64.Zero;
-
         var move = Handler.Move;
-        return TrekSpeed.Select(rate, move.MaxSlowSpeed, move.MaxModerateSpeed, move.MaxFastSpeed);
+        Fixed64 speed = move.Speeds.Resolve(rate);
+        return desiredMovementDirection.Z < Fixed64.Zero && speed > Fixed64.Zero
+            ? move.MaxBackwardsSpeed
+            : speed;
     }
 
     private Vector3d ResolveLiquidVelocity(in TrekRequest frameRequest, Vector3d desiredVelocity)

@@ -123,9 +123,16 @@ this value resumes airborne drift without a live platform. Keep it separate from
 Move when inspecting a save. The previous surface may remain in the Navigator's
 contact history.
 
+Spatial Move restores all three
+[speed presets](NavMotor.md#configure-move-speeds) from the record. Standalone
+and nested Move records require `SpeedSchema` 1 and all three values, including
+zeros. A missing, negative or out-of-order preset rejects the load before the
+module changes.
+
 Spatial Move stores accepted velocity in `FrameVelocity` when enabled and
 `DisabledMoveVelocity` when disabled. Gravity can continue changing velocity
-while voluntary movement is disabled. Older disabled records resume from zero.
+while voluntary movement is disabled. A current disabled record without
+`DisabledMoveVelocity` resumes from zero.
 
 For a [spatial swimmer](Navigator.md#breach-the-surface-in-3d), save the
 accepted root alongside the motor. The motor retains its Liquid condition,
@@ -326,12 +333,12 @@ immediate turning with a zero stored rate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 16 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 17 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
-checks controlled descent, Move rates, optional air speed cap, Jump tuning,
-Platform transfer policy, and optional Slide, Fly, Water and Climb tuning before
-applying any state. It rejects motor schemas 1 through 15.
+checks controlled descent, all three Move presets, optional air speed cap, Jump
+tuning, Platform transfer policy, and optional Slide, Fly, Water and Climb
+tuning before applying any state. It rejects motor schemas 1 through 16.
 
 If you also run a [standalone turn](#standalone-planar-turns), save it
 separately at the same frame boundary. Restore both records with the matching
@@ -453,7 +460,7 @@ instruction.
 every profile. With Turning installed, it requires `FaceMovement` and one
 [`Turning` child](#standalone-planar-turns) at version 2. The matching body
 profile supplies the radius. With Motor installed, the `Motor` record uses the
-same schema 16 [planar motor payload](#standalone-planar-motor-records) as
+same schema 17 [planar motor payload](#standalone-planar-motor-records) as
 standalone `NavMotor2D`. See
 [installation checks](#match-the-controller-installation). The optional `Trek`
 uses schema 3 and records the destination, its `DestinationMedium` and the

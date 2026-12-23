@@ -121,7 +121,8 @@ without a simulation proposal. A second commit of the same proposal is invalid.
 To [turn before moving](NavTurning.md#turn-before-moving) at a corner, set
 `SelectGuidedRate` on either Navigator with steering and a motor. The controller
 samples once, asks for a rate and prepares the motor. Turning is optional. You
-can also use the callback to slow a vehicle approaching a hazard.
+can also use the callback to slow a vehicle approaching a hazard. Each actor
+uses [its own Move presets](NavMotor.md#configure-move-speeds) on the ground.
 
 - **Input.** The first argument is the remaining planar leg vector or the
   spatial steering heading. Its length can vary. The second is the requested
@@ -478,7 +479,7 @@ navigator.SetLocomotionProfile(
 ```
 
 At 16 Hz, holding right from rest adds up to 2 units/s each ground step until
-you reach the requested fraction of `Settings.MoveSpeed`. Releasing the input
+you reach the requested fraction of the selected Move speed. Releasing the input
 removes up to 1 unit/s per step. Braking also applies to slower or opposing
 commands and can reverse direction in one step. Omitted braking rates match the
 corresponding acceleration. The velocity-change budget for a positive rate is at

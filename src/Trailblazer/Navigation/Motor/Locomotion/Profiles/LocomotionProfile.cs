@@ -150,9 +150,7 @@ public sealed class LocomotionProfile
         new MoveLocomotion(Move.SlopeSpeedMultiplier)
         {
             IsEnabled = Move.IsEnabled,
-            MaxSlowSpeed = Move.MaxSlowSpeed,
-            MaxModerateSpeed = Move.MaxModerateSpeed,
-            MaxFastSpeed = Move.MaxFastSpeed,
+            Speeds = Move.Speeds,
             MaxSidewaysSpeed = Move.MaxSidewaysSpeed,
             MaxBackwardsSpeed = Move.MaxBackwardsSpeed,
             MaxGroundAcceleration = Move.MaxGroundAcceleration,

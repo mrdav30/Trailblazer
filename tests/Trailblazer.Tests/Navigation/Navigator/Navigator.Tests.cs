@@ -1448,7 +1448,7 @@ public partial class NavigatorTests : IDisposable
                 "MaxFastSpeed");
         Vector3d shellPosition = target.Position;
         Fixed64 shellWaypointTolerance = steering.WaypointTolerance;
-        Fixed64 shellMaxFastSpeed = motor.Handler.Move.MaxFastSpeed;
+        TrekSpeeds shellSpeeds = motor.Handler.Move.Speeds;
 
         Action populate = () => SerializationUtility.PopulateRecord(target, payload, useMemoryPack);
 
@@ -1461,7 +1461,7 @@ public partial class NavigatorTests : IDisposable
         steering.PathRecheckCooldownFrames.Should().Be(7);
         steering.PathRecheckPhase.Should().Be(3);
         steering.WaypointTolerance.Should().Be(shellWaypointTolerance);
-        motor.Handler.Move.MaxFastSpeed.Should().Be(shellMaxFastSpeed);
+        motor.Handler.Move.Speeds.Should().Be(shellSpeeds);
         target.PendingTransition.Should().Be(pending);
         target.LastCommittedCell.Should().Be(shellCommittedCell);
         committedCellChanges.Should().Be(0);

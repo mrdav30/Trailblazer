@@ -73,11 +73,14 @@ public sealed class ITransientExtensionsTests
     }
 
     [Fact]
-    public void ClearTransientState_ShouldUseStaticPropertyDefault_WhenAttributeSpecifiesPropertyMember()
+    public void ClearTransientState_ShouldResolveStaticFieldAndPropertyDefaults()
     {
-        var instance = new PropDefaultTransient { Direction = Vector3d.Up };
+        var instance = new MemberDefaults { Direction = Vector3d.Up, Speed = Fixed64.Zero };
+
         instance.ClearTransientState();
+
         instance.Direction.Should().Be(Vector3d.Forward);
+        instance.Speed.Should().Be(Fixed64.One);
     }
 
     [Fact]
@@ -145,13 +148,15 @@ public sealed class ITransientExtensionsTests
         public int Value { get; set; }
     }
 
-    // Uses a static *property* (not a field) as the clear default — exercises the property-member
-    // lookup path in TransientStateUtility.GetStaticMemberExpression.
-    private sealed class PropDefaultTransient : ITransient
+    private sealed class MemberDefaults : ITransient
     {
+        public static readonly Fixed64 DefaultSpeed = Fixed64.One;
         public static Vector3d ForwardDefault => Vector3d.Forward;
 
-        [Transient(typeof(PropDefaultTransient), nameof(ForwardDefault))]
+        [Transient(typeof(MemberDefaults), nameof(DefaultSpeed))]
+        public Fixed64 Speed { get; set; }
+
+        [Transient(typeof(MemberDefaults), nameof(ForwardDefault))]
         public Vector3d Direction { get; set; }
     }
 

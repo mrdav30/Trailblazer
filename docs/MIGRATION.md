@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Align MemoryPack in Standard builds
+
+If your host pins MemoryPack 1.21.4, update it to 1.22.0 or remove the direct
+pin before restoring. Rebuild hosts and adapters with the same runtime. This
+dependency update introduces no Trailblazer record changes. Lean continues to
+omit the binary transport.
+
 ### Configure Move speeds as a set
 
 Rebuild hosts, subclasses, adapters and lockstep peers together. Use one

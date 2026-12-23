@@ -22,27 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-Signals 038 and 039 predate [configurable speeds](done/2026-12-22-configurable-trek-speeds-plan.md#t2--introduce-shared-speed-configuration-and-intent).
-Keep the original comparisons for provenance. Before optimizing either path,
-rerun its paired control on the same current build with matching speed sets,
-accepted travel and actor counts. Ordinary motor timings alone cannot
-establish the cost of guidance or a zero-width approach.
-
-### TRB-Benchmark-038 - Isolate top-down guided step cost
-
-**P2 · Baseline signal at `2ecf78f1`.** The [T1 probes and commands](done/2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)
-used pinned siblings, Windows x64, .NET 10 Release and a 32 Hz top-down
-Navigator with Steering and Motor. On a warm straight A\* leg, 64 actors
-took 102.75 µs each guided versus 1.53 µs manually, about 6.58 versus
-0.10 ms per frame. Both allocated 0 B. Proposed and accepted centers
-matched through frame 30. A bend cost about the same as a straight leg.
-
-Start in [PrepareGuidedCenter](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs).
-Time `ValidatePlanarMotion`, guide status and accepted-step validation
-separately with the same ¼-radius footprint. Compare one and 64 actors,
-direct and composed, with acquisition excluded. Preserve swept clearance
-and route invalidation. No regression or specific cause established.
-
 ### TRB-Benchmark-039 - Measure unrotated approaches with strafing disabled
 
 **P3 · Optimization opportunity.** Repeat the [TRB-Issue-172 comparison](done/issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open)
@@ -54,6 +33,8 @@ cut walking from 468 to 315 ns per actor and swimming from 521 to 367 ns,
 both 0 B warm. Ordinary walking approaches cost 1.03% more cycles in that
 comparison. The zero-strafe case saves about 10 µs for the whole group.
 
+This predates [configurable speeds](done/2026-12-22-configurable-trek-speeds-plan.md#t2--introduce-shared-speed-configuration-and-intent).
+Rerun the paired control with matching speeds, travel and actor counts.
 Isolate the identity shortcut from the helper extraction. Compare mixed
 headings, ordinary sideways speeds and near-waypoint corrections. Preserve
 raw targets, lateral momentum and depth. Keep the simpler path if the
@@ -75,6 +56,15 @@ complete-frame time with identical proposals, commits and retries.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-038 - Isolate top-down guided step cost
+
+**Resolved locally 2026-12-23.** Strict capsule tests dominated live
+clearance. GridForge `GF-Benchmark-017` reduced a straight 64-actor frame
+from 6.24 to 0.57 ms with the same targets, accepted centers and 0 B warm.
+Direct steering and bends saw similar gains. Advance the GridForge pin
+after the upstream commit. Reopen if the [matched runs](done/benchmark-signal-evidence.md#trb-benchmark-038---isolate-top-down-guided-step-cost)
+lose that benefit or show a repeatable manual slowdown.
 
 ### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
 

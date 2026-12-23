@@ -4,6 +4,93 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-038 - Isolate top-down guided step cost
+
+The [T1 comparison](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)
+at `2ecf78f1` found 102.75 µs guided versus 1.53 µs manual per actor,
+or 6.58 versus 0.10 ms at 64 actors. Both allocated 0 B. A bend cost
+about as much as a straight leg. The gap survived configurable speeds.
+
+#### Where the frame went
+
+In [PrepareGuidedCenter](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs),
+a live clearance check dominated. Three instrumented straight segments at
+64 actors gave these median inclusive times in µs per actor per frame.
+Nested measurements overlap.
+
+| Operation | µs |
+| --- | ---: |
+| Read the current step | 0.37 |
+| `ValidatePlanarMotion` | 95.83 |
+| GridForge planar trace inside validation | 91.80 |
+| Collect addresses / close the coverage union inside the trace | 4.52 / 85.44 |
+| Strict overlap tests across collection and closure | 85.83 |
+| Guide status after speed selection, averaged over all steps | 0.25 |
+| Resolve the accepted cell / commit guidance | 1.06 / 0.33 |
+
+Each 1,792-step segment ran 22,720 strict overlap checks. Even a short
+sweep inside one cell tested surrounding gaps. GridForge now uses the
+existing sweep bounds to settle clear misses and simple rectangular hits
+before evaluating the full capsule. See GridForge `GF-Benchmark-017`.
+Reusing a guide edge instead could miss a deflection or change which
+addresses count against the budget. Trailblazer still checks the live
+sweep, route validity and accepted result.
+
+#### Reproduce the comparison
+
+Use the sibling commits from Trailblazer `01cde272` and the
+[T1 host](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements).
+Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
+Exchange only GridForge `6ac3d326` and that revision with the two planar
+tracer edits. This isolates geometry from the later MemoryPack and CI
+pin updates. Run uninstrumented on Windows x64, i7-9700K, .NET 10.0.16,
+tiering and concurrent GC off. Use four process pairs in AB, BA, BA, AB
+order, alternating logical CPUs 6 and 7.
+
+- At 32 Hz use a five-cell Solid A\* route on unit rectangular cells,
+  straight or two steps then a right angle and two more. Space lanes four
+  units apart. Use a ¼-radius top-down actor, maximum speed 4 and Fast,
+  selecting Moderate on frame 3 and Stationary on frame 4. For manual
+  straight travel use rightward input, zero on frame 1 and half on frame 11.
+- Compare `Navigator2D` with Steering and Motor against direct
+  `PlanarMovement.Simulate` and both late calls. Direct manual input uses
+  the motor alone. Include both world hooks, prepare all actors, accept
+  each target exactly and commit all. Exclude setup, acquisition and returns.
+- Warm a round trip. Time outbound frames 3–30 on four more trips per
+  process. Compare proposed and accepted centers through frame 30 during
+  warmup and check each timed segment's boundary poses. All matched.
+
+Median ns per actor per frame, original → optimized. All warm runs allocated 0 B.
+
+| Route | One actor | 64 actors |
+| --- | ---: | ---: |
+| Straight, Navigator | 90,538 → 8,840 | 95,486 → 8,189 |
+| Straight, direct | 88,312 → 8,630 | 92,297 → 7,832 |
+| Bend, Navigator | 88,163 → 9,177 | 91,046 → 7,966 |
+| Bend, direct | 87,656 → 8,642 | 91,338 → 8,106 |
+| Manual, Navigator | 2,272 → 2,258 | 1,427 → 1,441 |
+| Manual, direct | 942 → 938 | 214 → 228 |
+
+At 64 actors each straight Navigator pair saved 90.5–91.3% of thread
+cycles. The short direct manual control used 7.3% more cycles despite
+skipping the trace. Repeat manual controls alone over eight balanced
+pairs with 12 segments per sample, one warm sample and six measured.
+Direct medians were 262 → 252 ns (−1.8% cycles, pairs −12.5% to +9.9%),
+Navigator 1,720 → 1,716 ns (−0.2%). No consistent manual effect.
+
+#### Confirm on the updated source stack
+
+Repeat with MemoryPack 1.22.0, Chronicler `9cf9296f`, FixedMathSharp
+`fb5f1646`, SwiftCollections `ca432c1d`, Gravitas `0915f871` and GridForge
+`36e9500` with and without the sweep edits. The straight Navigator step
+took 95,959 → 8,746 ns at one actor. At 64 actors it took 97,478 → 8,961 ns
+each (6.24 → 0.57 ms per frame). All four pairs saved 90.8–91.1% of
+thread cycles. Straight direct steps took 96,576 → 8,275 ns each. Bends
+took 97,002 → 8,553 ns with Navigator and 97,263 → 8,354 ns directly.
+The longer manual controls at 64 actors varied both ways again, +0.3%
+cycles with Navigator and −0.2% directly. Warm allocations remained 0 B.
+The recorded traces matched the earlier stack.
+
 ### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
 
 #### Recheck the original signal

@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-172`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-173`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,28 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-No open issues.
+### TRB-Issue-172 - Zero sideways speed leaves a spatial traversal open
+
+**P2 · Reproduced at `2ecf78f1`.** Windows x64, .NET 10, Release and
+ReleaseLean with the [T1 source pins](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements).
+The [speed ellipse](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
+divides by a writable sideways maximum before checking the result. A host
+trying to disable strafing can lose forward or even vertical movement.
+
+1. At 32 Hz with zero gravity, use a fresh standalone `NavMotor`, identity
+   rotation and Fast Forward. On Solid with an Up normal set
+   `Handler.Move.MaxSidewaysSpeed = Fixed64.Zero`. Alternatively use Liquid
+   with surface level 100, set `Handler.Water.MaxSwimSidewaysSpeed` to zero
+   and request swimming. Repeat in water with Up alone.
+2. Advance the context and call motor `Simulate`. All three throw
+   `DivideByZeroException`. `TraversalInProgress` stays true, the swimmer
+   reports active and retry returns false. The directional query also throws.
+3. `AbortTraversalFrame()` clears the proposal. Setting the affected
+   maximum to one permits retry and commit in the same frame.
+
+Define zero lateral capacity or reject invalid tuning before preparation.
+Test the public query, direct retry and Navigator cleanup together, including
+diagonals and very small denominators. Preserve valid fixed-point results.
 
 ## Resolved Issues
 

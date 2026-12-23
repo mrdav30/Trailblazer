@@ -1,6 +1,8 @@
 # Configurable Trek Speeds
 
-**Planned.** Give a guard, a truck and a penguin the same Moderate order.
+**T1 measured. Design under review.**
+
+Give a guard, a truck and a penguin the same Moderate order.
 Each actor should move at its own pace. The penguin should keep the order
 when it enters water and start swimming at its usual swimming pace. The
 caller should be able to write the order before it knows who will receive it.
@@ -15,8 +17,8 @@ without a Navigator. A host supplying its own motion can still omit the motor.
 ## Configure once, issue orders anywhere
 
 These are **proposed API sketches** for T1 review. The names and signatures
-are provisional. The examples describe voluntary targets at full input,
-before drag, acceleration and collision resolution.
+are provisional. The examples describe full forward input on level ground
+or in open water, before drag, acceleration and collision resolution.
 
 ```csharp
 // Profile authoring, in world units per second.
@@ -58,117 +60,355 @@ navigator2D.Simulate(input.WithSpeed(escort));
   retiring spatial `IsLockedOn` in favor of existing controls in both
   dimensions, subject to the migration check below.
 
-## T1 — Measure current behavior and review the design
+## T1 — Current behavior and design review
 
-Finish T1 with evidence and an agreed contract before changing runtime code.
-Use the current public API for measurements. Clearly label unsupported cases
-and proposed call sites. Keep disposable probes outside the maintained suite.
+**Measured on 2026-12-23. Awaiting agreement before T2.** The calls above
+are proposals. The measurements below use the existing public API.
 
-### T1.1 — Walk through the public calls
+### T1.1 — Where the order lives
 
-Start with the [controller composition cases](done/2026-12-22-controller-composition-and-actor-identity-plan.md).
-Trace setup, an order, a one-frame guided change, acceptance, abort and the
-next step. Compare a direct host and its Navigator in all three modes.
+| Caller | Today | Recommendation |
+| --- | --- | --- |
+| [Spatial motor](../../src/Trailblazer/Navigation/Motor/Trek/TrekRequest.cs) | `Rate` defaults to Stationary, including on an omitted spatial trek rate. | Preserve the default. Keep movement speed independent of action flags. |
+| [Spatial Navigator](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Guidance.cs) | `ApplyGuidedTrekRequest` stores the rate. `SetGuidedTrekRate` can change it. Manual input ends the trek. | Persist the order. Guard changes against reentrancy and an open frame. Keep accepted `Navigator.Speed` distinct. |
+| [Planar motor and Navigator](../../src/Trailblazer/Navigation/Motor/Trek/TrekRequest2D.cs) | Even a default request uses Fast. `WithRate` survives chained builders but affects just that frame. Null movement can follow guidance. | Keep Fast as the default. Let a trek supply a persistent speed. An omitted frame speed inherits it. Explicit Fast and Stationary must both override it. |
+| Direct steering | [PlanarMovement](../../src/Trailblazer/Navigation/PlanarMovement.cs) accepts a rate and selector each step. A spatial host passes the heading and `ApproachTarget` to the motor. | A direct host keeps its own order. Share the same choice of speed without requiring a controller or another steering session. |
+| Motor omitted | Spatial manual input can carry a rate without driving travel. Planar input rejects non-Fast rates. Both controllers support a distance per frame. | Keep host distance in world units. Reject an explicit motor speed before cancelling a guide. Preserve heading and allow explicit facing with Turning. |
 
-| Entry point | What to check |
-| --- | --- |
-| [Spatial request](../../src/Trailblazer/Navigation/Motor/Trek/TrekRequest.cs) and [Navigator](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Guidance.cs) | Stationary by default, manual and guided orders, changing a live trek's rate, the speed selector and saved intent. |
-| [Planar request](../../src/Trailblazer/Navigation/Motor/Trek/TrekRequest2D.cs) and [PlanarMovement](../../src/Trailblazer/Navigation/PlanarMovement.cs) | Fast by default even for a default struct. Check explicit zero, omitted movement, chained input builders, guidance and motorless validation. |
-| [Profile copies](../../src/Trailblazer/Navigation/Motor/Locomotion/Profiles/LocomotionProfile.cs) and [planar settings](../../src/Trailblazer/Navigation/Motor/Locomotion/Profiles/NavigationMotorSettings2D.cs) | Compare defaults, one maximum, explicit presets, `CreateForActor()`, installation, replacement and record loading. Find every writable source of a speed. |
+For the proposed calls below, `pace` can be `TrekSpeed.Moderate` or
+`TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(7, 2))`. These are
+**partial sketches**. The host supplies pose, permissions and resolution.
 
-Sketch the shortest host calls for Moderate and 3.5 through both requests,
-the Navigators, direct guided composition and each selector. Include a
-vehicle that sets no presets and a swimmer with walking disabled. Verify
-that an order can be broadcast unchanged. Compare public `TrekRate` usage
-with the existing internal [TrekSpeed](../../src/Trailblazer/Navigation/Motor/Trek/TrekSpeed.cs)
-helper. List the source, binary, record and default-value consequences of
-replacing them. Measure current request sizes and estimate the proposed
-layout on both targets. Verify actual copy costs once implemented.
+```csharp
+// Direct input
+var spatial = new TrekRequest { Direction = heading, Speed = pace };
+var planar = new TrekRequest2D(move, jumpRequested: false).WithSpeed(pace);
 
-Try three ways to configure Water. Start with its defaults, supply only
-a maximum, then supply the penguin's full set. Make the selected source
-obvious at the call site. Show what happens when the host retunes the
-profile, disables Move or replaces Water. Treat an explicit zero as a
-real value. Repeat for Fly and Climb, including a climb that currently
-uses one speed for every moving rate.
+// Integrated guidance, one order per trek
+navigator.ApplyGuidedTrekRequest(query, speed: pace);
+navigator2D.ApplyGuidedTrekRequest(goal, policy, algorithm, budget, speed: pace);
+sideView.ApplySideViewGuidedTrekRequest(start, goal, policy, algorithm, budget, speed: pace);
+navigator.SelectGuidedSpeed = (direction, requested) =>
+    Hold(direction) ? TrekSpeed.Stationary : requested;
+navigator2D.SelectGuidedSpeed = (leg, requested) =>
+    Hold(leg) ? TrekSpeed.Stationary : requested;
 
-### T1.2 — Establish the movement baseline
+// Direct guidance, one order supplied by the host each step
+var proposal = PlanarMovement.Simulate(motor2D, steering2D, speed: pace);
+spatial.Direction = steering.Simulate(actor, out var action);
+if (action is null && motor.Simulate(spatial, out var travel,
+    out var carry, out var rotation, steering.ApproachTarget))
+{
+    ResolveAndCommit(travel, carry, rotation); // Host operation
+}
+```
 
-Pin the starting commit and sibling revisions. Use a straight, clear route
-at 16 and 32 Hz. Run full input with enough acceleration to reach the
-target, then repeat with gradual acceleration, half input and braking.
-Capture raw fixed-point values for the command, proposed displacement,
-accepted displacement, velocity, facing and next step. Include a clipped
-step. Compare exact traces for paths with matching contracts.
+Use the direct spatial example on an ordinary leg only. Handle a pending
+action before submitting movement. A selector receives the remaining
+planar leg or the spatial heading at most once on a nonzero sample. It
+chooses a speed for that step. Do not persist the result or overwrite the
+original order on a hold, clip or abort. A proposal may still fail clearance.
 
-| Probe | Existing behavior to verify |
-| --- | --- |
-| Forward travel | Compare defaults, spatial 2/5/9 and planar maximum 9. Planar reduced speeds use roughly 20% and 50%. Show where a single maximum cannot express the guard's tuning. |
-| Backward, sideways and diagonal travel | [Spatial Move](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs) selects the backward maximum for every moving rate. Compare Slow at 2 with a backward limit of 4. Trace both axes of the speed ellipse. |
-| Swimming and flight | Compare spatial Move ratios with the fixed ratios in [planar swimming](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Water.cs) and [flight](../../src/Trailblazer/Navigation/Motor/Planar/NavMotor2D.Flight.cs). Trace horizontal, vertical and combined input. |
-| No walking capacity | Reproduce the [spatial flyer with zero Fast ground speed](../../tests/Trailblazer.Tests/Navigation/Motor/Locomotion/Profiles/NavMotorLocomotionProfile.Tests.cs). Moderate still gives full flight speed. Compare zero ground presets, disabled Move and an explicit zero medium speed separately. |
-| Climb and slide | Check which commands only distinguish Stationary from moving. Separate climb propulsion and steering on a slide from authored mantle targets and passive downhill motion. |
+For both Navigators, install a replacement speed only when the controller
+accepts a trek, including scheduled admission. A refused replacement
+keeps the prior order. Use `SetGuidedTrekSpeed(pace)` between frames to
+change it. A planar frame override feeds the selector for that step only.
+Preserve omission through every input builder. Reset the order on trek
+retirement. Gravitas should pass through the same commands and commit
+the speed derived from resolved motion.
 
-Measure setup and profile replacement separately from complete warmed
-frames at one and 64 actors. Include both world steps, input, preparation,
-resolution and commit. Cover steady travel, alternating rates, guided
-corners, swimming, flight and Gravitas clipping. Record commands,
-environment, sample counts, time per actor and allocated bytes. Alternate
-build order and use identical builds to estimate variation for T5.
+#### Configuration and compatibility
 
-### T1.3 — Decide which limits and modifiers apply
+- Today a spatial vehicle starts at 0.1/0.25/0.5. Planar settings require
+  a single maximum. Spatial Move exposes mutable Slow, Moderate, Fast,
+  lateral and backward fields. Both profile families copy modules with
+  `CreateForActor()`. Give each actor its own installed modules while
+  sharing immutable tuning.
+- **Prefer three unambiguous setup choices.** Omit tuning for native
+  defaults. Supply only a maximum for default 20% / 50% / 100% proportions
+  in Move, Water and Fly. Keep maximum-only Climb at full speed for all
+  moving names. Supply a complete set for independent named speeds.
+  Climb applies to side-view and spatial actors only. For example, the
+  proposed Water calls are `WithWater()`, `WithWater(maxSpeed: 18)` and
+  `WithWater(speeds: swimming)`. Omitting the module keeps it absent.
+- Today spatial Water and Fly read live Move ratios. Planar uses fixed
+  ratios. Prefer explicit scaling at setup (proposed `guard.ScaleTo(18)`)
+  for a guard that should swim at 4/10/18. A maximum of 18 alone gives
+  about 3.6/9/18. Retuning or disabling Move should leave the installed
+  swim, flight and climb settings alone. Replacing Water changes how the
+  next swim step resolves a named order. Keep an explicit zero distinct
+  from missing tuning. Scaling an all-zero set to a positive maximum
+  has no defined proportions. Ask for an explicit set in that case.
+- **Breaking changes.** Inventory enum constants in switches and optional
+  arguments, `Rate`, `WithRate`, `SetRequest`, controller methods and
+  overrides, `SelectGuidedRate`, `SetGuidedTrekRate`, profile fields,
+  factories and `PlanarMovement.Simulate`. Require a downstream rebuild.
+  Replace the internal [TrekSpeed](../../src/Trailblazer/Navigation/Motor/Trek/TrekSpeed.cs)
+  helper with the shared resolver. Use one selector per controller.
+- Version standalone records as well as enclosing records. Spatial
+  [Navigator](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.Serialization.cs)
+  currently writes schema 11, accepts 10 and saves the request and lock.
+  Spatial motor and request have no independent schema guard. Planar
+  Navigator schema 6 has no persistent speed. Motor schema 16 checks
+  settings against the shell. Stage validation before mutation, including
+  changed module records. Reject obsolete shapes explicitly. Document a
+  fresh snapshot or host migration, target rebinding and replay implications.
 
-Trace [MoveSpeedMultiplier](../../src/Trailblazer/Navigation/Motor/Locomotion/Movement/MoveLocomotion.cs)
-at zero, half, one and 1.5. Today spatial horizontal swimming passes
-through it while vertical swimming and flight take different paths.
-Compare `MaxHoritzontalSpeedInDirection` with the motor proposal. Identify
-what steering can discover about a directional limit without duplicating
-motor math. Keep accepted velocity distinct from a voluntary target.
+### T1.2 — What moves on each frame
 
-Use these proposed results to review operation order and rounding.
+Public direct motors and motor-only Navigators matched across **284 pairs**
+of proposals and accepted states, including a half clip, abort and retry.
+Use flat Solid support, zero gravity, identity spatial rotation, Forward
+in space and Right in both planes. The spatial guard uses 2/5/9, sideways
+3 and backward 4. Both planar modes use maximum 9. No planar preset
+currently expresses 2/5/9. These are raw Q32.32 displacements for the
+first three full-input steps at acceleration 1,024. Instant planar
+movement gave the same values.
 
-- Request 90 from the guard during a 50% slow. Bound the base request
-  to 9 first so the target is 4.5. Slow at 2 with a backward maximum of
-  4 should still target at most 2 before bonuses.
-- Compare Fast under 1.5× haste with and without a mandatory ceiling of
-  10. The targets are 10 and 13.5 respectively. Classify existing maxima
-  as base speeds or hard limits. A separate ceiling API needs a real
-  caller. Also test a slope factor of 0.8 with haste to catch replacement
-  or double application of modifiers.
-- Apply the actor factor to walking, air steering, controlled descent
-  steering, swim, flight and climb. At zero, test braking and continued
-  gravity, buoyancy, platform travel, external pushes and passive sliding.
-  Leave jump impulses, terminal velocity and turn rate independent.
-  Decide how to handle active slide control and mantle movement without
-  bypassing action or clearance checks.
+| Tuning | Hz | Slow | Moderate | Fast |
+| --- | ---: | ---: | ---: | ---: |
+| Spatial defaults | 16 | 26,843,546 | 67,108,864 | 134,217,728 |
+| Spatial defaults | 32 | 13,421,773 | 33,554,432 | 67,108,864 |
+| Spatial guard | 16 | 536,870,912 | 1,342,177,280 | 2,415,919,106 |
+| Spatial guard | 32 | 268,435,456 | 671,088,640 | 1,207,959,553 |
+| Either plane | 16 | 483,183,821 | 1,207,959,552 | 2,415,919,104 |
+| Either plane | 32 | 241,591,911 | 603,979,776 | 1,207,959,552 |
 
-### T1.4 — Prove the lock-on migration
+At 32 Hz the guard's half-input Fast step was 603,979,777 against
+603,979,776 in both planes. Preserve the operation order for existing
+traces. A one-unit raw difference can matter on the next frame.
 
-Replay the [existing spatial sprint tests](../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Tests.cs).
-Today manual Fast can initiate a travel turn while locked on. Guided
-travel bypasses that lock. Explicit facing takes priority. Compare Fast,
-Moderate and an equal numeric speed in the proposed workflow.
+Repeat at acceleration and braking 32 and with instant planar movement.
+Send Slow, Moderate, Fast, Fast with half acceptance, Fast, half-stick
+Fast, Slow, Stationary, Fast twice, zero-stick Fast, abort Fast and retry.
+At 32 Hz the gradual guard and planar proposals start at 1, 2, 3, 4
+units/s. Step four accepts 268,435,456 raw units, giving velocity
+8,589,934,592 raw. The next two targets produce 3 and 4 units/s.
 
-| Host intent | Existing controls to demonstrate with Turning installed |
-| --- | --- |
-| Strafe while watching a target | Set `FaceMovement = false` and provide explicit facing toward the target. |
-| Suppress new travel turns | Set `FaceMovement = false`. An existing turn can continue. This also affects guided travel. |
-| Pause voluntary turning | Set `Turning.CanTurn = false`. Resume with the active turn and its successor intact. |
-| Release lock when sprinting or following a guide | Have the host restore its chosen facing policy when changing commands. |
+**Braking needs a decision.** Slow then Stationary produces 3 then 2
+in space but about 1.8 then zero in either plane. This is
+[documented](../site/guides/NavMotor.md). Releasing input at Fast allows
+gradual braking in both. Preserve the existing stop contracts for this
+change. Avoid promising that Stationary freezes an actor immediately.
+A numeric zero should behave like Stationary in the same mode.
 
-Check [turn ownership](../site/guides/NavTurning.md#buffered-and-active-state),
-collision turns, a moving target, a host rotation delta and a controller
-without Turning. Verify how a host reproduces the old manual-only lock
-and restores its own targeting state across a save. Flag any lost choice
-before removing the property or its record.
+#### Guided acceptance
+
+Replay [controller composition](done/2026-12-22-controller-composition-and-actor-identity-plan.md)
+with 64 separate A\* lanes, Steering and Motor. Use Fast 4, select Moderate
+2 on frame 3, Stationary on frame 4 and the original order thereafter.
+Compare direct modules with each Navigator for 36 steps at 32 Hz.
+All 6,912 paired actor steps matched on proposed travel or target and
+accepted position. Spatial reached the bend at frame 10 and the end at
+18. Top-down reached the bend at 19 and the end at 35. Side-view reached
+the end of a supported straight leg at 19.
+
+A direct spatial host must report acceleration from consecutive accepted
+velocities. Leaving it zero triggered fallback braking on the second step
+and broke parity. Derive velocity from accepted travel, then acceleration
+from the velocity change, both multiplied by the inverse step. Pass the
+accepted foot and current approach point. Never scale the heading again
+to encode a second speed choice.
+
+### T1.3 — Which speed wins?
+
+**Direction can make Slow faster.** At 32 Hz every moving rate on the
+[spatial guard](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
+gave 4 backward and 3 sideways. Normalized back-right gave raw X/Z
+(+322,122,547, −322,122,547) for all three. Forward-right gave equal
+components of 223,351,800, 345,272,257 and 381,990,351 in order.
+Make direction a constraint. Slow at 2 should stay within 2 regardless
+of heading. Preserve the ellipse for directions it already limits.
+
+[TRB-Issue-172](issue-tracker.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open)
+reproduces division by zero on land and in water. Even a vertical swim
+can leave a standalone motor awaiting abort. Prefer zero to disable
+the affected axis alone. Cover this before building the new resolver.
+
+#### Swimming, flight, climbing and sliding
+
+Use fresh motors with gravity and drag zero, deep Liquid (surface 100)
+or Gas, speed 18 on available axes, acceleration 2,048 and unit swim
+acceleration modifier. At 32 Hz full input on either axis separately
+produced these raw steps in both media. At 16 Hz each value doubled.
+
+| Setup | Slow | Moderate | Fast |
+| --- | ---: | ---: | ---: |
+| Spatial with guard Move | 536,870,912 | 1,342,177,280 | 2,415,919,104 |
+| Either plane | 483,183,821 | 1,207,959,552 | 2,415,919,104 |
+
+- Disabling Move left propulsion available. Setting ground Fast to zero
+  made spatial Moderate target 18. Planar Moderate still targeted 9.
+  Planar volume constructors reject a zero maximum. With spatial
+  horizontal maximum zero and lateral capacity 18, swimming stopped on
+  both axes but flight still climbed at 10. Keep capabilities separate
+  from tuning. Provide independent vertical tuning where supported.
+- At 32 Hz spatial Moderate Forward with `MoveSpeedMultiplier` 0, ½, 1
+  and 1½ gave ground steps of 0, 335,544,320, 671,088,640 and 1,006,632,960.
+  `MaxHoritzontalSpeedInDirection` always returned 21,474,836,481 raw
+  speed. It takes local input and omits the actor effect. Share the
+  motor's directional calculation with a clearly named query. State the
+  input space and return the voluntary target before acceleration. Use
+  accepted velocity for actual progress.
+- At Moderate with half Forward and half Up the same factors gave
+  spatial swim velocities (0, 5), (2.5, 5), (5, 5), (7.5, 5). Flight
+  stayed at (5, 5). Half water drag at unit factor yielded (2.5, 2.5).
+  Move currently owns spatial water drag as well as the effect.
+- At 32 Hz, spatial and side-view actors climbed a ladder at 4 with
+  acceleration 2,048. Stationary held and each moving rate rose ⅛.
+  On a frictionless slide with normal (0.8, 0.6), speed 5, half control
+  and Right input, Stationary gave velocity (3, −4). All moving rates
+  gave (4.5, −6). Zeroing the spatial Move multiplier changed neither test.
+
+#### Recommended operation order
+
+1. Resolve the active set. Require `0 ≤ Slow ≤ Moderate ≤ Fast`, including
+   equal values and all zero. Reject unordered legacy tuning on migration.
+   Bound numeric requests by the active set's Fast. Use one voluntary
+   speed budget for combined axes so diagonals cannot exceed it. Preserve
+   analog magnitude below one. Give a vertical-only flyer a positive
+   flight set and a zero horizontal limit. An all-zero flight set permits
+   no voluntary flight on any axis.
+2. Constrain by direction and native control, apply the actor factor once,
+   then terrain response. A guard requesting 90 with half speed gets
+   9 × ½ = 4.5. Fast with 1.5× haste targets 13.5, or about 10.8 on a 0.8
+   slope factor. Treat speed presets as base values. A hard limit of 10
+   would cap 13.5 at 10 after effects. Defer that extra API until a host
+   needs it. Pin fixed-point multiplication order with raw tests.
+3. Scale walking, air and controlled descent steering, swimming, flight,
+   climbing and voluntary slide control. Bound slide input by its native
+   control range. Preserve passive sliding, jump impulse, gravity, terminal
+   velocity, buoyancy, platform motion, pushes, turn rate and authored
+   mantle targets. Keep acceleration, drag, integration and collision
+   resolution in their existing stages. A zero factor removes propulsion
+   while momentum and physical forces can still move the actor.
+
+For example, give a flyer 4/10/18 with ascent limited to 6. Full Up at
+Moderate targets 6 and a numeric 3.5 targets 3.5, even when horizontal
+travel is disabled. With horizontal travel enabled, normalize combined
+input above unit length before applying the chosen speed. Limit ascent
+without redistributing the excess to horizontal travel. At Moderate,
+a unit direction with horizontal and up components 0.6 and 0.8 therefore
+targets (6, 6). A numeric 10 gives the same result. This changes the
+current independent-axis behavior and needs explicit migration examples.
+
+### T1.4 — Can the host replace lock-on?
+
+**Yes for the tested travel choices.** Eight spatial pairs began facing
+Forward with immediate turning and Right travel. Compare `IsLockedOn = true`
+with the lock off and the following host rule when Turning is installed.
+
+```csharp
+// Host policy reproducing the old exception for manual sprinting
+navigator.FaceMovement = usualFaceMovement && (guided || !locked || sprinting);
+```
+
+Manual Moderate kept Forward. Manual Fast and both guided rates faced
+Right. A Left aim won in all four cases. The host chooses sprinting
+independently of the speed value. Verify an equal numeric pace in T3.
+
+- Manual spatial input accepts explicit facing but cancels guidance.
+  For guided aim the probe used `Turning.RetargetTurnDirection` before
+  sampling. This replaces queued intent immediately and survives an
+  aborted movement proposal. Refresh it when the target moves. Planar
+  hosts can keep movement null and supply facing. A side-view grip can
+  own facing during an action.
+- `FaceMovement = false` suppresses new travel turns, including guided
+  ones. Existing turns and collision facing can still change orientation.
+  Use `Turning.CanTurn = false` to pause voluntary turning and keep the
+  [queue](../site/guides/NavTurning.md#buffered-and-active-state).
+  Accepted host or platform rotation can still apply.
+- Retire the spatial flag and its record. Restore host targeting policy
+  separately. A motor alone should never need a target or Turning.
+  Preserve tests for paused turns, collision facing, platform deltas,
+  omitted peers, restore and explicit facing on retry.
+
+### T1 measurements
+
+Trailblazer `2ecf78f1`, Windows x64, i7-9700K, .NET 10.0.16. Used a
+local archive with identical source and tests and the [CI pins](../../.github/workflows/build-and-test.yml)
+for Chronicler `0f0b7e44`, FixedMathSharp `d261756f`, SwiftCollections
+`bf4613b9`, GridForge `6ac3d326` and Gravitas `60712f33`.
+
+```powershell
+$env:UseLocalLsfStack = 'true'
+foreach ($cfg in 'Release', 'ReleaseLean') {
+    dotnet build Trailblazer.slnx -c $cfg -p:UseLocalLsfStack=true
+    dotnet test tests/Trailblazer.Tests -c $cfg --no-build --no-restore --filter 'FullyQualifiedName~Navigation.'
+    dotnet test tests/Trailblazer.Gravitas.Tests -c $cfg --no-build --no-restore --filter 'FullyQualifiedName~Gravitas'
+}
+```
+
+Passed 2,218 navigation and 263 adapter cases in Release, 2,006 and 240
+in ReleaseLean. Timing and layout probes used disposable console hosts.
+Build with `dotnet build -c Release` against the pinned binaries. Run the
+host four times with launch indices 0–3, alternating logical CPU 6 and 7,
+tiered compilation and concurrent GC off. Use elapsed ticks, thread cycles
+and current-thread allocated bytes. These are local baselines for T5.
+
+**Median ns per actor at 1 / 64 actors.** Include both world steps at
+32 Hz, prepare all actors, resolve once and commit all. Separate setup
+from motion. All warmed cases except profile copies allocated 0 B.
+
+| Work | Spatial | Top-down | Side-view |
+| --- | ---: | ---: | ---: |
+| Motor Fast | 1,459 / 600 | 1,081 / 215 | 1,147 / 271 |
+| Alternate Fast and Moderate | 1,455 / 610 | 1,007 / 216 | 1,110 / 283 |
+| Swim Moderate | 1,321 / 464 | 1,256 / 322 | 1,183 / 354 |
+| Fly Moderate | 1,223 / 399 | 1,144 / 274 | 1,190 / 313 |
+| Guided Navigator | 4,579 / 3,207 | 95,176 / 111,529 | 3,600 / 2,812 |
+| Gravitas clipped flight | 70,911 / 67,316 | — | — |
+| Copy profile per actor | 816 / 846 | 42 / 54 | 81 / 72 |
+| Replace prebuilt profile | 428 / 499 | 47 / 37 | 45 / 44 |
+
+- **Motor and setup.** Use the guard and instant planar maximum 9,
+  full forward or Right, volume settings above. Alternate prebuilt
+  profiles with Fast 9 and 8 for replacement. `CreateForActor()` used
+  1,752 B for a full spatial profile and 96 / 216 B for planar ground
+  settings. Installed module sets differ.
+- **Clipping.** Use one Gravitas world, continuous kinematic spheres of
+  radius ½ spaced 3 apart, unit cube walls at ±9/8 along Z. Alternate
+  Fast flight at 12, acceleration 2,048. After warmup each step requests
+  ⅜ and accepts ¼ between ±⅛. Check clipped outcome and body agreement.
+- **Sampling.** Interleave two instances of the same build with separate scenes,
+  reversing order between launches. Warm 64 steps and discard one batch.
+  Take six samples of 32,768 actor steps each, or 2,048 clips, 4,096
+  copies or 8,192 replacements. Take the median of per-launch medians
+  across both copies. Duplicate cycle differences at 64 actors ranged
+  from −3.5% to +5.3% for motors and −29.5% to +39.6% for spatial copies.
+- **Guidance.** Time the T1.2 routes separately. Space lanes four cells
+  apart. Use spatial legs of one unit, radius zero, height 1, foot offset
+  ¼, braking power 64 and zero waypoint tolerance. Planar radius is ¼
+  with two-unit legs. Exclude acquisition and return trips. After one
+  round trip, measure outbound frames 3–15 (3–30 top-down) on eight
+  repeats per launch. Fresh scene pairs spent 632 B per actor over the
+  first measured segment. Reusing lanes removed that cost.
+- **Top-down control.** Four warm segments per launch in alternating
+  order gave 100,395 ns per actor around the bend and 102,187 straight
+  at 64. On the straight route, guided versus manual gave 97,639 /
+  2,246 ns at one actor and 102,750 / 1,527 at 64. Replay Right with
+  the same rates, zero input on frame 1 and half on 11 to match the
+  waypoint. All targets and accepted centers matched through frame 30.
+  [TRB-Benchmark-038](benchmark-signal-hardening-backlog.md#trb-benchmark-038---isolate-top-down-guided-step-cost)
+  tracks this separately. These runs do not isolate selector overhead.
+
+#### Request layout
+
+`Unsafe.SizeOf` on .NET 10 x64 gave 152 B spatial and 136 B planar
+for both target assets. A sequential layout probe replacing the rate
+in place with a byte tag and `Fixed64` gave 168 / 160 B. Grouping the
+planar fields gave 136 B. An eight-byte encoding gave 160 / 152 B,
+or 128 B planar after regrouping. Prefer the explicit tag, including
+an omitted state distinct from an explicit command. Measure actual
+request copies and complete frames before considering packed values.
 
 ### T1 exit review
 
-Record the baseline here alongside the proposed public calls. For each
-case, show today's result, the proposed result and the reason for any
-difference. Settle preset fallback per locomotion, numeric and zero
-semantics, modifier order, hard limits and lock-on migration. List affected
-callers and saves. Review these decisions before T2.
+Agree on the contract before T2. The main changes for callers are
+persistent guided orders in both dimensions, independent locomotion
+tuning, speed limits in every direction, one actor effect and explicit
+facing policy. Address the zero-axis defect first. Keep profiling the
+top-down guided step independent of speed design.
 
 ## T2 — Introduce shared speed configuration and intent
 
@@ -211,8 +451,8 @@ callers and saves. Review these decisions before T2.
   Changing walking speeds must leave explicitly configured swimming intact.
   Test a flyer and climber with their own presets and no usable walking speed.
 - Keep a simple path for hosts supplying just a maximum. Check the guard's
-  2/5/9 proportions with a swim maximum of 18 against fixed-point equivalents
-  of 4/10/18 before drag. Compare with the legacy planar default ratios.
+  explicit 2/5/9 scaled to 18 against fixed-point equivalents of 4/10/18
+  before drag. Compare with 3.6/9/18 for a maximum alone.
   Resolve defaults at the shared owner without reading another locomotion's
   live state. Never divide by zero or silently disable propulsion.
 - Move spatial water drag and the shared drag default to Water. Remove

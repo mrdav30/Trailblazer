@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-038`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-039`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,7 +22,20 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-No open signals.
+### TRB-Benchmark-038 - Isolate top-down guided step cost
+
+**P2 · Baseline signal at `2ecf78f1`.** The [T1 probes and commands](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)
+used pinned siblings, Windows x64, .NET 10 Release and a 32 Hz top-down
+Navigator with Steering and Motor. On a warm straight A\* leg, 64 actors
+took 102.75 µs each guided versus 1.53 µs manually, about 6.58 versus
+0.10 ms per frame. Both allocated 0 B. Proposed and accepted centers
+matched through frame 30. A bend cost about the same as a straight leg.
+
+Start in [PrepareGuidedCenter](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs).
+Time `ValidatePlanarMotion`, guide status and accepted-step validation
+separately with the same ¼-radius footprint. Compare one and 64 actors,
+direct and composed, with acquisition excluded. Preserve swept clearance
+and route invalidation. No regression or specific cause established.
 
 ## Resolved Signals
 

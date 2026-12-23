@@ -1,6 +1,6 @@
 # Configurable Trek Speeds
 
-**T1 measured. Design under review.**
+**T1 complete. T2 is next.**
 
 Give a guard, a truck and a penguin the same Moderate order.
 Each actor should move at its own pace. The penguin should keep the order
@@ -62,7 +62,7 @@ navigator2D.Simulate(input.WithSpeed(escort));
 
 ## T1 — Current behavior and design review
 
-**Measured on 2026-12-23. Awaiting agreement before T2.** The calls above
+**Measured and agreed on 2026-12-23.** The calls above
 are proposals. The measurements below use the existing public API.
 
 ### T1.1 — Where the order lives
@@ -221,9 +221,9 @@ Make direction a constraint. Slow at 2 should stay within 2 regardless
 of heading. Preserve the ellipse for directions it already limits.
 
 [TRB-Issue-172](issue-tracker.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open)
-reproduces division by zero on land and in water. Even a vertical swim
-can leave a standalone motor awaiting abort. Prefer zero to disable
-the affected axis alone. Cover this before building the new resolver.
+fixed division by zero on land and in water after T1. Preserve the
+zero-strafe behavior, tiny positive limits and independent lateral
+momentum when implementing the shared resolver.
 
 #### Swimming, flight, climbing and sliding
 
@@ -404,10 +404,10 @@ request copies and complete frames before considering packed values.
 
 ### T1 exit review
 
-Agree on the contract before T2. The main changes for callers are
+The agreed changes for callers are
 persistent guided orders in both dimensions, independent locomotion
 tuning, speed limits in every direction, one actor effect and explicit
-facing policy. Address the zero-axis defect first. Keep profiling the
+facing policy. The zero-axis defect is resolved. Keep profiling the
 top-down guided step independent of speed design.
 
 ## T2 — Introduce shared speed configuration and intent

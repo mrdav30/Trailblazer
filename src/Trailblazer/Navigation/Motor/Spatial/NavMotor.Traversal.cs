@@ -198,12 +198,7 @@ public partial class NavMotor
 
         Vector3d remaining = approachTarget.Value - (request.FootPosition ?? request.Origin);
         Vector3d movement = ResolveLocomotionDisplacement();
-        bool horizontalApproach = !HasPendingFlight && !HasPendingClimb && WaterModule?.IsSwimming != true;
-        if (horizontalApproach)
-        {
-            remaining.Y = Fixed64.Zero;
-            movement.Y = Fixed64.Zero;
-        }
+        bool horizontalApproach = ConstrainApproachAxes(request, ref remaining, ref movement);
 
         // Bound controlled approach motion at an exact waypoint. Keep
         // the correction in displacement units: velocity round-tripping loses
@@ -225,6 +220,31 @@ public partial class NavMotor
         }
 
         return correction;
+    }
+
+    private bool ConstrainApproachAxes(in TrekRequest request, ref Vector3d remaining, ref Vector3d movement)
+    {
+        if (HasPendingFlight || HasPendingClimb)
+            return false;
+
+        bool swimming = WaterModule?.IsSwimming == true;
+        if (!swimming)
+        {
+            remaining.Y = Fixed64.Zero;
+            movement.Y = Fixed64.Zero;
+        }
+
+        // Compare only progress along the permitted heading. Project both operands so
+        // the correction neither adds strafe nor cancels independent lateral momentum.
+        if ((swimming ? WaterModule!.MaxSwimSidewaysSpeed : Handler.Move.MaxSidewaysSpeed) <= Fixed64.Zero)
+        {
+            Vector3d forward = request.Rotation * Vector3d.Forward;
+            forward.Y = Fixed64.Zero;
+            forward = forward.Normalized;
+            remaining = forward * Vector3d.Dot(remaining, forward) + Vector3d.Up * remaining.Y;
+            movement = forward * Vector3d.Dot(movement, forward) + Vector3d.Up * movement.Y;
+        }
+        return !swimming;
     }
 
     /// <summary>

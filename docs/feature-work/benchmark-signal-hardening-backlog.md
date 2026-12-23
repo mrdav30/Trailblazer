@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-039`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-040`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -36,6 +36,22 @@ Time `ValidatePlanarMotion`, guide status and accepted-step validation
 separately with the same ¼-radius footprint. Compare one and 64 actors,
 direct and composed, with acquisition excluded. Preserve swept clearance
 and route invalidation. No regression or specific cause established.
+
+### TRB-Benchmark-039 - Measure unrotated approaches with strafing disabled
+
+**P3 · Optimization opportunity.** Repeat the [TRB-Issue-172 comparison](done/issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open)
+with the fix on `83d29d17`, Windows x64, .NET 10 Release, pinned sources.
+At 32 Hz with identity rotation, zero sideways capacity and a target two
+units ahead, a disposable variant extracted the projection and cleared X
+on both vectors directly for identity. Six alternating pairs at 64 actors
+cut walking from 468 to 315 ns per actor and swimming from 521 to 367 ns,
+both 0 B warm. Ordinary walking approaches cost 1.03% more cycles in that
+comparison. The zero-strafe case saves about 10 µs for the whole group.
+
+Isolate the identity shortcut from the helper extraction. Compare mixed
+headings, ordinary sideways speeds and near-waypoint corrections. Preserve
+raw targets, lateral momentum and depth. Keep the simpler path if the
+benefit disappears in representative guided frames.
 
 ## Resolved Signals
 

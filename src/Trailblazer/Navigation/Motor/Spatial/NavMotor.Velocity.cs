@@ -111,7 +111,7 @@ public partial class NavMotor
 
     private Vector3d LocalVelocity(Vector3d direction, TrekRate rate)
     {
-        Fixed64 speed = HorizontalSpeed(direction, rate, flying: false) * Handler.Move.MoveSpeedMultiplier;
+        Fixed64 speed = HorizontalSpeed(ref direction, rate, flying: false) * Handler.Move.MoveSpeedMultiplier;
         if (Handler.Move.ModifySpeedOnSlope && IsOnSlope(FrameSlopeAngle))
             speed *= Handler.Move.SlopeSpeedMultiplier.Evaluate(FrameSlopeAngle);
         return direction * speed;
@@ -120,25 +120,34 @@ public partial class NavMotor
     /// <summary>
     /// Calculates the maximum allowable speed in a given movement direction.
     /// </summary>
-    /// <remarks>Disabling Move suppresses walking and air steering. Flight and swimming have their own controls.</remarks>
-    /// <param name="desiredMovementDirection">The movement direction to evaluate.</param>
+    /// <remarks>
+    /// Disabling Move suppresses walking and air steering. Flight and swimming have their own controls.
+    /// With strafing disabled, the motor discards local X and evaluates the remaining forward or backward input.
+    /// </remarks>
+    /// <param name="desiredMovementDirection">The actor-local movement direction to evaluate.</param>
     /// <param name="rate">The rate that dictates the maximum speed allowed.</param>
     /// <returns>The maximum speed possible in the specified direction.</returns>
     public Fixed64 MaxHoritzontalSpeedInDirection(Vector3d desiredMovementDirection, TrekRate rate) =>
-        HorizontalSpeed(desiredMovementDirection, rate, IsFlying);
+        HorizontalSpeed(ref desiredMovementDirection, rate, IsFlying);
 
-    private Fixed64 HorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate, bool flying)
+    private Fixed64 HorizontalSpeed(ref Vector3d direction, TrekRate rate, bool flying)
     {
-        if (desiredMovementDirection == Vector3d.Zero)
+        if (direction == Vector3d.Zero)
             return Fixed64.Zero;
 
         if (flying)
-            return GetFlightHorizontalSpeed(desiredMovementDirection, rate);
+            return GetFlightHorizontalSpeed(direction, rate);
 
         if (IsInLiquid)
-            return GetLiquidHorizontalSpeed(desiredMovementDirection, rate);
+            return WaterModule is { IsEnabled: true, CanSwim: true, IsSwimming: true } water
+                ? GetEllipticalHorizontalSpeed(ref direction, water.MaxSwimSpeed, water.MaxSwimSidewaysSpeed,
+                    GetVolumeSpeedMultiplier(rate))
+                : Fixed64.Zero;
 
-        return Handler.Move.IsEnabled ? GetGroundHorizontalSpeed(desiredMovementDirection, rate) : Fixed64.Zero;
+        return Handler.Move.IsEnabled
+            ? GetEllipticalHorizontalSpeed(ref direction, GetGroundDirectionalMaxSpeed(direction, rate),
+                Handler.Move.MaxSidewaysSpeed, GetAirborneControlMultiplier())
+            : Fixed64.Zero;
     }
 
     private Fixed64 GetFlightHorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate)
@@ -170,40 +179,6 @@ public partial class NavMotor
         return FixedMath.Clamp01(speed / move.MaxFastSpeed);
     }
 
-    private Fixed64 GetLiquidHorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate)
-    {
-        if (WaterModule?.IsEnabled != true
-            || !WaterModule.CanSwim
-            || !WaterModule.IsSwimming)
-        {
-            return Fixed64.Zero;
-        }
-
-        Fixed64 ellipseMultiplier = WaterModule.MaxSwimSpeed / WaterModule.MaxSwimSidewaysSpeed;
-        if (ellipseMultiplier <= Fixed64.Zero)
-            return Fixed64.Zero;
-
-        return GetEllipticalHorizontalSpeed(
-            desiredMovementDirection,
-            ellipseMultiplier,
-            WaterModule.MaxSwimSidewaysSpeed,
-            GetVolumeSpeedMultiplier(rate));
-    }
-
-    private Fixed64 GetGroundHorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate)
-    {
-        Fixed64 maxSpeed = GetGroundDirectionalMaxSpeed(desiredMovementDirection, rate);
-        Fixed64 ellipseMultiplier = maxSpeed / Handler.Move.MaxSidewaysSpeed;
-        if (ellipseMultiplier <= Fixed64.Zero)
-            return Fixed64.Zero;
-
-        return GetEllipticalHorizontalSpeed(
-            desiredMovementDirection,
-            ellipseMultiplier,
-            Handler.Move.MaxSidewaysSpeed,
-            GetAirborneControlMultiplier());
-    }
-
     private Fixed64 GetAirborneControlMultiplier()
     {
         if (IsOnSolid)
@@ -222,26 +197,53 @@ public partial class NavMotor
     }
 
     private static Fixed64 GetEllipticalHorizontalSpeed(
-        Vector3d desiredMovementDirection,
-        Fixed64 zAxisEllipseMultiplier,
+        ref Vector3d desiredMovementDirection,
+        Fixed64 longitudinalSpeed,
         Fixed64 sidewaysSpeed,
         Fixed64 controlMultiplier)
     {
+        // A collapsed ellipse is a line. Keep the original stick deflection along it.
+        if (sidewaysSpeed <= Fixed64.Zero)
+        {
+            desiredMovementDirection.X = Fixed64.Zero;
+            return desiredMovementDirection.Z == Fixed64.Zero
+                ? Fixed64.Zero
+                : longitudinalSpeed * controlMultiplier;
+        }
+
+        Fixed64 zAxisEllipseMultiplier = longitudinalSpeed / sidewaysSpeed;
+        if (zAxisEllipseMultiplier <= Fixed64.Zero)
+            return Fixed64.Zero;
+
         // For a circular speed limit FixedMathSharp leaves unit input unchanged
         // and reports exactly one for its magnitude. Test the horizontal plane only.
         if (zAxisEllipseMultiplier == Fixed64.One &&
             new Vector3d(desiredMovementDirection.X, default, desiredMovementDirection.Z).IsNormalized())
             return sidewaysSpeed * controlMultiplier;
 
-        Vector3d normalized = new Vector3d(
-            desiredMovementDirection.X,
-            Fixed64.Zero,
-            desiredMovementDirection.Z / zAxisEllipseMultiplier).Normalized;
+        Fixed64 scaledZ = desiredMovementDirection.Z / zAxisEllipseMultiplier;
+        // A tiny width can saturate the ratio or erase a partial stick input.
+        if (zAxisEllipseMultiplier == Fixed64.MaxValue ||
+            (scaledZ == Fixed64.Zero && desiredMovementDirection.Z != Fixed64.Zero))
+            return EllipseRadius(desiredMovementDirection, longitudinalSpeed, sidewaysSpeed) * controlMultiplier;
+
+        Vector3d normalized = new Vector3d(desiredMovementDirection.X, Fixed64.Zero, scaledZ).Normalized;
         Fixed64 length = new Vector3d(
             normalized.X,
             Fixed64.Zero,
             normalized.Z * zAxisEllipseMultiplier).Magnitude;
         return length * sidewaysSpeed * controlMultiplier;
+    }
+
+    private static Fixed64 EllipseRadius(Vector3d direction, Fixed64 longitudinal, Fixed64 sideways)
+    {
+        // Intersect the horizontal ray with the ellipse without dividing its axes.
+        // Vertical-only input has no horizontal radius.
+        var unit = new Vector2d(direction.X, direction.Z).Normalized;
+        var denominator = new Vector2d(unit.X * longitudinal, unit.Y * sideways).Magnitude;
+        return Fixed64.TryMultiplyDivide(longitudinal, sideways, denominator, out var radius)
+            ? radius
+            : Fixed64.Zero;
     }
 
     private Fixed64 GetGroundDirectionalMaxSpeed(Vector3d desiredMovementDirection, TrekRate rate)

@@ -245,6 +245,64 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-172 - Zero sideways speed leaves a spatial traversal open
+
+**Fixed 2026-12-23.** Reproduced at `2ecf78f1` on Windows x64, .NET 10, Release and
+ReleaseLean with the [T1 source pins](../2026-12-22-configurable-trek-speeds-plan.md#t1-measurements).
+The [speed ellipse](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
+divided by a writable sideways maximum before checking the result. A host
+trying to disable strafing could lose forward or even vertical movement.
+
+1. At 32 Hz with zero gravity, use a fresh standalone `NavMotor`, identity
+   rotation and Fast Forward. On Solid with an Up normal set
+   `Handler.Move.MaxSidewaysSpeed = Fixed64.Zero`. Alternatively use Liquid
+   with surface level 100, set `Handler.Water.MaxSwimSidewaysSpeed` to zero
+   and request swimming. Repeat in water with Up alone.
+2. Advance the context and call motor `Simulate`. All three throw
+   `DivideByZeroException`. `TraversalInProgress` stays true, the swimmer
+   reports active and retry returns false. The directional query also throws.
+3. `AbortTraversalFrame()` clears the proposal. Setting the affected
+   maximum to one permits retry and commit in the same frame.
+
+The [regressions](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/SidewaysSpeed.Tests.cs)
+cover the public query, standalone motor and Navigator. Zero strafe drops
+actor-local X before applying propulsion. The waypoint correction compares
+progress and remaining distance on the permitted heading. With zero
+acceleration and incoming velocity (3, 0, 4), a target offset (1, 0, 1) / 32
+bounds the step to (3, 0, 1) / 32, preserving the lateral momentum.
+
+A positive width of one raw unit capped forward speed 8 at 0.5. At 17 raw
+units the ratio fit but erased one-eighth stick input. When the ratio
+saturates or the scaled input disappears, compute the radius directly
+using FixedMathSharp fused arithmetic. The 284 ordinary ground samples
+from [T1](../2026-12-22-configurable-trek-speeds-plan.md#t12--what-moves-on-each-frame)
+retained identical raw traces.
+
+At `83d29d17` the first seven regressions failed, six with division by
+zero and one with a forward speed of 0.5. With the fix, Windows and
+Linux (WSL) each passed 4,853 core and 263 adapter tests in Release,
+4,628 and 240 in ReleaseLean, including all 12 sideways speed cases.
+Both assemblies passed the raw line, branch and method coverage gate
+in each run. DocFX passed with warnings treated as errors.
+
+Repeated the [T1 motor workloads](../2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)
+on Windows against `83d29d17` with the same pinned dependencies. Warm
+128 frames, discard one batch and measure seven batches of 32,768 actor
+steps per launch. Alternate baseline and candidate order over eight pairs.
+Include a foot target two units ahead for approach runs. Walking, rate
+changes and swimming allocated 0 B after warmup at one and 64 actors,
+including the new zero-strafe paths.
+
+At 64 actors walking toward a target took 521 → 529 ns per actor
+(+1.48% median paired cycles). Reversing workload order and adding a
+duplicate baseline gave 525 → 529 ns (+0.88%). Swimming toward a
+target gave +1.38% then +0.52%. Without an approach target the first
+paired medians ranged from −0.22% to +1.20% across both actor counts.
+The maintainer accepted the small approach cost to keep the shared
+checks. Forcing the helper inline still cost 1.76% on the 64-swimmer
+approach. [TRB-Benchmark-039](../benchmark-signal-hardening-backlog.md#trb-benchmark-039---measure-unrotated-approaches-with-strafing-disabled)
+tracks a separate opportunity specific to the newly supported setting.
+
 ### TRB-Issue-168 - Local core ZIPs in renamed checkouts
 
 **Fixed 2026-12-22.** The original check at `500b4128` stubbed GitVersion

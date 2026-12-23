@@ -22,28 +22,7 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-172 - Zero sideways speed leaves a spatial traversal open
-
-**P2 · Reproduced at `2ecf78f1`.** Windows x64, .NET 10, Release and
-ReleaseLean with the [T1 source pins](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements).
-The [speed ellipse](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
-divides by a writable sideways maximum before checking the result. A host
-trying to disable strafing can lose forward or even vertical movement.
-
-1. At 32 Hz with zero gravity, use a fresh standalone `NavMotor`, identity
-   rotation and Fast Forward. On Solid with an Up normal set
-   `Handler.Move.MaxSidewaysSpeed = Fixed64.Zero`. Alternatively use Liquid
-   with surface level 100, set `Handler.Water.MaxSwimSidewaysSpeed` to zero
-   and request swimming. Repeat in water with Up alone.
-2. Advance the context and call motor `Simulate`. All three throw
-   `DivideByZeroException`. `TraversalInProgress` stays true, the swimmer
-   reports active and retry returns false. The directional query also throws.
-3. `AbortTraversalFrame()` clears the proposal. Setting the affected
-   maximum to one permits retry and commit in the same frame.
-
-Define zero lateral capacity or reject invalid tuning before preparation.
-Test the public query, direct retry and Navigator cleanup together, including
-diagonals and very small denominators. Preserve valid fixed-point results.
+No open issues.
 
 ## Resolved Issues
 
@@ -61,6 +40,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open"></a> [TRB-Issue-172 — Zero sideways speed](done/issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open) | Fixed 2026-12-23. Disabling strafe preserves forward, reverse and swim depth control. Reopen if the query or motor throws, tiny lateral limits erase forward input, or a waypoint adds or cancels lateral motion. |
 | <a id="trb-issue-168--local-zip-creation-depends-on-the-checkout-name"></a> [TRB-Issue-168 — Local core ZIPs in renamed checkouts](done/issue-evidence.md#trb-issue-168---local-core-zips-in-renamed-checkouts) | Fixed 2026-12-22. The helper stages four package-mode ZIPs. Reopen if a renamed checkout skips a target, includes source-mode dependencies or overwrites development outputs. |
 | <a id="trb-issue-171--align-posture-requests-from-physical-exit-callbacks"></a> [TRB-Issue-171 — Posture requests during physical exit callbacks](done/issue-evidence.md#trb-issue-171---posture-requests-during-physical-exit-callbacks) | Fixed 2026-12-22. Both controllers return `UnsafeLifecycle` for nested replacements. Reopen if a listener can replace the same actor's posture or the guard survives a callback failure. |
 | <a id="trb-issue-170--compare-blocked-direct-only-spatial-steering-across-acquisition-modes"></a> [TRB-Issue-170 — Blocked direct-only spatial steering](done/issue-evidence.md#trb-issue-170---blocked-direct-only-spatial-steering) | Fixed 2026-12-22. Both policies count usable samples toward stuck recovery. Reopen if queued frames consume retries or a periodic slot delays a required retry. |

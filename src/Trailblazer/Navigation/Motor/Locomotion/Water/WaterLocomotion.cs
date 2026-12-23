@@ -91,7 +91,7 @@ public class WaterLocomotion : LocomotionModule
     public Fixed64 MaxSwimSpeed = DefaultMaxSwimSpeed;
 
     /// <summary>
-    /// The maximum sideways swimming speed when active swim control is engaged.
+    /// The maximum sideways swimming speed. Zero disables strafing while preserving forward, backward and vertical input.
     /// </summary>
     public Fixed64 MaxSwimSidewaysSpeed = DefaultMaxSwimSidewaysSpeed;
 

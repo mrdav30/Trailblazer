@@ -132,7 +132,7 @@ public class MoveLocomotion : LocomotionModule
     public Fixed64 MaxFastSpeed = DefaultMaxFastSpeed;
 
     /// <summary>
-    /// The maximum speed when moving sideways.
+    /// The maximum sideways speed. Zero disables strafing while preserving forward and backward input.
     /// </summary>
     public Fixed64 MaxSidewaysSpeed = DefaultMaxSidewaysSpeed;
 

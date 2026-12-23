@@ -226,6 +226,17 @@ and swimming use the actor's slow or moderate Move speed relative to its fast
 speed, including vertical steering. Set Fast for full thrust. The medium and
 installed modules determine which controls apply.
 
+For a vehicle that must turn before it can drive sideways, set
+`motor.Handler.Move.MaxSidewaysSpeed` to zero. A diagonal command keeps its
+forward or reverse input and drops the sideways part. The motor can stop at the
+forward distance of a waypoint without snapping sideways onto it. Turn toward
+the actual waypoint to finish the approach.
+
+Set `MaxSwimSidewaysSpeed` on the installed Water module separately. A swimmer
+can still dive or surface with strafing disabled. These settings limit voluntary
+steering. Existing momentum and platform motion can still carry the actor
+sideways.
+
 When [turning alongside the motor](NavTurning.md#when-a-host-can-block-a-turn),
 use the same starting rotation for both. Resolve the combined pose once. Finish
 the turn and motor before saving either. For an abandoned step, call

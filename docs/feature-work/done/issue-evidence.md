@@ -245,6 +245,79 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-173 - Spatial acceleration can lose its bound at extreme magnitudes
+
+**Fixed 2026-12-23.** Confirmed at `2ecf78f1` during [speed integration](2026-12-22-configurable-trek-speeds-plan.md#t5--verify-replay-performance-and-migration)
+and reproduced on `e2010003`, Windows x64 .NET 10 Release, FixedMathSharp
+`d261756f`. From rest at 1 Hz with flat Solid support, zero gravity and
+friction, set Fast and sideways speed to 100,000 and ground acceleration
+to 50,000. Right input moved 100,000 units. With both speeds one raw
+unit and zero acceleration the motor still moved one raw unit.
+
+`ClampMagnitude` compares rounded squares. Both can saturate or both can
+vanish. [SpatialMotion](../../../src/Trailblazer/Navigation/SpatialMotion.cs)
+now clamps a single axis directly and compares mixed lengths exactly.
+It verifies the ordinary root against adjacent raw units before falling
+back to the full ceiling calculation. The same bounded scaling used by
+mantles corrects component rounding and preserves a one-unit step on the
+dominant axis. No FixedMathSharp change was needed.
+
+- [Direct and composed walking](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/SidewaysSpeed.Tests.cs)
+  now proposes 50,000, or (30,000, 0, 40,000) for a 3:4 diagonal.
+  [Flight and braking](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/SpatialTrekSpeed.Tests.cs)
+  check three axes, near-unit momentum, a one-raw horizontal limit even
+  at equal requested speed, and same-frame retry after an unrepresentable
+  velocity change.
+- [Spatial](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/GripCommit.Tests.cs)
+  and [side-view](../../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotor2DClimb.Tests.cs)
+  ladders both granted a full two units after a one-unit ascent clipped
+  by 64 raw units. The ordinary magnitude snapped back to one. Both now
+  retain the accepted speed rounded down and apply the next acceleration
+  allowance. Climbing still limits forward speed and starts
+  a reversal from rest.
+
+Run the core tests with `--filter FullyQualifiedName~AccelerationBound`.
+Of 20 cases, 15 failed against the original DLL. All passed with the fix.
+The 284 ordinary ground samples from [T1](2026-12-22-configurable-trek-speeds-plan.md#t12--what-moves-on-each-frame)
+matched byte for byte. Upgrade lockstep peers together. No record change.
+
+Windows and Linux (WSL) each passed 4,924 core and 265 adapter tests
+in Release, 4,694 and 242 in ReleaseLean with the pinned source stack.
+Both assemblies passed the raw line, branch and executable-method gates
+in all four runs.
+
+On .NET 10, both target DLLs passed 8,192 airborne braking probes against
+integer sums of squared raw components. At 1 Hz, zero gravity and neutral
+flight input, seed 173 supplied starting velocities and nonnegative limits
+over 1 to 62 bits. Checked the change, progress, and stopping within budget.
+For a separate local flight input (3/8, 0, 1/2), Fast 2 and horizontal cap
+4,294,967,232 raw, X/Z were 2,576,980,338 and 3,435,973,785 raw. The
+scalar preview rounded to one while the vector stayed inside the cap.
+
+**Warm frames.** Reuse the [T1 setup](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)
+with the committed and corrected Release DLLs. Use a standalone spatial
+motor, 32 Hz, zero gravity, Fast 8 and acceleration 32. Accept all proposals
+between the two world hooks. Reverse input every frame, with equal forward,
+backward and strafe limits. Use Forward for axial, (3/8, 0, 1/2) for
+diagonal, the same input with horizontal limit 3 for flight, and Up on
+a renewed ladder. Run 16,384 actor steps per sample, two warmups then
+seven samples per process. Alternate build order across eight pairs on
+CPUs 6 and 7. Compare median thread cycles per actor. Elapsed times were
+noisy. All samples allocated 0 B after warmup.
+
+| Repeated reversal | 1 actor | 64 actors |
+| --- | ---: | ---: |
+| Axial walk | -9.8% | -28.4% |
+| Ladder | -6.2% | -23.6% |
+| Diagonal walk | +7.7% | +7.3% |
+| Capped diagonal flight | +6.4% | +10.6% |
+
+The maintainer accepted the mixed-axis cost for the exact bound. Always
+computing a wide ceiling had cost about 40% on axial reversals and 53%
+on capped flight at 64 actors in two preliminary pairs. Steady walking
+and within-budget changes varied across launches. [TRB-Benchmark-040](../benchmark-signal-hardening-backlog.md#trb-benchmark-040---isolate-repeated-diagonal-steering-limits)
+tracks isolation of the two limits on the corrected build.
+
 ### TRB-Issue-172 - Zero sideways speed leaves a spatial traversal open
 
 **Fixed 2026-12-23.** Reproduced at `2ecf78f1` on Windows x64, .NET 10, Release and

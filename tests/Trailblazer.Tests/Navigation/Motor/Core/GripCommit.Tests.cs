@@ -84,6 +84,60 @@ public sealed class GripCommitTests
         Assert.True(motor.IsClimbing);
     }
 
+    [Theory]
+    [InlineData(3, 4, 5)]
+    [InlineData(1, 1, 1)]
+    [InlineData(long.MaxValue, long.MaxValue, 7L << 32)]
+    public void ClimbAccelerationBoundsMixedMomentumByTheAcceptedSpeed(long xRaw, long yRaw, long retainedRaw)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = Create(world, new Resolver());
+        world.SetFrameRate(1);
+        var climb = motor.Handler.Climb!;
+        climb.Speeds = TrekSpeeds.Uniform((Fixed64)8);
+        climb.MaxClimbAcceleration = Fixed64.One;
+        Hold(world, motor);
+
+        // Even a host deflection too large to measure as a scalar is subject to Fast.
+        motor.SetVelocity(new Vector3d(Fixed64.FromRaw(xRaw), Fixed64.FromRaw(yRaw), default));
+        world.Simulate();
+        var step = Prepare(motor, Grip);
+        var speed = Fixed64.One + Fixed64.FromRaw(retainedRaw);
+        Assert.Equal(Vector3d.Up * speed, step);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(50_000)]
+    [InlineData(1)]
+    public void ClimbAccelerationBoundsEntryAndUsesClippedVelocityOnTheNextStep(int acceleration)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var resolver = new Resolver();
+        var motor = Create(world, resolver);
+        world.SetFrameRate(1);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var climb = motor.Handler.Climb!;
+        climb.Speeds = TrekSpeeds.Uniform((Fixed64)100_000);
+        climb.MaxClimbAcceleration = (Fixed64)acceleration;
+
+        world.Simulate();
+        var step = Prepare(motor, Grip);
+        Assert.Equal(Vector3d.Up * acceleration, step);
+        var accepted = acceleration == 1 ? step - Vector3d.Up * Fixed64.FromRaw(64) : step * Fixed64.Half;
+        motor.LateSimulate(accepted, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+
+        world.Simulate();
+        var request = Grip;
+        request.Origin = resolver.Anchor = accepted;
+        step = Prepare(motor, request);
+        Assert.Equal(accepted + Vector3d.Up * acceleration, step);
+        motor.LateSimulate(accepted + step, accepted, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+    }
+
     [Fact]
     public void AnonymousGripSurvivesHasteExpiringAndUsesTheNextOrderImmediately()
     {

@@ -36,6 +36,14 @@ changes leave swimming alone. Review flight axis limits and combined inputs.
 They share one speed budget. A zero preset now stops voluntary travel even in
 reverse. Recheck waypoint, braking and arrival frames before comparing replays.
 
+Recheck
+[acceleration and braking](site/guides/NavMotor.md#one-step-corrections-and-gradual-response)
+in lockstep replays. Spatial steering checks the rounded change across all axes.
+Flight caps the local horizontal target before the actor's speed effect. Extreme
+velocity changes that cannot be represented throw `OverflowException` during
+preparation. A clipped climb can also change the next step in side-view and
+spatial play. These corrections require no additional save conversion.
+
 An omitted spatial speed remains Stationary. Planar free input defaults to Fast.
 Omit a planar frame override to keep the trek order. Without a motor, supply a
 travel distance and omit speed orders. Replace spatial `IsLockedOn` with host

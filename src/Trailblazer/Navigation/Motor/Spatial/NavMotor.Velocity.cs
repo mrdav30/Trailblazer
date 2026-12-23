@@ -109,16 +109,10 @@ public partial class NavMotor
 
         var speed = fly.Speeds.Resolve(order);
         var target = input * speed;
-        if (fly.MaxHorizontalSpeed < speed)
-        {
-            var plane = new Vector2d(target.X, target.Z);
-            if (Vector2d.CompareMagnitudeSquared(plane, new Vector2d(fly.MaxHorizontalSpeed, default)) > 0)
-            {
-                var limited = plane.Normalized * fly.MaxHorizontalSpeed;
-                target.X = limited.X;
-                target.Z = limited.Y;
-            }
-        }
+        // Component rounding can put the horizontal target past the cap even at equal speeds.
+        var plane = SpatialMotion.LimitVelocity(new Vector3d(target.X, default, target.Z), fly.MaxHorizontalSpeed);
+        target.X = plane.X;
+        target.Z = plane.Z;
         target.Y = FlightControl.VerticalSpeed(target.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed);
         return ApplySpeedEffect(target);
     }
@@ -262,12 +256,13 @@ public partial class NavMotor
             return;
 
         Fixed64 maxVelocityChange = GetMaxAcceleration(HasPendingFlight, false) * DeltaTime;
-        Vector3d velocityChange = (desiredVelocity - _forceOutput).ClampMagnitude(maxVelocityChange);
+        if (!Vector3d.TrySubtract(desiredVelocity, _forceOutput, out var change))
+            throw new OverflowException("The requested velocity change is outside the representable volume.");
         System.Diagnostics.Debug.Assert(
             IsOnSolid || _preparedControl,
             "ComputeMovementForces rejects limbo before desired velocity can be applied.");
 
-        _forceOutput += velocityChange;
+        _forceOutput += SpatialMotion.LimitVelocity(change, maxVelocityChange);
         if (IsOnSolid
             && !HasPendingFlight
             && (CurrentState.SurfaceNormal == Vector3d.Zero

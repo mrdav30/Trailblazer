@@ -9,6 +9,44 @@ namespace Trailblazer.Tests.Navigation.Motor;
 
 public sealed class SidewaysSpeedTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AccelerationBoundsDirectAndComposedTravelWhenSquaresSaturate(bool diagonal)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(1);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var contact = Contact(false);
+        var tuning = LocomotionProfile.CreateCoreOnly();
+        tuning.Move.MaxGroundAcceleration = (Fixed64)50_000;
+        tuning.Move.MaxSidewaysSpeed = (Fixed64)(diagonal ? 160_000 : 100_000);
+        tuning.Move.Speeds = TrekSpeeds.Uniform(tuning.Move.MaxSidewaysSpeed);
+        var motor = new NavMotor(world, contact, tuning.CreateForActor());
+        var actor = new Controller(world, swimming: false);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Half, (Fixed64)2, Fixed64.One),
+            default, default, TraversalMedia.Solid, default);
+        actor.Activate(contact, Vector3d.Up, profile, FixedQuaternion.Identity,
+            globalId: new Guid(1, 0, 0, new byte[8]), modules: NavigatorModules.Motor);
+        actor.Motor!.SetLocomotionProfile(tuning);
+        // Both inputs target speed 100,000. The 3:4 diagonal must share one acceleration budget.
+        var direction = diagonal ? new Vector3d(Fixed64.FromFraction(3, 8), default, Fixed64.Half) : Vector3d.Right;
+        var expected = diagonal ? new Vector3d(30_000, 0, 40_000) : Vector3d.Right * 50_000;
+        var request = new TrekRequest { Direction = direction, Speed = TrekSpeed.Fast };
+        world.Simulate();
+        actor.ApplyInputTrekRequest(direction, request.Speed);
+        actor.Simulate();
+        Assert.True(motor.Simulate(request, out var travel, out _, out _));
+        Assert.Equal(expected, travel);
+        Assert.Equal(expected, actor.Travel);
+        actor.LateSimulate();
+        motor.LateSimulate(travel, default, request.Rotation, contact);
+        world.LateSimulate();
+        Assert.Equal(expected, motor.Handler.Move.FrameVelocity);
+        Assert.Equal(expected, actor.Motor.Handler.Move.FrameVelocity);
+        actor.Reset();
+    }
+
     [Fact]
     public void ZeroPresetStopsGroundInputEvenWhenBackwardAndSidewaysLimitsArePositive()
     {

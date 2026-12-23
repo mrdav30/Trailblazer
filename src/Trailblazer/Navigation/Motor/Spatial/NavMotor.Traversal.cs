@@ -39,7 +39,7 @@ public partial class NavMotor
     /// or its origin when omitted. Pass the current steering leg's foot target for ordinary guidance.
     /// Walking follows the support plane. Gravity, jump and platform motion remain independent.
     /// </param>
-    /// <exception cref="OverflowException">An unrepresentable propulsion speed, mantle displacement or uncapped fall speed aborts the pending traversal.</exception>
+    /// <exception cref="OverflowException">An unrepresentable propulsion speed, velocity change, mantle displacement or uncapped fall speed aborts the pending traversal.</exception>
     public bool Simulate(
         TrekRequest request,
         out Vector3d locomotionDisplacement,

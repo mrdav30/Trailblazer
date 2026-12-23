@@ -626,8 +626,8 @@ on several smaller costs, including spatial guidance and prebuilt
 spatial replacement. Treat these as inconclusive.
 
 Full profile copies took more setup time in all four 64-actor pairs
-for side-view and spatial actors. The setup time tradeoff awaits review
-separately from the accepted storage cost. An isolated loop copying 64 requests
+for side-view and spatial actors. The maintainer accepted both the setup
+time and storage costs. An isolated loop copying 64 requests
 between arrays 32,768 times, median of nine samples per launch, took
 7.44 → 7.22 ns spatial and 7.22 → 7.39 ns planar per value.
 The timings describe this host and these motion patterns only.

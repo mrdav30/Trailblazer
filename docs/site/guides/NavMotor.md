@@ -228,8 +228,10 @@ request keeps its original value and each module caps it at Fast.
 To preview horizontal steering, call
 `motor.GetHorizontalTargetSpeed(localDirection, speed)` in the actor's local
 coordinates. It includes analog input, direction limits, air control, the actor
-effect and swimming drag. Slopes, acceleration and collisions can change the
-result. Read committed velocity to measure progress.
+effect and swimming drag. For diagonal input, the preview uses ordinary
+`Vector2d.Magnitude` rounding. A speed just below one can display as one.
+Slopes, acceleration and collisions can change the result. Read committed
+velocity to measure progress.
 
 Walking and ordinary air control use horizontal facing, even when the body
 pitches or rolls. If forward points straight up or down, the right axis supplies
@@ -381,11 +383,22 @@ the target in one step, subject to fixed-point rounding. Canceling velocity with
 both expressions compute acceleration, not force. Canceling downward velocity
 uses the vertical component of that equation.
 
-A gradual response needs an explicit limit or response rule. The motor's
-desired-velocity adjustment limits the magnitude of each velocity change to
-`maxAcceleration * DeltaTime`. A target within that limit can still be reached
-in one step; larger changes take longer. An acceleration value must not be
-passed where an API expects velocity or displacement.
+The spatial motor gives steering one velocity-change budget per frame,
+`maxAcceleration * DeltaTime`. For example, with a limit of 2 units/s per frame,
+a requested change of (3, 0, 4) scales to about (1.2, 0, 1.6). The axes share
+the limit. The motor checks the combined length after rounding. A zero budget
+leaves no steering adjustment. Gravity, contact response and platform motion
+still apply independently.
+
+Spatial acceleration can be zero, and a small rate can round to zero for the
+chosen step. Gradual planar Move requires positive rates and allows at least one
+raw unit of change. When climbing in either dimension, a clipped step only
+contributes the speed the host accepted. Reversing direction starts from rest.
+
+If a spatial velocity difference or the length needed to scale it cannot fit in
+`Fixed64`, `NavMotor.Simulate` throws `OverflowException` and cancels the
+proposal. Reduce the target or correct the starting velocity before retrying. Do
+not commit a failed proposal.
 
 Neither acceleration nor an immediate velocity change is inherently more
 deterministic. Lockstep peers need the same authoritative inputs, timestep,
@@ -730,8 +743,10 @@ Set `TrekRequest.IsRequestingFlight` and enable `FlyLocomotion.CanFly` to steer
 in flight. A spatial Navigator also checks `TraversalCapability.Fly`. Climbing,
 liquid contact and an unknown medium prevent entry. Local X/Z controls
 horizontal travel and local Y selects ascent or descent. The motor shares the
-selected flight speed across the axes and approaches that target at
-`MaxFlyAcceleration`.
+selected flight speed across the axes. It checks the rounded local X/Z target
+against `MaxHorizontalSpeed` before applying the actor's speed multiplier.
+`MaxFlyAcceleration` limits the change toward the resulting velocity across all
+three axes.
 
 Spatial and [side-view flight](Navigator.md#fly-in-either-planar-mode) share
 vertical steering and gravity compensation. The defaults target 1.5 units/s in

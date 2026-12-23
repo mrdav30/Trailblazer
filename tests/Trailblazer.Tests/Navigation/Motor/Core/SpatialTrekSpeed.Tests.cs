@@ -18,6 +18,131 @@ public sealed class SpatialTrekSpeedTests
     private static TrekCondition Pool => new() { Medium = TraversalMedium.Liquid, SurfaceLevel = (Fixed64)100 };
     private static TrekCondition Air => new() { Medium = TraversalMedium.Gas };
 
+    [Fact]
+    public void AccelerationBoundSharesOneBudgetAcrossAllFlightAxes()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(1);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var motor = new NavMotor(world, Air);
+        var fly = motor.Handler.Fly!;
+        fly.Speeds = TrekSpeeds.Uniform((Fixed64)160_000);
+        fly.MaxHorizontalSpeed = fly.MaxAscendSpeed = (Fixed64)160_000;
+        fly.MaxFlyAcceleration = (Fixed64)70_000;
+        var request = new TrekRequest
+        {
+            Direction = new Vector3d(2, 3, -6) / 8,
+            Speed = TrekSpeed.Fast,
+            IsRequestingFlight = true
+        };
+        world.Simulate();
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
+        Assert.Equal(new Vector3d(20_000, 30_000, -60_000), step);
+        motor.LateSimulate(step, default, request.Rotation, Air);
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(-64)]
+    [InlineData(64)]
+    public void AccelerationBoundBrakesNearUnitSpeedWithoutSnappingToOne(int adjustment)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(1);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var motor = new NavMotor(world, Floor);
+        var current = new Vector3d(Fixed64.One + Fixed64.FromRaw(adjustment), default, Fixed64.MinIncrement);
+        motor.SetVelocity(current);
+        motor.Handler.Move.MaxGroundAcceleration = Fixed64.Half;
+        world.Simulate();
+        Assert.True(motor.Simulate(default, out var step, out _, out _));
+        var change = current - step;
+        Assert.True(change.X >= Fixed64.Half - Fixed64.MinIncrement);
+        Assert.True(Vector3d.CompareMagnitudeSquared(change, Vector3d.Right * Fixed64.Half) <= 0);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Floor);
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    public void AccelerationBoundsSubSquareTravel(int accelerationRaw, int expectedRaw)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(1);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var motor = new NavMotor(world, Floor);
+        var move = motor.Handler.Move;
+        move.MaxSidewaysSpeed = Fixed64.One;
+        move.MaxGroundAcceleration = Fixed64.FromRaw(accelerationRaw);
+        move.Speeds = TrekSpeeds.Uniform(Fixed64.MinIncrement);
+        world.Simulate();
+        var request = new TrekRequest { Direction = Vector3d.Right, Speed = TrekSpeed.Fast };
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
+        Assert.Equal(Vector3d.Right * Fixed64.FromRaw(expectedRaw), step);
+        motor.LateSimulate(step, default, request.Rotation, Floor);
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AccelerationBoundRejectsUnrepresentableChangesBeforeRetry(bool reverse, bool minimumDelta)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(1);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var motor = new NavMotor(world, Floor);
+        var move = motor.Handler.Move;
+        move.Speeds = TrekSpeeds.Uniform(Fixed64.MaxValue);
+        move.MaxSidewaysSpeed = Fixed64.MaxValue;
+        move.MaxGroundAcceleration = Fixed64.One;
+        var current = Vector3d.Right * (minimumDelta ? Fixed64.MinIncrement : Fixed64.MaxValue);
+        motor.SetVelocity(current);
+        world.Simulate();
+        var request = new TrekRequest { Direction = reverse ? Vector3d.Left : Vector3d.Forward, Speed = TrekSpeed.Fast };
+        Assert.Throws<OverflowException>(() => motor.Simulate(request, out _, out _, out _));
+        Assert.False(motor.TraversalInProgress);
+        Assert.Equal(current, motor.Handler.Move.FrameVelocity);
+        move.Speeds = TrekSpeeds.Uniform(current.X);
+        request.Direction = Vector3d.Right;
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
+        Assert.Equal(current, step);
+        motor.LateSimulate(step, default, request.Rotation, Floor);
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AccelerationBoundAndFlightCapRespectOneRawUnitAcrossAxes(bool constrainFlight, bool equalSpeed)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(1);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var motor = new NavMotor(world, Air);
+        var fly = motor.Handler.Fly!;
+        fly.Speeds = TrekSpeeds.Uniform(equalSpeed ? Fixed64.MinIncrement : Fixed64.Two);
+        fly.MaxHorizontalSpeed = constrainFlight ? Fixed64.MinIncrement : Fixed64.Two;
+        fly.MaxFlyAcceleration = constrainFlight ? Fixed64.Two : Fixed64.MinIncrement;
+        var request = new TrekRequest
+        {
+            Direction = equalSpeed
+                ? new Vector3d(Fixed64.FromFraction(3, 4), default, Fixed64.FromFraction(5, 8))
+                : (Vector3d.Right + Vector3d.Forward) * Fixed64.Half,
+            Speed = TrekSpeed.Fast,
+            IsRequestingFlight = true
+        };
+        world.Simulate();
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
+        Assert.Equal(Vector3d.Right * Fixed64.MinIncrement, step);
+        motor.LateSimulate(step, default, request.Rotation, Air);
+        world.LateSimulate();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

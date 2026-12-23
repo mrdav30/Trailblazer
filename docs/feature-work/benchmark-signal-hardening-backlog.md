@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-040`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-041`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,7 +22,7 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-Both open measurements predate [configurable speeds](done/2026-12-22-configurable-trek-speeds-plan.md#t2--introduce-shared-speed-configuration-and-intent).
+Signals 038 and 039 predate [configurable speeds](done/2026-12-22-configurable-trek-speeds-plan.md#t2--introduce-shared-speed-configuration-and-intent).
 Keep the original comparisons for provenance. Before optimizing either path,
 rerun its paired control on the same current build with matching speed sets,
 accepted travel and actor counts. Ordinary motor timings alone cannot
@@ -58,6 +58,19 @@ Isolate the identity shortcut from the helper extraction. Compare mixed
 headings, ordinary sideways speeds and near-waypoint corrections. Preserve
 raw targets, lateral momentum and depth. Keep the simpler path if the
 benefit disappears in representative guided frames.
+
+### TRB-Benchmark-040 - Isolate repeated diagonal steering limits
+
+**P3 · Accepted cost.** In the [TRB-Issue-173 paired runs](done/issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes)
+against `e2010003`, 64 actors reversing a diagonal every frame used 7.3%
+more cycles walking and 10.6% more in capped flight, with 0 B allocated.
+Axial reversals used 28.4% fewer cycles. Keep the exact bounds.
+
+On the corrected build, compare the same flight target with only the
+horizontal limit active, only acceleration active and both active.
+Separate length checks from scaling. Include steady headings, full
+three-axis input and one-raw limits. Pursue a change only if it saves
+complete-frame time with identical proposals, commits and retries.
 
 ## Resolved Signals
 

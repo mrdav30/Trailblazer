@@ -16,6 +16,21 @@ internal static class ClimbControl
         ClimbAffordanceKind previousKind, int? previousId, long previousLifetime) =>
         kind == previousKind && id == previousId && lifetime == previousLifetime;
 
+    // A clip just below unit speed must not round back up to a full step.
+    // Round mixed-axis momentum inward. Any larger-than-representable speed
+    // already permits the full configured maximum.
+    internal static Fixed64 AcceptedSpeed(Fixed64 x, Fixed64 y, Fixed64 z = default)
+    {
+        if (x == Fixed64.Zero & z == Fixed64.Zero)
+            return y.Abs();
+
+        var velocity = new Vector3d(x, y, z);
+        if (!velocity.TryGetMagnitudeCeiling(out var length))
+            return Fixed64.MaxValue;
+        return Vector3d.CompareMagnitudeSquared(velocity, new Vector3d(length, default, default)) < 0
+            ? length - Fixed64.MinIncrement : length;
+    }
+
     // Entry, reversal and a fully blocked step all supply zero forward speed.
     internal static Fixed64 SpeedLimit(Fixed64 maximum, Fixed64 acceleration, Fixed64 delta, Fixed64 current) =>
         FixedMath.Min(maximum, Fixed64.MultiplyAdd(acceleration, delta, current));

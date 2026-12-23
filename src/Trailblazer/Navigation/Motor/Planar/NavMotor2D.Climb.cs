@@ -116,7 +116,7 @@ public sealed partial class NavMotor2D
         // Only forward travel on this grip can supply momentum. Entry and reversals start from rest.
         var delta = _context.DeltaTime;
         var current = climb.IsClimbing && Velocity != default && Vector2d.CompareProjection(Velocity, default, offset) > 0
-            ? Velocity.Magnitude : Fixed64.Zero;
+            ? ClimbControl.AcceptedSpeed(Velocity.X, Velocity.Y) : Fixed64.Zero;
         var limit = ClimbControl.SpeedLimit(speed, climb.MaxClimbAcceleration, delta, current);
         var travel = FixedMath.Max(Fixed64.MinIncrement, Multiply(limit, delta));
         return Add(Pose.Center, PlanarMotion.LimitStep(offset, length, travel));

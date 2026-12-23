@@ -44,6 +44,17 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
             profile, capabilities);
     }
 
+    [Fact]
+    public void ClimbAccelerationBoundPreservesAClipJustBelowUnitSpeed()
+    {
+        _context.SetFrameRate(1);
+        _sample = new(ClimbAffordanceKind.Ladder, 7, 1, default, Up * (Fixed64)8);
+        var motor = Motor(climb: new ClimbLocomotion2D((Fixed64)4, Fixed64.One));
+        var clipped = Up * (Fixed64.One - Fixed64.FromRaw(64));
+        Assert.Equal(Up, Step(motor, Ascend, clipped));
+        Assert.Equal(clipped + Up, Step(motor, Ascend) - clipped);
+    }
+
     private sealed class Ledge : IClimbAffordanceResolver2D, IActiveMantleValidator2D
     {
         public ClimbAffordanceSnapshot2D Sample = new(ClimbAffordanceKind.Ledge, 7, 3, -Up, default, mantleTargetPosition: Right);

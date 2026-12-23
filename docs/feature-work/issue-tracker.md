@@ -22,20 +22,7 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-173 - Spatial acceleration can lose its bound at extreme magnitudes
-
-**P2 · Confirmed** on `2ecf78f1` and during [speed integration](done/2026-12-22-configurable-trek-speeds-plan.md#t5--verify-replay-performance-and-migration),
-Windows x64 Release with FixedMathSharp `d261756f`. From rest at 1 Hz,
-give a spatial motor flat Solid support, zero gravity and friction, Right
-input, Fast and sideways limit 100,000, and ground acceleration 50,000.
-The first proposal moves 100,000 units instead of at most 50,000.
-With both speeds one raw unit and zero acceleration it moves one raw unit.
-
-Start at [ApplyDesiredVelocity](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs).
-Check whether `Vector3d.ClampMagnitude` loses the comparison when both
-squares saturate or round to zero. Compare planar acceleration, climb
-and mixed axes. Establish whether the fix belongs in FixedMathSharp and
-recheck ordinary rounding and warm frame costs.
+No open issues.
 
 ## Resolved Issues
 
@@ -53,6 +40,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes"></a> [TRB-Issue-173 — Spatial acceleration](done/issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes) | Fixed 2026-12-23. Reopen if a spatial steering change or horizontal flight target exceeds its budget after rounding, or a clipped climb grants extra speed on the next step. |
 | <a id="trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open"></a> [TRB-Issue-172 — Zero sideways speed](done/issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open) | Fixed 2026-12-23. Disabling strafe preserves forward, reverse and swim depth control. Reopen if the query or motor throws, tiny lateral limits erase forward input, or a waypoint adds or cancels lateral motion. |
 | <a id="trb-issue-168--local-zip-creation-depends-on-the-checkout-name"></a> [TRB-Issue-168 — Local core ZIPs in renamed checkouts](done/issue-evidence.md#trb-issue-168---local-core-zips-in-renamed-checkouts) | Fixed 2026-12-22. The helper stages four package-mode ZIPs. Reopen if a renamed checkout skips a target, includes source-mode dependencies or overwrites development outputs. |
 | <a id="trb-issue-171--align-posture-requests-from-physical-exit-callbacks"></a> [TRB-Issue-171 — Posture requests during physical exit callbacks](done/issue-evidence.md#trb-issue-171---posture-requests-during-physical-exit-callbacks) | Fixed 2026-12-22. Both controllers return `UnsafeLifecycle` for nested replacements. Reopen if a listener can replace the same actor's posture or the guard survives a callback failure. |

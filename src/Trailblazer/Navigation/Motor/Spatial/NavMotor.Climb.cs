@@ -111,7 +111,7 @@ public partial class NavMotor
 
         var speed = request.Direction == default ? Fixed64.Zero : ClimbSpeed(request.Speed);
         var desired = GetClimbVelocity(request, speed);
-        _forceOutput = desired.ClampMagnitude(ClimbSpeedLimit(climb, desired, speed));
+        _forceOutput = SpatialMotion.LimitVelocity(desired, ClimbSpeedLimit(climb, desired, speed));
         var correction = ResolveApproachCorrection(request, approachTarget);
         _forceOutput.Y -= FlightControl.ResidualGravity(Handler.Forces.Gravity * DeltaTime, climb.GravityCompensationWhileClimbing);
         if (_detach)
@@ -126,7 +126,7 @@ public partial class NavMotor
     {
         var velocity = Handler.Move.FrameVelocity;
         var current = climb.IsClimbing && velocity != default && Vector3d.CompareProjection(velocity, default, direction) > 0
-            ? velocity.Magnitude : Fixed64.Zero;
+            ? ClimbControl.AcceptedSpeed(velocity.X, velocity.Y, velocity.Z) : Fixed64.Zero;
         return ClimbControl.SpeedLimit(maximum, climb.MaxClimbAcceleration, DeltaTime, current);
     }
 

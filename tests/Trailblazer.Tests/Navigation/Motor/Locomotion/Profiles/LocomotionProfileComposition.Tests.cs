@@ -45,7 +45,7 @@ public sealed class LocomotionProfileCompositionTests : IDisposable
         source.Jump.RegisterJump();
         source.Slide!.IsEnabled = false;
         source.Slide.SlidingSpeed = Fixed64.Two;
-        source.Water!.MaxSwimSpeed = (Fixed64)6;
+        source.Water!.Speeds = TrekSpeeds.FromMaximum((Fixed64)6);
         source.Water.IsSwimming = true;
         source.Fly!.MaxAscendSpeed = (Fixed64)4;
         source.Fly.IsFlying = true;
@@ -71,7 +71,7 @@ public sealed class LocomotionProfileCompositionTests : IDisposable
         Assert.Throws<InvalidOperationException>(actor.Jump.RegisterJump);
         Assert.False(actor.Slide!.IsEnabled);
         Assert.Equal(Fixed64.Two, actor.Slide.SlidingSpeed);
-        Assert.Equal((Fixed64)6, actor.Water!.MaxSwimSpeed);
+        Assert.Equal((Fixed64)6, actor.Water!.Speeds.Fast);
         Assert.False(actor.Water.IsSwimming);
         Assert.Equal((Fixed64)4, actor.Fly!.MaxAscendSpeed);
         Assert.False(actor.Fly.IsFlying);

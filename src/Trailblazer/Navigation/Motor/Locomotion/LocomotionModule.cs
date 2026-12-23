@@ -6,6 +6,7 @@
 //=======================================================================
 
 using Chronicler;
+using FixedMathSharp;
 using Trailblazer.Support;
 
 namespace Trailblazer.Navigation.Motor;
@@ -35,6 +36,13 @@ public abstract class LocomotionModule : ILocomotion
             ClearState();
             Owner?.Dispatch(Owner.LostControl(active));
         }
+    }
+
+    private protected void SetAxisLimit(ref Fixed64 limit, Fixed64 value)
+    {
+        Owner?.RequireIdleActor();
+        ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero, nameof(value));
+        limit = value;
     }
 
     private protected virtual void RequireEnablementChange() =>

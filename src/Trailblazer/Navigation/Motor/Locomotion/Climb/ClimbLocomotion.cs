@@ -41,10 +41,18 @@ public class ClimbLocomotion : LocomotionModule
     /// </summary>
     public bool CanClimb = true;
 
-    /// <summary>
-    /// Maximum climb speed while attached.
-    /// </summary>
-    public Fixed64 MaxClimbSpeed = DefaultMaxClimbSpeed;
+    private TrekSpeeds _speeds = TrekSpeeds.Uniform(DefaultMaxClimbSpeed);
+
+    /// <summary>Gets or replaces the base speeds for this module between traversals.</summary>
+    public TrekSpeeds Speeds
+    {
+        get => _speeds;
+        set
+        {
+            Owner?.RequireIdleActor();
+            _speeds = value;
+        }
+    }
 
     /// <summary>
     /// Maximum acceleration while attached.
@@ -208,7 +216,7 @@ public class ClimbLocomotion : LocomotionModule
         ChronicleGuard.ThrowIfTrue(lifetime < 0, message: "Missing or invalid climb lifetime.");
         var enabled = _isEnabled;
         var canClimb = CanClimb;
-        var maxClimbSpeed = MaxClimbSpeed;
+        var speeds = _speeds.Record(chronicler);
         var maxClimbAcceleration = MaxClimbAcceleration;
         var gravityCompensationWhileClimbing = GravityCompensationWhileClimbing;
         var climbStartTolerance = ClimbStartTolerance;
@@ -217,7 +225,6 @@ public class ClimbLocomotion : LocomotionModule
         bool? validateActiveMantleWithHost = ValidateActiveMantleWithHost;
         RecordValues.Look(chronicler, ref enabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref canClimb, "CanClimb", true);
-        RecordValues.Look(chronicler, ref maxClimbSpeed, "MaxClimbSpeed", DefaultMaxClimbSpeed);
         RecordValues.Look(chronicler, ref maxClimbAcceleration, "MaxClimbAcceleration", DefaultMaxClimbAcceleration);
         RecordValues.Look(chronicler, ref gravityCompensationWhileClimbing, "GravityCompensationWhileClimbing", DefaultGravityCompensationWhileClimbing);
         RecordValues.Look(chronicler, ref climbStartTolerance, "ClimbStartTolerance", DefaultClimbStartTolerance);
@@ -258,7 +265,7 @@ public class ClimbLocomotion : LocomotionModule
                 | !activeAllowMantle | !mantleTargetPosition.HasValue), message: "A mantle requires a held ledge and a cleared exit.");
             _isEnabled = enabled;
             CanClimb = canClimb;
-            MaxClimbSpeed = maxClimbSpeed;
+            _speeds = speeds;
             MaxClimbAcceleration = maxClimbAcceleration;
             GravityCompensationWhileClimbing = gravityCompensationWhileClimbing;
             ClimbStartTolerance = climbStartTolerance;

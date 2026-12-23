@@ -168,7 +168,7 @@ public class WaterLocomotionTests : IDisposable
         // Act - Enter Water
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Forward;
-        agent.FrameRequest.Rate = TrekRate.Slow;
+        agent.FrameRequest.Speed = TrekSpeed.Slow;
         agent.FrameRequest.IsRequestingSwim = true;
         agent.Simulate();
 
@@ -177,19 +177,15 @@ public class WaterLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             agent.FrameRequest.Direction = Vector3d.Forward;
-            agent.FrameRequest.Rate = TrekRate.Slow;
+            agent.FrameRequest.Speed = TrekSpeed.Slow;
             agent.FrameRequest.IsRequestingSwim = true;
             agent.Simulate();
         }
 
         // Assert
-        // calculate what the velocity should without drag
-        Fixed3x3 transposedMatrix = agent.Rotation.ToMatrix3x3();
-        Vector3d desiredLocalDirection = Fixed3x3.InverseTransformDirection(transposedMatrix, Vector3d.Forward);
-        Fixed64 speed = motor.MaxHoritzontalSpeedInDirection(desiredLocalDirection, TrekRate.Slow);
-        Vector3d expectedVelocity = transposedMatrix * (desiredLocalDirection * speed);
-
-        move.FrameVelocity.Magnitude.Should().BeLessThan(expectedVelocity.Magnitude);
+        var target = motor.GetHorizontalTargetSpeed(Vector3d.Forward, TrekSpeed.Slow);
+        target.Should().Be(swim.Speeds.Slow * (Fixed64.One - swim.WaterDragFactor));
+        move.FrameVelocity.Magnitude.Should().BeLessThan(swim.Speeds.Slow);
     }
 
     [Fact]
@@ -348,7 +344,7 @@ public class WaterLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             agent.FrameRequest.Direction = Vector3d.Up;
-            agent.FrameRequest.Rate = TrekRate.Slow;
+            agent.FrameRequest.Speed = TrekSpeed.Slow;
             agent.FrameRequest.IsRequestingSwim = true;
             agent.Simulate();
         }
@@ -433,7 +429,7 @@ public class WaterLocomotionTests : IDisposable
 
         // Request a jump while swimming
 
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingSwim = true;
         agent.FrameRequest.IsRequestingJump = true;
         TestWorld.Context.Simulate();
@@ -477,7 +473,7 @@ public class WaterLocomotionTests : IDisposable
             surfaceLevel: Fixed64.Zero,
             profile: LocomotionProfile.CreateCoreOnly());
         agent.FrameRequest.Direction = new Vector3d(1, 1, 0);
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
 
         TestWorld.Context.Simulate();
         agent.Simulate();
@@ -502,7 +498,7 @@ public class WaterLocomotionTests : IDisposable
         water.CanSwim = unavailableState != 1;
         water.IsSwimming = false;
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingSwim = unavailableState != 2;
 
         TestWorld.Context.Simulate();

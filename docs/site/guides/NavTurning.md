@@ -472,14 +472,19 @@ accepted facing** to decide whether the motor can drive this step. Keep turning
 toward the new leg while you wait. If physics blocks the turn, the tank waits
 again. Accept the turn on step 17 and it can drive on step 18.
 
+The host decides when to face a target. Choosing Fast, a numeric speed or a
+temporary boost never breaks aim. To keep watching a target, disable
+`FaceMovement` and supply aim. Pause `Turning.CanTurn` to hold voluntary turns
+already queued. Restore your usual policy when the target changes.
+
 These setup fragments assume a guided actor with steering, motor and turning.
 Bind the callback once between frames. Top-down angles use radians.
 
 ```csharp
 tank.Turning.Settings = TurnSettings.AngularSpeed(Fixed64.HalfPi);
-tank.SelectGuidedRate = (leg, rate) =>
+tank.SelectGuidedSpeed = (leg, speed) =>
     NavTurning2D.IsAligned(tank.Pose.RotationRadians, leg, Fixed64.Deg2Rad * 5)
-        ? rate : TrekRate.Stationary;
+        ? speed : TrekSpeed.Stationary;
 ```
 
 For a spatial walker, compare directions on the ground plane. The spatial
@@ -487,11 +492,11 @@ tolerance is in degrees. Keep all three axes when a flyer can pitch.
 
 ```csharp
 walker.Turning!.Settings = TurnSettings.AngularSpeed(Fixed64.HalfPi);
-walker.SelectGuidedRate = (heading, rate) =>
+walker.SelectGuidedSpeed = (heading, speed) =>
 {
     heading.Y = Fixed64.Zero;
     return NavTurning.NeedsTurn(walker.Forward, heading, (Fixed64)5)
-        ? TrekRate.Stationary : rate;
+        ? TrekSpeed.Stationary : speed;
 };
 ```
 
@@ -499,9 +504,9 @@ A side-view rider only needs to flip when horizontal travel changes sign. A
 vertical step has no horizontal target, so the rider can continue.
 
 ```csharp
-rider.SelectGuidedRate = (leg, rate) =>
+rider.SelectGuidedSpeed = (leg, speed) =>
     NavTurning2D.NeedsTurn(rider.Facing, new Vector2d(leg.X, default))
-        ? TrekRate.Stationary : rate;
+        ? TrekSpeed.Stationary : speed;
 ```
 
 Keep [preparing and committing](Navigator.md#fixed-step-lifecycle) every step.
@@ -509,15 +514,16 @@ Leave automatic facing on and give angular turns a positive speed. A paused
 turn, competing aim or a tolerance tighter than the turn threshold can leave the
 vehicle waiting. Use a nonnegative tolerance.
 
-If the host already knows the aim, it can choose a rate before preparation. For
+If the host already knows the aim, it can choose a speed before preparation. For
 example, a top-down guard watching a doorway can hold the route with
-`new TrekRequest2D(null, false, aim).WithRate(TrekRate.Stationary)`. A zero move
-takes manual control. In 3D use `SetGuidedTrekRate` and
+`new TrekRequest2D(null, false, aim).WithSpeed(TrekSpeed.Stationary)`. A zero
+move takes manual control. In 3D use `SetGuidedTrekSpeed` and
 [retarget the installed turn](Navigator.md#face-a-target-while-moving). Restore
-the spatial rate when ready to travel.
+the spatial speed when ready to travel.
 
-See [how the controller picks a rate](Navigator.md#choose-speed-on-a-guided-leg)
-or follow the complete examples for
+See
+[how the controller picks a speed](Navigator.md#choose-speed-on-a-guided-leg) or
+follow the complete examples for
 [direct motors and turrets](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Turning/TurnHostWorkflow.Tests.cs),
 [planar routes](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.TurnBeforeMoving.cs)
 and

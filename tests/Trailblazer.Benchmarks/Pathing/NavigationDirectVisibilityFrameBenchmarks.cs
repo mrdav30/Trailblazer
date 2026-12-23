@@ -10,6 +10,7 @@ using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Benchmarks.Pathing;
@@ -294,7 +295,7 @@ public class NavigationDirectVisibilityFrameBenchmarks
             _agents[i].PrepareFrame();
             _phaseAssignments[i] = _mode == "BalancedPhases" ? i % 16 : null;
             _agents[i].Steering.ConfigurePathRechecks(16, _phaseAssignments[i]);
-            _agents[i].ApplyGuidedTrekRequest(_queries[i], TrekRate.Slow);
+            _agents[i].ApplyGuidedTrekRequest(_queries[i], TrekSpeed.Slow);
         }
         for (int frame = 0; frame < PreparationFrames; frame++)
         {

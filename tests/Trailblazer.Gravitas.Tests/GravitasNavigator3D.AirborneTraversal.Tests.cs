@@ -104,7 +104,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
                 actor.Navigator.Position.X <= fixture.Profile.Shape.Radius;
             actor.Navigator.ApplyInputTrekRequest(
                 direction: clearingLedge ? Vector3d.Right : Vector3d.Zero,
-                rate: clearingLedge ? TrekRate.Fast : TrekRate.Stationary,
+                speed: clearingLedge ? TrekSpeed.Fast : TrekSpeed.Stationary,
                 isRequestingJump: requestJump);
             fixture.Step(actor);
             requestedJumpWhileFalling |= requestJump;
@@ -212,7 +212,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         fly.CanFly = false;
         actor.Navigator.ApplyInputTrekRequest(
             direction: Vector3d.Down,
-            rate: TrekRate.Fast,
+            speed: TrekSpeed.Fast,
             isRequestingFlight: true);
         fixture.Step(actor);
 
@@ -223,7 +223,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         fly.CanFly = true;
         actor.Navigator.ApplyInputTrekRequest(
             direction: Vector3d.Down,
-            rate: TrekRate.Fast,
+            speed: TrekSpeed.Fast,
             isRequestingFlight: true);
         fixture.Step(actor);
 
@@ -272,6 +272,8 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         var motor = navigator.Motor!;
         var fly = motor.Handler.Fly!;
         fly.MaxFlyAcceleration = (Fixed64)128;
+        fly.Speeds = TrekSpeeds.FromMaximum((Fixed64)4);
+        fly.MaxHorizontalSpeed = FlyLocomotion.DefaultMaxFlySpeed;
         fly.MaxAscendSpeed = (Fixed64)4;
         motor.Handler.Forces.GravityForce = (Fixed64)8;
 
@@ -279,7 +281,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         // Both probes can still reach the same floor. Only the first motor contributes to the rise.
         var floor = world.AddBox((world.StartFoot + world.EndFoot - Vector3d.Up) / 2, new Vector3d(4, 1, 1), layer: 0);
         var ceiling = world.AddBox(world.StartRoot + Vector3d.Up + Vector3d.Up / 32, Vector3d.One);
-        navigator.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingFlight: true);
+        navigator.ApplyInputTrekRequest(Vector3d.Up, TrekSpeed.Fast, Vector3d.Forward, isRequestingFlight: true);
         lifted.Navigator.ApplyInputTrekRequest(isRequestingFlight: true);
         lifted.Navigator.AddPositionDelta(Vector3d.Up / 32);
         world.Prepare(actor, lifted);
@@ -311,7 +313,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         foreach (var current in new[] { navigator, restored.Navigator })
         {
             current.Motor!.Handler.Fly!.CanFly = false;
-            current.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingFlight: true);
+            current.ApplyInputTrekRequest(Vector3d.Up, TrekSpeed.Fast, Vector3d.Forward, isRequestingFlight: true);
         }
         world.Prepare(actor, lifted);
         replay.Prepare(restored);
@@ -356,7 +358,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
         {
             actor.Navigator.ApplyInputTrekRequest(
                 direction: direction,
-                rate: TrekRate.Fast,
+                speed: TrekSpeed.Fast,
                 isRequestingFlight: true);
             fixture.Step(actor);
         }
@@ -371,7 +373,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
 
         actor.Navigator.ApplyInputTrekRequest(
             direction: direction,
-            rate: TrekRate.Fast,
+            speed: TrekSpeed.Fast,
             isRequestingFlight: keepRequestingFlight);
         fixture.Step(actor);
 
@@ -465,7 +467,7 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
                     : Vector3d.Down;
             actor.Navigator.ApplyInputTrekRequest(
                 direction: direction,
-                rate: TrekRate.Fast,
+                speed: TrekSpeed.Fast,
                 isRequestingFlight: true,
                 isRequestingJump: requestJump);
             fixture.Step(actor);
@@ -553,10 +555,10 @@ public sealed class GravitasNavigator3DAirborneTraversalTests
             bool controlledAirborne = controlledLandings == 0;
             free.Navigator.ApplyInputTrekRequest(
                 direction: freeAirborne ? Vector3d.Right : Vector3d.Zero,
-                rate: freeAirborne ? TrekRate.Fast : TrekRate.Stationary);
+                speed: freeAirborne ? TrekSpeed.Fast : TrekSpeed.Stationary);
             controlled.Navigator.ApplyInputTrekRequest(
                 direction: controlledAirborne ? Vector3d.Right : Vector3d.Zero,
-                rate: controlledAirborne ? TrekRate.Fast : TrekRate.Stationary,
+                speed: controlledAirborne ? TrekSpeed.Fast : TrekSpeed.Stationary,
                 isRequestingControlledDescent: controlledAirborne && deploying);
             fixture.Step(free, controlled);
             GravitasMotionTrace.WriteFrame(_output, frame,

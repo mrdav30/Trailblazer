@@ -248,7 +248,7 @@ alone do not justify renewed open-ended investigation.
 ### TRB-Issue-172 - Zero sideways speed leaves a spatial traversal open
 
 **Fixed 2026-12-23.** Reproduced at `2ecf78f1` on Windows x64, .NET 10, Release and
-ReleaseLean with the [T1 source pins](../2026-12-22-configurable-trek-speeds-plan.md#t1-measurements).
+ReleaseLean with the [T1 source pins](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements).
 The [speed ellipse](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
 divided by a writable sideways maximum before checking the result. A host
 trying to disable strafing could lose forward or even vertical movement.
@@ -275,7 +275,7 @@ A positive width of one raw unit capped forward speed 8 at 0.5. At 17 raw
 units the ratio fit but erased one-eighth stick input. When the ratio
 saturates or the scaled input disappears, compute the radius directly
 using FixedMathSharp fused arithmetic. The 284 ordinary ground samples
-from [T1](../2026-12-22-configurable-trek-speeds-plan.md#t12--what-moves-on-each-frame)
+from [T1](2026-12-22-configurable-trek-speeds-plan.md#t12--what-moves-on-each-frame)
 retained identical raw traces.
 
 At `83d29d17` the first seven regressions failed, six with division by
@@ -285,7 +285,7 @@ Linux (WSL) each passed 4,853 core and 263 adapter tests in Release,
 Both assemblies passed the raw line, branch and method coverage gate
 in each run. DocFX passed with warnings treated as errors.
 
-Repeated the [T1 motor workloads](../2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)
+Repeated the [T1 motor workloads](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)
 on Windows against `83d29d17` with the same pinned dependencies. Warm
 128 frames, discard one batch and measure seven batches of 32,768 actor
 steps per launch. Alternate baseline and candidate order over eight pairs.

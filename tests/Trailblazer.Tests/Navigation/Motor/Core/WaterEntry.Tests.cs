@@ -13,23 +13,25 @@ public sealed class WaterEntryTests
         new() { Medium = TraversalMedium.Liquid, SurfaceLevel = level };
 
     [Theory]
-    [InlineData(TrekRate.Stationary, 0)]
-    [InlineData(TrekRate.Moderate, 1)]
-    [InlineData(TrekRate.Fast, 2)]
-    public void SwimRateControlsHorizontalAndVerticalTravel(TrekRate rate, int speed)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void SwimSpeedControlsHorizontalAndVerticalTravel(int speed)
     {
+        var rate = speed switch { 0 => TrekSpeed.Stationary, 1 => TrekSpeed.Moderate, _ => TrekSpeed.Fast };
         using var world = TrailblazerWorldContext.CreateOwned();
         world.SetFrameRate(16);
         var motor = new NavMotor(world, Pool());
         var water = motor.Handler.Water!;
-        water.MaxSwimSpeed = water.MaxSwimSidewaysSpeed = Fixed64.Two;
+        water.Speeds = TrekSpeeds.FromMaximum(Fixed64.Two);
+        water.MaxSwimSidewaysSpeed = Fixed64.Two;
         water.MaxWaterAcceleration = (Fixed64)64;
-        motor.Handler.Move.WaterDragFactor = default;
+        motor.Handler.Water!.WaterDragFactor = default;
         world.Simulate();
-        var request = new TrekRequest { IsRequestingSwim = true, Rate = rate, Direction = Vector3d.Up };
+        var request = new TrekRequest { IsRequestingSwim = true, Speed = rate, Direction = Vector3d.Up };
         Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.Equal(Vector3d.Up * (Fixed64)speed * world.DeltaTime, step);
-        Assert.Equal((Fixed64)speed, motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, rate));
+        Assert.Equal((Fixed64)speed, motor.GetHorizontalTargetSpeed(Vector3d.Right, rate));
         motor.LateSimulate(step, default, FixedQuaternion.Identity, Pool(step.Y));
         world.LateSimulate();
     }
@@ -290,13 +292,13 @@ public sealed class WaterEntryTests
         using var world = TrailblazerWorldContext.CreateOwned();
         world.SetFrameRate(16);
         var motor = new NavMotor(world, Pool());
-        motor.Handler.Water!.MaxSwimSpeed = Fixed64.Two;
+        motor.Handler.Water!.Speeds = TrekSpeeds.FromMaximum(Fixed64.Two);
         motor.Handler.Water.MaxWaterAcceleration = (Fixed64)32;
-        motor.Handler.Move.WaterDragFactor = default;
+        motor.Handler.Water!.WaterDragFactor = default;
         world.Simulate();
         var press = new TrekRequest
         {
-            IsRequestingJump = true, IsRequestingSwim = true, Direction = Vector3d.Up, Rate = TrekRate.Fast
+            IsRequestingJump = true, IsRequestingSwim = true, Direction = Vector3d.Up, Speed = TrekSpeed.Fast
         };
         Assert.True(motor.Simulate(press, out var target, out _, out _));
         var push = Vector3d.Up * world.DeltaTime;
@@ -457,12 +459,14 @@ public sealed class WaterEntryTests
         using var world = TrailblazerWorldContext.CreateOwned();
         world.SetFrameRate(1);
         var motor = new NavMotor(world, Pool());
-        motor.Handler.Water!.MaxWaterAcceleration = (Fixed64)32;
+        var water = motor.Handler.Water!;
+        water.MaxWaterAcceleration = (Fixed64)32;
+        water.MaxSwimSidewaysSpeed = water.Speeds.Fast;
         var request = new TrekRequest
         {
             Rotation = new FixedQuaternion(default, (Fixed64)y, (Fixed64)z, (Fixed64)w),
             Direction = forward ? Vector3d.Forward : Vector3d.Right,
-            Rate = TrekRate.Fast,
+            Speed = TrekSpeed.Fast,
             IsRequestingSwim = true
         };
 
@@ -470,9 +474,9 @@ public sealed class WaterEntryTests
         Assert.True(motor.Simulate(request, out var step, out _, out _));
         var basis = request.Rotation.ToMatrix3x3();
         var local = Fixed3x3.InverseTransformDirection(basis, request.Direction);
-        var speed = motor.MaxHoritzontalSpeedInDirection(local, request.Rate);
-        var expected = Fixed3x3.TransformDirection(basis, local * speed)
-            * (Fixed64.One - motor.Handler.Move.WaterDragFactor);
+        // With every axis equally fast the only directional rounding comes from the transforms.
+        var target = local.ClampMagnitude(Fixed64.One) * water.Speeds.Fast * (Fixed64.One - water.WaterDragFactor);
+        var expected = Fixed3x3.TransformDirection(basis, target);
         Assert.Equal(expected, step);
         motor.LateSimulate(step, default, request.Rotation, Pool(), step);
         Assert.Equal(expected, motor.Handler.Move.FrameVelocity);
@@ -490,10 +494,10 @@ public sealed class WaterEntryTests
         world.SetFrameRate(16);
         var motor = new NavMotor(world, Pool());
         var water = motor.Handler.Water!;
-        water.MaxSwimSpeed = Fixed64.Two;
+        water.Speeds = TrekSpeeds.FromMaximum(Fixed64.Two);
         water.MaxSwimSidewaysSpeed = circular ? Fixed64.Two : Fixed64.One;
         water.MaxWaterAcceleration = (Fixed64)32;
-        motor.Handler.Move.WaterDragFactor = default;
+        motor.Handler.Water!.WaterDragFactor = default;
         // This exact unit quaternion cycles the axes, taking local forward to world right.
         var facing = turned ? new FixedQuaternion(Fixed64.Half, Fixed64.Half, Fixed64.Half, Fixed64.Half)
             : FixedQuaternion.Identity;
@@ -501,13 +505,13 @@ public sealed class WaterEntryTests
         {
             Direction = Vector3d.Right,
             Rotation = facing,
-            Rate = TrekRate.Fast,
+            Speed = TrekSpeed.Fast,
             IsRequestingSwim = true
         };
         world.Simulate();
         Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.Equal(Vector3d.Right * (turned || circular ? Fixed64.Two : Fixed64.One) * world.DeltaTime, step);
-        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Up, TrekRate.Fast));
+        Assert.Equal(Fixed64.Zero, motor.GetHorizontalTargetSpeed(Vector3d.Up, TrekSpeed.Fast));
         motor.LateSimulate(step, default, facing, Pool());
         world.LateSimulate();
     }

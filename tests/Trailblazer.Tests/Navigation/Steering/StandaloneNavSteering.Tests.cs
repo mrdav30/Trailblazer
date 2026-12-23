@@ -71,7 +71,7 @@ public sealed class StandaloneNavSteeringTests
         move.MaxSidewaysSpeed = (Fixed64)speed;
         navigator.Steering!.WaypointTolerance = Fixed64.Zero;
         navigator.Steering.BrakingPower = steering.BrakingPower;
-        navigator.ApplyGuidedTrekRequest(query, TrekRate.Stationary);
+        navigator.ApplyGuidedTrekRequest(query, TrekSpeed.Stationary);
         try
         {
             Assert.Throws<InvalidOperationException>(() =>
@@ -86,7 +86,7 @@ public sealed class StandaloneNavSteeringTests
 
             var start = vehicle.Position;
             Step(Vector3d.Right, Fixed64.Zero);
-            navigator.SetGuidedTrekRate(TrekRate.Fast);
+            navigator.SetGuidedTrekSpeed(TrekSpeed.Fast);
             // A* visits the shared face first. Flow steers toward the next cell center.
             bool flow = algorithm == PathAlgorithm.FlowField;
             var first = flow ? Fixed64.FromFraction(3, 4) : Fixed64.Half;
@@ -351,10 +351,10 @@ public sealed class StandaloneNavSteeringTests
         var host = new TestNavigator(context);
         host.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, new Vehicle(query).Position, query.Agent);
         host.ApplyGuidedTrekRequest(query);
-        host.Steering!.Events.OnStopMove = () => host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        host.Steering!.Events.OnStopMove = () => host.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
         host.ApplyInputTrekRequest(isRequestingJump: true);
         Assert.True(host.IsGuided);
-        Assert.Equal(TrekRate.Fast, host.FrameRequest.Rate);
+        Assert.Equal(TrekSpeed.Fast, host.FrameRequest.Speed);
         Assert.False(host.FrameRequest.IsRequestingJump);
         context.Simulate();
         host.Simulate();
@@ -441,7 +441,7 @@ public sealed class StandaloneNavSteeringTests
         var host = new TestNavigator(context);
         host.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, new Vehicle(query).Position, query.Agent);
         var first = host.Steering!;
-        host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        host.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
         context.Simulate();
         host.Simulate();
         host.AbortFrameMotion();
@@ -452,7 +452,7 @@ public sealed class StandaloneNavSteeringTests
         Assert.False(first.HasNavigationGuidance);
         Assert.False(host.IsGuided);
         Assert.Equal(Vector3d.Zero, host.FrameRequest.Direction);
-        host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        host.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
         first.StopMove();
         Assert.True(host.IsGuided);
         context.Simulate();
@@ -478,7 +478,7 @@ public sealed class StandaloneNavSteeringTests
             steering.MovementGroupID = 2;
             Assert.Equal(2, steering.MovementGroupID);
             steering.LeaveMovementGroup();
-            host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+            host.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
             context.Simulate();
             host.Simulate();
             var target = host.RequestedFramePosition;
@@ -848,7 +848,7 @@ public sealed class StandaloneNavSteeringTests
         var steering = host.Steering!;
         var child = SerializationUtility.SerializeRecord(new NavSteering(context), false);
         var parent = SerializationUtility.SerializeRecord(host, false);
-        host.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        host.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(steering, child, false));
         bool callback = false;
         steering.Events.OnStartTraversal = _ =>

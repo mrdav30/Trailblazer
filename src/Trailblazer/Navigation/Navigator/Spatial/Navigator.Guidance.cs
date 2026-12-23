@@ -17,23 +17,23 @@ namespace Trailblazer.Navigation;
 /// <content>Builds movement requests, applies route constraints and coordinates guided transitions.</content>
 public abstract partial class Navigator
 {
-    private Func<Vector3d, TrekRate, TrekRate>? _selectGuidedRate;
+    private Func<Vector3d, TrekSpeed, TrekSpeed>? _selectGuidedSpeed;
 
-    /// <summary>Chooses this step's motor rate from the world-space steering heading and requested rate.</summary>
+    /// <summary>Chooses this step's motor speed from the world-space steering heading and requested speed.</summary>
     /// <remarks>
     /// Optional host binding for controllers with steering and a motor. Called at most once on a nonzero
-    /// guided leg before movement is prepared. Read the accepted pose and return a valid rate without
+    /// guided leg before movement is prepared. Read the accepted pose and return a valid speed without
     /// mutating the simulation. Stationary keeps the heading available for turning. The binding is not saved.
     /// </remarks>
-    public Func<Vector3d, TrekRate, TrekRate>? SelectGuidedRate
+    public Func<Vector3d, TrekSpeed, TrekSpeed>? SelectGuidedSpeed
     {
-        get => _selectGuidedRate;
+        get => _selectGuidedSpeed;
         set
         {
             Steering?.RequireOutsideSampling();
             RequireIdleGuidance();
-            GuidedRate.RequireModules(Modules);
-            _selectGuidedRate = value;
+            GuidedSpeed.RequireModules(Modules);
+            _selectGuidedSpeed = value;
         }
     }
 
@@ -43,11 +43,11 @@ public abstract partial class Navigator
     private NavSteering RequireSteering() =>
         Steering ?? throw new InvalidOperationException("This Navigator has no steering.");
 
-    private void ValidateInputModules(bool? flight, bool? swim, bool? climb, bool? jump, bool? descent, bool hold,
+    private void ValidateInputModules(TrekSpeed? speed, bool? flight, bool? swim, bool? climb, bool? jump, bool? descent, bool hold,
         Vector3d? facingDirection = null)
     {
         // A refused command must leave any active trek, held action or queued turn intact.
-        if (Motor == null && (flight.GetValueOrDefault() | swim.GetValueOrDefault() | climb.GetValueOrDefault()
+        if (Motor == null && (speed.HasValue | flight.GetValueOrDefault() | swim.GetValueOrDefault() | climb.GetValueOrDefault()
             | jump.GetValueOrDefault() | descent.GetValueOrDefault() | hold))
             throw new InvalidOperationException("Locomotion commands require a motor.");
         ChronicleGuard.ThrowIfTrue(Turning == null && TrekRequest.HasExplicitFacing(facingDirection),
@@ -58,7 +58,7 @@ public abstract partial class Navigator
     /// Constructs and applies a traversal request using high-level navigation input values.
     /// </summary>
     /// <param name="direction">Desired direction of travel.</param>
-    /// <param name="rate">Rate of travel (walk, run, etc.).</param>
+    /// <param name="speed">Motor speed for this input. Omit for Stationary or host propulsion.</param>
     /// <param name="isRequestingJump">Whether to request a new launch on this frame.</param>
     /// <param name="isRequestingFlight">Whether the agent is requesting to fly or glide.</param>
     /// <param name="isRequestingSwim">Whether the agent is requesting active swim control while in liquid.</param>
@@ -69,7 +69,7 @@ public abstract partial class Navigator
     /// <param name="isHoldingJump">Whether to extend an accepted jump this frame.</param>
     public virtual void ApplyInputTrekRequest(
         Vector3d? direction = null,
-        TrekRate? rate = null,
+        TrekSpeed? speed = null,
         Vector3d? facingDirection = null,
         bool? isRequestingFlight = null,
         bool? isRequestingSwim = null,
@@ -83,13 +83,13 @@ public abstract partial class Navigator
 
         Steering?.RequireOutsideSampling();
         RequireIdleGuidance();
-        ValidateInputModules(isRequestingFlight, isRequestingSwim, isRequestingClimb, isRequestingJump,
+        ValidateInputModules(speed, isRequestingFlight, isRequestingSwim, isRequestingClimb, isRequestingJump,
             isRequestingControlledDescent, isHoldingJump, facingDirection);
         if (!StopForManualInput())
             return;
         _frameRequest.SetRequest(
                 direction: direction ?? Vector3d.Zero,
-                rate: rate ?? TrekRate.Stationary,
+                speed: speed ?? TrekSpeed.Stationary,
                 isRequestingJump: isRequestingJump ?? false,
                 isHoldingJump: isHoldingJump,
                 isRequestingFlight: isRequestingFlight ?? false,
@@ -114,7 +114,7 @@ public abstract partial class Navigator
     /// Applies complete immutable graph-backed A* or flow-field intent.
     /// </summary>
     /// <param name="query">The exact query intent whose start point equals the current derived foot position.</param>
-    /// <param name="rate">Desired movement rate.</param>
+    /// <param name="speed">Requested motor speed for the trek. Omit for Stationary or host propulsion.</param>
     /// <param name="isRequestingFlight">Whether the object intends to fly or glide during traversal.</param>
     /// <param name="isRequestingSwim">Whether the object intends to actively swim during traversal.</param>
     /// <param name="isRequestingClimb">Whether the object explicitly intends to climb during traversal.</param>
@@ -127,7 +127,7 @@ public abstract partial class Navigator
     /// <exception cref="ArgumentException">Thrown when the query does not match the Navigator's exact navigation profile.</exception>
     public virtual void ApplyGuidedTrekRequest(
         PathQuery query,
-        TrekRate? rate = null,
+        TrekSpeed? speed = null,
         bool? isRequestingFlight = null,
         bool? isRequestingSwim = null,
         bool? isRequestingClimb = null,
@@ -141,14 +141,14 @@ public abstract partial class Navigator
             return;
 
         RequireSteering().RequireIdleSession();
-        ValidateInputModules(isRequestingFlight, isRequestingSwim, isRequestingClimb, isRequestingJump,
+        ValidateInputModules(speed, isRequestingFlight, isRequestingSwim, isRequestingClimb, isRequestingJump,
             isRequestingControlledDescent, isHoldingJump);
         NavSteering.ValidateGuidedQuery(query, NavigationProfile, FootPosition, _frameCondition.Medium);
         _acceptedTransitionLanding = _actionStarted = false;
         _isGuided = true;
         _frameRequest.SetRequest(
             direction: Vector3d.Zero,
-            rate: rate ?? TrekRate.Stationary,
+            speed: speed ?? TrekSpeed.Stationary,
             isRequestingJump: isRequestingJump ?? false,
             isHoldingJump: isHoldingJump,
             isRequestingFlight: isRequestingFlight ?? false,
@@ -287,7 +287,10 @@ public abstract partial class Navigator
     {
         // A discarded guided proposal must not become the next frame's manual input.
         if (_isGuided)
+        {
             _frameRequest.Direction = Vector3d.Zero;
+            _frameRequest.Speed = TrekSpeed.Stationary;
+        }
         _isGuided = false;
         if (PendingTransition == null)
             return;
@@ -296,12 +299,13 @@ public abstract partial class Navigator
         ApplyTransitionLocomotionHints(TraversalTransitionLocomotionHints.None, pending: false);
     }
 
-    /// <summary>
-    /// Changes the speed at which the object is currently traveling without altering direction.
-    /// </summary>
-    /// <param name="rate">New traversal rate to apply (walk, run, etc.).</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public virtual void SetGuidedTrekRate(TrekRate rate) => _frameRequest.Rate = rate;
+    /// <summary>Changes the installed motor's order for the active trek between frames.</summary>
+    public virtual void SetGuidedTrekSpeed(TrekSpeed speed)
+    {
+        Steering?.RequireIdleSession();
+        GuidedSpeed.RequireActive(Modules, IsGuided);
+        _frameRequest.Speed = speed;
+    }
 
     private void ApplyTransitionLocomotionHints(
         TraversalTransitionLocomotionHints hints,
@@ -324,9 +328,9 @@ public abstract partial class Navigator
     {
         // Only this call can sample inside Simulate. Host propulsion must
         // not advance a second heading before the first one is resolved.
-        _motionPhase = MotionPhase.Sampling;
+        SetMotionPhase(MotionPhase.Sampling);
         var heading = Steering!.Simulate(this, out var transition);
-        _motionPhase = MotionPhase.Preparing;
+        SetMotionPhase(MotionPhase.Preparing);
         if (transition is NavigationTransitionInstruction pending)
             ApplyTransitionLocomotionHints(pending.LocomotionHints, pending: true);
 
@@ -365,16 +369,6 @@ public abstract partial class Navigator
         {
             turnDirection = request.FacingDirection.GetValueOrDefault();
             return true;
-        }
-
-        // Lock-on strafing/backpedaling keeps the current facing unless the host
-        // explicitly supplies a facing override or the request is treated as sprinting.
-        if (!IsGuided
-            && IsLockedOn
-            && request.Rate != TrekRate.Fast)
-        {
-            turnDirection = Vector3d.Zero;
-            return false;
         }
 
         turnDirection = request.Direction;

@@ -56,20 +56,43 @@ public class FlyLocomotion : LocomotionModule
     /// </summary>
     public bool CanFly = true;
 
-    /// <summary>
-    /// The maximum horizontal speed while flying.
-    /// </summary>
-    public Fixed64 MaxFlySpeed = DefaultMaxFlySpeed;
+    private TrekSpeeds _speeds = TrekSpeeds.FromMaximum(DefaultMaxFlySpeed);
 
-    /// <summary>
-    /// The maximum upward speed while flying.
-    /// </summary>
-    public Fixed64 MaxAscendSpeed = DefaultMaxAscendSpeed;
+    /// <summary>Gets or replaces the base speeds for this module between traversals.</summary>
+    public TrekSpeeds Speeds
+    {
+        get => _speeds;
+        set
+        {
+            Owner?.RequireIdleActor();
+            _speeds = value;
+        }
+    }
 
-    /// <summary>
-    /// The maximum downward speed while actively descending under flight control.
-    /// </summary>
-    public Fixed64 MaxDescendSpeed = DefaultMaxDescendSpeed;
+    private Fixed64 _maxHorizontalSpeed = Fixed64.MaxValue;
+    private Fixed64 _maxAscendSpeed = DefaultMaxAscendSpeed;
+    private Fixed64 _maxDescendSpeed = DefaultMaxDescendSpeed;
+
+    /// <summary>Limits horizontal thrust before actor effects. Set zero for vertical-only flight.</summary>
+    public Fixed64 MaxHorizontalSpeed
+    {
+        get => _maxHorizontalSpeed;
+        set => SetAxisLimit(ref _maxHorizontalSpeed, value);
+    }
+
+    /// <summary>Limits upward thrust before actor effects.</summary>
+    public Fixed64 MaxAscendSpeed
+    {
+        get => _maxAscendSpeed;
+        set => SetAxisLimit(ref _maxAscendSpeed, value);
+    }
+
+    /// <summary>Limits downward thrust before actor effects.</summary>
+    public Fixed64 MaxDescendSpeed
+    {
+        get => _maxDescendSpeed;
+        set => SetAxisLimit(ref _maxDescendSpeed, value);
+    }
 
     /// <summary>
     /// The maximum acceleration applied while steering in flight.
@@ -99,19 +122,37 @@ public class FlyLocomotion : LocomotionModule
     {
         if (chronicler.Mode == SerializationMode.Loading)
             BeginModuleLoad();
-        RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
-        RecordValues.Look(chronicler, ref CanFly, "CanFly", true);
-        RecordValues.Look(chronicler, ref MaxFlySpeed, "MaxFlySpeed", DefaultMaxFlySpeed);
-        RecordValues.Look(chronicler, ref MaxAscendSpeed, "MaxAscendSpeed", DefaultMaxAscendSpeed);
-        RecordValues.Look(chronicler, ref MaxDescendSpeed, "MaxDescendSpeed", DefaultMaxDescendSpeed);
-        RecordValues.Look(chronicler, ref MaxFlyAcceleration, "MaxFlyAcceleration", DefaultMaxFlyAcceleration);
-        RecordValues.Look(chronicler, ref GravityCompensation, "GravityCompensation", DefaultGravityCompensation);
+        var speeds = _speeds.Record(chronicler);
+        var isEnabled = _isEnabled;
+        RecordValues.Look(chronicler, ref isEnabled, "IsEnabled", true);
+        var canFly = CanFly;
+        RecordValues.Look(chronicler, ref canFly, "CanFly", true);
+        var maxHorizontalSpeed = MaxHorizontalSpeed;
+        RecordValues.Look(chronicler, ref maxHorizontalSpeed, "MaxHorizontalSpeed", -Fixed64.One);
+        var maxAscendSpeed = MaxAscendSpeed;
+        RecordValues.Look(chronicler, ref maxAscendSpeed, "MaxAscendSpeed", DefaultMaxAscendSpeed);
+        var maxDescendSpeed = MaxDescendSpeed;
+        RecordValues.Look(chronicler, ref maxDescendSpeed, "MaxDescendSpeed", DefaultMaxDescendSpeed);
+        var maxFlyAcceleration = MaxFlyAcceleration;
+        RecordValues.Look(chronicler, ref maxFlyAcceleration, "MaxFlyAcceleration", DefaultMaxFlyAcceleration);
+        var gravityCompensation = GravityCompensation;
+        RecordValues.Look(chronicler, ref gravityCompensation, "GravityCompensation", DefaultGravityCompensation);
 
         bool isFlying = IsFlying;
         RecordValues.Look(chronicler, ref isFlying, "IsFlying", false);
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            ChronicleGuard.ThrowIfTrue(maxHorizontalSpeed < Fixed64.Zero | maxAscendSpeed < Fixed64.Zero | maxDescendSpeed < Fixed64.Zero,
+                message: "Invalid Fly speed limits.");
+            _speeds = speeds;
+            _isEnabled = isEnabled;
+            CanFly = canFly;
+            _maxHorizontalSpeed = maxHorizontalSpeed;
+            _maxAscendSpeed = maxAscendSpeed;
+            _maxDescendSpeed = maxDescendSpeed;
+            MaxFlyAcceleration = maxFlyAcceleration;
+            GravityCompensation = gravityCompensation;
             IsFlying = isFlying;
 
             if (!_isEnabled)

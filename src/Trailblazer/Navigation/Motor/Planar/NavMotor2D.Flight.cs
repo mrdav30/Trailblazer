@@ -18,10 +18,8 @@ public sealed partial class NavMotor2D
     private static bool OutsideUnitDisk(Vector2d direction) =>
         Vector2d.CompareMagnitudeSquared(direction, Vector2d.Right) > 0;
 
-    private void ValidateSteeringDirection(Vector2d direction) =>
-        ChronicleGuard.ThrowIfArgument(Mode == NavigationMode2D.TopDown
-            ? OutsideUnitDisk(direction)
-            : direction.X.Abs() > Fixed64.One || direction.Y.Abs() > Fixed64.One, nameof(direction));
+    private static void ValidateSteeringDirection(Vector2d direction) =>
+        ChronicleGuard.ThrowIfArgument(direction.X.Abs() > Fixed64.One || direction.Y.Abs() > Fixed64.One, nameof(direction));
 
     private bool TryPrepareFlight(in TrekRequest2D input, out Vector2d target)
     {
@@ -30,34 +28,48 @@ public sealed partial class NavMotor2D
             || (_capabilities & TraversalCapability.Fly) == 0 || Handler.Fly is not { IsEnabled: true } fly)
             return false;
 
-        target = PrepareFlight(input, direction, fly);
+        target = PrepareFlight(input.Speed, direction, fly);
         return true;
     }
 
-    private Vector2d PrepareFlight(in TrekRequest2D input, Vector2d direction, FlyLocomotion2D fly)
+    private Vector2d PrepareFlight(TrekSpeed order, Vector2d direction, FlyLocomotion2D fly)
     {
         // Move and Fly are mutually exclusive. Reuse the same clipped-component reconciliation.
         _preparedFlight = true;
         var delta = _context.DeltaTime;
         TravelHeading = direction;
-        if (input.Rate != TrekRate.Fast)
-            direction *= TrekSpeeds.Scale(Fixed64.One, input.Rate);
+        // Allocate one speed budget across both axes before clipping either component.
+        var speed = direction == Vector2d.Zero ? Fixed64.Zero : fly.Speeds.Resolve(order);
+        var desired = LimitVolumeInput(direction) * speed;
         var current = fly.IsFlying ? fly.FrameVelocity : Velocity;
         if (Mode == NavigationMode2D.TopDown)
-            return SteerTopDown(current, direction * fly.MaxFlySpeed, fly.MaxFlySpeed, fly.MaxFlyAcceleration, delta);
+        {
+            if (speed > fly.MaxHorizontalSpeed)
+            {
+                speed = fly.MaxHorizontalSpeed;
+                desired = LimitVelocity(desired, speed);
+            }
+            var limit = TrekSpeeds.ApplyMultiplier(speed, SpeedMultiplier);
+            if (SpeedMultiplier != Fixed64.One)
+                desired *= SpeedMultiplier;
+            return SteerTopDown(current, desired, limit, fly.MaxFlyAcceleration, delta);
+        }
 
-        _preparedMove = SideViewFlightVelocity(direction, current, fly, delta);
+        _preparedMove = SideViewFlightVelocity(desired, current, fly, delta);
         return SteerSideView(delta);
     }
 
-    private Vector2d SideViewFlightVelocity(Vector2d direction, Vector2d current, FlyLocomotion2D fly, Fixed64 delta)
+    private Vector2d SideViewFlightVelocity(Vector2d desired, Vector2d current, FlyLocomotion2D fly, Fixed64 delta)
     {
         // As in 3D, horizontal and vertical targets share an acceleration budget.
         // A floor correction on the previous step must not become a launch.
         if (IsGrounded)
             current.Y = Fixed64.Zero;
-        var target = new Vector2d(direction.X * fly.MaxFlySpeed,
-            FlightControl.VerticalSpeed(direction.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed));
+        var target = new Vector2d(
+            FixedMath.Clamp(desired.X, -fly.MaxHorizontalSpeed, fly.MaxHorizontalSpeed),
+            FlightControl.VerticalSpeed(desired.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed));
+        if (SpeedMultiplier != Fixed64.One)
+            target = new Vector2d(Multiply(target.X, SpeedMultiplier), Multiply(target.Y, SpeedMultiplier));
         var velocity = Accelerate(current, target, fly.MaxFlyAcceleration, delta);
         var gravity = FlightControl.ResidualGravity(Handler.Forces.Gravity * delta, fly.GravityCompensation);
         return Add(velocity, new Vector2d(Fixed64.Zero, -gravity));

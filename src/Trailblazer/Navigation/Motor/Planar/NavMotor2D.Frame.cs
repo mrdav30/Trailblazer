@@ -77,22 +77,13 @@ public sealed partial class NavMotor2D
             center = PrepareMove(center, input, controlled, hasGuidance, tuning, deltaTime);
         else if (input.Move is Vector2d move)
         {
-            Fixed64 distance = MoveDistance(deltaTime, input.Rate, controlled);
+            Fixed64 distance = move == Vector2d.Zero ? Fixed64.Zero : Multiply(MoveSpeed(input.Speed, controlled), deltaTime);
             center = Add(Pose.Center, PlanarMotion.LimitRoundedStep(move * distance, distance));
         }
 
         return Mode == NavigationMode2D.TopDown
             ? center
             : PrepareSideViewCenter(center, input, deltaTime, guidedStagePrepared, controlled);
-    }
-
-    private Fixed64 MoveDistance(Fixed64 deltaTime, TrekRate rate, bool controlled = false)
-    {
-        var profile = Handler.Profile;
-        Fixed64 speed = profile.Settings.Speeds.Resolve(rate);
-        if (controlled)
-            speed *= profile.ControlledDescentControlMultiplier;
-        return Multiply(speed, deltaTime);
     }
 
     internal Vector2d Reconcile(in NavigationMotionResult2D result, Fixed64 targetY, bool actionFrame, out Fixed64 motorVertical)

@@ -19,8 +19,7 @@ namespace Trailblazer.Navigation;
 /// <content>Stages and applies recorded navigator state.</content>
 public abstract partial class Navigator
 {
-    private const int LegacyZeroRotationSchemaVersion = 10;
-    private const int CurrentSerializationSchemaVersion = 11;
+    private const int CurrentSerializationSchemaVersion = 12;
 
     #region Serialization
 
@@ -63,7 +62,7 @@ public abstract partial class Navigator
         {
             RequireSetup();
             ChronicleGuard.ThrowIfTrue(
-                schemaVersion != CurrentSerializationSchemaVersion && schemaVersion != LegacyZeroRotationSchemaVersion,
+                schemaVersion != CurrentSerializationSchemaVersion,
                 message: "Serialized Navigator schema is missing, retired, or unsupported.");
             ChronicleGuard.ThrowIfTrue(
                 !navigationProfileRecord.TryCreate(out NavigationAgentProfile recordedProfile)
@@ -96,7 +95,6 @@ public abstract partial class Navigator
         Guid globalId = isLoading ? Guid.Empty : _globalId;
         byte occupantGroupId = isLoading ? (byte)1 : _occupantGroupId;
         bool faceMovement = FaceMovement;
-        bool isLockedOn = !isLoading && _isLockedOn;
         Fixed64 stuckThresholdSpeed = isLoading ? Fixed64.Zero : _stuckThresholdSpeed;
         bool isGuided = !isLoading && _isGuided;
         TrekRequest frameRequest = isLoading ? new TrekRequest() : _frameRequest.Clone();
@@ -114,7 +112,6 @@ public abstract partial class Navigator
         RecordValues.Look(chronicler, ref occupantGroupId, "OccupantGroupId", (byte)1);
         if (_turning != null)
             RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", true);
-        RecordValues.Look(chronicler, ref isLockedOn, "IsLockedOn", false);
         RecordValues.Look(chronicler, ref stuckThresholdSpeed, "StuckThresholdSpeed", Fixed64.Zero);
         RecordValues.Look(chronicler, ref isGuided, "IsGuided", false);
         RecordDeepStruct.Look(chronicler, ref frameRequest, "FrameRequest");
@@ -125,12 +122,10 @@ public abstract partial class Navigator
             stagedSteering?.ValidateArrival(restoredQuery);
             ChronicleGuard.ThrowIfTrue(isGuided != restoredQuery.HasValue,
                 message: "Serialized guided state must agree with the Navigator path session.");
-            if (rotation == FixedQuaternion.Zero)
-            {
-                ChronicleGuard.ThrowIfTrue(schemaVersion != LegacyZeroRotationSchemaVersion,
-                    message: "Serialized Navigator rotation must be nonzero.");
-                rotation = FixedQuaternion.Identity;
-            }
+            ChronicleGuard.ThrowIfTrue(rotation == FixedQuaternion.Zero,
+                message: "Serialized Navigator rotation must be nonzero.");
+            ChronicleGuard.ThrowIfTrue(_motor == null & frameRequest.Speed != TrekSpeed.Stationary,
+                message: "Serialized Navigator requires a request compatible with its installed motor.");
 
             // A sparse hole, like a point outside the world, requires no ticket.
             var world = RequireContext().World;
@@ -171,7 +166,6 @@ public abstract partial class Navigator
             _globalId = globalId;
             _occupantGroupId = occupantGroupId;
             _faceMovement = faceMovement;
-            _isLockedOn = isLockedOn;
             _stuckThresholdSpeed = stuckThresholdSpeed;
             _isGuided = isGuided;
             _frameCondition = frameCondition;

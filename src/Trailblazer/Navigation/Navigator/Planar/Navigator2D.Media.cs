@@ -25,8 +25,10 @@ public abstract partial class Navigator2D
         RequireSteering().AdvanceAcquisition();
         if (RequireSteering().TrySampleVolume(AdmitsVolume(CurrentMedium, input.FlightGranted), out var step, out var delta, out var length))
         {
-            var rate = ResolveGuidedRate(delta, input.Rate);
-            var target = _motor!.PrepareVolumeTarget(rate == input.Rate ? input : input.WithRate(rate),
+            var speed = RequestedSpeed(input);
+            if (_selectGuidedSpeed != null)
+                speed = GuidedSpeed.Select(_selectGuidedSpeed, delta, speed, MotionFrame.Epoch, _context);
+            var target = _motor!.PrepareVolumeTarget(input, speed,
                 delta, length, CurrentMedium == TraversalMedium.Liquid);
             if (RequireSteering().TryProveVolume(step, delta, target))
                 return target;

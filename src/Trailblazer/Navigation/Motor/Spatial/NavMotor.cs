@@ -34,6 +34,7 @@ public partial class NavMotor : IRecordable
     private bool _isInitialized;
 
     internal bool NavigatorOwned { get; set; }
+    internal bool NavigatorBusy { get; set; }
 
     private TrailblazerWorldContext? _context;
 
@@ -70,6 +71,21 @@ public partial class NavMotor : IRecordable
 
     /// <inheritdoc cref="_handler"/>
     public LocomotionHandler Handler => _handler;
+
+    private Fixed64 _speedMultiplier = Fixed64.One;
+
+    /// <summary>Scales voluntary propulsion for this actor. Set a nonnegative factor between steps.</summary>
+    /// <remarks>One restores the authored speed. Passive motion and authored action targets remain independent.</remarks>
+    public Fixed64 SpeedMultiplier
+    {
+        get => _speedMultiplier;
+        set
+        {
+            Handler.RequireIdleActor();
+            ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero, nameof(value));
+            _speedMultiplier = value;
+        }
+    }
 
     /// <inheritdoc cref="PlatformLocomotion"/>
     internal PlatformLocomotion PlatformModule => Handler.Platform;
@@ -292,6 +308,7 @@ public partial class NavMotor : IRecordable
         if (PlatformContact is { } support)
             PlatformModule.HandlePlatformChange(support);
 
+        _speedMultiplier = Fixed64.One;
         _isInitialized = true;
     }
 

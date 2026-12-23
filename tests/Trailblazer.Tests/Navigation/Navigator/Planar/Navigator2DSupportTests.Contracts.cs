@@ -26,16 +26,18 @@ public sealed partial class Navigator2DSupportTests
             profile = profile.WithMove(new MoveLocomotion2D((Fixed64)128, (Fixed64)128));
         var motor = new NavMotor2D(context, mode, new NavigationMotionResult2D(default, condition), profile);
         var input = new TrekRequest2D(Vector2d.Right * Fixed64.Half, false);
-        Assert.Throws<ArgumentException>(() => input.WithRate((TrekRate)255));
-        var slower = input.WithRate(TrekRate.Moderate);
-        input.Rate.Should().Be(TrekRate.Fast);
+        Assert.False(input.WithJumpHeld().WithControlledDescent().WithClimb(default)
+            .WithFlightPermission(false).WithFlight(Vector2d.Zero, false).WithSwim(default).HasSpeed);
+        Assert.True(input.WithSpeed(TrekSpeed.Fast).HasSpeed);
+        var slower = input.WithSpeed(TrekSpeed.Moderate);
+        input.Speed.Should().Be(TrekSpeed.Fast);
         slower.WithJumpHeld().WithControlledDescent().WithClimb(default)
             .WithFlightPermission(false).WithFlight(Vector2d.Zero, false).WithSwim(default)
-            .Rate.Should().Be(TrekRate.Moderate);
+            .Speed.Should().Be(TrekSpeed.Moderate);
         Travel(input, Fixed64.Two);
         Travel(slower, Fixed64.One);
-        Travel(input.WithRate(TrekRate.Stationary), Fixed64.Zero);
-        Travel(input.WithRate(TrekRate.Slow), Fixed64.FromFraction(1, 10) * (Fixed64)4);
+        Travel(input.WithSpeed(TrekSpeed.Stationary), Fixed64.Zero);
+        Travel(input.WithSpeed(TrekSpeed.Slow), Fixed64.FromFraction(1, 10) * (Fixed64)4);
 
         var speeds = new TrekSpeeds(Fixed64.Two, (Fixed64)5, (Fixed64)9);
         var custom = side
@@ -50,7 +52,7 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(speeds.Fast, installed.MoveSpeed);
         Assert.Equal(custom.MaxJumpCount, installed.MaxJumpCount);
         Assert.Null(motor.Handler.Jump);
-        Travel(input.WithRate(TrekRate.Slow), Fixed64.One);
+        Travel(input.WithSpeed(TrekSpeed.Slow), Fixed64.One);
         Travel(slower, Fixed64.FromFraction(5, 2));
         Travel(input, Fixed64.FromFraction(9, 2));
 
@@ -79,9 +81,9 @@ public sealed partial class Navigator2DSupportTests
         host.RefreshSupport();
         ApplySideView(host, algorithm: algorithm).Should().Be(NavigationGuideStatus.Success);
         Step(context, host, default);
-        Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        Step(context, host, default(TrekRequest2D).WithSpeed(TrekSpeed.Stationary));
         host.Pose.Center.Should().Be(Vector2d.Zero);
-        Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Moderate));
+        Step(context, host, default(TrekRequest2D).WithSpeed(TrekSpeed.Moderate));
         var first = Vector2d.Right * Fixed64.FromFraction(1, 8);
         host.Pose.Center.Should().Be(first);
         Step(context, host, default);

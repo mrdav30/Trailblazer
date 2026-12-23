@@ -49,7 +49,7 @@ public sealed class NavigationLadderAcceptanceTests
         motor.Events.OnStartClimb += _ => climbStarts++;
         motor.Handler.Climb!.ClimbResolver = new LadderAffordanceResolver(
             scenario.SourceRoot);
-        navigator.ApplyGuidedTrekRequest(scenario.Query(algorithm), TrekRate.Moderate);
+        navigator.ApplyGuidedTrekRequest(scenario.Query(algorithm), TrekSpeed.Moderate);
 
         navigator.Simulate();
 
@@ -134,7 +134,7 @@ public sealed class NavigationLadderAcceptanceTests
         TestNavigator navigator = scenario.CreateNavigator();
         int invalidPathCount = 0;
         TestRequire.NotNull(navigator.Steering).Events.OnInvalidPath += () => invalidPathCount++;
-        navigator.ApplyGuidedTrekRequest(scenario.Query(algorithm), TrekRate.Moderate);
+        navigator.ApplyGuidedTrekRequest(scenario.Query(algorithm), TrekSpeed.Moderate);
 
         navigator.Simulate();
 
@@ -159,7 +159,7 @@ public sealed class NavigationLadderAcceptanceTests
         TestNavigator navigator = scenario.CreateNavigator();
         navigator.Motor!.Handler.Climb!.ClimbResolver = new LadderAffordanceResolver(
             scenario.SourceRoot);
-        navigator.ApplyGuidedTrekRequest(scenario.Query(algorithm), TrekRate.Moderate);
+        navigator.ApplyGuidedTrekRequest(scenario.Query(algorithm), TrekSpeed.Moderate);
         SimulateUntilPendingTransition(
                 scenario,
                 navigator,

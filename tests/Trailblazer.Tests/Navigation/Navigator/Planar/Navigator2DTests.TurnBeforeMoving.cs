@@ -33,11 +33,11 @@ public sealed partial class Navigator2DTests
         int selections = 0;
         Vector2d selectedLeg = default;
         if (powered)
-            host.SelectGuidedRate = (leg, requested) =>
+            host.SelectGuidedSpeed = (leg, requested) =>
             {
                 selections++;
                 selectedLeg = leg;
-                return Aligned(leg) ? requested : TrekRate.Stationary;
+                return Aligned(leg) ? requested : TrekSpeed.Stationary;
             };
         else
             host.SelectHostDisplacement = travel => Aligned(host.Steering!.PreparedHeading) ? travel : default;
@@ -106,8 +106,8 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(false);
         using var host = new Host(context, default, Fixed64.Quarter);
         host.Turning!.Settings = TurnSettings.Immediate;
-        host.SelectGuidedRate = (leg, rate) =>
-            NavTurning2D.IsAligned(host.Pose.RotationRadians, leg) ? rate : TrekRate.Stationary;
+        host.SelectGuidedSpeed = (leg, speed) =>
+            NavTurning2D.IsAligned(host.Pose.RotationRadians, leg) ? speed : TrekSpeed.Stationary;
         Assert.Equal(NavigationGuideStatus.Success,
             host.ApplyGuidedTrekRequest(Cell(0, 1), Policy.Key, PathAlgorithm.AStar, Budget));
         Step(context, host);

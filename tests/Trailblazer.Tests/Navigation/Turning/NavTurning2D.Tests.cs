@@ -106,7 +106,7 @@ public sealed class NavTurning2DTests
         var motor = new NavMotor2D(context, turn.Mode,
             new NavigationMotionResult2D(start, NavigationSupportStatus.NotApplicable), profile);
         var composed = new NavTurning2D(context, motor.Mode) { Settings = turn.Settings };
-        var input = new TrekRequest2D(null, false, target).WithRate(TrekRate.Stationary);
+        var input = new TrekRequest2D(null, false, target).WithSpeed(TrekSpeed.Stationary);
         turn.RequestTurnDirection(angle, target);
         for (int frame = 0; frame < 3; frame++)
         {

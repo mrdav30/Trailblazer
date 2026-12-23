@@ -4,26 +4,52 @@
 
 ### Configure Move speeds as a set
 
-Rebuild hosts, custom locomotions and adapters together. Replace assignments to
-`MoveLocomotion.MaxSlowSpeed`, `MaxModerateSpeed` and `MaxFastSpeed` with one
-assignment to `MoveLocomotion.Speeds`. For example, use
-`move.Speeds = new TrekSpeeds(Fixed64.Two, (Fixed64)5, (Fixed64)9);`. Read the
-old static defaults from `TrekSpeeds.Default.Slow`, `.Moderate` and `.Fast`. To
-change only Fast, pass the current Slow and Moderate values to the constructor.
-`FromMaximum` recalculates both lower presets.
+Rebuild hosts, subclasses, adapters and lockstep peers together. Use one
+[order](site/guides/NavMotor.md#configure-move-speeds) across actors. A named
+order follows the active module's tuning. For a fixed escort pace, pass
+`TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(7, 2))`. The active module
+caps this at Fast before the actor's effect.
 
-Use nonnegative, nondecreasing values. Review unordered tuning explicitly.
-Upgrade lockstep peers together because a zero ground preset now prevents
-backward propulsion as well. The one-maximum planar factories keep their
-previous rounding. For custom presets use
-[`TopDownWithSpeeds` or `SideViewWithSpeeds`](site/guides/NavMotor.md#configure-move-speeds).
+| Previous call or member                                               | Current equivalent                                                   |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `request.Rate = TrekRate.Moderate`                                    | `request.Speed = TrekSpeed.Moderate`                                 |
+| `input.WithRate(TrekRate.Fast)`                                       | `input.WithSpeed(TrekSpeed.Fast)`                                    |
+| `ApplyGuidedTrekRequest(query, rate: TrekRate.Slow)`                  | `ApplyGuidedTrekRequest(query, speed: TrekSpeed.Slow)`               |
+| `SetGuidedTrekRate`, `SelectGuidedRate`                               | `SetGuidedTrekSpeed`, `SelectGuidedSpeed` on either controller       |
+| Separate `MaxSlowSpeed`, `MaxModerateSpeed` and `MaxFastSpeed` writes | `move.Speeds = new TrekSpeeds(Fixed64.Two, (Fixed64)5, (Fixed64)9);` |
+| `move.MoveSpeedMultiplier = Fixed64.Half;`                            | `motor.SpeedMultiplier = Fixed64.Half;` for all voluntary movement   |
+| `move.WaterDragFactor`                                                | `water.WaterDragFactor`                                              |
+| `MaxHoritzontalSpeedInDirection`                                      | `GetHorizontalTargetSpeed` with local input and a speed order        |
 
-Recreate snapshots containing spatial Move or a planar motor, including nested
-controller records. Spatial Move now requires `SpeedSchema` 1 and all three
-explicit presets. Planar motor schema 17 requires all three to match the restore
-profile. To keep progress, read old data with the previous build, reconstruct
-omitted spatial defaults or derive planar presets from the old maximum, then
-capture a fresh checkpoint with the new build.
+Import `Trailblazer.Navigation.Motor`. Named speeds are static properties.
+Replace enum switch labels with comparisons such as `speed == TrekSpeed.Fast`.
+Spatial Move, Water and Fly directional limits are now nonnegative properties.
+Set them between traversals and remove any `ref` access.
+
+Supply nonnegative, ordered speeds. Read the walk defaults from
+`TrekSpeeds.Default`. Keep the single-maximum planar setup or use
+`TopDownWithSpeeds` and `SideViewWithSpeeds`. Replace Water, Fly and Climb
+maximum speed properties with `Speeds`. A single climb speed uses equal presets.
+To preserve custom ratios, set the module's speeds explicitly, for example
+`water.Speeds = move.Speeds.ScaleTo((Fixed64)18);` during setup. Later walk
+changes leave swimming alone. Review flight axis limits and combined inputs.
+They share one speed budget. A zero preset now stops voluntary travel even in
+reverse. Recheck waypoint, braking and arrival frames before comparing replays.
+
+An omitted spatial speed remains Stationary. Planar free input defaults to Fast.
+Omit a planar frame override to keep the trek order. Without a motor, supply a
+travel distance and omit speed orders. Replace spatial `IsLockedOn` with host
+policy. Disable `FaceMovement` to suppress automatic travel turns and supply
+explicit aim. Pause `Turning.CanTurn` to hold a queued turn. Fast has no special
+facing behavior.
+
+Recreate [checkpoints](site/guides/Serialization.md) containing these records.
+Spatial Navigator requires schema 12, spatial motor and request records require
+version 1 and preset records use `SpeedSchema` 2. Planar Navigator uses version
+7, its trek version 3 and its motor version 18. Match planar presets to the
+restore shell. To carry progress forward, read the old save with the old build,
+transfer host state and tuning, then capture a fresh checkpoint. Rebind
+selectors and target tracking in the host.
 
 ### Defer posture changes requested by contact exit listeners
 
@@ -110,9 +136,9 @@ versions need no further schema change for the final turning fixes.
 | Owner                | What to restore                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Standalone turn      | Version 2 for the same dimension and mode, plus the host's accepted pose and clock.                                                                                 |
-| Spatial `Navigator`  | Controller version 11. The loader also accepts version 10. A supplied `Turning` child must be version 2. A partial load can omit it.                                |
-| Planar `Navigator2D` | Controller version 6 with the same installed modules. Supply `FaceMovement` and turn version 2 when Turning is installed, motor version 16 when Motor is installed. |
-| Direct `NavMotor2D`  | Version 16. Save a separate turn only if the host uses one.                                                                                                         |
+| Spatial `Navigator`  | Controller version 12. A supplied `Turning` child must be version 2. A partial load can omit it.                                                                    |
+| Planar `Navigator2D` | Controller version 7 with the same installed modules. Supply `FaceMovement` and turn version 2 when Turning is installed, motor version 18 when Motor is installed. |
+| Direct `NavMotor2D`  | Version 18. Save a separate turn only if the host uses one.                                                                                                         |
 
 Save after committing or aborting. A spatial Navigator now rejects a save during
 a prepared frame even without Turning. The same applies to a spatial motor and
@@ -137,10 +163,10 @@ handler during traversal. Restore a controller once through its
 
 ### Choose speed from the current guided heading
 
-Existing callers keep their requested rates. To wait for alignment at a corner,
-set [`SelectGuidedRate`](site/guides/NavTurning.md#turn-before-moving) on either
+A selector changes one frame. To wait for alignment at a corner, set
+[`SelectGuidedSpeed`](site/guides/NavTurning.md#turn-before-moving) on either
 Navigator instead of calling steering a second time. Rebuild hosts using the new
-property. Restore this binding locally. Saves need no conversion.
+property. Restore this binding locally.
 
 For nonzero directions, spatial `NavTurning.IsAligned` and `NeedsTurn` now
 reject a negative tolerance with `ArgumentException`, matching top-down turning.
@@ -406,7 +432,7 @@ at the start of the sample govern the whole proposal. A throwing climb probe
 leaves no mantle proposal to commit. See
 [retrying a blocked ledge](site/guides/NavMotor.md#retry-a-blocked-ledge).
 
-- **Planar.** Recreate standalone and nested motor records for schema 17. Match
+- **Planar.** Recreate standalone and nested motor records for schema 18. Match
   `ValidateActiveMantleWithHost` on the restore shell when Climb is installed.
   If a renewed climb has no resolver, handle `OnClimbSlip` before `OnStopClimb`.
 - **Spatial.** Recreate records containing Climb, including default-profile
@@ -477,15 +503,14 @@ pose. Use a named status such as `NavigationSupportStatus.NotApplicable` in
 place of an untyped `default` second argument.
 
 - **Planar speed.** Existing movement keeps full speed. Use
-  `request.WithRate(TrekRate.Moderate)` for half speed. Leave Move absent to
-  retain guidance. See
+  `request.WithSpeed(TrekSpeed.Moderate)` for the Moderate preset. Leave Move
+  absent to retain guidance. See
   [motor inputs](site/guides/NavMotor.md#drive-a-planar-motor-directly).
-- **Spatial swimming.** Set `request.Rate = TrekRate.Fast` if you relied on full
-  swim speed. Stationary now stops voluntary ascent and descent too. Slow and
-  Moderate scale all axes using the same ratios as flight. Check breach timing
-  and regenerate replays that depend on the old behavior. The spatial
-  `MaxHoritzontalSpeedInDirection` query also returns zero for stationary or
-  unknown rates when facing backwards.
+- **Spatial swimming.** Set `request.Speed = TrekSpeed.Fast` if you relied on
+  full swim speed. Stationary now stops voluntary ascent and descent too. Slow
+  and Moderate use the Water presets. Check breach timing and regenerate replays
+  that depend on the old behavior. The spatial `GetHorizontalTargetSpeed` query
+  returns zero for Stationary even in reverse.
 - **Controller ownership.** Read `navigator.Motor` in spatial subclasses and
   override `CreateLocomotionProfile()` for initial tuning. The backing field is
   no longer available to external subclasses. Drive, refresh and restore a
@@ -746,7 +771,7 @@ Recreate earlier motor and controller snapshots. Save
 [`context.Forces` alongside the clock](site/guides/Serialization.md#restore-the-environment-before-actors).
 Spatial motors require `Handler.Forces` with explicit override choices. A
 partial spatial Navigator payload can still omit the entire motor. Planar motor
-schema 17 uses `Forces` in place of the old gravity and Fall limit fields,
+schema 18 uses `Forces` in place of the old gravity and Fall limit fields,
 including in nested records.
 
 ### Check side-view platform settings
@@ -847,8 +872,8 @@ single-medium overloads keep their original routing scope.
 
 ### Recreate or migrate planar Navigator saves
 
-`Navigator2D` requires schema 6 and its optional `Trek` requires schema 3. The
-reader rejects older records, including shell schema 5 and trek schema 2, before
+`Navigator2D` requires schema 7 and its optional `Trek` requires schema 3. The
+reader rejects older records, including shell schema 6 and trek schema 2, before
 changing the live controller. This applies to JSON and Standard MemoryPack.
 
 Keep a compatible older Trailblazer build available to open old saves. To
@@ -865,8 +890,8 @@ requested medium under `Trek.DestinationMedium`. For a converted single-medium
 trek, set the destination medium to the recorded current medium. Restore fresh
 support, water contact or flight permission before resuming guidance.
 
-Both standalone and nested `NavMotor2D` records now require motor schema 17.
-Recreate development snapshots that used motor schemas 1 through 16. Restore the
+Both standalone and nested `NavMotor2D` records now require motor schema 18.
+Recreate development snapshots that used motor schemas 1 through 17. Restore the
 same `InstalledKinds` and matching Move, Jump, Fall, Platform, and optional
 Slide, Fly, Water and Climb tuning. The side-view `Platform` child stores the
 transfer policy, enablement, and inherited speed. Save inspectors should read
@@ -975,12 +1000,10 @@ zero quaternion, and `ApplyRotationDelta` rejects a zero delta.
 assignment of zero is rejected. Rebuild callers and replace ref access to the
 old field with reading or assigning the property.
 
-Spatial Navigator writes schema 11. It reads schema 10 and converts an explicit
-zero pose rotation to identity during load. Schema 11 rejects an explicit zero
-pose rotation. Re-record migrated saves before distributing them. A legacy
-replay containing zero can continue differently after migration because
-subsequent rotation deltas now compose with identity. Use the original build to
-reproduce historical frames that used zero poses.
+Spatial Navigator schema 12 rejects an explicit zero pose rotation. Use identity
+for an unrotated pose. Read older saves with their original build before
+transferring state. Replays that used zero poses can continue differently
+because rotation deltas now compose with identity.
 
 ### Request-level arrival range
 
@@ -990,10 +1013,10 @@ allows a reachable approach inside a positive range. Omit the argument or pass
 zero for exact arrival at the resolved endpoint.
 
 Re-record spatial Navigator schema 9 and standalone query or trek records from
-before this change. Spatial Navigator uses schema 11, spatial queries and
-sessions use schema 2, and the planar Navigator and its trek both use schema 2.
-Spatial Navigator schemas 9 and earlier and retired query or trek schemas reject
-before population.
+before this change. Spatial Navigator uses schema 12, spatial queries and
+sessions use schema 2, and the planar Navigator uses schema 7 with trek
+schema 3. Spatial Navigator schemas 11 and earlier and retired query or trek
+schemas reject before population.
 
 ### Shared diagnostics extraction
 
@@ -1232,7 +1255,7 @@ Use a stable, nonnegative host ordinal. See the evergreen
 for disabled countdown behavior, phase boundaries, lifecycle resets, and burst
 caveats.
 
-The spatial Navigator writes [schema 11](#zero-spatial-rotations), which retains
+The spatial Navigator writes [schema 12](#zero-spatial-rotations), which retains
 the explicit support normal, controlled descent, periodic direct line-of-sight
 interval and phase, and durable acquisition mode. It also preserves active and
 buffered turning, including target rotation and completion, pending target,

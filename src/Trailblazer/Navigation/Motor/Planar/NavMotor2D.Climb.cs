@@ -27,7 +27,11 @@ public sealed partial class NavMotor2D
             || Handler.Climb is not { IsEnabled: true, CanClimb: true } climb)
             return false;
 
-        var direction = input.Rate == TrekRate.Stationary ? default : input.ClimbDirection.GetValueOrDefault();
+        var direction = input.ClimbDirection.GetValueOrDefault();
+        var speed = climb.IsMantling || direction == Fixed64.Zero ? Fixed64.Zero
+            : TrekSpeeds.ApplyMultiplier(climb.Speeds.Resolve(input.Speed), SpeedMultiplier);
+        if (speed == Fixed64.Zero)
+            direction = default;
         bool detach = false;
         bool resolved = climb.ClimbResolver is { } resolver && TryResolveGrip(climb, resolver, input, direction, out detach);
         // The resolver can reset the world even when it declines the grip.
@@ -45,9 +49,10 @@ public sealed partial class NavMotor2D
         if (detach)
             target = PrepareDetach();
         else if (_pendingMantle)
-            target = StepClimb(climb, sample.MantleTargetPosition.GetValueOrDefault(), Fixed64.One);
+            // A pinned exit runs at its authored pace, even after a hold or a slow.
+            target = StepClimb(climb, sample.MantleTargetPosition.GetValueOrDefault(), climb.Speeds.Fast);
         else
-            target = PrepareClimbTravel(climb, sample, direction);
+            target = PrepareClimbTravel(climb, sample, direction, speed);
         return true;
     }
 
@@ -91,25 +96,25 @@ public sealed partial class NavMotor2D
         && result.CanContinueMantle;
 
     private Vector2d PrepareClimbTravel(ClimbLocomotion2D climb, in ClimbAffordanceSnapshot2D sample,
-        Fixed64 direction)
+        Fixed64 direction, Fixed64 speed)
     {
         var amount = ClimbControl.AlongAxis(direction, sample.AllowDescent);
         // Within an end cap never reverse input just to reach the end of the segment.
         if (amount == Fixed64.Zero || (amount > Fixed64.Zero ? Pose.Center.Y > sample.Top.Y : Pose.Center.Y < sample.Bottom.Y))
             return Pose.Center;
-        return StepClimb(climb, amount > Fixed64.Zero ? sample.Top : sample.Bottom, amount.Abs());
+        return StepClimb(climb, amount > Fixed64.Zero ? sample.Top : sample.Bottom, Multiply(speed, amount.Abs()));
     }
 
-    private Vector2d StepClimb(ClimbLocomotion2D climb, Vector2d end, Fixed64 amount)
+    private Vector2d StepClimb(ClimbLocomotion2D climb, Vector2d end, Fixed64 speed)
     {
         if (!Vector2d.TrySubtract(end, Pose.Center, out var offset) || !offset.TryGetMagnitudeCeiling(out var length))
             throw new OverflowException("The climb destination is outside the representable plane.");
-        if (length == Fixed64.Zero)
+        // A retune can pause a pinned mantle. The minimum travel rule applies only to positive speeds.
+        if (length == Fixed64.Zero || speed == Fixed64.Zero)
             return Pose.Center;
 
         // Only forward travel on this grip can supply momentum. Entry and reversals start from rest.
         var delta = _context.DeltaTime;
-        var speed = Multiply(climb.MaxClimbSpeed, amount);
         var current = climb.IsClimbing && Velocity != default && Vector2d.CompareProjection(Velocity, default, offset) > 0
             ? Velocity.Magnitude : Fixed64.Zero;
         var limit = ClimbControl.SpeedLimit(speed, climb.MaxClimbAcceleration, delta, current);

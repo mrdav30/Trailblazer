@@ -18,9 +18,9 @@ public sealed class NavMotor2DWaterProfileTests
     public void WaterUsesSpatialDefaultsAndRejectsInvalidTuning()
     {
         var water = WaterLocomotion2D.Default;
-        Assert.Equal(WaterLocomotion.DefaultMaxSwimSpeed, water.MaxSwimSpeed);
+        Assert.Equal(WaterLocomotion.DefaultMaxSwimSpeed, water.Speeds.Fast);
         Assert.Equal(WaterLocomotion.DefaultMaxSwimAcceleration, water.MaxSwimAcceleration);
-        Assert.Equal(MoveLocomotion.DefaultWaterDragFactor, water.WaterDragFactor);
+        Assert.Equal(WaterLocomotion.DefaultWaterDragFactor, water.WaterDragFactor);
         Assert.Equal(WaterLocomotion.DefaultBuoyancyFactor, water.BuoyancyFactor);
         Assert.Equal(WaterLocomotion.DefaultBreachJumpMultiplier, water.BreachJumpMultiplier);
         Assert.Equal(WaterLocomotion.DefaultHoldBreathTime, water.HoldBreathTime);
@@ -28,7 +28,8 @@ public sealed class NavMotor2DWaterProfileTests
         Assert.True(water.CanSwim && water.CanBreachWater && water.CanDrown);
 
         var one = Fixed64.One;
-        Assert.Throws<ArgumentException>(() => new WaterLocomotion2D(default, one));
+        Assert.Equal(default, new WaterLocomotion2D(default, one).Speeds);
+        Assert.Throws<ArgumentException>(() => new WaterLocomotion2D(-one, one));
         Assert.Throws<ArgumentException>(() => new WaterLocomotion2D(one, default));
         Assert.Throws<ArgumentException>(() => new WaterLocomotion2D(one, one, -one));
         Assert.Throws<ArgumentException>(() => new WaterLocomotion2D(one, one, Fixed64.Two));
@@ -147,7 +148,7 @@ public sealed class NavMotor2DWaterProfileTests
         var target = new NavMotor2D(context, mode, initial, profile.CreateForActor(), Capabilities);
         var water = target.Handler.Water!;
         water.IsEnabled = false;
-        foreach (string field in new[] { "MaxSwimSpeed", "MaxSwimAcceleration", "WaterDragFactor", "BuoyancyFactor",
+        foreach (string field in new[] { "MaxFastSpeed", "MaxSwimAcceleration", "WaterDragFactor", "BuoyancyFactor",
             "BreachJumpMultiplier", "HoldBreathTime", "BreathRegenerateIncrement", "CanSwim", "CanBreachWater",
             "CanDrown", "IsInLiquid", "IsSwimming", "IsDiving", "UnderwaterTimer", "FrameVelocity" })
             Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Water", field));

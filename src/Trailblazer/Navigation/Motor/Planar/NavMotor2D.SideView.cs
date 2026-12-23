@@ -23,7 +23,9 @@ public sealed partial class NavMotor2D
         var support = CurrentState.Support!.Value;
         var normal = support.Normal;
         Fixed64 direction = (Fixed64)normal.X.Sign();
-        Fixed64 inputX = Handler.Move.IsEnabled && input.Rate != TrekRate.Stationary ? input.Move.GetValueOrDefault().X : Fixed64.Zero;
+        Fixed64 inputX = Handler.Move.IsEnabled
+            ? input.Move.GetValueOrDefault().X * SlideSpeed.Control(Handler.Profile.Settings.Speeds, input.Speed, SpeedMultiplier)
+            : Fixed64.Zero;
         Fixed64 speed = SlideSpeed.Downhill(slide.SlidingSpeed, slide.SpeedControl, direction * inputX, support.Friction);
 
         // A guide may have computed acceleration before its stage failed validation.

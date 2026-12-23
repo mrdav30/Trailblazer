@@ -19,7 +19,7 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.Navigator2D";
-    private const int RecordSchemaVersion = 6;
+    private const int RecordSchemaVersion = 7;
 
     /// <summary>Records accepted planar motion, turn intent and durable guidance, or populates a matching existing shell.</summary>
     /// <remarks>
@@ -44,12 +44,12 @@ public abstract partial class Navigator2D : IRecordable
             bool? faceMovement = loading ? null : FaceMovement;
             byte occupantGroup = OccupantGroupId;
             var travel = _lastTurnTravel;
+            var speed = _guidedSpeed;
             NavMotor2D? motor;
             NavTurning2D? turning;
             HostMotion? host;
             try
             {
-                // Keep the schema 6 field order. The motor already owns the accepted pose.
                 RecordValues.Look(chronicler, ref frame.Medium, "Medium", TraversalMedium.Unknown);
                 if (_turning != null)
                     RecordValues.Look(chronicler, ref faceMovement, "FaceMovement", null);
@@ -58,6 +58,11 @@ public abstract partial class Navigator2D : IRecordable
                     frame.LookOptions(chronicler);
                 else
                     RecordValues.Look(chronicler, ref frame.AcceptedMap, "AcceptedMap", null);
+                // Steering owns the route. Only a controller driving a motor has a persistent propulsion order.
+                if (_motor != null && frame.Trek is { Arrived: false })
+                    speed = speed.Record(chronicler);
+                else
+                    speed = default;
                 motor = RecordMotor(chronicler, loading);
                 host = RecordHostMotion(chronicler, loading);
                 turning = RecordTurn(chronicler, loading);
@@ -95,6 +100,7 @@ public abstract partial class Navigator2D : IRecordable
                 }
                 _turning?.RestoreValidatedTurn(turning!);
                 _lastTurnTravel = travel;
+                _guidedSpeed = speed;
                 _faceMovement = faceMovement.GetValueOrDefault();
                 OccupantGroupId = occupantGroup;
                 _actor.Restore(frame, resolvedMap);

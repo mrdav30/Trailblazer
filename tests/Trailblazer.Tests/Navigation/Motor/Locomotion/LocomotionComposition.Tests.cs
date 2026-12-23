@@ -95,7 +95,7 @@ public class LocomotionCompositionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Forward;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.Simulate();
 
         agent.Position.X.Should().Be(Fixed64.Zero);

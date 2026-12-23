@@ -59,12 +59,13 @@ public sealed partial class Navigator2DSupportTests
     }
 
     [Theory]
-    [InlineData(TraversalMedium.Gas, TrekRate.Fast)]
-    [InlineData(TraversalMedium.Liquid, TrekRate.Fast)]
-    [InlineData(TraversalMedium.Gas, TrekRate.Moderate)]
-    [InlineData(TraversalMedium.Liquid, TrekRate.Moderate)]
-    public void HorizontalVolumeLeg_PreservesMotorGravityAndBuoyancy(TraversalMedium medium, TrekRate rate)
+    [InlineData(TraversalMedium.Gas, true)]
+    [InlineData(TraversalMedium.Liquid, true)]
+    [InlineData(TraversalMedium.Gas, false)]
+    [InlineData(TraversalMedium.Liquid, false)]
+    public void HorizontalVolumeLeg_PreservesMotorGravityAndBuoyancy(TraversalMedium medium, bool fast)
     {
+        var speed = fast ? TrekSpeed.Fast : TrekSpeed.Moderate;
         bool flying = medium == TraversalMedium.Gas;
         var cell = new NavigationCell(TraversalMedia.AnyVolume, TraversalCapability.None,
             default, default, Fixed64.One, Fixed64.Two);
@@ -81,8 +82,8 @@ public sealed partial class Navigator2DSupportTests
         host.Result = Sample(host.Pose);
         host.RefreshSupport();
         host.ApplySideViewGuidedTrekRequest(GuidedAddress(0), GuidedAddress(1), SideViewPolicy,
-            PathAlgorithm.AStar, MediaBudget).Should().Be(NavigationGuideStatus.Success);
-        var grant = default(TrekRequest2D).WithRate(rate).WithFlightPermission(flying);
+            PathAlgorithm.AStar, MediaBudget, speed: speed).Should().Be(NavigationGuideStatus.Success);
+        var grant = default(TrekRequest2D).WithFlightPermission(flying);
         context.Simulate();
         host.Simulate(grant);
         host.Request.Target.Center.Should().Be(Vector2d.Zero);
@@ -93,21 +94,21 @@ public sealed partial class Navigator2DSupportTests
             profile.CreateForActor(), host.NavigationProfile.Capabilities);
         context.Simulate();
         var expected = direct.Simulate(flying
-            ? default(TrekRequest2D).WithFlight(Vector2d.Right, true).WithRate(rate)
-            : default(TrekRequest2D).WithSwim(Vector2d.Right).WithRate(rate));
+            ? default(TrekRequest2D).WithFlight(Vector2d.Right, true).WithSpeed(speed)
+            : default(TrekRequest2D).WithSwim(Vector2d.Right).WithSpeed(speed));
         host.Simulate(grant);
         host.Result = Sample(host.Request.Target);
         direct.LateSimulate(Sample(expected.Target));
         host.LateSimulate();
         context.LateSimulate();
-        var travel = rate == TrekRate.Fast ? Fixed64.Quarter : Fixed64.FromFraction(1, 8);
+        var travel = speed == TrekSpeed.Fast ? Fixed64.Quarter : Fixed64.FromFraction(1, 8);
         expected.Target.Center.Should().Be(new Vector2d(travel, flying ? -context.DeltaTime : context.DeltaTime));
         host.Pose.Center.Should().Be(expected.Target.Center);
         host.Velocity.Should().Be(direct.Velocity);
 
         // The default ascent limit at half speed cannot overcome uncompensated gravity here.
         // Restore full steering on the same guide for the correction back to the anchor.
-        grant = grant.WithRate(TrekRate.Fast);
+        grant = grant.WithSpeed(TrekSpeed.Fast);
         for (int frame = 0; frame < 16 && !host.HasArrived; frame++)
         {
             context.Simulate();
@@ -180,7 +181,7 @@ public sealed partial class Navigator2DSupportTests
             Profile.MaxDropDown, Profile.MinimumSupportNormalDot, Profile.AllowedMedia,
             TraversalCapability.Jump | TraversalCapability.Fly);
         var profile = new LocomotionProfile2D(Settings)
-            .WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)256, (Fixed64)8));
+            .WithFly(new FlyLocomotion2D((Fixed64)8, (Fixed64)256, (Fixed64)8, maxHorizontalSpeed: (Fixed64)4));
         using var host = new Host(profile, context, body);
         host.Sample(Ground);
         host.RefreshSupport();

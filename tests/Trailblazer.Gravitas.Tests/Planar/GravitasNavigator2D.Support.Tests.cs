@@ -39,7 +39,7 @@ public sealed partial class GravitasNavigator2DSupportTests
         var body = new NavigationAgentProfile2D(Standing.Mode, Standing.Radius, Standing.AxisLength,
             default, default, Standing.MinimumSupportNormalDot, TraversalMedia.Solid, TraversalCapability.Fly);
         var tuning = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default))
-            .WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)256, (Fixed64)16, (Fixed64)8));
+            .WithFly(new FlyLocomotion2D((Fixed64)16, (Fixed64)256, (Fixed64)16, (Fixed64)8, maxHorizontalSpeed: (Fixed64)4));
         var floor = Fixed64.FromFraction(3, 2);
         using var free = Create(-Fixed64.Two, new Guid("aa30c518-5509-4915-a46f-92fe2159bb1e"));
         using var clipped = Create(Fixed64.Two, new Guid("58432a26-ef52-4fc8-8ea8-a35d89d4c094"));

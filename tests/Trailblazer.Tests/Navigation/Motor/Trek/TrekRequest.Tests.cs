@@ -35,7 +35,7 @@ public class TrekRequestTests
 
         request.SetRequest(
             Vector3d.Right,
-            TrekRate.Moderate,
+            TrekSpeed.Moderate,
             isRequestingJump: false,
             isRequestingFlight: false,
             isRequestingSwim: false,
@@ -56,7 +56,7 @@ public class TrekRequestTests
             Rotation = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.FromRaw(0x10000000L)),
             Direction = Vector3d.Forward,
             FacingDirection = Vector3d.Right,
-            Rate = TrekRate.Fast,
+            Speed = TrekSpeed.Fast,
             IsRequestingJump = true,
             IsHoldingJump = true,
             CanAffordJump = false,
@@ -74,7 +74,7 @@ public class TrekRequestTests
         clone.Rotation.Should().Be(request.Rotation);
         clone.Direction.Should().Be(request.Direction);
         clone.FacingDirection.Should().Be(request.FacingDirection);
-        clone.Rate.Should().Be(request.Rate);
+        clone.Speed.Should().Be(request.Speed);
         clone.IsRequestingJump.Should().Be(request.IsRequestingJump);
         clone.IsHoldingJump.Should().Be(request.IsHoldingJump);
         clone.CanAffordJump.Should().Be(request.CanAffordJump);
@@ -93,7 +93,7 @@ public class TrekRequestTests
             Rotation = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.FromRaw(0x10000000L)),
             Direction = Vector3d.Right,
             FacingDirection = Vector3d.Forward,
-            Rate = TrekRate.Moderate,
+            Speed = TrekSpeed.Moderate,
             IsRequestingJump = true,
             IsHoldingJump = true,
             CanAffordJump = true,
@@ -111,7 +111,7 @@ public class TrekRequestTests
         request.Rotation.Should().Be(FixedQuaternion.Identity);
         request.Direction.Should().Be(Vector3d.Zero);
         request.FacingDirection.Should().BeNull();
-        request.Rate.Should().Be(TrekRate.Stationary);
+        request.Speed.Should().Be(TrekSpeed.Stationary);
         request.IsRequestingJump.Should().BeFalse();
         request.IsHoldingJump.Should().BeFalse();
         request.CanAffordJump.Should().BeTrue();
@@ -131,7 +131,7 @@ public class TrekRequestTests
             Rotation = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.FromRaw(0x10000000L)),
             Direction = Vector3d.Left,
             FacingDirection = Vector3d.Forward,
-            Rate = TrekRate.Fast,
+            Speed = TrekSpeed.Fast,
             IsRequestingJump = true,
             IsHoldingJump = true,
             CanAffordJump = false,
@@ -148,7 +148,7 @@ public class TrekRequestTests
         request.Rotation.Should().Be(FixedQuaternion.Identity);
         request.Direction.Should().Be(Vector3d.Zero);
         request.FacingDirection.Should().Be(Vector3d.Forward);
-        request.Rate.Should().Be(TrekRate.Fast);
+        request.Speed.Should().Be(TrekSpeed.Fast);
         request.IsRequestingJump.Should().BeFalse();
         request.IsHoldingJump.Should().BeFalse();
         request.CanAffordJump.Should().BeTrue();
@@ -165,7 +165,7 @@ public class TrekRequestTests
 
         request.SetRequest(
             Vector3d.Right,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             true,
             true,
             true,

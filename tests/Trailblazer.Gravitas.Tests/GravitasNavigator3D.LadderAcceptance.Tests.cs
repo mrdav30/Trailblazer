@@ -26,7 +26,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         using var actor = fixture.CreateActor();
         var navigator = actor.Navigator;
         navigator.Motor!.Handler.Climb!.ClimbResolver = fixture;
-        navigator.ApplyGuidedTrekRequest(fixture.Query(PathAlgorithm.AStar), TrekRate.Fast);
+        navigator.ApplyGuidedTrekRequest(fixture.Query(PathAlgorithm.AStar), TrekSpeed.Fast);
         // This host supplies each ladder step through the adapter instead of editing the body transform.
         for (int i = 0; i < 512 && !navigator.PendingTransition.HasValue; i++)
         {
@@ -78,7 +78,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         using var fixture = new GravitasLadderScenarioFixture();
         using GravitasNavigatorActor actor = fixture.CreateActor();
         actor.Navigator.Motor!.Handler.Climb!.ClimbResolver = fixture;
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(algorithm), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(algorithm), TrekSpeed.Fast);
         int climbStarts = 0;
         actor.Navigator.Motor.Events.OnStartClimb += _ => climbStarts++;
         for (int frame = 0; frame < 512 && !actor.Navigator.PendingTransition.HasValue; frame++)
@@ -138,7 +138,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         {
             var climb = actor.Navigator.Motor!.Handler.Climb!;
             climb.ValidateActiveMantleWithHost = true;
-            climb.MaxClimbSpeed = (Fixed64)8;
+            climb.Speeds = TrekSpeeds.Uniform((Fixed64)8);
             climb.MaxClimbAcceleration = (Fixed64)256;
             actor.Navigator.ApplyInputTrekRequest(isRequestingClimb: true);
         }
@@ -271,7 +271,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
     }
 
     private static void RequestMantle(GravitasNavigatorActor actor) =>
-        actor.Navigator.ApplyInputTrekRequest(Vector3d.Up, TrekRate.Fast, Vector3d.Forward, isRequestingClimb: true);
+        actor.Navigator.ApplyInputTrekRequest(Vector3d.Up, TrekSpeed.Fast, Vector3d.Forward, isRequestingClimb: true);
 
     private sealed class Ledge : IClimbAffordanceResolver, IActiveMantleValidator
     {
@@ -326,7 +326,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         var blocker = fixture.AddBox(new Vector3d(Fixed64.Half, Fixed64.Zero, Fixed64.Zero),
             new Vector3d(Fixed64.FromFraction(1, 32), (Fixed64)4, (Fixed64)2));
         actor.Navigator.Motor!.Handler.Climb!.ClimbResolver = fixture;
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(PathAlgorithm.FlowField), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(PathAlgorithm.FlowField), TrekSpeed.Fast);
         for (int frame = 0; frame < 40; frame++)
         {
             fixture.Step(actor);
@@ -345,7 +345,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
             original.End, original.Agent, original.AreaPolicy,
             new TraversalIntent(actor.Navigator.Motor.CurrentState.Medium, original.Traversal.TargetMedia),
             original.Algorithm, original.Budget, original.AllowTransitions, original.FlowField);
-        actor.Navigator.ApplyGuidedTrekRequest(retry, TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(retry, TrekSpeed.Fast);
         for (int frame = 0; frame < 512 && !actor.Navigator.PendingTransition.HasValue; frame++)
             fixture.Step(actor);
         actor.Navigator.PendingTransition.Should().NotBeNull();
@@ -377,7 +377,7 @@ public sealed class GravitasNavigator3DLadderAcceptanceTests
         using var fixture = new GravitasLadderScenarioFixture(obstructClimb: true);
         using GravitasNavigatorActor actor = fixture.CreateActor();
         actor.Navigator.Motor!.Handler.Climb!.ClimbResolver = fixture;
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(algorithm), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.Query(algorithm), TrekSpeed.Fast);
         for (int frame = 0; frame < 512 && fixture.ActionFrames < 2; frame++)
             fixture.Step(actor);
         fixture.ActionFrames.Should().Be(2);

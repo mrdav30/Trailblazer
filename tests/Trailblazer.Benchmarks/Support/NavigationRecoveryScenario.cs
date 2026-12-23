@@ -8,6 +8,7 @@ using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
@@ -155,7 +156,7 @@ internal sealed class NavigationRecoveryScenario : IDisposable
             scenario._agents[index].ApplyGuidedTrekRequest(new PathQuery(
                 new NavigationEndpoint(scenario._agents[index].FootPosition, MapId),
                 new NavigationEndpoint(destination, MapId), query.Agent, query.AreaPolicy,
-                query.Traversal, query.Algorithm, query.Budget, query.AllowTransitions, query.FlowField), TrekRate.Slow);
+                query.Traversal, query.Algorithm, query.Budget, query.AllowTransitions, query.FlowField), TrekSpeed.Slow);
         }
 
         void Require(int ready, int failures, string reason) => ChronicleGuard.ThrowIfTrue(
@@ -267,7 +268,7 @@ internal sealed class NavigationRecoveryScenario : IDisposable
                     new VoxelIndex(2 + i % 25, 0, 2 + i / 25 * 2)));
         }
         for (int i = 0; i < count; i++)
-            _agents[i].ApplyGuidedTrekRequest(_queries[i], TrekRate.Slow);
+            _agents[i].ApplyGuidedTrekRequest(_queries[i], TrekSpeed.Slow);
         if (episode is "SameMapRebake" or "ProfileReplacement" or "Restore")
         {
             for (int frame = 0; frame < 32; frame++)

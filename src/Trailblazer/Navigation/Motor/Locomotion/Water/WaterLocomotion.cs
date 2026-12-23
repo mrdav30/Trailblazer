@@ -85,15 +85,46 @@ public class WaterLocomotion : LocomotionModule
     /// </summary>
     public bool CanDrown = true;
 
-    /// <summary>
-    /// The maximum forward swimming speed when active swim control is engaged.
-    /// </summary>
-    public Fixed64 MaxSwimSpeed = DefaultMaxSwimSpeed;
+    private TrekSpeeds _speeds = TrekSpeeds.FromMaximum(DefaultMaxSwimSpeed);
+
+    /// <summary>Gets or replaces the base speeds for this module between traversals.</summary>
+    public TrekSpeeds Speeds
+    {
+        get => _speeds;
+        set
+        {
+            Owner?.RequireIdleActor();
+            _speeds = value;
+        }
+    }
+
+    /// <summary>The fraction of movement lost to water drag by default.</summary>
+    public static readonly Fixed64 DefaultWaterDragFactor = Fixed64.FromFraction(1, 16);
+
+    private Fixed64 _waterDragFactor = DefaultWaterDragFactor;
+
+    /// <summary>Fraction of speed lost in liquid, from zero to one.</summary>
+    public Fixed64 WaterDragFactor
+    {
+        get => _waterDragFactor;
+        set
+        {
+            Owner?.RequireIdleActor();
+            ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero | value > Fixed64.One, nameof(value));
+            _waterDragFactor = value;
+        }
+    }
+
+    private Fixed64 _maxSwimSidewaysSpeed = DefaultMaxSwimSidewaysSpeed;
 
     /// <summary>
     /// The maximum sideways swimming speed. Zero disables strafing while preserving forward, backward and vertical input.
     /// </summary>
-    public Fixed64 MaxSwimSidewaysSpeed = DefaultMaxSwimSidewaysSpeed;
+    public Fixed64 MaxSwimSidewaysSpeed
+    {
+        get => _maxSwimSidewaysSpeed;
+        set => SetAxisLimit(ref _maxSwimSidewaysSpeed, value);
+    }
 
     /// <summary>
     /// The maximum acceleration while actively swimming.
@@ -210,18 +241,31 @@ public class WaterLocomotion : LocomotionModule
     {
         if (chronicler.Mode == SerializationMode.Loading)
             BeginModuleLoad();
-        RecordValues.Look(chronicler, ref _isEnabled, "IsEnabled", true);
-        RecordValues.Look(chronicler, ref CanSwim, "CanSwim", true);
-        RecordValues.Look(chronicler, ref CanBreachWater, "CanBreachWater", true);
-        RecordValues.Look(chronicler, ref CanDrown, "CanDrown", true);
-        RecordValues.Look(chronicler, ref MaxSwimSpeed, "MaxSwimSpeed", DefaultMaxSwimSpeed);
-        RecordValues.Look(chronicler, ref MaxSwimSidewaysSpeed, "MaxSwimSidewaysSpeed", DefaultMaxSwimSidewaysSpeed);
-        RecordValues.Look(chronicler, ref MaxWaterAcceleration, "MaxWaterAcceleration", DefaultMaxSwimAcceleration);
-        RecordValues.Look(chronicler, ref SwimAccelerationModifier, "SwimAccelerationModifier", DefaultSwimAccelerationModifier);
-        RecordValues.Look(chronicler, ref BuoyancyFactor, "BuoyancyFactor", DefaultBuoyancyFactor);
-        RecordValues.Look(chronicler, ref BreachJumpMultiplier, "BreachJumpMultiplier", DefaultBreachJumpMultiplier);
-        RecordValues.Look(chronicler, ref HoldBreathTime, "HoldBreathTime", DefaultHoldBreathTime);
-        RecordValues.Look(chronicler, ref BreathRegenerateIncrement, "BreathRegenerateIncrement", DefaultBreathRegenerateIncrement);
+        var speeds = _speeds.Record(chronicler);
+        var isEnabled = _isEnabled;
+        RecordValues.Look(chronicler, ref isEnabled, "IsEnabled", true);
+        var canSwim = CanSwim;
+        RecordValues.Look(chronicler, ref canSwim, "CanSwim", true);
+        var canBreachWater = CanBreachWater;
+        RecordValues.Look(chronicler, ref canBreachWater, "CanBreachWater", true);
+        var canDrown = CanDrown;
+        RecordValues.Look(chronicler, ref canDrown, "CanDrown", true);
+        var waterDragFactor = WaterDragFactor;
+        RecordValues.Look(chronicler, ref waterDragFactor, "WaterDragFactor", -Fixed64.One);
+        var maxSwimSidewaysSpeed = MaxSwimSidewaysSpeed;
+        RecordValues.Look(chronicler, ref maxSwimSidewaysSpeed, "MaxSwimSidewaysSpeed", DefaultMaxSwimSidewaysSpeed);
+        var maxWaterAcceleration = MaxWaterAcceleration;
+        RecordValues.Look(chronicler, ref maxWaterAcceleration, "MaxWaterAcceleration", DefaultMaxSwimAcceleration);
+        var swimAccelerationModifier = SwimAccelerationModifier;
+        RecordValues.Look(chronicler, ref swimAccelerationModifier, "SwimAccelerationModifier", DefaultSwimAccelerationModifier);
+        var buoyancyFactor = BuoyancyFactor;
+        RecordValues.Look(chronicler, ref buoyancyFactor, "BuoyancyFactor", DefaultBuoyancyFactor);
+        var breachJumpMultiplier = BreachJumpMultiplier;
+        RecordValues.Look(chronicler, ref breachJumpMultiplier, "BreachJumpMultiplier", DefaultBreachJumpMultiplier);
+        var holdBreathTime = HoldBreathTime;
+        RecordValues.Look(chronicler, ref holdBreathTime, "HoldBreathTime", DefaultHoldBreathTime);
+        var breathRegenerateIncrement = BreathRegenerateIncrement;
+        RecordValues.Look(chronicler, ref breathRegenerateIncrement, "BreathRegenerateIncrement", DefaultBreathRegenerateIncrement);
 
         bool isSwimming = IsSwimming;
         bool isDiving = IsDiving;
@@ -233,6 +277,21 @@ public class WaterLocomotion : LocomotionModule
 
         if (chronicler.Mode == SerializationMode.Loading)
         {
+            ChronicleGuard.ThrowIfTrue(maxSwimSidewaysSpeed < Fixed64.Zero | waterDragFactor < Fixed64.Zero | waterDragFactor > Fixed64.One,
+                message: "Invalid Water speed limits.");
+            _speeds = speeds;
+            _isEnabled = isEnabled;
+            CanSwim = canSwim;
+            CanBreachWater = canBreachWater;
+            CanDrown = canDrown;
+            _waterDragFactor = waterDragFactor;
+            _maxSwimSidewaysSpeed = maxSwimSidewaysSpeed;
+            MaxWaterAcceleration = maxWaterAcceleration;
+            SwimAccelerationModifier = swimAccelerationModifier;
+            BuoyancyFactor = buoyancyFactor;
+            BreachJumpMultiplier = breachJumpMultiplier;
+            HoldBreathTime = holdBreathTime;
+            BreathRegenerateIncrement = breathRegenerateIncrement;
             IsSwimming = isSwimming;
             IsDiving = isDiving;
             UnderwaterTimer = underwaterTimer;

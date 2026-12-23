@@ -68,7 +68,7 @@ public sealed class SpatialRouteTests
             Tune(steering, motor, turn);
             Tune(actor.Steering!, actor.Motor!, actor.Turning!);
             steering.ApplyGuidedTrekRequest(query, walker, TraversalMedium.Solid);
-            actor.ApplyGuidedTrekRequest(other, TrekRate.Fast);
+            actor.ApplyGuidedTrekRequest(other, TrekSpeed.Fast);
 
             Step(right, quarter);
             Step(right, half);
@@ -82,7 +82,7 @@ public sealed class SpatialRouteTests
                 aim.RetargetTurnDirection(forward, Vector3d.Left);
                 aim.RequestTurnDirection(forward, -forward);
             }
-            actor.SetGuidedTrekRate(TrekRate.Stationary);
+            actor.SetGuidedTrekSpeed(TrekSpeed.Stationary);
             Step(forward, default, hold: true);
             Assert.True(turn.HasPendingTurn);
             Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Left), rotation);
@@ -90,7 +90,7 @@ public sealed class SpatialRouteTests
             Assert.False(turn.HasPendingTurn);
             Assert.Equal(FixedQuaternion.FromDirection(-forward), rotation);
 
-            actor.SetGuidedTrekRate(TrekRate.Fast);
+            actor.SetGuidedTrekSpeed(TrekSpeed.Fast);
             Step(forward, quarter);
             Step(forward, half);
             Step(forward, quarter, braking: true);
@@ -121,7 +121,7 @@ public sealed class SpatialRouteTests
                 FootPosition = walker.Foot,
                 Rotation = rotation,
                 Direction = heading,
-                Rate = hold ? TrekRate.Stationary : TrekRate.Fast
+                Speed = hold ? TrekSpeed.Stationary : TrekSpeed.Fast
             };
             Assert.True(motor.Simulate(request, out var travel, out var carry, out _, steering.ApproachTarget));
             Assert.Equal(default, carry);

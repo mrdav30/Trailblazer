@@ -58,7 +58,7 @@ public sealed class GravitasNavigator3DWaterTests
             throw failure;
         };
         navigator.Turning!.RetargetTurnDirection(navigator.Forward, Vector3d.Forward, Fixed64.One);
-        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
         world.Prepare(actor);
         world.Gravitas.LateSimulate();
         var travel = actor.Body.Position3d - world.StartRoot;
@@ -91,7 +91,7 @@ public sealed class GravitasNavigator3DWaterTests
         motor.Handler.Move.MaxSidewaysSpeed = Fixed64.One;
         motor.Handler.Water!.MaxWaterAcceleration = (Fixed64)4;
 
-        navigator.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Fast, isRequestingSwim: true);
+        navigator.ApplyInputTrekRequest(Vector3d.Forward, TrekSpeed.Fast, isRequestingSwim: true);
         world.Step(actor);
         Assert.Equal(world.StartRoot + Vector3d.Forward / 32, actor.Body.Position3d);
         Assert.True(motor.IsInLiquid);

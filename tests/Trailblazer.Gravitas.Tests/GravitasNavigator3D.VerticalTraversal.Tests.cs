@@ -4,6 +4,7 @@ using FluentAssertions;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -24,7 +25,7 @@ public sealed class GravitasNavigator3DVerticalTraversalTests
         using var fixture = GravitasNavigatorScenarioFixture.CreateStairs();
         using GravitasNavigatorActor actor = fixture.CreateActor();
         PathQuery query = fixture.CreateQuery(algorithm);
-        actor.Navigator.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
         int invalidPathCount = 0;
         int arriveCount = 0;
         actor.Navigator.Steering!.Events.OnInvalidPath += () => invalidPathCount++;
@@ -120,7 +121,7 @@ public sealed class GravitasNavigator3DVerticalTraversalTests
         int arriveCount = 0;
         actor.Navigator.Steering!.Events.OnInvalidPath += () => invalidPathCount++;
         actor.Navigator.Steering.Events.OnArrive += () => arriveCount++;
-        actor.Navigator.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
 
         var committedAddresses = new List<NavigationCellAddress>();
         if (actor.Navigator.LastCommittedCell is { } initialCell)
@@ -369,13 +370,13 @@ public sealed class GravitasNavigator3DVerticalTraversalTests
         int groupId = useGroup ? 71 : -1;
         first.Navigator.ApplyGuidedTrekRequest(
             firstQuery,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             groupId: groupId);
         if (second != null)
         {
             second.Navigator.ApplyGuidedTrekRequest(
                 secondQuery!.Value,
-                TrekRate.Fast,
+                TrekSpeed.Fast,
                 groupId: groupId);
             first.Navigator.PrewarmMovementGroup();
             second.Navigator.PrewarmMovementGroup();

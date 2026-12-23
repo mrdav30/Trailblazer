@@ -5,6 +5,7 @@ using BenchmarkDotNet.Attributes;
 using Chronicler.Diagnostics;
 using FixedMathSharp;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Benchmarks.Pathing;
@@ -190,7 +191,7 @@ public class NavigationScheduledFrameBenchmarks
                 _movingRight[i] = true;
             else if (x >= _minimumX[i] + (Fixed64)4)
                 _movingRight[i] = false;
-            _agents[i].ApplyInputTrekRequest(_movingRight[i] ? Vector3d.Right : Vector3d.Left, TrekRate.Slow);
+            _agents[i].ApplyInputTrekRequest(_movingRight[i] ? Vector3d.Right : Vector3d.Left, TrekSpeed.Slow);
         }
     }
 

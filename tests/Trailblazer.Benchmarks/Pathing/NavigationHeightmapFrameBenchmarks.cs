@@ -9,6 +9,7 @@ using GridForge.Spatial;
 using SwiftCollections.Dimensions;
 using Trailblazer.Heightmaps;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Benchmarks.Pathing;
@@ -157,7 +158,7 @@ public class NavigationHeightmapFrameBenchmarks
         {
             agent.GroundingTicks = 0;
             agent.Calls = agent.Fallbacks = 0;
-            agent.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Slow);
+            agent.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Slow);
             agent.Simulate();
             agent.LateSimulate();
         }

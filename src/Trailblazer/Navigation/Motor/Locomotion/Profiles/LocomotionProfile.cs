@@ -155,10 +155,8 @@ public sealed class LocomotionProfile
             MaxBackwardsSpeed = Move.MaxBackwardsSpeed,
             MaxGroundAcceleration = Move.MaxGroundAcceleration,
             MaxAirAcceleration = Move.MaxAirAcceleration,
-            MoveSpeedMultiplier = Move.MoveSpeedMultiplier,
             ModifySpeedOnSlope = Move.ModifySpeedOnSlope,
-            SlopeLimit = Move.SlopeLimit,
-            WaterDragFactor = Move.WaterDragFactor
+            SlopeLimit = Move.SlopeLimit
         },
         new FallLocomotion
         {
@@ -200,7 +198,8 @@ public sealed class LocomotionProfile
             CanSwim = Water.CanSwim,
             CanBreachWater = Water.CanBreachWater,
             CanDrown = Water.CanDrown,
-            MaxSwimSpeed = Water.MaxSwimSpeed,
+            Speeds = Water.Speeds,
+            WaterDragFactor = Water.WaterDragFactor,
             MaxSwimSidewaysSpeed = Water.MaxSwimSidewaysSpeed,
             MaxWaterAcceleration = Water.MaxWaterAcceleration,
             SwimAccelerationModifier = Water.SwimAccelerationModifier,
@@ -213,7 +212,8 @@ public sealed class LocomotionProfile
         {
             IsEnabled = Fly.IsEnabled,
             CanFly = Fly.CanFly,
-            MaxFlySpeed = Fly.MaxFlySpeed,
+            Speeds = Fly.Speeds,
+            MaxHorizontalSpeed = Fly.MaxHorizontalSpeed,
             MaxAscendSpeed = Fly.MaxAscendSpeed,
             MaxDescendSpeed = Fly.MaxDescendSpeed,
             MaxFlyAcceleration = Fly.MaxFlyAcceleration,
@@ -223,7 +223,7 @@ public sealed class LocomotionProfile
         {
             IsEnabled = Climb.IsEnabled,
             CanClimb = Climb.CanClimb,
-            MaxClimbSpeed = Climb.MaxClimbSpeed,
+            Speeds = Climb.Speeds,
             MaxClimbAcceleration = Climb.MaxClimbAcceleration,
             GravityCompensationWhileClimbing = Climb.GravityCompensationWhileClimbing,
             ClimbStartTolerance = Climb.ClimbStartTolerance,

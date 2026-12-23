@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using Chronicler;
 using FixedMathSharp;
 
@@ -62,23 +63,31 @@ public readonly record struct TrekSpeeds
     }
 
     /// <summary>Resolves a preset or caps an absolute request at Fast before input, effects and acceleration.</summary>
-    public Fixed64 Resolve(TrekSpeed speed) => speed.UnitsPerSecond is { } value
-        ? FixedMath.Min(value, Fast)
-        : Resolve(speed.Rate);
+    public Fixed64 Resolve(TrekSpeed speed) => speed.Resolve(this);
 
-    internal Fixed64 Resolve(TrekRate rate) =>
-        rate == TrekRate.Fast ? Fast :
-        rate == TrekRate.Moderate ? Moderate :
-        rate == TrekRate.Slow ? Slow : Fixed64.Zero;
+    /// <summary>Uses one speed for all moving presets, as in a single-speed climb.</summary>
+    public static TrekSpeeds Uniform(Fixed64 speed) => new(speed, speed, speed);
 
-    // Water and flight still supply one maximum. Avoid constructing a full set per frame.
-    internal static Fixed64 Scale(Fixed64 maximum, TrekRate rate) =>
-        rate == TrekRate.Fast ? maximum : maximum * Proportions.Resolve(rate);
+    internal static Fixed64 ApplyMultiplier(Fixed64 speed, Fixed64 multiplier)
+    {
+        if (multiplier == Fixed64.One)
+            return speed;
+        if (!Fixed64.TryMultiplyDivide(speed, multiplier, Fixed64.One, out var result))
+            throw new OverflowException("The adjusted travel speed exceeds the fixed-point range.");
+        return result;
+    }
+
+    internal static Fixed64 RecordMultiplier(IChronicler chronicler, Fixed64 multiplier)
+    {
+        RecordValues.Look(chronicler, ref multiplier, "SpeedMultiplier", -Fixed64.One);
+        ChronicleGuard.ThrowIfTrue(multiplier < Fixed64.Zero, message: "Missing or invalid motor speed multiplier.");
+        return multiplier;
+    }
 
     internal TrekSpeeds Record(IChronicler chronicler)
     {
         // Older spatial records could contain all three keys when every default was overridden.
-        const int currentSchema = 1;
+        const int currentSchema = 2;
         int schema = currentSchema;
         RecordValues.Look(chronicler, ref schema, "SpeedSchema", 0);
         ChronicleGuard.ThrowIfTrue(schema != currentSchema, message: "Unsupported speed configuration schema.");

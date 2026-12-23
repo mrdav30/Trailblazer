@@ -22,9 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Configurable Trek Speeds](2026-12-22-configurable-trek-speeds-plan.md)
-  - Give both motors actor-specific speeds for each rate. Compare ground,
-    swimming and flight through direct and guided calls.
 - [Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md)
   - Audit actor and neighbor interfaces. Prove standalone and guided local
     steering for top-down and spatial crowds, including clearance after avoidance.
@@ -52,6 +49,11 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Configurable Trek Speeds](done/2026-12-22-configurable-trek-speeds-plan.md)
+  - Give actors the same order and let each module resolve its pace.
+    See [configuration examples](../site/guides/NavMotor.md#configure-move-speeds)
+    and [upgrade steps](../MIGRATION.md#configure-move-speeds-as-a-set).
 
 - [Controller Composition and Actor Identity Parity](done/2026-12-22-controller-composition-and-actor-identity-plan.md)
   - Direct hosts and Navigators follow the same short legs, turns and retries.

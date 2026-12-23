@@ -4,6 +4,7 @@ using Chronicler.Timing;
 using FixedMathSharp;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Xunit;
 
 namespace Trailblazer.Gravitas.Tests;
@@ -57,8 +58,8 @@ public sealed class GravitasNavigator3DTimingTests
                 fixture.Trailblazer.SetFrameRate(16);
                 fixture.Gravitas.SetFrameRate(16);
             }
-            first.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
-            second.Navigator.ApplyInputTrekRequest(Vector3d.Left, TrekRate.Fast);
+            first.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
+            second.Navigator.ApplyInputTrekRequest(Vector3d.Left, TrekSpeed.Fast);
             fixture.Prepare(first, second);
             long frame = initialFrame + i + 1;
             expectedTime += new ChronicleDuration(0, i == 2 ? 0x10000000u : 0x08000000u);

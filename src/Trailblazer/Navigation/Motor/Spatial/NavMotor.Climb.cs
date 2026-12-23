@@ -65,7 +65,8 @@ public partial class NavMotor
 
     private bool MatchesAnonymousGrip(ClimbLocomotion climb)
     {
-        var reach = climb.ClimbStartTolerance + climb.MaxClimbSpeed * DeltaTime;
+        // A hasted step may have moved the contact beyond Fast before the effect expired.
+        var reach = climb.ClimbStartTolerance + FixedMath.Max(climb.Speeds.Fast, Handler.Move.FrameVelocity.Magnitude) * DeltaTime;
         return CompatibleAxis(climb.AttachedSurfaceNormal, _grip.SurfaceNormal)
             && CompatibleAxis(climb.AttachedUpDirection, _grip.UpDirection)
             && Vector3d.CompareDistanceSquared(_grip.AttachmentPoint, climb.AttachmentPoint,
@@ -78,8 +79,9 @@ public partial class NavMotor
     private bool OffersExit => ClimbControl.CanMantle(_grip.Kind, _grip.AllowMantle) && _grip.MantleTargetPosition.HasValue;
 
     private bool WantsMantle(in TrekRequest request) =>
-        OffersExit && request.Rate != TrekRate.Stationary
-        && Vector3d.CompareProjection(request.Direction, default, _grip.UpDirection == default ? Vector3d.Up : _grip.UpDirection) > 0;
+        OffersExit
+        && Vector3d.CompareProjection(request.Direction, default, _grip.UpDirection == default ? Vector3d.Up : _grip.UpDirection) > 0
+        && ClimbSpeed(request.Speed) > Fixed64.Zero;
 
     private void PrepareGripAction(in TrekRequest request, bool mantling, bool validate, IClimbAffordanceResolver resolver)
     {
@@ -107,8 +109,9 @@ public partial class NavMotor
             return StepMantle(request.Origin, climb);
         }
 
-        var desired = GetClimbVelocity(request);
-        _forceOutput = desired.ClampMagnitude(ClimbSpeedLimit(climb, desired));
+        var speed = request.Direction == default ? Fixed64.Zero : ClimbSpeed(request.Speed);
+        var desired = GetClimbVelocity(request, speed);
+        _forceOutput = desired.ClampMagnitude(ClimbSpeedLimit(climb, desired, speed));
         var correction = ResolveApproachCorrection(request, approachTarget);
         _forceOutput.Y -= FlightControl.ResidualGravity(Handler.Forces.Gravity * DeltaTime, climb.GravityCompensationWhileClimbing);
         if (_detach)
@@ -116,26 +119,27 @@ public partial class NavMotor
         return correction;
     }
 
-    private Fixed64 ClimbSpeedLimit(ClimbLocomotion climb, Vector3d direction)
+    private Fixed64 ClimbSpeed(TrekSpeed order) =>
+        TrekSpeeds.ApplyMultiplier(ClimbModule!.Speeds.Resolve(order), SpeedMultiplier);
+
+    private Fixed64 ClimbSpeedLimit(ClimbLocomotion climb, Vector3d direction, Fixed64 maximum)
     {
         var velocity = Handler.Move.FrameVelocity;
         var current = climb.IsClimbing && velocity != default && Vector3d.CompareProjection(velocity, default, direction) > 0
             ? velocity.Magnitude : Fixed64.Zero;
-        return ClimbControl.SpeedLimit(climb.MaxClimbSpeed, climb.MaxClimbAcceleration, DeltaTime, current);
+        return ClimbControl.SpeedLimit(maximum, climb.MaxClimbAcceleration, DeltaTime, current);
     }
 
     private Vector3d StepMantle(Vector3d origin, ClimbLocomotion climb)
     {
         var target = _grip.MantleTargetPosition.GetValueOrDefault();
         if (!Vector3d.TrySubtract(target, origin, out var offset) || !offset.TryGetMagnitudeCeiling(out var length))
-        {
-            ClearTraversalFrame();
             throw new OverflowException("The mantle destination is outside the representable volume.");
-        }
 
-        if (climb.MaxClimbSpeed <= Fixed64.Zero || climb.MaxClimbAcceleration <= Fixed64.Zero)
+        // A pinned exit follows its authored pace independently of changes to voluntary propulsion.
+        if (climb.Speeds.Fast <= Fixed64.Zero || climb.MaxClimbAcceleration <= Fixed64.Zero)
             return default;
-        var speed = ClimbSpeedLimit(climb, offset);
+        var speed = ClimbSpeedLimit(climb, offset, climb.Speeds.Fast);
         var travel = FixedMath.Max(Fixed64.MinIncrement, speed * DeltaTime);
         if (length <= travel)
             return offset;
@@ -143,14 +147,14 @@ public partial class NavMotor
         return SpatialMotion.ScaleStep(offset, length, travel);
     }
 
-    private Vector3d GetClimbVelocity(in TrekRequest frameRequest)
+    private Vector3d GetClimbVelocity(in TrekRequest frameRequest, Fixed64 speed)
     {
-        if (frameRequest.Rate == TrekRate.Stationary)
+        if (speed == Fixed64.Zero)
             return Vector3d.Zero;
 
         ClimbLocomotion climbModule = ClimbModule!;
         if (_grip.UpDirection == Vector3d.Up && frameRequest.Direction == Vector3d.Up)
-            return new Vector3d(default, climbModule.MaxClimbSpeed, default);
+            return new Vector3d(default, speed, default);
         Vector3d upAxis = _grip.UpDirection != Vector3d.Zero
             ? _grip.UpDirection.Normalized
             : Vector3d.Up;
@@ -176,7 +180,7 @@ public partial class NavMotor
         if (inputMagnitude <= Fixed64.Zero)
             return Vector3d.Zero;
 
-        return climbDirection.Normalized * (climbModule.MaxClimbSpeed * inputMagnitude);
+        return climbDirection.Normalized * (speed * inputMagnitude);
     }
 
     private void CommitClimb(Vector3d position, Launch launch)

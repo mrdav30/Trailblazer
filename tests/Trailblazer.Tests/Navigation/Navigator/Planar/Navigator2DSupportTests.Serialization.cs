@@ -259,11 +259,11 @@ public sealed partial class Navigator2DSupportTests
 
         using var document = JsonDocument.Parse((string)SerializationUtility.SerializeRecord(host, useMemoryPack: false));
         var root = document.RootElement;
-        root.GetProperty("SchemaVersion").GetInt32().Should().Be(6);
+        root.GetProperty("SchemaVersion").GetInt32().Should().Be(7);
         root.GetProperty("Turning").GetProperty("PlanarTurnSchemaVersion").GetInt32().Should().Be(2);
         root.GetProperty("FaceMovement").GetBoolean().Should().BeTrue();
         var motor = root.GetProperty("Motor");
-        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(17);
+        motor.GetProperty("SchemaVersion").GetInt32().Should().Be(18);
         motor.TryGetProperty("Turning", out _).Should().BeFalse();
         motor.TryGetProperty("FaceMovement", out _).Should().BeFalse();
         motor.TryGetProperty("TurnRateRadians", out _).Should().BeFalse();
@@ -498,6 +498,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 3, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 4, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 5, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 6, "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Medium"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, TraversalMedium.Gas, "Medium"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, "Trailblazer.Navigator", "Kind"),
@@ -520,6 +521,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 14, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 15, "Motor", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 16, "Motor", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(differentPose, memoryPack, 17, "Motor", "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "Turning"),
             SerializationUtility.RemovePayloadEntry(differentPose, memoryPack, "FaceMovement"),
             SerializationUtility.SetPayloadValue(differentPose, memoryPack, 1, "Turning", "PlanarTurnSchemaVersion"),

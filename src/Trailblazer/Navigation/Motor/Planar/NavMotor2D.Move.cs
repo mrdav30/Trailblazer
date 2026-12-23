@@ -18,10 +18,15 @@ public sealed partial class NavMotor2D
 
     private bool UsesGroundRates => Mode == NavigationMode2D.TopDown || IsGrounded;
 
-    private Fixed64 SpeedLimit(MoveLocomotion2D tuning, TrekRate rate)
+    private Fixed64 MoveSpeed(TrekSpeed speed, bool controlled = false, Fixed64? airLimit = null)
     {
-        Fixed64 speed = Handler.Profile.Settings.Speeds.Resolve(rate);
-        return UsesGroundRates ? speed : FixedMath.Min(speed, tuning.MaxAirSpeed ?? speed);
+        var profile = Handler.Profile;
+        Fixed64 limit = profile.Settings.Speeds.Resolve(speed);
+        if (airLimit.HasValue)
+            limit = FixedMath.Min(limit, airLimit.Value);
+        if (controlled)
+            limit *= profile.ControlledDescentControlMultiplier;
+        return TrekSpeeds.ApplyMultiplier(limit, SpeedMultiplier);
     }
 
     private Vector2d PrepareMove(Vector2d center, in TrekRequest2D input, bool controlled,
@@ -35,9 +40,7 @@ public sealed partial class NavMotor2D
             return center;
         }
 
-        Fixed64 speed = SpeedLimit(tuning, input.Rate);
-        if (controlled)
-            speed *= Handler.Profile.ControlledDescentControlMultiplier;
+        Fixed64 speed = MoveSpeed(input.Speed, controlled, UsesGroundRates ? null : tuning.MaxAirSpeed);
         Vector2d desired = PlanarMotion.LimitRoundedStep(input.Move.GetValueOrDefault() * speed, speed);
         Vector2d current = Handler.MoveVelocity;
         if (Mode == NavigationMode2D.SideView)
@@ -58,9 +61,9 @@ public sealed partial class NavMotor2D
         _preparedMove = desired;
         if (current != desired)
         {
-            // A fast entry or retune can leave a swimmer above the new target speed.
+            // A fast entry or retune can leave a swimmer or flyer above the new target speed.
             // Bound rounding by the incoming speed while acceleration brakes toward the target.
-            if (_preparedWater && Vector2d.CompareMagnitudeSquared(current, new Vector2d(speed, default)) > 0)
+            if (Vector2d.CompareMagnitudeSquared(current, new Vector2d(speed, default)) > 0)
                 speed = VelocityLength(current);
             _preparedMove = Accelerate(current, desired, acceleration, delta, speed);
         }
@@ -111,20 +114,18 @@ public sealed partial class NavMotor2D
         return speedLimit.HasValue ? LimitVelocity(intermediate, speedLimit.Value) : intermediate;
     }
 
-    internal Fixed64 PrepareGuideDistance(Vector2d delta, Fixed64 length, Fixed64 deltaTime, TrekRate rate)
+    internal Fixed64 PrepareGuideDistance(Vector2d delta, Fixed64 length, Fixed64 deltaTime, TrekSpeed speed)
     {
         var tuning = Handler.Move;
-        if (!tuning.IsEnabled)
+        if (!tuning.IsEnabled || length == Fixed64.Zero)
             return Fixed64.Zero;
-        var speed = Handler.Profile.Settings.Speeds.Resolve(rate);
-        var distance = Multiply(speed, deltaTime);
+        var selected = MoveSpeed(speed);
+        var distance = Multiply(selected, deltaTime);
         if (!tuning.IsGradual)
             return distance;
 
         // Certified stages use ground rates even across unsupported step bends. Project only along the leg.
-        if (length == Fixed64.Zero)
-            return Fixed64.Zero;
-        Fixed64 limit = FixedMath.Min(speed, length * _preparedInvDelta);
+        Fixed64 limit = FixedMath.Min(selected, length * _preparedInvDelta);
         Vector2d desired = PlanarMotion.ScaleStep(delta, length, limit);
         Vector2d current = Handler.MoveVelocity;
         if (Vector2d.CompareProjection(current, Vector2d.Zero, delta) <= 0)
@@ -148,6 +149,12 @@ public sealed partial class NavMotor2D
         return new Vector2d(MotionAcceptance.Component(_preparedMove.X, travel.X, resolved.X),
             MotionAcceptance.Component(_preparedMove.Y, travel.Y, resolved.Y));
     }
+
+    // Manual inputs already passed per-axis validation. Guided directions
+    // come from ScaleStep. Only combined axes can exceed the unit budget.
+    private static Vector2d LimitVolumeInput(Vector2d direction) =>
+        direction.X == Fixed64.Zero || direction.Y == Fixed64.Zero
+            ? direction : LimitVelocity(direction, Fixed64.One);
 
     private static Vector2d LimitVelocity(Vector2d velocity, Fixed64 limit)
     {

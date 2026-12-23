@@ -49,7 +49,7 @@ public class FlyLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.IsRequestingFlight = true;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.Simulate();
 
         Vector3d expectedVelocity = new(
@@ -71,7 +71,7 @@ public class FlyLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Down;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingFlight = true;
         agent.Simulate();
 
@@ -180,9 +180,9 @@ public class FlyLocomotionTests : IDisposable
         var fly = TestRequire.NotNull(TestRequire.NotNull(agent.Motor).Handler.Fly);
 
         fly.IsFlying = true;
-        fly.MaxFlySpeed = (Fixed64)7;
+        fly.Speeds = TrekSpeeds.FromMaximum((Fixed64)7);
 
-        Fixed64 speed = agent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast);
+        Fixed64 speed = agent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast);
 
         speed.Should().Be((Fixed64)7);
     }
@@ -200,7 +200,7 @@ public class FlyLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingFlight = true;
         agent.Simulate();
 
@@ -221,7 +221,7 @@ public class FlyLocomotionTests : IDisposable
             startPosition: new Vector3d(0, 10, 0),
             startingMedium: TraversalMedium.Gas);
         var sourceFly = TestRequire.NotNull(TestRequire.NotNull(source.Motor).Handler.Fly);
-        sourceFly.MaxFlySpeed = (Fixed64)3;
+        sourceFly.Speeds = TrekSpeeds.FromMaximum((Fixed64)3);
         sourceFly.MaxAscendSpeed = (Fixed64)2;
         sourceFly.MaxDescendSpeed = (Fixed64)1.5f;
         sourceFly.MaxFlyAcceleration = (Fixed64)24;
@@ -237,7 +237,7 @@ public class FlyLocomotionTests : IDisposable
         SerializationUtility.PopulateRecord(targetMotor, payload, useMemoryPack);
 
         var targetFly = TestRequire.NotNull(targetMotor.Handler.Fly);
-        targetFly.MaxFlySpeed.Should().Be((Fixed64)3);
+        targetFly.Speeds.Fast.Should().Be((Fixed64)3);
         targetFly.MaxAscendSpeed.Should().Be((Fixed64)2);
         targetFly.MaxDescendSpeed.Should().Be((Fixed64)1.5f);
         targetFly.MaxFlyAcceleration.Should().Be((Fixed64)24);

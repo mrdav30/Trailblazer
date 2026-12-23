@@ -119,6 +119,10 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithWater(WaterLocomotion2D? water = null) =>
         new(Settings, Move, Jump, Fall, Platform, Slide, Fly, water ?? WaterLocomotion2D.Default, Climb);
 
+    /// <summary>Installs Water with explicit base speeds and the remaining defaults.</summary>
+    public LocomotionProfile2D WithWater(TrekSpeeds speeds) =>
+        WithWater(WaterLocomotion2D.WithSpeeds(speeds, WaterLocomotion.DefaultMaxSwimAcceleration));
+
     /// <summary>Removes Water without changing the actor's other modules.</summary>
     public LocomotionProfile2D WithoutWater() => new(Settings, Move, Jump, Fall, Platform, Slide, Fly, null, Climb);
 
@@ -129,6 +133,10 @@ public readonly struct LocomotionProfile2D
     public LocomotionProfile2D WithFly(FlyLocomotion2D? fly = null) =>
         new(Settings, Move, Jump, Fall, Platform, Slide, fly ?? FlyLocomotion2D.Default, Water, Climb);
 
+    /// <summary>Installs Fly with explicit base speeds and the remaining defaults.</summary>
+    public LocomotionProfile2D WithFly(TrekSpeeds speeds) =>
+        WithFly(FlyLocomotion2D.WithSpeeds(speeds, FlyLocomotion.DefaultMaxFlyAcceleration));
+
     /// <summary>Removes controlled flight without changing the actor's other modules.</summary>
     public LocomotionProfile2D WithoutFly() => new(Settings, Move, Jump, Fall, Platform, Slide, null, Water, Climb);
 
@@ -138,6 +146,10 @@ public readonly struct LocomotionProfile2D
     /// <summary>Installs Climb with custom tuning or fresh spatial defaults.</summary>
     public LocomotionProfile2D WithClimb(ClimbLocomotion2D? climb = null) =>
         new(Settings, Move, Jump, Fall, Platform, Slide, Fly, Water, climb ?? ClimbLocomotion2D.Default);
+
+    /// <summary>Installs Climb with explicit base speeds and the remaining defaults.</summary>
+    public LocomotionProfile2D WithClimb(TrekSpeeds speeds) =>
+        WithClimb(ClimbLocomotion2D.WithSpeeds(speeds, ClimbLocomotion.DefaultMaxClimbAcceleration));
 
     /// <summary>Removes Climb without changing the actor's other modules.</summary>
     public LocomotionProfile2D WithoutClimb() => new(Settings, Move, Jump, Fall, Platform, Slide, Fly, Water, null);

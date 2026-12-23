@@ -136,7 +136,7 @@ public sealed partial class Navigator2DSupportTests
             context.Simulate();
             var origin = steering.Pose.Center;
             var proposal = steering.Simulate(stationary ? Fixed64.Zero : Fixed64.Eighth);
-            host.Simulate(default(TrekRequest2D).WithRate(stationary ? TrekRate.Stationary : TrekRate.Fast));
+            host.Simulate(default(TrekRequest2D).WithSpeed(stationary ? TrekSpeed.Stationary : TrekSpeed.Fast));
             Assert.Equal(waypoint - origin, steering.PreparedHeading);
             Assert.Equal(host.Motor!.PreparedTravelHeading, steering.PreparedHeading);
             Assert.Equal(expected, proposal);

@@ -581,10 +581,10 @@ public sealed partial class NavSteeringLineOfSightPhaseTests : IDisposable
         secondSteering.ConfigurePathRechecks(4, 2);
         first.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, algorithm),
-            rate: TrekRate.Slow);
+            speed: TrekSpeed.Slow);
         second.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, algorithm),
-            rate: TrekRate.Slow);
+            speed: TrekSpeed.Slow);
 
         return CaptureMovementReplay(context, first, second);
     }
@@ -613,10 +613,10 @@ public sealed partial class NavSteeringLineOfSightPhaseTests : IDisposable
         TestRequire.NotNull(second.Steering).ConfigurePathRechecks(4, 2);
         first.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, algorithm),
-            rate: TrekRate.Slow);
+            speed: TrekSpeed.Slow);
         second.ApplyGuidedTrekRequest(
             CreateQuery(start, end, profile, algorithm),
-            rate: TrekRate.Slow);
+            speed: TrekSpeed.Slow);
 
         object firstPayload = SerializationUtility.SerializeRecord(first, useMemoryPack);
         object secondPayload = SerializationUtility.SerializeRecord(second, useMemoryPack);

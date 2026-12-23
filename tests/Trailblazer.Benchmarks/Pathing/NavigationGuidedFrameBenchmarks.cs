@@ -8,6 +8,7 @@ using FixedMathSharp;
 using GridForge.Configuration;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Benchmarks.Pathing;
@@ -205,7 +206,7 @@ public class NavigationGuidedFrameBenchmarks
                 _phaseAssignments[i] = phase;
                 _agents[i].Steering.ConfigurePathRechecks(16, phase);
             }
-            _agents[i].ApplyGuidedTrekRequest(_queries[i], TrekRate.Slow);
+            _agents[i].ApplyGuidedTrekRequest(_queries[i], TrekSpeed.Slow);
         }
         for (int frame = 0; frame < PreparationFrames; frame++)
         {

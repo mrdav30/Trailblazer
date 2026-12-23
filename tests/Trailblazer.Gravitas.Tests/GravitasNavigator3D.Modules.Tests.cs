@@ -28,7 +28,7 @@ public sealed class GravitasNavigator3DModuleTests
         bool guided = (modules & NavigatorModules.Steering) != 0;
         int proposals = 0;
         if (guided)
-            navigator.ApplyGuidedTrekRequest(world.CreateQuery(), TrekRate.Fast);
+            navigator.ApplyGuidedTrekRequest(world.CreateQuery(), propelled ? null : TrekSpeed.Fast);
         if (propelled)
             navigator.SelectHostDisplacement = suggested =>
             {
@@ -37,7 +37,7 @@ public sealed class GravitasNavigator3DModuleTests
                 return Vector3d.Right * Fixed64.Quarter;
             };
         else if (!guided)
-            navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+            navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
 
         world.Trailblazer.Simulate();
         world.Gravitas.Simulate();
@@ -62,6 +62,25 @@ public sealed class GravitasNavigator3DModuleTests
         Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
     }
 
+    [Fact]
+    public void GuidedMotorUsesThePersistentSpeedAndCommitsResolvedTravel()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        using var actor = world.CreateActor();
+        var navigator = actor.Navigator;
+        var escort = TrekSpeed.FromUnitsPerSecond(Fixed64.Quarter);
+        navigator.ApplyGuidedTrekRequest(world.CreateQuery(), escort);
+        world.Step(actor);
+        var expected = world.StartRoot + Vector3d.Right * (Fixed64.Quarter * world.Trailblazer.DeltaTime);
+        Assert.Equal(expected, navigator.Position);
+        Assert.Equal(expected, actor.Body.Position3d);
+        Assert.Equal(Fixed64.Quarter, navigator.Speed);
+        navigator.SetGuidedTrekSpeed(TrekSpeed.Stationary);
+        world.Step(actor);
+        Assert.Equal(expected, navigator.Position);
+        Assert.Equal(Fixed64.Zero, navigator.Speed);
+    }
+
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
@@ -71,7 +90,7 @@ public sealed class GravitasNavigator3DModuleTests
         using var actor = world.CreateActor(modules: NavigatorModules.Steering);
         var vehicle = actor.Navigator;
         vehicle.Steering!.BrakingPower = (Fixed64)64;
-        vehicle.ApplyGuidedTrekRequest(world.CreateQuery(algorithm), TrekRate.Fast);
+        vehicle.ApplyGuidedTrekRequest(world.CreateQuery(algorithm));
 
         using (var blocker = world.CreateActor(world.StartRoot + Vector3d.Right))
         {

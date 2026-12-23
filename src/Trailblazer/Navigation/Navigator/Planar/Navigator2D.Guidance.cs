@@ -7,6 +7,7 @@
 
 using System;
 using FixedMathSharp;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
@@ -15,27 +16,44 @@ namespace Trailblazer.Navigation;
 /// <content>Admits route commands at the controller’s idle boundary.</content>
 public abstract partial class Navigator2D
 {
-    private Func<Vector2d, TrekRate, TrekRate>? _selectGuidedRate;
+    private TrekSpeed _guidedSpeed;
+    private Func<Vector2d, TrekSpeed, TrekSpeed>? _selectGuidedSpeed;
 
-    /// <summary>Chooses this step's motor rate from the remaining planar leg vector and requested rate.</summary>
+    /// <summary>Chooses this step's motor speed from the remaining planar leg vector and requested speed.</summary>
     /// <remarks>
     /// Optional host binding for controllers with steering and a motor. Called at most once on a nonzero
-    /// guided leg before movement is prepared. Read the accepted pose and return a valid rate without
+    /// guided leg before movement is prepared. Read the accepted pose and return a valid speed without
     /// mutating the simulation. Stationary keeps the heading available for turning. The binding is not saved.
     /// </remarks>
-    public Func<Vector2d, TrekRate, TrekRate>? SelectGuidedRate
+    public Func<Vector2d, TrekSpeed, TrekSpeed>? SelectGuidedSpeed
     {
-        get => _selectGuidedRate;
+        get => _selectGuidedSpeed;
         set
         {
             EnsureIdle();
-            GuidedRate.RequireModules(Modules);
-            _selectGuidedRate = value;
+            GuidedSpeed.RequireModules(Modules);
+            _selectGuidedSpeed = value;
         }
     }
 
-    private TrekRate ResolveGuidedRate(Vector2d delta, TrekRate rate) =>
-        _selectGuidedRate == null ? rate : GuidedRate.Select(_selectGuidedRate, delta, rate, MotionFrame.Epoch, _context);
+    /// <summary>Changes the installed motor's order for the active trek between frames.</summary>
+    public void SetGuidedTrekSpeed(TrekSpeed speed)
+    {
+        EnsureIdle();
+        GuidedSpeed.RequireActive(Modules, _steering?.HasIntent == true && !HasArrived);
+        _guidedSpeed = speed;
+    }
+
+    private TrekSpeed RequestedSpeed(in TrekRequest2D input) => input.HasSpeed ? input.Speed : _guidedSpeed;
+
+    private NavigationGuideStatus ApplySpeed(bool replacing, NavigationGuideStatus status, TrekSpeed? speed)
+    {
+        // The first order can be retained for retry after a transient failure. Replacements
+        // leave the original order intact until a lease or scheduled ticket is accepted.
+        if (!replacing || status is NavigationGuideStatus.Success or NavigationGuideStatus.Pending)
+            _guidedSpeed = speed ?? TrekSpeed.Fast;
+        return status;
+    }
 
     /// <summary>Gets the policy used for future guide acquisition.</summary>
     public NavigationAcquisitionMode AcquisitionMode => RequireSteering().AcquisitionMode;
@@ -69,6 +87,7 @@ public abstract partial class Navigator2D
 
     /// <summary>Replaces guidance and optionally joins a movement group or admits authored actions.</summary>
     /// <remarks>
+    /// The optional motor speed defaults to Fast. Omit it for host propulsion.
     /// The destination defaults to the current medium. Changing medium requires an authored action and allowTransitions.
     /// The supplied budget bounds acquisition and each separate guided movement proof.
     /// A positive arrival radius allows reachable centers within the inclusive range of the requested
@@ -77,15 +96,21 @@ public abstract partial class Navigator2D
     /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplyGuidedTrekRequest(NavigationCellAddress destination, NavigationAreaPolicyKey policy,
         PathAlgorithm algorithm, NavigationWorkBudget budget, int groupId = -1, bool allowTransitions = false,
-        Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
+        Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null, TrekSpeed? speed = null)
     {
         EnsureIdle();
-        return RequireSteering().RequestTopDown(destination, policy, algorithm, budget, groupId, allowTransitions,
+        if (speed.HasValue)
+            RequireMotor();
+        var steering = RequireSteering();
+        bool replacing = steering.HasIntent;
+        var status = steering.RequestTopDown(destination, policy, algorithm, budget, groupId, allowTransitions,
             arrivalRadius, destinationMedium);
+        return ApplySpeed(replacing, status, speed);
     }
 
     /// <summary>Replaces guidance from the current support anchor or free cell to the destination.</summary>
     /// <remarks>
+    /// The optional motor speed defaults to Fast. Omit it for host propulsion.
     /// Solid starts require the exact supported anchor. Liquid and Gas start in the cell containing the accepted center.
     /// A scheduled guide can return from a moved, grounded center on the source support before advancing.
     /// A positive arrival radius allows reachable support anchors within the inclusive range on the
@@ -94,19 +119,25 @@ public abstract partial class Navigator2D
     /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
         NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
-        Fixed64? arrivalRadius = null) =>
+        Fixed64? arrivalRadius = null, TrekSpeed? speed = null) =>
         ApplySideViewGuidedTrekRequest(source, destination, policy, algorithm, budget, allowTransitions: false,
-            arrivalRadius: arrivalRadius);
+            arrivalRadius: arrivalRadius, speed: speed);
 
     /// <summary>Replaces side-view guidance with optional authored actions held for host execution.</summary>
-    /// <remarks>The destination defaults to the current medium. A change requires allowTransitions. Radius applies only at the destination.</remarks>
+    /// <remarks>The destination defaults to the current medium. A change requires allowTransitions.
+    /// Radius applies only at the destination. The motor speed defaults to Fast. Omit it for host propulsion.</remarks>
     /// <returns>Success or scheduled Pending accepts a replacement. A refusal leaves existing guidance intact.</returns>
     public NavigationGuideStatus ApplySideViewGuidedTrekRequest(NavigationCellAddress source,
         NavigationCellAddress destination, NavigationAreaPolicyKey policy, PathAlgorithm algorithm, NavigationWorkBudget budget,
-        bool allowTransitions, Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null)
+        bool allowTransitions, Fixed64? arrivalRadius = null, TraversalMedium? destinationMedium = null, TrekSpeed? speed = null)
     {
         EnsureIdle();
-        return RequireSteering().RequestSideView(source, destination, policy, algorithm, budget, allowTransitions,
+        if (speed.HasValue)
+            RequireMotor();
+        var steering = RequireSteering();
+        bool replacing = steering.HasIntent;
+        var status = steering.RequestSideView(source, destination, policy, algorithm, budget, allowTransitions,
             arrivalRadius, destinationMedium);
+        return ApplySpeed(replacing, status, speed);
     }
 }

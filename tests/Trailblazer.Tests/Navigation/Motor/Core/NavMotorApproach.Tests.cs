@@ -35,7 +35,7 @@ public sealed class NavMotorApproachTests : IDisposable
         context.LateSimulate();
         Assert.Equal(Fixed64.Zero, disabled.Move.X);
         disabled.Move.Y.Should().BeLessThan(Fixed64.Zero);
-        agent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast).Should().Be(Fixed64.Zero);
+        agent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast).Should().Be(Fixed64.Zero);
 
         move.IsEnabled = true;
         context.Simulate();
@@ -275,7 +275,7 @@ public sealed class NavMotorApproachTests : IDisposable
         var bounded = CreateGroundAgent();
         TrekRequest request = CreateRequest(bounded, stationaryRate ? Vector3d.Right : Vector3d.Zero);
         if (stationaryRate)
-            request.Rate = TrekRate.Stationary;
+            request.Speed = TrekSpeed.Stationary;
         Vector3d target = request.FootPosition!.Value + Vector3d.Right * Fixed64.FromFraction(1, 64);
 
         var expected = Traverse(unbounded, request);
@@ -395,7 +395,7 @@ public sealed class NavMotorApproachTests : IDisposable
             ConfigureMovement(agent);
             ClimbLocomotion climb = agent.Motor.Handler.Climb!;
             climb.ClimbResolver = new LadderResolver();
-            climb.MaxClimbSpeed = (Fixed64)8;
+            climb.Speeds = TrekSpeeds.Uniform((Fixed64)8);
             climb.MaxClimbAcceleration = (Fixed64)1024;
             climb.GravityCompensationWhileClimbing = Fixed64.One;
             agent.Motor.Events.OnStartClimb += _ => climbStarts++;
@@ -420,6 +420,38 @@ public sealed class NavMotorApproachTests : IDisposable
         bounded.Motor.IsClimbing.Should().BeTrue();
         bounded.Motor.Handler.Climb!.AttachmentId.Should().Be(1);
         climbStarts.Should().Be(2, "limiting a continuing climb must not reacquire its attachment");
+    }
+
+    [Fact]
+    public void ApproachCannotAddOffAxisTravelOnATiltedGrip()
+    {
+        var agent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Gas);
+        var climb = agent.Motor.Handler.Climb!;
+        var axis = new Vector3d(3, 4, 0).Normalized;
+        climb.ClimbResolver = new LadderResolver(axis);
+        climb.Speeds = TrekSpeeds.Uniform((Fixed64)8);
+        climb.MaxClimbAcceleration = (Fixed64)1024;
+        climb.GravityCompensationWhileClimbing = Fixed64.One;
+        var request = CreateRequest(agent, axis);
+        request.IsRequestingClimb = true;
+        var target = request.FootPosition!.Value + Vector3d.Up * Fixed64.FromFraction(1, 16);
+        var motion = Traverse(agent, request, target).Move;
+        var expected = axis * Fixed64.FromFraction(1, 20);
+        Assert.True((motion - expected).Magnitude <= Fixed64.Epsilon);
+    }
+
+    [Fact]
+    public void TiltedFacingCannotAddVerticalTravelWhileApproachingInFreeFall()
+    {
+        var agent = MockMotorAgentTestFactory.CreateFallingAgent(startVelocity: Vector3d.Right * 4);
+        agent.Motor.Handler.Move.MaxAirAcceleration = Fixed64.Zero;
+        agent.Motor.Handler.Forces.GravityForce = Fixed64.Zero;
+        var request = CreateRequest(agent, Vector3d.Right);
+        request.Rotation = FixedQuaternion.AngleAxis((Fixed64)180, new Vector3d(1, 1, 1).Normalized);
+        var target = request.FootPosition!.Value + new Vector3d(1, 0, 1) * TestWorld.Context.DeltaTime;
+        var motion = Traverse(agent, request, target).Move;
+        Assert.True(motion.X < 4 * TestWorld.Context.DeltaTime);
+        Assert.Equal(Fixed64.Zero, motion.Y);
     }
 
     [Fact]
@@ -494,12 +526,15 @@ public sealed class NavMotorApproachTests : IDisposable
         ConfigureMovement(agent);
         agent.Motor.Handler.Forces.GravityForce = gravity;
         FlyLocomotion fly = agent.Motor.Handler.Fly!;
-        fly.MaxFlySpeed = fly.MaxAscendSpeed = (Fixed64)8;
+        fly.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
+        fly.MaxAscendSpeed = (Fixed64)8;
         fly.MaxFlyAcceleration = (Fixed64)1024;
         fly.GravityCompensation = Fixed64.Half;
         WaterLocomotion water = agent.Motor.Handler.Water!;
-        water.MaxSwimSpeed = water.MaxSwimSidewaysSpeed = (Fixed64)8;
+        water.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
+        water.MaxSwimSidewaysSpeed = (Fixed64)8;
         water.MaxWaterAcceleration = (Fixed64)1024;
+        water.WaterDragFactor = Fixed64.Zero;
         water.SwimAccelerationModifier = Fixed64.One;
         water.BuoyancyFactor = Fixed64.Half;
         return agent;
@@ -511,7 +546,6 @@ public sealed class NavMotorApproachTests : IDisposable
         move.Speeds = new TrekSpeeds((Fixed64)8, (Fixed64)8, (Fixed64)8);
         move.MaxSidewaysSpeed = move.MaxBackwardsSpeed = (Fixed64)8;
         move.MaxGroundAcceleration = move.MaxAirAcceleration = (Fixed64)1024;
-        move.WaterDragFactor = Fixed64.Zero;
         agent.Motor.Handler.Forces.GravityForce = (Fixed64)12;
     }
 
@@ -521,7 +555,7 @@ public sealed class NavMotorApproachTests : IDisposable
         FootPosition = agent.GetFootPosition(),
         Rotation = agent.Rotation,
         Direction = direction,
-        Rate = TrekRate.Fast
+        Speed = TrekSpeed.Fast
     };
 
     private static (Vector3d Move, Vector3d Platform, FixedQuaternion Rotation) Traverse(
@@ -546,7 +580,7 @@ public sealed class NavMotorApproachTests : IDisposable
         }
     }
 
-    private sealed class LadderResolver : IClimbAffordanceResolver
+    private sealed class LadderResolver(Vector3d? axis = null) : IClimbAffordanceResolver
     {
         public bool TryResolveClimbAffordance(
             TrekRequest request,
@@ -557,7 +591,7 @@ public sealed class NavMotorApproachTests : IDisposable
                 ClimbAffordanceKind.Ladder,
                 Vector3d.Zero,
                 Vector3d.Backward,
-                Vector3d.Up,
+                axis ?? Vector3d.Up,
                 affordanceId: 1,
                 allowLateralTraverse: false);
             return true;

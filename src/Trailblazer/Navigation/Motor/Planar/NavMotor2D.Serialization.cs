@@ -15,7 +15,7 @@ namespace Trailblazer.Navigation.Motor;
 public sealed partial class NavMotor2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.NavMotor2D";
-    private const int RecordSchemaVersion = 17;
+    private const int RecordSchemaVersion = 18;
 
     // Chronicler leaves a precreated deep record unchanged when the entry is absent or null.
     internal bool HasLoadedRecord { get; private set; }
@@ -27,6 +27,7 @@ public sealed partial class NavMotor2D : IRecordable
 
     internal void RestoreRecordedState(NavMotor2D loaded)
     {
+        _speedMultiplier = loaded.SpeedMultiplier;
         Handler.Forces.Restore(loaded.Handler.Forces);
         RestoreMotion(loaded.Pose, loaded.Velocity, loaded.Handler.Profile, loaded.Handler.Facing,
             loaded.Handler.VerticalVelocity, loaded.Handler.JumpCount, loaded.CurrentState.CaptureCarrier());
@@ -56,6 +57,7 @@ public sealed partial class NavMotor2D : IRecordable
         else
             ResetIfLifetimeChanged((epoch.Clock, epoch.Spawn, epoch.WorldReset));
         RecordShell(chronicler, loading);
+        var multiplier = TrekSpeeds.RecordMultiplier(chronicler, _speedMultiplier);
         var forces = Handler.Forces.RecordOverrides(chronicler);
         // Deep records populate existing instances. Stage into fresh modules until every field passes.
         var modules = loading ? Handler.Profile.CreateForActor() : Handler.Profile;
@@ -130,6 +132,7 @@ public sealed partial class NavMotor2D : IRecordable
                 | carrierRotation != Fixed64.Zero)), message: "Serialized planar carrier continuation is invalid.");
 
         // Physical support and carrier registration lifetime come from a fresh host sample.
+        _speedMultiplier = multiplier;
         Handler.Forces.Restore(forces);
         RestoreMotion(new NavigationPose2D(center.GetValueOrDefault(), rotation), velocity.GetValueOrDefault(),
             modules, facing, verticalVelocity, jumpCount,

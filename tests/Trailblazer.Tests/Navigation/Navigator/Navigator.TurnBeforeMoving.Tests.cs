@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Trailblazer.Tests.Navigation;
 
-/// <content>Exercises host rate selection on the heading sampled by the spatial controller.</content>
+/// <content>Exercises host speed selection on the heading sampled by the spatial controller.</content>
 public partial class NavigatorTests
 {
     [Theory]
@@ -52,10 +52,10 @@ public partial class NavigatorTests
                 move.MaxGroundAcceleration = (Fixed64)512;
                 move.Speeds = TrekSpeeds.FromMaximum((Fixed64)4);
                 move.MaxSidewaysSpeed = (Fixed64)4;
-                actor.SelectGuidedRate = (heading, rate) =>
+                actor.SelectGuidedSpeed = (heading, speed) =>
                 {
-                    Assert.Equal(TrekRate.Fast, rate);
-                    return MayMove(heading) ? rate : TrekRate.Stationary;
+                    Assert.Equal(TrekSpeed.Fast, speed);
+                    return MayMove(heading) ? speed : TrekSpeed.Stationary;
                 };
             }
             else
@@ -64,7 +64,7 @@ public partial class NavigatorTests
 
             context.Simulate();
             actor.ApplyGuidedTrekRequest(WithRayBudget(CreateSurfaceQuery(start, end, profile, algorithm, "navigator-overlay-restore")),
-                TrekRate.Fast);
+                powered ? TrekSpeed.Fast : null);
             // Aim independently while waiting. A manual trek would cancel the route.
             actor.FaceMovement = false;
             actor.Turning.RetargetTurnDirection(actor.Forward, Vector3d.Left);
@@ -118,7 +118,7 @@ public partial class NavigatorTests
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
-    public void GuidedRateRestoreUsesTheShellPolicyAndOriginalTrekRate(bool memoryPack)
+    public void GuidedSpeedRestoreUsesTheShellPolicyAndOriginalTrekSpeed(bool memoryPack)
     {
         var context = TestWorld.Context;
         var (start, _, end) = PublishGraphLine(1);
@@ -128,8 +128,14 @@ public partial class NavigatorTests
         try
         {
             actor.ConstrainTestMotionToSurface(start.Y);
-            actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, profile), TrekRate.Fast);
-            actor.SelectGuidedRate = (_, _) => TrekRate.Stationary;
+            var escort = TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(1, 8));
+            actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, profile), TrekSpeed.Fast);
+            actor.SetGuidedTrekSpeed(escort);
+            Assert.Throws<ArgumentException>(() => actor.ApplyGuidedTrekRequest(
+                CreateSurfaceQuery(end, start, profile), TrekSpeed.Stationary));
+            Assert.Equal(escort, actor.FrameRequest.Speed);
+            actor.Motor!.SpeedMultiplier = Fixed64.Half;
+            actor.SelectGuidedSpeed = (_, _) => TrekSpeed.Stationary;
             context.Simulate();
             actor.Simulate();
             actor.LateSimulate();
@@ -137,25 +143,28 @@ public partial class NavigatorTests
             Assert.Equal(start, actor.FootPosition);
             var record = SerializationUtility.SerializeRecord(actor, memoryPack);
 
-            TrekRate? observed = null;
-            actor.SelectGuidedRate = (_, rate) =>
+            actor.SetGuidedTrekSpeed(TrekSpeed.Fast);
+            actor.Motor.SpeedMultiplier = Fixed64.One;
+            TrekSpeed? observed = null;
+            actor.SelectGuidedSpeed = (_, speed) =>
             {
-                observed = rate;
-                return rate;
+                observed = speed;
+                return speed;
             };
             SerializationUtility.PopulateRecord(actor, record, memoryPack);
             context.Simulate();
             actor.Simulate();
             actor.LateSimulate();
             context.LateSimulate();
-            Assert.Equal(TrekRate.Fast, observed);
+            Assert.Equal(escort, observed);
+            Assert.Equal(Fixed64.Half, actor.Motor.SpeedMultiplier);
             Assert.True(actor.FootPosition.X > start.X);
         }
         finally { actor.Reset(); }
     }
 
     [Fact]
-    public void GuidedRateCannotLaunchTravelFromACancelledTrek()
+    public void GuidedSpeedCannotLaunchTravelFromACancelledTrek()
     {
         var context = TestWorld.Context;
         var (start, _, end) = PublishGraphLine(1);
@@ -164,16 +173,17 @@ public partial class NavigatorTests
         actor.Activate(context, Flat(start.Y), start + Vector3d.Up * profile.Shape.RootToFootOffsetY, profile);
         try
         {
-            actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, profile), TrekRate.Fast);
-            actor.SelectGuidedRate = (_, rate) =>
+            actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, profile), TrekSpeed.Fast);
+            actor.SelectGuidedSpeed = (_, speed) =>
             {
                 actor.Steering!.StopMove();
-                return rate;
+                return speed;
             };
             context.Simulate();
             Assert.Throws<InvalidOperationException>(actor.Simulate);
             Assert.False(actor.HasPreparedFrame);
             Assert.False(actor.IsGuided);
+            Assert.Equal(TrekSpeed.Stationary, actor.FrameRequest.Speed);
             context.LateSimulate();
 
             context.Simulate();
@@ -186,7 +196,7 @@ public partial class NavigatorTests
     }
 
     [Fact]
-    public void GuidedRateBindsToOneInstallationAndSurvivesARejectedFrame()
+    public void GuidedSpeedBindsToOneInstallationAndSurvivesARejectedFrame()
     {
         var context = TestWorld.Context;
         var (start, middle, end) = PublishGraphLine(1);
@@ -197,27 +207,34 @@ public partial class NavigatorTests
         try
         {
             actor.ConstrainTestMotionToSurface(start.Y);
-            actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, profile), TrekRate.Moderate);
-            actor.SelectGuidedRate = (heading, requested) =>
+            actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, profile), TrekSpeed.Moderate);
+            actor.SelectGuidedSpeed = (heading, requested) =>
             {
                 Assert.Equal(Vector3d.Right, heading);
-                Assert.Equal(TrekRate.Moderate, requested);
-                Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedRate = null);
+                Assert.Equal(TrekSpeed.Moderate, requested);
+                Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedSpeed = null);
                 Assert.Throws<InvalidOperationException>(() => actor.Steering!.Simulate(actor, out _));
-                return (TrekRate)255;
+                Assert.Throws<InvalidOperationException>(() => actor.SetGuidedTrekSpeed(TrekSpeed.Fast));
+                Assert.Throws<InvalidOperationException>(() => actor.Motor!.SpeedMultiplier = Fixed64.Two);
+                Assert.Throws<InvalidOperationException>(() => actor.Motor!.Handler.Move.IsEnabled = false);
+                Assert.Throws<InvalidOperationException>(() => actor.Motor!.Handler.ApplyProfile(LocomotionProfile.CreateCoreOnly()));
+                return TrekSpeed.FromUnitsPerSecond(-Fixed64.One);
             };
             context.Simulate();
             Assert.Throws<ArgumentException>(actor.Simulate);
+            actor.Motor!.SpeedMultiplier = Fixed64.One;
             Assert.False(actor.HasPreparedFrame);
             Assert.Equal(start, actor.FootPosition);
             context.LateSimulate();
 
-            actor.SelectGuidedRate = (_, _) => TrekRate.Stationary;
+            actor.SelectGuidedSpeed = (_, _) => TrekSpeed.Stationary;
             context.Simulate();
             actor.Simulate();
             Assert.Equal(start.X, actor.RequestedFramePosition.X);
-            Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedRate = null);
+            Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedSpeed = null);
+            Assert.Throws<InvalidOperationException>(() => actor.SetGuidedTrekSpeed(TrekSpeed.Fast));
             actor.AbortFrameMotion();
+            Assert.Equal(TrekSpeed.Moderate, actor.FrameRequest.Speed);
             context.LateSimulate();
 
             // A host push still publishes the accepted cell on a zero-speed request.
@@ -230,8 +247,9 @@ public partial class NavigatorTests
             Assert.NotEqual(original, Assert.Single(GridOccupantManager.GetOccupiedIndices(context.World, actor)));
 
             actor.Initialize(Flat(start.Y), NavigatorModules.Motor);
-            Assert.Null(actor.SelectGuidedRate);
-            Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedRate = (_, rate) => rate);
+            Assert.Null(actor.SelectGuidedSpeed);
+            Assert.Throws<InvalidOperationException>(() => actor.SetGuidedTrekSpeed(TrekSpeed.Slow));
+            Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedSpeed = (_, speed) => speed);
         }
         finally { actor.Reset(); }
     }

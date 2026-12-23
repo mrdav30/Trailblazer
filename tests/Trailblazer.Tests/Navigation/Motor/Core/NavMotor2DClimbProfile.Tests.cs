@@ -27,12 +27,13 @@ public sealed class NavMotor2DClimbProfileTests
     public void SideViewOnlyClimbUsesSpatialDefaultsAndRejectsInvalidTuning()
     {
         var module = ClimbLocomotion2D.Default;
-        Assert.Equal(ClimbLocomotion.DefaultMaxClimbSpeed, module.MaxClimbSpeed);
+        Assert.Equal(ClimbLocomotion.DefaultMaxClimbSpeed, module.Speeds.Fast);
         Assert.Equal(ClimbLocomotion.DefaultMaxClimbAcceleration, module.MaxClimbAcceleration);
         Assert.Equal(ClimbLocomotion.DefaultClimbStartTolerance, module.ClimbStartTolerance);
         Assert.True(module.CanClimb);
         Assert.Null(module.AttachmentId);
-        Assert.Throws<ArgumentException>(() => new ClimbLocomotion2D(default, Fixed64.One));
+        Assert.Equal(default, new ClimbLocomotion2D(default, Fixed64.One).Speeds);
+        Assert.Throws<ArgumentException>(() => new ClimbLocomotion2D(-Fixed64.One, Fixed64.One));
         Assert.Throws<ArgumentException>(() => new ClimbLocomotion2D(Fixed64.One, default));
         Assert.Throws<ArgumentException>(() => new ClimbLocomotion2D(Fixed64.One, Fixed64.One, -Fixed64.One));
         using var context = TrailblazerWorldContext.CreateOwned();
@@ -145,7 +146,7 @@ public sealed class NavMotor2DClimbProfileTests
         climb.IsEnabled = false;
         var binding = new Ladder();
         climb.ClimbResolver = binding;
-        foreach (string field in new[] { "MaxClimbSpeed", "MaxClimbAcceleration", "ClimbStartTolerance", "CanClimb",
+        foreach (string field in new[] { "MaxFastSpeed", "MaxClimbAcceleration", "ClimbStartTolerance", "CanClimb",
             "ValidateActiveMantleWithHost", "ActiveClimbKind", "AttachmentId", "Lifetime", "IsMantling" })
             Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Climb", field));
         Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Climb"));

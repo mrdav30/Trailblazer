@@ -21,7 +21,7 @@ public sealed class FlightCommitTests
     };
     private static TrekRequest Flight => new()
     {
-        IsRequestingFlight = true, Direction = Vector3d.Up, Rate = TrekRate.Fast
+        IsRequestingFlight = true, Direction = Vector3d.Up, Speed = TrekSpeed.Fast
     };
 
     private static Vector3d Prepare(NavMotor motor, TrekRequest request)

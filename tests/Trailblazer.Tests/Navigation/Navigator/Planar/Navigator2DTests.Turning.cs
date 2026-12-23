@@ -99,9 +99,9 @@ public sealed partial class Navigator2DTests
         host.Turning!.Settings = TurnSettings.Immediate;
         Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
         var look = new TrekRequest2D(null, false, Vector2d.Forward);
-        Frame(look.WithRate(TrekRate.Stationary));
+        Frame(look.WithSpeed(TrekSpeed.Stationary));
         Assert.True(host.Pose.RotationRadians > Fixed64.One);
-        Frame(default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        Frame(default(TrekRequest2D).WithSpeed(TrekSpeed.Stationary));
         Assert.Equal(default, host.Pose);
         Frame(look);
         Assert.True(host.Pose.Center.X > Fixed64.Zero);

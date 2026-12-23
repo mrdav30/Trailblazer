@@ -12,6 +12,70 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotor2DTests
 {
     [Fact]
+    public void ResetRetiresOldEffectsWithoutErasingANewEffectBeforeTheFirstFrame()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var first = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default));
+        var second = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default));
+        first.SpeedMultiplier = second.SpeedMultiplier = Fixed64.Two;
+        context.Reset();
+        context.SetFrameRate(16);
+        second.SpeedMultiplier = Fixed64.Half;
+        var input = new TrekRequest2D(Vector2d.Right, false);
+        context.Simulate();
+        var full = first.Simulate(input);
+        var half = second.Simulate(input);
+        first.LateSimulate(TopDown(full.Target.Center));
+        second.LateSimulate(TopDown(half.Target.Center));
+        context.LateSimulate();
+        Assert.Equal(Vector2d.Right, first.Velocity);
+        Assert.Equal(Vector2d.Right * Fixed64.Half, second.Velocity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NumericSpeedCapsBeforeActorEffectsAndChangesOnlyBetweenProposals(bool gradual)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var settings = NavigationMotorSettings2D.TopDown((Fixed64)8);
+        var profile = new LocomotionProfile2D(settings);
+        if (gradual)
+            profile = profile.WithMove(new MoveLocomotion2D((Fixed64)256, Fixed64.One));
+        var actor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile);
+        var peer = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile.CreateForActor());
+        var order = new TrekRequest2D(Vector2d.Right * Fixed64.Half, false)
+            .WithSpeed(TrekSpeed.FromUnitsPerSecond((Fixed64)90));
+        actor.SpeedMultiplier = Fixed64.FromFraction(3, 2);
+        Assert.Throws<ArgumentException>(() => actor.SpeedMultiplier = -Fixed64.One);
+        context.Simulate();
+        var proposal = actor.Simulate(order).Target;
+        Assert.Equal(Fixed64.FromFraction(6, 16), proposal.Center.X);
+        Assert.Throws<InvalidOperationException>(() => actor.SpeedMultiplier = Fixed64.One);
+        actor.AbortFrameMotion();
+        Assert.Equal(Fixed64.FromFraction(3, 2), actor.SpeedMultiplier);
+        var other = peer.Simulate(order).Target;
+        Assert.Equal(Fixed64.Quarter, other.Center.X);
+        peer.LateSimulate(TopDown(other.Center));
+        context.LateSimulate();
+
+        actor.SetLocomotionProfile(profile.CreateForActor());
+        context.Simulate();
+        Assert.Equal(proposal, actor.Simulate(order).Target);
+        actor.LateSimulate(TopDown(proposal.Center * Fixed64.Half));
+        context.LateSimulate();
+        Assert.Equal((Fixed64)3, actor.Velocity.X);
+        Assert.Equal((Fixed64)4, peer.Velocity.X);
+        context.Simulate();
+        var stop = actor.Simulate(order.WithSpeed(TrekSpeed.FromUnitsPerSecond(Fixed64.Zero)));
+        Assert.Equal(actor.Pose, stop.Target);
+        actor.LateSimulate(TopDown(stop.Target.Center));
+        context.LateSimulate();
+        Assert.Equal(Vector2d.Zero, actor.Velocity);
+    }
+
+    [Fact]
     public void MotorAloneHoldsRotationAndCommitsHostAimWithoutAWorldGuide()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
@@ -356,6 +420,28 @@ public sealed class NavMotor2DTests
         if (resetWorld || resetClock)
             fresh.Target.Center.Y.Should().BeLessThan(Fixed64.Zero);
         motor.AbortFrameMotion();
+        context.LateSimulate();
+    }
+
+    [Fact]
+    public void ZeroInstantInputHasNoPropulsionToScale()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var profile = new LocomotionProfile2D(NavigationMotorSettings2D.TopDown(Fixed64.Two));
+        var motor = new NavMotor2D(context, NavigationMode2D.TopDown, TopDown(default), profile)
+        {
+            SpeedMultiplier = Fixed64.MaxValue
+        };
+
+        context.Simulate();
+        Assert.Throws<OverflowException>(() => motor.Simulate(new TrekRequest2D(Vector2d.Right, false)));
+        Assert.False(motor.HasPreparedMotion);
+        context.LateSimulate();
+
+        context.Simulate();
+        var step = motor.Simulate(new TrekRequest2D(Vector2d.Zero, false));
+        Assert.Equal(Vector2d.Zero, step.Target.Center);
+        motor.LateSimulate(TopDown(default));
         context.LateSimulate();
     }
 

@@ -37,7 +37,7 @@ public class SlideLocomotionTests : IDisposable
             Origin = scout.Position,
             Rotation = scout.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         // Act
@@ -69,7 +69,7 @@ public class SlideLocomotionTests : IDisposable
             Origin = scout.Position,
             Rotation = scout.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         // Act
@@ -179,13 +179,31 @@ public class SlideLocomotionTests : IDisposable
     }
 
     [Fact]
+    public void SlowingSlideControlKeepsTheFullPassiveDescent()
+    {
+        var slope = Ramp();
+        var motor = CreateMotor(slope);
+        var slide = motor.Handler.Slide!;
+        slide.SlidingSpeed = (Fixed64)5;
+        slide.SpeedControl = Fixed64.Half;
+        motor.SpeedMultiplier = Fixed64.Zero;
+        AssertVelocity(new Vector3d(3, -4, 0), Step(motor, Vector3d.Right, slope));
+        motor.SpeedMultiplier = Fixed64.Half;
+        AssertVelocity(new Vector3d(Fixed64.FromFraction(15, 4), (Fixed64)(-5), default), Step(motor, Vector3d.Right, slope));
+        motor.SpeedMultiplier = Fixed64.Two;
+        AssertVelocity(new Vector3d(Fixed64.FromFraction(9, 2), (Fixed64)(-6), default), Step(motor, Vector3d.Right, slope));
+        motor.Handler.Move.Speeds = default;
+        AssertVelocity(new Vector3d(3, -4, 0), Step(motor, Vector3d.Right, slope));
+    }
+
+    [Fact]
     public void SpatialSlide_OverflowDoesNotLeaveAPendingTraversal()
     {
         var slope = Ramp();
         var motor = CreateMotor(slope);
         motor.Handler.Slide!.SlidingSpeed = Fixed64.MaxValue;
         TestWorld.Context.Simulate();
-        var request = new TrekRequest { Direction = Vector3d.Right, Rate = TrekRate.Fast };
+        var request = new TrekRequest { Direction = Vector3d.Right, Speed = TrekSpeed.Fast };
         Assert.Throws<OverflowException>(() => motor.Simulate(request, out _, out _, out _));
         Assert.False(motor.TraversalInProgress);
         TestWorld.Context.LateSimulate();
@@ -269,7 +287,7 @@ public class SlideLocomotionTests : IDisposable
         var request = new TrekRequest
         {
             Direction = direction,
-            Rate = direction == Vector3d.Zero ? TrekRate.Stationary : TrekRate.Fast,
+            Speed = direction == Vector3d.Zero ? TrekSpeed.Stationary : TrekSpeed.Fast,
             Rotation = FixedQuaternion.Identity
         };
         Assert.True(motor.Simulate(request, out var displacement, out var carry, out _));
@@ -383,7 +401,7 @@ public class SlideLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             scout.FrameRequest.Direction = Vector3d.Right;
-            scout.FrameRequest.Rate = TrekRate.Slow;
+            scout.FrameRequest.Speed = TrekSpeed.Slow;
             scout.Simulate();
         }
 

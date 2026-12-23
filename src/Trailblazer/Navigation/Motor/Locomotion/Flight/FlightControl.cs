@@ -14,8 +14,8 @@ namespace Trailblazer.Navigation.Motor;
 internal static class FlightControl
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static Fixed64 VerticalSpeed(Fixed64 input, Fixed64 ascend, Fixed64 descend) =>
-        FixedMath.Clamp(input, -Fixed64.One, Fixed64.One) * (input < Fixed64.Zero ? descend : ascend);
+    internal static Fixed64 VerticalSpeed(Fixed64 velocity, Fixed64 ascend, Fixed64 descend) =>
+        FixedMath.Clamp(velocity, -descend, ascend);
 
     internal static Fixed64 ResidualGravity(Fixed64 gravityStep, Fixed64 compensation) =>
         gravityStep * (Fixed64.One - FixedMath.Clamp01(compensation));

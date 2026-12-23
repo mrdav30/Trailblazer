@@ -710,8 +710,8 @@ compatible with the frozen baseline's older settings shape.
 `Clear100`, `Short100`, `Late100`, `Ineligible100`, and `Sparse500`. Its two
 methods are `Simulate64FramesUnphased` and `Simulate64FramesBalancedPhases`. The
 original guided-frame methods, parameters, and payloads are unchanged. These
-controls use radius 1/8, `TrekRate.Slow`, 32 preparation plus 64 measured frames
-at 32 Hz, and interval 16 (null phase or agent index modulo 16).
+controls use radius 1/8, `TrekSpeed.Slow`, 32 preparation plus 64 measured
+frames at 32 Hz, and interval 16 (null phase or agent index modulo 16).
 
 Clear/short require actual direct success and no guide leases throughout the
 moving lifecycle. Late/ineligible/sparse require one real Flow lease per agent

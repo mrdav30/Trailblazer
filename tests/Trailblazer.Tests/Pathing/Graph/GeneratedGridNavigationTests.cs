@@ -415,7 +415,7 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
         navigator.Activate(new TrekCondition { Medium = medium }, query.Start.Position, query.Agent);
         try
         {
-            navigator.ApplyGuidedTrekRequest(query, rate: TrekRate.Moderate, isRequestingFlight: medium == TraversalMedium.Gas,
+            navigator.ApplyGuidedTrekRequest(query, speed: TrekSpeed.Moderate, isRequestingFlight: medium == TraversalMedium.Gas,
                 isRequestingSwim: medium == TraversalMedium.Liquid);
             // The longest route is about 50 units and the stock flight speed is at most 1.5 units per second.
             const int maxFrames = 4800;

@@ -1013,7 +1013,7 @@ public class NavSteeringConnectorTests
         {
             case 0: steering.StopMove(); break;
             case 1: steering.Arrive(); break;
-            case 2: agent.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Slow); break;
+            case 2: agent.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Slow); break;
             case 3: agent.Reset(); break;
             case 4: agent.ApplyGuidedTrekRequest(query.WithStartState(agent.FootPosition, TraversalMedium.Solid)); break;
             case 5:

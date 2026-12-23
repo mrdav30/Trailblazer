@@ -6,6 +6,7 @@ using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 
@@ -135,7 +136,7 @@ internal static class NavigationCrowdFirstMotionCapture
                 for (; started < end; started++)
                 {
                     submitted[started] = frame;
-                    agents[started].ApplyGuidedTrekRequest(queries[started], TrekRate.Slow);
+                    agents[started].ApplyGuidedTrekRequest(queries[started], TrekSpeed.Slow);
                 }
 
                 context.Simulate();

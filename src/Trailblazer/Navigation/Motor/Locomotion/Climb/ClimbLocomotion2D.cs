@@ -18,22 +18,30 @@ public sealed class ClimbLocomotion2D : Locomotion2D
     /// <summary>Creates a fresh module with the spatial climb defaults.</summary>
     public static ClimbLocomotion2D Default => new(ClimbLocomotion.DefaultMaxClimbSpeed, ClimbLocomotion.DefaultMaxClimbAcceleration);
 
-    /// <summary>Sets positive travel speed and acceleration and a nonnegative attachment tolerance.</summary>
+    /// <summary>Sets a uniform speed, positive acceleration and a nonnegative attachment tolerance.</summary>
     public ClimbLocomotion2D(Fixed64 maxClimbSpeed, Fixed64 maxClimbAcceleration, Fixed64? climbStartTolerance = null,
         bool canClimb = true, bool validateActiveMantleWithHost = false)
+        : this(TrekSpeeds.Uniform(maxClimbSpeed), maxClimbAcceleration, climbStartTolerance, canClimb, validateActiveMantleWithHost) { }
+
+    /// <summary>Creates a module with explicit Slow, Moderate and Fast presets.</summary>
+    public static ClimbLocomotion2D WithSpeeds(TrekSpeeds speeds, Fixed64 maxClimbAcceleration, Fixed64? climbStartTolerance = null,
+        bool canClimb = true, bool validateActiveMantleWithHost = false) =>
+        new(speeds, maxClimbAcceleration, climbStartTolerance, canClimb, validateActiveMantleWithHost);
+
+    private ClimbLocomotion2D(TrekSpeeds speeds, Fixed64 maxClimbAcceleration, Fixed64? climbStartTolerance,
+        bool canClimb, bool validateActiveMantleWithHost)
     {
-        MaxClimbSpeed = maxClimbSpeed;
+        Speeds = speeds;
         MaxClimbAcceleration = maxClimbAcceleration;
         ClimbStartTolerance = climbStartTolerance ?? ClimbLocomotion.DefaultClimbStartTolerance;
         CanClimb = canClimb;
         ValidateActiveMantleWithHost = validateActiveMantleWithHost;
-        ChronicleGuard.ThrowIfArgument(MaxClimbSpeed <= Fixed64.Zero, nameof(maxClimbSpeed));
         ChronicleGuard.ThrowIfArgument(MaxClimbAcceleration <= Fixed64.Zero, nameof(maxClimbAcceleration));
         ChronicleGuard.ThrowIfArgument(ClimbStartTolerance < Fixed64.Zero, nameof(climbStartTolerance));
     }
 
-    /// <summary>Gets the climb speed at full input in units per second.</summary>
-    public Fixed64 MaxClimbSpeed { get; }
+    /// <summary>Gets the base speeds before directional limits and actor effects.</summary>
+    public TrekSpeeds Speeds { get; }
 
     /// <summary>Gets the climb acceleration in units per second squared.</summary>
     public Fixed64 MaxClimbAcceleration { get; }
@@ -102,7 +110,7 @@ public sealed class ClimbLocomotion2D : Locomotion2D
     internal override void ClearState() => State = default;
 
     internal ClimbLocomotion2D CreateForActor() =>
-        new(MaxClimbSpeed, MaxClimbAcceleration, ClimbStartTolerance, CanClimb, ValidateActiveMantleWithHost) { IsEnabled = IsEnabled };
+        new(Speeds, MaxClimbAcceleration, ClimbStartTolerance, CanClimb, ValidateActiveMantleWithHost) { IsEnabled = IsEnabled };
 
     internal void Retune(ClimbLocomotion2D? previous) =>
         State = IsEnabled && CanClimb ? previous?.State ?? default : default;
@@ -125,15 +133,15 @@ public sealed class ClimbLocomotion2D : Locomotion2D
 
     private protected override void RecordState(IChronicler chronicler, bool enabled)
     {
-        var (speed, acceleration, tolerance) = (MaxClimbSpeed, MaxClimbAcceleration, ClimbStartTolerance);
+        var (speed, acceleration, tolerance) = (Speeds, MaxClimbAcceleration, ClimbStartTolerance);
         bool? canClimb = CanClimb;
         bool? validate = ValidateActiveMantleWithHost;
-        RecordValues.Look(chronicler, ref speed, "MaxClimbSpeed", Fixed64.Zero);
+        speed = Speeds.Record(chronicler);
         RecordValues.Look(chronicler, ref acceleration, "MaxClimbAcceleration", Fixed64.Zero);
         RecordValues.Look(chronicler, ref tolerance, "ClimbStartTolerance", -Fixed64.One);
         RecordValues.Look(chronicler, ref canClimb, "CanClimb", null);
         RecordValues.Look(chronicler, ref validate, "ValidateActiveMantleWithHost", null);
-        ChronicleGuard.ThrowIfTrue(speed != MaxClimbSpeed | acceleration != MaxClimbAcceleration
+        ChronicleGuard.ThrowIfTrue(speed != Speeds | acceleration != MaxClimbAcceleration
             | tolerance != ClimbStartTolerance | canClimb != CanClimb | validate != ValidateActiveMantleWithHost,
             message: "Serialized planar Climb tuning must match the installed profile.");
 

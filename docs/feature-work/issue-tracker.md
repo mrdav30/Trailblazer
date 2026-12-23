@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-173`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-174`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,20 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-No open issues.
+### TRB-Issue-173 - Spatial acceleration can lose its bound at extreme magnitudes
+
+**P2 · Confirmed** on `2ecf78f1` and during [speed integration](done/2026-12-22-configurable-trek-speeds-plan.md#t5--verify-replay-performance-and-migration),
+Windows x64 Release with FixedMathSharp `d261756f`. From rest at 1 Hz,
+give a spatial motor flat Solid support, zero gravity and friction, Right
+input, Fast and sideways limit 100,000, and ground acceleration 50,000.
+The first proposal moves 100,000 units instead of at most 50,000.
+With both speeds one raw unit and zero acceleration it moves one raw unit.
+
+Start at [ApplyDesiredVelocity](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs).
+Check whether `Vector3d.ClampMagnitude` loses the comparison when both
+squares saturate or round to zero. Compare planar acceleration, climb
+and mixed axes. Establish whether the fix belongs in FixedMathSharp and
+recheck ordinary rounding and warm frame costs.
 
 ## Resolved Issues
 

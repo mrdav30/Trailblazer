@@ -51,7 +51,7 @@ public sealed class TurnHostWorkflowTests
 
             // A direct host can either lower the rate to zero or release the stick at full rate.
             var input = new TrekRequest2D(releaseStick && !aligned2D ? null : Vector2d.Forward * (Fixed64)travelSign,
-                false, Vector2d.Forward).WithRate(releaseStick || aligned2D ? TrekRate.Fast : TrekRate.Stationary);
+                false, Vector2d.Forward).WithSpeed(releaseStick || aligned2D ? TrekSpeed.Fast : TrekSpeed.Stationary);
             var target = motor2D.Simulate(input).Target;
             var nextAngle = planar.Simulate(angle, input.Facing, motor2D.PreparedTravelHeading);
 
@@ -61,7 +61,7 @@ public sealed class TurnHostWorkflowTests
                 Rotation = rotation,
                 Direction = releaseStick && !aligned ? Vector3d.Zero : Vector3d.Forward * (Fixed64)travelSign,
                 FacingDirection = Vector3d.Forward,
-                Rate = releaseStick || aligned ? TrekRate.Fast : TrekRate.Stationary
+                Speed = releaseStick || aligned ? TrekSpeed.Fast : TrekSpeed.Stationary
             };
             Assert.True(motor.Simulate(request, out var move, out var carry, out var delta));
             var next = spatial.Simulate(position, previous, forward, rotation,

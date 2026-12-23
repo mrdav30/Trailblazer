@@ -16,16 +16,18 @@ public sealed partial class NavMotor2DFlightTests
     public void FlyUsesSpatialDefaultsAndRejectsInvalidTuning()
     {
         var fly = FlyLocomotion2D.Default;
-        Assert.Equal(FlyLocomotion.DefaultMaxFlySpeed, fly.MaxFlySpeed);
+        Assert.Equal(FlyLocomotion.DefaultMaxFlySpeed, fly.Speeds.Fast);
         Assert.Equal(FlyLocomotion.DefaultMaxFlyAcceleration, fly.MaxFlyAcceleration);
         Assert.Equal(FlyLocomotion.DefaultMaxAscendSpeed, fly.MaxAscendSpeed);
         Assert.Equal(FlyLocomotion.DefaultMaxDescendSpeed, fly.MaxDescendSpeed);
         Assert.Equal(FlyLocomotion.DefaultGravityCompensation, fly.GravityCompensation);
 
-        Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(default, Fixed64.One));
+        Assert.Equal(default, new FlyLocomotion2D(default, Fixed64.One).Speeds);
+        Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(-Fixed64.One, Fixed64.One));
         Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, default));
-        Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, Fixed64.One, Fixed64.Zero));
-        Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, Fixed64.One, maxDescendSpeed: Fixed64.Zero));
+        Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, Fixed64.One, -Fixed64.One));
+        Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, Fixed64.One, maxDescendSpeed: -Fixed64.One));
+        Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, Fixed64.One, maxHorizontalSpeed: -Fixed64.One));
         Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, Fixed64.One, gravityCompensation: -Fixed64.One));
         Assert.Throws<ArgumentException>(() => new FlyLocomotion2D(Fixed64.One, Fixed64.One, gravityCompensation: Fixed64.Two));
     }
@@ -108,13 +110,13 @@ public sealed partial class NavMotor2DFlightTests
         var target = new NavMotor2D(context, mode, initial, tuning.CreateForActor(), Capabilities);
         var fly = target.Handler.Fly!;
         fly.IsEnabled = false;
-        foreach (string field in new[] { "MaxFlySpeed", "MaxFlyAcceleration", "MaxAscendSpeed", "MaxDescendSpeed",
+        foreach (string field in new[] { "MaxFastSpeed", "MaxFlyAcceleration", "MaxHorizontalSpeed", "MaxAscendSpeed", "MaxDescendSpeed",
             "GravityCompensation", "IsFlying", "FrameVelocity" })
             Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Fly", field));
         Reject(SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Fly"));
         Reject(SerializationUtility.SetPayloadValue<bool?>(saved, memoryPack, false, "Fly", "IsEnabled"));
         Reject(SerializationUtility.SetPayloadValue<bool?>(saved, memoryPack, false, "Fly", "IsFlying"));
-        Reject(SerializationUtility.SetPayloadValue(saved, memoryPack, Fixed64.One, "Fly", "MaxFlySpeed"));
+        Reject(SerializationUtility.SetPayloadValue(saved, memoryPack, Fixed64.One, "Fly", "MaxFastSpeed"));
         Reject(SerializationUtility.SetPayloadValue(saved, memoryPack, Vector2d.Right, "Move", "MoveVelocity"));
         if (side)
             Reject(SerializationUtility.SetPayloadValue<Fixed64?>(saved, memoryPack, Fixed64.Zero, "VerticalVelocity"));
@@ -147,7 +149,7 @@ public sealed partial class NavMotor2DFlightTests
     public void RemovingFlyPreservesAscentWithoutGrantingAnAirJump(bool memoryPack)
     {
         using var context = CreateContext(gravity: 8);
-        var profile = new LocomotionProfile2D(Settings).WithFly(new FlyLocomotion2D(Fixed64.One, (Fixed64)64, (Fixed64)4));
+        var profile = new LocomotionProfile2D(Settings).WithFly(new FlyLocomotion2D((Fixed64)4, (Fixed64)64, (Fixed64)4));
         var motor = new NavMotor2D(context, NavigationMode2D.SideView, Air, profile, Capabilities);
         Step(context, motor, Ascend);
         motor.SetLocomotionProfile(profile.WithoutFly());

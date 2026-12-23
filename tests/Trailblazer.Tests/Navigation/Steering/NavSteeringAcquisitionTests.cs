@@ -172,7 +172,7 @@ public class NavSteeringAcquisitionTests
         context.LateSimulate();
         var source = CreateAgent(context, query);
         source.ConstrainTestMotionToSurface(query.Start.Position.Y);
-        source.SetGuidedTrekRate(TrekRate.Stationary);
+        source.SetGuidedTrekSpeed(TrekSpeed.Stationary);
         source.FaceMovement = false;
         var turn = TestRequire.NotNull(source.Turning);
         turn.RetargetTurnDirection(source.Forward, Vector3d.Right, Fixed64.Half);
@@ -219,7 +219,7 @@ public class NavSteeringAcquisitionTests
         var cache = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         Assert.Equal(1, cache.ActiveLeaseCount);
         Assert.Equal(query.Start.Position, restored.Position);
-        restored.SetGuidedTrekRate(TrekRate.Fast);
+        restored.SetGuidedTrekSpeed(TrekSpeed.Fast);
         Step(restored);
         Assert.True(restored.Position.X > query.Start.Position.X);
         restored.Reset();
@@ -1241,7 +1241,7 @@ public class NavSteeringAcquisitionTests
         {
             case 0: agent.Steering.StopMove(); break;
             case 1: agent.Steering.Arrive(); break;
-            case 2: agent.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Slow); break;
+            case 2: agent.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Slow); break;
             case 3: agent.Reset(); break;
             case 4: agent.ApplyGuidedTrekRequest(query); break;
             case 5:

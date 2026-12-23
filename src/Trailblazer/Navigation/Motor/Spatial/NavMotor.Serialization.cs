@@ -21,6 +21,7 @@ public partial class NavMotor
     {
         Handler.RestoreValidatedProfile(staged.Handler);
         CurrentState.Restore(staged.CurrentState.ToTrekCondition(), staged.CurrentState.PreviousState);
+        _speedMultiplier = staged.SpeedMultiplier;
         _isInitialized = staged.IsInitialized;
     }
 
@@ -33,6 +34,10 @@ public partial class NavMotor
             Handler.RequireClosedTraversal();
         }
 
+        int schema = 1;
+        RecordValues.Look(chronicler, ref schema, "MotorSchema", 0);
+        ChronicleGuard.ThrowIfTrue(schema != 1, message: "Unsupported spatial motor schema.");
+        var multiplier = TrekSpeeds.RecordMultiplier(chronicler, _speedMultiplier);
         TrekCondition currentCondition = CurrentState.ToTrekCondition();
         TrekCondition? previousCondition = CurrentState.PreviousState;
 
@@ -54,6 +59,7 @@ public partial class NavMotor
             Handler.HasLoadedRecord = false;
             RecordDeep.Look(chronicler, ref _handler, "Handler");
             ChronicleGuard.ThrowIfTrue(!Handler.HasLoadedRecord, message: "Missing spatial motor handler.");
+            _speedMultiplier = multiplier;
             _isInitialized = initialized;
             CurrentState.Restore(currentCondition, previousCondition);
             if (IsInLiquid)

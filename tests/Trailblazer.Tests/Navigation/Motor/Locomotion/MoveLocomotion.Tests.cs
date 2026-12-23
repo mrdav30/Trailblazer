@@ -77,7 +77,7 @@ public class MoveLocomotionTests : IDisposable
             Origin = agent.Position,
             Rotation = agent.Rotation,
             Direction = Vector3d.One,
-            Rate = TrekRate.Fast
+            Speed = TrekSpeed.Fast
         };
 
         // Act
@@ -102,12 +102,12 @@ public class MoveLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             agent.FrameRequest.Direction = Vector3d.Forward;
-            agent.FrameRequest.Rate = TrekRate.Slow;
+            agent.FrameRequest.Speed = TrekSpeed.Slow;
             agent.Simulate();
         }
 
         // Assert
-        var speed = agent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Forward, TrekRate.Slow);
+        var speed = agent.Motor.GetHorizontalTargetSpeed(Vector3d.Forward, TrekSpeed.Slow);
         Vector3d expectedFrameDelta = (Vector3d.Forward * speed) * TestWorld.Context.DeltaTime;
         Vector3d expected = expectedFrameDelta * 10;
 
@@ -136,7 +136,7 @@ public class MoveLocomotionTests : IDisposable
             FootPosition = agent.GetFootPosition(),
             Rotation = agent.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         // Act
@@ -156,7 +156,7 @@ public class MoveLocomotionTests : IDisposable
             FootPosition = agent.GetFootPosition(),
             Rotation = agent.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         bool first = agent.Motor.Simulate(frameRequest, out _, out _, out _);
@@ -180,7 +180,7 @@ public class MoveLocomotionTests : IDisposable
             FootPosition = agent.GetFootPosition(),
             Rotation = agent.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         agent.Motor.Simulate(frameRequest, out _, out _, out _).Should().BeTrue();
@@ -207,7 +207,7 @@ public class MoveLocomotionTests : IDisposable
             FootPosition = agent.GetFootPosition(),
             Rotation = agent.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         agent.Motor.Simulate(frameRequest, out _, out _, out _).Should().BeTrue();
@@ -238,7 +238,7 @@ public class MoveLocomotionTests : IDisposable
             FootPosition = agent.GetFootPosition(),
             Rotation = agent.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         agent.Motor.Simulate(frameRequest, out _, out _, out _).Should().BeTrue();
@@ -285,7 +285,7 @@ public class MoveLocomotionTests : IDisposable
             startingMedium: TraversalMedium.Solid);
 
         agent.FrameRequest.Direction = new(-1, 0, 0);
-        agent.FrameRequest.Rate = TrekRate.Moderate;
+        agent.FrameRequest.Speed = TrekSpeed.Moderate;
 
         for (int i = 0; i < 20; i++) // Apply opposing force over time
         {
@@ -308,12 +308,12 @@ public class MoveLocomotionTests : IDisposable
             surfaceNormal: ground.Up);
 
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Slow;
+        agent.FrameRequest.Speed = TrekSpeed.Slow;
 
         agent.Simulate();
 
         // calculate speed without slopespeed modifier
-        var speed = agent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Slow);
+        var speed = agent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Slow);
         var projectedVelocity = ((speed * Vector3d.Right) * TestWorld.Context.DeltaTime)
             * TestWorld.Context.InvDeltaTime;
 
@@ -343,7 +343,7 @@ public class MoveLocomotionTests : IDisposable
             Origin = agent.Position,
             Rotation = agent.Rotation,
             Direction = Vector3d.Forward,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
 
         // Act
@@ -375,7 +375,7 @@ public class MoveLocomotionTests : IDisposable
         agent.Motor.Handler.Forces.GravityForce = Fixed64.Zero;
 
         agent.FrameRequest.Direction = Vector3d.Forward;
-        agent.FrameRequest.Rate = TrekRate.Slow;
+        agent.FrameRequest.Speed = TrekSpeed.Slow;
 
         // Act
         agent.Motor.Simulate(
@@ -415,7 +415,7 @@ public class MoveLocomotionTests : IDisposable
         agent.Motor.Handler.Forces.GravityForce = Fixed64.Zero;
         // This normal describes a plane that rises toward +Z.
         agent.FrameRequest.Direction = Vector3d.Forward;
-        agent.FrameRequest.Rate = TrekRate.Slow;
+        agent.FrameRequest.Speed = TrekSpeed.Slow;
 
         agent.Motor.Simulate(
                 agent.FrameRequest,
@@ -441,7 +441,7 @@ public class MoveLocomotionTests : IDisposable
         agent.Motor.Handler.Move.ModifySpeedOnSlope = false;
         agent.Motor.Handler.Forces.GravityForce = Fixed64.Zero;
         agent.FrameRequest.Direction = new Vector3d(Fixed64.One, Fixed64.One, Fixed64.Zero).Normalized;
-        agent.FrameRequest.Rate = TrekRate.Slow;
+        agent.FrameRequest.Speed = TrekSpeed.Slow;
 
         agent.Motor.Simulate(
                 agent.FrameRequest,
@@ -471,7 +471,7 @@ public class MoveLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             agent.FrameRequest.Direction = Vector3d.Forward;
-            agent.FrameRequest.Rate = TrekRate.Slow;
+            agent.FrameRequest.Speed = TrekSpeed.Slow;
             agent.Simulate();
         }
 
@@ -505,10 +505,10 @@ public class MoveLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             agent.FrameRequest.Direction = Vector3d.Right;
-            agent.FrameRequest.Rate = TrekRate.Slow;
+            agent.FrameRequest.Speed = TrekSpeed.Slow;
             agent.Simulate();
             limitedAgent.FrameRequest.Direction = Vector3d.Right;
-            limitedAgent.FrameRequest.Rate = TrekRate.Slow;
+            limitedAgent.FrameRequest.Speed = TrekSpeed.Slow;
             limitedAgent.Simulate();
         }
 
@@ -537,7 +537,7 @@ public class MoveLocomotionTests : IDisposable
             TestWorld.Context.Simulate();
 
             agent.FrameRequest.Direction = Vector3d.Forward;
-            agent.FrameRequest.Rate = TrekRate.Slow;
+            agent.FrameRequest.Speed = TrekSpeed.Slow;
             agent.Simulate();
         }
 
@@ -560,7 +560,7 @@ public class MoveLocomotionTests : IDisposable
         );
 
         agent.FrameRequest.Direction = Vector3d.Forward;
-        agent.FrameRequest.Rate = TrekRate.Moderate;
+        agent.FrameRequest.Speed = TrekSpeed.Moderate;
 
         agent.Simulate();
 
@@ -573,7 +573,7 @@ public class MoveLocomotionTests : IDisposable
         var agent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Solid);
 
         agent.FrameRequest.Direction = Vector3d.Forward;
-        agent.FrameRequest.Rate = TrekRate.Moderate;
+        agent.FrameRequest.Speed = TrekSpeed.Moderate;
         agent.Simulate();
 
         // Simulate multiple frames
@@ -581,7 +581,7 @@ public class MoveLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             agent.FrameRequest.Direction = Vector3d.Forward;
-            agent.FrameRequest.Rate = TrekRate.Moderate;
+            agent.FrameRequest.Speed = TrekSpeed.Moderate;
             agent.Simulate();
         }
 
@@ -611,11 +611,11 @@ public class MoveLocomotionTests : IDisposable
             TestWorld.Context.Simulate();
 
             lowFrictionScout.FrameRequest.Direction = Vector3d.Forward;
-            lowFrictionScout.FrameRequest.Rate = TrekRate.Moderate;
+            lowFrictionScout.FrameRequest.Speed = TrekSpeed.Moderate;
             lowFrictionScout.Simulate();
 
             highFrictionScout.FrameRequest.Direction = Vector3d.Forward;
-            highFrictionScout.FrameRequest.Rate = TrekRate.Moderate;
+            highFrictionScout.FrameRequest.Speed = TrekSpeed.Moderate;
             highFrictionScout.Simulate();
         }
 
@@ -636,11 +636,11 @@ public class MoveLocomotionTests : IDisposable
             TestWorld.Context.Simulate();
 
             lowFrictionScout.FrameRequest.Direction = Vector3d.Forward;
-            lowFrictionScout.FrameRequest.Rate = TrekRate.Moderate;
+            lowFrictionScout.FrameRequest.Speed = TrekSpeed.Moderate;
             lowFrictionScout.Simulate();
 
             highFrictionScout.FrameRequest.Direction = Vector3d.Forward;
-            highFrictionScout.FrameRequest.Rate = TrekRate.Moderate;
+            highFrictionScout.FrameRequest.Speed = TrekSpeed.Moderate;
             highFrictionScout.Simulate();
         }
 
@@ -662,7 +662,7 @@ public class MoveLocomotionTests : IDisposable
 
         // Apply forward movement
         agent.FrameRequest.Direction = Vector3d.Forward;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
 
         agent.Simulate();
 
@@ -682,10 +682,11 @@ public class MoveLocomotionTests : IDisposable
         var scout = MockMotorAgentTestFactory.CreateMockAgent(
             startingMedium: TraversalMedium.Solid);
         scout.Motor.Handler.Move.MaxSidewaysSpeed = (Fixed64)5;
+        scout.Motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)10);
 
-        var speed = scout.Motor.MaxHoritzontalSpeedInDirection(
+        var speed = scout.Motor.GetHorizontalTargetSpeed(
             Vector3d.Right,
-            TrekRate.Moderate);
+            TrekSpeed.Moderate);
 
         speed.Should().BeApproximately((Fixed64)5, Fixed64.Epsilon);
     }

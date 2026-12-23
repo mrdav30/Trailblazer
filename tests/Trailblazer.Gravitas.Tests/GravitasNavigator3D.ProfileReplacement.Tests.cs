@@ -258,7 +258,7 @@ public sealed partial class GravitasNavigator3DProfileReplacementTests
         actor.Navigator.FootPosition.Should().Be(initialFoot);
         actor.Navigator.ApplyGuidedTrekRequest(
             fixture.CreateQueryForProfile(algorithm, compact),
-            TrekRate.Fast);
+            TrekSpeed.Fast);
 
         for (int frame = 0;
              frame < 256 && actor.Navigator.FootPosition.X < passageCenter.X;
@@ -358,7 +358,7 @@ public sealed partial class GravitasNavigator3DProfileReplacementTests
             source.Navigator.TryReplaceNavigationProfile(compact).Should().Be(NavigationProfileReplacementStatus.Applied);
         source.Navigator.ApplyGuidedTrekRequest(
             fixture.CreateQueryForProfile(PathAlgorithm.AStar, compact),
-            TrekRate.Fast);
+            TrekSpeed.Fast);
         object bodyPayload = GravitasRecordSnapshot.Save(source.Body, memoryPack);
         object navigatorPayload = GravitasRecordSnapshot.Save(source.Navigator, memoryPack);
         source.Navigator.Reset();

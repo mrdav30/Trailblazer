@@ -424,7 +424,7 @@ public sealed class NavigationRayDeterminismMatrixTests
         var source = new TestNavigator(context);
         source.Setup(query.Start.Position, query.Agent);
         source.Initialize(CreateTrekCondition());
-        source.ApplyGuidedTrekRequest(query, TrekRate.Moderate, groupId: 17);
+        source.ApplyGuidedTrekRequest(query, TrekSpeed.Moderate, groupId: 17);
         Vector3d sourceHeading = source.Steering!.Simulate(source, out _);
         Assert.True(source.Steering.HasLineOfSightPath);
         string json = JsonRecordSerializer.Serialize(source);

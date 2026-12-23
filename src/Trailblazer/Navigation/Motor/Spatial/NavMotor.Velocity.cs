@@ -19,51 +19,160 @@ public partial class NavMotor
     /// <returns>The computed velocity vector that the object should move toward.</returns>
     private Vector3d GetDesiredVelocity(in TrekRequest frameRequest)
     {
-        Vector3d result = _preparedControl && frameRequest.Rate != TrekRate.Stationary
-            ? GetHorizontalVelocity(frameRequest)
-            : Vector3d.Zero;
+        var target = _preparedControl ? GetSteeringVelocity(frameRequest, flying: false) : Vector3d.Zero;
         if (IsInLiquid)
-            return ResolveLiquidVelocity(frameRequest, result);
+            return target;
 
-        return ApplyGroundVelocityConstraints(WithGroundTransfer(result));
+        if (Handler.Move.ModifySpeedOnSlope && IsOnSlope(FrameSlopeAngle))
+            target *= Handler.Move.SlopeSpeedMultiplier.Evaluate(FrameSlopeAngle);
+        return ApplyGroundVelocityConstraints(WithGroundTransfer(target));
     }
 
-    /// <summary>
-    /// Computes the desired world-space velocity while controlled flight is active.
-    /// </summary>
-    private Vector3d GetFlightVelocity(in TrekRequest frameRequest)
+    private Vector3d GetSteeringVelocity(in TrekRequest request, bool flying)
     {
-        // Neutral input brakes in every orientation. Skip the two basis transforms.
-        if (frameRequest.Rate == TrekRate.Stationary || frameRequest.Direction == Vector3d.Zero)
-            return Vector3d.Zero;
+        if (request.Direction == Vector3d.Zero || request.Speed == TrekSpeed.Stationary)
+            return default;
 
-        FlyLocomotion flyModule = FlyModule!;
-        Fixed64 speedMultiplier = GetVolumeSpeedMultiplier(frameRequest.Rate);
-        if (speedMultiplier <= Fixed64.Zero)
-            return Vector3d.Zero;
+        if (!request.TryGetRotation(out var rotation))
+            return LocalTarget(request.Direction, request.Speed, flying);
 
-        if (!frameRequest.TryGetRotation(out var rotation))
-            return LocalFlightVelocity(frameRequest.Direction, flyModule, speedMultiplier);
+        var basis = SteeringBasis(rotation, !flying && !IsInLiquid);
+        var local = Fixed3x3.InverseTransformDirection(basis, request.Direction);
+        return Fixed3x3.TransformDirection(basis, LocalTarget(local, request.Speed, flying));
+    }
 
+    private static Fixed3x3 SteeringBasis(FixedQuaternion rotation, bool horizontal)
+    {
+        if (!horizontal || (rotation.X == Fixed64.Zero & rotation.Z == Fixed64.Zero))
+            return rotation.ToMatrix3x3();
+
+        // Only Water and Fly steer in all three axes. A pitched walker still
+        // moves on XZ before support-plane response, regardless of visual roll.
+        var forward = HorizontalForward(rotation);
+        return new Fixed3x3(new Vector3d(forward.Z, default, -forward.X), Vector3d.Up, forward);
+    }
+
+    private static Vector3d HorizontalForward(FixedQuaternion rotation)
+    {
         var basis = rotation.ToMatrix3x3();
-        var local = Fixed3x3.InverseTransformDirection(basis, frameRequest.Direction);
-        return Fixed3x3.TransformDirection(basis, LocalFlightVelocity(local, flyModule, speedMultiplier));
+        var forward = new Vector3d(basis.M31, default, basis.M33).Normalized;
+        if (forward != Vector3d.Zero)
+            return forward;
+
+        // At a vertical pole the actor's right axis still defines horizontal facing.
+        return new Vector3d(-basis.M13, default, basis.M11).Normalized;
     }
 
-    private static Vector3d LocalFlightVelocity(Vector3d desiredLocalDirection, FlyLocomotion flyModule, Fixed64 speedMultiplier)
+    /// <summary>Gets the horizontal target speed in units per second for actor-local input.</summary>
+    /// <remarks>
+    /// Includes stick magnitude, directional limits, air control, the actor's speed effect and swim drag.
+    /// Uses the prepared walking, swimming or flight mode during a traversal, otherwise the accepted mode,
+    /// before slope response, friction, acceleration and collision resolution.
+    /// Read accepted velocity for actual progress.
+    /// </remarks>
+    public Fixed64 GetHorizontalTargetSpeed(Vector3d localDirection, TrekSpeed speed)
     {
-        Vector3d desiredLocalVelocity = Vector3d.Zero;
+        var target = LocalTarget(localDirection, speed, TraversalInProgress ? HasPendingFlight : IsFlying);
+        // An axial target is already a speed. Squaring and taking its root can lose raw units.
+        if (target.X == Fixed64.Zero)
+            return target.Z.Abs();
+        if (target.Z == Fixed64.Zero)
+            return target.X.Abs();
+        return new Vector2d(target.X, target.Z).Magnitude;
+    }
 
-        Vector3d horizontalInput = new(desiredLocalDirection.X, Fixed64.Zero, desiredLocalDirection.Z);
-        Fixed64 horizontalMagnitude = FixedMath.Clamp01(horizontalInput.Magnitude);
-        if (horizontalMagnitude > Fixed64.Zero)
-            desiredLocalVelocity += horizontalInput.Normalized * (flyModule.MaxFlySpeed * speedMultiplier * horizontalMagnitude);
+    private Vector3d LocalTarget(Vector3d input, TrekSpeed order, bool flying)
+    {
+        // Spend one budget across axes. A constrained component never enlarges the others.
+        input = input.ClampMagnitude(Fixed64.One);
+        if (flying)
+            return FlightTarget(input, order);
+        if (IsInLiquid)
+            return SwimTarget(input, order);
 
-        if (desiredLocalDirection.Y != Fixed64.Zero)
-            desiredLocalVelocity.Y = FlightControl.VerticalSpeed(desiredLocalDirection.Y,
-                flyModule.MaxAscendSpeed, flyModule.MaxDescendSpeed) * speedMultiplier;
+        var move = Handler.Move;
+        if (!move.IsEnabled)
+            return default;
 
-        return desiredLocalVelocity;
+        var speed = move.Speeds.Resolve(order);
+        var longitudinal = input.Z < Fixed64.Zero ? move.MaxBackwardsSpeed : speed;
+        input.Y = Fixed64.Zero;
+        var limit = HorizontalLimit(ref input, speed, longitudinal, move.MaxSidewaysSpeed);
+        return input == default ? default : input * TrekSpeeds.ApplyMultiplier(limit * GetAirborneControlMultiplier(), SpeedMultiplier);
+    }
+
+    private Vector3d FlightTarget(Vector3d input, TrekSpeed order)
+    {
+        var fly = FlyModule!;
+        if (!fly.IsEnabled || !fly.CanFly)
+            return default;
+
+        var speed = fly.Speeds.Resolve(order);
+        var target = input * speed;
+        if (fly.MaxHorizontalSpeed < speed)
+        {
+            var plane = new Vector2d(target.X, target.Z);
+            if (Vector2d.CompareMagnitudeSquared(plane, new Vector2d(fly.MaxHorizontalSpeed, default)) > 0)
+            {
+                var limited = plane.Normalized * fly.MaxHorizontalSpeed;
+                target.X = limited.X;
+                target.Z = limited.Y;
+            }
+        }
+        target.Y = FlightControl.VerticalSpeed(target.Y, fly.MaxAscendSpeed, fly.MaxDescendSpeed);
+        return ApplySpeedEffect(target);
+    }
+
+    private Vector3d SwimTarget(Vector3d input, TrekSpeed order)
+    {
+        if (WaterModule is not { IsEnabled: true, CanSwim: true, IsSwimming: true } water)
+            return default;
+
+        var speed = water.Speeds.Resolve(order);
+        var horizontal = HorizontalLimit(ref input, speed, speed, water.MaxSwimSidewaysSpeed);
+        if (input == default)
+            return default;
+        var target = input * TrekSpeeds.ApplyMultiplier(horizontal, SpeedMultiplier);
+        if (horizontal != speed && input.Y != Fixed64.Zero)
+            target.Y = input.Y * TrekSpeeds.ApplyMultiplier(speed, SpeedMultiplier);
+        return target * WaterControl.RetainedSpeed(water.WaterDragFactor);
+    }
+
+    private Vector3d ApplySpeedEffect(Vector3d velocity)
+    {
+        if (SpeedMultiplier == Fixed64.One)
+            return velocity;
+
+        return new Vector3d(
+            TrekSpeeds.ApplyMultiplier(velocity.X, SpeedMultiplier),
+            TrekSpeeds.ApplyMultiplier(velocity.Y, SpeedMultiplier),
+            TrekSpeeds.ApplyMultiplier(velocity.Z, SpeedMultiplier));
+    }
+
+    private static Fixed64 HorizontalLimit(ref Vector3d input, Fixed64 speed, Fixed64 longitudinal, Fixed64 sideways)
+    {
+        // A collapsed ellipse is a line. Keep the original stick deflection on the permitted axis.
+        if (sideways <= Fixed64.Zero)
+            input.X = Fixed64.Zero;
+        if (longitudinal <= Fixed64.Zero)
+            input.Z = Fixed64.Zero;
+
+        if (input.X == Fixed64.Zero)
+            return FixedMath.Min(speed, longitudinal);
+        if (input.Z == Fixed64.Zero)
+            return FixedMath.Min(speed, sideways);
+        if (speed <= longitudinal & speed <= sideways)
+            return speed;
+
+        // Intersect the horizontal ray with the ellipse. Fusing the ratio keeps a tiny
+        // but positive lateral limit usable without saturating the axis ratio.
+        var unit = new Vector2d(input.X, input.Z).Normalized;
+        var denominator = new Vector2d(unit.X * longitudinal, unit.Y * sideways).Magnitude;
+        // Preserve the ellipse's minimum radius against roundoff. This bounds the
+        // fused quotient by the larger radius even when it is Fixed64.MaxValue.
+        denominator = FixedMath.Max(denominator, FixedMath.Min(longitudinal, sideways));
+        Fixed64.TryMultiplyDivide(longitudinal, sideways, denominator, out var radius);
+        return FixedMath.Min(speed, radius);
     }
 
     private Vector3d GetSlidingVelocity(in TrekRequest request, SlideLocomotion slide)
@@ -74,108 +183,17 @@ public partial class NavMotor
         Vector3d tangent = Vector3d.Cross(normal, across).Normalized;
 
         // Read intent on XZ. Only the support tangent may contribute vertical motion.
-        Vector3d input = Handler.Move.IsEnabled && request.Rate != TrekRate.Stationary
-            ? request.Direction
-            : Vector3d.Zero;
+        var input = new Vector3d(request.Direction.X, default, request.Direction.Z);
+        var control = Handler.Move.IsEnabled
+            ? SlideSpeed.Control(Handler.Move.Speeds, request.Speed, SpeedMultiplier)
+            : Fixed64.Zero;
+        input = input.ClampMagnitude(Fixed64.One) * control;
         Fixed64 alignment = FixedMath.Clamp(Vector3d.Dot(input, downhill), -Fixed64.One, Fixed64.One);
         Fixed64 speed = FixedMath.Max(Fixed64.Zero, slide.SlidingSpeed);
         Fixed64 friction = FixedMath.Max(Fixed64.Zero, CurrentState.GroundState!.Value.SurfaceFriction);
-        try
-        {
-            Fixed64 along = SlideSpeed.Downhill(speed, FixedMath.Clamp01(slide.SpeedControl), alignment, friction);
-            Fixed64 lateral = SlideSpeed.Scale(speed, Vector3d.Dot(input, across) * slide.SidewaysControl, friction);
-            return tangent * along + across * lateral;
-        }
-        catch (OverflowException)
-        {
-            // No displacement was published. Release the pending traversal without rolling back module state.
-            ClearTraversalFrame();
-            throw;
-        }
-    }
-
-    private Vector3d GetHorizontalVelocity(in TrekRequest frameRequest)
-    {
-        // As in flight, neutral input needs no orientation transform. Liquid forces still apply.
-        if (frameRequest.Direction == Vector3d.Zero)
-            return Vector3d.Zero;
-
-        // An unrotated swimmer or walker already supplies input in the speed ellipse's axes.
-        if (!frameRequest.TryGetRotation(out var rotation))
-            return LocalVelocity(frameRequest.Direction, frameRequest.Rate);
-
-        var basis = rotation.ToMatrix3x3();
-        var local = Fixed3x3.InverseTransformDirection(basis, frameRequest.Direction);
-        return Fixed3x3.TransformDirection(basis, LocalVelocity(local, frameRequest.Rate));
-    }
-
-    private Vector3d LocalVelocity(Vector3d direction, TrekRate rate)
-    {
-        Fixed64 speed = HorizontalSpeed(ref direction, rate, flying: false) * Handler.Move.MoveSpeedMultiplier;
-        if (Handler.Move.ModifySpeedOnSlope && IsOnSlope(FrameSlopeAngle))
-            speed *= Handler.Move.SlopeSpeedMultiplier.Evaluate(FrameSlopeAngle);
-        return direction * speed;
-    }
-
-    /// <summary>
-    /// Calculates the maximum allowable speed in a given movement direction.
-    /// </summary>
-    /// <remarks>
-    /// Disabling Move suppresses walking and air steering. Flight and swimming have their own controls.
-    /// With strafing disabled, the motor discards local X and evaluates the remaining forward or backward input.
-    /// </remarks>
-    /// <param name="desiredMovementDirection">The actor-local movement direction to evaluate.</param>
-    /// <param name="rate">The rate that dictates the maximum speed allowed.</param>
-    /// <returns>The maximum speed possible in the specified direction.</returns>
-    public Fixed64 MaxHoritzontalSpeedInDirection(Vector3d desiredMovementDirection, TrekRate rate) =>
-        HorizontalSpeed(ref desiredMovementDirection, rate, IsFlying);
-
-    private Fixed64 HorizontalSpeed(ref Vector3d direction, TrekRate rate, bool flying)
-    {
-        if (direction == Vector3d.Zero)
-            return Fixed64.Zero;
-
-        if (flying)
-            return GetFlightHorizontalSpeed(direction, rate);
-
-        if (IsInLiquid)
-            return WaterModule is { IsEnabled: true, CanSwim: true, IsSwimming: true } water
-                ? GetEllipticalHorizontalSpeed(ref direction, water.MaxSwimSpeed, water.MaxSwimSidewaysSpeed,
-                    GetVolumeSpeedMultiplier(rate))
-                : Fixed64.Zero;
-
-        return Handler.Move.IsEnabled
-            ? GetEllipticalHorizontalSpeed(ref direction, GetGroundDirectionalMaxSpeed(direction, rate),
-                Handler.Move.MaxSidewaysSpeed, GetAirborneControlMultiplier())
-            : Fixed64.Zero;
-    }
-
-    private Fixed64 GetFlightHorizontalSpeed(Vector3d desiredMovementDirection, TrekRate rate)
-    {
-        FlyLocomotion flyModule = FlyModule!;
-        if (!flyModule.IsEnabled || !flyModule.CanFly)
-            return Fixed64.Zero;
-
-        Fixed64 horizontalMagnitude = FixedMath.Clamp01(new Vector3d(
-            desiredMovementDirection.X,
-            Fixed64.Zero,
-            desiredMovementDirection.Z).Magnitude);
-        return horizontalMagnitude * flyModule.MaxFlySpeed * GetVolumeSpeedMultiplier(rate);
-    }
-
-    private Fixed64 GetVolumeSpeedMultiplier(TrekRate rate) =>
-        rate == TrekRate.Fast ? Fixed64.One : GetReducedVolumeMultiplier(rate);
-
-    private Fixed64 GetReducedVolumeMultiplier(TrekRate rate)
-    {
-        if (rate == TrekRate.Stationary)
-            return Fixed64.Zero;
-
-        var speeds = Handler.Move.Speeds;
-        if (speeds.Fast == Fixed64.Zero)
-            return Fixed64.One;
-
-        return FixedMath.Clamp01(speeds.Resolve(rate) / speeds.Fast);
+        Fixed64 along = SlideSpeed.Downhill(speed, FixedMath.Clamp01(slide.SpeedControl), alignment, friction);
+        Fixed64 lateral = SlideSpeed.Scale(speed, Vector3d.Dot(input, across) * slide.SidewaysControl, friction);
+        return tangent * along + across * lateral;
     }
 
     private Fixed64 GetAirborneControlMultiplier()
@@ -193,80 +211,6 @@ public partial class NavMotor
             return Handler.Fall.FallControlMultiplier;
 
         return Fixed64.One;
-    }
-
-    private static Fixed64 GetEllipticalHorizontalSpeed(
-        ref Vector3d desiredMovementDirection,
-        Fixed64 longitudinalSpeed,
-        Fixed64 sidewaysSpeed,
-        Fixed64 controlMultiplier)
-    {
-        // A collapsed ellipse is a line. Keep the original stick deflection along it.
-        if (sidewaysSpeed <= Fixed64.Zero)
-        {
-            desiredMovementDirection.X = Fixed64.Zero;
-            return desiredMovementDirection.Z == Fixed64.Zero
-                ? Fixed64.Zero
-                : longitudinalSpeed * controlMultiplier;
-        }
-
-        Fixed64 zAxisEllipseMultiplier = longitudinalSpeed / sidewaysSpeed;
-        if (zAxisEllipseMultiplier <= Fixed64.Zero)
-            return Fixed64.Zero;
-
-        // For a circular speed limit FixedMathSharp leaves unit input unchanged
-        // and reports exactly one for its magnitude. Test the horizontal plane only.
-        if (zAxisEllipseMultiplier == Fixed64.One &&
-            new Vector3d(desiredMovementDirection.X, default, desiredMovementDirection.Z).IsNormalized())
-            return sidewaysSpeed * controlMultiplier;
-
-        Fixed64 scaledZ = desiredMovementDirection.Z / zAxisEllipseMultiplier;
-        // A tiny width can saturate the ratio or erase a partial stick input.
-        if (zAxisEllipseMultiplier == Fixed64.MaxValue ||
-            (scaledZ == Fixed64.Zero && desiredMovementDirection.Z != Fixed64.Zero))
-            return EllipseRadius(desiredMovementDirection, longitudinalSpeed, sidewaysSpeed) * controlMultiplier;
-
-        Vector3d normalized = new Vector3d(desiredMovementDirection.X, Fixed64.Zero, scaledZ).Normalized;
-        Fixed64 length = new Vector3d(
-            normalized.X,
-            Fixed64.Zero,
-            normalized.Z * zAxisEllipseMultiplier).Magnitude;
-        return length * sidewaysSpeed * controlMultiplier;
-    }
-
-    private static Fixed64 EllipseRadius(Vector3d direction, Fixed64 longitudinal, Fixed64 sideways)
-    {
-        // Intersect the horizontal ray with the ellipse without dividing its axes.
-        // Vertical-only input has no horizontal radius.
-        var unit = new Vector2d(direction.X, direction.Z).Normalized;
-        var denominator = new Vector2d(unit.X * longitudinal, unit.Y * sideways).Magnitude;
-        return Fixed64.TryMultiplyDivide(longitudinal, sideways, denominator, out var radius)
-            ? radius
-            : Fixed64.Zero;
-    }
-
-    private Fixed64 GetGroundDirectionalMaxSpeed(Vector3d desiredMovementDirection, TrekRate rate)
-    {
-        var move = Handler.Move;
-        Fixed64 speed = move.Speeds.Resolve(rate);
-        return desiredMovementDirection.Z < Fixed64.Zero && speed > Fixed64.Zero
-            ? move.MaxBackwardsSpeed
-            : speed;
-    }
-
-    private Vector3d ResolveLiquidVelocity(in TrekRequest frameRequest, Vector3d desiredVelocity)
-    {
-        // UpdateSwimState already applied permission and input for this traversal.
-        if (WaterModule is not { IsEnabled: true, IsSwimming: true } water)
-            return Vector3d.Zero;
-
-        if (frameRequest.Direction.Y != Fixed64.Zero)
-            desiredVelocity.Y = frameRequest.Direction.Y * water.MaxSwimSpeed * GetVolumeSpeedMultiplier(frameRequest.Rate);
-
-        if (desiredVelocity != Vector3d.Zero)
-            desiredVelocity *= WaterControl.RetainedSpeed(Handler.Move.WaterDragFactor);
-
-        return desiredVelocity;
     }
 
     private Vector3d WithGroundTransfer(Vector3d target)

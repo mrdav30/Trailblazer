@@ -93,7 +93,7 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
         motor.AbortTraversalFrame();
         handler.ApplyProfile(profile);
         Assert.Same(profile.Move, handler.Move);
-        Assert.Equal(Fixed64.Two, motor.MaxHoritzontalSpeedInDirection(Vector3d.Forward, TrekRate.Moderate));
+        Assert.Equal(Fixed64.Two, motor.GetHorizontalTargetSpeed(Vector3d.Forward, TrekSpeed.Moderate));
         handler.Install(replacement);
         Assert.Same(replacement, handler.Jump);
         TestWorld.Context.LateSimulate();
@@ -332,45 +332,45 @@ public sealed class NavMotorLocomotionProfileTests : IDisposable
     {
         var flyingAgent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Gas);
         flyingAgent.Motor.Handler.Fly!.IsFlying = true;
-        flyingAgent.Motor.Handler.Fly.MaxFlySpeed = (Fixed64)10;
+        flyingAgent.Motor.Handler.Fly.Speeds = TrekSpeeds.FromMaximum((Fixed64)10);
         flyingAgent.Motor.Handler.Move.Speeds = new TrekSpeeds((Fixed64)2, (Fixed64)5, (Fixed64)10);
 
-        flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Stationary).Should().Be(Fixed64.Zero);
-        (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Slow) - (Fixed64)2).Abs().Should().BeLessThan((Fixed64)0.0001f);
-        (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate) - (Fixed64)5).Abs().Should().BeLessThan((Fixed64)0.0001f);
-        (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast) - (Fixed64)10).Abs().Should().BeLessThan((Fixed64)0.0001f);
+        flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Stationary).Should().Be(Fixed64.Zero);
+        (flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Slow) - (Fixed64)2).Abs().Should().BeLessThan((Fixed64)0.0001f);
+        (flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate) - (Fixed64)5).Abs().Should().BeLessThan((Fixed64)0.0001f);
+        (flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast) - (Fixed64)10).Abs().Should().BeLessThan((Fixed64)0.0001f);
 
         flyingAgent.Motor.Handler.Move.Speeds = default;
-        (flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate) - (Fixed64)10).Abs().Should().BeLessThan((Fixed64)0.0001f);
+        (flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate) - (Fixed64)5).Abs().Should().BeLessThan((Fixed64)0.0001f);
         flyingAgent.Motor.Handler.Fly.CanFly = false;
-        flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)
+        flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast)
             .Should().Be(Fixed64.Zero);
         flyingAgent.Motor.Handler.Fly.CanFly = true;
         flyingAgent.Motor.Handler.Fly.IsEnabled = false;
-        flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)
+        flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast)
             .Should().Be(Fixed64.Zero);
 
         var swimmingAgent = MockMotorAgentTestFactory.CreateWaterAgent();
         WaterLocomotion water = TestRequire.NotNull(swimmingAgent.Motor.Handler.Water);
         water.IsSwimming = true;
-        swimmingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)
+        swimmingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast)
             .Should().BeGreaterThan(Fixed64.Zero);
         water.CanSwim = false;
-        swimmingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)
+        swimmingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast)
             .Should().Be(Fixed64.Zero);
         water.CanSwim = true;
         water.IsSwimming = false;
-        swimmingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)
+        swimmingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast)
             .Should().Be(Fixed64.Zero);
         water.IsSwimming = true;
         water.IsEnabled = false;
-        swimmingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)
+        swimmingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast)
             .Should().Be(Fixed64.Zero);
 
         var waterlessLiquidAgent = MockMotorAgentTestFactory.CreateMockAgent(
             startingMedium: TraversalMedium.Liquid,
             profile: LocomotionProfile.CreateCoreOnly());
-        waterlessLiquidAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast)
+        waterlessLiquidAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast)
             .Should().Be(Fixed64.Zero);
 
         var jumpLessAgent = MockMotorAgentTestFactory.CreateMockAgent(

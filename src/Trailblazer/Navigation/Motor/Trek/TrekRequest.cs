@@ -69,7 +69,7 @@ public struct TrekRequest : IRecordable
     /// The speed at which the scout wants to move.
     /// </summary>
     /// <remarks>Choose Fast for full swim or flight speed. Stationary suppresses voluntary steering.</remarks>
-    public TrekRate Rate;
+    public TrekSpeed Speed;
 
     /// <summary>Requests a new launch on this frame. Set once per press.</summary>
     public bool IsRequestingJump;
@@ -112,10 +112,10 @@ public struct TrekRequest : IRecordable
     }
 
     /// <summary>
-    /// Sets the current movement request parameters, including direction, rate, and action flags such as jump, flight, swim, and climb.
+    /// Sets the current movement request parameters, including direction, speed, and action flags such as jump, flight, swim, and climb.
     /// </summary>
     /// <param name="direction">The movement direction vector to apply for the request.</param>
-    /// <param name="rate">The rate at which the movement should be performed.</param>
+    /// <param name="speed">The speed at which the movement should be performed.</param>
     /// <param name="isRequestingJump">Whether to request a new launch on this frame.</param>
     /// <param name="isRequestingFlight">true to request a flight action; otherwise, false.</param>
     /// <param name="isRequestingSwim">true to request active swim control while in liquid; otherwise, false.</param>
@@ -129,7 +129,7 @@ public struct TrekRequest : IRecordable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SetRequest(
         Vector3d direction,
-        TrekRate rate,
+        TrekSpeed speed,
         bool isRequestingJump,
         bool isRequestingFlight,
         bool isRequestingSwim,
@@ -143,7 +143,7 @@ public struct TrekRequest : IRecordable
         FacingDirection = HasExplicitFacing(facingDirection)
             ? facingDirection
             : null;
-        Rate = rate;
+        Speed = speed;
         IsRequestingJump = isRequestingJump;
         IsHoldingJump = isHoldingJump;
         CanAffordJump = canAffordJump;
@@ -209,15 +209,30 @@ public struct TrekRequest : IRecordable
     /// <inheritdoc/>
     public void RecordData(IChronicler chronicler)
     {
+        // A standalone request can be populated directly. Publish only after every field decodes.
+        var staged = this;
+        staged.RecordFields(chronicler);
+        if (chronicler.Mode == SerializationMode.Loading)
+            this = staged;
+    }
+
+    private void RecordFields(IChronicler chronicler)
+    {
+        int schema = 1;
+        RecordValues.Look(chronicler, ref schema, "RequestSchema", 0);
+        ChronicleGuard.ThrowIfTrue(schema != 1, message: "Unsupported trek request schema.");
+        Speed = Speed.Record(chronicler);
         RecordValues.Look(chronicler, ref Origin, "Origin", Vector3d.Zero);
         RecordValues.Look(chronicler, ref FootPosition, "FootPosition", null);
         FixedQuaternion rotation = Rotation;
         RecordValues.Look(chronicler, ref rotation, "Rotation", FixedQuaternion.Identity);
         if (chronicler.Mode == SerializationMode.Loading)
-            _rotation = EncodeRotation(rotation); // Legacy explicit zero means an omitted orientation.
+        {
+            ChronicleGuard.ThrowIfTrue(rotation == FixedQuaternion.Zero, message: "Invalid trek request rotation.");
+            _rotation = EncodeRotation(rotation);
+        }
         RecordValues.Look(chronicler, ref Direction, "Direction", Vector3d.Zero);
         RecordValues.Look(chronicler, ref FacingDirection, "FacingDirection", null);
-        RecordValues.Look(chronicler, ref Rate, "Rate", TrekRate.Stationary);
         RecordValues.Look(chronicler, ref IsRequestingJump, "IsRequestingJump", false);
         RecordValues.Look(chronicler, ref IsHoldingJump, "IsHoldingJump", false);
         RecordValues.Look(chronicler, ref CanAffordJump, "CanAffordJump", true);

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Trailblazer.Tests.Navigation;
 
-/// <content>Uses the same guided rate choice for supported travel, flight and swimming.</content>
+/// <content>Uses the same guided speed choice for supported travel, flight and swimming.</content>
 public sealed partial class Navigator2DSupportTests
 {
     [Fact]
@@ -18,8 +18,8 @@ public sealed partial class Navigator2DSupportTests
         host.Sample(SupportAt(HighAnchor));
         host.RefreshSupport();
         // A purely vertical leg never requires a flip.
-        host.SelectGuidedRate = (leg, rate) =>
-            NavTurning2D.NeedsTurn(host.Facing, new Vector2d(leg.X, default)) ? TrekRate.Stationary : rate;
+        host.SelectGuidedSpeed = (leg, speed) =>
+            NavTurning2D.NeedsTurn(host.Facing, new Vector2d(leg.X, default)) ? TrekSpeed.Stationary : speed;
         Assert.Equal(NavigationGuideStatus.Success, ApplySideView(host, descending: true));
 
         Frame(HighAnchor, Vector2d.Right);
@@ -45,7 +45,7 @@ public sealed partial class Navigator2DSupportTests
     [Theory]
     [InlineData(TraversalMedium.Gas)]
     [InlineData(TraversalMedium.Liquid)]
-    public void TurnBeforeMovingKeepsTheVolumeHeadingAtRestAndResumesAtTheRequestedRate(TraversalMedium medium)
+    public void TurnBeforeMovingKeepsTheVolumeHeadingAtRestAndResumesAtTheRequestedSpeed(TraversalMedium medium)
     {
         using var context = GuidedScene(MediaMap(NavigationMode2D.TopDown, medium));
         using var host = MediaHost(context, NavigationMode2D.TopDown, medium, Vector2d.Right);
@@ -54,8 +54,8 @@ public sealed partial class Navigator2DSupportTests
         host.Result = Sample(host.Pose);
         host.RefreshSupport();
         host.Turning!.Settings = TurnSettings.Immediate;
-        host.SelectGuidedRate = (leg, rate) =>
-            NavTurning2D.IsAligned(host.Pose.RotationRadians, leg) ? rate : TrekRate.Stationary;
+        host.SelectGuidedSpeed = (leg, speed) =>
+            NavTurning2D.IsAligned(host.Pose.RotationRadians, leg) ? speed : TrekSpeed.Stationary;
         Assert.Equal(NavigationGuideStatus.Success,
             host.ApplyGuidedTrekRequest(UpperVolume, SideViewPolicy, PathAlgorithm.AStar, MediaBudget));
 
@@ -71,7 +71,7 @@ public sealed partial class Navigator2DSupportTests
         void Frame(Fixed64 distance, Fixed64 rotation)
         {
             context.Simulate();
-            host.Simulate(default(TrekRequest2D).WithFlightPermission(flying).WithRate(TrekRate.Moderate));
+            host.Simulate(default(TrekRequest2D).WithFlightPermission(flying).WithSpeed(TrekSpeed.Moderate));
             Assert.Equal(new NavigationPose2D(Vector2d.Right + Vector2d.Forward * distance, rotation), host.Request.Target);
             host.Result = Sample(host.Request.Target);
             host.LateSimulate();

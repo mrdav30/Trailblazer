@@ -38,7 +38,8 @@ public sealed partial class NavMotor2D
                     return false;
                 }
                 _preparedWater = true;
-                target = PrepareWater(input, water, CurrentState.WaterContact!.Value);
+                var direction = _swimRequested ? input.SwimDirection.GetValueOrDefault() : default;
+                target = PrepareWater(input, input.Speed, direction, water, CurrentState.WaterContact!.Value);
                 return true;
             }
         }
@@ -49,16 +50,18 @@ public sealed partial class NavMotor2D
     private bool CanBreach(in TrekRequest2D input, WaterLocomotion2D water, NavigationWaterContact2D contact) =>
         AllowsLaunch(input) && water.CanBreachWater && !contact.IsSubmerged(Pose.Center);
 
-    private Vector2d PrepareWater(in TrekRequest2D input, WaterLocomotion2D water,
-        NavigationWaterContact2D contact)
+    private Vector2d PrepareWater(in TrekRequest2D input, TrekSpeed speedOrder, Vector2d direction,
+        WaterLocomotion2D water, NavigationWaterContact2D contact)
     {
         var delta = _context.DeltaTime;
-        var direction = _swimRequested ? input.SwimDirection.GetValueOrDefault() : default;
         TravelHeading = direction;
         var current = CurrentWaterVelocity(water);
-        var desired = direction * TrekSpeeds.Scale(water.MaxSwimSpeed, input.Rate) * WaterControl.RetainedSpeed(water.WaterDragFactor);
+        // Passive immersion and a held swimmer can coast without requesting thrust.
+        var limit = direction == Vector2d.Zero ? Fixed64.Zero
+            : TrekSpeeds.ApplyMultiplier(water.Speeds.Resolve(speedOrder), SpeedMultiplier);
+        var desired = LimitVolumeInput(direction) * limit * WaterControl.RetainedSpeed(water.WaterDragFactor);
         if (Mode == NavigationMode2D.TopDown)
-            return SteerTopDown(current, desired, water.MaxSwimSpeed, water.MaxSwimAcceleration, delta);
+            return SteerTopDown(current, desired, limit, water.MaxSwimAcceleration, delta);
 
         var settings = Handler.Profile.Settings;
         var velocity = Accelerate(current, desired, water.MaxSwimAcceleration, delta);

@@ -106,7 +106,7 @@ public partial class NavigatorTests : IDisposable
         try
         {
             TestWorld.Context.Simulate();
-            navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+            navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
             navigator.Simulate();
             navigator.AddPositionDelta(Vector3d.Right);
             Vector3d before = navigator.Position;
@@ -214,7 +214,7 @@ public partial class NavigatorTests : IDisposable
             var failure = new InvalidOperationException("Fall subscriber failed.");
             navigator.Motor!.Events.OnStartFall = () => throw failure;
             TestWorld.Context.Simulate();
-            navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+            navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
             navigator.Simulate();
             Assert.Same(failure, Assert.Throws<InvalidOperationException>(navigator.LateSimulate));
             Assert.False(navigator.Motor.TraversalInProgress);
@@ -285,7 +285,7 @@ public partial class NavigatorTests : IDisposable
 
             context.Simulate();
             replay.Simulate();
-            source.ApplyInputTrekRequest(Vector3d.Left, TrekRate.Fast);
+            source.ApplyInputTrekRequest(Vector3d.Left, TrekSpeed.Fast);
             source.Simulate();
             source.LateSimulate();
             context.LateSimulate();
@@ -304,7 +304,7 @@ public partial class NavigatorTests : IDisposable
             replay.Simulate();
             foreach (var actor in actors)
             {
-                actor.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Fast);
+                actor.ApplyInputTrekRequest(Vector3d.Forward, TrekSpeed.Fast);
                 actor.Simulate();
                 actor.SetAirborne();
                 actor.LateSimulate();
@@ -322,7 +322,7 @@ public partial class NavigatorTests : IDisposable
             foreach (var actor in actors)
             {
                 actor.Motor!.Handler.Move.IsEnabled = false;
-                actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+                actor.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
                 actor.Simulate();
                 actor.LateSimulate();
                 Assert.Equal(Fixed64.Zero, actor.Velocity.X);
@@ -367,7 +367,7 @@ public partial class NavigatorTests : IDisposable
         TestNavigator navigator = CreateNavigator(Vector3d.Zero);
         navigator.ApplyInputTrekRequest(
             direction: new Vector3d(Fixed64.One, Fixed64.Half, Fixed64.Zero),
-            rate: TrekRate.Slow);
+            speed: TrekSpeed.Slow);
 
         navigator.ResolveTurnDirection(
                 navigator.FrameRequest,
@@ -388,7 +388,7 @@ public partial class NavigatorTests : IDisposable
         NavTurning turning = TestRequire.NotNull(navigator.Turning);
         navigator.ApplyInputTrekRequest(
             direction: new Vector3d(Fixed64.One, Fixed64.Half, Fixed64.Zero),
-            rate: TrekRate.Slow);
+            speed: TrekSpeed.Slow);
 
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -405,7 +405,7 @@ public partial class NavigatorTests : IDisposable
         navigator.SetAirborne(updateMotorState: true);
         navigator.ApplyInputTrekRequest(
             direction: new Vector3d(Fixed64.One, -Fixed64.Half, Fixed64.Zero),
-            rate: TrekRate.Slow);
+            speed: TrekSpeed.Slow);
 
         navigator.ResolveTurnDirection(
                 navigator.FrameRequest,
@@ -430,7 +430,7 @@ public partial class NavigatorTests : IDisposable
             actor.SetAirborne(updateMotorState: true);
             actor.SetTestPosition(travel, syncLastPosition: false);
             actor.NotifyCollision();
-            actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, isRequestingFlight: flying);
+            actor.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast, isRequestingFlight: flying);
             TestWorld.Context.Simulate();
             actor.Simulate();
             Assert.False(turn.HasPendingTurn);
@@ -457,7 +457,7 @@ public partial class NavigatorTests : IDisposable
         navigator.SetAirborne(updateMotorState: true);
         navigator.ApplyInputTrekRequest(
             flightDirection,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingFlight: true);
 
         TestWorld.Context.Simulate();
@@ -488,7 +488,7 @@ public partial class NavigatorTests : IDisposable
         navigator.SetAirborne(updateMotorState: true);
         navigator.ApplyInputTrekRequest(
             Vector3d.Forward,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingFlight: true);
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -498,7 +498,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyInputTrekRequest(
             new Vector3d(Fixed64.One, Fixed64.Half, Fixed64.Zero),
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingFlight: false);
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -530,7 +530,7 @@ public partial class NavigatorTests : IDisposable
         };
         navigator.ApplyInputTrekRequest(
             climbDirection,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingClimb: true);
 
         TestWorld.Context.Simulate();
@@ -556,7 +556,7 @@ public partial class NavigatorTests : IDisposable
         climb.ClimbResolver = new NavigatorClimbResolver();
         navigator.ApplyInputTrekRequest(
             Vector3d.Forward,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingClimb: true);
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -567,7 +567,7 @@ public partial class NavigatorTests : IDisposable
         climb.CanClimb = false;
         navigator.ApplyInputTrekRequest(
             new Vector3d(Fixed64.One, Fixed64.Half, Fixed64.Zero),
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingClimb: true);
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -675,7 +675,7 @@ public partial class NavigatorTests : IDisposable
         navigator.SetTrekCondition(medium: TraversalMedium.Liquid, updateMotorState: true);
         navigator.ApplyInputTrekRequest(
             swimDirection,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingSwim: true);
 
         TestWorld.Context.Simulate();
@@ -695,7 +695,7 @@ public partial class NavigatorTests : IDisposable
         navigator.SetTrekCondition(medium: TraversalMedium.Liquid, updateMotorState: true);
         navigator.ApplyInputTrekRequest(
             Vector3d.Forward,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingSwim: true);
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -706,7 +706,7 @@ public partial class NavigatorTests : IDisposable
         motor.Handler.Water.Should().BeNull();
         navigator.ApplyInputTrekRequest(
             new Vector3d(Fixed64.One, Fixed64.Half, Fixed64.Zero),
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingSwim: true);
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -723,7 +723,7 @@ public partial class NavigatorTests : IDisposable
         Vector3d facingDirection = new(Fixed64.One, Fixed64.Half, Fixed64.Zero);
         navigator.ApplyInputTrekRequest(
             Vector3d.Forward,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             facingDirection: facingDirection);
 
         TestWorld.Context.Simulate();
@@ -804,7 +804,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyGuidedTrekRequest(
             query,
-            rate: TrekRate.Moderate,
+            speed: TrekSpeed.Moderate,
             isRequestingControlledDescent: true,
             groupId: 8);
 
@@ -812,7 +812,7 @@ public partial class NavigatorTests : IDisposable
         navigator.IsGuided.Should().BeTrue();
         steering.CurrentQuery.Should().Be(query);
         steering.MovementGroupID.Should().Be(8);
-        navigator.FrameRequest.Rate.Should().Be(TrekRate.Moderate);
+        navigator.FrameRequest.Speed.Should().Be(TrekSpeed.Moderate);
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeTrue();
     }
 
@@ -855,7 +855,7 @@ public partial class NavigatorTests : IDisposable
         TestNavigator navigator = CreateGuidedSurfaceActor(start);
         navigator.ApplyGuidedTrekRequest(
             CreateSurfaceQuery(start, end, navigator.NavigationProfile, mapId: "navigator-graph"),
-            rate: TrekRate.Slow,
+            speed: TrekSpeed.Slow,
             isHoldingJump: true);
 
         TestWorld.Context.Simulate();
@@ -890,7 +890,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyGuidedTrekRequest(
             query,
-            TrekRate.Moderate,
+            TrekSpeed.Moderate,
             true,
             true,
             true,
@@ -939,7 +939,7 @@ public partial class NavigatorTests : IDisposable
                 1024,
                 32),
             allowTransitions: true);
-        navigator.ApplyGuidedTrekRequest(query, rate: TrekRate.Moderate);
+        navigator.ApplyGuidedTrekRequest(query, speed: TrekSpeed.Moderate);
 
         AwaitScheduled();
         navigator.Simulate();
@@ -988,8 +988,8 @@ public partial class NavigatorTests : IDisposable
         navigator.SetGroundContact(start.Y, Vector3d.Up, updateMotorState: true);
         TestWorld.Context.Simulate();
 
-        navigator.ApplyGuidedTrekRequest(query, rate: TrekRate.Moderate);
-        navigator.SelectGuidedRate = (_, _) => throw new InvalidOperationException("An action is not a travel leg.");
+        navigator.ApplyGuidedTrekRequest(query, speed: TrekSpeed.Moderate);
+        navigator.SelectGuidedSpeed = (_, _) => throw new InvalidOperationException("An action is not a travel leg.");
         AwaitScheduled();
         navigator.Turning!.Settings = TurnSettings.Immediate;
         navigator.Turning.RetargetTurnDirection(navigator.Forward, Vector3d.Right);
@@ -1007,7 +1007,7 @@ public partial class NavigatorTests : IDisposable
         navigator.Steering.PathRecheckPhase.Should().Be(3);
         navigator.PendingTransition.Should().Be(held);
 
-        navigator.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Moderate);
+        navigator.ApplyInputTrekRequest(Vector3d.Forward, TrekSpeed.Moderate);
 
         navigator.PendingTransition.Should().BeNull();
         TestRequire.NotNull(navigator.Steering).CurrentQuery.Should().BeNull();
@@ -1940,9 +1940,9 @@ public partial class NavigatorTests : IDisposable
         cache.ActiveLeaseCount.Should().Be(1);
         navigator.IsActive.Should().BeTrue();
 
-        navigator.ApplyInputTrekRequest(direction: Vector3d.Forward, rate: TrekRate.Moderate);
+        navigator.ApplyInputTrekRequest(direction: Vector3d.Forward, speed: TrekSpeed.Moderate);
 
-        navigator.FrameRequest.Rate.Should().Be(TrekRate.Moderate);
+        navigator.FrameRequest.Speed.Should().Be(TrekSpeed.Moderate);
         navigator.IsGuided.Should().BeFalse();
         steering.ShouldMove.Should().BeFalse();
         steering.HasNavigationGuidance.Should().BeFalse();
@@ -2547,7 +2547,7 @@ public partial class NavigatorTests : IDisposable
             allowTransitions: false,
             new FlowFieldQueryOptions(Fixed64.FromFraction(3, 2)));
         var source = CreateNavigator(start, profile: profile);
-        source.ApplyGuidedTrekRequest(query, rate: TrekRate.Moderate, groupId: 27);
+        source.ApplyGuidedTrekRequest(query, speed: TrekSpeed.Moderate, groupId: 27);
         NavSteering sourceSteering = TestRequire.NotNull(source.Steering);
         sourceSteering.Simulate(source, out _).Should().Be(Vector3d.Right);
         source.SetTestPosition(middle);
@@ -2567,7 +2567,7 @@ public partial class NavigatorTests : IDisposable
         targetSteering.CurrentQuery.Should().Be(expected);
         targetSteering.ShouldMove.Should().BeTrue();
         targetSteering.MovementGroupID.Should().Be(27);
-        target.FrameRequest.Rate.Should().Be(TrekRate.Moderate);
+        target.FrameRequest.Speed.Should().Be(TrekSpeed.Moderate);
         cache.ActiveLeaseCount.Should().Be(0);
 
         targetSteering.Arrive();
@@ -2741,7 +2741,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyInputTrekRequest(
             Vector3d.Backward,
-            TrekRate.Moderate,
+            TrekSpeed.Moderate,
             facingDirection: Vector3d.Forward);
 
         navigator.FrameRequest.Direction.Should().Be(Vector3d.Backward);
@@ -2757,7 +2757,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.IsGuided.Should().BeFalse();
         navigator.FrameRequest.Direction.Should().Be(Vector3d.Zero);
-        navigator.FrameRequest.Rate.Should().Be(TrekRate.Stationary);
+        navigator.FrameRequest.Speed.Should().Be(TrekSpeed.Stationary);
         navigator.FrameRequest.IsRequestingJump.Should().BeFalse();
         navigator.FrameRequest.IsHoldingJump.Should().BeFalse();
         navigator.FrameRequest.CanAffordJump.Should().BeTrue();
@@ -2775,7 +2775,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyInputTrekRequest(
             Vector3d.Forward,
-            TrekRate.Moderate,
+            TrekSpeed.Moderate,
             isRequestingSwim: true);
 
         navigator.FrameRequest.IsRequestingSwim.Should().BeTrue();
@@ -2788,7 +2788,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyInputTrekRequest(
             Vector3d.Forward,
-            TrekRate.Moderate,
+            TrekSpeed.Moderate,
             isRequestingControlledDescent: true);
 
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeTrue();
@@ -2801,7 +2801,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyInputTrekRequest(
             Vector3d.Right,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             Vector3d.Forward,
             true,
             true,
@@ -2827,7 +2827,7 @@ public partial class NavigatorTests : IDisposable
         {
             context.Simulate();
             actor.Turning!.RequestTurnDirection(actor.Forward, Vector3d.Right, Fixed64.One);
-            actor.ApplyInputTrekRequest(Vector3d.Forward, TrekRate.Fast);
+            actor.ApplyInputTrekRequest(Vector3d.Forward, TrekSpeed.Fast);
             actor.Simulate();
             context.World.Reset();
             Assert.Throws<InvalidOperationException>(actor.LateSimulate);
@@ -2852,14 +2852,14 @@ public partial class NavigatorTests : IDisposable
             turn.RetargetTurnDirection(actor.Forward, Vector3d.Right, Fixed64.One);
             turn.RequestTurnDirection(actor.Forward, Vector3d.Left, Fixed64.One);
 
-            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Stationary, Vector3d.Backward);
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekSpeed.Stationary, Vector3d.Backward);
             actor.Simulate();
             actor.LateSimulate();
             Assert.Equal(FixedQuaternion.Identity, actor.Rotation);
             Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Right), turn.TargetRotation);
             Assert.True(turn.HasPendingTurn);
 
-            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Stationary);
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekSpeed.Stationary);
             actor.Simulate();
             actor.LateSimulate();
             Assert.Equal(FixedQuaternion.FromDirection(Vector3d.Right), actor.Rotation);
@@ -2878,7 +2878,7 @@ public partial class NavigatorTests : IDisposable
             var right = FixedQuaternion.FromDirection(Vector3d.Right);
             turn.RetargetTurnDirection(actor.Forward, Vector3d.Right, Fixed64.One);
             turn.RequestTurnDirection(actor.Forward, Vector3d.Left, Fixed64.One);
-            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Fast, Vector3d.Backward);
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekSpeed.Fast, Vector3d.Backward);
             actor.Simulate();
             Assert.NotEqual(actor.Rotation, actor.ProposedRotation);
             Assert.Equal(FixedQuaternion.Identity, actor.Rotation);
@@ -2897,7 +2897,7 @@ public partial class NavigatorTests : IDisposable
             Assert.Equal(right, turn.TargetRotation);
             Assert.True(turn.HasPendingTurn);
 
-            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekRate.Fast);
+            actor.ApplyInputTrekRequest(Vector3d.Zero, TrekSpeed.Fast);
             actor.Simulate();
             Assert.Equal(right, actor.ProposedRotation);
             Assert.Throws<ArgumentException>(() => actor.AcceptRotation(FixedQuaternion.Zero));
@@ -2975,7 +2975,7 @@ public partial class NavigatorTests : IDisposable
         var actor = CreateGuidedSurfaceActor(start);
         var turn = actor.Turning!;
         actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, actor.NavigationProfile,
-            mapId: "navigator-graph"), rate: TrekRate.Slow);
+            mapId: "navigator-graph"), speed: TrekSpeed.Slow);
 
         void Advance()
         {
@@ -3025,7 +3025,7 @@ public partial class NavigatorTests : IDisposable
         void Advance(Vector3d? facing = null)
         {
             TestWorld.Context.Simulate();
-            actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, facing);
+            actor.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast, facing);
             actor.Simulate();
             actor.LateSimulate();
             TestWorld.Context.LateSimulate();
@@ -3060,7 +3060,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyInputTrekRequest(
             Vector3d.Backward,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             facingDirection: Vector3d.Right);
 
         TestWorld.Context.Simulate();
@@ -3071,13 +3071,13 @@ public partial class NavigatorTests : IDisposable
     }
 
     [Fact]
-    public void Simulate_ShouldNotAutoTurnToMovement_WhenLockedOnAndNotSprinting()
+    public void ManualSpeedCannotOverrideDisabledTravelFacing()
     {
         var navigator = CreateNavigator(Vector3d.Zero);
         NavTurning turning = TestRequire.NotNull(navigator.Turning);
-        navigator.IsLockedOn = true;
+        navigator.FaceMovement = false;
 
-        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Moderate);
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
 
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -3088,13 +3088,11 @@ public partial class NavigatorTests : IDisposable
     }
 
     [Fact]
-    public void Simulate_ShouldAutoTurnToMovement_WhenLockedOnAndSprinting()
+    public void NumericSpeedAllowsTravelFacingWithoutAnExplicitAim()
     {
         var navigator = CreateNavigator(Vector3d.Zero);
         NavTurning turning = TestRequire.NotNull(navigator.Turning);
-        navigator.IsLockedOn = true;
-
-        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.FromUnitsPerSecond(Fixed64.Quarter));
 
         TestWorld.Context.Simulate();
         navigator.Simulate();
@@ -3112,7 +3110,7 @@ public partial class NavigatorTests : IDisposable
 
         navigator.ApplyInputTrekRequest(
             Vector3d.Backward,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             facingDirection: Vector3d.Forward);
 
         TestWorld.Context.Simulate();
@@ -3410,6 +3408,9 @@ public partial class NavigatorTests : IDisposable
     {
         var navigator = CreateNavigator(Vector3d.Zero);
 
+        Assert.Throws<InvalidOperationException>(() => navigator.SetGuidedTrekSpeed(TrekSpeed.Moderate));
+        navigator.ApplyGuidedTrekRequest(CreateSurfaceQuery(navigator.FootPosition,
+            navigator.FootPosition + Vector3d.Right, navigator.NavigationProfile));
         navigator.SetFrameJumpAffordability(false);
         navigator.ToggleGuidedJump(true);
         navigator.ToggleGuidedJumpHold(true);
@@ -3417,7 +3418,7 @@ public partial class NavigatorTests : IDisposable
         navigator.ToggleGuidedControlledDescent(true);
         navigator.ToggleGuidedSwim(true);
         navigator.ToggleGuidedClimb(true);
-        navigator.SetGuidedTrekRate(TrekRate.Moderate);
+        navigator.SetGuidedTrekSpeed(TrekSpeed.Moderate);
 
         navigator.FrameRequest.CanAffordJump.Should().BeFalse();
         navigator.FrameRequest.IsRequestingJump.Should().BeTrue();
@@ -3426,7 +3427,7 @@ public partial class NavigatorTests : IDisposable
         navigator.FrameRequest.IsRequestingControlledDescent.Should().BeTrue();
         navigator.FrameRequest.IsRequestingSwim.Should().BeTrue();
         navigator.FrameRequest.IsRequestingClimb.Should().BeTrue();
-        navigator.FrameRequest.Rate.Should().Be(TrekRate.Moderate);
+        navigator.FrameRequest.Speed.Should().Be(TrekSpeed.Moderate);
     }
 
     [Theory]
@@ -3940,7 +3941,7 @@ public partial class NavigatorTests : IDisposable
         {
             Vector3d direction = (frame & 1) == 0 ? Vector3d.Right : Vector3d.Left;
             TestWorld.Context.Simulate();
-            navigator.ApplyInputTrekRequest(direction, TrekRate.Slow);
+            navigator.ApplyInputTrekRequest(direction, TrekSpeed.Slow);
             navigator.Simulate();
             // Accept bounded host motion inside the same physical cell, as a host solver would.
             navigator.ResolveAcceptedFramePosition(root + direction * Fixed64.FromFraction(1, 8));
@@ -4439,7 +4440,7 @@ public partial class NavigatorTests : IDisposable
     {
         var navigator = new TestNavigator(TestWorld.Context);
 
-        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
         navigator.ApplyGuidedTrekRequest(default);
         navigator.NotifyCollision();
         navigator.SetTrekCondition(medium: TraversalMedium.Liquid);
@@ -4447,7 +4448,7 @@ public partial class NavigatorTests : IDisposable
         navigator.IsGuided.Should().BeFalse();
         navigator.Steering.Should().BeNull();
         navigator.FrameRequest.Direction.Should().Be(Vector3d.Zero);
-        navigator.FrameRequest.Rate.Should().Be(TrekRate.Stationary);
+        navigator.FrameRequest.Speed.Should().Be(TrekSpeed.Stationary);
         navigator.FrameCondition.Medium.Should().Be(TraversalMedium.Unknown);
     }
 

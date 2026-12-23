@@ -580,7 +580,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             new NavigationWorkBudget(64, 64, 64, 64, 64, 0, 0, 0, 64, 64, 0),
             allowTransitions: true,
             new FlowFieldQueryOptions(Fixed64.One));
-        navigator.ApplyGuidedTrekRequest(query, TrekRate.Moderate, groupId: 7);
+        navigator.ApplyGuidedTrekRequest(query, TrekSpeed.Moderate, groupId: 7);
 
         NavigationProfileReplacementStatus status =
             navigator.TryReplaceNavigationProfile(crouching);
@@ -599,7 +599,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         rebuilt.AllowTransitions.Should().BeTrue();
         rebuilt.FlowField.Should().Be(query.FlowField);
         steering.MovementGroupID.Should().Be(7);
-        navigator.FrameRequest.Rate.Should().Be(TrekRate.Moderate);
+        navigator.FrameRequest.Speed.Should().Be(TrekSpeed.Moderate);
     }
 
     [Fact]
@@ -748,7 +748,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             start + Vector3d.Up * standing.Shape.RootToFootOffsetY,
             standing);
         PathQuery query = CreateQuery(start, end, standing, "profile-guidance");
-        source.ApplyGuidedTrekRequest(query, TrekRate.Moderate, groupId: 21);
+        source.ApplyGuidedTrekRequest(query, TrekSpeed.Moderate, groupId: 21);
         source.TryReplaceNavigationProfile(crouching)
             .Should().Be(NavigationProfileReplacementStatus.Applied);
         NavSteering sourceSteering = TestRequire.NotNull(source.Steering);
@@ -782,7 +782,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         restored.Start.Position.Should().Be(start);
         restored.End.Should().Be(query.End);
         targetSteering.MovementGroupID.Should().Be(21);
-        target.FrameRequest.Rate.Should().Be(TrekRate.Moderate);
+        target.FrameRequest.Speed.Should().Be(TrekSpeed.Moderate);
         targetSteering.HasNavigationGuidance.Should().BeFalse();
         cache.ActiveLeaseCount.Should().Be(0);
 
@@ -1509,7 +1509,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         navigator.SetAirborne(updateMotorState: true);
         navigator.ApplyInputTrekRequest(
             Vector3d.Forward,
-            TrekRate.Fast,
+            TrekSpeed.Fast,
             isRequestingFlight: true);
         _context.Simulate();
         navigator.Simulate();

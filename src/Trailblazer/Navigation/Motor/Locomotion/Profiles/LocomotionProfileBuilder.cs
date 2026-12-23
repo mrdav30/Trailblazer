@@ -143,6 +143,10 @@ public sealed class LocomotionProfileBuilder
         return this;
     }
 
+    /// <summary>Installs Water with explicit base speeds and the remaining defaults.</summary>
+    public LocomotionProfileBuilder WithWater(TrekSpeeds speeds) =>
+        WithWater(new WaterLocomotion { Speeds = speeds });
+
     /// <summary>
     /// Removes water locomotion.
     /// </summary>
@@ -161,6 +165,10 @@ public sealed class LocomotionProfileBuilder
         return this;
     }
 
+    /// <summary>Installs Fly with explicit base speeds and the remaining defaults.</summary>
+    public LocomotionProfileBuilder WithFly(TrekSpeeds speeds) =>
+        WithFly(new FlyLocomotion { Speeds = speeds });
+
     /// <summary>
     /// Removes fly locomotion.
     /// </summary>
@@ -178,6 +186,10 @@ public sealed class LocomotionProfileBuilder
         Climb = climb ?? new ClimbLocomotion();
         return this;
     }
+
+    /// <summary>Installs Climb with explicit base speeds and the remaining defaults.</summary>
+    public LocomotionProfileBuilder WithClimb(TrekSpeeds speeds) =>
+        WithClimb(new ClimbLocomotion { Speeds = speeds });
 
     /// <summary>
     /// Removes climb locomotion.

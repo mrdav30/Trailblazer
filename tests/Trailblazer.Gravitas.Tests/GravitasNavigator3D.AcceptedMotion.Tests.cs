@@ -4,6 +4,7 @@ using FluentAssertions;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Turning;
 using Trailblazer.Pathing;
 using Xunit;
@@ -428,7 +429,7 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
     {
         using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
         using GravitasNavigatorActor actor = fixture.CreateActor();
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekSpeed.Fast);
 
         for (int frame = 0; frame < 128; frame++)
         {
@@ -449,7 +450,7 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         using var fixture = new GravitasNavigatorScenarioFixture(
             wallCenterX: Fixed64.FromFraction(5, 8));
         using GravitasNavigatorActor actor = fixture.CreateActor();
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekSpeed.Fast);
         actor.Navigator.Turning!.RetargetTurnDirection(actor.Navigator.Forward, Vector3d.Forward, Fixed64.One);
 
         fixture.Step(actor);
@@ -470,7 +471,7 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
     {
         using var fixture = new GravitasNavigatorScenarioFixture();
         using GravitasNavigatorActor actor = fixture.CreateActor();
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekSpeed.Fast);
 
         actor.Body.Position3d.Should().Be(fixture.StartRoot);
         actor.Navigator.Position.Should().Be(fixture.StartRoot);

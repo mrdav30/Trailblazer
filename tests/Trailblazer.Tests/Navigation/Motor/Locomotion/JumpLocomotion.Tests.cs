@@ -426,7 +426,7 @@ public class JumpLocomotionTests : IDisposable
             Origin = scout.Position,
             Rotation = scout.Rotation,
             Direction = Vector3d.Zero,
-            Rate = TrekRate.Stationary,
+            Speed = TrekSpeed.Stationary,
             IsRequestingJump = true
         };
 
@@ -811,14 +811,15 @@ public class JumpLocomotionTests : IDisposable
         var jump = TestRequire.NotNull(TestRequire.NotNull(scout.Motor).Handler.Jump);
 
         scout.Motor.Handler.Move.MaxSidewaysSpeed = (Fixed64)6;
+        scout.Motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)12);
         jump.JumpControlMultiplier = (Fixed64)0.5;
 
         scout.FrameRequest.IsRequestingJump = true;
         scout.Simulate();
 
-        var speed = scout.Motor.MaxHoritzontalSpeedInDirection(
+        var speed = scout.Motor.GetHorizontalTargetSpeed(
             Vector3d.Right,
-            TrekRate.Moderate);
+            TrekSpeed.Moderate);
 
         speed.Should().Be((Fixed64)3);
     }
@@ -835,7 +836,7 @@ public class JumpLocomotionTests : IDisposable
         scout.FrameRequest.IsRequestingJump = true;
         scout.Simulate();
 
-        var speed = scout.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Left, TrekRate.Fast);
+        var speed = scout.Motor.GetHorizontalTargetSpeed(Vector3d.Left, TrekSpeed.Fast);
 
         speed.Should().Be(Fixed64.Zero);
     }

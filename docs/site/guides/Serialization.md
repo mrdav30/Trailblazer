@@ -73,10 +73,14 @@ steering. A rejected save leaves the submission available to commit. When
 composing standalone peers, capture each once alongside the host pose at that
 same frame boundary.
 
-Bind [`SelectGuidedRate`](Navigator.md#choose-speed-on-a-guided-leg) on the
+Bind [`SelectGuidedSpeed`](Navigator.md#choose-speed-on-a-guided-leg) on the
 restore shell if the host controls speed. Population keeps the shell's callback.
-A spatial trek saves its requested rate even if the last step selected
-Stationary. Supply planar input again on the next step.
+A guided trek saves its named or numeric order in either dimension. A temporary
+hold, a selector result and a planar frame override expire at the frame
+boundary. Restore target tracking and sprint policy in the host. Both motors
+save the actor's `SpeedMultiplier`. Spatial modules restore their own presets.
+Planar modules check them against the supplied profile. Water owns drag in both
+cases.
 
 A spatial partial load can omit a module payload while keeping that module
 installed. A controller without steering writes no `PathSession`. The planar
@@ -98,18 +102,16 @@ This distinction is intentional. A resumed moving controller must start from its
 restored physical state, while a standalone `PathQueryRecord` is an exact value
 round trip.
 
-The outer Navigator record is schema version 11 and also accepts version 10.
-Version 10 maps a stored zero pose rotation to `FixedQuaternion.Identity`.
-Version 11 rejects a stored zero pose rotation before updating the existing
-navigator. An omitted pose rotation selects identity. Active and pending turn
-targets must be nonzero whenever present. `TrekRequest` records read a legacy
-zero request orientation as identity. The nested path-session and standalone
-`PathQueryRecord` schemas are version 2. These versions store the arrival radius
-with the query. Population rejects outer version 9 and earlier, and version 1
-path-session and standalone query records. Navigator records include the
-explicit world-space ground `SurfaceNormal`, controlled-descent state, periodic
-direct-LOS interval and nullable phase, durable acquisition policy, and
-active/buffered turn continuation.
+Spatial Navigator requires schema 12. An omitted pose rotation means identity. A
+stored zero pose rotation is invalid. The required frame request uses
+`RequestSchema` 1, including its `RequestedSpeed`. A spatial motor record uses
+`MotorSchema` 1. The nested path-session and standalone `PathQueryRecord`
+schemas are version 2. These versions store the arrival radius with the query.
+Population rejects outer version 11 and earlier, and version 1 path-session and
+standalone query records. Navigator records include the explicit world-space
+ground `SurfaceNormal`, controlled-descent state, periodic direct-LOS interval
+and nullable phase, durable acquisition policy, and active/buffered turn
+continuation.
 
 Platform locomotion records the exact height-adjusted world attachment point
 when it was sampled against the current carrier pose. A recorded point must
@@ -125,7 +127,7 @@ contact history.
 
 Spatial Move restores all three
 [speed presets](NavMotor.md#configure-move-speeds) from the record. Standalone
-and nested Move records require `SpeedSchema` 1 and all three values, including
+and nested Move records require `SpeedSchema` 2 and all three values, including
 zeros. A missing, negative or out-of-order preset rejects the load before the
 module changes.
 
@@ -333,12 +335,12 @@ immediate turning with a zero stored rate.
 ## Standalone planar motor records
 
 Capture a direct `NavMotor2D` through Chronicler between fixed frames. Its
-`Trailblazer.NavMotor2D` schema 17 record preserves the accepted pose and
+`Trailblazer.NavMotor2D` schema 18 record preserves the accepted pose and
 velocity, logical facing, and motor continuation. Prepare the restore shell with
 matching mode, capabilities, support threshold, and installed profile. The motor
 checks controlled descent, all three Move presets, optional air speed cap, Jump
 tuning, Platform transfer policy, and optional Slide, Fly, Water and Climb
-tuning before applying any state. It rejects motor schemas 1 through 16.
+tuning before applying any state. It rejects motor schemas 1 through 17.
 
 If you also run a [standalone turn](#standalone-planar-turns), save it
 separately at the same frame boundary. Restore both records with the matching
@@ -456,16 +458,16 @@ instruction.
 
 ## Planar Navigator Records
 
-`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 6 for
+`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 7 for
 every profile. With Turning installed, it requires `FaceMovement` and one
 [`Turning` child](#standalone-planar-turns) at version 2. The matching body
 profile supplies the radius. With Motor installed, the `Motor` record uses the
-same schema 17 [planar motor payload](#standalone-planar-motor-records) as
+same schema 18 [planar motor payload](#standalone-planar-motor-records) as
 standalone `NavMotor2D`. See
 [installation checks](#match-the-controller-installation). The optional `Trek`
 uses schema 3 and records the destination, its `DestinationMedium` and the
-optional arrival radius. The reader rejects older shell and trek schemas before
-changing the live controller.
+optional arrival radius. The controller saves its guided speed separately. The
+reader rejects older shell and trek schemas before changing the live controller.
 
 The outer `Medium` restores `CurrentMedium` even if the shell started in another
 medium. The profile must allow the saved medium. Guided Gas and Liquid legs also

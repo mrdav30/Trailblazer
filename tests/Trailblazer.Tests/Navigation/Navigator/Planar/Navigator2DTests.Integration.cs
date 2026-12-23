@@ -436,7 +436,7 @@ public sealed partial class Navigator2DTests
         // The ordinary controller can turn on the lip without executing the jump or climb.
         navigator.Turning!.Settings = TurnSettings.Immediate;
         context.Simulate();
-        navigator.Simulate(new TrekRequest2D(null, false, Vector2d.Forward).WithRate(TrekRate.Stationary));
+        navigator.Simulate(new TrekRequest2D(null, false, Vector2d.Forward).WithSpeed(TrekSpeed.Stationary));
         navigator.Accept(navigator.Request.Target.Center);
         navigator.LateSimulate();
         context.LateSimulate();

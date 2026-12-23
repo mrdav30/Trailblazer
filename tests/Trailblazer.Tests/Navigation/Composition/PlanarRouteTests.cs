@@ -57,12 +57,12 @@ public sealed class PlanarRouteTests
         var installedTurn = host.Turning!;
         AimLeft(installedTurn, side);
         int samples = 0;
-        TrekRate HoldAtCorner(Vector2d heading, TrekRate requested)
+        TrekSpeed HoldAtCorner(Vector2d heading, TrekSpeed requested)
         {
             Assert.Equal(Vector2d.Right, heading);
-            Assert.Equal(TrekRate.Fast, requested);
+            Assert.Equal(TrekSpeed.Fast, requested);
             samples++;
-            return TrekRate.Stationary;
+            return TrekSpeed.Stationary;
         }
 
         // Distances in sixteenths. Clip the first step to 1. Fast accelerates to 5 then 8.
@@ -75,16 +75,16 @@ public sealed class PlanarRouteTests
             Vector2d? aim = frame < 2 ? null : -Vector2d.Right;
             var rate = frame switch
             {
-                0 or 6 => TrekRate.Stationary,
-                2 when changePace => TrekRate.Slow,
-                3 when changePace => TrekRate.Moderate,
-                _ => TrekRate.Fast
+                0 or 6 => TrekSpeed.Stationary,
+                2 when changePace => TrekSpeed.Slow,
+                3 when changePace => TrekSpeed.Moderate,
+                _ => TrekSpeed.Fast
             };
-            Func<Vector2d, TrekRate, TrekRate>? selectRate = frame == 1 ? HoldAtCorner : null;
-            host.SelectGuidedRate = selectRate;
-            host.Simulate(new TrekRequest2D(null, false, aim).WithRate(rate));
+            Func<Vector2d, TrekSpeed, TrekSpeed>? selectRate = frame == 1 ? HoldAtCorner : null;
+            host.SelectGuidedSpeed = selectRate;
+            host.Simulate(new TrekRequest2D(null, false, aim).WithSpeed(rate));
 
-            var target = PlanarMovement.Simulate(motor, steering, rate, selectGuidedRate: selectRate).Target;
+            var target = PlanarMovement.Simulate(motor, steering, rate, selectGuidedSpeed: selectRate).Target;
             Assert.Equal(frame == 0 ? 0 : 2, samples);
             var rotation = side ? default : turn.Simulate(motor.Pose.RotationRadians, aim);
             var sign = side ? turn.Simulate(motor.Facing, aim) : default;
@@ -173,19 +173,19 @@ public sealed class PlanarRouteTests
         var motor = new NavMotor2D(world, Top.Mode, initial, capabilities: Top.Capabilities);
         Assert.Equal(NavigationGuideStatus.Success, steering.ApplyGuidedTrekRequest(Goal, Ground, PathAlgorithm.AStar, Budget));
         world.Simulate();
-        PlanarMovement.Simulate(motor, steering, TrekRate.Stationary);
+        PlanarMovement.Simulate(motor, steering, TrekSpeed.Stationary);
         steering.LateSimulate(initial);
         motor.LateSimulate(initial);
         world.LateSimulate();
 
         world.Simulate();
-        Assert.Throws<ArgumentException>(() => PlanarMovement.Simulate(motor, steering, selectGuidedRate: (_, _) =>
+        Assert.Throws<ArgumentException>(() => PlanarMovement.Simulate(motor, steering, selectGuidedSpeed: (_, _) =>
         {
             Assert.Throws<InvalidOperationException>(() => motor.RefreshSupport(initial));
             Assert.Throws<InvalidOperationException>(() => steering.LateSimulate(initial));
             Assert.Throws<InvalidOperationException>(steering.AbortStep);
             Assert.Throws<InvalidOperationException>(steering.Dispose);
-            return (TrekRate)255;
+            return TrekSpeed.FromUnitsPerSecond(-Fixed64.One);
         }));
         Assert.False(steering.HasPreparedStep);
         Assert.False(motor.HasPreparedMotion);

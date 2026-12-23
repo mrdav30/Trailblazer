@@ -20,7 +20,7 @@ public sealed class GravitasNavigator3DLifecycleTests
     {
         using var fixture = new GravitasNavigatorScenarioFixture(addWall: false);
         using GravitasNavigatorActor actor = fixture.CreateActor();
-        actor.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        actor.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
         fixture.Prepare(actor);
         fixture.Gravitas.LateSimulate();
         Vector3d before = actor.Navigator.Position;
@@ -63,7 +63,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         using var actor = fixture.CreateActor();
         var navigator = actor.Navigator;
         navigator.FaceMovement = false;
-        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
         fixture.Step(actor);
         Assert.NotEqual(navigator.LastPosition, navigator.Position);
 
@@ -74,7 +74,7 @@ public sealed class GravitasNavigator3DLifecycleTests
             fixture.Trailblazer.Reset();
             return true;
         };
-        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
         Assert.Throws<InvalidOperationException>(() => fixture.Prepare(actor));
         Assert.Equal(committed, actor.Body.PositionTransform.WorldPosition);
         Assert.False(navigator.Turning.IsTurnPrepared);
@@ -113,7 +113,7 @@ public sealed class GravitasNavigator3DLifecycleTests
     {
         using var world = new GravitasNavigatorScenarioFixture(addWall: false);
         using var actor = world.CreateActor();
-        actor.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+        actor.Navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
         world.Prepare(actor);
         Assert.Throws<InvalidOperationException>(actor.Navigator.LateSimulate);
         Assert.Equal(world.StartRoot, actor.Navigator.Position);
@@ -188,7 +188,7 @@ public sealed class GravitasNavigator3DLifecycleTests
         using GravitasNavigatorActor actor = fixture.CreateActor();
         int committedCellChanges = 0;
         actor.Navigator.CommittedCellChanged += _ => committedCellChanges++;
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekSpeed.Fast);
 
         fixture.Prepare(actor);
         var motor = actor.Navigator.Motor!;
@@ -212,7 +212,7 @@ public sealed class GravitasNavigator3DLifecycleTests
             addSupport: true);
         using GravitasNavigatorActor actor = fixture.CreateActor(
             carrierIdResolver: _ => 5);
-        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
+        actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekSpeed.Fast);
         fixture.Step(actor);
         actor.Navigator.Motor!.IsOnSolid.Should().BeTrue();
 
@@ -242,10 +242,10 @@ public sealed class GravitasNavigator3DLifecycleTests
         using GravitasNavigatorActor second = fixture.CreateActor(
             fixture.EndRoot,
             FixedQuaternion.FromDirection(Vector3d.Left));
-        first.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekRate.Fast);
+        first.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekSpeed.Fast);
         second.Navigator.ApplyGuidedTrekRequest(
             fixture.CreateQuery(fixture.EndFoot, fixture.StartFoot),
-            TrekRate.Fast);
+            TrekSpeed.Fast);
         int firstCellChanges = 0;
         int secondCellChanges = 0;
         first.Navigator.CommittedCellChanged += _ => firstCellChanges++;

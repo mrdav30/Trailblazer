@@ -14,7 +14,7 @@ public sealed class GripCommitTests
     {
         Medium = TraversalMedium.Solid, GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
     };
-    private static TrekRequest Grip => new() { IsRequestingClimb = true, Direction = Vector3d.Up, Rate = TrekRate.Fast };
+    private static TrekRequest Grip => new() { IsRequestingClimb = true, Direction = Vector3d.Up, Speed = TrekSpeed.Fast };
 
     private class Resolver : IClimbAffordanceResolver
     {
@@ -82,6 +82,37 @@ public sealed class GripCommitTests
         motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
         world.LateSimulate();
         Assert.True(motor.IsClimbing);
+    }
+
+    [Fact]
+    public void AnonymousGripSurvivesHasteExpiringAndUsesTheNextOrderImmediately()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var resolver = new Resolver { Id = null };
+        var motor = Create(world, resolver);
+        var climb = motor.Handler.Climb!;
+        climb.Speeds = new TrekSpeeds(Fixed64.One, Fixed64.Two, (Fixed64)3);
+        climb.ClimbStartTolerance = Fixed64.Zero;
+        climb.MaxClimbAcceleration = (Fixed64)512;
+        motor.Handler.Move.Speeds = default;
+        motor.SpeedMultiplier = Fixed64.Two;
+        var input = Grip;
+        input.Speed = TrekSpeed.Moderate;
+        world.Simulate();
+        var step = Prepare(motor, input);
+        Assert.Equal(Vector3d.Up * Fixed64.Quarter, step);
+        motor.LateSimulate(step, default, input.Rotation, Air);
+        world.LateSimulate();
+
+        resolver.Anchor = input.Origin = step;
+        motor.SpeedMultiplier = Fixed64.Half;
+        input.Speed = TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(3, 2));
+        world.Simulate();
+        var next = Prepare(motor, input);
+        Assert.True(motor.HasPendingClimb);
+        Assert.Equal(Vector3d.Up * Fixed64.FromFraction(3, 64), next);
+        motor.LateSimulate(step + next, step, input.Rotation, Air);
+        world.LateSimulate();
     }
 
     [Fact]
@@ -494,9 +525,9 @@ public sealed class GripCommitTests
         climb.ValidateActiveMantleWithHost = true;
         var direct = SerializationUtility.SerializeRecord(climb, memoryPack);
         var incomplete = SerializationUtility.RemovePayloadEntry(direct, memoryPack, "MantleTargetPosition");
-        climb.MaxClimbSpeed = (Fixed64)3;
+        climb.Speeds = TrekSpeeds.Uniform((Fixed64)3);
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(climb, incomplete, memoryPack));
-        Assert.Equal((Fixed64)3, climb.MaxClimbSpeed);
+        Assert.Equal((Fixed64)3, climb.Speeds.Fast);
         var active = climb.CreateActiveMantleState();
         Assert.Equal(Vector3d.Up, active.MantleTargetPosition);
         Assert.Equal(8, active.Lifetime);
@@ -588,6 +619,37 @@ public sealed class GripCommitTests
     }
 
     [Fact]
+    public void RetuningTheClimbPaceCanPauseAndResumeAPinnedExit()
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var motor = Create(world, new Resolver { Kind = ClimbAffordanceKind.Ledge, Exit = Vector3d.Up });
+        var climb = motor.Handler.Climb!;
+        Hold(world, motor);
+        world.Simulate();
+        Prepare(motor, Grip);
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+        Assert.True(climb.IsMantling);
+
+        var request = Grip;
+        request.Speed = TrekSpeed.Stationary;
+        var pace = climb.Speeds;
+        climb.Speeds = default;
+        world.Simulate();
+        Assert.Equal(default, Prepare(motor, request));
+        motor.LateSimulate(default, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+        Assert.True(climb.IsMantling);
+
+        climb.Speeds = pace;
+        world.Simulate();
+        var step = Prepare(motor, request);
+        Assert.True(step.Y > Fixed64.Zero);
+        motor.LateSimulate(step, default, FixedQuaternion.Identity, Air);
+        world.LateSimulate();
+    }
+
+    [Fact]
     public void ClimbAcceleratesFromAcceptedProgressAndRestartsAfterABlock()
     {
         using var world = TrailblazerWorldContext.CreateOwned();
@@ -622,10 +684,10 @@ public sealed class GripCommitTests
         Hold(world, motor);
         var climb = motor.Handler.Climb!;
         world.Simulate();
-        climb.MaxClimbSpeed = Fixed64.Zero;
+        climb.Speeds = TrekSpeeds.Uniform(Fixed64.Zero);
         Assert.Equal(default, Prepare(motor, Grip));
         motor.AbortTraversalFrame();
-        climb.MaxClimbSpeed = unit;
+        climb.Speeds = TrekSpeeds.Uniform(unit);
         climb.MaxClimbAcceleration = Fixed64.Zero;
         Assert.Equal(default, Prepare(motor, Grip));
         motor.AbortTraversalFrame();

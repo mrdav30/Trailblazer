@@ -73,6 +73,59 @@ public sealed class NavMotor2DWaterTests
     }
 
     [Fact]
+    public void OneModerateOrderTracksLandAndWaterPresetsAcrossEntryRetuneAndExit()
+    {
+        using var world = World();
+        var walk = new TrekSpeeds(Fixed64.One, Fixed64.Two, (Fixed64)3);
+        var swim = new TrekSpeeds((Fixed64)4, (Fixed64)10, (Fixed64)20);
+        var settings = NavigationMotorSettings2D.TopDownWithSpeeds(walk);
+        var water = WaterLocomotion2D.WithSpeeds(swim, (Fixed64)512, Fixed64.Zero);
+        var profile = new LocomotionProfile2D(settings).WithWater(water);
+        var motor = new NavMotor2D(world, NavigationMode2D.TopDown,
+            new NavigationMotionResult2D(default, NavigationSupportStatus.NotApplicable, water: Dry), profile, All);
+        var input = new TrekRequest2D(Vector2d.Right, false).WithSwim(Vector2d.Right).WithSpeed(TrekSpeed.Moderate);
+        var wet = NavigationWaterContact2D.TopDown();
+        Commit(input, wet, Fixed64.Two);
+        Commit(input, wet, (Fixed64)10);
+        motor.SpeedMultiplier = Fixed64.Half;
+        motor.SetLocomotionProfile(new LocomotionProfile2D(NavigationMotorSettings2D.TopDown((Fixed64)8)).WithWater(water));
+        Commit(input, wet, (Fixed64)5);
+        var escort = TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(7, 2));
+        Commit(input.WithSpeed(escort), Dry, Fixed64.FromFraction(7, 4));
+        Commit(input, Dry, Fixed64.Two);
+
+        void Commit(TrekRequest2D command, NavigationWaterContact2D accepted, Fixed64 expected)
+        {
+            world.Simulate();
+            var target = motor.Simulate(command).Target;
+            motor.LateSimulate(new NavigationMotionResult2D(target, NavigationSupportStatus.NotApplicable, water: accepted));
+            world.LateSimulate();
+            Assert.Equal(Vector2d.Right * expected, motor.Velocity);
+        }
+    }
+
+    [Theory]
+    [InlineData(NavigationMode2D.SideView)]
+    [InlineData(NavigationMode2D.TopDown)]
+    public void SwimSharesOneBudgetAcrossAxesBeforeDrag(NavigationMode2D mode)
+    {
+        using var world = World();
+        bool side = mode == NavigationMode2D.SideView;
+        var water = new WaterLocomotion2D((Fixed64)8, (Fixed64)512, Fixed64.Half, Fixed64.One);
+        var profile = new LocomotionProfile2D(side ? Settings : default).WithWater(water);
+        var status = side ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.NotApplicable;
+        var sample = side ? Deep : NavigationWaterContact2D.TopDown();
+        var motor = new NavMotor2D(world, mode, new NavigationMotionResult2D(default, status, water: sample), profile, All);
+        motor.SpeedMultiplier = Fixed64.Half;
+        world.Simulate();
+        var target = motor.Simulate(Swim(new Vector2d(1, 1))).Target;
+        motor.LateSimulate(new NavigationMotionResult2D(target, status, water: sample));
+        world.LateSimulate();
+        Assert.Equal(water.FrameVelocity.X, water.FrameVelocity.Y);
+        Assert.True((water.FrameVelocity.Magnitude - Fixed64.Two).Abs() < Fixed64.Epsilon);
+    }
+
+    [Fact]
     public void BreachWaitsForAcceptedExitAndStopsOnReturnToLiquid()
     {
         using var context = World();
@@ -144,12 +197,12 @@ public sealed class NavMotor2DWaterTests
         var pool = new TrekCondition { Medium = TraversalMedium.Liquid, SurfaceLevel = (Fixed64)10 };
         var spatial = new NavMotor(context, pool);
         var module = spatial.Handler.Water!;
-        module.MaxSwimSpeed = water.MaxSwimSpeed;
+        module.Speeds = water.Speeds;
         module.MaxWaterAcceleration = water.MaxSwimAcceleration;
         module.BuoyancyFactor = water.BuoyancyFactor;
         module.HoldBreathTime = water.HoldBreathTime;
-        spatial.Handler.Move.WaterDragFactor = water.WaterDragFactor;
-        var request = new TrekRequest { IsRequestingSwim = true, Rate = TrekRate.Fast, Direction = Vector3d.Up };
+        spatial.Handler.Water!.WaterDragFactor = water.WaterDragFactor;
+        var request = new TrekRequest { IsRequestingSwim = true, Speed = TrekSpeed.Fast, Direction = Vector3d.Up };
         context.Simulate();
         Assert.True(spatial.Simulate(request, out var motion, out _, out _));
         spatial.LateSimulate(motion, default, request.Rotation, pool);
@@ -157,7 +210,7 @@ public sealed class NavMotor2DWaterTests
         Assert.Equal(water.FrameVelocity.Y, spatial.Handler.Move.FrameVelocity.Y);
         Assert.Equal(water.UnderwaterTimer, module.UnderwaterTimer);
         Assert.True(module.IsDrowning);
-        Assert.Equal(Fixed64.Zero, spatial.MaxHoritzontalSpeedInDirection(Vector3d.Zero, TrekRate.Fast));
+        Assert.Equal(Fixed64.Zero, spatial.GetHorizontalTargetSpeed(Vector3d.Zero, TrekSpeed.Fast));
 
         var level = NavigationWaterContact2D.SideView(planar.Pose.Center.Y);
         planar.RefreshSupport(Result(planar.Pose, level));

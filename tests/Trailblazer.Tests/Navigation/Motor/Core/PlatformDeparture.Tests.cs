@@ -190,7 +190,7 @@ public sealed class PlatformDepartureTests
         move.Speeds = TrekSpeeds.FromMaximum(Fixed64.Two);
         move.MaxSidewaysSpeed = Fixed64.Two;
         motor.Handler.Jump!.JumpControlMultiplier = Fixed64.One;
-        var request = new TrekRequest { Direction = Vector3d.Left, Rate = TrekRate.Fast };
+        var request = new TrekRequest { Direction = Vector3d.Left, Speed = TrekSpeed.Fast };
         world.Simulate();
         motor.Simulate(request, out var step, out var carry, out _);
         Assert.Equal(Vector3d.Zero, carry);
@@ -601,7 +601,7 @@ public sealed class PlatformDepartureTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = Attach(world, Shift + Vector3d.Forward);
         world.Simulate();
-        var request = new TrekRequest { IsRequestingJump = true, Direction = Vector3d.Right, Rate = TrekRate.Fast };
+        var request = new TrekRequest { IsRequestingJump = true, Direction = Vector3d.Right, Speed = TrekSpeed.Fast };
         motor.Simulate(request, out var step, out var carry, out _);
         Assert.True(step.X > Fixed64.Zero);
         step.X = Fixed64.Zero;
@@ -617,7 +617,7 @@ public sealed class PlatformDepartureTests
         using var world = TrailblazerWorldContext.CreateOwned();
         var motor = Attach(world, Shift + Vector3d.Forward);
         world.Simulate();
-        var request = new TrekRequest { IsRequestingJump = true, Direction = Vector3d.Forward, Rate = TrekRate.Fast };
+        var request = new TrekRequest { IsRequestingJump = true, Direction = Vector3d.Forward, Speed = TrekSpeed.Fast };
         motor.Simulate(request, out var step, out var carry, out _);
         Assert.True(step.Z > Fixed64.Zero);
         step.Z = Fixed64.Zero;

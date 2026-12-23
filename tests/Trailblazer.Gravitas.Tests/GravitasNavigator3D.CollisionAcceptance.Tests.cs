@@ -4,6 +4,7 @@ using Gravitas.Colliders;
 using Gravitas.Support;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Xunit;
 
 namespace Trailblazer.Gravitas.Tests;
@@ -39,7 +40,7 @@ public sealed class GravitasNavigator3DCollisionAcceptanceTests
         var trace = new Vector3d[64];
         for (int frame = 0; frame < 32; frame++)
         {
-            actor.Navigator.ApplyInputTrekRequest(direction: Vector3d.Right * (Fixed64)direction, rate: TrekRate.Fast);
+            actor.Navigator.ApplyInputTrekRequest(direction: Vector3d.Right * (Fixed64)direction, speed: TrekSpeed.Fast);
             fixture.Step(actor);
             actor.Navigator.Position.Should().Be(actor.Body.Position3d);
             actor.Navigator.Motor!.IsOnSolid.Should().BeTrue();

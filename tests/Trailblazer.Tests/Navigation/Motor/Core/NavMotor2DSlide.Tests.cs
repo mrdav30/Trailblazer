@@ -33,7 +33,7 @@ public sealed class NavMotor2DSlideTests
         Step(context, motor, ramp);
         AssertVelocity(motor, new Vector2d(3 * direction, -4));
         Assert.Equal(Vector2d.Right, motor.Facing);
-        Step(context, motor, ramp, input.WithRate(TrekRate.Stationary));
+        Step(context, motor, ramp, input.WithSpeed(TrekSpeed.Stationary));
         AssertVelocity(motor, new Vector2d(3 * direction, -4));
         Step(context, motor, ramp, input);
         AssertVelocity(motor, new Vector2d(3 * direction, -4) * (Fixed64.One + Fixed64.Half));
@@ -56,6 +56,31 @@ public sealed class NavMotor2DSlideTests
         motor.SetLocomotionProfile(profile.WithSlide(new SlideLocomotion2D((Fixed64)5, Fixed64.One)));
         Step(context, motor, ramp, new TrekRequest2D(-downhill, false));
         Assert.Equal(Vector2d.Zero, motor.Velocity);
+    }
+
+    [Fact]
+    public void VoluntarySlideControlScalesToTheSelectedFractionAndSaturatesAtFullInput()
+    {
+        using var context = CreateContext();
+        var ramp = Ramp(1);
+        var motor = Create(context, Profile(), ramp);
+        var input = new TrekRequest2D(Vector2d.Right, false).WithSpeed(TrekSpeed.FromUnitsPerSecond(Fixed64.One));
+        var downhill = new Vector2d(3, -4);
+        motor.SpeedMultiplier = Fixed64.Half;
+        Step(context, motor, ramp, input);
+        AssertVelocity(motor, downhill * Fixed64.FromFraction(9, 8));
+        motor.SpeedMultiplier = (Fixed64)3;
+        Step(context, motor, ramp, input);
+        AssertVelocity(motor, downhill * Fixed64.FromFraction(3, 2));
+        motor.SpeedMultiplier = Fixed64.Zero;
+        Step(context, motor, ramp, input);
+        AssertVelocity(motor, downhill);
+        motor.SpeedMultiplier = Fixed64.One;
+        var stopped = new LocomotionProfile2D(NavigationMotorSettings2D.SideView(default))
+            .WithSlide(new SlideLocomotion2D((Fixed64)5));
+        motor.SetLocomotionProfile(stopped);
+        Step(context, motor, ramp, input);
+        AssertVelocity(motor, downhill);
     }
 
     [Fact]

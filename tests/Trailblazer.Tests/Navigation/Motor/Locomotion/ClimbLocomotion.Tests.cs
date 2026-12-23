@@ -84,7 +84,7 @@ public sealed class ClimbLocomotionTests : IDisposable
         var source = new ClimbLocomotion
         {
             CanClimb = false,
-            MaxClimbSpeed = (Fixed64)2,
+            Speeds = TrekSpeeds.Uniform((Fixed64)2),
             MaxClimbAcceleration = (Fixed64)9,
             GravityCompensationWhileClimbing = (Fixed64)0.75f,
             ClimbStartTolerance = (Fixed64)0.25f,
@@ -105,7 +105,7 @@ public sealed class ClimbLocomotionTests : IDisposable
         SerializationUtility.PopulateRecord(target, SerializationUtility.SerializeRecord(source, useMemoryPack), useMemoryPack);
 
         target.CanClimb.Should().BeFalse();
-        target.MaxClimbSpeed.Should().Be((Fixed64)2);
+        target.Speeds.Fast.Should().Be((Fixed64)2);
         target.MaxClimbAcceleration.Should().Be((Fixed64)9);
         target.GravityCompensationWhileClimbing.Should().Be((Fixed64)0.75f);
         target.ClimbStartTolerance.Should().Be((Fixed64)0.25f);
@@ -199,11 +199,11 @@ public sealed class ClimbLocomotionTests : IDisposable
 
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
         agent.Motor.Events.OnStartClimb = _ => startedCount++;
-        agent.Motor.Handler.Climb!.MaxClimbSpeed = (Fixed64)3;
+        agent.Motor.Handler.Climb!.Speeds = TrekSpeeds.Uniform((Fixed64)3);
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Up;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -220,7 +220,7 @@ public sealed class ClimbLocomotionTests : IDisposable
         var motor = agent.Motor;
         motor.Handler.Climb!.ClimbResolver = new MutableClimbResolver { Snapshot = CreateLadderSnapshot() };
         motor.Handler.Fly!.CanFly = true;
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Stationary);
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekSpeed.Stationary);
         Assert.True(motor.IsClimbing);
 
         var prior = agent.Position.Y;
@@ -251,12 +251,12 @@ public sealed class ClimbLocomotionTests : IDisposable
 
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
         agent.Motor.Events.OnStartClimb = _ => startedCount++;
-        agent.Motor.Handler.Climb!.MaxClimbSpeed = (Fixed64)3;
+        agent.Motor.Handler.Climb!.Speeds = TrekSpeeds.Uniform((Fixed64)3);
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         Fixed64 firstHeight = agent.Position.Y;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Position.Y.Should().BeGreaterThan(firstHeight);
@@ -271,9 +271,9 @@ public sealed class ClimbLocomotionTests : IDisposable
         {
             Snapshot = CreateSurfaceSnapshot(allowLateralTraverse: true)
         };
-        agent.Motor.Handler.Climb!.MaxClimbSpeed = (Fixed64)3;
+        agent.Motor.Handler.Climb!.Speeds = TrekSpeeds.Uniform((Fixed64)3);
 
-        SimulateClimbFrame(agent, Vector3d.Right, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Right, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Position.X.Should().BeGreaterThan(Fixed64.Zero);
@@ -288,9 +288,9 @@ public sealed class ClimbLocomotionTests : IDisposable
         {
             Snapshot = CreateSurfaceSnapshot(allowLateralTraverse: false)
         };
-        agent.Motor.Handler.Climb!.MaxClimbSpeed = (Fixed64)3;
+        agent.Motor.Handler.Climb!.Speeds = TrekSpeeds.Uniform((Fixed64)3);
 
-        SimulateClimbFrame(agent, Vector3d.Right, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Right, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Position.X.Should().Be(Fixed64.Zero);
@@ -307,9 +307,9 @@ public sealed class ClimbLocomotionTests : IDisposable
         int startedCount = 0;
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
         agent.Motor.Events.OnStartClimb = _ => startedCount++;
-        agent.Motor.Handler.Climb!.MaxClimbSpeed = (Fixed64)3;
+        agent.Motor.Handler.Climb!.Speeds = TrekSpeeds.Uniform((Fixed64)3);
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         resolver.Snapshot = CreateSurfaceSnapshot(
             allowLateralTraverse: true,
@@ -318,7 +318,7 @@ public sealed class ClimbLocomotionTests : IDisposable
             upDirection: new Vector3d((Fixed64)0.1f, Fixed64.One, Fixed64.Zero).Normalized,
             affordanceId: null);
 
-        SimulateClimbFrame(agent, Vector3d.Up + Vector3d.Right, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up + Vector3d.Right, TrekSpeed.Fast);
 
         resolver.Snapshot = CreateSurfaceSnapshot(
             allowLateralTraverse: true,
@@ -327,7 +327,7 @@ public sealed class ClimbLocomotionTests : IDisposable
             upDirection: new Vector3d((Fixed64)0.15f, Fixed64.One, Fixed64.Zero).Normalized,
             affordanceId: null);
 
-        SimulateClimbFrame(agent, Vector3d.Up + Vector3d.Right, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up + Vector3d.Right, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Position.Y.Should().BeGreaterThan(Fixed64.Zero);
@@ -343,9 +343,9 @@ public sealed class ClimbLocomotionTests : IDisposable
         {
             Snapshot = CreateLadderSnapshot(allowDescent: false)
         };
-        agent.Motor.Handler.Climb!.MaxClimbSpeed = (Fixed64)3;
+        agent.Motor.Handler.Climb!.Speeds = TrekSpeeds.Uniform((Fixed64)3);
 
-        SimulateClimbFrame(agent, Vector3d.Down, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Down, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Position.Y.Should().Be((Fixed64)2);
@@ -363,7 +363,7 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
         agent.Motor.Events.OnClimbSlip = () => slipCount++;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         resolver.Snapshot = CreateSurfaceSnapshot(
             allowLateralTraverse: true,
@@ -372,7 +372,7 @@ public sealed class ClimbLocomotionTests : IDisposable
             upDirection: Vector3d.Up,
             affordanceId: null);
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeFalse();
         slipCount.Should().Be(1);
@@ -387,7 +387,7 @@ public sealed class ClimbLocomotionTests : IDisposable
             Snapshot = CreateLadderSnapshot(canStartClimb: false)
         };
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeFalse();
         agent.Position.Y.Should().Be(Fixed64.Zero);
@@ -405,12 +405,12 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
         agent.Motor.Events.OnClimbSlip = () => slipCount++;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         resolver.Snapshot = CreateSurfaceSnapshot(
             allowLateralTraverse: true,
             canContinueClimb: false);
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeFalse();
         slipCount.Should().Be(1);
@@ -432,7 +432,7 @@ public sealed class ClimbLocomotionTests : IDisposable
         };
 
         TestWorld.Context.Simulate();
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -450,11 +450,11 @@ public sealed class ClimbLocomotionTests : IDisposable
             Snapshot = CreateSurfaceSnapshot(allowLateralTraverse: true)
         };
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingClimb = false;
         agent.Simulate();
 
@@ -475,11 +475,11 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Events.OnStopClimb = () => stoppedCount++;
         agent.Motor.Events.OnClimbSlip = () => slippedCount++;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Up;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingClimb = false;
         agent.Simulate();
 
@@ -503,14 +503,14 @@ public sealed class ClimbLocomotionTests : IDisposable
         int slippedCount = 0;
         agent.Motor.Events.OnStopClimb = () => stoppedCount++;
         agent.Motor.Events.OnClimbSlip = () => slippedCount++;
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.FrameCondition.Medium = medium;
         agent.FrameCondition.SurfaceLevel = Fixed64.One;
         agent.FrameCondition.GroundState = null;
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Up;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -534,10 +534,10 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Events.OnStopClimb = () => stoppedCount++;
         agent.Motor.Events.OnClimbSlip = () => slippedCount++;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         resolver.Resolve = false;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeFalse();
         stoppedCount.Should().Be(1);
@@ -555,8 +555,8 @@ public sealed class ClimbLocomotionTests : IDisposable
         int mantleCount = 0;
         agent.Motor.Events.OnStartMantle = () => mantleCount++;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.Handler.Climb!.IsMantling.Should().BeTrue();
         agent.Motor.Handler.Climb.MantleTargetPosition.Should().Be(new Vector3d(0, 2, 0));
@@ -572,8 +572,8 @@ public sealed class ClimbLocomotionTests : IDisposable
             Snapshot = CreateLedgeSnapshot()
         };
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.FrameCondition.Medium = TraversalMedium.Solid;
         agent.FrameCondition.SurfaceLevel = agent.Position.Y;
@@ -582,7 +582,7 @@ public sealed class ClimbLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -604,8 +604,8 @@ public sealed class ClimbLocomotionTests : IDisposable
         int slipCount = 0;
         agent.Motor.Events.OnClimbSlip = () => slipCount++;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.FrameCondition.Medium = medium;
         agent.FrameCondition.SurfaceLevel = (Fixed64)10;
@@ -613,7 +613,7 @@ public sealed class ClimbLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -635,12 +635,12 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Events.OnClimbSlip = () => slipCount++;
         agent.Motor.Handler.Climb!.ValidateActiveMantleWithHost = false;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -664,9 +664,9 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Events.OnClimbSlip = () => slipCount++;
         agent.Motor.Handler.Climb!.ValidateActiveMantleWithHost = true;
 
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Stationary);
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekSpeed.Stationary);
         TestWorld.Context.Simulate();
-        var request = new TrekRequest { IsRequestingClimb = true, Rate = TrekRate.Fast, Direction = Vector3d.Up };
+        var request = new TrekRequest { IsRequestingClimb = true, Speed = TrekSpeed.Fast, Direction = Vector3d.Up };
         agent.Motor.Simulate(request, out var step, out _, out _).Should().BeTrue();
         Assert.False(agent.Motor.HasPendingClimb);
         Assert.True(agent.Motor.IsClimbing);
@@ -691,12 +691,12 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
         agent.Motor.Handler.Climb!.ValidateActiveMantleWithHost = true;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -725,8 +725,8 @@ public sealed class ClimbLocomotionTests : IDisposable
         agent.Motor.Events.OnClimbSlip = () => slipCount++;
         agent.Motor.Handler.Climb!.ValidateActiveMantleWithHost = true;
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.FrameCondition.Medium = TraversalMedium.Solid;
         agent.FrameCondition.SurfaceLevel = agent.Position.Y;
@@ -735,7 +735,7 @@ public sealed class ClimbLocomotionTests : IDisposable
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
 
@@ -755,7 +755,7 @@ public sealed class ClimbLocomotionTests : IDisposable
         motor.Handler.Climb!.ClimbResolver = new MutableClimbResolver { Snapshot = CreateLadderSnapshot() };
         var jump = TestRequire.NotNull(motor.Handler.Jump);
         jump.PerpendicularJumpAmount = horizontal ? Fixed64.One : Fixed64.Zero;
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekSpeed.Fast);
         TestWorld.Context.LateSimulate();
         int stops = 0, starts = 0;
         motor.Events.OnStopClimb = () =>
@@ -801,7 +801,7 @@ public sealed class ClimbLocomotionTests : IDisposable
         var agent = CreateClimbingAgent();
         var motor = agent.Motor;
         motor.Handler.Climb!.ClimbResolver = new MutableClimbResolver { Snapshot = CreateLadderSnapshot() };
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekSpeed.Fast);
         TestWorld.Context.LateSimulate();
         int stops = 0, starts = 0;
         motor.Events.OnStopClimb = () => stops++;
@@ -827,11 +827,11 @@ public sealed class ClimbLocomotionTests : IDisposable
             Snapshot = CreateLedgeSnapshot(allowDetachJump: true)
         };
 
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekSpeed.Fast);
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.FrameRequest.IsRequestingJump = true;
         agent.Simulate();
@@ -853,7 +853,7 @@ public sealed class ClimbLocomotionTests : IDisposable
                 upDirection: Vector3d.Up)
         };
 
-        SimulateClimbFrame(agent, Vector3d.Right, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Right, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Position.X.Should().BeGreaterThan(Fixed64.Zero);
@@ -866,12 +866,12 @@ public sealed class ClimbLocomotionTests : IDisposable
         var agent = CreateClimbingAgent();
         var resolver = new MutableClimbResolver { Snapshot = CreateLedgeSnapshot() };
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         Assert.True(agent.Motor.Handler.Climb.IsMantling);
         resolver.Snapshot = new ClimbAffordanceSnapshot(ClimbAffordanceKind.Ledge,
             default, Vector3d.Backward, Vector3d.Up, affordanceId: 3);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         Assert.False(agent.Motor.IsClimbing);
     }
 
@@ -903,11 +903,11 @@ public sealed class ClimbLocomotionTests : IDisposable
             allowMantle: allowMantle,
             mantleTargetPosition: target);
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         SimulateClimbFrame(
             agent,
             Vector3d.Up,
-            missingInput == 3 ? TrekRate.Stationary : TrekRate.Fast);
+            missingInput == 3 ? TrekSpeed.Stationary : TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Motor.Handler.Climb.IsMantling.Should().BeFalse();
@@ -921,8 +921,8 @@ public sealed class ClimbLocomotionTests : IDisposable
         climb.ValidateActiveMantleWithHost = true;
         climb.ClimbResolver = new MutableClimbResolver { Snapshot = CreateLedgeSnapshot() };
 
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Stationary);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekSpeed.Stationary);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         climb.IsClimbing.Should().BeFalse();
         climb.IsMantling.Should().BeFalse();
@@ -944,8 +944,8 @@ public sealed class ClimbLocomotionTests : IDisposable
         int slips = 0;
         agent.Motor.Events.OnClimbSlip = () => slips++;
 
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Stationary);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Zero, TrekSpeed.Stationary);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         climb.IsClimbing.Should().BeFalse();
         climb.IsMantling.Should().BeFalse();
@@ -962,7 +962,7 @@ public sealed class ClimbLocomotionTests : IDisposable
             Snapshot = CreateSurfaceSnapshot(allowLateralTraverse: true, affordanceId: null)
         };
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         resolver.Snapshot = new ClimbAffordanceSnapshot(
             ClimbAffordanceKind.Ladder,
             Vector3d.Zero,
@@ -970,7 +970,7 @@ public sealed class ClimbLocomotionTests : IDisposable
             Vector3d.Up,
             affordanceId: null);
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeFalse();
     }
@@ -984,13 +984,13 @@ public sealed class ClimbLocomotionTests : IDisposable
             Snapshot = CreateSurfaceSnapshot(allowLateralTraverse: true, affordanceId: null)
         };
         agent.Motor.Handler.Climb!.ClimbResolver = resolver;
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
         resolver.Snapshot = CreateSurfaceSnapshot(
             allowLateralTraverse: true,
             upDirection: Vector3d.Down,
             affordanceId: null);
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeFalse();
     }
@@ -1003,11 +1003,11 @@ public sealed class ClimbLocomotionTests : IDisposable
         {
             Snapshot = CreateLadderSnapshot(allowDetachJump: false)
         };
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = Vector3d.Up;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.FrameRequest.IsRequestingJump = true;
         agent.Simulate();
@@ -1030,7 +1030,7 @@ public sealed class ClimbLocomotionTests : IDisposable
             Snapshot = CreateLadderSnapshot()
         };
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.IsClimbing.Should().BeTrue();
         agent.Motor.Handler.Jump.Should().BeNull();
@@ -1055,8 +1055,8 @@ public sealed class ClimbLocomotionTests : IDisposable
                 mantleTargetPosition: new Vector3d(0, 2, 0))
         };
 
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
-        SimulateClimbFrame(agent, Vector3d.Up, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
 
         agent.Motor.Handler.Climb!.IsMantling.Should().BeTrue();
     }
@@ -1075,12 +1075,13 @@ public sealed class ClimbLocomotionTests : IDisposable
                 affordanceId: 1,
                 allowDetachJump: true)
         };
-        SimulateClimbFrame(agent, Vector3d.Zero, TrekRate.Fast);
+        SimulateClimbFrame(agent, Vector3d.Up, TrekSpeed.Fast);
+        agent.Position.Y.Should().BeGreaterThan(Fixed64.Zero);
         int jumpEvents = 0;
         agent.Motor.Events.OnStartJump += _ => jumpEvents++;
 
         TestWorld.Context.Simulate();
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.FrameRequest.IsRequestingJump = true;
         agent.Simulate();
@@ -1101,11 +1102,11 @@ public sealed class ClimbLocomotionTests : IDisposable
         return agent;
     }
 
-    private static void SimulateClimbFrame(MockMotorAgent agent, Vector3d direction, TrekRate rate)
+    private static void SimulateClimbFrame(MockMotorAgent agent, Vector3d direction, TrekSpeed rate)
     {
         TestWorld.Context.Simulate();
         agent.FrameRequest.Direction = direction;
-        agent.FrameRequest.Rate = rate;
+        agent.FrameRequest.Speed = rate;
         agent.FrameRequest.IsRequestingClimb = true;
         agent.Simulate();
     }

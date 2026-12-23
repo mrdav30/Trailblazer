@@ -136,7 +136,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
             FootPosition = Vector3d.Zero,
             Rotation = FixedQuaternion.Identity,
             Direction = Vector3d.Right,
-            Rate = TrekRate.Moderate
+            Speed = TrekSpeed.Moderate
         };
 
         motor.Simulate(
@@ -265,42 +265,40 @@ public sealed class NavMotorLifecycleTests : IDisposable
     {
         var groundedAgent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Solid);
         groundedAgent.Motor.Handler.Move.MaxSidewaysSpeed = Fixed64.One;
-        groundedAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Stationary)
+        groundedAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Stationary)
             .Should().Be(Fixed64.Zero);
         groundedAgent.Motor.Handler.Move.MaxBackwardsSpeed = Fixed64.One;
-        groundedAgent.Motor.MaxHoritzontalSpeedInDirection(-Vector3d.Forward, TrekRate.Stationary)
+        groundedAgent.Motor.GetHorizontalTargetSpeed(-Vector3d.Forward, TrekSpeed.Stationary)
             .Should().Be(Fixed64.Zero);
-        groundedAgent.Motor.MaxHoritzontalSpeedInDirection(-Vector3d.Forward, (TrekRate)byte.MaxValue)
-            .Should().Be(Fixed64.Zero);
-        groundedAgent.Motor.MaxHoritzontalSpeedInDirection(-Vector3d.Forward, TrekRate.Slow)
-            .Should().Be(Fixed64.One);
+        groundedAgent.Motor.GetHorizontalTargetSpeed(-Vector3d.Forward, TrekSpeed.Slow)
+            .Should().Be(groundedAgent.Motor.Handler.Move.Speeds.Slow);
 
         var airborneAgent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Gas);
         airborneAgent.Motor.Handler.Move.MaxSidewaysSpeed = (Fixed64)2;
-        airborneAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Slow)
-            .Should().Be((Fixed64)2);
+        airborneAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Slow)
+            .Should().Be(airborneAgent.Motor.Handler.Move.Speeds.Slow);
 
         var flyingAgent = MockMotorAgentTestFactory.CreateMockAgent(startingMedium: TraversalMedium.Gas);
         flyingAgent.Motor.Handler.Fly!.IsFlying = true;
         flyingAgent.Motor.Handler.Fly.CanFly = false;
-        flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Slow)
+        flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Slow)
             .Should().Be(Fixed64.Zero);
 
         flyingAgent.Motor.Handler.Fly.CanFly = true;
-        flyingAgent.Motor.Handler.Fly.MaxFlySpeed = (Fixed64)3;
-        flyingAgent.Motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)3);
-        flyingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, (TrekRate)byte.MaxValue)
-            .Should().Be(Fixed64.Zero);
+        flyingAgent.Motor.Handler.Fly.Speeds = TrekSpeeds.FromMaximum((Fixed64)3);
+        flyingAgent.Motor.Handler.Move.Speeds = default;
+        flyingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.FromUnitsPerSecond(Fixed64.MaxValue))
+            .Should().Be((Fixed64)3);
     }
 
     [Fact]
-    public void HorizontalSpeedAndTraversal_ShouldRejectUnknownRatesAndUnfinalizedFrames()
+    public void StationarySwimTuningAndUnfinalizedTraversalPreserveTheirGuards()
     {
         var swimmingAgent = MockMotorAgentTestFactory.CreateWaterAgent();
         swimmingAgent.Motor.Handler.Water!.IsSwimming = true;
         swimmingAgent.Motor.Handler.Water!.MaxSwimSidewaysSpeed = Fixed64.One;
-        swimmingAgent.Motor.Handler.Water.MaxSwimSpeed = Fixed64.Zero;
-        swimmingAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate)
+        swimmingAgent.Motor.Handler.Water.Speeds = TrekSpeeds.FromMaximum(Fixed64.Zero);
+        swimmingAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate)
             .Should().Be(Fixed64.Zero);
 
         var fallbackProfileAgent = MockMotorAgentTestFactory.CreateMockAgent(
@@ -766,7 +764,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         disabledFlightAgent.Motor.Handler.Fly!.IsEnabled = false;
         disabledFlightAgent.Motor.Handler.Fly.IsFlying = true;
 
-        disabledFlightAgent.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate)
+        disabledFlightAgent.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate)
             .Should().Be(Fixed64.Zero);
     }
 
@@ -779,7 +777,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
             surfaceLevel: -(Fixed64)100);
         agent.Motor.Handler.Fall.IsFalling = true;
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingFlight = true;
 
         TestWorld.Context.Simulate();
@@ -799,7 +797,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         agent.Motor.Handler.Slide!.IsSliding = true;
         agent.Motor.Handler.IsInControl = false;
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingFlight = true;
 
         TestWorld.Context.Simulate();
@@ -915,9 +913,9 @@ public sealed class NavMotorLifecycleTests : IDisposable
         var agent = MockMotorAgentTestFactory.CreateMockAgent(
             startPosition: start,
             startingMedium: TraversalMedium.Gas);
-        agent.Motor.Handler.Move.Speeds = new TrekSpeeds(Fixed64.Zero, Fixed64.Quarter, (Fixed64)4);
+        agent.Motor.Handler.Fly!.Speeds = new TrekSpeeds(Fixed64.Zero, Fixed64.Quarter, (Fixed64)4);
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Slow;
+        agent.FrameRequest.Speed = TrekSpeed.Slow;
         agent.FrameRequest.IsRequestingFlight = true;
 
         TestWorld.Context.Simulate();
@@ -938,7 +936,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         FlyLocomotion fly = TestRequire.NotNull(agent.Motor.Handler.Fly);
         fly.MaxAscendSpeed = (Fixed64)3;
         agent.FrameRequest.Direction = Vector3d.Up;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
         agent.FrameRequest.IsRequestingFlight = true;
 
         TestWorld.Context.Simulate();
@@ -966,9 +964,9 @@ public sealed class NavMotorLifecycleTests : IDisposable
         slopedAgent.Motor.Handler.Platform.FramePlatformVelocity = Vector3d.Forward * (Fixed64)2;
         flatAgent.Motor.Handler.Platform.FramePlatformVelocity = Vector3d.Forward * (Fixed64)2;
         slopedAgent.FrameRequest.Direction = Vector3d.Backward;
-        slopedAgent.FrameRequest.Rate = TrekRate.Slow;
+        slopedAgent.FrameRequest.Speed = TrekSpeed.Slow;
         flatAgent.FrameRequest.Direction = Vector3d.Backward;
-        flatAgent.FrameRequest.Rate = TrekRate.Slow;
+        flatAgent.FrameRequest.Speed = TrekSpeed.Slow;
 
         slopedAgent.Motor.Simulate(
                 slopedAgent.FrameRequest,
@@ -1003,7 +1001,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
         agent.FrameRequest.FootPosition = agent.GetFootPosition();
         agent.FrameRequest.Rotation = agent.Rotation;
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
 
         agent.Motor.Simulate(agent.FrameRequest, out Vector3d locomotionDisplacement, out _, out _)
             .Should().BeTrue();
@@ -1021,7 +1019,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
             startPosition: start,
             startingMedium: TraversalMedium.Unknown);
         agent.FrameRequest.Direction = Vector3d.Right;
-        agent.FrameRequest.Rate = TrekRate.Fast;
+        agent.FrameRequest.Speed = TrekSpeed.Fast;
 
         TestWorld.Context.Simulate();
         agent.Simulate();
@@ -1058,7 +1056,7 @@ public sealed class NavMotorLifecycleTests : IDisposable
     private static void OpenTraversal(MockMotorAgent agent)
     {
         agent.FrameRequest.Direction = Vector3d.Zero;
-        agent.FrameRequest.Rate = TrekRate.Stationary;
+        agent.FrameRequest.Speed = TrekSpeed.Stationary;
         agent.FrameRequest.Origin = agent.Position;
         agent.FrameRequest.FootPosition = agent.GetFootPosition();
         agent.FrameRequest.Rotation = agent.Rotation;

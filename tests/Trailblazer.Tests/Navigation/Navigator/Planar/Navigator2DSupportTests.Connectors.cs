@@ -39,7 +39,7 @@ public sealed partial class Navigator2DSupportTests
 
         // A stationary rider gets the same proved heading without consuming the connector.
         context.Simulate();
-        host.Simulate(default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        host.Simulate(default(TrekRequest2D).WithSpeed(TrekSpeed.Stationary));
         Assert.Equal(moved, host.Request.Target.Center);
         Assert.Equal(-moved, host.Steering!.PreparedHeading);
         host.Accept(moved, Ground);
@@ -114,7 +114,7 @@ public sealed partial class Navigator2DSupportTests
         try
         {
             ExhaustCapacity();
-            Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
+            Step(context, host, default(TrekRequest2D).WithSpeed(TrekSpeed.Stationary));
             host.Facing.Should().Be(Vector2d.Right);
             host.Pose.Center.Should().Be(moved);
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.CapacityExceeded);
@@ -167,7 +167,7 @@ public sealed partial class Navigator2DSupportTests
         using var host = new Host(context);
         StartMovedSideViewConnector(context, host, Vector2d.Zero, Vector2d.Right * Fixed64.FromFraction(1, 8));
         // Only a fresh connector proof can turn the actor toward the anchor at rest.
-        Step(context, host, default(TrekRequest2D).WithRate(TrekRate.Stationary));
+        Step(context, host, default(TrekRequest2D).WithSpeed(TrekSpeed.Stationary));
         host.Facing.Should().Be(-Vector2d.Right);
         context.Simulate();
         host.Simulate();

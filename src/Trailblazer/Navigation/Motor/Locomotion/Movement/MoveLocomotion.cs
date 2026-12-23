@@ -79,11 +79,6 @@ public class MoveLocomotion : LocomotionModule
     /// </summary>
     public static readonly Fixed64 DefaultSlopeLimit = Fixed64.FromRaw(0x2D00000000L); // 45f;
 
-    /// <summary>
-    /// The default passive drag factor applied while moving through water.
-    /// </summary>
-    public static readonly Fixed64 DefaultWaterDragFactor = Fixed64.FromRaw(0x10000000L); // ~0.0625
-
     #endregion
 
     #region Configuration State
@@ -117,15 +112,27 @@ public class MoveLocomotion : LocomotionModule
         }
     }
 
+    private Fixed64 _maxSidewaysSpeed = DefaultMaxSidewaysSpeed;
+
     /// <summary>
     /// The maximum sideways speed. Zero disables strafing while preserving forward and backward input.
     /// </summary>
-    public Fixed64 MaxSidewaysSpeed = DefaultMaxSidewaysSpeed;
+    public Fixed64 MaxSidewaysSpeed
+    {
+        get => _maxSidewaysSpeed;
+        set => SetAxisLimit(ref _maxSidewaysSpeed, value);
+    }
+
+    private Fixed64 _maxBackwardsSpeed = DefaultMaxBackwardsSpeed;
 
     /// <summary>
     /// The maximum speed when moving backward.
     /// </summary>
-    public Fixed64 MaxBackwardsSpeed = DefaultMaxBackwardsSpeed;
+    public Fixed64 MaxBackwardsSpeed
+    {
+        get => _maxBackwardsSpeed;
+        set => SetAxisLimit(ref _maxBackwardsSpeed, value);
+    }
 
     /// <summary>
     /// The maximum acceleration when moving on the ground.
@@ -137,11 +144,6 @@ public class MoveLocomotion : LocomotionModule
     /// The maximum acceleration when moving in the air.
     /// </summary>
     public Fixed64 MaxAirAcceleration = DefaultMaxAirAcceleration;
-
-    /// <summary>
-    /// A global multiplier applied to movement speed.
-    /// </summary>
-    public Fixed64 MoveSpeedMultiplier = Fixed64.One;
 
     /// <summary>
     /// Determines whether movement speed is adjusted based on the slope of the terrain.
@@ -157,11 +159,6 @@ public class MoveLocomotion : LocomotionModule
     /// The slope angle threshold at which a surface becomes too steep for normal movement control.
     /// </summary>
     public Fixed64 SlopeLimit = DefaultSlopeLimit;
-
-    /// <summary>
-    /// Passive drag applied whenever the motor is in water, even if the water locomotion is absent or inactive.
-    /// </summary>
-    public Fixed64 WaterDragFactor = DefaultWaterDragFactor;
 
     #endregion
 
@@ -196,22 +193,18 @@ public class MoveLocomotion : LocomotionModule
         var backwards = MaxBackwardsSpeed;
         var ground = MaxGroundAcceleration;
         var air = MaxAirAcceleration;
-        var multiplier = MoveSpeedMultiplier;
         var modifyOnSlope = ModifySpeedOnSlope;
         var slopeCurve = SlopeSpeedMultiplier;
         var slopeLimit = SlopeLimit;
-        var drag = WaterDragFactor;
         RecordValues.Look(chronicler, ref enabled, "IsEnabled", true);
         RecordValues.Look(chronicler, ref sideways, "MaxSidewaysSpeed", DefaultMaxSidewaysSpeed);
         RecordValues.Look(chronicler, ref backwards, "MaxBackwardsSpeed", DefaultMaxBackwardsSpeed);
         RecordValues.Look(chronicler, ref ground, "MaxGroundAcceleration", DefaultMaxGroundAcceleration);
         RecordValues.Look(chronicler, ref air, "MaxAirAcceleration", DefaultMaxAirAcceleration);
-        RecordValues.Look(chronicler, ref multiplier, "MoveSpeedMultiplier", Fixed64.One);
         RecordValues.Look(chronicler, ref modifyOnSlope, "ModifySpeedOnSlope", true);
         RecordValues.Look(chronicler, ref slopeCurve, "SlopeSpeedMultiplier",
             chronicler.Mode == SerializationMode.Loading ? CreateDefaultSlopeCurve() : RecordSlopeDefault);
         RecordValues.Look(chronicler, ref slopeLimit, "SlopeLimit", DefaultSlopeLimit);
-        RecordValues.Look(chronicler, ref drag, "WaterDragFactor", DefaultWaterDragFactor);
 
         // Only restore velocity accumulated under the saved enablement. Turning Move off in an
         // enabled record must still clear its old input while a disabled actor's fall can resume.
@@ -225,15 +218,13 @@ public class MoveLocomotion : LocomotionModule
                 message: "Serialized movement limits must be non-negative.");
             _speeds = speeds;
             _isEnabled = enabled;
-            MaxSidewaysSpeed = sideways;
-            MaxBackwardsSpeed = backwards;
+            _maxSidewaysSpeed = sideways;
+            _maxBackwardsSpeed = backwards;
             MaxGroundAcceleration = ground;
             MaxAirAcceleration = air;
-            MoveSpeedMultiplier = multiplier;
             ModifySpeedOnSlope = modifyOnSlope;
             SlopeSpeedMultiplier = slopeCurve;
             SlopeLimit = slopeLimit;
-            WaterDragFactor = drag;
             if (!_isEnabled)
                 this.ClearTransientState();
             FrameVelocity = frameVelocity;

@@ -301,10 +301,26 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
     }
 
     [Fact]
+    public void LadderUsesClimbPresetsAndZeroPropulsionHoldsTheGrip()
+    {
+        var speeds = new TrekSpeeds(default, Fixed64.Two, (Fixed64)8);
+        var motor = Motor(climb: ClimbLocomotion2D.WithSpeeds(speeds, (Fixed64)256));
+        motor.Handler.Move.IsEnabled = false;
+        motor.SpeedMultiplier = Fixed64.Half;
+        Assert.Equal(default, Step(motor, Ascend.WithSpeed(TrekSpeed.Slow)));
+        Assert.Equal(Up * _context.DeltaTime, Step(motor, Ascend.WithSpeed(TrekSpeed.Moderate)));
+        var escort = TrekSpeed.FromUnitsPerSecond((Fixed64)6);
+        Assert.Equal(Up * Fixed64.Quarter, Step(motor, Ascend.WithSpeed(escort)));
+        motor.SpeedMultiplier = Fixed64.Zero;
+        Assert.Equal(Up * Fixed64.Quarter, Step(motor, Ascend));
+        Assert.True(motor.Handler.Climb!.IsClimbing);
+    }
+
+    [Fact]
     public void StationaryRetainsTheGripWithoutClimbing()
     {
         var motor = Motor();
-        Assert.Equal(default, Step(motor, Ascend.WithRate(TrekRate.Stationary)));
+        Assert.Equal(default, Step(motor, Ascend.WithSpeed(TrekSpeed.Stationary)));
         Assert.True(motor.Handler.Climb!.IsClimbing);
         Assert.True(Step(motor, Ascend).Y > Fixed64.Zero);
     }
@@ -663,6 +679,13 @@ public sealed class NavMotor2DClimbTests : IDisposable, IClimbAffordanceResolver
         Assert.Equal(exit, Step(motor, Ascend, Vector2d.Zero, Floor));
         Assert.True(motor.Handler.Climb.IsMantling);
         Assert.False(motor.IsGrounded);
+        var original = motor.Handler.Profile;
+        var paused = new ClimbLocomotion2D(default, (Fixed64)64) { ClimbResolver = this };
+        motor.SetLocomotionProfile(original.WithClimb(paused));
+        Assert.Equal(Vector2d.Zero, Step(motor, Grip));
+        Assert.True(paused.IsMantling);
+        motor.SetLocomotionProfile(original);
+        motor.SpeedMultiplier = Fixed64.Zero;
         Assert.Equal(exit, Step(motor, Grip));
         Assert.True(motor.Handler.Climb.IsMantling);
         Assert.Equal(exit, Step(motor, Grip, support: Floor));

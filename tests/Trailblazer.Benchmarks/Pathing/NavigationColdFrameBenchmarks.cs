@@ -3,6 +3,7 @@ using BenchmarkDotNet.Attributes;
 using Chronicler.Diagnostics;
 using FixedMathSharp;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Benchmarks.Pathing;
@@ -73,13 +74,13 @@ public class NavigationColdFrameBenchmarks
             _scenario.Fixture.Context.Simulate();
             for (int i = 0; i < _agents.Length; i++)
             {
-                _agents[i].ApplyInputTrekRequest(Vector3d.Right, TrekRate.Slow);
+                _agents[i].ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Slow);
                 _agents[i].Simulate();
                 _agents[i].LateSimulate();
             }
         }
         for (int i = 0; i < _agents.Length; i++)
-            _agents[i].ApplyInputTrekRequest(Vector3d.Right, TrekRate.Slow);
+            _agents[i].ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Slow);
         if (_warm)
         {
             for (int i = 0; i < _burst; i++)

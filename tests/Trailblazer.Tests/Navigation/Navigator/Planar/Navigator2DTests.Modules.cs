@@ -23,6 +23,10 @@ public sealed partial class Navigator2DTests
         actor.ConfigurePathRechecks(1, 0);
         Assert.Equal(NavigationGuideStatus.Success,
             actor.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+        Assert.Throws<InvalidOperationException>(() => actor.ApplyGuidedTrekRequest(Cell(2, 0),
+            Policy.Key, PathAlgorithm.AStar, Budget, speed: TrekSpeed.Fast));
+        Assert.Throws<InvalidOperationException>(() => actor.Simulate(default(TrekRequest2D).WithSpeed(TrekSpeed.Fast)));
+        Assert.Throws<InvalidOperationException>(() => actor.SetGuidedTrekSpeed(TrekSpeed.Fast));
         var budget = (Fixed64)6 * context.DeltaTime;
         actor.SelectHostDisplacement = suggested =>
         {
@@ -125,37 +129,40 @@ public sealed partial class Navigator2DTests
     }
 
     [Fact]
-    public void GuidedRateFailureLeavesTheSameLegAvailableWithoutTurning()
+    public void GuidedSpeedFailureLeavesTheSameLegAvailableWithoutTurning()
     {
         using var context = CreateScene(false);
         using var vehicle = new Host(context, default, Fixed64.Quarter, alternateId: true, modules: NavigatorModules.Steering);
-        Assert.Throws<InvalidOperationException>(() => vehicle.SelectGuidedRate = (_, rate) => rate);
+        Assert.Throws<InvalidOperationException>(() => vehicle.SelectGuidedSpeed = (_, speed) => speed);
 
         using var actor = new Host(context, default, Fixed64.Quarter,
             modules: NavigatorModules.Steering | NavigatorModules.Motor);
         Assert.Equal(NavigationGuideStatus.Success,
             actor.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
         Step(context, actor);
-        actor.SelectGuidedRate = (leg, rate) =>
+        actor.SelectGuidedSpeed = (leg, speed) =>
         {
             Assert.Equal(Vector2d.Right, leg);
-            Assert.Equal(TrekRate.Fast, rate);
-            Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedRate = null);
+            Assert.Equal(TrekSpeed.Fast, speed);
+            Assert.Throws<InvalidOperationException>(() => actor.SelectGuidedSpeed = null);
             Assert.Throws<InvalidOperationException>(actor.CancelGuidance);
-            return (TrekRate)255;
+            Assert.Throws<InvalidOperationException>(() => actor.SetGuidedTrekSpeed(TrekSpeed.Slow));
+            Assert.Throws<InvalidOperationException>(() => actor.Motor!.SpeedMultiplier = Fixed64.Two);
+            return TrekSpeed.FromUnitsPerSecond(-Fixed64.One);
         };
         context.Simulate();
         Assert.Throws<ArgumentException>(() => actor.Simulate());
         context.LateSimulate();
+        actor.Motor!.SpeedMultiplier = Fixed64.One;
         Assert.False(actor.HasPreparedFrame);
         Assert.False(actor.Steering!.HasPreparedStep);
         Assert.Equal(default, actor.Pose.Center);
 
-        actor.SelectGuidedRate = (_, _) => TrekRate.Moderate;
+        actor.SelectGuidedSpeed = (_, _) => TrekSpeed.Moderate;
         Step(context, actor);
         Assert.Equal(Vector2d.Right * Fixed64.Eighth, actor.Pose.Center);
-        actor.SelectGuidedRate = null;
-        Assert.Null(actor.SelectGuidedRate);
+        actor.SelectGuidedSpeed = null;
+        Assert.Null(actor.SelectGuidedSpeed);
         Step(context, actor);
         Assert.Equal(Vector2d.Right * (Fixed64.Eighth + Fixed64.Quarter), actor.Pose.Center);
     }
@@ -179,6 +186,7 @@ public sealed partial class Navigator2DTests
             Assert.Throws<InvalidOperationException>(() => manual.Simulate(Fixed64.Zero));
             Assert.Throws<InvalidOperationException>(() => manual.Simulate(new TrekRequest2D(null, false, Vector2d.Right)));
             Assert.Throws<InvalidOperationException>(manual.CancelGuidance);
+            Assert.Throws<InvalidOperationException>(() => manual.SetGuidedTrekSpeed(TrekSpeed.Slow));
             manual.Simulate();
             Assert.Throws<InvalidOperationException>(() => manual.LateSimulate(Vector2d.Right));
             manual.AbortFrameMotion();

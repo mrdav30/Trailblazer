@@ -118,24 +118,42 @@ without a simulation proposal. A second commit of the same proposal is invalid.
 
 ## Choose speed on a guided leg
 
+Pass `speed: TrekSpeed.Moderate` or a numeric order when you start the trek. For
+example, these are alternative calls with host-supplied endpoints and policy.
+
+```csharp
+var escort = TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(7, 2));
+spatial.ApplyGuidedTrekRequest(query, speed: escort);
+topDown.ApplyGuidedTrekRequest(goal, policy, algorithm, budget, speed: escort);
+sideView.ApplySideViewGuidedTrekRequest(start, goal, policy, algorithm, budget, speed: escort);
+```
+
+An accepted trek keeps its order across steps and scheduled acquisition. Call
+`SetGuidedTrekSpeed(escort)` between steps on an active guided actor to change
+it. On either plane, `WithSpeed` overrides one frame, including an explicit Fast
+or Stationary. Omit it to resume the trek's order. A refused replacement
+preserves the previous order. Omit all speed commands on motorless controllers
+and supply a distance instead.
+
 To [turn before moving](NavTurning.md#turn-before-moving) at a corner, set
-`SelectGuidedRate` on either Navigator with steering and a motor. The controller
-samples once, asks for a rate and prepares the motor. Turning is optional. You
-can also use the callback to slow a vehicle approaching a hazard. Each actor
-uses [its own Move presets](NavMotor.md#configure-move-speeds) on the ground.
+`SelectGuidedSpeed` on either Navigator with steering and a motor. The
+controller samples once, asks for a speed and prepares the motor. Turning is
+optional. You can also use the callback to slow a vehicle approaching a hazard.
+Each actor uses [its own Move presets](NavMotor.md#configure-move-speeds) on the
+ground.
 
 - **Input.** The first argument is the remaining planar leg vector or the
   spatial steering heading. Its length can vary. The second is the requested
-  rate. Planar input defaults to Fast. Pass a rate when starting a spatial trek
-  because its default is Stationary.
+  speed after any frame override. Planar input defaults to Fast. Pass a speed
+  when starting a spatial trek because its default is Stationary.
 - **Timing.** Expect at most one call per preparation on a nonzero guided leg.
   Waiting for a route, holding an action at its source and accepting a source
   anchor can all produce no heading. The planar sweep can still reject the
   proposed step. A call does not guarantee progress.
-- **Result.** Return a valid `TrekRate` for this step. Stationary leaves the
+- **Result.** Return a valid `TrekSpeed` for this step. Stationary leaves the
   heading available for turning. Keep the function deterministic and free of
   side effects. Never advance steering or change the route inside it. Set the
-  callback to null between frames to resume normal rate selection.
+  callback to null between frames to resume the trek’s requested speed.
 
 A speed choice cannot freeze the body. Account for
 [braking](NavMotor.md#drive-a-planar-motor-directly), gravity and carrier
@@ -535,12 +553,12 @@ unit/s per step toward 3 units/s. Drag reduces the target speed. The motor
 retains only the motion the host accepts, so a blocked axis loses its speed. A
 fast entry slows toward the swim target over successive steps in both modes.
 
-- **Side-view** uses independent inputs from −1 to 1. Forward swims up. Buoyancy
-  of one balances gravity. Lower values sink and higher values lift. Below the
-  surface, the actor dives. At or above it, breath recovers.
-  `Motor.CurrentState.WaterContact` exposes the last sample, including
-  `DepthAt(center)`.
-- **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
+- **Side-view** accepts −1 to 1 per axis and normalizes combined input above
+  unit length. Forward swims up. Buoyancy of one balances gravity. Lower values
+  sink and higher values lift. Below the surface, the actor dives. At or above
+  it, breath recovers. `Motor.CurrentState.WaterContact` exposes the last
+  sample, including `DepthAt(center)`.
+- **Top-down** uses world X/Z. Input beyond unit length is normalized. Forward
   crosses the pool. Report `NavigationWaterContact2D.TopDown()` for surface
   motion or pass `submerged: true` to count underwater exposure.
 
@@ -655,10 +673,10 @@ capability. A false or unavailable (`null`) grant leaves the ordinary inputs and
 guidance in effect. Omit `WithFlight` to release flight. A zero direction
 actively brakes toward hover.
 
-- **Top-down** uses a direction of magnitude at most one in world X/Z. Forward
+- **Top-down** uses world X/Z. Input beyond unit length is normalized. Forward
   flies across the plane. The same turning settings apply.
-- **Side-view** uses independent horizontal and vertical inputs from −1 to 1.
-  Forward ascends. Move and Facing stay horizontal. Both flight axes share one
+- **Side-view** accepts −1 to 1 per axis with a shared speed limit. Forward
+  ascends. Move and Facing stay horizontal. Both flight axes share one
   acceleration budget. As in 3D, the motor applies the uncanceled fraction of
   gravity after steering. Full compensation is the default. With less, an idle
   flyer can sink and descent can exceed its steering target.
@@ -1123,7 +1141,7 @@ host-restored Navigator state:
 ```csharp
 navigator.ApplyGuidedTrekRequest(
     query,
-    rate: TrekRate.Moderate);
+    speed: TrekSpeed.Moderate);
 ```
 
 The query must:
@@ -1165,18 +1183,18 @@ walkable support while the grip still holds. The guide accepts the supported
 exit before the climb hint releases the grip.
 
 To slow a guided planar actor for one frame without taking manual control, pass
-a rate with no Move command.
+a speed with no Move command.
 
 ```csharp
 var slower = default(TrekRequest2D)
-    .WithRate(TrekRate.Moderate);
+    .WithSpeed(TrekSpeed.Moderate);
 navigator2D.Simulate(slower);
 ```
 
-Resolve and commit normally. On the next frame, omit the override to resume full
-steering. Use Stationary to pause voluntary movement while keeping the route. An
-explicit zero Move is a manual command and can cancel guidance. See
-[motor rates](NavMotor.md#drive-a-planar-motor-directly).
+Resolve and commit normally. On the next frame, omit the override to resume the
+trek's speed. Use Stationary to pause voluntary movement while keeping the
+route. An explicit zero Move is a manual command and can cancel guidance. See
+[motor speeds](NavMotor.md#drive-a-planar-motor-directly).
 
 ## Fixed-Step Lifecycle
 

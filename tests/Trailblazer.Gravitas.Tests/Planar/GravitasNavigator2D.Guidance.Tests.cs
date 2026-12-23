@@ -9,6 +9,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 using static Trailblazer.Gravitas.Tests.Support.GravitasPlanarPhysicsFixture;
@@ -64,6 +65,29 @@ public sealed class GravitasNavigator2DGuidanceTests
         navigator.HasArrived.Should().BeTrue();
         navigator.LastCommittedCell!.Value.Address.Should().Be(Cell(4));
         entries.Should().Equal(Cell(0), Cell(1), Cell(2), Cell(3), Cell(4));
+    }
+
+    [Fact]
+    public void GuidedMotorUsesThePersistentSpeedAndCommitsResolvedTravel()
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishCorridor(world, navigation, physics);
+        var start = Vector2d.Forward;
+        using var actor = CreateActor(navigation, physics, FirstId, start, Fixed64.Quarter);
+        var escort = TrekSpeed.FromUnitsPerSecond((Fixed64)3);
+        Assert.Equal(NavigationGuideStatus.Success,
+            actor.ApplyGuidedTrekRequest(Cell(1), Policy.Key, PathAlgorithm.AStar, Budget, speed: escort));
+        Step(navigation, physics, actor);
+        AssertAcceptedPose(actor, start);
+        Step(navigation, physics, actor);
+        AssertAcceptedPose(actor, start + Vector2d.Right * Fixed64.FromFraction(3, 16));
+        Assert.Equal(Vector2d.Right * (Fixed64)3, actor.Velocity);
+        actor.SetGuidedTrekSpeed(TrekSpeed.Stationary);
+        Step(navigation, physics, actor);
+        AssertAcceptedPose(actor, start + Vector2d.Right * Fixed64.FromFraction(3, 16));
+        Assert.Equal(Vector2d.Zero, actor.Velocity);
     }
 
     [Fact]

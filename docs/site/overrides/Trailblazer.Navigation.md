@@ -11,7 +11,7 @@ Use `NavigatorModules` to
 [choose which peers to install](../guides/Navigator.md#choose-controller-modules)
 on a spatial, top-down or side-view actor. Both Navigators keep frame ownership
 and cell occupancy even when the host supplies propulsion. With a motor,
-[select a guided rate](../guides/Navigator.md#choose-speed-on-a-guided-leg)
+[select a guided speed](../guides/Navigator.md#choose-speed-on-a-guided-leg)
 before the actor starts its next leg.
 
 To drive your own vehicle, use [standalone steering](../guides/NavSteering.md).

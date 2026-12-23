@@ -270,7 +270,7 @@ public class FallLocomotionTests : IDisposable
         {
             TestWorld.Context.Simulate();
             agent.FrameRequest.Direction = Vector3d.Right;
-            agent.FrameRequest.Rate = TrekRate.Moderate;
+            agent.FrameRequest.Speed = TrekSpeed.Moderate;
             agent.Simulate();
         }
 
@@ -495,11 +495,57 @@ public class FallLocomotionTests : IDisposable
         var scout = MockMotorAgentTestFactory.CreateFallingAgent();
 
         scout.Motor.Handler.Move.MaxSidewaysSpeed = (Fixed64)4;
+        scout.Motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
         scout.Motor.Handler.Fall.FallControlMultiplier = (Fixed64)0.25;
 
-        var speed = scout.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate);
+        var speed = scout.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate);
 
         speed.Should().BeApproximately((Fixed64)1, Fixed64.Epsilon);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CancelledDescentChangesRestoreAcceptedControlBeforeRetry(bool overflow)
+    {
+        var scout = MockMotorAgentTestFactory.CreateFallingAgent(startVelocity: Vector3d.Down * 10);
+        var motor = scout.Motor;
+        var fall = ConfigureControlledDescent(scout);
+        motor.Handler.Move.Speeds = TrekSpeeds.Uniform((Fixed64)8);
+        var request = new TrekRequest
+        {
+            Direction = Vector3d.Forward,
+            Speed = TrekSpeed.Fast,
+            IsRequestingControlledDescent = true
+        };
+        TestWorld.Context.Simulate();
+        if (overflow)
+        {
+            motor.SpeedMultiplier = Fixed64.MaxValue;
+            Assert.Throws<OverflowException>(() => motor.Simulate(request, out _, out _, out _));
+            motor.SpeedMultiplier = Fixed64.One;
+        }
+        else
+        {
+            Assert.True(motor.Simulate(request, out _, out _, out _));
+            motor.AbortTraversalFrame();
+        }
+        Assert.False(motor.TraversalInProgress);
+        Assert.False(fall.IsControlledDescending);
+        Assert.True(motor.Simulate(request, out var step, out _, out _));
+        motor.LateSimulate(step, default, request.Rotation, scout.FrameCondition);
+        TestWorld.Context.LateSimulate();
+        // A late abort after acceptance cannot undo committed control.
+        motor.AbortTraversalFrame();
+        Assert.True(fall.IsControlledDescending);
+
+        request.Origin = step;
+        request.IsRequestingControlledDescent = false;
+        TestWorld.Context.Simulate();
+        Assert.True(motor.Simulate(request, out _, out _, out _));
+        motor.AbortTraversalFrame();
+        Assert.True(fall.IsControlledDescending);
+        TestWorld.Context.LateSimulate();
     }
 
     [Fact]
@@ -573,6 +619,7 @@ public class FallLocomotionTests : IDisposable
         var scout = MockMotorAgentTestFactory.CreateFallingAgent();
         FallLocomotion fall = scout.Motor.Handler.Fall;
         scout.Motor.Handler.Move.MaxSidewaysSpeed = (Fixed64)4;
+        scout.Motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
         fall.FallControlMultiplier = Fixed64.Zero;
         fall.CanControlDescent = true;
         fall.ControlledDescentTerminalSpeed = Fixed64.One;
@@ -582,7 +629,7 @@ public class FallLocomotionTests : IDisposable
 
         scout.Simulate();
 
-        scout.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate)
+        scout.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate)
             .Should().BeApproximately((Fixed64)2, Fixed64.Epsilon);
     }
 
@@ -626,20 +673,21 @@ public class FallLocomotionTests : IDisposable
         var scout = MockMotorAgentTestFactory.CreateFallingAgent();
         FallLocomotion fall = ConfigureControlledDescent(scout);
         scout.Motor.Handler.Move.MaxSidewaysSpeed = (Fixed64)4;
+        scout.Motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
         fall.FallControlMultiplier = Fixed64.One;
 
         fall.ControlledDescentControlMultiplier = -Fixed64.One;
         scout.FrameRequest.IsRequestingControlledDescent = true;
         scout.Simulate();
 
-        scout.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate)
+        scout.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate)
             .Should().Be(Fixed64.Zero);
 
         fall.ControlledDescentControlMultiplier = (Fixed64)2;
         scout.FrameRequest.IsRequestingControlledDescent = true;
         scout.Simulate();
 
-        scout.Motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Moderate)
+        scout.Motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Moderate)
             .Should().Be((Fixed64)4);
     }
 

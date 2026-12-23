@@ -55,9 +55,9 @@ public sealed class NavMotor2DSerializationTests
         Step(targetContext, target, forward, initial.Condition.SupportStatus);
         target.Pose.Should().Be(source.Pose);
         target.Velocity.Should().Be(Vector2d.Forward * Fixed64.Two);
-        Step(targetContext, target, forward.WithRate(TrekRate.Moderate), initial.Condition.SupportStatus);
+        Step(targetContext, target, forward.WithSpeed(TrekSpeed.Moderate), initial.Condition.SupportStatus);
         Assert.Equal(Vector2d.Forward * (Fixed64)3, target.Velocity);
-        Step(targetContext, target, forward.WithRate(TrekRate.Slow), initial.Condition.SupportStatus);
+        Step(targetContext, target, forward.WithSpeed(TrekSpeed.Slow), initial.Condition.SupportStatus);
         Assert.Equal(Vector2d.Zero, target.Velocity);
 
         void Reject(object malformed)
@@ -262,6 +262,8 @@ public sealed class NavMotor2DSerializationTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 14, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 15, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 16, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 17, "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(payload, memoryPack, "SpeedMultiplier"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Forces"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Fall"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Move"),

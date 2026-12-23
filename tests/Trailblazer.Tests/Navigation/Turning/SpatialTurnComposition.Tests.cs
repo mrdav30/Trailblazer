@@ -84,7 +84,7 @@ public sealed class SpatialTurnCompositionTests
             var halfTurn = new FixedQuaternion(Fixed64.Zero, Fixed64.One, Fixed64.Zero, Fixed64.Zero);
             var moved = GroundOn(Fixed4x4.CreateTransform(Vector3d.Forward, halfTurn, Vector3d.One));
             motor.SyncTraversalState(moved);
-            var input = new TrekRequest { Origin = origin, FootPosition = foot, Rate = TrekRate.Stationary };
+            var input = new TrekRequest { Origin = origin, FootPosition = foot, Speed = TrekSpeed.Stationary };
             Assert.True(motor.Simulate(input, out var move, out var carry, out var delta));
             var voluntary = turn.Simulate(origin, origin, Vector3d.Forward, input.Rotation,
                 input.FacingDirection, input.Direction);

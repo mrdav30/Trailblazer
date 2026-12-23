@@ -62,8 +62,6 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private byte _occupantGroupId = 1;
 
-    private bool _isLockedOn;
-
     // Only the installation path can assign peers. Sharing a queue, lease or
     // motor across controllers would let either actor consume the other's frame.
     private protected NavSteering? _steering;
@@ -220,11 +218,6 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// Gets the opt-in heightmap grounding settings owned by this navigator.
     /// </summary>
     public NavigatorHeightmapGroundingSettings HeightmapGrounding => _heightmapGrounding;
-
-    /// <summary>
-    /// Gets or sets a value indicating whether the object is currently locked on to a target.
-    /// </summary>
-    public bool IsLockedOn { get => _isLockedOn; set => _isLockedOn = value; }
 
     /// <summary>Allow movement and guidance to suggest a turn when idle. Explicit facing remains available.</summary>
     /// <remarks>While active without turning this reads false and cannot be enabled or changed.</remarks>
@@ -545,7 +538,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private void RetireSteering()
     {
-        _selectGuidedRate = null;
+        _selectGuidedSpeed = null;
         // End ownership without firing stop callbacks into a half-initialized actor.
         _frameRequest.Reset();
         _isGuided = false;
@@ -565,14 +558,14 @@ public abstract partial class Navigator : INavigate, IRecordable
         // GridForge deregisters a snapshot. A callback can register again, so
         // keep the old identity addressable rather than orphaning its tickets.
         var previous = _motionPhase;
-        _motionPhase = MotionPhase.Retiring;
+        SetMotionPhase(MotionPhase.Retiring);
         try
         {
             GridOccupantManager.TryDeregister(world, this);
         }
         finally
         {
-            _motionPhase = previous;
+            SetMotionPhase(previous);
         }
         using var remaining = GridOccupantManager.GetOccupiedIndices(world, this).GetEnumerator();
         ChronicleGuard.ThrowIfTrue(remaining.MoveNext(),
@@ -583,6 +576,14 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private MotionPhase _motionPhase;
     private bool _motionConsumed;
+
+    private void SetMotionPhase(MotionPhase phase)
+    {
+        _motionPhase = phase;
+        // Host callbacks can run before the motor opens its own traversal.
+        if (_motor != null)
+            _motor.NavigatorBusy = phase != MotionPhase.Idle;
+    }
 
     private void RequireOutsideFrame() =>
         ChronicleGuard.ThrowIfTrue(_motionPhase != MotionPhase.Idle, message: "Cannot reenter a Navigator frame callback.");
@@ -655,7 +656,7 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private void PrepareFrame(Vector3d? actionTarget, Fixed64 maxDistance = default)
     {
-        _motionPhase = MotionPhase.Preparing;
+        SetMotionPhase(MotionPhase.Preparing);
         try
         {
             var frame = NavigatorFrame.Capture(_context!);
@@ -675,7 +676,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         }
         finally
         {
-            _motionPhase = MotionPhase.Idle;
+            SetMotionPhase(MotionPhase.Idle);
         }
     }
 
@@ -701,13 +702,13 @@ public abstract partial class Navigator : INavigate, IRecordable
     private void PrepareMotor(in NavigatorFrame frame)
     {
         MaskUnsupportedNavigationRequests();
-        // A hold belongs to this traversal only. Keep the trek's rate for the next step and for saves.
+        // A hold belongs to this traversal only. Keep the trek's speed for the next step and for saves.
         var request = _frameRequest;
-        if (_selectGuidedRate != null && IsGuided)
+        if (_selectGuidedSpeed != null && IsGuided)
         {
-            request.Rate = GuidedRate.Select(_selectGuidedRate, request.Direction, request.Rate, frame, _context!);
+            request.Speed = GuidedSpeed.Select(_selectGuidedSpeed, request.Direction, request.Speed, frame, _context!);
             // StopMove can still retire the leg from inside host code.
-            ChronicleGuard.ThrowIfTrue(!IsGuided, message: "The trek ended during rate selection.");
+            ChronicleGuard.ThrowIfTrue(!IsGuided, message: "The trek ended during speed selection.");
         }
 
         // The initialized, idle motor belongs to this Navigator. Duplicate
@@ -770,7 +771,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         ChronicleGuard.ThrowIfArgument(acceptedRotation == FixedQuaternion.Zero, nameof(acceptedRotation),
             "The accepted rotation must be nonzero.");
 
-        _motionPhase = MotionPhase.Committing;
+        SetMotionPhase(MotionPhase.Committing);
         try
         {
             PublishAcceptedPose(acceptedPosition, acceptedRotation, acceptedTurnProposal);
@@ -783,7 +784,7 @@ public abstract partial class Navigator : INavigate, IRecordable
         }
         finally
         {
-            _motionPhase = MotionPhase.Idle;
+            SetMotionPhase(MotionPhase.Idle);
             // A throwing host condition can leave the motor open after the pose was published.
             if (Motor?.TraversalInProgress == true)
                 DiscardPreparedMotion();
@@ -865,7 +866,7 @@ public abstract partial class Navigator : INavigate, IRecordable
                 && (medium != TraversalMedium.Solid || HasLandingSupport);
 
         if (!_motionConsumed)
-            _motionPhase = MotionPhase.DirectOccupancy;
+            SetMotionPhase(MotionPhase.DirectOccupancy);
         PublishCommittedCell(medium);
     }
 

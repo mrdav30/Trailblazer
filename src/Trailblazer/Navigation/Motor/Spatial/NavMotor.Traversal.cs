@@ -39,7 +39,7 @@ public partial class NavMotor
     /// or its origin when omitted. Pass the current steering leg's foot target for ordinary guidance.
     /// Walking follows the support plane. Gravity, jump and platform motion remain independent.
     /// </param>
-    /// <exception cref="OverflowException">An unrepresentable slide speed, mantle displacement or uncapped fall speed aborts the pending traversal.</exception>
+    /// <exception cref="OverflowException">An unrepresentable propulsion speed, mantle displacement or uncapped fall speed aborts the pending traversal.</exception>
     public bool Simulate(
         TrekRequest request,
         out Vector3d locomotionDisplacement,
@@ -83,6 +83,12 @@ public partial class NavMotor
             }
             return true;
         }
+        catch (OverflowException)
+        {
+            // Checked propulsion can fail after swim preparation. Restore the accepted mode as on abort.
+            CancelTraversal();
+            throw;
+        }
         finally
         {
             _executingTraversal = false;
@@ -125,6 +131,7 @@ public partial class NavMotor
         }
 
         _pendingTraversal = NavigatorFrame.Capture(RequireContext());
+        _previousControlledDescent = Handler.Fall.IsControlledDescending;
         TraversalInProgress = true;
         return true;
     }
@@ -168,7 +175,7 @@ public partial class NavMotor
             // As in side-view, a floor correction is not takeoff speed.
             if (IsOnSolid)
                 _forceOutput.Y = Fixed64.Zero;
-            ApplyDesiredVelocity(GetFlightVelocity(request));
+            ApplyDesiredVelocity(GetSteeringVelocity(request, flying: true));
             var correction = ResolveApproachCorrection(request, approachTarget);
             _forceOutput.Y -= FlightControl.ResidualGravity(Handler.Forces.Gravity * DeltaTime, FlyModule!.GravityCompensation);
             return correction;
@@ -203,15 +210,23 @@ public partial class NavMotor
         // Bound controlled approach motion at an exact waypoint. Keep
         // the correction in displacement units: velocity round-tripping loses
         // low bits. Gravity, jumping and platform carry are applied independently.
-        if (remaining == Vector3d.Zero
+        if (remaining == movement || remaining == Vector3d.Zero
             || Vector3d.CompareProjection(movement, remaining, remaining) < 0)
         {
             return Vector3d.Zero;
         }
 
-        Vector3d correction = remaining - movement;
+        // A grip owns the climb axes. Shorten its permitted step without supplying
+        // a new lateral direction or letting actor facing change the attachment.
+        if (HasPendingClimb)
+            return Vector3d.Project(remaining, movement.Normalized) - movement;
+
+        Vector3d correction = remaining - movement + LimitApproach(request, remaining, movement, horizontalApproach);
+        if (!horizontalApproach)
+            return correction;
+
         Vector3d normal = CurrentState.SurfaceNormal;
-        if (horizontalApproach && IsOnSolid && normal.Y > Fixed64.Zero)
+        if (IsOnSolid && normal.Y > Fixed64.Zero)
         {
             // Lift the horizontal correction along the sampled support plane,
             // not toward target Y. Divide first to preserve tiny slope steps.
@@ -222,29 +237,93 @@ public partial class NavMotor
         return correction;
     }
 
+    // Crossing the waypoint plane can happen with one axis still short, for example
+    // a flyer with a low ascent rate. Braking can shorten travel, never add thrust.
+    // Transform just the excess so a reachable raw-bit target survives rotation.
+    private static Vector3d LimitApproach(in TrekRequest request, Vector3d remaining, Vector3d movement, bool horizontal)
+    {
+        if (!request.TryGetRotation(out var rotation))
+            return ApproachAdjustment(remaining, movement);
+
+        var basis = SteeringBasis(rotation, horizontal);
+        var adjustment = ApproachAdjustment(Fixed3x3.InverseTransformDirection(basis, remaining),
+            Fixed3x3.InverseTransformDirection(basis, movement));
+        return Fixed3x3.TransformDirection(basis, adjustment);
+    }
+
+    private static Vector3d ApproachAdjustment(Vector3d remaining, Vector3d movement)
+    {
+        static Fixed64 Adjust(Fixed64 target, Fixed64 available) =>
+            FixedMath.Clamp(target, FixedMath.Min(default, available), FixedMath.Max(default, available)) - target;
+
+        return new Vector3d(Adjust(remaining.X, movement.X), Adjust(remaining.Y, movement.Y), Adjust(remaining.Z, movement.Z));
+    }
+
     private bool ConstrainApproachAxes(in TrekRequest request, ref Vector3d remaining, ref Vector3d movement)
     {
-        if (HasPendingFlight || HasPendingClimb)
+        if (HasPendingFlight)
+        {
+            ConstrainFlightApproach(request, ref remaining, ref movement);
+            return false;
+        }
+        if (HasPendingClimb)
             return false;
 
-        bool swimming = WaterModule?.IsSwimming == true;
-        if (!swimming)
+        // Project both operands so waypoint correction cannot add prohibited travel
+        // or cancel momentum on that axis. A swimmer can also roll and pitch.
+        if (WaterModule is { IsSwimming: true } water)
         {
-            remaining.Y = Fixed64.Zero;
-            movement.Y = Fixed64.Zero;
+            if (water.MaxSwimSidewaysSpeed <= Fixed64.Zero)
+            {
+                var right = (request.Rotation * Vector3d.Right).Normalized;
+                remaining -= right * Vector3d.Dot(remaining, right);
+                movement -= right * Vector3d.Dot(movement, right);
+            }
+            return false;
         }
 
-        // Compare only progress along the permitted heading. Project both operands so
-        // the correction neither adds strafe nor cancels independent lateral momentum.
-        if ((swimming ? WaterModule!.MaxSwimSidewaysSpeed : Handler.Move.MaxSidewaysSpeed) <= Fixed64.Zero)
+        remaining.Y = Fixed64.Zero;
+        movement.Y = Fixed64.Zero;
+        var move = Handler.Move;
+        if (move.MaxBackwardsSpeed > Fixed64.Zero & move.MaxSidewaysSpeed > Fixed64.Zero)
+            return true;
+
+        var forward = HorizontalForward(request.Rotation);
+        var distance = Vector3d.Dot(remaining, forward);
+        var progress = Vector3d.Dot(movement, forward);
+        if (move.MaxBackwardsSpeed <= Fixed64.Zero & distance < Fixed64.Zero)
         {
-            Vector3d forward = request.Rotation * Vector3d.Forward;
-            forward.Y = Fixed64.Zero;
-            forward = forward.Normalized;
-            remaining = forward * Vector3d.Dot(remaining, forward) + Vector3d.Up * remaining.Y;
-            movement = forward * Vector3d.Dot(movement, forward) + Vector3d.Up * movement.Y;
+            remaining -= forward * distance;
+            movement -= forward * progress;
         }
-        return !swimming;
+        if (move.MaxSidewaysSpeed <= Fixed64.Zero)
+        {
+            remaining = forward * Vector3d.Dot(remaining, forward);
+            movement = forward * Vector3d.Dot(movement, forward);
+        }
+        return true;
+    }
+
+    private void ConstrainFlightApproach(in TrekRequest request, ref Vector3d remaining, ref Vector3d movement)
+    {
+        var fly = FlyModule!;
+        if (fly.MaxHorizontalSpeed > Fixed64.Zero & fly.MaxAscendSpeed > Fixed64.Zero & fly.MaxDescendSpeed > Fixed64.Zero)
+            return;
+
+        // A nearby waypoint must not supply thrust on a disabled axis or cancel drift on it.
+        var up = request.Rotation * Vector3d.Up;
+        var height = Vector3d.Dot(remaining, up);
+        var rise = Vector3d.Dot(movement, up);
+        if (fly.MaxHorizontalSpeed == Fixed64.Zero)
+        {
+            remaining = up * height;
+            movement = up * rise;
+        }
+        if ((height > Fixed64.Zero ? fly.MaxAscendSpeed : fly.MaxDescendSpeed) == Fixed64.Zero)
+        {
+            remaining -= up * height;
+            movement -= up * rise;
+        }
     }
 
     /// <summary>
@@ -390,7 +469,6 @@ public partial class NavMotor
         if ((climbing | flying | braking) || Fixed64.TrySubtract(_forceOutput.Y, Handler.Forces.Gravity * DeltaTime, out _))
             return;
 
-        ClearTraversalFrame();
         throw new OverflowException("Uncapped fall speed exceeds the representable range.");
     }
 
@@ -398,6 +476,7 @@ public partial class NavMotor
         request.IsRequestingFlight && FlyModule is { IsEnabled: true, CanFly: true }
             && !IsInLiquid && CurrentState.Medium != TraversalMedium.Unknown;
 
+    private bool _previousControlledDescent;
     private bool? _previousSwim;
 
     private void UpdateSwimState(in TrekRequest request)
@@ -473,7 +552,7 @@ public partial class NavMotor
     /// </summary>
     /// <remarks>
     /// This is an explicit recovery escape hatch for hosts that must discard an in-progress traversal.
-    /// Before acceptance, discards proposed flight, grip, swim intent, launch, input release and cooldown changes. Other locomotion changes
+    /// Before acceptance, discards proposed flight, grip, swim intent, controlled descent, launch, input release and cooldown changes. Other locomotion changes
     /// already made during preparation are not rolled back.
     /// </remarks>
     /// <exception cref="System.InvalidOperationException">A traversal callback is still executing.</exception>
@@ -486,6 +565,13 @@ public partial class NavMotor
     internal void DiscardTraversal()
     {
         RequireOutsideTraversalCallback();
+        CancelTraversal();
+    }
+
+    private void CancelTraversal()
+    {
+        if (TraversalInProgress)
+            Handler.Fall.IsControlledDescending = _previousControlledDescent;
         if (_previousSwim.HasValue)
             WaterModule!.IsSwimming = _previousSwim.Value;
         ClearTraversalFrame();

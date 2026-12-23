@@ -69,7 +69,7 @@ public class LocomotionHandler : LocomotionHandlerBase, IRecordable
 
     internal void RequireClosedTraversal()
     {
-        LocomotionProfileLifecycle.RequireClosedFrame(TraversalInProgress);
+        LocomotionProfileLifecycle.RequireClosedFrame(TraversalInProgress | Motor?.NavigatorBusy == true);
         Motor?.RequireIdleEvents();
     }
 

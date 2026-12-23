@@ -119,7 +119,7 @@ public abstract partial class Navigator
     {
         var publication = new NavigationProfilePublication();
         Exception? navigationFailure = null;
-        _motionPhase = MotionPhase.Committing;
+        SetMotionPhase(MotionPhase.Committing);
         try
         {
             Exception? physicalFailure;
@@ -135,7 +135,7 @@ public abstract partial class Navigator
         {
             // Keep the published posture stable for every physical exit listener.
             publication.Close();
-            _motionPhase = MotionPhase.Idle;
+            SetMotionPhase(MotionPhase.Idle);
         }
 
         void Publish()

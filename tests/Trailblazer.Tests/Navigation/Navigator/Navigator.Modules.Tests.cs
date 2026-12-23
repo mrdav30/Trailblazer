@@ -147,14 +147,15 @@ public partial class NavigatorTests
             }
             SerializationUtility.PopulateRecord(actor, payload.RootElement.GetRawText(), false);
             var query = CreateSurfaceQuery(start, end, profile);
+            TrekSpeed? speed = actor.Motor == null ? null : TrekSpeed.Fast;
             if (actor.Steering == null)
             {
                 Assert.Throws<InvalidOperationException>(() => actor.ApplyGuidedTrekRequest(query));
                 Assert.Throws<InvalidOperationException>(actor.PrewarmMovementGroup);
-                actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+                actor.ApplyInputTrekRequest(Vector3d.Right, speed);
             }
             else
-                actor.ApplyGuidedTrekRequest(query, TrekRate.Fast);
+                actor.ApplyGuidedTrekRequest(query, speed);
 
             int prepares = 0;
             if (actor.Motor == null)
@@ -190,7 +191,7 @@ public partial class NavigatorTests
 
             context.Simulate();
             if (actor.Steering == null)
-                actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast);
+                actor.ApplyInputTrekRequest(Vector3d.Right, speed);
             Prepare();
             actor.AcceptPosition(origin + (middle - start));
             context.LateSimulate();
@@ -288,6 +289,9 @@ public partial class NavigatorTests
                 PathAlgorithm.AStar, new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 32),
                 allowTransitions: true);
             actor.ApplyGuidedTrekRequest(query);
+            Assert.Throws<InvalidOperationException>(() => actor.ApplyGuidedTrekRequest(query, TrekSpeed.Fast));
+            Assert.Throws<InvalidOperationException>(() => actor.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Stationary));
+            Assert.Throws<InvalidOperationException>(() => actor.SetGuidedTrekSpeed(TrekSpeed.Fast));
             Assert.Throws<InvalidOperationException>(() => actor.ApplyInputTrekRequest(facingDirection: Vector3d.Left));
             Assert.True(actor.IsGuided);
             actor.SelectHostDisplacement = suggested =>
@@ -343,12 +347,16 @@ public partial class NavigatorTests
         try
         {
             actor.Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
-            actor.ApplyGuidedTrekRequest(WithRayBudget(CreateSurfaceQuery(start, end, profile, mapId: "navigator-graph")), TrekRate.Fast);
+            actor.ApplyGuidedTrekRequest(WithRayBudget(CreateSurfaceQuery(start, end, profile, mapId: "navigator-graph")));
             context.Simulate();
             actor.Simulate();
             actor.LateSimulate();
             context.LateSimulate();
             var payload = SerializationUtility.SerializeRecord(actor, memoryPack);
+            var powered = SerializationUtility.SetPayloadValue(payload, memoryPack, 1L, "FrameRequest", "RequestedSpeed");
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(actor, powered, memoryPack));
+            Assert.True(actor.IsGuided);
+            Assert.Equal(start, actor.FootPosition);
             actor.Reset();
             actor.Activate(context, Flat(start.Y), origin, profile, modules: NavigatorModules.Motor);
             var forged = SerializationUtility.SetPayloadValue(payload, memoryPack, NavigatorModules.Motor, "Modules");
@@ -446,7 +454,7 @@ public partial class NavigatorTests
                 else
                     actor.Reset();
             };
-            actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, isRequestingJump: true);
+            actor.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast, isRequestingJump: true);
             Assert.Equal(reinstall, actor.IsActive);
             Assert.False(actor.FrameRequest.IsRequestingJump);
             Assert.Equal(Vector3d.Zero, actor.FrameRequest.Direction);
@@ -471,7 +479,7 @@ public partial class NavigatorTests
         {
             actor.ApplyGuidedTrekRequest(CreateSurfaceQuery(start, end, profile));
             actor.Steering!.Events.OnStopMove += actor.Simulate;
-            actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, isRequestingJump: true);
+            actor.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast, isRequestingJump: true);
             Assert.True(actor.HasPreparedFrame);
             Assert.False(actor.FrameRequest.IsRequestingJump);
             actor.LateSimulate();

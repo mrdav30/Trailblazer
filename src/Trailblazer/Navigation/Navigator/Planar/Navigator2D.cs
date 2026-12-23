@@ -185,6 +185,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
     {
         EnsureIdle();
         RequireSteering().ResetGuidance();
+        _guidedSpeed = default;
     }
 
     /// <summary>Prepares a guided or idle step using the installed modules.</summary>
@@ -196,7 +197,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         => Simulate(new TrekRequest2D(move, false));
 
     /// <summary>Stages native movement, facing, jump, flight, climbing or swimming without publishing accepted state.</summary>
-    /// <remarks>Manual water, climb and flight commands take priority in that order. Use WithFlightPermission for a guided Gas leg.</remarks>
+    /// <remarks>Manual water, climb and flight commands take priority in that order. Use WithFlightPermission for a guided Gas leg.
+    /// WithSpeed overrides the trek speed for this frame only, before any guided selector runs.</remarks>
     public void Simulate(in TrekRequest2D input)
     {
         EnsureIdle();
@@ -245,7 +247,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
                         carrierSampled = _binding.Mode == NavigationMode2D.SideView;
                         if (carrierSampled)
                             _motor.PreparedCarry = ReadCarrierDisplacement();
-                        center = PlanarMovement.PrepareLeg(_motor, _steering, input.Rate, _selectGuidedRate);
+                        center = PlanarMovement.PrepareLeg(_motor, _steering, RequestedSpeed(input), _selectGuidedSpeed);
                     }
                 }
             }
@@ -514,7 +516,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             return;
         ChronicleGuard.ThrowIfTrue(Busy, message: "Cannot dispose during a frame operation.");
         _disposed = true;
-        _selectGuidedRate = null;
+        _selectGuidedSpeed = null;
         _context.World.OnReset -= ResetNavigation;
         _resetHook.Dispose();
         try
@@ -553,6 +555,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         MotionFrame.Pending = null;
         _actor.AcceptedMapId = null;
         _steering?.Reset();
+        _guidedSpeed = default;
         LastCommittedCell = null;
         LastStepOutcome = default;
         _motor?.ResetState();

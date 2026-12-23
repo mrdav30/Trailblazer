@@ -18,14 +18,29 @@ public sealed class WaterLocomotion2D : Locomotion2D
     /// <summary>Creates a fresh module using the spatial swimming and breath defaults.</summary>
     public static WaterLocomotion2D Default => new(WaterLocomotion.DefaultMaxSwimSpeed, WaterLocomotion.DefaultMaxSwimAcceleration);
 
-    /// <summary>Sets positive swim speed and acceleration. Omitted settings use the spatial defaults.</summary>
+    /// <summary>Sets a maximum swim speed and positive acceleration. Omitted settings use the spatial defaults.</summary>
     public WaterLocomotion2D(Fixed64 maxSwimSpeed, Fixed64 maxSwimAcceleration, Fixed64? waterDragFactor = null,
         Fixed64? buoyancyFactor = null, Fixed64? breachJumpMultiplier = null, Fixed64? holdBreathTime = null,
         Fixed64? breathRegenerateIncrement = null, bool canSwim = true, bool canBreachWater = true, bool canDrown = true)
+        : this(TrekSpeeds.FromMaximum(maxSwimSpeed), maxSwimAcceleration, waterDragFactor, buoyancyFactor,
+            breachJumpMultiplier, holdBreathTime, breathRegenerateIncrement,
+            canSwim, canBreachWater, canDrown) { }
+
+    /// <summary>Creates a module with explicit Slow, Moderate and Fast presets.</summary>
+    public static WaterLocomotion2D WithSpeeds(TrekSpeeds speeds, Fixed64 maxSwimAcceleration, Fixed64? waterDragFactor = null,
+        Fixed64? buoyancyFactor = null, Fixed64? breachJumpMultiplier = null, Fixed64? holdBreathTime = null,
+        Fixed64? breathRegenerateIncrement = null, bool canSwim = true, bool canBreachWater = true, bool canDrown = true) =>
+        new(speeds, maxSwimAcceleration, waterDragFactor, buoyancyFactor,
+            breachJumpMultiplier, holdBreathTime, breathRegenerateIncrement,
+            canSwim, canBreachWater, canDrown);
+
+    private WaterLocomotion2D(TrekSpeeds speeds, Fixed64 maxSwimAcceleration, Fixed64? waterDragFactor,
+        Fixed64? buoyancyFactor, Fixed64? breachJumpMultiplier, Fixed64? holdBreathTime,
+        Fixed64? breathRegenerateIncrement, bool canSwim, bool canBreachWater, bool canDrown)
     {
-        MaxSwimSpeed = maxSwimSpeed;
+        Speeds = speeds;
         MaxSwimAcceleration = maxSwimAcceleration;
-        WaterDragFactor = waterDragFactor ?? MoveLocomotion.DefaultWaterDragFactor;
+        WaterDragFactor = waterDragFactor ?? WaterLocomotion.DefaultWaterDragFactor;
         BuoyancyFactor = buoyancyFactor ?? WaterLocomotion.DefaultBuoyancyFactor;
         BreachJumpMultiplier = breachJumpMultiplier ?? WaterLocomotion.DefaultBreachJumpMultiplier;
         HoldBreathTime = holdBreathTime ?? WaterLocomotion.DefaultHoldBreathTime;
@@ -33,7 +48,6 @@ public sealed class WaterLocomotion2D : Locomotion2D
         CanSwim = canSwim;
         CanBreachWater = canBreachWater;
         CanDrown = canDrown;
-        ChronicleGuard.ThrowIfArgument(MaxSwimSpeed <= Fixed64.Zero, nameof(maxSwimSpeed));
         ChronicleGuard.ThrowIfArgument(MaxSwimAcceleration <= Fixed64.Zero, nameof(maxSwimAcceleration));
         ChronicleGuard.ThrowIfArgument(WaterDragFactor < Fixed64.Zero || WaterDragFactor > Fixed64.One, nameof(waterDragFactor));
         ChronicleGuard.ThrowIfArgument(BuoyancyFactor < Fixed64.Zero, nameof(buoyancyFactor));
@@ -42,8 +56,8 @@ public sealed class WaterLocomotion2D : Locomotion2D
         ChronicleGuard.ThrowIfArgument(BreathRegenerateIncrement < Fixed64.Zero, nameof(breathRegenerateIncrement));
     }
 
-    /// <summary>Gets the target speed at full input before drag, in units per second.</summary>
-    public Fixed64 MaxSwimSpeed { get; }
+    /// <summary>Gets the base speeds before directional limits and actor effects.</summary>
+    public TrekSpeeds Speeds { get; }
 
     /// <summary>Gets the acceleration limit in units per second squared.</summary>
     public Fixed64 MaxSwimAcceleration { get; }
@@ -109,7 +123,7 @@ public sealed class WaterLocomotion2D : Locomotion2D
 
     internal override void ClearState() => State = default;
 
-    internal WaterLocomotion2D CreateForActor() => new(MaxSwimSpeed, MaxSwimAcceleration, WaterDragFactor,
+    internal WaterLocomotion2D CreateForActor() => new(Speeds, MaxSwimAcceleration, WaterDragFactor,
         BuoyancyFactor, BreachJumpMultiplier, HoldBreathTime, BreathRegenerateIncrement, CanSwim, CanBreachWater, CanDrown)
     { IsEnabled = IsEnabled };
 
@@ -156,11 +170,11 @@ public sealed class WaterLocomotion2D : Locomotion2D
 
     private void RecordTuning(IChronicler chronicler)
     {
-        var expected = (MaxSwimSpeed, MaxSwimAcceleration, WaterDragFactor, BuoyancyFactor, BreachJumpMultiplier,
+        var expected = (Speeds, MaxSwimAcceleration, WaterDragFactor, BuoyancyFactor, BreachJumpMultiplier,
             HoldBreathTime, BreathRegenerateIncrement);
         var (speed, acceleration, drag, buoyancy, breach, hold, recovery) = expected;
         bool? swim = CanSwim, jump = CanBreachWater, drown = CanDrown;
-        RecordValues.Look(chronicler, ref speed, "MaxSwimSpeed", Fixed64.Zero);
+        speed = Speeds.Record(chronicler);
         RecordValues.Look(chronicler, ref acceleration, "MaxSwimAcceleration", Fixed64.Zero);
         RecordValues.Look(chronicler, ref drag, "WaterDragFactor", -Fixed64.One);
         RecordValues.Look(chronicler, ref buoyancy, "BuoyancyFactor", -Fixed64.One);

@@ -70,7 +70,7 @@ public abstract partial class Navigator
         if (emitChange && CommittedCellChanged != null && !NavigationCommittedCellState.RepresentsSameCellEntry(previous, current))
         {
             var phase = _motionPhase;
-            _motionPhase = MotionPhase.Committing;
+            SetMotionPhase(MotionPhase.Committing);
             var motor = Motor;
             if (motor != null)
                 motor.NotifyingCell = true;
@@ -79,7 +79,7 @@ public abstract partial class Navigator
             {
                 if (motor != null)
                     motor.NotifyingCell = false;
-                _motionPhase = phase;
+                SetMotionPhase(phase);
             }
         }
     }

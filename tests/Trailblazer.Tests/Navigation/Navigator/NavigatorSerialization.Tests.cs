@@ -135,7 +135,7 @@ public class NavigatorSerializationTests : IDisposable
         string json = JsonRecordSerializer.Serialize(source);
 
         using JsonDocument document = JsonDocument.Parse(json);
-        document.RootElement.GetProperty("SchemaVersion").GetInt32().Should().Be(11);
+        document.RootElement.GetProperty("SchemaVersion").GetInt32().Should().Be(12);
         document.RootElement.GetProperty("Turning").GetProperty("SchemaVersion").GetInt32().Should().Be(2);
         JsonElement session = document.RootElement.GetProperty("PathSession");
         session.GetProperty("SchemaVersion").GetInt32().Should().Be(2);
@@ -149,30 +149,36 @@ public class NavigatorSerializationTests : IDisposable
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
-    public void Restore_ShouldMigrateLegacyZeroAndRejectCurrentZeroWithoutChangingPose(bool useMemoryPack)
+    public void RestoreRejectsRetiredSchemasInvalidSpeedAndZeroRotationWithoutChangingPose(bool useMemoryPack)
     {
         var source = CreateNavigator(new Vector3d(2, 0, 2));
         using var replay = CreateReplayContext();
         var target = CreateNavigator(new Vector3d(-2, 0, -2), context: replay);
-        source.ApplyInputTrekRequest(direction: Vector3d.Right, rate: TrekRate.Moderate);
+        source.ApplyInputTrekRequest(direction: Vector3d.Right, speed: TrekSpeed.Moderate);
         object current = SerializationUtility.SerializeRecord(source, useMemoryPack);
         object invalid = SerializationUtility.SetPayloadValue(current, useMemoryPack, FixedQuaternion.Zero, "Rotation");
         Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, invalid, useMemoryPack));
         target.Position.Should().Be(new Vector3d(-2, 0, -2));
 
-        object validLegacy = SerializationUtility.SetPayloadValue(current, useMemoryPack, 10, "SchemaVersion");
-        SerializationUtility.PopulateRecord(target, validLegacy, useMemoryPack);
-        target.Rotation.Should().Be(source.Rotation);
-        target.Forward.Should().Be(source.Forward);
+        foreach (object malformed in new[]
+        {
+            SerializationUtility.SetPayloadValue(current, useMemoryPack, 10, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(current, useMemoryPack, 11, "SchemaVersion"),
+            SerializationUtility.RemovePayloadEntry(current, useMemoryPack, "FrameRequest"),
+            SerializationUtility.RemovePayloadEntry(current, useMemoryPack, "FrameRequest", "RequestedSpeed"),
+            SerializationUtility.SetPayloadValue(current, useMemoryPack, -4L, "FrameRequest", "RequestedSpeed")
+        })
+        {
+            Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(target, malformed, useMemoryPack));
+            target.Position.Should().Be(new Vector3d(-2, 0, -2));
+        }
 
         object identity = SerializationUtility.SetPayloadValue(current, useMemoryPack, FixedQuaternion.Identity, "Rotation");
         SerializationUtility.PopulateRecord(source, identity, useMemoryPack);
-        object legacy = SerializationUtility.SetPayloadValue(invalid, useMemoryPack, 10, "SchemaVersion");
-        legacy = SerializationUtility.SetPayloadValue(legacy, useMemoryPack, FixedQuaternion.Zero, "FrameRequest", "Rotation");
-        SerializationUtility.PopulateRecord(target, legacy, useMemoryPack);
+        SerializationUtility.PopulateRecord(target, identity, useMemoryPack);
         target.Rotation.Should().Be(FixedQuaternion.Identity);
         target.Forward.Should().Be(Vector3d.Forward);
-        target.FrameRequest.Rotation.Should().Be(FixedQuaternion.Identity);
+        target.FrameRequest.Speed.Should().Be(TrekSpeed.Moderate);
 
         FixedQuaternion delta = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.HalfPi);
         source.ApplyRotationDelta(delta);
@@ -196,7 +202,7 @@ public class NavigatorSerializationTests : IDisposable
         try
         {
             source.FaceMovement = false;
-            source.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, Vector3d.Backward);
+            source.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast, Vector3d.Backward);
             source.Turning!.RequestTurnDirection(source.Forward, Vector3d.Left, Fixed64.One);
             var payload = SerializationUtility.SerializeRecord(source, useMemoryPack);
             payload = SerializationUtility.SetPayloadValue<Vector3d?>(
@@ -789,7 +795,7 @@ public class NavigatorSerializationTests : IDisposable
         var record = SerializationUtility.SerializeRecord(source, useMemoryPack);
         var originalId = target.GlobalId;
         var recordedId = source.GlobalId;
-        target.ApplyGuidedTrekRequest(query, TrekRate.Stationary);
+        target.ApplyGuidedTrekRequest(query, TrekSpeed.Stationary);
         world.Simulate();
         target.Simulate();
         var steering = TestRequire.NotNull(target.Steering);
@@ -1516,7 +1522,7 @@ public class NavigatorSerializationTests : IDisposable
         water.IsDiving = true;
         water.UnderwaterTimer = (Fixed64)7;
 
-        fly.MaxFlySpeed = (Fixed64)2.5f;
+        fly.Speeds = TrekSpeeds.FromMaximum((Fixed64)2.5f);
         fly.GravityCompensation = (Fixed64)0.75f;
         fly.IsFlying = true;
 
@@ -1545,7 +1551,7 @@ public class NavigatorSerializationTests : IDisposable
         var climb = TestRequire.NotNull(motor.Handler.Climb);
         source.ApplyInputTrekRequest(
             Vector3d.Right,
-            TrekRate.Moderate,
+            TrekSpeed.Moderate,
             isRequestingJump: true,
             isRequestingControlledDescent: true,
             facingDirection: Vector3d.Forward,
@@ -1558,7 +1564,7 @@ public class NavigatorSerializationTests : IDisposable
             motionTransfer: MotionTransfer.PermaLocked,
             updateMotorState: true);
 
-        source.IsLockedOn = true;
+        source.FaceMovement = false;
         motor.Handler.Move.FrameVelocity = new Vector3d(1, 0, 2);
         platform.ActivePlatform = new PlatformSnapshot(12, MockMotorAgentTestFactory.CreatePlatformTransform(new Vector3d(1, 0, 1)));
         platform.MovementTransfer = MotionTransfer.PermaLocked;
@@ -1650,7 +1656,7 @@ public class NavigatorSerializationTests : IDisposable
         actualWater.UnderwaterTimer.Should().Be(expectedWater.UnderwaterTimer);
 
         actualFly.IsEnabled.Should().Be(expectedFly.IsEnabled);
-        actualFly.MaxFlySpeed.Should().Be(expectedFly.MaxFlySpeed);
+        actualFly.Speeds.Fast.Should().Be(expectedFly.Speeds.Fast);
         actualFly.GravityCompensation.Should().Be(expectedFly.GravityCompensation);
         actualFly.IsFlying.Should().Be(expectedFly.IsFlying);
 

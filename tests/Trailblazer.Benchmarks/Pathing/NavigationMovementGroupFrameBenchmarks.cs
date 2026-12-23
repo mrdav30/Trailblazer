@@ -108,7 +108,7 @@ public class NavigationMovementGroupFrameBenchmarks
             agent.Steering.GroupFactor = Fixed64.Zero;
             agent.Steering.ConfigurePathRechecks(16, i % 16);
             _queries[i] = QueryFor(agent);
-            agent.ApplyGuidedTrekRequest(_queries[i], Navigation.TrekRate.Slow, groupId: GroupId(i));
+            agent.ApplyGuidedTrekRequest(_queries[i], Navigation.Motor.TrekSpeed.Slow, groupId: GroupId(i));
         }
         foreach (MovementGroupSession session in padding)
             _fixture.Context.Navigation.MovementGroups.Remove(session);
@@ -130,7 +130,7 @@ public class NavigationMovementGroupFrameBenchmarks
                 int i = group * _groupSize + frame % Math.Max(1, size - 1);
                 _agents[i].Steering.LeaveMovementGroup();
                 _queries[i] = QueryFor(_agents[i]);
-                _agents[i].ApplyGuidedTrekRequest(_queries[i], Navigation.TrekRate.Slow, groupId: group);
+                _agents[i].ApplyGuidedTrekRequest(_queries[i], Navigation.Motor.TrekSpeed.Slow, groupId: group);
             }
         _fixture.Context.Simulate();
         foreach (BenchmarkNavigator agent in _agents)

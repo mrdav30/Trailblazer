@@ -105,6 +105,23 @@ public sealed partial class NavMotor2D
     /// <summary>Gets this actor's profile and committed locomotion state.</summary>
     public LocomotionHandler2D Handler { get; }
 
+    private Fixed64 _speedMultiplier = Fixed64.One;
+
+    /// <summary>Scales voluntary propulsion for this actor. Set a nonnegative factor between steps.</summary>
+    /// <remarks>One restores the authored speed. Passive motion and authored action targets remain independent.</remarks>
+    public Fixed64 SpeedMultiplier
+    {
+        get => _speedMultiplier;
+        set
+        {
+            RequireIdleActor();
+            ChronicleGuard.ThrowIfArgument(value < Fixed64.Zero, nameof(value));
+            // A new actor can receive an effect before its first frame.
+            ResetIfLifetimeChanged(CaptureLifetime());
+            _speedMultiplier = value;
+        }
+    }
+
     /// <summary>Voluntary heading before speed limiting, or zero outside a pending motion.</summary>
     /// <remarks>Use this for travel-facing. Passive displacement alone supplies no heading.</remarks>
     public Vector2d PreparedTravelHeading => HasPreparedMotion ? TravelHeading : default;
@@ -315,6 +332,7 @@ public sealed partial class NavMotor2D
     {
         DiscardMotion();
         Velocity = default;
+        _speedMultiplier = Fixed64.One;
         Handler.ResetMotion();
         CurrentState.Reset(Mode);
     }

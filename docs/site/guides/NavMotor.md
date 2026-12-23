@@ -45,10 +45,10 @@ accepted pose. These examples run alongside equivalent Navigators in the test
 suite.
 
 - [Top-down vehicle and side-view walker](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Composition/PlanarRouteTests.cs).
-  For ordinary Solid travel, `PlanarMovement.Simulate(motor, steering, rate)`
+  For ordinary Solid travel, `PlanarMovement.Simulate(motor, steering, speed)`
   prepares **both** peers. It uses the motor's support and acceleration and asks
   steering to check only the distance the actor can travel. Pass
-  `selectGuidedRate` to aim before moving. Resolve the absolute target once.
+  `selectGuidedSpeed` to aim before moving. Resolve the absolute target once.
   Give `motor.LateSimulate` and `steering.LateSimulate` the same result.
 - [Spatial walker](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Composition/SpatialRouteTests.cs).
   Call `steering.Simulate(actor, out var action)` once. On an ordinary step,
@@ -88,7 +88,7 @@ var motor = new NavMotor2D(
 // Each fixed frame:
 context.Simulate();
 var input = new TrekRequest2D(Vector2d.Right,
-    jumpRequested: false).WithRate(TrekRate.Moderate);
+    jumpRequested: false).WithSpeed(TrekSpeed.Moderate);
 var request = motor.Simulate(input);
 var accepted = ResolveBodyTarget(request.Target);
 motor.LateSimulate(new NavigationMotionResult2D(
@@ -97,7 +97,7 @@ context.LateSimulate();
 ```
 
 Here the actor requests [its Moderate pace](#configure-move-speeds). Apply
-`WithRate` to a fresh request each frame. With no rate override, even
+`WithSpeed` to a fresh request each frame. Without a speed override,
 `default(TrekRequest2D)` uses Fast. Half stick requests half the selected speed.
 Stationary asks the actor to stop steering. A moving swimmer can still coast or
 rise under buoyancy. A side-view flyer may need more thrust to offset gravity. A
@@ -206,8 +206,8 @@ cover launch, air input, clipping, landing, and replay.
 
 Start with the host's current `TrekCondition`, then resolve and finalize each
 frame using the [two-phase frame contract](#the-two-phase-frame-contract). For
-example, this fragment requests forward swimming at the actor's moderate rate.
-Supply the current root and rotation from the host.
+example, this fragment requests forward swimming at the actor's Moderate swim
+speed. Supply the current root and rotation from the host.
 
 ```csharp
 var frameRequest = new TrekRequest
@@ -215,16 +215,25 @@ var frameRequest = new TrekRequest
     Origin = root,
     Rotation = rotation,
     Direction = Vector3d.Forward,
-    Rate = TrekRate.Moderate,
+    Speed = TrekSpeed.Moderate,
     IsRequestingSwim = true
 };
 ```
 
-Choose the rate explicitly. A new spatial request defaults to Stationary. Flight
-and swimming use the actor's slow or moderate Move speed relative to its fast
-speed, including vertical steering. With all three Move presets at zero, a
-moving rate still requests full thrust in these two modes. Planar flight and
-swimming use the standard proportions of their own maximum.
+Choose a speed explicitly. A new spatial request defaults to Stationary. The
+[active module](#configure-move-speeds) supplies the presets. The same Moderate
+order can slow a walker and speed up a swimmer on entering water. A numeric
+request keeps its original value and each module caps it at Fast.
+
+To preview horizontal steering, call
+`motor.GetHorizontalTargetSpeed(localDirection, speed)` in the actor's local
+coordinates. It includes analog input, direction limits, air control, the actor
+effect and swimming drag. Slopes, acceleration and collisions can change the
+result. Read committed velocity to measure progress.
+
+Walking and ordinary air control use horizontal facing, even when the body
+pitches or rolls. If forward points straight up or down, the right axis supplies
+the heading. Swimming and flight keep the full rotation.
 
 For a vehicle that must turn before it can drive sideways, set
 `motor.Handler.Move.MaxSidewaysSpeed` to zero. A diagonal command keeps its
@@ -476,9 +485,15 @@ hold. A breach needs an accepted exit from Liquid into Gas.
 
 ## Configure Move speeds
 
-Give a guard and a penguin the same Moderate order. The guard can aim for 5
-units per second while the penguin aims for 2. Choose the speeds once at setup.
-A host can share the same immutable set across actors and dimensions.
+For a quick start, keep the default modules and send `TrekSpeed.Fast`. To supply
+one maximum, use `TrekSpeeds.FromMaximum(maximum)` or the planar
+`TopDown(maximum)` and `SideView(maximum)` factories. Slow is about 20%,
+Moderate 50% and Fast 100%. A single climb speed applies to every moving preset.
+The module still needs permission and contact.
+
+A guard, a truck and a penguin can all receive the same Moderate order. Here the
+guard aims for 5 units per second, the truck 12 and the penguin 2. On entering
+water the penguin can swim at 10 before drag. No order changes.
 
 ```csharp
 using FixedMathSharp;
@@ -486,39 +501,57 @@ using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 
 var guard = new TrekSpeeds(Fixed64.Two, (Fixed64)5, (Fixed64)9);
+var truck = TrekSpeeds.FromMaximum((Fixed64)24);
 var penguin = new TrekSpeeds(Fixed64.One, Fixed64.Two, (Fixed64)3);
+var swimming = new TrekSpeeds((Fixed64)4, (Fixed64)10, (Fixed64)20);
+var patrol = NavigationMotorSettings2D.TopDownWithSpeeds(guard);
+var vehicle = LocomotionProfile.CreateDefault();
+vehicle.Move.Speeds = truck;
 
-var spatial = LocomotionProfile.CreateDefault();
-spatial.Move.Speeds = guard;
-var topDown = NavigationMotorSettings2D.TopDownWithSpeeds(guard);
-var sideView = NavigationMotorSettings2D.SideViewWithSpeeds(penguin);
+var sideView = new LocomotionProfile2D(
+    NavigationMotorSettings2D.SideViewWithSpeeds(penguin))
+    .WithWater(swimming);
+var spatial = new LocomotionProfileBuilder()
+    .WithMove(new MoveLocomotion { Speeds = penguin })
+    .WithWater(swimming).Build();
+
+var order = TrekSpeed.Moderate;
+var walk = new TrekRequest { Direction = Vector3d.Forward, Speed = order };
+var swim = default(TrekRequest2D).WithSwim(Vector2d.Right).WithSpeed(order);
 ```
 
-Choose nonnegative speeds with Slow ≤ Moderate ≤ Fast. Equal speeds are valid. A
-zero preset supplies no ground propulsion, even in reverse. Spatial actors still
-have separate sideways and backward limits for moving presets. Acceleration,
-slope and collision response can change the accepted speed.
+Use `WithFly(speeds)` or `WithClimb(speeds)` the same way. For more control,
+pass a module such as
+`WaterLocomotion2D.WithSpeeds(swimming, (Fixed64)32, waterDragFactor: Fixed64.Zero)`.
+Spatial hosts can assign `Speeds` on a module between traversals. For a planar
+actor, replace the [profile between frames](#setup-and-locomotion-profiles).
+Tuning Move leaves the other presets alone.
 
-- For one maximum, use `TrekSpeeds.FromMaximum(maximum)` or the existing planar
-  `TopDown(maximum)` and `SideView(maximum)` factories. Slow is about 20%,
-  Moderate 50% and Fast 100%. To preserve custom proportions instead,
-  `guard.ScaleTo((Fixed64)18)` gives 4, 10 and 18.
-- `TrekSpeeds.Default` supplies the spatial defaults of 0.1, 0.25 and 0.5.
-  `default(TrekSpeeds)` is all zero. Give it explicit speeds to start moving.
-- Retune spatial Move between traversals. For a planar actor, replace the
-  [profile between frames](#setup-and-locomotion-profiles). The new set applies
-  the next time the motor selects a speed.
+- Choose nonnegative speeds with Slow ≤ Moderate ≤ Fast. Equal speeds are valid.
+  `TrekSpeeds.Default` is 0.1, 0.25 and 0.5. `default(TrekSpeeds)` is all zero.
+  To preserve custom proportions, `guard.ScaleTo((Fixed64)18)` gives 4, 10
+  and 18.
+- For an escort moving at 3.5, send
+  `TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(7, 2))`. The guard targets
+  3.5 and the penguin reaches at most 3 on land. A host supplying its own travel
+  can call `guard.Resolve(escort)` for the base speed.
+- To slow just one actor, set `motor.SpeedMultiplier = Fixed64.Half;` before
+  preparation. Restore `Fixed64.One` to remove the effect. Combine equipment and
+  status effects in the host. A guard requesting 90 first caps at 9 and targets
+  4.5 with that slow. Haste can exceed Fast. Keep the effective speed within the
+  Fixed64 range, including any speed limit used while braking. Overflow can
+  reject preparation.
+- An effect follows the actor through profile changes. It scales voluntary
+  steering, including slide control. Gravity, jump impulse, passive sliding,
+  carrier motion, turning and authored mantle travel keep their own rules. A
+  zero factor can leave momentum. Commit the actual motion.
 
-Motor requests and guided selectors take a named `TrekRate`. A host computing
-its own travel can also resolve a `TrekSpeed` directly. For example, the same
-escort request below gives the guard 3.5 and the penguin 3, capped at Fast.
-These values are in units per second, before applying input or the timestep.
-
-```csharp
-var escort = TrekSpeed.FromUnitsPerSecond(Fixed64.FromFraction(7, 2));
-var guardSpeed = guard.Resolve(escort);
-var penguinSpeed = penguin.Resolve(escort);
-```
+For swimming and flight the axes share one budget. Input above unit length is
+normalized. At speed 10, a flyer steering 0.6 forward and 0.8 up targets 6
+forward and 8 up. An ascent limit of 6 clips only the upward part. Set
+`MaxHorizontalSpeed` to zero for vertical-only flight and keep a positive flight
+preset. Spatial backward and sideways limits can reduce a ground speed but can
+never make Slow faster.
 
 ## Share tuning across actors
 
@@ -662,10 +695,11 @@ ground acceleration limit still applies to changes from the velocity the host
 accepted.
 
 As in [side-view Slide](Navigator.md#slide-down-a-steep-ramp), `SlidingSpeed`
-sets the neutral speed **along the ramp**. With the defaults on a frictionless
-surface, neutral input targets 30 units/s, full uphill input brakes to 15 and
-full downhill input targets 45. Set `SpeedControl` to 1 to allow a full stop.
-Stationary requests and disabled Move leave the passive slide intact.
+sets the neutral speed **along the ramp**. With Fast, a speed multiplier of one
+and the defaults on a frictionless surface, neutral input targets 30 units/s,
+full uphill input brakes to 15 and full downhill input targets 45. Set
+`SpeedControl` to 1 to allow a full stop. Stationary requests and disabled Move
+leave the passive slide intact.
 
 In 3D, the motor also reads horizontal input across the ramp and scales it by
 `SlidingSpeed` and `SidewaysControl`. Both components are divided by one plus
@@ -695,8 +729,9 @@ host push in `acceptedExternalDisplacement` when finalizing traversal.
 Set `TrekRequest.IsRequestingFlight` and enable `FlyLocomotion.CanFly` to steer
 in flight. A spatial Navigator also checks `TraversalCapability.Fly`. Climbing,
 liquid contact and an unknown medium prevent entry. Local X/Z controls
-horizontal travel and local Y selects ascent or descent. The motor scales the
-target by trek rate and approaches it at `MaxFlyAcceleration`.
+horizontal travel and local Y selects ascent or descent. The motor shares the
+selected flight speed across the axes and approaches that target at
+`MaxFlyAcceleration`.
 
 Spatial and [side-view flight](Navigator.md#fly-in-either-planar-mode) share
 vertical steering and gravity compensation. The defaults target 1.5 units/s in
@@ -763,9 +798,8 @@ the spatial motor keeps all three components of `Handler.Move.FrameVelocity`.
 Attached carrier travel and separate airborne drift end at the water.
 [Planar Water](Navigator.md#swim-in-either-planar-mode) starts from accepted
 world velocity because the result reports one combined displacement. Both brake
-toward the swim target even without active input. Spatial Move supplies drag and
-Water sets forward and sideways speeds. Planar Water owns drag and uses one
-speed for both input axes.
+toward the swim target even without active input. Water owns the swim presets
+and drag in both dimensions. Spatial Water also limits sideways motion.
 
 If a standalone motor enters water before preparation, call `SyncTraversalState`
 with the Liquid condition. This ends a fall immediately. Repeated wet samples
@@ -797,8 +831,8 @@ that, supply a fresh snapshot with `CanContinueClimb` each step.
   ledge with the same ID also breaks the grip. Send a fresh grab next step.
 - **Anonymous surface.** Leave the ID null throughout. Keep the kind and
   lifetime stable, corresponding nonzero axes pointing into the same half space,
-  and the anchor within `ClimbStartTolerance` plus one frame of maximum climb
-  travel.
+  and the anchor within `ClimbStartTolerance` plus one frame of climb travel.
+  The reach check accounts for accepted hasted movement.
 - **Let go or jump.** Release climb input to let go. To jump away, keep it
   pressed and request a permitted jump from an existing grip before mantling. A
   blocked detach keeps a valid grip. Lost contact while holding reports
@@ -925,9 +959,9 @@ whether the scout should wait, retry a short step or release the grip.
 
 1. **Wait.** While the landing is blocked, hold the grip and offer no exit. In
    side-view omit `MantleTargetPosition`. In 3D withhold `AllowMantle`.
-2. **Start.** Once clear, press up at a moving rate from the committed grip. A
-   side-view scout must be at the segment top. Supply the exact exit **body
-   center** in side-view or **root position** in 3D.
+2. **Start.** Once clear, press up with positive climb speed from the committed
+   grip. A side-view scout must be at the segment top. Supply the exact exit
+   **body center** in side-view or **root position** in 3D.
 3. **Retry.** Keep requesting climb. Renew the same kind, ID, lifetime,
    continuation permission and exit on every step. If a wall clips movement,
    commit the actual position. A short step along the proposed segment can keep

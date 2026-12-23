@@ -2,6 +2,7 @@ using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Turning;
 using Xunit;
 
@@ -153,7 +154,7 @@ public sealed class GravitasNavigator3DCollisionTurningTests
         {
             actor.Navigator.ApplyInputTrekRequest(
                 Vector3d.Right,
-                TrekRate.Fast,
+                TrekSpeed.Fast,
                 facingDirection: Vector3d.Forward);
             fixture.Prepare(actor);
             requested = actor.Body.PositionTransform.LocalPosition;

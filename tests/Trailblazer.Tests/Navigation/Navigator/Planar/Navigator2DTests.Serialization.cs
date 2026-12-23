@@ -2,6 +2,7 @@ using System;
 using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
@@ -10,6 +11,75 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DTests
 {
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void TwoActorsReplayTheirOrdersWithoutKeepingTheLastFrameOverride(bool memoryPack)
+    {
+        using var context = CreateScene(portal: false);
+        using var first = new Host(context, default, Fixed64.Quarter);
+        using var second = new Host(context, Vector2d.Forward, Fixed64.Quarter, alternateId: true, speed: (Fixed64)8);
+        var escort = TrekSpeed.FromUnitsPerSecond((Fixed64)3);
+        Assert.Throws<InvalidOperationException>(() => first.SetGuidedTrekSpeed(escort));
+        Assert.Equal(NavigationGuideStatus.Success,
+            first.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget, speed: TrekSpeed.Slow));
+        Assert.Equal(NavigationGuideStatus.Success,
+            second.ApplyGuidedTrekRequest(Cell(1, 1), Policy.Key, PathAlgorithm.AStar, Budget, speed: TrekSpeed.Moderate));
+        first.SetGuidedTrekSpeed(escort);
+        first.Motor!.SpeedMultiplier = Fixed64.Half;
+        Assert.Equal(NavigationGuideStatus.InvalidEnd,
+            first.ApplyGuidedTrekRequest(Cell(1000, 0), Policy.Key, PathAlgorithm.AStar, Budget, speed: TrekSpeed.Fast));
+        StepPair(default, default, default); // Accept the two source anchors.
+        first.SelectGuidedSpeed = (_, speed) =>
+        {
+            Assert.Equal(TrekSpeed.Fast, speed);
+            return TrekSpeed.Stationary;
+        };
+        StepPair(default(TrekRequest2D).WithSpeed(TrekSpeed.Fast), default(TrekRequest2D).WithSpeed(TrekSpeed.Stationary), default);
+        var a = SerializationUtility.SerializeRecord(first, memoryPack);
+        var b = SerializationUtility.SerializeRecord(second, memoryPack);
+        first.SelectGuidedSpeed = null;
+        var expected = new Vector2d(Fixed64.FromFraction(3, 32), Fixed64.Quarter);
+        StepPair(default, default, expected);
+
+        // A failed restore must leave committed motion and the current route intact.
+        var incomplete = SerializationUtility.RemovePayloadEntry(a, memoryPack, "RequestedSpeed");
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(first, incomplete, memoryPack));
+        Assert.Equal(expected.X, first.Pose.Center.X);
+        Assert.Equal(NavigationGuideStatus.Success, first.GuidanceStatus);
+        first.Motor.SpeedMultiplier = Fixed64.One;
+        first.SetGuidedTrekSpeed(TrekSpeed.Stationary);
+        second.SetGuidedTrekSpeed(TrekSpeed.Fast);
+        first.SelectGuidedSpeed = (_, speed) =>
+        {
+            Assert.Equal(escort, speed);
+            return speed;
+        };
+        SerializationUtility.PopulateRecord(first, a, memoryPack);
+        SerializationUtility.PopulateRecord(second, b, memoryPack);
+        Assert.Equal(Fixed64.Half, first.Motor.SpeedMultiplier);
+        StepPair(default, default, default);
+        StepPair(default, default, expected);
+
+        void StepPair(TrekRequest2D aInput, TrekRequest2D bInput, Vector2d travel)
+        {
+            context.Simulate();
+            first.Simulate(aInput);
+            second.Simulate(bInput);
+            Assert.Throws<InvalidOperationException>(() => first.SetGuidedTrekSpeed(TrekSpeed.Fast));
+            Assert.Equal(first.Pose.Center + Vector2d.Right * travel.X, first.Request.Target.Center);
+            Assert.Equal(second.Pose.Center + Vector2d.Right * travel.Y, second.Request.Target.Center);
+            first.Accept(first.Request.Target.Center);
+            second.Accept(second.Request.Target.Center);
+            first.LateSimulate();
+            second.LateSimulate();
+            context.LateSimulate();
+            Assert.Equal(travel * (Fixed64)16, new Vector2d(first.Velocity.X, second.Velocity.X));
+        }
+    }
+
     [Theory]
     [InlineData(false, PathAlgorithm.AStar)]
     [InlineData(false, PathAlgorithm.FlowField)]
@@ -158,15 +228,16 @@ public sealed partial class Navigator2DTests
         using var context = CreateScene(portal: false);
         using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         navigator.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
-        navigator.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 7)
+        var numeric = TrekSpeed.FromUnitsPerSecond((Fixed64)4);
+        navigator.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget, groupId: 7, speed: numeric)
             .Should().Be(NavigationGuideStatus.Pending);
         context.Guides.Scheduler.RetainedRequestCount.Should().Be(1);
         object pending = SerializationUtility.SerializeRecord(navigator, memoryPack);
         int selections = 0;
-        navigator.SelectGuidedRate = (_, rate) =>
+        navigator.SelectGuidedSpeed = (_, speed) =>
         {
-            Assert.Equal(TrekRate.Fast, rate);
-            return ++selections == 1 ? TrekRate.Stationary : rate;
+            Assert.Equal(numeric, speed);
+            return ++selections == 1 ? TrekSpeed.Stationary : speed;
         };
         SerializationUtility.PopulateRecord(navigator, pending, memoryPack);
         navigator.MovementGroupId.Should().Be(7);
@@ -177,6 +248,7 @@ public sealed partial class Navigator2DTests
         navigator.HasArrived.Should().BeTrue();
         navigator.Pose.Center.Should().Be(Vector2d.Right);
         Assert.Equal(5, selections);
+        Assert.Throws<InvalidOperationException>(() => navigator.SetGuidedTrekSpeed(TrekSpeed.Fast));
         object arrived = SerializationUtility.SerializeRecord(navigator, memoryPack);
         SerializationUtility.PopulateRecord(navigator, arrived, memoryPack);
         navigator.HasArrived.Should().BeTrue();

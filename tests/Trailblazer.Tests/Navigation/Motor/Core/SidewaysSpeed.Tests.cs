@@ -27,14 +27,14 @@ public sealed class SidewaysSpeedTests
         var request = new TrekRequest
         {
             Direction = (Vector3d.Right + Vector3d.Backward) * Fixed64.Half,
-            Rate = TrekRate.Slow
+            Speed = TrekSpeed.Slow
         };
         world.Simulate();
-        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Backward, request.Rate));
-        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, request.Rate));
+        Assert.Equal(Fixed64.Zero, motor.GetHorizontalTargetSpeed(Vector3d.Backward, request.Speed));
+        Assert.Equal(Fixed64.Zero, motor.GetHorizontalTargetSpeed(Vector3d.Right, request.Speed));
         Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.Equal(Vector3d.Zero, step);
-        actor.ApplyInputTrekRequest(request.Direction, request.Rate);
+        actor.ApplyInputTrekRequest(request.Direction, request.Speed);
         actor.Simulate();
         Assert.Equal(step, actor.Travel);
         actor.LateSimulate();
@@ -60,15 +60,15 @@ public sealed class SidewaysSpeedTests
 
         var request = new TrekRequest
         {
-            Rate = TrekRate.Fast,
+            Speed = TrekSpeed.Fast,
             Direction = Vector3d.Forward,
             IsRequestingSwim = swimming
         };
         Assert.True(motor.Simulate(request, out var forward, out _, out _));
         Assert.Equal(Vector3d.Forward * Fixed64.Quarter, forward);
-        Assert.Equal((Fixed64)8, motor.MaxHoritzontalSpeedInDirection(Vector3d.Forward, TrekRate.Fast));
-        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast));
-        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Up, TrekRate.Fast));
+        Assert.Equal((Fixed64)8, motor.GetHorizontalTargetSpeed(Vector3d.Forward, TrekSpeed.Fast));
+        Assert.Equal(Fixed64.Zero, motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast));
+        Assert.Equal(Fixed64.Zero, motor.GetHorizontalTargetSpeed(Vector3d.Up, TrekSpeed.Fast));
         motor.AbortTraversalFrame();
         Assert.False(motor.TraversalInProgress);
         Assert.False(motor.Handler.Water!.IsSwimming);
@@ -103,7 +103,7 @@ public sealed class SidewaysSpeedTests
         {
             Rotation = rotated ? FixedQuaternion.FromDirection(Vector3d.Right) : FixedQuaternion.Identity,
             Direction = new Vector3d(Fixed64.Half, swimming ? Fixed64.Half : default, Fixed64.Half),
-            Rate = TrekRate.Fast,
+            Speed = TrekSpeed.Fast,
             IsRequestingSwim = swimming
         };
         world.Simulate();
@@ -113,6 +113,36 @@ public sealed class SidewaysSpeedTests
         expected.Y = target.Y;
         Assert.Equal(expected, step);
         motor.AbortTraversalFrame();
+        world.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApproachCannotSupplyMoreLateralTravelThanThePreparedStep(bool swimming)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        world.SetFrameRate(32);
+        world.Forces.GravityForce = Fixed64.Zero;
+        var motor = new NavMotor(world, Contact(swimming));
+        Configure(motor, swimming);
+        var limit = Fixed64.FromFraction(1, 8);
+        motor.Handler.Move.MaxSidewaysSpeed = motor.Handler.Water!.MaxSwimSidewaysSpeed = limit;
+        var request = new TrekRequest
+        {
+            Direction = Vector3d.Forward + Vector3d.Right * Fixed64.FromFraction(1, 128),
+            Speed = TrekSpeed.Fast,
+            IsRequestingSwim = swimming
+        };
+        world.Simulate();
+        var target = new Vector3d(1, 0, 1) * world.DeltaTime;
+        Assert.True(motor.Simulate(request, out var unbounded, out _, out _));
+        Assert.True(unbounded.X > Fixed64.Zero && unbounded.X <= limit * world.DeltaTime);
+        motor.AbortTraversalFrame();
+        Assert.True(motor.Simulate(request, out var step, out _, out _, target));
+        Assert.Equal(unbounded.X, step.X);
+        Assert.Equal(target.Z, step.Z);
+        motor.LateSimulate(step, default, request.Rotation, Contact(swimming));
         world.LateSimulate();
     }
 
@@ -126,7 +156,7 @@ public sealed class SidewaysSpeedTests
         motor.Handler.Move.MaxSidewaysSpeed = Fixed64.Zero;
         motor.Handler.Move.MaxGroundAcceleration = Fixed64.Zero;
         motor.SetVelocity(new Vector3d(3, 0, 4));
-        var request = new TrekRequest { Direction = Vector3d.Forward, Rate = TrekRate.Fast };
+        var request = new TrekRequest { Direction = Vector3d.Forward, Speed = TrekSpeed.Fast };
         world.Simulate();
         var target = new Vector3d(1, 0, 1) * world.DeltaTime;
         Assert.True(motor.Simulate(request, out var step, out _, out _, target));
@@ -150,7 +180,7 @@ public sealed class SidewaysSpeedTests
             globalId: new Guid(1, 0, 0, new byte[8]), modules: NavigatorModules.Motor);
         Configure(actor.Motor!, swimming);
         world.Simulate();
-        actor.ApplyInputTrekRequest(Vector3d.Right, TrekRate.Fast, isRequestingSwim: swimming);
+        actor.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast, isRequestingSwim: swimming);
         actor.Simulate();
         Assert.Equal(Vector3d.Zero, actor.Travel);
         actor.AbortFrameMotion();
@@ -158,7 +188,7 @@ public sealed class SidewaysSpeedTests
         Assert.False(actor.Motor!.TraversalInProgress);
 
         var direction = swimming ? Vector3d.Up : Vector3d.Forward;
-        actor.ApplyInputTrekRequest(direction, TrekRate.Fast, isRequestingSwim: swimming);
+        actor.ApplyInputTrekRequest(direction, TrekSpeed.Fast, isRequestingSwim: swimming);
         actor.Simulate();
         Assert.Equal(direction * Fixed64.Quarter, actor.Travel);
         actor.LateSimulate();
@@ -180,11 +210,11 @@ public sealed class SidewaysSpeedTests
         var minimum = Fixed64.FromRaw(raw);
         motor.Handler.Move.MaxSidewaysSpeed = minimum;
         motor.Handler.Move.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
-        Assert.Equal(minimum, motor.MaxHoritzontalSpeedInDirection(Vector3d.Right, TrekRate.Fast));
-        Assert.Equal((Fixed64)8, motor.MaxHoritzontalSpeedInDirection(Vector3d.Forward, TrekRate.Fast));
-        Assert.Equal(Fixed64.Zero, motor.MaxHoritzontalSpeedInDirection(Vector3d.Up, TrekRate.Fast));
+        Assert.Equal(minimum, motor.GetHorizontalTargetSpeed(Vector3d.Right, TrekSpeed.Fast));
+        Assert.Equal((Fixed64)8, motor.GetHorizontalTargetSpeed(Vector3d.Forward, TrekSpeed.Fast));
+        Assert.Equal(Fixed64.Zero, motor.GetHorizontalTargetSpeed(Vector3d.Up, TrekSpeed.Fast));
         world.Simulate();
-        var request = new TrekRequest { Direction = Vector3d.Forward * Fixed64.FromFraction(1, 8), Rate = TrekRate.Fast };
+        var request = new TrekRequest { Direction = Vector3d.Forward * Fixed64.FromFraction(1, 8), Speed = TrekSpeed.Fast };
         Assert.True(motor.Simulate(request, out var step, out _, out _));
         Assert.Equal(Vector3d.Forward * world.DeltaTime, step);
         motor.AbortTraversalFrame();
@@ -201,12 +231,12 @@ public sealed class SidewaysSpeedTests
         move.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
         move.MaxBackwardsSpeed = (Fixed64)4;
         move.MaxGroundAcceleration = (Fixed64)1024;
-        move.WaterDragFactor = Fixed64.Zero;
+        motor.Handler.Water!.WaterDragFactor = Fixed64.Zero;
         if (swimming)
         {
             var water = motor.Handler.Water!;
             water.MaxSwimSidewaysSpeed = Fixed64.Zero;
-            water.MaxSwimSpeed = (Fixed64)8;
+            water.Speeds = TrekSpeeds.FromMaximum((Fixed64)8);
             water.MaxWaterAcceleration = (Fixed64)1024;
             water.SwimAccelerationModifier = Fixed64.One;
         }

@@ -78,8 +78,7 @@ public sealed partial class NavTurning2D
 
     private TurnStep ConsiderCollision(Fixed64 current)
     {
-        var minimum = _collision.MinimumTravel(_context.FrameRate);
-        if (Vector2d.CompareMagnitudeSquared(_collision.Travel, new Vector2d(minimum, default)) < 0)
+        if (!_collision.MeetsMinimumTravel(_context.FrameRate, _collision.Travel.X, _collision.Travel.Y))
             return TurnStep.Idle;
 
         // Retarget and cancel both disarm the report. A buffered request takes priority.

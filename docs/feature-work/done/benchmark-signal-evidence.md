@@ -4,6 +4,112 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
+
+#### Reproduce the retry
+
+[Phase 6](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
+retains a reported push so a stationary actor can turn as soon as the host
+permits it. Against `fd434ad8`, the original 64-actor veto rose from 273
+to 284 ns per actor per frame, about 0.73 µs per batch. Paired thread
+cycles rose 4.0%, 5.4%, 4.8% and 4.0%. Identical builds varied from
+−0.7% to +0.8%. Quiet and allowed controls changed +0.8% and +0.1%.
+One actor varied from −0.8% to +4.9%.
+
+Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`
+using the CI sibling pins at `c4baf9ea`. Windows x64, .NET 10.0.16,
+i7-9700K, tiering and concurrent GC off. Verify the loaded assembly paths
+and matching sibling hashes in separate assembly load contexts.
+
+- Use 64 flat-ground spatial Navigators at 32 Hz, radius ½, height 2,
+  root offset 1, identity rotation, `NavigatorModules.Turning` only,
+  `FaceMovement = false` and immediate turns. Space the feet two units
+  apart along Z. Start with a −¼ X push and alternate signs every fourth
+  frame. Hold position in between.
+- Step the context, simulate all actors and commit all accepted positions
+  with zero carry and the proposed rotation. Report collisions only on
+  pushes, then finish the context late step. Quiet keeps the pushes but
+  skips reports. Allow has no predicate. Veto uses
+  `CanTurnOnCollision = static () => false`. No physics solver.
+- Check every pose and pending turn over 256 warm frames. Discard one
+  batch, reverse sample order on alternate passes and check end states
+  and current-thread allocations. Take eight samples of 65,536 actor
+  steps per case. Alternate cores 6 and 7. Rotate four builds over eight
+  launches or use all six orders of two builds and a duplicate. Report
+  median elapsed ns per actor and median paired change in thread cycles
+  from the per-launch medians.
+
+#### What the retries cost
+
+Over 256 frames the veto ran 4,096 times before Phase 6 and 16,320 times
+from Phase 6 onward. In the repeat, veto cycles rose 3.27% at Phase 6
+(+1.9% to +4.6%). Quiet frames also became more expensive later.
+
+| Spatial frame | Before (`fd434ad8`) | Phase 6 (`fb4dc169`) | `c4baf9ea` |
+| --- | ---: | ---: | ---: |
+| Quiet | 248.9 | 250.0 | 272.3 |
+| Allow | 489.5 | 488.4 | 525.7 |
+| Veto | 293.2 | 305.0 | 327.1 |
+
+Run Phase 6, `4a383fb8`, `ea729a78` and `c4baf9ea` together with six
+32,768-step samples. From `4a383fb8` to `ea729a78`, quiet, allow and veto
+cycles rose 8.13%, 6.90% and 8.15%. The quiet increase persisted at
+`c4baf9ea` (+8.81%). Track the motorless frame separately in
+[TRB-Benchmark-037](../benchmark-signal-hardening-backlog.md#trb-benchmark-037---isolate-motorless-spatial-frame-cost).
+
+On `c4baf9ea`, use diagnostic builds only on known qualifying pushes.
+Removing the entire distance check reduced veto cycles by 9.49%.
+Computing the minimum but replacing the length comparison with a check
+for a negative minimum saved 5.36%. Replacing the always-false call with
+a predicate presence check changed cycles by −0.03%. Quiet controls
+changed −0.47% to +0.01%. These estimates include code layout effects.
+A host's own callback work can still dominate.
+
+#### Check the shared threshold
+
+One component reaching the minimum proves admission. When all components
+are smaller, keep the exact squared comparison. This shortcut alone saved
+4.55% on vetoes but added 1.55% one raw unit below the minimum and 1.02%
+on a qualifying diagonal. Reusing only the minimum saved 3.43% on vetoes.
+Together the changes saved 8.81% across eight launches of six 32,768-step
+samples. They also saved 1.96% just below the minimum and 2.13% and 3.08%
+on XZ diagonals with each component at ¾ and ½ of the minimum.
+
+For the longer six-launch comparison against `c4baf9ea`, deny only the
+first attempt on selected pushes. Check counts outside timing. Each
+released veto queued the turn on the first permitted stationary frame and
+applied it on the next. The persistent veto never reached rotation work.
+
+| Host policy | Calls / denials in 256 frames | Before (ns) | After (ns) | Paired cycles |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet | — | 275.6 | 274.7 | +0.49% |
+| Allow without callback | — | 520.9 | 519.1 | −1.04% |
+| Always permit | 4,096 / 0 | 521.8 | 517.6 | −1.22% |
+| Deny once every 16 pushes | 4,352 / 256 | 527.3 | 529.3 | −1.14% |
+| Deny once every 4 pushes | 5,120 / 1,024 | 536.8 | 520.3 | −1.19% |
+| Deny once per push | 8,192 / 4,096 | 541.8 | 523.9 | −2.61% |
+| Always veto | 16,320 / 16,320 | 333.0 | 298.7 | −8.42% |
+
+Persistent veto cycles fell 6.0% to 9.8% across launches. Duplicate
+baselines varied from −1.4% to +1.6%. Quiet duplicates changed +0.47%.
+Before the change the three partial veto rates cost +0.28%, +0.60% and
++2.83% relative to the same callback permitting every push. Small changes
+can fall within noise. With one actor and six 16,384-step samples, the
+persistent veto saved 2.49% (982.6 to 955.4 ns).
+
+With six 32,768-step samples at 64 actors, alternating 32 and 64 Hz every
+frame forced a threshold refresh and still saved 3.57% on vetoes.
+Repeat the fixed 32 Hz push on a published planar layer with radius ¼.
+Top-down and side-view veto cycles changed −3.17% and −2.49%. Both
+changed sign across launches. Planar quiet, allow, diagonal and small
+push controls also varied. No general planar speed claim.
+
+Warm steps allocated 0 B throughout. The accepted cost is 8 bytes per
+turning module on this runtime. Creating 16,384 standalone instances
+after warmup measured 280 to 288 bytes each in 3D and 176 to 184 in 2D.
+Changing radius invalidates the stored minimum. Each turn checks the
+current rate and displacement, and asks the host again when eligible.
+
 ### TRB-Benchmark-036 - Isolate spatial frame cost at 64 actors
 
 #### Original C6 signal

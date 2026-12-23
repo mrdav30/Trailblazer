@@ -30,6 +30,55 @@ public sealed class CollisionTurnTests
             Vector3d.Right * distance, default, Vector3d.Forward, FixedQuaternion.Identity, out _));
     }
 
+    [Theory]
+    [InlineData(-3, 3, 0)]
+    [InlineData(-3, 4, 1)]
+    public void DiagonalPushUsesTheExactCombinedDistance(int x, int y, int expectedChecks)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(32);
+        // Five raw units. Rounding the individual squares would lose the entire push.
+        var radius = Fixed64.FromRaw(320);
+        var planar = new NavTurning2D(context, NavigationMode2D.TopDown, radius) { Settings = TurnSettings.Immediate };
+        var spatial = new NavTurning(context, radius) { Settings = TurnSettings.Immediate };
+        int checks = 0;
+        planar.CanTurnOnCollision = spatial.CanTurnOnCollision = () => { checks++; return false; };
+
+        planar.NotifyCollision(new Vector2d(Fixed64.FromRaw(x), Fixed64.FromRaw(y)));
+        Assert.False(planar.TrySimulateTurn(Fixed64.Zero, out _));
+        Assert.Equal(expectedChecks, checks);
+
+        checks = 0;
+        spatial.NotifyCollision(new Vector3d(Fixed64.FromRaw(x), default, Fixed64.FromRaw(y)));
+        Assert.False(spatial.TrySimulateTurn(default, default, Vector3d.Forward, FixedQuaternion.Identity, out _));
+        Assert.Equal(expectedChecks, checks);
+    }
+
+    [Fact]
+    public void SpatialVetoRechecksAllThreeAxesAndTheLiveFrameRate()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(32);
+        var turn = new NavTurning(context, Fixed64.FromRaw(448));
+        int calls = 0;
+        turn.CanTurnOnCollision = () => ++calls == 2;
+        // The three components reach exactly seven raw units together.
+        turn.NotifyCollision(new Vector3d(Fixed64.FromRaw(-2), Fixed64.FromRaw(-3), Fixed64.FromRaw(-6)));
+        Step();
+        Assert.Equal(1, calls);
+        Assert.False(turn.HasPendingTurn);
+        context.SetFrameRate(16);
+        Step();
+        Assert.Equal(1, calls);
+        context.SetFrameRate(32);
+        Step();
+        Assert.Equal(2, calls);
+        Assert.True(turn.HasPendingTurn);
+
+        void Step() => Assert.False(turn.TrySimulateTurn(default, default, Vector3d.Forward,
+            FixedQuaternion.Identity, out _));
+    }
+
     [Fact]
     public void PlanarCollisionReadsTheLiveThresholdAndOnlyCommitConsumesIt()
     {

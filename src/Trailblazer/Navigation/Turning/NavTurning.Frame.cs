@@ -258,8 +258,7 @@ public partial class NavTurning
 
     private TurnStep ConsiderCollision(Vector3d delta, Vector3d forward)
     {
-        if (Vector3d.CompareMagnitudeSquared(delta,
-                new Vector3d(_collision.MinimumTravel(FrameRate), default, default)) < 0)
+        if (!_collision.MeetsMinimumTravel(FrameRate, delta.X, delta.Y, delta.Z))
             return TurnStep.Idle;
 
         if (!_collision.Allows(RequireContext(), NavigatorOwned, _frame) || !_collision.Armed || !CanStartAutomaticTurn)

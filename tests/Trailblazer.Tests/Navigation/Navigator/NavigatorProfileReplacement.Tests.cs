@@ -219,6 +219,35 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
     }
 
     [Fact]
+    public void SmallerRadiusAdmitsARetainedPushWithoutANewReport()
+    {
+        _context.SetFrameRate(32);
+        var navigator = CreateNavigator(Vector3d.Up, CreateProfile(radius: Fixed64.Half));
+        navigator.FaceMovement = false;
+        var turn = TestRequire.NotNull(navigator.Turning);
+        int checks = 0;
+        turn.CanTurnOnCollision = () => { checks++; return true; };
+        navigator.NotifyCollision(-Vector3d.Forward * (Fixed64.One / 256));
+        Step();
+        Assert.Equal(0, checks);
+
+        Assert.Equal(NavigationProfileReplacementStatus.Applied,
+            navigator.TryReplaceNavigationProfile(CreateProfile(radius: Fixed64.Quarter)));
+        Step();
+        Assert.Equal(1, checks);
+        Assert.True(turn.HasPendingTurn);
+        navigator.Reset();
+
+        void Step()
+        {
+            _context.Simulate();
+            navigator.Simulate();
+            navigator.LateSimulate();
+            _context.LateSimulate();
+        }
+    }
+
+    [Fact]
     public void TryReplaceNavigationProfile_ShouldNoOpWithoutTouchingTheHost()
     {
         NavigationAgentProfile profile = CreateProfile();

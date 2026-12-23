@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-037`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-038`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,27 +22,22 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
+### TRB-Benchmark-037 - Isolate motorless spatial frame cost
 
-**P3 · Measured retry cost.** [Phase 6](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
-against `fd434ad8`, Windows x64 .NET 10 Release, pinned CI siblings.
-At 64 spatial actors a persistent veto took 273 to 284 ns per actor per
-frame (+4.0%, +5.4%, +4.8% and +4.0% paired cycles). Identical builds
-ranged from −0.7% to +0.8%. This adds about 0.73 µs per batch and 0 B
-after warmup. Quiet and allowed controls changed +0.8% and +0.1% in
-median cycles. The one-actor veto result varied from −0.8% to +4.9%.
+**P3 · Repeated across eight launches.** With only turning installed,
+64 spatial actors accepting intermittent pushes without collision reports
+used 8.13% more cycles at `ea729a78` than at `4a383fb8` (about 70 cycles
+per actor). All eight pairs increased, from +4.3% to +10.7%. The increase
+persisted at `c4baf9ea` (+8.81%, 0 B warm). The
+[all-module idle control](#trb-benchmark-036---isolate-spatial-frame-cost-at-64-actors)
+did not reproduce this pattern.
 
-Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
-Run the Phase 6 push workload with only `NavigatorModules.Turning`,
-`FaceMovement = false` and `CanTurnOnCollision = static () => false`.
-After warmup, take eight 65,536-actor-step samples per build per launch.
-Reverse order and pin to each of two cores. Repeat with identical binaries.
-
-The stationary retry cost was accepted for Phase 6. Keep this signal open.
-A retained push now reaches the veto on stationary frames too. Compare the
-threshold check and callback separately, then repeat at lower veto rates.
-Preserve a successful retry on the first permitted frame with no new push.
-Never cache host permission across frames.
+Repeat the [quiet push comparison](done/benchmark-signal-evidence.md#reproduce-the-retry)
+on Windows x64 .NET 10 Release with pinned siblings and six 32,768-step
+samples. Separate preparation from acceptance. Compare stationary and
+pushed actors, then isolate suggestion and checked addition in
+`PrepareHostMotion` with zero distance and no displacement callback.
+Preserve frame validation, overflow checks and callbacks on zero travel.
 
 ### TRB-Benchmark-032 - Isolate a paused spatial turn on one actor
 
@@ -68,6 +63,20 @@ for spatial idle and paused top-down movement. Both changed sign on repeat.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
+
+**Resolved 2026-12-23.** Recomputing the travel threshold and comparing
+lengths dominated the cost of retrying a cheap veto. Both dimensions now
+reuse the threshold until radius or frame rate changes. One component can
+prove admission. Smaller components still get an exact length check.
+
+At 64 spatial actors a persistent veto fell from 333 to 299 ns per actor
+(−8.42% paired cycles). Denying once per push saved 2.61%. Warm frames
+allocated 0 B. The accepted x64 cost is 8 bytes per turning module.
+Reopen if the [matched comparison](done/benchmark-signal-evidence.md#trb-benchmark-033---isolate-repeated-spatial-collision-vetoes)
+shows a repeatable slowdown beyond identical-build variation or retained
+memory exceeds a host budget. Always recheck permission on eligible frames.
 
 ### TRB-Benchmark-036 - Isolate spatial frame cost at 64 actors
 

@@ -22,35 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-036 - Isolate spatial frame cost at 64 actors
-
-**P3 · Inconclusive.** Repeat the [C6 comparison](done/2026-12-22-controller-composition-and-actor-identity-plan.md#cost-comparison)
-against `4a383fb8` on Windows x64 .NET 10. Build with
-`dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
-Keep all peers installed and replay the same 32 Hz straight leg or idle
-frame. Poses and proposals matched with zero warm allocation.
-
-- At 8,192 actor steps per sample, direct spatial travel with the approach
-  point took +1.9%, +2.0%, +1.8% and +3.4% thread cycles. At 16,384 steps
-  median elapsed was 2,732 ns per actor on the baseline, 2,780 without the
-  point and 2,778 with it. At 32,768 steps the baseline to bounded change
-  was -1.0%, +1.4%, +1.0% and +2.8%. Identical baseline runs differed
-  by -2.7%, +1.8%, -1.7% and +0.6%.
-- Idle spatial Navigators took 778 to 809 ns per actor at 8,192 steps,
-  793 to 799 at 16,384 and 785 to 810 at 32,768. The longer runs gave
-  mixed cycle deltas (-1.6% to +1.2%, then +0.3% to +6.2%).
-
-Interleave identical controls with separate measurements of controller
-preparation, acceptance and motor approach correction on a fixed core.
-Keep the short-leg and reset regressions as correctness controls. Check
-whether the differences persist above process variation before tuning.
-
-Keep [the TRB-Issue-170 moving control](done/issue-evidence.md#trb-issue-170---blocked-direct-only-spatial-steering)
-separate from the three-module runs. At 64 actors, standalone Immediate
-Flow took 2,311 to 2,339 ns per actor with mixed cycle deltas. Compare a
-positive stuck threshold with zero at default and longer ray intervals
-to separate the per-frame speed check from periodic visibility work.
-
 ### TRB-Benchmark-033 - Isolate repeated spatial collision vetoes
 
 **P3 · Measured retry cost.** [Phase 6](done/2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-6-frame-costs)
@@ -97,6 +68,21 @@ for spatial idle and paused top-down movement. Both changed sign on repeat.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-036 - Isolate spatial frame cost at 64 actors
+
+**Resolved 2026-12-23.** At 64 actors, idle preparation and acceptance
+varied within the identical-build controls. Supplying the approach point
+added 1.50% in median cycles on `434aea1b`, mostly during motor preparation.
+The complete bounded step still used 3.94% fewer cycles than C1 without
+the point. Keep the short-leg protection. Warm frames allocated 0 B.
+
+For direct-only Flow, periodic visibility checks dominated the cost.
+[Stable phases](../site/guides/NavSteering.md#periodic-line-of-sight-rechecks)
+spread 64 simultaneous rechecks over 16 frames. Keep the stuck check.
+Reopen if [matched measurements](done/benchmark-signal-evidence.md#trb-benchmark-036---isolate-spatial-frame-cost-at-64-actors)
+show an idle regression beyond control variation, or if waypoint checks
+or staggered rays exceed a host's frame budget.
 
 ### TRB-Benchmark-034 - Isolate spatial alignment cost
 

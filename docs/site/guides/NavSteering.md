@@ -429,6 +429,13 @@ commits can bring the threshold back to zero.
 
 ## Periodic Line-Of-Sight Rechecks
 
+If a crowd starts moving together, its periodic visibility checks can all
+fall on the same frame. Give each actor a stable slot to spread that work.
+For example, 64 actors numbered 0 through 63 can share 16 slots. During
+uninterrupted travel, four actors recheck per frame and each actor still
+rechecks every 16 frames. Increasing the interval instead would delay
+discovery of a route change.
+
 `ConfigurePathRechecks(int intervalFrames, int? phase = null)` replaces the
 complete periodic-recheck configuration atomically. `PathRecheckCooldownFrames`
 and `PathRecheckPhase` are read-only observations. The default interval is 16

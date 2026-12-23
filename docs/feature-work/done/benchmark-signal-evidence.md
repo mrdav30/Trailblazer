@@ -4,6 +4,130 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-036 - Isolate spatial frame cost at 64 actors
+
+#### Original C6 signal
+
+The [controller comparison](2026-12-22-controller-composition-and-actor-identity-plan.md#cost-comparison)
+measured 64 actors against `4a383fb8`. Poses and proposals matched with
+zero warm allocation.
+
+- At 8,192 actor steps per sample, direct spatial travel with the approach
+  point took +1.9%, +2.0%, +1.8% and +3.4% thread cycles. At 16,384 steps
+  median elapsed was 2,732 ns per actor on the baseline, 2,780 without the
+  point and 2,778 with it. At 32,768 steps the baseline to bounded change
+  was -1.0%, +1.4%, +1.0% and +2.8%. Identical baseline runs differed
+  by -2.7%, +1.8%, -1.7% and +0.6%.
+- Idle spatial Navigators took 778 to 809 ns per actor at 8,192 steps,
+  793 to 799 at 16,384 and 785 to 810 at 32,768. The longer runs gave
+  mixed cycle deltas (-1.6% to +1.2%, then +0.3% to +6.2%).
+
+#### Repeat the spatial comparison
+
+Build `4a383fb8` (C1), `ea729a78` (C6) and `434aea1b` (after the
+[alignment change](#trb-benchmark-034---isolate-spatial-alignment-cost))
+with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
+Use Windows x64, .NET 10.0.16 on an i7-9700K, tiering and concurrent GC
+off. Verify loaded assembly paths and sibling DLL hashes. Pin each launch
+to core 6 or 7.
+
+- Interleave the three builds and a C1 duplicate in separate assembly
+  contexts. Rotate load positions over eight launches. Reverse sample
+  order on each pass. Compare per-launch medians, then take the median
+  paired change in thread cycles.
+- Use the [straight A* lanes](#reproduce-the-alignment-comparison) with
+  all three peers. Preserve the original direct host's three conversions
+  from Right to a rotation per step. Supply the sampled approach target
+  or omit it on the same build. C1 only supports omission. For idle,
+  call `Navigator.Simulate()` without orders and explicitly commit the
+  unchanged pose with zero velocity.
+- Warm 64 frames at 32 Hz. Discard one batch and take eight samples of
+  16,384 actor steps. Include both world steps, all prepares and all
+  commits. In a separate pass read thread cycles around each batch of
+  64 prepares and 64 accepts. Replay the motor alone facing Right with
+  or without the steady waypoint one unit ahead of the starting foot.
+
+#### Where the frame time went
+
+Median elapsed ns per actor for complete steps. The last column compares
+the two direct calls on each build in paired cycles.
+
+| Build | Idle Navigator | Direct without target | Direct with target | Target cost |
+| --- | ---: | ---: | ---: | ---: |
+| C1 | 876 | 3,060 | — | — |
+| C1 duplicate | 862 | 3,049 | — | — |
+| C6 | 867 | 3,062 | 3,094 | +1.34% |
+| After alignment | 869 | 2,920 | 2,961 | +1.50% |
+
+Idle cycles changed −0.60% at C6 and −0.65% after alignment. Identical
+C1 copies ranged from −3.3% to +1.1%. Separate idle preparation and
+acceptance changed 0.00% and −0.39% after alignment. Neither showed a
+repeatable slowdown. Preserve the reset guards.
+
+Direct travel with the target changed +0.08% at C6 (−1.8% to +6.3%)
+and −3.94% after alignment (−5.6% to −2.3%) versus C1. On the latter
+build, adding the target cost cycles in all eight pairs. Motor preparation
+added 88 cycles per actor (+4.48%). Acceptance varied from −2.6% to
++4.6%. The motor checks whether controlled motion crosses the waypoint
+plane before applying independent gravity, jump and platform motion.
+This leg never reached the plane. Keep the check for short final steps.
+
+A separate trial passed the 152-byte `TrekRequest` by readonly reference
+at the internal motor boundary. Over six launches of six 16,384-step
+samples the motor alone changed +0.06% without the point and −0.08% with it.
+Bounded direct frames ranged from −6.6% to +9.0% and guided Navigators
+from −21.1% to +32.1%. Keep the current signature.
+
+#### Direct visibility and stuck recovery
+
+Repeat the [#170 moving control](issue-evidence.md#trb-issue-170---blocked-direct-only-spatial-steering)
+separately. C6 has the same runtime sources as the pre-fix `026e7d25`.
+Request Immediate Flow with pathfinding disabled on a clear four-cell
+strip. This uses direct rays without building a Flow field. Use speed
+1/1024 and either the same stuck threshold or zero. Warm 128 frames,
+discard one batch and take six 65,536-step samples with all six load
+orders of C6, a C6 duplicate and `434aea1b`.
+
+Count `CheckStuckStatus` in an untimed override. C6 skipped it on all
+1,152 frames. The fix ran it every frame at either threshold. Zero skips
+a comparison but still reads speed and resets the counters. With the
+positive threshold, changing builds moved cycles by −0.44% at the default
+16-frame interval and +1.38% at 256. Both changed sign across launches.
+With zero, the changes were +0.90% and +2.36%. The latter was positive
+in all six pairs, about 56 cycles per actor. Switching from zero to a
+positive threshold on the same build gave mixed results at both intervals.
+
+Skipping unused acceleration and speed reads for graph progress on direct
+legs measured −0.15% at the default cadence with a positive threshold.
+The identical control changed −0.11%. With zero at 256 frames, the change was
+−1.18% versus −0.54% for identical copies. These six launches used six
+32,768-step samples each. Keep the existing path.
+
+#### Spreading the same number of rays
+
+Changing the interval from 16 to 256 cut the number of periodic checks
+from 64 to four per actor in 1,024 frames. At the positive threshold,
+median time fell from 2,905 to 789 ns per actor. This delays visibility
+updates. To test the same refresh rate, assign [stable phases](../../site/guides/NavSteering.md#periodic-line-of-sight-rechecks)
+with `ConfigurePathRechecks(16, ordinal % 16)` and ordinals 0 through 63.
+
+Time each complete 64-actor frame on `434aea1b`. Outside timing, compare
+`CurrentQuery.Value.Start.Position` with the accepted foot at the last
+successful ray. Warm 128 frames and discard a 1,024-frame block. Take four more
+blocks in each of four launches, reversing order on each core.
+
+| Schedule | Checks per frame | Range of per-launch median frame times |
+| --- | ---: | ---: |
+| No phase, between checks | 0 | 35–36 µs |
+| No phase, recheck due | 64 | 1,844–1,999 µs |
+| Stable phases | 4 | 152–157 µs |
+
+Both schedules performed 4,096 checks per block. Mean frame time increased
+slightly in each launch (165–185 µs to 170–190 µs). Phasing spreads periodic
+work. Initial admission and recovery can still coincide. All timed cases
+allocated 0 B on the measuring thread. Accepted positions and proposals
+matched within each workflow.
+
 ### TRB-Benchmark-034 - Isolate spatial alignment cost
 
 [Phase 7](2026-12-19-deterministic-turning-and-dimensional-parity-plan.md#phase-7-frame-costs)

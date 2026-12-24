@@ -23,8 +23,9 @@ instead of burying it in notes.
 ## Active Coordination
 
 - [Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md)
-  - Audit actor and neighbor interfaces. Prove standalone and guided local
-    steering for top-down and spatial crowds, including clearance after avoidance.
+  - Prove standalone and guided local steering for top-down and spatial
+    crowds. Preserve manual input, verify clearance after avoidance and
+    return control to the host when recovery ends.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.
@@ -34,6 +35,15 @@ instead of burying it in notes.
     placement and carry the contract to the spatial and side-view proof owners.
 
 ## Deferred / Evidence-Gated
+
+**Configurable character collision response.** Keep the [current default](../site/guides/Gravitas.md#collision-and-traversal-limits)
+of stopping at a blocker and accepting explicitly requested travel along it.
+Revisit when a host needs automatic wall sliding. Compare preserving
+tangential motion with optional assistance tuned by impact angle and speed
+retention. Let hosts choose independently for manual and guided movement.
+Across top-down, side-view and spatial controllers, decide where Trailblazer
+policy and adapter coordination meet Gravitas contact and friction handling.
+Require deterministic, bounded collision checks for every redirected step.
 
 The unmet **2 ms** Flow/500 navigation allowance is a deferred stretch target,
 not an active optimization assignment. The accepted closeout preserves the

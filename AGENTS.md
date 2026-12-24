@@ -146,6 +146,19 @@ axes, physical evidence, and lifecycle rules specific to a mode where needed.
 Explain differences in the owning guide and verify shared changes through each
 affected mode's direct and composed production callers where applicable.
 
+### Movement Intent And Blocked Steps
+
+Keep manual input, guided steering and physical response independent.
+Only redirect manual input when the host explicitly requests assistance.
+Physics can clip or deflect a proposal. Preserve the [Gravitas default](docs/site/guides/Gravitas.md#collision-and-traversal-limits)
+of stopping at a blocker and allowing explicitly requested travel along it.
+
+A [blocked step](docs/site/guides/NavSteering.md#read-the-result-of-a-step)
+can leave a route active. Check each mode's recovery rules. When
+[spatial stuck recovery](docs/site/guides/NavSteering.md#when-a-clear-route-is-physically-blocked)
+exhausts its retries, report the stop without arrival. Leave the decision
+to wait, retry, change goals or abandon the order to the host.
+
 ### Motor And Locomotion Architecture
 
 - **Profiles** supply tuning. Use

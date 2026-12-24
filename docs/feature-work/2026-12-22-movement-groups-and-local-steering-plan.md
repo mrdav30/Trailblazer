@@ -253,6 +253,10 @@ existing occupancy. Never create a second actor or ticket for the scan.
    a host that omits local steering entirely. Give top-down callers
    independent group and avoidance controls. Preserve the spatial defaults.
    Start planar avoidance as opt-in to protect existing replay trajectories.
+   Drive the same manual input past a neighbor with steering omitted,
+   installed but idle, then explicitly applied by the host. The first
+   two proposals must match. In the third, verify the host can apply
+   avoidance once with group forces disabled.
 2. Share neighbor eligibility, influence ranges, weighting and cancellation
    rules where equivalent. Keep native vector math and body clearance.
    Inspect spatial vertical separation and horizontal dodge behavior before
@@ -296,7 +300,9 @@ contention in G6.
   Reuse the owning sweep, profile, medium, publication and work budget.
   Keep collision resolution, passive carry and host deviations explicit.
 - Try the original leg only if it remains proven and eligible. Otherwise
-  hold or return the existing retry or budget status. Never treat exhausted
+  hold or return the existing retry or budget status. Rejecting an
+  adjustment must never invent a detour or slide along the wall. Verify
+  an explicit tangent independently for clearance. Never treat exhausted
   work as clear, restart the allowance or advance a cursor on an unproved
   deviation. Compare one-below and sufficient budgets.
 - Exercise a scheduled moving-origin connector, stale publication,
@@ -311,6 +317,23 @@ requests only a direction must supply its own clearance check.
 
 ## G6 — Verify crowds, recovery and cost
 
+- Drive manual and guided actors into a wall head-on, at a glancing
+  angle and into a corner. Compare the requested direction, proposal,
+  accepted pose, route progress and next step. With [Gravitas](../site/guides/Gravitas.md#collision-and-traversal-limits),
+  verify the actor can stop, then move along the wall on explicit input.
+  Repeat with a host-resolved deflection. Commit the displaced pose
+  and require fresh clearance before steering from it.
+- Separate a [blocked step](../site/guides/NavSteering.md#read-the-result-of-a-step)
+  from exhausted recovery. A blocked top-down step preserves the route.
+  For [spatial steering](../site/guides/NavSteering.md#when-a-clear-route-is-physically-blocked),
+  keep a clear route physically blocked with automatic stopping enabled
+  and a fixed positive threshold. Verify four retries, then `OnIsStuck`
+  followed by `OnStopMove` once, without arrival. Remove the blocker.
+  The trek must stay stopped until the host issues a new order.
+  Check that scheduled waiting consumes no retries and that reaching the
+  threshold resets recovery. Repeat with the Navigator's threshold falling
+  to zero after stationary commits. Verify that zero disables speed-based
+  stopping even while the body remains blocked.
 - Send ten agents to one point and leave the first arrival there. Use
   collision resolution that prevents overlap. With room for ten, verify
   that the others settle at distinct reachable positions near the goal.

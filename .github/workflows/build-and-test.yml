@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/FixedMathSharp
-          ref: fb5f164639900a57b34c6a0a0443bec92a3c8d1e
+          ref: 7fde3db3cb0b3c55c572a46af9bc9d321e823730
           path: FixedMathSharp
           persist-credentials: false
 

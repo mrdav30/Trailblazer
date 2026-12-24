@@ -22,22 +22,22 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-040 - Isolate repeated diagonal steering limits
-
-**P3 · Accepted cost.** In the [TRB-Issue-173 paired runs](done/issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes)
-against `e2010003`, 64 actors reversing a diagonal every frame used 7.3%
-more cycles walking and 10.6% more in capped flight, with 0 B allocated.
-Axial reversals used 28.4% fewer cycles. Keep the exact bounds.
-
-On the corrected build, compare the same flight target with only the
-horizontal limit active, only acceleration active and both active.
-Separate length checks from scaling. Include steady headings, full
-three-axis input and one-raw limits. Pursue a change only if it saves
-complete-frame time with identical proposals, commits and retries.
+No active benchmark signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-040 - Isolate repeated diagonal steering limits
+
+**Resolved locally 2026-12-23.** Keep separate limits for horizontal
+speed and acceleration. With tiering off, inlining the square accumulation
+in FixedMathSharp saved 3.6% of walking cycles and 3.7% in capped flight
+at 64 actors. Default-tiering results were mixed.
+Proposals, commits and retries matched with 0 B per warm frame. Advance
+the FixedMathSharp pin after the upstream commit. Reopen if the
+[matched runs](done/benchmark-signal-evidence.md#trb-benchmark-040---isolate-repeated-diagonal-steering-limits)
+lose the savings or show a repeatable slowdown on other headings.
 
 ### TRB-Benchmark-039 - Measure unrotated approaches with strafing disabled
 

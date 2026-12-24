@@ -4,6 +4,110 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-040 - Isolate repeated diagonal steering limits
+
+[TRB-Issue-173](issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes)
+made diagonal reversals more expensive than `e2010003` at 64 actors
+(+7.3% walking, +10.6% capped flight). The maintainer accepted that
+cost for exact bounds. The comparison below starts from the corrected
+motor on `65493552`.
+
+#### Where the two limits apply
+
+[Flight](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Velocity.cs)
+caps the requested horizontal speed in local space. Acceleration then
+limits the change from committed velocity in world space. With a target
+of (3, 0, 4), a horizontal cap of 3 trims the target on every step.
+An acceleration allowance of 1 still has to constrain the reversal.
+Using the smaller of the two limits would change motion, especially
+with vertical input or a deflected previous step.
+
+[SpatialMotion](../../../src/Trailblazer/Navigation/SpatialMotion.cs)
+checks the exact squared length before scaling, certifies a ceiling
+for the divisor and checks the rounded step again. FixedMathSharp
+asks the JIT to inline `GetMagnitudeSquaredWords` into the shared
+comparison. On this host that removed the remaining helper call.
+The eight wide products, carry checks and comparison order remain.
+
+Median ns per call in a separate diagnostic copy of the same methods.
+Alternate input signs, using the previous accepted step for the reverse
+delta. Warm once and time five batches of 65,536 calls in four processes
+per build. Time scaling with the length already supplied. The last column
+measures the whole limiter independently.
+
+| Input | Exact check | Verify length | Scale and check | Whole limit |
+| --- | ---: | ---: | ---: | ---: |
+| Horizontal target | 19.5 → 15.4 | 57.6 → 52.8 | 55.4 → 52.5 | 129 → 119 |
+| Acceleration alone | 19.5 → 15.5 | 65.8 → 60.6 | 69.9 → 66.6 | 154 → 144 |
+| Acceleration after horizontal cap | 19.5 → 15.7 | 72.1 → 65.0 | 75.9 → 73.2 | 167 → 155 |
+
+#### Reproduce complete motor frames
+
+Windows x64, i7-9700K, .NET 10.0.16 Release. Use the Trailblazer
+source pins at `65493552` with FixedMathSharp `64b1aba` before and
+after the hint. Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true -p:DisableTransitiveProjectReferences=true -m:1`.
+Swap only FixedMathSharp.dll in a disposable public host. Disable tiering
+and concurrent GC. Follow the Issue 173 setup above with both world
+hooks, zero gravity, identity rotation and Fast 8 in each direction.
+Prepare all motors and accept all travel before the late world hook.
+
+- Reverse (3/8, 0, 1/2) each frame. Add Y = 1/4 for three axes.
+  At 32 Hz choose horizontal speed 8 or 3 and acceleration 1,024
+  or 32 to leave each limit slack or make it bind. Walk at acceleration 32.
+- For steady flight hold the heading. For tiny limits use 1 Hz and
+  one raw unit for each binding limit. For axial controls use Forward
+  on ground or Up with a renewed ladder.
+- Run eight pairs in AB, BA, BA, AB order twice on alternating CPUs
+  6 and 7. Reverse scenario order on odd pairs. Warm two batches,
+  then time seven batches of 16,384 actor steps per process and case.
+
+Median ns per actor per frame and median paired change in thread
+cycles at 64 actors. Every warm allocation count was 0 B.
+
+| Reversing unless marked steady | One actor | 64 actors | Cycles |
+| --- | ---: | ---: | ---: |
+| Walk | 1,131 → 1,105 | 473 → 455 | −3.6% |
+| Flight, neither binds | 926 → 916 | 298 → 290 | −2.7% |
+| Horizontal only | 1,058 → 1,048 | 421 → 405 | −3.8% |
+| Acceleration only | 1,086 → 1,071 | 447 → 428 | −4.1% |
+| Both | 1,236 → 1,208 | 582 → 560 | −3.7% |
+| Three axes, both | 1,251 → 1,240 | 616 → 601 | −1.4% |
+| Steady, neither | 875 → 874 | 269 → 263 | −2.4% |
+| Steady, horizontal | 1,027 → 1,030 | 421 → 417 | −2.2% |
+| One raw, horizontal | 1,093 → 1,090 | 442 → 431 | −3.7% |
+| One raw, acceleration | 1,099 → 1,085 | 456 → 438 | −3.3% |
+| One raw, both | 1,066 → 1,074 | 432 → 424 | −2.0% |
+
+#### Check the tradeoffs
+
+Axial walking, within-budget reversals (acceleration 1,024), steady
+walking and ladders initially moved +0.1%, +1.3%, +1.4% and +2.1%.
+Reverse the launch order and repeat 12 pairs at 64 actors with 32,768
+steps per sample. Those controls moved −0.7%, 0.0%, −0.3% and −0.7%.
+Diagonal walking and capped flight improved in all 12 pairs (median
+−3.1% and −4.3%). Three-axis flight with both limits saved 4.9%.
+These results apply to this runtime configuration. With default tiering
+the isolated vector benchmarks generated identical Tier 1 instructions.
+
+Discarded an incremental build that reused a prototype for the
+baseline. Checked the replacement binaries and JIT output. Forcing the
+comparison itself inline as well saved about 9% in a capped-flight
+pilot on the old FixedMathSharp pin. It more than doubled the cost of
+general 3D comparisons in a larger mixed-vector caller. Keep the inner
+hint only. Trailblazer-specific component bounds saved less in the
+pilot and added branches to the motor.
+
+Sampled endpoints, proposals and committed velocities matched.
+A separate seed-40 check compared 26,880 walk and flight frames. Use
+seven rotations, horizontal caps of 0, one raw unit, 3, 5 and 8, and
+accelerations of 32 raw units, 32 and 1,024. Abort and retry every
+proposal. Cycle through rejecting, halving, deflecting and accepting
+travel. Raw proposals, retries, positions and committed velocities
+matched throughout. The [top-down controls](#trb-benchmark-038---isolate-top-down-guided-step-cost)
+also retained identical traces and 0 B warm. Guided cycle changes at
+64 actors ranged from −0.2% to +0.5% across straight and bent routes
+through Navigator2D and standalone peers.
+
 ### TRB-Benchmark-039 - Measure unrotated approaches with strafing disabled
 
 [TRB-Issue-172](issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open)

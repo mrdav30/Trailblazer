@@ -150,9 +150,9 @@ public partial class NavSteering
             Vector3d pathPosition = FootPosition(vessel, shape);
             // An idle sample has no actor reservation and cannot claim group membership.
             CacheOwner(vessel);
-            UpdateMovementGroupState(vessel.Position, shape.Radius);
+            Vector3d preferredTarget = UpdateMovementGroupState(vessel.Position, shape.Radius);
 
-            if (!TryPrepareMovementPathForHeading(pathPosition))
+            if (!TryPrepareMovementPathForHeading(pathPosition, preferredTarget))
                 return Vector3d.Zero;
 
             UpdateTargetDirection(

@@ -444,9 +444,9 @@ frames.
 
 A null `phase` disables fixed-frame alignment and retains the established
 completed-heading countdown: context-only frames and heading calls that return
-before completion do not consume it. Nonpositive intervals also retain their
-existing unphased behavior; they are supported compatibility values, not
-recommended tuning.
+before completion do not consume it. A nonpositive unphased interval
+rechecks on each completed heading. An initial or recovery check already
+counts for that heading, even if it detects stale data.
 
 A non-null `phase` enables alignment to the bound context's fixed-frame clock.
 The interval must then be positive and the phase must satisfy
@@ -559,10 +559,22 @@ range. If two neighbors are equally close by squared distance, the lower
 and keep it the same across peers and replays. The same rule applies to
 standalone steering and Navigator, regardless of registration order.
 
-Movement groups shape ordinary destinations/headings after path selection. They
-do not modify medium-state graph connectivity and do not merge semantic action
-ownership. `PrewarmMovementGroup(...)` can restore coordinator membership after
-loading; otherwise it rebuilds lazily.
+When two walkers approach a narrow gate, a clear line to the shared goal
+can still put a walker’s shoulder through a post if it aims off to one side.
+Spatial steering checks the shared goal first. If that direct route is clear
+and cost-neutral, it spends the remaining ray budget checking the walker’s
+formation position from the same foot. A blocked, costly or unaffordable
+offset keeps the shared goal. Stale evidence invalidates both checks.
+
+Read `ApproachTarget` for the current leg. `CurrentQuery` keeps the original
+order. A new offset waits for the next visibility check. Leaving a group
+while heading to an offset requires a fresh leg. Several walkers can end up
+at the same goal, so hosts still resolve collisions and spacing. A direct
+check covers the chosen leg before any local forces or physical deflections.
+
+Groups preserve each actor's arrival region, medium changes and actions.
+Call `PrewarmMovementGroup(...)` after loading to restore membership early,
+or let it rebuild on the next sample.
 
 Group and avoidance forces shape direction, not movement throttle. A nonzero
 combined result is normalized back to a heading. If local shaping exactly

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Replay spatial formation travel
+
+Spatial `NavSteering` and `Navigator` now verify a formation offset within
+the direct check's remaining budget. An unproven offset can leave multiple
+actors heading for the same goal. Follow [the selected leg](site/guides/NavSteering.md#movement-groups)
+through `ApproachTarget` and keep resolving collisions. Upgrade lockstep
+peers together and regenerate affected replays. The API and save format
+are unchanged.
+
 ### Replay spatial avoidance ties consistently
 
 `NavSteering.ComputeCombinedSteering` and spatial Navigator now break

@@ -12,6 +12,7 @@ using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Trailblazer.Tests.Navigation;
+using Trailblazer.Tests.Navigation.Steering;
 using Xunit;
 
 namespace Trailblazer.Tests.Pathing.Graph;
@@ -19,6 +20,86 @@ namespace Trailblazer.Tests.Pathing.Graph;
 [Collection("PathingCollection")]
 public sealed partial class NavigationDirectRayTests
 {
+    [Theory]
+    [InlineData(11, false)]
+    [InlineData(20, false)]
+    [InlineData(21, true)]
+    public void FormationOffsetSpendsOnlyTheRemainingDirectTraceBudget(int traceLimit, bool fits)
+    {
+        using var scene = new Scene(endZ: 0);
+        var request = scene.Query();
+        var budget = new NavigationWorkBudget(65536, 4096, 4096, 65536, 4096, 0, 0, 0, traceLimit, 256, 0);
+        var query = new PathQuery(request.Start, request.End, request.Agent, request.AreaPolicy,
+            request.Traversal, request.Algorithm, budget, allowTransitions: false);
+        // Eleven cells to the common goal, ten more to prove the preferred leg.
+        var preferred = scene.End - Vector3d.Right;
+        var status = scene.Context.Guides.TryGetDirectHeading(query, scene.Start, preferred,
+            out var target, out var heading);
+
+        Assert.Equal(NavigationRayStatus.Success, status);
+        Assert.Equal(fits ? preferred : scene.End, target);
+        Assert.Equal(Vector3d.Right, heading);
+        Assert.Equal(traceLimit, scene.Context.Pathing.ImmediateRayWorkspace.WorkMeter.TraceIntervals);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void MutationDuringFormationProofCannotReuseTheCommonLegOrRetryInTheSameSample(
+        bool changeWorld, bool replaceGuide)
+    {
+        // Both legs must be diagonal for GridForge to observe rectangular slabs.
+        using var scene = new Scene(wallKind: replaceGuide ? 2 : 0, endZ: 5);
+        var owner = new MockSteerAgent(scene.Start) { NavigationProfile = Scene.Profile };
+        var steering = new NavSteering(scene.Context);
+        steering.ConfigurePathRechecks(-1);
+        var peer = new NavSteering(scene.Context);
+        try
+        {
+            var query = scene.Query();
+            var other = new MockSteerAgent(scene.Start + Vector3d.Right) { NavigationProfile = Scene.Profile };
+            peer.ApplyGuidedTrekRequest(query.WithStartState(other.Position, TraversalMedium.Solid),
+                other, TraversalMedium.Solid, groupId: 7);
+            peer.PrewarmMovementGroup(other);
+            steering.ApplyGuidedTrekRequest(query, owner, TraversalMedium.Solid, groupId: 7);
+            if (replaceGuide)
+            {
+                steering.Simulate(owner, out _);
+                Assert.True(steering.HasNavigationGuidance);
+                scene.PublishWall(blocked: false);
+                peer.PrewarmMovementGroup(other);
+            }
+
+            var workspace = scene.Context.Pathing.ImmediateRayWorkspace;
+            var observe = workspace.ObserveSlab;
+            int starts = 0;
+            SetObserver(workspace, slab =>
+            {
+                if (slab.XIndex == 0 && ++starts == 2)
+                {
+                    if (changeWorld)
+                        MutateDistantObstacle(scene);
+                    else
+                        Assert.Equal(NavigationCandidatePublication.Published, scene.Context.Pathing.NavigationGraphStore
+                            .TryPublish(scene.Graph.WithGraphVersion(scene.Graph.GraphVersion + 1)));
+                }
+                return observe(slab);
+            });
+            var heading = steering.Simulate(owner, out _);
+            Assert.Equal(2, starts);
+            Assert.Equal(Vector3d.Zero, heading);
+            Assert.False(steering.HasLineOfSightPath);
+            Assert.Null(steering.ApproachTarget);
+            Assert.True(steering.ShouldMove);
+        }
+        finally
+        {
+            steering.StopMove();
+            peer.StopMove();
+        }
+    }
+
     [Theory]
     [InlineData(false, 1, 3, false)]
     [InlineData(true, 1, 3, false)]
@@ -784,13 +865,13 @@ public sealed partial class NavigationDirectRayTests
             new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm, Budget,
             allowTransitions: false);
 
-        internal void PublishWall()
+        internal void PublishWall(bool blocked = true)
         {
             var builder = new NavigationMapBuilder("direct", Graph.GetInstance(0).Map.GridBinding);
             for (int x = 0; x < 12; x++)
                 for (int z = 0; z < 12; z++)
                     builder.AddCell(new VoxelIndex(x, 0, z), new NavigationCell(TraversalMedia.Solid,
-                        x == 3 && z < 11 ? TraversalCapability.Jump : TraversalCapability.None,
+                        blocked && x == 3 && z < 11 ? TraversalCapability.Jump : TraversalCapability.None,
                         default, Fixed64.Zero, Fixed64.One, Fixed64.One));
             var operation = new NavigationMapCommitOperation(new PreparedNavigationMap(builder.Build(), 2),
                 OverlayReplacementPolicy.Clear, 3, Context.FrameCount + 1);

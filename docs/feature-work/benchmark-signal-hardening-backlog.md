@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-041`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-042`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -27,6 +27,16 @@ No active benchmark signals.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-041"></a>
+### TRB-Benchmark-041 - Verify a second formation leg
+
+**Resolved locally 2026-12-24.** Checking the actual offset initially
+doubled clear-route work. With cheaper portal checks in Trailblazer
+and GridForge, the [paired runs](done/benchmark-signal-evidence.md#trb-benchmark-041---verify-a-second-formation-leg)
+beat the original single-ray baseline by 11–13% on clear checks and
+37–38% at the gate. Advance the GridForge pin after its commit.
+Reopen if either check regresses or allocates on a warm repeat.
 
 ### TRB-Benchmark-040 - Isolate repeated diagonal steering limits
 

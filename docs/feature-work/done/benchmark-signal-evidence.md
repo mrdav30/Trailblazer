@@ -4,6 +4,51 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-041 - Verify a second formation leg
+
+[TRB-Issue-175](../issue-tracker.md#trb-issue-175) needs separate proof
+for a formation offset. Against `355d04bd` with GridForge `6f920cd`,
+that correction alone added 96–97% to a clear check and 28–29% to a
+blocked one. An EventPipe sample of the check loop placed 74% of samples
+in ray expansion and 28% in capsule intervals, including nested calls.
+
+- Trailblazer records candidate node hashes in one word during seeding.
+  An absent bit skips portal geometry after edge evaluation and the
+  work charge. Collisions still require the exact target lookup.
+- GridForge skips a capsule interval solve for a level crossing with
+  proven overlap. A level opening inherits the edge's overlap only when
+  it covers that entire edge. The height check still applies. Separated
+  axis projections can prove clearance before exact segment distance.
+  The combined results below require both changes.
+
+**Reproduction.** Use the [G1 pair](../2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+with Immediate Flow, group 7, zero weights and register-first handoffs.
+Use Release, Windows x64 .NET 10.0.16, pinned sources, CPU 6, tiering
+and concurrent GC off. Alternate six process pairs and compare median
+thread cycles per actor per frame across launch medians. Wall time was
+noisy. The baseline aimed at an unsafe offset in the gate case.
+
+For forced checks set `ConfigurePathRechecks(1)`. Hold the walkers at
+(7, 5) and (9, 5) for clear slots at (15, 5) and (17, 5). For the gate
+use the original starts, accept 16 frames and hold both at (8, 5).
+Warm 12 frames, then measure six blocks of 32, discarding the first.
+For moving controls use the clear pair. Accept every proposal, measuring
+frames 3–49 in six fresh scenes and discarding the first scene.
+
+| Workload | Standalone | Navigator |
+| --- | ---: | ---: |
+| Held, ungrouped | 711,124 → 340,560 | 737,868 → 335,602 |
+| Held, clear offsets | 724,103 → 632,343 | 727,132 → 649,873 |
+| Held, blocked offsets | 691,937 → 428,240 | 695,033 → 440,966 |
+| Moving, 8-frame interval | 65,244 → 58,799 | 67,703 → 62,753 |
+| Moving, default 16-frame interval | 36,645 → 33,419 | 38,382 → 36,877 |
+
+Every held pair improved and allocated 0 B after warmup. Moving medians
+improved with some mixed pairs. Both builds allocated 1,264 B per fresh
+two-actor segment. A dense 64 × 64 open floor still saved 10–12% on clear
+checks in three additional pairs. Compare the same scene and interval
+when checking for recurrence.
+
 ### TRB-Benchmark-040 - Isolate repeated diagonal steering limits
 
 [TRB-Issue-173](issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes)

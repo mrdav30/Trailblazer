@@ -22,29 +22,7 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-<a id="trb-issue-175"></a>
-
-### TRB-Issue-175 — Spatial steering aims at an unverified formation offset
-
-**High · confirmed · `5df861eb`, Windows x64 Release, pinned sources.**
-Replay the [two-actor gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
-with spatial Flow, group 7 and all local weights zero. Neither direct
-nor installed steering clears the gate with Immediate or Scheduled acquisition.
-
-Immediate slot 0 reaches (8, 5) on frame 16. On frame 17
-[`RefreshLineOfSightState`](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs)
-checks the query to (16, 5), then
-[`FindTargetDirection`](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
-uses (16, 4). The accepted step is (+0.124035, −0.015504) in XZ.
-By frame 29 the center (9.612452, 4.798444) is inside the opening but
-Z − ⅜ is below the 4.5 edge. The host accepts every proposal to expose
-the guidance error. Slot 0 stays near (9.984556, 4.751931) from frame 32
-through 384.
-
-Verify the actual offset and voluntary segment within the existing budget
-or retain a proven leg. Keep host collision resolution separate. Test
-both slots, including the [open-floor stall](2026-12-22-movement-groups-and-local-steering-plan.md#slot-admission-and-replacement),
-before attributing all lost progress to the wall.
+No open issues.
 
 ## Resolved Issues
 
@@ -62,6 +40,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-175"></a> [TRB-Issue-175 — Spatial formation offsets](done/issue-evidence.md#trb-issue-175---spatial-steering-aims-at-an-unverified-formation-offset) | Fixed 2026-12-24. Reopen if either host follows an unverified offset, reuses stale evidence, clips a post or stalls in the zero-weight pair replay. |
 | <a id="trb-issue-174"></a> [TRB-Issue-174 — Spatial avoidance ties](done/issue-evidence.md#trb-issue-174---equal-distance-neighbors-can-reverse-a-spatial-dodge) | Fixed 2026-12-23. The lowest actor ID wins an equal-distance tie inside avoidance range. Reopen if scan order changes the dodge or the accepted replay for identical inputs. |
 | <a id="trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes"></a> [TRB-Issue-173 — Spatial acceleration](done/issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes) | Fixed 2026-12-23. Reopen if a spatial steering change or horizontal flight target exceeds its budget after rounding, or a clipped climb grants extra speed on the next step. |
 | <a id="trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open"></a> [TRB-Issue-172 — Zero sideways speed](done/issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open) | Fixed 2026-12-23. Disabling strafe preserves forward, reverse and swim depth control. Reopen if the query or motor throws, tiny lateral limits erase forward input, or a waypoint adds or cancels lateral motion. |

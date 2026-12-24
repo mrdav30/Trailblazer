@@ -1636,6 +1636,31 @@ public sealed class NavigationRayTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 3, (int)NavigationRayStatus.Success)]
+    [InlineData(false, 2, (int)NavigationRayStatus.BudgetExceeded)]
+    [InlineData(true, 3, (int)NavigationRayStatus.CostOverflow)]
+    public void OffRayNeighborStillCountsForEdgeCostAndPortalWork(bool overflow, int portals, int expected)
+    {
+        using var world = new GridForge.Grids.GridWorld();
+        VoxelIndex[] cells = { default, new(1, 0, 0), new(0, 0, 1) };
+        var side = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None,
+            default, overflow ? Fixed64.MaxValue : Fixed64.Zero, (Fixed64)4, (Fixed64)4);
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), cells, "off-ray",
+            new[] { NavigationAStarExitTestHarness.Cell, NavigationAStarExitTestHarness.Cell, side });
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph, 2);
+        var request = CreateRequest(world, store, fixture.Graph, fixture.DefaultProfile,
+            NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[0]),
+            NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[1]));
+
+        // Both exits cost a portal check. Finishing on +X also checks its incoming portal.
+        var ray = new NavigationRayWork(new NavigationRayWorkspace(4, 32, 32, 64, 64));
+        var meter = new GuideSampleWorkMeter(new GuideSampleWorkBudget(128, 128, 0, portals, 128, 128, 0));
+        ray.Begin(request);
+        ray.Advance(ref meter).Should().Be((NavigationRayStatus)expected);
+    }
+
     [Fact]
     public void OrderedRay_CumulativeSurfaceCostOverflow_ShouldFailClosed()
     {

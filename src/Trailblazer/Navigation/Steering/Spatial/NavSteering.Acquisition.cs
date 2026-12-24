@@ -132,7 +132,6 @@ public partial class NavSteering
             MarkAcquisitionAttempt();
             PathQuery query = _currentQuery!.Value.WithStartState(origin, _currentQuery.Value.Traversal.StartMedium);
             _currentQuery = query;
-            _destination = _requestedDestination = query.End.Position;
             LastAcquisitionStatus = ResolveContext().Guides.Scheduler.Schedule(query, out state.Request,
                 !CanPathfind ? NavigationGuideRequestFlavor.NavigatorDirectOnly
                     : state.GraphOnlyRetry || query.ArrivalRadius.HasValue ? NavigationGuideRequestFlavor.NavigatorGraphOnly
@@ -161,7 +160,8 @@ public partial class NavSteering
         if (request.IsDirect)
         {
             // Direct tickets own no dependency stamp. Reprove against the current graph and foot.
-            NavigationRayStatus direct = ResolveContext().Guides.TryGetDirectHeading(_currentQuery!.Value, origin, out _);
+            NavigationRayStatus direct = ResolveContext().Guides.TryGetDirectHeading(
+                _currentQuery!.Value, origin, _destination, out _destination, out _);
             if (direct == NavigationRayStatus.Success)
             {
                 AcceptDirectPath(completesRequest: true);

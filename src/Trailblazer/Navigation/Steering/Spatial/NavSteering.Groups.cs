@@ -153,7 +153,7 @@ public partial class NavSteering
             MovementGroups.CacheOwner(_movementGroupSession, vessel.GlobalId);
     }
 
-    private void UpdateMovementGroupState(
+    private Vector3d UpdateMovementGroupState(
         Vector3d position,
         Fixed64 radius,
         bool resetFormationOffset = false)
@@ -172,7 +172,12 @@ public partial class NavSteering
                 resetFormationOffset);
         }
 
-        _destination = _currentQuery.GetValueOrDefault().ArrivalRadius.HasValue ? _requestedDestination : target.Destination;
+        // A new offset is only a candidate. Keep an active direct leg bound to the
+        // endpoint its last visibility check proved until the next scheduled check.
+        Vector3d preferred = _currentQuery.GetValueOrDefault().ArrivalRadius.HasValue ? _requestedDestination : target.Destination;
+        if (!HasLineOfSightPath)
+            _destination = preferred;
+        return preferred;
     }
 
     #endregion

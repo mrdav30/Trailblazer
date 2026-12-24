@@ -52,8 +52,6 @@ public partial class NavSteering
             origin,
             currentQuery.Traversal.StartMedium);
         _currentQuery = query;
-        _requestedDestination = query.End.Position;
-        _destination = _requestedDestination;
         if (TryHandleInitialGraphDirectTravel(query, origin))
             return true;
         ReleaseNavigationGuidance();
@@ -100,8 +98,6 @@ public partial class NavSteering
             origin,
             currentQuery.Traversal.StartMedium);
         _currentQuery = query;
-        _requestedDestination = query.End.Position;
-        _destination = _requestedDestination;
         if (TryHandleInitialGraphDirectTravel(query, origin))
             return true;
         ReleaseNavigationGuidance();
@@ -137,9 +133,7 @@ public partial class NavSteering
             return false;
         }
         NavigationRayStatus status = ResolveContext().Guides.TryGetDirectHeading(
-            query,
-            origin,
-            out _);
+            query, origin, _destination, out _destination, out _);
         if (status == NavigationRayStatus.Success)
         {
             AcceptDirectPath(completesRequest: true);
@@ -154,7 +148,7 @@ public partial class NavSteering
         return true;
     }
 
-    private bool TryPrepareMovementPathForHeading(Vector3d position)
+    private bool TryPrepareMovementPathForHeading(Vector3d position, Vector3d preferredTarget)
     {
         EnsurePathClockLifetime();
 
@@ -176,11 +170,11 @@ public partial class NavSteering
             return false;
         }
 
-        RefreshLineOfSightState(position);
+        RefreshLineOfSightState(position, preferredTarget);
         return true;
     }
 
-    private void RefreshLineOfSightState(Vector3d position)
+    private void RefreshLineOfSightState(Vector3d position, Vector3d preferredTarget)
     {
         if (_currentQuery!.Value.ArrivalRadius.HasValue || !IsPeriodicPathRecheckDue())
             return;
@@ -199,9 +193,7 @@ public partial class NavSteering
             return;
         }
         NavigationRayStatus status = ResolveContext().Guides.TryGetDirectHeading(
-            query,
-            position,
-            out _);
+            query, position, preferredTarget, out _destination, out _);
         if (status == NavigationRayStatus.Success)
         {
             _currentQuery = query;
@@ -254,7 +246,12 @@ public partial class NavSteering
         TrailblazerWorldContext context = ResolveContext();
         _pathRecheckClockLifetime = context.ClockLifetime;
         if (_pathRecheckPhase is not int phase)
+        {
+            // Even an every-heading recheck must not repeat admission or retry stale
+            // evidence in this sample. FinalizeHeadingFrame spends this count.
+            _pathCheckCooldown = System.Math.Max(1, _pathCheckCooldown);
             return;
+        }
 
         long frameIndex = context.FrameCount;
         int delay = NavigationFramePhase.NextDelay(frameIndex, _pathRecheckCooldownFrames, phase);

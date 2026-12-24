@@ -411,6 +411,60 @@ public sealed class StandaloneNavSteeringTests
     }
 
     [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate)]
+    [InlineData(NavigationAcquisitionMode.Scheduled)]
+    public void DirectOnlyFormationChangesWaitForAProvenLeg(NavigationAcquisitionMode mode)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var route, neutral: true);
+        var owner = new Vehicle(route);
+        var steering = new NavSteering(context) { CanPathfind = false };
+        var peer = new NavSteering(context);
+        var otherRoute = route.WithStartState(route.Start.Position + Vector3d.Right, TraversalMedium.Solid);
+        var other = new Vehicle(otherRoute) { GlobalId = new Guid(2, 0, 0, new byte[8]) };
+        try
+        {
+            steering.ConfigurePathRechecks(3);
+            steering.ConfigureAcquisitionMode(mode);
+            steering.ApplyGuidedTrekRequest(route, owner, TraversalMedium.Solid, groupId: 9);
+            ExpectCommonLeg();
+
+            peer.ApplyGuidedTrekRequest(otherRoute, other, TraversalMedium.Solid, groupId: 9);
+            Sample();
+            Assert.Equal(route.End.Position, steering.ApproachTarget);
+            Sample();
+            Assert.Equal(route.End.Position, steering.ApproachTarget);
+            Sample();
+            Assert.Equal(route.End.Position - Vector3d.Right * Fixed64.Half, steering.ApproachTarget);
+            Assert.Equal(route.End, steering.CurrentQuery!.Value.End);
+
+            steering.LeaveMovementGroup();
+            Assert.False(steering.HasLineOfSightPath);
+            ExpectCommonLeg();
+        }
+        finally
+        {
+            steering.StopMove();
+            peer.StopMove();
+        }
+
+        void ExpectCommonLeg()
+        {
+            for (int frame = 0; frame < 16 && !steering.HasLineOfSightPath; frame++)
+                Sample();
+            Assert.True(steering.HasLineOfSightPath);
+            Assert.Equal(route.End.Position, steering.ApproachTarget);
+        }
+
+        void Sample()
+        {
+            context.Simulate();
+            peer.PrewarmMovementGroup(other);
+            steering.Simulate(owner, out _);
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void RetiredGroupSlotCannotOverwriteItsReplacement(bool resetWorld)

@@ -168,10 +168,14 @@ internal sealed partial class NavigationRayWork
                 }
             }
         }
+        // Collect a conservative membership filter during the existing seed pass.
+        // A missing bit rules out the node. A collision still goes through FindTarget.
+        ulong traceNodeMask = 0;
         for (int ordinal = 0; ordinal < count; ordinal++)
         {
             GridTraceInterval interval = _workspace.TraceIntervals[ordinal];
             ref NavigationRayChainRecord record = ref records[ordinal];
+            traceNodeMask |= TraceNodeBit(record.Node);
             NavigationRayStatus seedStatus = NavigationRayStatus.Pending;
             if (record.State != NavigationRayChainRecordState.Unreached
                 || (permitsStartPrefix
@@ -234,6 +238,7 @@ internal sealed partial class NavigationRayWork
 
                 NavigationRayStatus expansion = Expand(
                     ordinal,
+                    traceNodeMask,
                     queryMeter,
                     ref guideMeter,
                     useGuideMeter);
@@ -290,8 +295,11 @@ internal sealed partial class NavigationRayWork
         return FinishBlocked();
     }
 
+    private static ulong TraceNodeBit(NavigationNodeRef node) => 1UL << (node.GetHashCode() & 63);
+
     private NavigationRayStatus Expand(
         int sourceOrdinal,
+        ulong traceNodeMask,
         NavigationWorkMeter? queryMeter,
         ref GuideSampleWorkMeter guideMeter,
         bool useGuideMeter)
@@ -369,22 +377,22 @@ internal sealed partial class NavigationRayWork
                     return NavigationRayStatus.CostOverflow;
                 if (evaluation != TraversalEvaluationStatus.Passable)
                     continue;
-                if (!TryConsumePortal(queryMeter, ref guideMeter, useGuideMeter)
-                    || !GridCellGeometry.TryGetNavigationPortalTraversalParameters(
-                        evidence.SourcePrism,
-                        evidence.TargetPrism,
-                        evidence.Portal,
-                        _request.Start,
-                        _request.End,
-                        _request.Profile.Shape.Radius,
-                        _request.Profile.Shape.Height,
-                        out Fixed64 sourceParameter,
-                        out targetParameter))
-                {
-                    if (_meterBlocked)
-                        return NavigationRayStatus.BudgetExceeded;
+                // Preserve overflow and budget outcomes even for an off-ray neighbor.
+                if (!TryConsumePortal(queryMeter, ref guideMeter, useGuideMeter))
+                    return NavigationRayStatus.BudgetExceeded;
+                if ((traceNodeMask & TraceNodeBit(edge.Target)) == 0)
                     continue;
-                }
+                if (!GridCellGeometry.TryGetNavigationPortalTraversalParameters(
+                    evidence.SourcePrism,
+                    evidence.TargetPrism,
+                    evidence.Portal,
+                    _request.Start,
+                    _request.End,
+                    _request.Profile.Shape.Radius,
+                    _request.Profile.Shape.Height,
+                    out Fixed64 sourceParameter,
+                    out targetParameter))
+                    continue;
                 GridTraceInterval sourceInterval = _workspace.TraceIntervals[sourceOrdinal];
                 targetOrdinal = ResolvePortalTargetOrdinal(
                     sourceParameter,

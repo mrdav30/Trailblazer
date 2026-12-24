@@ -16,8 +16,8 @@ Revisit only for a concrete platformer behavior with its own traversal rules.
 **Baseline complete at `5df861eb`.** Membership, a reachable destination
 and a safe next step are three separate decisions. A group slot guarantees
 neither a distinct cell nor clearance. The [avoidance tie](issue-tracker.md#trb-issue-174)
-is fixed. Keep the [offset failure](issue-tracker.md#trb-issue-175)
-as a separate control when validating the actual leg in G5.
+and [unverified spatial offset](issue-tracker.md#trb-issue-175) are fixed.
+Keep the original measurements below as the pre-fix baseline for G2–G6.
 
 | Existing owner | Starting behavior |
 | --- | --- |
@@ -100,7 +100,9 @@ Top-down fresh requests reached the right slot when open and the common
 goal in both failure cases. Spatial steering used (17, 6) as a direct
 `ApproachTarget` even when missing. A* eventually reached the common
 goal. Flow still stalled near (10.985, 5.248) on open ground by frame 192.
-G5 must check recovery independently of gate clearance.
+After #175 both walkers finish at the common goal in all three spatial
+cases. Keep this separate from gate clearance and from the distinct
+positions still to be decided in G6.
 
 Preserve these [replacement rules](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.GuidanceFailures.cs)
 when aligning the dimensions. An inadmissible slot can fall back before
@@ -221,11 +223,22 @@ existing occupancy. Never create a second actor or ticket for the scan.
 
 ## G5 — Verify the adjusted route in both directions
 
-Start with [formation alone](issue-tracker.md#trb-issue-175). Then vary
+Use the [passing formation pair](issue-tracker.md#trb-issue-175) as the
+control. Both actors can now cross on the shared line and split beyond
+the gate without a second work allowance. Then vary
 local forces on a proven leg to isolate their effect. Trace the leg through
 [spatial adjustment](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs),
 [planar step validation](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs),
 the motor's travel limit and the final accepted motion.
+
+After #175, both hosts cleared the gate with all 64 zero-weight actors.
+Immediate A* and Flow finished by frame 153, Scheduled A* by 181 and
+Scheduled Flow by 205. No accepted center put the radius inside a post.
+All 64 finished at one center. With default group weights, only 7 of
+64 A* actors and no Flow actors arrived in either mode by frame 384.
+For Immediate A*, 55 actors overlapped a gatepost at least once. Use
+that contrast to isolate the effect of local steering. Keep endpoint
+contention in G6.
 
 - Put a neighbor on one side of a narrow passage and a blocked cell on
   the other. Keep the original leg clear. Make the adjusted centerline

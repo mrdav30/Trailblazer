@@ -70,9 +70,19 @@ public sealed partial class TrailblazerGuideService
     internal NavigationRayStatus TryGetDirectHeading(
         PathQuery query,
         Vector3d actualFoot,
+        out Vector3d heading) =>
+        TryGetDirectHeading(query, actualFoot, query.End.Position, out _, out heading);
+
+    /// <summary>Proves the requested leg and selects an optional preferred endpoint within the same budget.</summary>
+    internal NavigationRayStatus TryGetDirectHeading(
+        PathQuery query,
+        Vector3d actualFoot,
+        Vector3d preferredTarget,
+        out Vector3d target,
         out Vector3d heading)
     {
         EnsureUsable();
+        target = query.End.Position;
         heading = Vector3d.Zero;
         if (query.ArrivalRadius.HasValue)
             return NavigationRayStatus.Blocked;
@@ -93,41 +103,54 @@ public sealed partial class TrailblazerGuideService
                 return NavigationRayStatus.Stale;
             }
 
-            NavigationRayWork ray = immediate.RayWork;
-            ray.Begin(new NavigationRayRequest(
-                _context.World,
-                store,
-                graph,
-                query.Agent,
-                areaPolicy,
-                query.Traversal.StartMedium,
-                actualFoot,
-                query.End.Position,
-                NavigationRayEndpointAllowance.None));
-            NavigationWorkMeter meter = immediate.WorkMeter;
-            meter.Reset(query.Budget);
-            NavigationRayStatus status;
-            NavigationRayResult result;
-            try
-            {
-                do
-                {
-                    status = ray.AdvanceDirect(immediate);
-                }
-                while (status == NavigationRayStatus.Pending);
-                result = ray.Result;
-            }
-            finally
-            {
-                ray.Reset();
-            }
-            if (status == NavigationRayStatus.CertifiedObstruction)
-                return NavigationRayStatus.Blocked;
+            // An optional formation leg cannot establish reachability of the requested goal.
+            // Prove the goal first, then spend only the remaining allowance on the offset.
+            immediate.WorkMeter.Reset(query.Budget);
+            ulong sequence = _context.World.ChangeSequence;
+            NavigationRayStatus status = Trace(target);
             if (status != NavigationRayStatus.Success)
                 return status;
-            if (!result.IsSemanticCostNeutral)
+            if (preferredTarget != target)
+            {
+                status = Trace(preferredTarget);
+                // A fallback is safe only while the snapshot that proved it is current.
+                if (_context.World.ChangeSequence != sequence || !ReferenceEquals(graph, store.Current))
+                    status = NavigationRayStatus.Stale;
+                if (status == NavigationRayStatus.Stale)
+                    return NavigationRayStatus.Stale;
+                if (status == NavigationRayStatus.Success)
+                    target = preferredTarget;
+            }
+            return ResolveDirectHeading(target, actualFoot, out heading);
+
+            NavigationRayStatus Trace(Vector3d end) => TraceDirect(immediate, new NavigationRayRequest(
+                _context.World, store, graph, query.Agent, areaPolicy, query.Traversal.StartMedium,
+                actualFoot, end, NavigationRayEndpointAllowance.None));
+        }
+    }
+
+    private static NavigationRayStatus TraceDirect(NavigationImmediateRayWorkspace immediate, in NavigationRayRequest request)
+    {
+        NavigationRayWork ray = immediate.RayWork;
+        ray.Begin(request);
+        try
+        {
+            NavigationRayStatus status;
+            do
+            {
+                status = ray.AdvanceDirect(immediate);
+            }
+            while (status == NavigationRayStatus.Pending);
+
+            if (status == NavigationRayStatus.CertifiedObstruction)
                 return NavigationRayStatus.Blocked;
-            return ResolveDirectHeading(query.End.Position, actualFoot, out heading);
+            if (status == NavigationRayStatus.Success && !ray.Result.IsSemanticCostNeutral)
+                return NavigationRayStatus.Blocked;
+            return status;
+        }
+        finally
+        {
+            ray.Reset();
         }
     }
 

@@ -177,6 +177,12 @@ public partial class NavSteering
     private void ReleaseGroup()
     {
         ResetMovementGroupSession();
+        if (HasLineOfSightPath && _destination != _requestedDestination)
+        {
+            _hasLineOfSightPath = false;
+            _pathCheckCooldown = 0;
+            PreparePathRetry();
+        }
         _destination = _requestedDestination;
     }
 

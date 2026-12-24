@@ -70,7 +70,8 @@ public partial class NavSteering : IRecordable
     #region Fields
 
     /// <summary>
-    /// The final destination this agent is attempting to reach.
+    /// The current destination. During direct travel this is the proven common goal
+    /// or formation target. The original order stays in <see cref="CurrentQuery"/>.
     /// </summary>
     protected Vector3d _destination;
 
@@ -95,7 +96,8 @@ public partial class NavSteering : IRecordable
     protected bool _isStuck;
 
     /// <summary>
-    /// True if the agent can reach the destination without requiring a path.
+    /// True while steering directly toward the destination verified at the last visibility check.
+    /// Local steering and host collision resolution can still change the actual movement.
     /// </summary>
     protected bool _hasLineOfSightPath;
 

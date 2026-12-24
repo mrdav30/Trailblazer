@@ -245,6 +245,50 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-175 - Spatial steering aims at an unverified formation offset
+
+**Fixed 2026-12-24.** On `5df861eb` and `355d04bd`, Windows x64 Release with
+pinned sources, run [the G1 gate pair](../2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+with Flow, group 7 and zero weights. Accept every proposal to isolate
+guidance. Both hosts and acquisition modes stalled. Immediate slot 0
+reached (8, 5) on frame 16. On frame 17
+[`RefreshLineOfSightState`](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs)
+checked (16, 5) but [`FindTargetDirection`](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+aimed at (16, 4). The accepted XZ step was (+0.124035, −0.015504).
+By frame 29 the center (9.612452, 4.798444) was inside the opening
+but Z − ⅜ crossed the 4.5 edge. Slot 0 stayed near (9.984556, 4.751931)
+from frame 32 through 384. The [wider pair](../2026-12-22-movement-groups-and-local-steering-plan.md#slot-admission-and-replacement)
+also stalled without a wall. The unchecked diagonal left the body too
+close to a corridor edge to prove the next leg.
+
+**Correction.** Immediate admission, Scheduled adoption and periodic
+checks use the same current-foot proof. Only after proving the common
+route can a cost-neutral offset spend the remaining allowance. A changed
+world or publication discards both. [Budget and mutation tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayTests.cs)
+give the common leg 11 trace intervals and the offset 10 more. At 20
+the common leg wins, at 21 the offset wins. Invalidating an active
+guide before a mid-proof publication exposed a second admission in the
+same sample. An every-heading recheck now waits until the next sample.
+[Standalone tests](../../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs)
+cover joining during cooldown and leaving a proven offset.
+
+**Accepted motion.** The [controller regression](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Formation.Tests.cs)
+checks both bodies against the gatepost corners. In the G1 replay, both
+hosts reached (16, 4) and (16, 6) on frame 89 for Immediate A* and Flow,
+91 for Scheduled A* and 104 for Scheduled Flow. The wider pair reached
+the common goal on open ground and with (17, 6) missing or isolated.
+For a cost control start at (7, 5) and (9, 5). Adding one unit of enter
+cost only at (17, 5) changed the right actor's target to (16, 5) and
+left the other at (15, 5) in all eight host, algorithm and acquisition
+combinations.
+
+Two Windows replays and one Linux replay under WSL using the same
+Release DLL matched across all 608,256 spatial actor samples. The 202,752
+ungrouped samples also matched `355d04bd`. See [G5](../2026-12-22-movement-groups-and-local-steering-plan.md#g5--verify-the-adjusted-route-in-both-directions)
+for the 64-member controls with and without local forces.
+See [the cost of a second ray](../benchmark-signal-hardening-backlog.md#trb-benchmark-041)
+for the forced-check comparison.
+
 ### TRB-Issue-174 - Equal-distance neighbors can reverse a spatial dodge
 
 **Fixed 2026-12-23.** On `5df861eb` and `cf495a8b`, Windows x64 Release

@@ -485,7 +485,8 @@ public class NavSteeringTests : IDisposable
         {
             GlobalId = new Guid("00000100-0000-0000-0000-000000000000")
         };
-        grid!.TryAddVoxelOccupant(reverseRegistration ? higher : lower).Should().BeTrue();
+        Assert.NotNull(grid);
+        grid.TryAddVoxelOccupant(reverseRegistration ? higher : lower).Should().BeTrue();
         grid.TryAddVoxelOccupant(reverseRegistration ? lower : higher).Should().BeTrue();
 
         var steer = new NavSteering(TestWorld.Context);
@@ -520,7 +521,8 @@ public class NavSteeringTests : IDisposable
         var behind = new Neighbor(Vector3d.Left, Fixed64.Half) { GlobalId = Id(lowerIdAhead ? 3 : 2) };
         var ahead = new Neighbor(Vector3d.Right, Fixed64.Half) { GlobalId = Id(lowerIdAhead ? 2 : 3) };
         var farther = new Neighbor(Vector3d.Right * Fixed64.Two, Fixed64.Half) { GlobalId = Id(1) };
-        grid!.TryAddVoxelOccupant(farther).Should().BeTrue();
+        Assert.NotNull(grid);
+        grid.TryAddVoxelOccupant(farther).Should().BeTrue();
         grid.TryAddVoxelOccupant(ahead).Should().BeTrue();
         grid.TryAddVoxelOccupant(behind).Should().BeTrue();
         var steer = new NavSteering(TestWorld.Context);

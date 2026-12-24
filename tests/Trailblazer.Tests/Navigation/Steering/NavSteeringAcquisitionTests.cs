@@ -36,7 +36,7 @@ public class NavSteeringAcquisitionTests
         cached.Dispose();
 
         var steering = new NavSteering(context);
-        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = Fixed64.One };
+        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right };
         steering.ApplyPathQuery(query);
         try
         {
@@ -101,7 +101,7 @@ public class NavSteeringAcquisitionTests
         var steering = new NavSteering(context) { CanPathfind = blocked };
         ConfigureScheduled(steering);
         steering.ApplyPathQuery(query);
-        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.Simulate(host, out _);
         var ticket = GetTicket(steering)!;
         for (int i = 0; i < 32 && ticket.Status == NavigationGuideStatus.Pending; i++) context.Simulate();
@@ -331,7 +331,7 @@ public class NavSteeringAcquisitionTests
         var steering = new NavSteering(context) { CanPathfind = false };
         ConfigureScheduled(steering);
         steering.ApplyPathQuery(query);
-        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = Fixed64.One };
+        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right };
         int invalid = 0;
         steering.Events.OnInvalidPath += () => invalid++;
         for (int i = 0; i < 16 && steering.ShouldMove; i++)
@@ -353,14 +353,14 @@ public class NavSteeringAcquisitionTests
         var steering = new NavSteering(context);
         ConfigureScheduled(steering);
         steering.ApplyPathQuery(query);
-        var original = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var original = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.Simulate(original, out _);
         var ticket = GetTicket(steering)!;
         for (int i = 0; i < 64 && ticket.Status == NavigationGuideStatus.Pending; i++) context.Simulate();
         ticket.Status.Should().Be(NavigationGuideStatus.Success);
         ticket.IsDirect.Should().BeFalse();
         var moved = new MockSteerAgent(query.Start.Position + Vector3d.Forward * 3)
-        { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.Simulate(moved, out _).Should().Be(Vector3d.Zero);
         context.Simulate();
         steering.Simulate(moved, out _).Should().Be(Vector3d.Zero);
@@ -494,14 +494,14 @@ public class NavSteeringAcquisitionTests
         var steering = new NavSteering(context) { CanPathfind = false };
         ConfigureScheduled(steering);
         steering.ApplyPathQuery(query);
-        var original = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var original = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.Simulate(original, out _).Should().Be(Vector3d.Zero);
         var ticket = GetTicket(steering)!;
         for (int frame = 0; frame < 32 && ticket.Status == NavigationGuideStatus.Pending; frame++) context.Simulate();
         ticket.Status.Should().Be(NavigationGuideStatus.Success);
         ticket.IsDirect.Should().BeTrue();
         var moved = new MockSteerAgent(query.Start.Position + Vector3d.Forward * 3)
-        { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         int invalid = 0;
         steering.Events.OnInvalidPath += () => invalid++;
         for (int frame = 0; frame < 4; frame++)
@@ -696,7 +696,7 @@ public class NavSteeringAcquisitionTests
     {
         using var context = CreateContext(PathAlgorithm.FlowField, out PathQuery query, neutral: true);
         var steering = new NavSteering(context);
-        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = Fixed64.One };
+        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right };
         steering.ApplyPathQuery(query);
         steering.Simulate(agent, out _).X.Should().BeGreaterThan(Fixed64.Zero);
         steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
@@ -890,7 +890,7 @@ public class NavSteeringAcquisitionTests
         using var context = CreateContext(PathAlgorithm.FlowField, out PathQuery query);
         var steering = new FirstSampleSteering(context, bypassFirst);
         ConfigureScheduled(steering);
-        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.ApplyPathQuery(query);
         Vector3d heading = Vector3d.Zero;
         for (int i = 0; i < 40 && heading == Vector3d.Zero; i++)
@@ -900,7 +900,7 @@ public class NavSteeringAcquisitionTests
         }
         heading.Normalized.Should().Be(bypassFirst ? Vector3d.Forward : Vector3d.Right);
         steering.FirstSampleWasVisited.Should().BeTrue();
-        var arrivedAgent = new MockSteerAgent(query.End.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var arrivedAgent = new MockSteerAgent(query.End.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.Simulate(arrivedAgent, out _).Should().Be(Vector3d.Zero);
         steering.IsAtDestination.Should().BeTrue();
         steering.StopMove();
@@ -916,7 +916,7 @@ public class NavSteeringAcquisitionTests
         var steering = new MutatingSampleSteering(context, rawWorldChange, resetGuideCache);
         ConfigureScheduled(steering);
         steering.ApplyPathQuery(query);
-        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         try
         {
             Vector3d heading = Vector3d.Zero;
@@ -977,7 +977,7 @@ public class NavSteeringAcquisitionTests
         var steering = new MutatingSampleSteering(context, false, false, unrelatedPolicy, replaceDeferredOutput);
         ConfigureScheduled(steering);
         steering.ApplyPathQuery(query);
-        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         try
         {
             Vector3d heading = Vector3d.Zero;
@@ -1112,7 +1112,7 @@ public class NavSteeringAcquisitionTests
         var steering = new RedirectedSampleSteering(context, query.End.Position);
         ConfigureScheduled(steering);
         steering.ApplyPathQuery(query);
-        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var host = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         int arrivals = 0;
         steering.Events.OnArrive += () => arrivals++;
         try
@@ -1144,7 +1144,7 @@ public class NavSteeringAcquisitionTests
                 "the consumed adoption turn must not start replacement work in the same frame");
 
             var movedHost = new MockSteerAgent(query.End.Position)
-            { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+            { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
             for (int frame = 0; frame < 128 && !steering.IsAtDestination; frame++)
             {
                 context.Simulate();
@@ -1551,7 +1551,7 @@ public class NavSteeringAcquisitionTests
         using var context = CreateContext(algorithm, out PathQuery query);
         var steering = new NavSteering(context);
         ConfigureScheduled(steering);
-        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.ApplyPathQuery(query);
         steering.Simulate(agent, out _);
         steering.CanMove = false;
@@ -1611,7 +1611,7 @@ public class NavSteeringAcquisitionTests
         var steering = new NavSteering(context);
         ConfigureScheduled(steering);
         steering.ConfigurePathRechecks(16, 3);
-        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.ApplyPathQuery(query);
         for (int i = 0; i < 30 && !steering.HasNavigationGuidance; i++)
         {
@@ -1673,7 +1673,7 @@ public class NavSteeringAcquisitionTests
         using var context = CreateContext(PathAlgorithm.FlowField, out PathQuery query, neutral);
         var steering = new NavSteering(context) { CanPathfind = false };
         ConfigureScheduled(steering);
-        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = (Fixed64)20 };
+        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right * 20 };
         steering.ApplyPathQuery(query);
         for (int i = 0; i < 12; i++)
         {
@@ -1717,7 +1717,7 @@ public class NavSteeringAcquisitionTests
         var steering = new NavSteering(context);
         ConfigureScheduled(steering);
         var initial = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent };
-        var moved = new MockSteerAgent(query.Start.Position + Vector3d.Right) { NavigationProfile = query.Agent, Speed = Fixed64.One };
+        var moved = new MockSteerAgent(query.Start.Position + Vector3d.Right) { NavigationProfile = query.Agent, Velocity = Vector3d.Right };
         steering.ApplyPathQuery(query);
         steering.Simulate(initial, out _);
         Vector3d heading = Vector3d.Zero;
@@ -1740,7 +1740,7 @@ public class NavSteeringAcquisitionTests
         using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query, neutral);
         var steering = new NavSteering(context);
         ConfigureScheduled(steering);
-        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Speed = Fixed64.One };
+        var agent = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent, Velocity = Vector3d.Right };
         int arrivals = 0;
         steering.Events.OnArrive += () => arrivals++;
         steering.ApplyPathQuery(query, 42);

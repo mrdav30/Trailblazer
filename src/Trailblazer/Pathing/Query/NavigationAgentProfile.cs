@@ -16,13 +16,6 @@ namespace Trailblazer.Pathing;
 /// </summary>
 public readonly struct NavigationAgentProfile : IEquatable<NavigationAgentProfile>
 {
-    private const TraversalCapability KnownCapabilities =
-        TraversalCapability.Jump
-        | TraversalCapability.Climb
-        | TraversalCapability.Swim
-        | TraversalCapability.Fly
-        | TraversalCapability.Teleport;
-
     /// <summary>
     /// Gets the authoritative body geometry for the agent.
     /// </summary>
@@ -77,7 +70,7 @@ public readonly struct NavigationAgentProfile : IEquatable<NavigationAgentProfil
             nameof(allowedMedia),
             "Allowed media contains unknown flag bits.");
         ChronicleGuard.ThrowIfArgumentOutOfRange(
-            (capabilities & ~KnownCapabilities) != 0,
+            (capabilities & ~NavigationCell.KnownCapabilities) != 0,
             (int)capabilities,
             nameof(capabilities),
             "Traversal capabilities contain unknown flag bits.");

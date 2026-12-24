@@ -52,7 +52,7 @@ except at Z 5. Request (16, 5) after 16 publication frames.
   the controller's stuck threshold with
   `ShouldMove ? (Acceleration / context.FrameRate).Magnitude : 0`.
   With a constant zero threshold, the grouped Flow pair differed in
-  recovery. G2 should check whether hosts need to copy this calculation.
+  recovery. G2 now shares this calculation through `GetStuckThresholdSpeed`.
 
 ### What arrived
 
@@ -141,41 +141,83 @@ the group cost to neighbor discovery.
 
 ## G2 — Audit and simplify actor and neighbor contracts
 
-Give top-down and spatial hosts the same integration choices. Start from
-the [actor and discovery split](done/2026-12-22-controller-composition-and-actor-identity-plan.md#c3--separate-actor-input-from-neighbor-discovery).
-For each inherited or redeclared member, name the caller, the value it
-needs and who owns that value. Check core, Gravitas, public examples and
-available downstream hosts. Record any consumers that could not be checked.
+**Complete.** Keep the [two actor roles](done/2026-12-22-controller-composition-and-actor-identity-plan.md#c3--separate-actor-input-from-neighbor-discovery)
+independent. [Rebuild callers](../MIGRATION.md#split-spatial-route-input-from-neighbor-discovery)
+that used `INavigate` or `ISteer.Speed`. No consumer needed the aggregate
+in core, Gravitas, tests, benchmarks, public examples or available LSF,
+Rimgate, RTS and Unity host sources. Private consumers and precompiled
+plugins remain unverified.
 
-| Contract | Decision to test |
+| Owner | Who needs the value |
 | --- | --- |
-| [`INavigate`](../../src/Trailblazer/Navigation/Navigator/Spatial/INavigate.cs) | At `ea729a78`, only `Navigator` implements it in this repository. Try implementing `ISteer` and `ISteeringNeighbor` directly. Check who needs both roles plus last position, rotation and forward through one type. |
-| [`ISteer`](../../src/Trailblazer/Navigation/Steering/Spatial/ISteer.cs) | Preserve independent route following. Compare supplied speed with deriving it once from accepted velocity. Check fixed-point results, stuck detection and the cost of repeated magnitude calculations. |
-| [`ISteeringNeighbor`](../../src/Trailblazer/Navigation/Steering/Spatial/ISteeringNeighbor.cs) | Preserve the GridForge typed scan constraint `IVoxelOccupant`. Verify a host body can supply radius and accepted velocity without implementing route steering. |
-| [`Navigator2D`](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs) | Compare its direct interfaces and planar snapshots with the spatial design. Keep GridForge's embedded position at the scan boundary. Require a concrete caller for any `INavigate2D`, `ISteer2D` or planar neighbor contract. |
+| [Navigator](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs) | Implements both roles directly. The same accepted ID, root and velocity serve both. The controller keeps the prior root for displacement and supplies rotation and facing to movement, turning and host pose readers. |
+| [ISteer](../../src/Trailblazer/Navigation/Steering/Spatial/ISteer.cs) | The route uses the ID for reservations and self exclusion. The profile supplies shape, foot offset and traversal rights. Steering reads accepted root and velocity for heading, acceleration for braking and a host threshold for recovery. |
+| [ISteeringNeighbor](../../src/Trailblazer/Navigation/Steering/Spatial/ISteeringNeighbor.cs) | GridForge needs an `IVoxelOccupant` with ID, position and occupant group for typed discovery. Avoidance reads radius and alignment reads accepted velocity. A body can participate without owning a route. |
+| [Navigator2D](../../src/Trailblazer/Navigation/Navigator/Planar/Navigator2D.cs) | The controller owns disposal and occupancy. Planar steering takes native pose and motion inputs. Only the grid sees the embedded position. No aggregate or planar route interface is needed. Introduce a neighbor view with its first scan in G3. |
 
-Prefer direct implementation when no caller needs the aggregate. Check
-that identity, position and velocity agree through every view. Compare
-existing actor state, narrow interfaces and snapshots for host bookkeeping,
-copying, boxing, allocation and complete frame time against G1. Remove
-redundant contracts, document breaking replacements in
-[migration](../MIGRATION.md#unreleased) and compile the affected public
-examples outside the friend assembly. Add a new contract with its first
-production caller.
+Read velocity once for an active spatial heading. Use its magnitude for
+local forces, recovery and braking. An installed controller already caches
+it at commit. The protected `Velocity` setter keeps that cache in sync.
+Setup seeds speed and clears acceleration and threshold on reuse.
+Loading derives speed from velocity. The [direct host](../../tests/Trailblazer.Tests/Navigation/Composition/SpatialRouteTests.cs)
+can keep an independent recovery policy or save the result of
+`GetStuckThresholdSpeed` at commit. Dividing acceleration components by
+the integer frame rate before taking magnitude preserves the 60 Hz result.
 
-### Review standalone local steering
+### Standalone local steering
 
-Start with [`NavSteering.ComputeCombinedSteering`](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Groups.cs).
-Can a host driving its own motor avoid another actor with no path request,
-guide lease, formation or Navigator? Then let the same actors join a group
-and exercise separation, alignment and cohesion. Trace which steps need
-group membership and which need only nearby bodies.
+Keep [ComputeCombinedSteering](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Groups.cs)
+on the actor's steering session. It already owns tuning and scan storage.
+The world coordinator owns slot and membership evidence. Rebuild that
+evidence after restore. A second module would duplicate binding and reset
+work. In G4 share the calculation between direct and guided calls with
+one scan. Keep the explicit speed argument on the direct operation so
+a host can suppress local forces independently.
 
-Compare keeping a public operation on steering with extracting an
-independent module. Identify who owns tuning, scan scratch, membership
-evidence and reset or restore. Choose the smallest design that lets direct
-and guided callers share the calculation without a second scan or a
-second actor binding. Record the decision here before G3. Prove it in G4.
+A public host at (2, 0, 0) moving along +X dodged toward +Z when a
+registered body was one unit ahead. It needed no route. With radius 0.5, group
+factor 4, group 7 and matching prewarmed treks, unit weights in isolation
+gave separation -0.5X, alignment +Z and cohesion +X before guide acquisition.
+[The idle regression](../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs)
+prevents a group number alone from matching a peer headed to the origin.
+
+### G2 replay and cost
+
+Against `6c922f7e` with its CI pins, the G1 spatial encounter produced
+identical traces across 617,472 actor-frames. Compare both hosts at 1, 2
+and 64 actors over 384 frames with each acquisition mode, algorithm and
+group setting. The public host registered each new cell before releasing
+the old ticket. Trace capture included slot, destination, approach target,
+heading, proposal, accepted pose and route status.
+
+In the G1 Immediate A* window, alternate six pairs of fresh processes.
+Warm twice and compare 48 solo or eight crowd runs per process.
+Actor setup and complete frame allocations matched the baseline. Across
+frames 3-16 each host spent 632 B solo and 40,448 / 41,544 / 44,416 B
+total for 64 ungrouped / zero-weight / default group members, including
+first crossings. Copying the six actor inputs into a 144 B value and
+passing it as `ISteer` added 160 B per sample through boxing on x64.
+Reuse the existing actor.
+
+Separate launches showed 2-5% higher median cycles on several cases,
+including a noisy solo control. Repeat in one process using isolated
+assembly loads, reverse load order, prepare both worlds before timing
+and alternate which world runs frames 3-16 first. Take the median paired
+cycle change over 14 warmed trials per crowd and six launches. Repeat
+with the 64-member default group first instead of the solo walker.
+
+| 64 spatial actors | Standalone, solo / group first | Navigator, solo / group first |
+| --- | ---: | ---: |
+| Ungrouped | -1.9% / -1.5% | -0.6% / +0.2% |
+| Group, zero weights | +1.8% / +0.7% | +0.9% / +0.5% |
+| Group, default weights | +1.1% / +0.4% | +1.5% / +0.9% |
+
+The default Navigator group cost more cycles in 11 of 12 launches.
+Group-first time was 20.84 to 21.20 microseconds per actor. Loading
+the baseline twice moved that case by -0.3% to +0.8% across four
+controls. Solo changes reversed with load order. Treat small differences
+as workload signals. [Separate scan time from commit](benchmark-signal-hardening-backlog.md#trb-benchmark-042---isolate-spatial-group-cost-after-the-actor-split)
+in G3.
 
 ## G3 — Discover eligible neighbors once
 
@@ -189,6 +231,10 @@ existing occupancy. Never create a second actor or ticket for the scan.
   lifetimes before ranking. Test equal group numbers across maps, including
   connected sectors. State when neighbors on opposite sides of a seam can
   interact. Avoidance can include agents outside the movement group.
+- Check both sides of group eligibility before shaping. Today an active
+  caller can see a recently prewarmed peer after its own slot expires.
+  Compare first-frame order, peer-only refresh and rejoining a group.
+  Keep avoidance available without membership.
 - Verify a batch observes a consistent set of poses through preparation.
   Exercise a cell crossing, failed occupancy handoff, stale registration,
   disposal, reuse and a blocked actor. A missed ticket cannot grant passage.

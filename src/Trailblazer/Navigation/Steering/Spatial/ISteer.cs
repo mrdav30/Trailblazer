@@ -27,14 +27,9 @@ public interface ISteer
     Vector3d Position { get; }
 
     /// <summary>
-    /// The current simulation velocity of the object in world units per second.
+    /// The accepted world velocity in units per second. Steering uses its magnitude for speed.
     /// </summary>
     Vector3d Velocity { get; }
-
-    /// <summary>
-    /// The current movement speed in world units per second, derived from the magnitude of the velocity.
-    /// </summary>
-    Fixed64 Speed { get; }
 
     /// <summary>
     /// The current simulation acceleration in world units per second squared, based on fixed-step velocity change.
@@ -42,7 +37,8 @@ public interface ISteer
     Vector3d Acceleration { get; }
 
     /// <summary>
-    /// Minimum speed the agent must maintain to avoid being considered stuck.
+    /// Minimum accepted speed for stuck detection. Zero disables it.
+    /// Use <see cref="Steering.NavSteering.GetStuckThresholdSpeed"/> at commit to match a Navigator.
     /// </summary>
     Fixed64 StuckThresholdSpeed { get; }
 

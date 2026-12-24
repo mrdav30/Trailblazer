@@ -1885,7 +1885,6 @@ public partial class NavigatorTests : IDisposable
         var neighbor = new MockSteerAgent(end + Vector3d.Right * Fixed64.Quarter)
         {
             Velocity = Vector3d.Right,
-            Speed = Fixed64.One,
             Size = Fixed64.One
         };
         TestWorld.World.TryGetGrid(neighbor.Position, out VoxelGrid? foundGrid)
@@ -2306,7 +2305,6 @@ public partial class NavigatorTests : IDisposable
         var neighbor = new MockSteerAgent(navigator.Position + Vector3d.Right * Fixed64.Quarter)
         {
             Velocity = Vector3d.Right,
-            Speed = Fixed64.One,
             Size = Fixed64.One
         };
         TestWorld.World.TryGetGrid(neighbor.Position, out VoxelGrid? foundGrid)
@@ -4292,7 +4290,8 @@ public partial class NavigatorTests : IDisposable
         {
             try { completion.SetResult(steering.Simulate(navigator, out _)); }
             catch (Exception failure) { completion.SetException(failure); }
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         bool proving;
         lock (pathing.ImmediateRayWorkspace.SyncRoot)
         {

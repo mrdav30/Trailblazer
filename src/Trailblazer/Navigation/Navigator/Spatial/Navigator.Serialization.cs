@@ -89,8 +89,8 @@ public abstract partial class Navigator
         var lastExternal = _lastExternal;
         Vector3d lastPosition = isLoading ? Vector3d.Zero : _lastPosition;
         FixedQuaternion rotation = isLoading ? FixedQuaternion.Identity : _rotation;
-        Vector3d velocity = isLoading ? Vector3d.Zero : _velocity;
-        Fixed64 speed = isLoading ? Fixed64.Zero : _speed;
+        Vector3d velocity = isLoading ? Vector3d.Zero : Velocity;
+        Fixed64 speed = isLoading ? Fixed64.Zero : Speed;
         Vector3d acceleration = isLoading ? Vector3d.Zero : _acceleration;
         Guid globalId = isLoading ? Guid.Empty : _globalId;
         byte occupantGroupId = isLoading ? (byte)1 : _occupantGroupId;
@@ -160,8 +160,8 @@ public abstract partial class Navigator
             _lastExternal = lastExternal;
             LastStepOutcome = default;
             _rotation = rotation;
-            _velocity = velocity;
-            _speed = speed;
+            // Keep the record layout, but an older startup snapshot can contain a stale speed.
+            Velocity = velocity;
             _acceleration = acceleration;
             _globalId = globalId;
             _occupantGroupId = occupantGroupId;

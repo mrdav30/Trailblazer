@@ -1,7 +1,6 @@
 using System;
 using FixedMathSharp;
 using GridForge.Configuration;
-using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -22,9 +21,8 @@ public sealed class SpatialRouteTests
         public Vector3d Position { get; set; } = query.Start.Position + Vector3d.Up * query.Agent.Shape.RootToFootOffsetY;
         public Vector3d Foot => Position - Vector3d.Up * NavigationProfile.Shape.RootToFootOffsetY;
         public Vector3d Velocity { get; set; }
-        public Fixed64 Speed => Velocity.Magnitude;
         public Vector3d Acceleration { get; set; }
-        public Fixed64 StuckThresholdSpeed => Fixed64.Zero;
+        public Fixed64 StuckThresholdSpeed { get; set; }
     }
 
     private sealed class Controller(TrailblazerWorldContext world) : Navigator(world)
@@ -139,6 +137,7 @@ public sealed class SpatialRouteTests
             previous = walker.Position;
             var velocity = (accepted - previous) * direct.InvDeltaTime;
             walker.Acceleration = (velocity - walker.Velocity) * direct.InvDeltaTime;
+            walker.StuckThresholdSpeed = steering.GetStuckThresholdSpeed(walker.Acceleration);
             walker.Velocity = velocity;
             walker.Position = accepted;
             rotation = proposed;
@@ -150,6 +149,9 @@ public sealed class SpatialRouteTests
 
             Assert.Equal(walker.Position, actor.Position);
             Assert.Equal(walker.Velocity, actor.Velocity);
+            Assert.Equal(walker.Velocity.Magnitude, actor.Speed);
+            Assert.Equal(walker.Acceleration, actor.Acceleration);
+            Assert.Equal(walker.StuckThresholdSpeed, actor.StuckThresholdSpeed);
             Assert.Equal(motor.Handler.Move.FrameVelocity, actor.Motor!.Handler.Move.FrameVelocity);
             Assert.Equal(rotation, actor.Rotation);
             Assert.Equal(turn.HasPendingTurn, actor.Turning!.HasPendingTurn);

@@ -149,6 +149,26 @@ public class NavigatorSerializationTests : IDisposable
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
 #endif
+    public void RestoreRebuildsAcceptedSpeedFromVelocityWhenTheStartupCacheWasStale(bool useMemoryPack)
+    {
+        var source = CreateNavigator(Vector3d.Zero);
+        source.SetTestMotion(new Vector3d(3, 0, 4));
+        Assert.Equal((Fixed64)5, source.Speed);
+        var saved = SerializationUtility.SerializeRecord(source, useMemoryPack);
+        var stale = SerializationUtility.SetPayloadValue(saved, useMemoryPack, Fixed64.One, "Speed");
+        using var replay = CreateReplayContext();
+        var target = CreateNavigator(Vector3d.Right, context: replay);
+        SerializationUtility.PopulateRecord(target, stale, useMemoryPack);
+
+        Assert.Equal(source.Velocity, target.Velocity);
+        Assert.Equal((Fixed64)5, target.Speed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
     public void RestoreRejectsRetiredSchemasInvalidSpeedAndZeroRotationWithoutChangingPose(bool useMemoryPack)
     {
         var source = CreateNavigator(new Vector3d(2, 0, 2));

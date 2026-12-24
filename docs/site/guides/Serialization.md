@@ -102,7 +102,10 @@ This distinction is intentional. A resumed moving controller must start from its
 restored physical state, while a standalone `PathQueryRecord` is an exact value
 round trip.
 
-Spatial Navigator requires schema 12. An omitted pose rotation means identity. A
+Spatial Navigator requires schema 12. Loading recomputes `Speed` from
+the saved `Velocity`, so a stale startup speed cannot affect the next
+steering sample. Acceleration and the stuck threshold retain their saved
+values. An omitted pose rotation means identity. A
 stored zero pose rotation is invalid. The required frame request uses
 `RequestSchema` 1, including its `RequestedSpeed`. A spatial motor record uses
 `MotorSchema` 1. The nested path-session and standalone `PathQueryRecord`

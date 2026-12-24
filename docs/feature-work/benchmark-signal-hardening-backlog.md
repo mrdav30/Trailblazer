@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-042`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-043`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,7 +22,16 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-No active benchmark signals.
+### TRB-Benchmark-042 - Isolate spatial group cost after the actor split
+
+**P2, 2026-12-24.** Against `6c922f7e`, 64 Navigators with default group
+forces used 0.9-1.5% more cycles in the [G2 gate encounter](2026-12-22-movement-groups-and-local-steering-plan.md#g2-replay-and-cost)
+on Windows x64 Release. The group took about 23-31 microseconds more
+per frame. Allocations and accepted trajectories matched. The cost is
+accepted for G2. Repeat Immediate A* frames 3-16 with both warmup orders.
+In G3 time preparation, discovery and commit separately with groups off,
+weights zero and defaults. Compare identical binaries first to bound
+placement noise before attributing cost.
 
 ## Resolved Signals
 

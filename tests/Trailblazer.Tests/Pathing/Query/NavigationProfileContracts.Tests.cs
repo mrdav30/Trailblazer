@@ -104,6 +104,51 @@ public sealed class NavigationProfileContractsTests
         unknownCapability.Should().Throw<ArgumentOutOfRangeException>();
     }
 
+    [Theory]
+    [InlineData(TraversalCapability.None)]
+    [InlineData(TraversalCapability.Jump)]
+    [InlineData(TraversalCapability.Climb)]
+    [InlineData(TraversalCapability.Swim)]
+    [InlineData(TraversalCapability.Fly)]
+    [InlineData(TraversalCapability.Teleport)]
+    [InlineData(TraversalCapability.Jump | TraversalCapability.Climb | TraversalCapability.Swim
+        | TraversalCapability.Fly | TraversalCapability.Teleport)]
+    public void NavigationAgentProfile_ShouldAcceptKnownCapabilityBits(TraversalCapability capabilities)
+    {
+        KinematicBodyShape shape = new(Fixed64.Half, (Fixed64)2, Fixed64.One);
+
+        CreateProfile(shape, capabilities: capabilities).Capabilities.Should().Be(capabilities);
+    }
+
+    [Fact]
+    public void NavigationAgentProfile_ShouldAcceptEveryDeclaredCapabilityBit()
+    {
+        KinematicBodyShape shape = new(Fixed64.Half, (Fixed64)2, Fixed64.One);
+        foreach (TraversalCapability capability in Enum.GetValues(typeof(TraversalCapability)))
+        {
+            int bit = (int)capability;
+            if (bit == 0 || (bit & unchecked(bit - 1)) != 0)
+                continue;
+
+            CreateProfile(shape, capabilities: capability).Capabilities.Should().Be(capability);
+        }
+    }
+
+    [Theory]
+    [InlineData(1 << 5)]
+    [InlineData((1 << 5) | (int)TraversalCapability.Jump)]
+    [InlineData(1 << 10)]
+    [InlineData(int.MinValue)]
+    [InlineData(int.MinValue | (int)TraversalCapability.Teleport)]
+    public void NavigationAgentProfile_ShouldRejectUnknownCapabilityBitsEvenWhenKnownBitsArePresent(int bits)
+    {
+        KinematicBodyShape shape = new(Fixed64.Half, (Fixed64)2, Fixed64.One);
+        var capabilities = (TraversalCapability)bits;
+        Action construct = () => _ = CreateProfile(shape, capabilities: capabilities);
+
+        construct.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("capabilities");
+    }
+
     private static NavigationAgentProfile CreateProfile(
         KinematicBodyShape shape,
         Fixed64 maxStepUp = default,

@@ -23,6 +23,8 @@ public partial class NavSteering
     /// </summary>
     /// <remarks>
     /// The body radius is a non-negative world-space distance. Zero produces no local steering force.
+    /// Pass the accepted velocity magnitude as speed. A nonpositive speed suppresses all local forces.
+    /// Avoidance needs no route. Group forces require an active trek with a matching group and destination.
     /// Avoidance selects the nearest eligible neighbor strictly inside its range. Equal squared
     /// distances favor the lowest GlobalId in <see cref="Guid.CompareTo(Guid)"/> order.
     /// </remarks>
@@ -45,8 +47,8 @@ public partial class NavSteering
         MovementGroupCoordinatorState groups = context.Navigation.MovementGroups;
         long currentFrame = context.FrameCount;
 
-        // Ungrouped agents only use avoidance. Check range before looking up membership.
-        Fixed64 groupRadius = IsInGroup ? radius * GroupFactor : Fixed64.Zero;
+        // A group number alone must not match an active trek to the default destination (the origin).
+        Fixed64 groupRadius = IsInGroup && ShouldMove ? radius * GroupFactor : Fixed64.Zero;
         Fixed64 invGR = groupRadius == Fixed64.Zero
             ? Fixed64.Zero
             : Fixed64.One / groupRadius;

@@ -213,6 +213,22 @@ latest accepted state to `Simulate` each fixed frame. The host limits and
 resolves movement. If an external effect changes the medium outside an action,
 start a new trek from that state.
 
+If a wall stops the vehicle, the next sample should see zero velocity
+even if the motor asked for full speed. Steering takes speed from accepted
+velocity. A new `Navigator` starts with the velocity passed to `Setup` and
+zero acceleration and stuck threshold, including after reuse.
+
+To match the controller, update your host's writable state once at commit.
+This fragment assumes `acceptedRoot` includes any push or platform travel.
+
+```csharp
+var velocity = (acceptedRoot - vessel.Position) * context.InvDeltaTime;
+vessel.Acceleration = (velocity - vessel.Velocity) * context.InvDeltaTime;
+vessel.StuckThresholdSpeed = steering.GetStuckThresholdSpeed(vessel.Acceleration);
+vessel.Velocity = velocity;
+vessel.Position = acceptedRoot;
+```
+
 A motorless host can [resolve an order](NavMotor.md#configure-move-speeds) with
 `var speed = speeds.Resolve(escort);` and call
 `NavSteering.SuggestDisplacement(heading, speed * context.DeltaTime, foot, steering.ApproachTarget)`.
@@ -423,10 +439,11 @@ retries do not wait for a periodic recheck slot. If the next usable sample is
 still slow, steering raises `OnIsStuck`, then `OnStopMove`, without reporting
 arrival. Send a new trek to restart a stopped actor.
 
-Reaching the threshold during recovery resets the count. A standalone host can
-supply zero to disable speed-based stopping. The spatial Navigator derives its
-threshold from the last committed change in velocity, so repeated stationary
-commits can bring the threshold back to zero.
+Reaching the threshold during recovery resets the count. Choose a positive
+minimum to keep counting repeated stationary steps, or supply zero if the
+host decides when to stop. The [Navigator policy](#drive-a-spatial-actor)
+uses the last committed change in velocity. Two successive stationary
+steps bring its threshold back to zero.
 
 ## Periodic Line-Of-Sight Rechecks
 
@@ -539,6 +556,20 @@ Map, overlay, policy, seam, or GridForge changes can stale the active proof.
 Relevant changes reacquire; unrelated changes can reuse the cached payload.
 
 ## Movement Groups
+
+For a spatial vehicle with its own motor, call
+`steering.ComputeCombinedSteering(position, velocity, velocity.Magnitude, radius, id)`
+to avoid registered neighbors without a route. A nonpositive speed disables
+all local forces. Guided steering already includes this adjustment in
+`Simulate`. Applying it again would scan twice and double the influence.
+
+For separation, alignment and cohesion, give the actors active treks with
+the same group ID and requested destination. Register the bodies you
+want others to discover as `ISteeringNeighbor` instances in GridForge.
+Call `PrewarmMovementGroup` for each actor before the first sample to
+establish membership. If you skip `Simulate`, repeat this each frame.
+`ComputeCombinedSteering` reads membership without refreshing it. A group
+number alone gives an idle actor no formation target.
 
 `GroupFactor` and `AvoidFactor` are non-negative multipliers of the agent's body
 radius, not world-space distances. Their defaults are 10 and 3 respectively.

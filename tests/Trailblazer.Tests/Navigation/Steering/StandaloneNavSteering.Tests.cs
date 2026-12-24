@@ -38,9 +38,54 @@ public sealed class StandaloneNavSteeringTests
         public NavigationAgentProfile NavigationProfile { get; set; } = query.Agent;
         public KinematicBodyShape BodyShape => NavigationProfile.Shape;
         public Vector3d Velocity { get; set; }
-        public Fixed64 Speed => Velocity.Magnitude;
         public Vector3d Acceleration { get; set; }
         public Fixed64 StuckThresholdSpeed { get; set; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActivationExposesOnlyTheNewActorsAcceptedMotion(bool reuse)
+    {
+        using var world = PathTestFactory.CreateContextWithGrid();
+        world.SetFrameRate(60);
+        var query = Publish(world);
+        var root = new Vehicle(query).Position;
+        var actor = new TestNavigator(world);
+        var ground = new TrekCondition { Medium = TraversalMedium.Solid };
+        if (reuse)
+        {
+            actor.Activate(ground, root, query.Agent, modules: NavigatorModules.Steering);
+            actor.ApplyGuidedTrekRequest(query);
+            world.Simulate();
+            actor.Simulate(Fixed64.Quarter);
+            actor.AcceptPosition(root + Vector3d.Right * Fixed64.Quarter);
+            world.LateSimulate();
+            Assert.Equal((actor.Acceleration / world.FrameRate).Magnitude, actor.StuckThresholdSpeed);
+            Assert.NotEqual(Vector3d.Zero, actor.Acceleration);
+            actor.Reset();
+        }
+
+        var velocity = reuse ? Vector3d.Zero : new Vector3d(3, 0, 4);
+        actor.Activate(world, ground, root, query.Agent, velocity: velocity, modules: NavigatorModules.Steering);
+        try
+        {
+            ISteer route = actor;
+            ISteeringNeighbor body = actor;
+            Assert.Equal(route.GlobalId, body.GlobalId);
+            Assert.Equal(root, route.Position);
+            Assert.Equal(route.Position, body.Position);
+            Assert.Equal(route.NavigationProfile.Shape.Radius, body.Radius);
+            Assert.Equal(velocity, route.Velocity);
+            Assert.Equal(route.Velocity, body.Velocity);
+            Assert.Equal(velocity.Magnitude, actor.Speed);
+            Assert.Equal(Vector3d.Zero, route.Acceleration);
+            Assert.Equal(Fixed64.Zero, route.StuckThresholdSpeed);
+        }
+        finally
+        {
+            actor.Reset();
+        }
     }
 
     [Theory]
@@ -133,10 +178,12 @@ public sealed class StandaloneNavSteeringTests
                 accepted = (accepted + vehicle.Position) * Fixed64.Half;
             var velocity = (accepted - vehicle.Position) * context.InvDeltaTime;
             vehicle.Acceleration = (velocity - vehicle.Velocity) * context.InvDeltaTime;
+            vehicle.StuckThresholdSpeed = steering.GetStuckThresholdSpeed(vehicle.Acceleration);
             vehicle.Velocity = velocity;
             vehicle.Position = accepted;
             navigator.AcceptPosition(accepted);
             Assert.Equal(navigator.Position, vehicle.Position);
+            Assert.Equal(navigator.StuckThresholdSpeed, vehicle.StuckThresholdSpeed);
             Assert.Equal(reject ? NavigationStepOutcome.Blocked
                 : clip ? NavigationStepOutcome.Clipped : NavigationStepOutcome.Accepted, navigator.LastStepOutcome);
             context.LateSimulate();

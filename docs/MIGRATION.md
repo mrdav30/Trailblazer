@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Split spatial route input from neighbor discovery
+
+Replace `INavigate` parameters with `ISteer` for route following or
+`ISteeringNeighbor` for GridForge scans. Use `Navigator` if you need the
+controller's `LastPosition`, `Rotation` or `Forward`. It implements both
+roles directly. In a subclass, replace writes to `_velocity` and `_speed`
+with one assignment to `Velocity`. Read `Velocity` and `Speed` through
+their properties. Rebuild custom hosts and the Gravitas adapter together.
+
+`ISteer.Speed` was removed. Read `actor.Velocity.Magnitude` or use the
+cached `Navigator.Speed`. Supply accepted velocity even when a collision
+prevents a requested move. To match the controller's recovery policy,
+[store the threshold at commit](site/guides/NavSteering.md#drive-a-spatial-actor).
+
+Upgrade lockstep peers together. Regenerate replays that relied on a
+separate speed, stale motion after pooling, or group forces on an idle
+actor when a peer targeted the origin. The record layout is unchanged.
+Loading rebuilds speed from saved velocity. Recreate any snapshot that
+already captured another actor's acceleration or stuck threshold.
+
 ### Replay spatial formation travel
 
 Spatial `NavSteering` and `Navigator` now verify a formation offset within
@@ -156,7 +176,7 @@ permission after a blocked departure. Upgrade replay peers together.
 - `ISteer` no longer extends `IVoxelOccupant`. Read geometry from
   `NavigationProfile.Shape`. For a discoverable spatial body implement
   `ISteeringNeighbor` and register the body with GridForge. Change neighbor
-  scans from `ISteer` to `ISteeringNeighbor`. `INavigate` provides both views.
+  scans from `ISteer` to `ISteeringNeighbor`. `Navigator` provides both views.
 
 ### Upgrade a turning actor
 

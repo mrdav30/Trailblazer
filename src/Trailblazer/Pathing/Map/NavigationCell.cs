@@ -19,12 +19,7 @@ public readonly struct NavigationCell : IEquatable<NavigationCell>
     internal const TraversalMedia KnownMedia =
         TraversalMedia.Solid | TraversalMedia.Gas | TraversalMedia.Liquid;
 
-    internal const TraversalCapability KnownCapabilities =
-        TraversalCapability.Jump
-        | TraversalCapability.Climb
-        | TraversalCapability.Swim
-        | TraversalCapability.Fly
-        | TraversalCapability.Teleport;
+    internal static TraversalCapability KnownCapabilities => TraversalCapabilityMask.Known;
 
     internal const NavigationCellFlags KnownFlags =
         NavigationCellFlags.TransitionSourceHint

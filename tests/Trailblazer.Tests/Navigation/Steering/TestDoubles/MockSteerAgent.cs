@@ -11,7 +11,6 @@ public class MockSteerAgent : ISteer, ISteeringNeighbor
     public Vector3d Position { get; set; }
 
     public Vector3d Velocity { get; set; } = Vector3d.Zero;
-    public Fixed64 Speed { get; set; } = Fixed64.Zero;
     public Vector3d Acceleration { get; set; } = Vector3d.Zero;
     public Fixed64 StuckThresholdSpeed => (Fixed64)10;
 

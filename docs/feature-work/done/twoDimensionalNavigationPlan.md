@@ -129,7 +129,7 @@ world's back or reuse a 3D traversal proof whose geometry means something else.
 Review these existing contracts before selecting the 2D files:
 
 - [Navigator.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs) and
-  [INavigate.cs](../../../src/Trailblazer/Navigation/Navigator/Spatial/INavigate.cs): current
+  [ISteer.cs](../../../src/Trailblazer/Navigation/Steering/Spatial/ISteer.cs): current
   Vector3d/quaternion state, Y foot offset, frame lifecycle, and committed cells.
 - [KinematicBodyShape.cs](../../../src/Trailblazer/Pathing/Query/KinematicBodyShape.cs),
   [NavigationAgentProfile.cs](../../../src/Trailblazer/Pathing/Query/NavigationAgentProfile.cs),

@@ -89,6 +89,16 @@ public partial class NavSteering
         return ResolveContext().FrameRate;
     }
 
+    /// <summary>Computes the Navigator stuck threshold for the next steering sample.</summary>
+    /// <remarks>
+    /// At commit, pass the change in accepted world velocity per second. Keep the result
+    /// with the actor's acceleration. A stopped trek or zero acceleration yields zero.
+    /// </remarks>
+    public Fixed64 GetStuckThresholdSpeed(Vector3d acceptedAcceleration) =>
+        ShouldMove && acceptedAcceleration != Vector3d.Zero
+            ? (acceptedAcceleration / ResolveFrameRate()).Magnitude
+            : Fixed64.Zero;
+
     /// <summary>
     /// Samples a heading from the actor's accepted root position, velocity and profile.
     /// </summary>
@@ -134,7 +144,7 @@ public partial class NavSteering
                 return Vector3d.Zero;
 
             if (!ShouldMove || IsAtDestination)
-                return FinalizeIdleHeading(vessel.Speed);
+                return FinalizeIdleHeading(_navigator?.Speed ?? vessel.Velocity.Magnitude);
 
             if (!TryEnsureCurrentRequest(out Vector3d heading))
                 return heading;
@@ -155,11 +165,10 @@ public partial class NavSteering
             if (!TryPrepareMovementPathForHeading(pathPosition, preferredTarget))
                 return Vector3d.Zero;
 
-            UpdateTargetDirection(
-                vessel,
-                pathPosition,
-                shape.Radius,
-                out pendingTransition);
+            // Installed steering already has the magnitude from the same accepted step.
+            Vector3d velocity = vessel.Velocity;
+            Fixed64 speed = _navigator?.Speed ?? velocity.Magnitude;
+            UpdateTargetDirection(vessel, pathPosition, shape.Radius, velocity, speed, out pendingTransition);
             if (_acquisitionState != null && _acquisitionState.DeferAcquisition)
             {
                 _targetDirection = Vector3d.Zero;
@@ -184,14 +193,14 @@ public partial class NavSteering
                 return Vector3d.Zero;
             }
 
-            if (!CheckStuckStatus(vessel.Position, vessel.Speed, vessel.StuckThresholdSpeed))
+            if (!CheckStuckStatus(vessel.Position, speed, vessel.StuckThresholdSpeed))
             {
                 TrailblazerLogger.DebugChannel.Info($"Stuck agent stopping before arrival.");
                 StopMove();
                 return Vector3d.Zero;
             }
 
-            UpdateNavigationGuidanceProgress(vessel.Acceleration, vessel.Speed);
+            UpdateNavigationGuidanceProgress(vessel.Acceleration, speed);
             return FinalizeHeadingFrame();
         }
         finally
@@ -376,6 +385,8 @@ public partial class NavSteering
         ISteer vessel,
         Vector3d pathPosition,
         Fixed64 radius,
+        Vector3d velocity,
+        Fixed64 speed,
         out NavigationTransitionInstruction? pendingTransition)
     {
         _ordinaryWaypoint = false;
@@ -388,8 +399,8 @@ public partial class NavSteering
         Vector3d pathDirection = _targetDirection;
         Vector3d localSteering = ComputeCombinedSteering(
             vessel.Position,
-            vessel.Velocity,
-            vessel.Speed,
+            velocity,
+            speed,
             radius,
             vessel.GlobalId);
         if (localSteering == Vector3d.Zero)

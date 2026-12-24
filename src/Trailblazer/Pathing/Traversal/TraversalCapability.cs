@@ -11,6 +11,7 @@ namespace Trailblazer.Pathing;
 
 /// <summary>
 /// Describes traversal abilities that authored cells or transitions may require.
+/// Each individual ability uses a distinct single bit; composite aliases do not define new bits.
 /// </summary>
 [Flags]
 public enum TraversalCapability

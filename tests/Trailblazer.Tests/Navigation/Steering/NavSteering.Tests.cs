@@ -53,7 +53,7 @@ public class NavSteeringTests : IDisposable
     [Fact]
     public void GetHeading_ShouldHoldRequestedStateWhileMovementIsDisabled()
     {
-        var agent = new MockSteerAgent(Vector3d.Zero) { Speed = Fixed64.One };
+        var agent = new MockSteerAgent(Vector3d.Zero) { Velocity = Vector3d.Right };
         var steer = new TestableNavSteering { CanMove = false };
         steer.ForceMissingRequestState(new Vector3d(2, 0, 0));
         bool arrived = false;
@@ -126,7 +126,7 @@ public class NavSteeringTests : IDisposable
     [Fact]
     public void NavSteering_Should_Apply_CombinedSteering()
     {
-        var agent = new MockSteerAgent(new Vector3d(0, 0, 0)) { Velocity = new Vector3d(1, 0, 0), Speed = (Fixed64)1 };
+        var agent = new MockSteerAgent(new Vector3d(0, 0, 0)) { Velocity = new Vector3d(1, 0, 0) };
         var neighbor = new MockSteerAgent(new Vector3d(1, 0, 0)) { Velocity = new Vector3d(1, 0, 0) };
 
         TestWorld.World.TryGetGrid(new Vector3d(1, 0, 0), out VoxelGrid? grid);
@@ -137,7 +137,7 @@ public class NavSteeringTests : IDisposable
         var force = steer.ComputeCombinedSteering(
             agent.Position,
             agent.Velocity,
-            agent.Speed,
+            Fixed64.One,
             agent.Size,
             agent.GlobalId);
         force.Should().NotBe(Vector3d.Zero);
@@ -151,7 +151,6 @@ public class NavSteeringTests : IDisposable
         // Arrange
         var agent = new MockSteerAgent(new Vector3d(0, 0, 0))
         {
-            Speed = Fixed64.One,           // non‐zero
             Velocity = Vector3d.Zero,      // irrelevant here
             Size = Fixed64.One
         };
@@ -161,7 +160,7 @@ public class NavSteeringTests : IDisposable
         var result = steer.ComputeCombinedSteering(
             agent.Position,
             agent.Velocity,
-            agent.Speed,
+            Fixed64.One,
             agent.Size,
             agent.GlobalId);
 
@@ -175,7 +174,6 @@ public class NavSteeringTests : IDisposable
         // Arrange
         var agent = new MockSteerAgent(new Vector3d(0, 0, 0))
         {
-            Speed = Fixed64.Zero,       // zero ⇒ immediate exit
             Velocity = new Vector3d(1, 0, 0),
             Size = Fixed64.One
         };
@@ -194,7 +192,7 @@ public class NavSteeringTests : IDisposable
         var result = steer.ComputeCombinedSteering(
             agent.Position,
             agent.Velocity,
-            agent.Speed,
+            Fixed64.Zero,
             agent.Size,
             agent.GlobalId);
 
@@ -216,18 +214,15 @@ public class NavSteeringTests : IDisposable
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
             Velocity = Vector3d.Right,
-            Speed = Fixed64.One,
             Size = (Fixed64)2
         };
         var neighbor = new MockSteerAgent(Vector3d.Right)
         {
-            Velocity = Vector3d.Right,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Right
         };
         var secondNeighbor = new MockSteerAgent(Vector3d.Forward)
         {
-            Velocity = Vector3d.Forward,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Forward
         };
         PathQuery query = new(
             new NavigationEndpoint(Vector3d.Zero),
@@ -262,7 +257,7 @@ public class NavSteeringTests : IDisposable
         Vector3d force = ownerSteering.ComputeCombinedSteering(
             owner.Position,
             owner.Velocity,
-            owner.Speed,
+            Fixed64.One,
             owner.Radius,
             owner.GlobalId);
 
@@ -279,13 +274,11 @@ public class NavSteeringTests : IDisposable
     {
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
-            Velocity = Vector3d.Right,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Right
         };
         var neighbor = new MockSteerAgent(Vector3d.Right)
         {
-            Velocity = Vector3d.Right,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Right
         };
         PathQuery query = CreateSurfaceQuery();
         var ownerSteering = new NavSteering(TestWorld.Context)
@@ -310,7 +303,7 @@ public class NavSteeringTests : IDisposable
         Vector3d force = ownerSteering.ComputeCombinedSteering(
             owner.Position,
             owner.Velocity,
-            owner.Speed,
+            Fixed64.One,
             owner.Radius,
             owner.GlobalId);
 
@@ -327,13 +320,11 @@ public class NavSteeringTests : IDisposable
     {
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
-            Velocity = Vector3d.Left,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Left
         };
         var neighbor = new MockSteerAgent(Vector3d.Right * (Fixed64)2)
         {
-            Velocity = Vector3d.Zero,
-            Speed = Fixed64.Zero
+            Velocity = Vector3d.Zero
         };
         PathQuery query = CreateSurfaceQuery();
         Fixed64 cohesion = Fixed64.FromFraction(1, cohesionDenominator);
@@ -355,7 +346,7 @@ public class NavSteeringTests : IDisposable
         Vector3d combined = ownerSteering.ComputeCombinedSteering(
             owner.Position,
             owner.Velocity,
-            owner.Speed,
+            Fixed64.One,
             owner.Radius,
             owner.GlobalId);
         Vector3d heading = ownerSteering.Simulate(owner, out _);
@@ -372,8 +363,7 @@ public class NavSteeringTests : IDisposable
     {
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
-            Velocity = Vector3d.Right,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Right
         };
         var neighbor = new Neighbor(Vector3d.Right, Fixed64.Zero);
         TestWorld.World.TryGetGrid(neighbor.Position, out VoxelGrid? grid).Should().BeTrue();
@@ -383,12 +373,55 @@ public class NavSteeringTests : IDisposable
         Vector3d force = steer.ComputeCombinedSteering(
             owner.Position,
             owner.Velocity,
-            owner.Speed,
+            Fixed64.One,
             owner.Radius,
             owner.GlobalId);
 
         force.Should().Be(Vector3d.Zero);
         grid!.TryRemoveVoxelOccupant(neighbor).Should().BeTrue();
+    }
+
+    [Fact]
+    public void IdleGroupNumberDoesNotMatchAPeerTravelingToTheOrigin()
+    {
+        var owner = new MockSteerAgent(Vector3d.Right) { Size = Fixed64.One };
+        var peer = new MockSteerAgent(owner.Position + Vector3d.Right)
+        {
+            Size = Fixed64.One,
+            Velocity = Vector3d.Forward
+        };
+        var steering = new NavSteering(TestWorld.Context)
+        {
+            GroupFactor = (Fixed64)4,
+            AvoidFactor = (Fixed64)3,
+            BehaviorWeights = new GroupBehaviorWeights { Alignment = Fixed64.One }
+        };
+        var other = new NavSteering(TestWorld.Context);
+        var query = CreateSurfaceQuery();
+        PathQuery ToOrigin(MockSteerAgent actor) => new(
+            new NavigationEndpoint(actor.Position - Vector3d.Up * actor.BodyShape.RootToFootOffsetY),
+            new NavigationEndpoint(Vector3d.Zero), actor.NavigationProfile, query.AreaPolicy,
+            query.Traversal, query.Algorithm, query.Budget, allowTransitions: false);
+
+        Assert.True(TestWorld.World.TryGetGrid(owner.Position, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(peer));
+        steering.AddToMovementGroup(7);
+        other.ApplyGuidedTrekRequest(ToOrigin(peer), peer, TraversalMedium.Solid, groupId: 7);
+        other.PrewarmMovementGroup(peer);
+        Assert.Equal(Vector3d.Zero, Sample());
+        steering.BehaviorWeights = new GroupBehaviorWeights { Avoidance = Fixed64.One };
+        Assert.Equal(Vector3d.Forward, Sample());
+
+        steering.BehaviorWeights = new GroupBehaviorWeights { Alignment = Fixed64.One };
+        steering.ApplyGuidedTrekRequest(ToOrigin(owner), owner, TraversalMedium.Solid, groupId: 7);
+        steering.PrewarmMovementGroup(owner);
+        Assert.Equal(Vector3d.Forward, Sample());
+        Assert.False(steering.HasNavigationGuidance);
+        steering.StopMove();
+        other.StopMove();
+
+        Vector3d Sample() => steering.ComputeCombinedSteering(
+            owner.Position, Vector3d.Right, Fixed64.One, owner.Radius, owner.GlobalId);
     }
 
     [Fact]
@@ -435,13 +468,11 @@ public class NavSteeringTests : IDisposable
     {
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
-            Velocity = Vector3d.Right,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Right
         };
         var neighbor = new MockSteerAgent(Vector3d.Right)
         {
-            Velocity = Vector3d.Right,
-            Speed = Fixed64.One
+            Velocity = Vector3d.Right
         };
         PathQuery query = CreateSurfaceQuery();
         var ownerSteering = new NavSteering(TestWorld.Context)
@@ -461,7 +492,7 @@ public class NavSteeringTests : IDisposable
         Vector3d force = ownerSteering.ComputeCombinedSteering(
             owner.Position,
             owner.Velocity,
-            owner.Speed,
+            Fixed64.One,
             owner.Radius,
             owner.GlobalId);
 
@@ -545,7 +576,6 @@ public class NavSteeringTests : IDisposable
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
             Size = Fixed64.One,
-            Speed = Fixed64.One,
             Velocity = Vector3d.Right
         };
         var neighbor = new MockSteerAgent(new Vector3d(2, 0, 0)) { Size = Fixed64.One };
@@ -566,7 +596,7 @@ public class NavSteeringTests : IDisposable
         {
             steer.MovementGroupID = groupId;
             Vector3d force = steer.ComputeCombinedSteering(
-                owner.Position, owner.Velocity, owner.Speed, owner.Radius, owner.GlobalId);
+                owner.Position, owner.Velocity, Fixed64.One, owner.Radius, owner.GlobalId);
 
             force.Should().Be(groupId == -1 ? Vector3d.Zero : Vector3d.Right,
                 "a peer outside avoidance range contributes only while the owner belongs to its group");
@@ -666,7 +696,6 @@ public class NavSteeringTests : IDisposable
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
             Size = Fixed64.One,
-            Speed = Fixed64.One,
             Velocity = Vector3d.Right
         };
         var neighbor = new MockSteerAgent(Vector3d.Right) { Size = Fixed64.One };
@@ -676,7 +705,7 @@ public class NavSteeringTests : IDisposable
 
         for (int i = 0; i < 64; i++)
             steer.ComputeCombinedSteering(
-                owner.Position, owner.Velocity, owner.Speed, owner.Radius, owner.GlobalId);
+                owner.Position, owner.Velocity, Fixed64.One, owner.Radius, owner.GlobalId);
 
         // These occupants share an already-scanned cell, but none can influence
         // the ungrouped owner: avoidance ends at 1.5, grouping would reach 5.
@@ -686,7 +715,7 @@ public class NavSteeringTests : IDisposable
         Vector3d force = default;
         long allocated = AllocationTestUtility.MeasureAllocatedBytes(() =>
             force = steer.ComputeCombinedSteering(
-                owner.Position, owner.Velocity, owner.Speed, owner.Radius, owner.GlobalId));
+                owner.Position, owner.Velocity, Fixed64.One, owner.Radius, owner.GlobalId));
 
         force.Should().Be(Vector3d.Forward);
         allocated.Should().Be(0, "irrelevant occupants must not grow the retained steering results");
@@ -703,7 +732,6 @@ public class NavSteeringTests : IDisposable
 
         var agent = new MockSteerAgent(new Vector3d(4, 0, 2))
         {
-            Speed = Fixed64.One,
             Velocity = Vector3d.Right,
             Size = Fixed64.One
         };
@@ -733,7 +761,7 @@ public class NavSteeringTests : IDisposable
             steer.ComputeCombinedSteering(
                 agent.Position,
                 agent.Velocity,
-                agent.Speed,
+                Fixed64.One,
                 agent.Size,
                 agent.GlobalId);
 
@@ -749,7 +777,7 @@ public class NavSteeringTests : IDisposable
                     _ = steer.ComputeCombinedSteering(
                         agent.Position,
                         agent.Velocity,
-                        agent.Speed,
+                        Fixed64.One,
                         agent.Size,
                         agent.GlobalId);
                 }
@@ -837,7 +865,6 @@ public class NavSteeringTests : IDisposable
 
         var agent = new MockSteerAgent(new Vector3d(4, 0, 2))
         {
-            Speed = Fixed64.One,
             Velocity = Vector3d.Right,
             Size = Fixed64.One
         };
@@ -863,7 +890,7 @@ public class NavSteeringTests : IDisposable
             steer.ComputeCombinedSteering(
                 agent.Position,
                 agent.Velocity,
-                agent.Speed,
+                Fixed64.One,
                 agent.Size,
                 agent.GlobalId);
 
@@ -875,7 +902,7 @@ public class NavSteeringTests : IDisposable
                 _ = steer.ComputeCombinedSteering(
                     agent.Position,
                     agent.Velocity,
-                    agent.Speed,
+                    Fixed64.One,
                     agent.Size,
                     agent.GlobalId));
 
@@ -1248,7 +1275,7 @@ public class NavSteeringTests : IDisposable
         steer.ApproachTarget.Should().BeNull(
             "the motor must not cap same-frame residual motion against a released action entry");
 
-        agent.Speed = agent.StuckThresholdSpeed;
+        agent.Velocity = Vector3d.Right * agent.StuckThresholdSpeed;
         agent.Acceleration = Vector3d.Right * (Fixed64)64;
         TestWorld.Context.Simulate();
         steer.Simulate(agent, out NavigationTransitionInstruction? reacquiredTransition).Should().Be(Vector3d.Right);
@@ -1262,10 +1289,7 @@ public class NavSteeringTests : IDisposable
     [Fact]
     public void GetHeading_ShouldStopWithoutArrivingAfterBoundedStuckRecoveryIsExhausted()
     {
-        var agent = new MockSteerAgent(Vector3d.Zero)
-        {
-            Speed = Fixed64.Zero
-        };
+        var agent = new MockSteerAgent(Vector3d.Zero);
         var steer = new StuckHeadingNavSteering();
         PathQuery query = new(
             new NavigationEndpoint(Vector3d.Zero),
@@ -1394,8 +1418,7 @@ public class NavSteeringTests : IDisposable
         var steer = new NavSteering(TestWorld.Context);
         var agent = new MockSteerAgent(new Vector3d(0, 0, 0))
         {
-            Velocity = new Vector3d(1, 0, 0),
-            Speed = Fixed64.One
+            Velocity = new Vector3d(1, 0, 0)
         };
         var neighbor = new MockSteerAgent(new Vector3d(-1, 0, 0))
         {
@@ -1408,7 +1431,7 @@ public class NavSteeringTests : IDisposable
         Vector3d force = steer.ComputeCombinedSteering(
             agent.Position,
             agent.Velocity,
-            agent.Speed,
+            Fixed64.One,
             agent.Size,
             agent.GlobalId);
 

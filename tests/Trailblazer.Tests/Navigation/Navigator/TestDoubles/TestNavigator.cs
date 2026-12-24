@@ -73,11 +73,7 @@ internal sealed class TestNavigator : Navigator
             _lastPosition = position;
     }
 
-    public void SetTestMotion(Vector3d velocity)
-    {
-        _velocity = velocity;
-        _speed = velocity.Magnitude;
-    }
+    public void SetTestMotion(Vector3d velocity) => Velocity = velocity;
 
     public void ResolveAcceptedFramePosition(Vector3d acceptedPosition)
     {

@@ -25,7 +25,7 @@ namespace Trailblazer.Navigation;
 /// It defines common traversal behaviors and lifecycle methods that can be extended by concrete implementations.
 /// </remarks>
 [Serializable]
-public abstract partial class Navigator : INavigate, IRecordable
+public abstract partial class Navigator : ISteer, ISteeringNeighbor, IRecordable
 {
     #region Fields
 
@@ -39,10 +39,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     protected FixedQuaternion _rotation = FixedQuaternion.Identity;
 
     /// <inheritdoc cref="Velocity"/>
-    protected Vector3d _velocity;
-
-    /// <inheritdoc cref="Speed"/>
-    protected Fixed64 _speed;
+    private Vector3d _velocity;
 
     /// <inheritdoc cref="Acceleration"/>
     protected Vector3d _acceleration;
@@ -120,27 +117,35 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     #region State - Identity / Transform
 
-    /// <inheritdoc/>
+    /// <summary>The accepted world-space root position.</summary>
     public Vector3d Position => _position;
 
-    /// <inheritdoc/>
+    /// <summary>The root position before the latest committed step.</summary>
     public Vector3d LastPosition => _lastPosition;
 
     /// <summary>Gets the last committed root displacement outcome, including external travel.</summary>
     public NavigationStepOutcome LastStepOutcome { get; private set; }
 
-    /// <inheritdoc/>
+    /// <summary>The accepted world-space rotation before presentation smoothing.</summary>
     public FixedQuaternion Rotation => _rotation;
 
-    /// <inheritdoc/>
+    /// <summary>The facing direction of the accepted rotation.</summary>
     public Vector3d Forward { get; protected set; }
 
-    /// <inheritdoc/>
-    /// <remarks>Derived from committed world displacement divided by the context's fixed timestep.</remarks>
-    public Vector3d Velocity => _velocity;
+    /// <summary>The starting velocity, then the accepted root displacement per second.</summary>
+    /// <remarks>Assigning accepted velocity also updates <see cref="Speed"/> for the next steering sample.</remarks>
+    public Vector3d Velocity
+    {
+        get => _velocity;
+        protected set
+        {
+            _velocity = value;
+            Speed = value != Vector3d.Zero ? value.Magnitude : Fixed64.Zero;
+        }
+    }
 
-    /// <inheritdoc/>
-    public Fixed64 Speed => _speed;
+    /// <summary>The magnitude of the accepted velocity in world units per second.</summary>
+    public Fixed64 Speed { get; private set; }
 
     /// <inheritdoc/>
     /// <remarks>Derived from the change in committed velocity divided by the context's fixed timestep.</remarks>
@@ -203,7 +208,7 @@ public abstract partial class Navigator : INavigate, IRecordable
     /// </summary>
     public NavigationAgentProfile NavigationProfile => _navigationProfile;
 
-    /// <inheritdoc/>
+    /// <summary>The body shape of the current navigation profile.</summary>
     public KinematicBodyShape BodyShape => NavigationProfile.Shape;
 
     /// <inheritdoc/>
@@ -412,7 +417,9 @@ public abstract partial class Navigator : INavigate, IRecordable
             Forward = _rotation.Rotate(Vector3d.Forward);
         else
             Forward = Vector3d.Forward;
-        _velocity = velocity ?? Vector3d.Zero;
+        Velocity = velocity ?? Vector3d.Zero;
+        _acceleration = Vector3d.Zero;
+        _stuckThresholdSpeed = Fixed64.Zero;
         _navigationProfile = navigationProfile;
 
         _isSet = true;
@@ -814,16 +821,11 @@ public abstract partial class Navigator : INavigate, IRecordable
 
     private void CompleteMotion(TrailblazerWorldContext context, Vector3d acceptedExternalDisplacement)
     {
-        Vector3d previousVelocity = _velocity;
+        Vector3d previousVelocity = Velocity;
         Fixed64 invDelta = context.InvDeltaTime;
-        _velocity = (Position - LastPosition) * invDelta;
-        _speed = _velocity != Vector3d.Zero ? _velocity.Magnitude : Fixed64.Zero;
-        _acceleration = (_velocity - previousVelocity) * invDelta;
-
-        if (Steering?.ShouldMove == true && _acceleration != Vector3d.Zero)
-            _stuckThresholdSpeed = (_acceleration / context.FrameRate).Magnitude;
-        else
-            _stuckThresholdSpeed = Fixed64.Zero;
+        Velocity = (Position - LastPosition) * invDelta;
+        _acceleration = (Velocity - previousVelocity) * invDelta;
+        _stuckThresholdSpeed = Steering?.GetStuckThresholdSpeed(_acceleration) ?? Fixed64.Zero;
 
         _positionDelta = Vector3d.Zero;
         _locomotionDisplacement = Vector3d.Zero;

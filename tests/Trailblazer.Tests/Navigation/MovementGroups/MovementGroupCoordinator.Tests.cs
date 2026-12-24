@@ -119,6 +119,42 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void KeepingAPlanarGoalStillFreezesNewOffsetsAfterAGapAndPublishesMotion()
+    {
+        var context = TestWorld.Context;
+        var groups = context.Navigation.GetPlanarMovementGroups(context, "map");
+        var leader = new MovementGroupSession { GroupId = 7 };
+        var peer = new MovementGroupSession { GroupId = 7 };
+        var goal = Vector3d.Right * 10;
+        groups.UpdateTarget(leader, goal, Vector3d.Zero, Fixed64.One);
+        groups.UpdateTarget(peer, goal, Vector3d.Right, Fixed64.One);
+        groups.Remove(peer);
+        context.Simulate();
+        context.LateSimulate();
+        context.Simulate();
+
+        // A newcomer joins alone at x=2. The leader's first refresh at x=0
+        // must freeze the peer's +1 offset before the leader moves again.
+        var newcomer = new MovementGroupSession { GroupId = 7 };
+        var position = Vector3d.Right * 2;
+        var alone = groups.UpdateTarget(newcomer, goal, position, Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.Individual, alone.TravelMode);
+        groups.UpdateTarget(leader, goal, Vector3d.Zero, Fixed64.One, keepFormationGoal: true);
+        context.LateSimulate();
+        context.Simulate();
+        groups.UpdateTarget(leader, goal, position, Fixed64.One, keepFormationGoal: true);
+        var frozen = groups.UpdateTarget(newcomer, goal, position, Fixed64.One);
+        Assert.Equal(goal + Vector3d.Right, frozen.Destination);
+
+        // A fresh join sees the leader's latest x=2, even with a fixed goal.
+        groups.Remove(newcomer);
+        context.LateSimulate();
+        context.Simulate();
+        var joined = groups.UpdateTarget(peer, goal, Vector3d.Right * 4, Fixed64.One);
+        Assert.Equal(goal + Vector3d.Right, joined.Destination);
+    }
+
+    [Fact]
     public void UpdateTarget_ShouldRefreshExistingMembershipWithoutAllocation()
     {
         var context = TestWorld.Context;

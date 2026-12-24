@@ -46,7 +46,8 @@ public sealed partial class NavSteering2D
         _groupCoordinator ??= navigation.GetPlanarMovementGroups(_context, trek.Destination.MapId);
         _groupSession ??= new MovementGroupSession();
         _groupSession.GroupId = trek.MovementGroupId;
-        return _groupCoordinator.UpdateTarget(_groupSession, destination, position, NavigationProfile.Radius);
+        return _groupCoordinator.UpdateTarget(_groupSession, destination, position, NavigationProfile.Radius,
+            keepFormationGoal: _formationGoalChosen);
     }
 
     private bool TryResolveFormation(in PlanarTrek trek, MovementGroupTarget target, out NavigationCellAddress goal)

@@ -293,9 +293,9 @@ eight-trial runs its local calculation used 9.97% fewer cycles.
 Ungrouped spatial and top-down formation frames cost more in all six
 launches against the first baseline and five against the second. Small
 differences overlap control variation. Gravitas benchmarks ran concurrently.
-Keep G3 and isolate [ungrouped avoidance](benchmark-signal-hardening-backlog.md#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
+See the quieter rerun for [ungrouped avoidance](benchmark-signal-hardening-backlog.md#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
 and [top-down formation](benchmark-signal-hardening-backlog.md#trb-benchmark-045---isolate-top-down-formation-cost)
-on a quiet machine before G4 adds optional top-down forces.
+below.
 
 With zero weights the old scan collected 26,156 entries over 896 samples.
 G3 skips it. Default groups share each peer's exact velocity calculation.
@@ -319,6 +319,81 @@ workloads at both sizes reported 0 B in each measured block. ReleaseLean repeate
 both `Churn8` sizes with the same hashes and allocations. This excludes
 admission and warmup. Tearing down a whole group can still require
 storage on recreation.
+
+### G3 follow-up on a quiet machine
+
+Rebuild `67ad3667` and `98c111c4` with the same pinned siblings. Repeat
+the 64-actor gate above on one logical processor with tiering and
+concurrent GC off. Verify loaded binaries, reverse execution order each
+trial and rotate both baseline copies and G3 through all six load orders.
+Use 12 warmed trials per launch for whole frames and 10 separate trials
+for the prepare and commit batches. Hold group ID at -1 when disabling
+spatial avoidance. Setting weights to zero on group 7 tests a different
+path.
+
+| Full frame cycles | G3 vs baseline | G3 vs second copy | Identical builds |
+| --- | ---: | ---: | ---: |
+| Spatial, avoidance on | +2.94% | +3.87% | +0.83% |
+| Spatial, avoidance off | -52.68% | -53.37% | +0.74% |
+| Top-down, grouped | +1.78% | +3.33% | -1.05% |
+| Top-down, ungrouped | +0.63% | +1.06% | -0.01% |
+
+All four cases matched their own route and pose traces. Blocks allocated
+40,448 B on both revisions, including occupancy crossings. With avoidance
+off, each load saw one 40,536 B block in each timing series.
+
+**Spatial avoidance.** Preparation rose 3.32% while commit moved -1.18%.
+Both builds collected 4,054 residents in 896 scans. With avoidance off,
+G3 skipped all 896 scans. With it on, two instrumented runs of seven
+warmed trials measured about 2.8-2.9 microseconds collecting residents
+per actor. The dodge fell from 587 to 509 ns. Renting and clearing the
+workspace took about 117 ns. Checking improving candidates took about
+206 ns across 1.8 ticket checks per actor. Treat these as approximate
+costs with timer overhead.
+
+In four launches of eight warmed trials on known-live registrations,
+omitting ticket checks recovered 3.09% of whole-frame cycles. That
+diagnostic build would accept a replaced ticket. Checking only the
+winner and retrying stale results against the borrowed list changed
+cycles by +0.01% across four seven-trial launches (-1.50% to +2.03%).
+Keep the single pass. The [replacement case](../../tests/Trailblazer.Tests/Navigation/Navigator/NavigatorOccupancyResolution.Tests.cs)
+requires the exact ticket even at an unchanged address.
+
+**Top-down formation.** Preparation rose 2.73% while commit moved -0.54%.
+Every sample already had a chosen goal. All 896 still computed the
+center and spread. In the same instrumented runs, resolution rose from
+1.57 to 1.66 microseconds per actor. Omitting map equality in a single-map
+probe recovered 1.44% of whole-frame cycles. Skipping the second eligibility
+check when every slot qualified saved only 0.56%.
+
+Keep destination checks in both dimensions. Publish each planar member's
+pose and frame even with a chosen goal. Skip the two formation passes
+only while its offset is frozen and its previous sample is still current.
+A peer joining during that interval already resolved its first overlap.
+After a gap, [freeze the returning member's peers](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs)
+before anyone moves again. Spatial steering still consumes the candidate
+target each time.
+
+**Final comparison.** Rotate the two commits and the planar change through
+all six load orders, nine warmed trials each. Compare complete frames
+against committed G3. Both grouped top-down hosts improved in every
+launch. Against pre-G3, the controller saved 14.51% and standalone
+steering with a motor saved 14.74%.
+
+| 64 actors vs G3 | Paired cycles | Launch range | Bytes per block, unchanged |
+| --- | ---: | ---: | ---: |
+| Top-down, grouped Navigator | -17.14% | -18.14% to -15.17% | 40,448 |
+| Top-down, grouped standalone | -16.54% | -17.41% to -15.55% | 0 |
+| Top-down, ungrouped Navigator | -0.32% | -2.04% to +4.20% | 40,448 |
+| Spatial, default group | +0.19% | -0.79% to +1.21% | 44,416 |
+| Spatial, zero weights | +0.22% | -3.58% to +1.80% | 40,448 |
+| Spatial, ungrouped | +1.06% | -2.75% to +3.09% | 40,448 |
+
+Spatial differences against G3 stayed inside identical-build variation.
+Ungrouped spatial actors bypass the changed group update. The remaining
+ticket cost against pre-G3 was 3.77% in this run. All six traces plus
+ungrouped avoidance off and standalone spatial group steering matched
+across the three builds.
 
 ## G4 — Share decisions and retain native geometry
 

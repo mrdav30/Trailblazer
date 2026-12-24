@@ -71,7 +71,8 @@ internal sealed class MovementGroupCoordinatorState
         Vector3d position,
         Fixed64 radius,
         bool resetFormationOffset = false,
-        string? destinationMapId = null)
+        string? destinationMapId = null,
+        bool keepFormationGoal = false)
     {
         if (session.GroupId < 0)
             return new(MovementGroupTravelMode.None, requestedDestination);
@@ -81,6 +82,7 @@ internal sealed class MovementGroupCoordinatorState
         if (resetFormationOffset || self.RequestedDestination != requestedDestination || self.DestinationMapId != destinationMapId)
             self.HasFormationOffset = false;
 
+        long previousFrame = self.LastSeenFrame;
         self.Position = position;
         self.Radius = radius;
         self.RequestedDestination = requestedDestination;
@@ -88,6 +90,13 @@ internal sealed class MovementGroupCoordinatorState
         self.LastSeenFrame = FrameCount;
         if (session.HasOwnerId)
             (_membersByOwner ??= new())[session.OwnerId] = session;
+
+        // A planar actor keeps its chosen goal but still publishes its pose for peers.
+        // While continuously present, it overlapped every current peer on one of
+        // their last updates. That first overlap froze both offsets. After a gap
+        // the returning actor may be the first to give a new peer its offset.
+        if (keepFormationGoal && self.HasFormationOffset && previousFrame >= self.LastSeenFrame - MovementGroupHistoryFrames)
+            return default;
 
         return ResolveTarget(group, requestedDestination, position, radius, self, null);
     }

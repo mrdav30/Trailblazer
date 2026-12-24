@@ -22,31 +22,30 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-044 - Isolate ungrouped spatial avoidance
-
-**Before G4.** Run the [G3 replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
-against `67ad3667` on Windows x64 Release with no competing benchmarks.
-At 64 ungrouped spatial Navigators, whole-frame cycles rose 1.80% across
-six launches and 2.19% against a second baseline. Local computation rose
-2.72% in four probes, the scan alone 0.82%. Gravitas benchmarks shared
-the machine. Repeat with avoidance enabled and disabled, separating
-resident collection, ticket validation and dodge math. Keep identical-build
-controls, accepted poses and bytes per trial.
-
-### TRB-Benchmark-045 - Isolate top-down formation cost
-
-**Before G4.** Repeat the [G3 replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
-against `67ad3667` on Windows x64 Release without the concurrent Gravitas
-workload. At 64 top-down Navigators, formation frames used 2.06% more
-cycles and 2.25% more against a second baseline. Identical builds varied
-by -2.05% to +2.25%. Ungrouped frames moved 0.21%. Automatic local
-forces are still off. Separate formation resolution from occupancy commit
-and compare grouped and ungrouped actors at the same gate. Require matching
-poses and allocation counts before attributing a cost.
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-045 - Isolate top-down formation cost
+
+At `98c111c4`, all 896 samples recomputed formation targets after the
+actor chose its goal. [The quiet replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-follow-up-on-a-quiet-machine)
+isolated the cost to preparation. Current members with frozen offsets
+now publish their pose and frame without resolving the group again.
+This saved 17.14% of controller cycles and 16.54% for standalone actors.
+Reopen if a steady chosen goal resumes scanning peers, or if formation
+refresh regresses in the G4 gate with local forces disabled.
+
+### TRB-Benchmark-044 - Isolate ungrouped spatial avoidance
+
+The [quiet replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-follow-up-on-a-quiet-machine)
+reproduced the increase at `98c111c4`. Exact ticket validation
+accounts for about 3% of the 64-actor frame. Deferring it to the winner
+gave no reliable saving. Keep the single pass. Reopen if GridForge can
+supply exact registration identities with resident results. Compare
+complete frames and stale-ticket fallback against the same crowd.
 
 ### TRB-Benchmark-043 - Keep movement group capture on the same replay phase
 

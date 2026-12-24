@@ -36,6 +36,15 @@ instead of burying it in notes.
 
 ## Deferred / Evidence-Gated
 
+**Registration-Aware Spatial Queries.** After [G6 of Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost),
+use the spatial and top-down crowds to evaluate [GF-Benchmark-018](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).
+[TRB-Benchmark-044](benchmark-signal-hardening-backlog.md#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
+attributed about 3% of the 64-actor ungrouped spatial frame to checking
+registration tickets. GridForge could return the exact registration with
+each hit. Navigator would still verify ownership and steering would still
+select eligible neighbors. Adopt only if complete frames improve without
+changing replay, stale-ticket rejection or warm allocations.
+
 **Configurable character collision response.** Keep the [current default](../site/guides/Gravitas.md#collision-and-traversal-limits)
 of stopping at a blocker and accepting explicitly requested travel along it.
 Revisit when a host needs automatic wall sliding. Compare preserving

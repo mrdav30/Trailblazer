@@ -365,6 +365,52 @@ public sealed class StandaloneNavSteeringTests
     }
 
     [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void RefusingAReplacementFromTheWrongFootKeepsBothFormationTargets(PathAlgorithm algorithm)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(algorithm, out var route, neutral: true);
+        var goal = route.Start.Position + Vector3d.Right * Fixed64.Two;
+        var spread = Vector3d.Right * Fixed64.FromFraction(5, 8);
+        var leftQuery = From(route.Start.Position);
+        var rightQuery = From(route.Start.Position + spread * 2);
+        var first = new Vehicle(leftQuery);
+        var second = new Vehicle(rightQuery) { GlobalId = new Guid(2, 0, 0, new byte[8]) };
+        var left = new NavSteering(context);
+        var right = new NavSteering(context);
+        try
+        {
+            left.ApplyGuidedTrekRequest(leftQuery, first, TraversalMedium.Solid, groupId: 9);
+            right.ApplyGuidedTrekRequest(rightQuery, second, TraversalMedium.Solid, groupId: 9);
+            SamplePair();
+            Assert.Throws<ArgumentException>(() =>
+                right.ApplyGuidedTrekRequest(route, second, TraversalMedium.Solid, groupId: 7));
+            Assert.Equal(9, right.MovementGroupID);
+            Assert.Equal(rightQuery, right.CurrentQuery);
+            SamplePair();
+            Assert.Equal(goal - spread, left.ApproachTarget);
+            Assert.Equal(goal + spread, right.ApproachTarget);
+        }
+        finally
+        {
+            left.StopMove();
+            right.StopMove();
+        }
+
+        PathQuery From(Vector3d foot) => new(new NavigationEndpoint(foot, "acquisition"),
+            new NavigationEndpoint(goal, "acquisition"), route.Agent, route.AreaPolicy,
+            route.Traversal, algorithm, route.Budget, allowTransitions: false);
+
+        void SamplePair()
+        {
+            context.Simulate();
+            Assert.Equal(Vector3d.Right, left.Simulate(first, out _));
+            Assert.Equal(Vector3d.Right, right.Simulate(second, out _));
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void RetiredGroupSlotCannotOverwriteItsReplacement(bool resetWorld)

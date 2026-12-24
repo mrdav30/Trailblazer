@@ -2,7 +2,6 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Spatial;
-using Trailblazer.Navigation;
 using Trailblazer.Navigation.MovementGroups;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
@@ -130,18 +129,84 @@ public sealed partial class Navigator2DTests
             Step(context, navigator);
     }
 
-    [Fact]
-    public void UnreachableFormationCellFallsBackToTheCommonGoal()
+    private static void PublishFormationScene(TrailblazerWorldContext context, bool isolatedSlot, bool includeLeftSlot = true)
     {
-        using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
         var grid = new GridConfiguration(new Vector3d(-1, 0, -1), new Vector3d(5, 1, 2));
         context.World.TryAddGrid(grid, out _).Should().BeTrue();
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)).Should().BeTrue();
         var builder = new NavigationMapBuilder("plane", grid).SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One);
-        foreach (var (x, z) in new[] { (0, 0), (0, 1), (1, 1), (2, 1), (2, 2), (3, 1), (4, 2) })
+        foreach (var (x, z) in new[] { (0, 0), (0, 1), (1, 1), (2, 1), (2, 2), (3, 1) })
             builder.AddCell(Cell(x, z).Index, Open);
+        if (includeLeftSlot)
+            builder.AddCell(Cell(2, 0).Index, Open);
+        if (isolatedSlot)
+            builder.AddCell(Cell(4, 2).Index, Open);
         PublishLayer(context, builder.Build(), 2);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void FormationReplacementDistinguishesMissingAndDisconnectedSlots(PathAlgorithm algorithm, bool isolatedSlot)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        PublishFormationScene(context, isolatedSlot);
+        using var left = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        using var right = new Host(context, new Vector2d(2, 2), Fixed64.Quarter, alternateId: true);
+        var goal = Cell(3, 1);
+        var previous = Cell(2, 1);
+        Assert.Equal(NavigationGuideStatus.Success, left.ApplyGuidedTrekRequest(goal, Policy.Key, algorithm, Budget, 9));
+        Assert.Equal(NavigationGuideStatus.Success, right.ApplyGuidedTrekRequest(previous, Policy.Key, algorithm, Budget, 7));
+
+        // The pair's offsets are (-1, -1) and (1, 1). The right slot, when present,
+        // touches the common goal only at a corner. Neither algorithm can cross it.
+        var admission = context.Pathing.ResolveTopDownEndpoint("plane", new Vector2d(4, 2), Fixed64.Quarter,
+            Policy.Key, TraversalMedium.Solid, TraversalCapability.None, Budget, out var slot);
+        Assert.Equal(isolatedSlot ? NavigationGuideStatus.Success : NavigationGuideStatus.InvalidStart, admission);
+        if (isolatedSlot)
+            Assert.Equal(Cell(4, 2), slot);
+
+        var replacement = right.ApplyGuidedTrekRequest(goal, Policy.Key, algorithm, Budget, 9);
+        Assert.Equal(isolatedSlot ? NavigationGuideStatus.NoPath : NavigationGuideStatus.Success, replacement);
+        Assert.Equal(isolatedSlot ? 7 : 9, right.MovementGroupId);
+        Assert.Equal(NavigationGuideStatus.Success, right.GuidanceStatus);
+
+        // A rejected join must leave the peer headed to the common goal. Only
+        // an accepted join can redirect it to the reachable left slot.
+        CompleteJourneys(context, left, right, frameLimit: 32);
+        Assert.Equal(isolatedSlot ? goal : Cell(2, 0), left.LastCommittedCell?.Address);
+        Assert.Equal(isolatedSlot ? previous : goal, right.LastCommittedCell?.Address);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void ScheduledFormationReplacementReachesTheCommonGoalForADisconnectedSlot(PathAlgorithm algorithm)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        PublishFormationScene(context, isolatedSlot: true);
+        using var left = new Host(context, Vector2d.Zero, Fixed64.Quarter);
+        using var right = new Host(context, new Vector2d(2, 2), Fixed64.Quarter, alternateId: true);
+        var goal = Cell(3, 1);
+        Assert.Equal(NavigationGuideStatus.Success, left.ApplyGuidedTrekRequest(goal, Policy.Key, algorithm, Budget, 9));
+        Assert.Equal(NavigationGuideStatus.Success, right.ApplyGuidedTrekRequest(Cell(2, 1), Policy.Key, algorithm, Budget, 7));
+
+        right.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        Assert.Equal(NavigationGuideStatus.Pending, right.ApplyGuidedTrekRequest(goal, Policy.Key, algorithm, Budget, 9));
+        Assert.Equal(9, right.MovementGroupId);
+        CompleteJourneys(context, left, right, frameLimit: 64);
+        Assert.Equal(Cell(2, 0), left.LastCommittedCell?.Address);
+        Assert.Equal(goal, right.LastCommittedCell?.Address);
+    }
+
+    [Fact]
+    public void UnreachableFormationCellFallsBackToTheCommonGoal()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        PublishFormationScene(context, isolatedSlot: true, includeLeftSlot: false);
         using var left = new Host(context, Vector2d.Zero, Fixed64.Quarter);
         using var right = new Host(context, new Vector2d(2, 2), Fixed64.Quarter, alternateId: true);
         left.MovementGroupId.Should().Be(-1);

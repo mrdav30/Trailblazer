@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-174`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-176`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,53 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-No open issues.
+<a id="trb-issue-174"></a>
+
+### TRB-Issue-174 — Equal-distance neighbors can reverse a spatial dodge
+
+**High · confirmed · `5df861eb`, Windows x64 Release, pinned sources.**
+With identical IDs, positions and insertion order, fresh worlds can pick
+opposite directions. In the [64-actor replay](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay),
+ungrouped Immediate A* actor 2 committed (2.225, 2.075) or (2.225, 1.925)
+on frame 2. This breaks lockstep even without group membership.
+
+1. Create a fresh rectangular grid from (−1, −1, −1) to (22, 3, 12).
+   Use GUIDs with first fields 1, 2 and 3 and all remaining bytes zero.
+   At P = (17/8, 0, 2), register `ISteeringNeighbor` bodies 1 at P − X
+   then 3 at P + X, one unit away. Both use occupant group 1, radius ⅜
+   and velocity (4, 0, 0).
+2. Call `new NavSteering(context).ComputeCombinedSteering` at P with
+   that velocity, speed 4, radius ⅜ and ID 2. No trek is required.
+   Across 16 fresh worlds the scan returned both bodies. Body 1 first
+   gave Z = −¾, body 3 first gave +¾ (raw ±3221225472).
+3. [Nearest selection](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Groups.cs)
+   keeps the first equal distance. Break ties by stable identity among
+   eligible candidates, retaining the strict outside boundary. Force both
+   orders in a regression and replay direct and integrated crowds.
+
+<a id="trb-issue-175"></a>
+
+### TRB-Issue-175 — Spatial steering aims at an unverified formation offset
+
+**High · confirmed · `5df861eb`, Windows x64 Release, pinned sources.**
+Replay the [two-actor gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+with spatial Flow, group 7 and all local weights zero. Neither direct
+nor installed steering clears the gate with Immediate or Scheduled acquisition.
+
+Immediate slot 0 reaches (8, 5) on frame 16. On frame 17
+[`RefreshLineOfSightState`](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs)
+checks the query to (16, 5), then
+[`FindTargetDirection`](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+uses (16, 4). The accepted step is (+0.124035, −0.015504) in XZ.
+By frame 29 the center (9.612452, 4.798444) is inside the opening but
+Z − ⅜ is below the 4.5 edge. The host accepts every proposal to expose
+the guidance error. Slot 0 stays near (9.984556, 4.751931) from frame 32
+through 384.
+
+Verify the actual offset and voluntary segment within the existing budget
+or retain a proven leg. Keep host collision resolution separate. Test
+both slots, including the [open-floor stall](2026-12-22-movement-groups-and-local-steering-plan.md#slot-admission-and-replacement),
+before attributing all lost progress to the wall.
 
 ## Resolved Issues
 

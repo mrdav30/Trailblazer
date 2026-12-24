@@ -295,7 +295,16 @@ public sealed partial class Navigator2DTests
         }
         left.MovementGroupId.Should().Be(9);
         right.MovementGroupId.Should().Be(9);
-        for (int i = 0; i < 20 && (!left.HasArrived || !right.HasArrived); i++)
+        CompleteJourneys(context, left, right, frameLimit: 20);
+        left.LastCommittedCell!.Value.Address.Should().Be(Cell(2, 1));
+        right.LastCommittedCell!.Value.Address.Should().Be(Cell(4, 1));
+        left.MovementGroupId.Should().Be(-1);
+        right.MovementGroupId.Should().Be(-1);
+    }
+
+    private static void CompleteJourneys(TrailblazerWorldContext context, Host left, Host right, int frameLimit)
+    {
+        for (int i = 0; i < frameLimit && (!left.HasArrived || !right.HasArrived); i++)
         {
             context.Simulate();
             left.Simulate();
@@ -306,10 +315,8 @@ public sealed partial class Navigator2DTests
             right.LateSimulate();
             context.LateSimulate();
         }
-        left.LastCommittedCell!.Value.Address.Should().Be(Cell(2, 1));
-        right.LastCommittedCell!.Value.Address.Should().Be(Cell(4, 1));
-        left.MovementGroupId.Should().Be(-1);
-        right.MovementGroupId.Should().Be(-1);
+        Assert.True(left.HasArrived);
+        Assert.True(right.HasArrived);
     }
 
     [Theory]

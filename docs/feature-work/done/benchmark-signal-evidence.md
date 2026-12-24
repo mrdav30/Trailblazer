@@ -4,6 +4,96 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-039 - Measure unrotated approaches with strafing disabled
+
+[TRB-Issue-172](issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open)
+introduced waypoint projection for actors with locked axes. Against the fix
+on `83d29d17`, six alternating pairs at 64 actors took walking from 468 to
+315 ns and swimming from 521 to 367 ns per actor, 0 B warm. That prototype
+also moved code into a helper. Ordinary walking used 1.03% more cycles.
+
+#### Separate the two changes
+
+Repeat on `e99fd0aa` with its pinned sibling sources. Inside
+[ConstrainApproachAxes](../../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.Traversal.cs),
+a walker constructed its horizontal forward vector even at identity and a
+swimmer normalized its right vector. Both projected the distance to the
+waypoint and the proposed movement. At identity the locked axes already
+coincide with world axes. Ignore X on both operands for zero strafe.
+Ignore Z on both for a walker approaching a target behind it with reverse
+disabled. This leaves actual momentum untouched.
+
+Rotate four builds through all four launch positions. Median ns per actor
+for five warm samples per launch at 64 actors.
+
+| Approach | Original | Extract horizontal projection only | Identity shortcut only | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Walk | 490 | 486 | 317 | 321 |
+| Swim | 446 | 448 | 311 | 306 |
+| Guided Navigator | 2,747 | 2,774 | 2,516 | 2,516 |
+| Guided direct | 2,133 | 2,141 | 1,910 | 1,912 |
+
+The shortcut accounts for the saving. Keep the helper to separate
+horizontal locks from mode selection. Rotated actors still use the original
+projection order. Discarded an initial comparison where incremental builds
+reused the same DLL. Verified distinct binaries before measuring again.
+
+#### Confirm complete frames
+
+Windows x64, i7-9700K, .NET 10 Release, tiering and concurrent GC off.
+Build with `dotnet build Trailblazer.slnx -c Release -p:UseLocalLsfStack=true`.
+Use a disposable public host. Swap only Trailblazer.dll. Run eight
+pairs in AB, BA, BA, AB order twice, alternating logical CPUs 6 and 7.
+Include both world hooks at 32 Hz with gravity off. Prepare all actors,
+then accept the proposed travel and commit all.
+
+- For standalone motors use Fast forward movement on flat ground at 9
+  units/s or Moderate swimming at 10 with no drag, buoyancy 1 and
+  surface level 100. Set acceleration to 1,024 or 2,048 respectively.
+  Target two units ahead, or (1, 0, 1) / 32 for a near correction.
+  Warm 128 frames, discard one batch, time seven batches of 16,384
+  actor steps. For mixed headings repeat identity, 90° yaw, 45° yaw
+  and the quaternion (½, ½, ½, ½).
+- For guidance use an immediate straight Solid A\* leg along +Z through
+  three unit cells, lanes four units apart. Use identity facing, Fast
+  at 4 units/s, acceleration 1,024, braking power 64 and zero waypoint
+  tolerance. Compare Steering and Motor in Navigator with direct
+  `NavSteering` and `NavMotor` passing `ApproachTarget`. Verify active
+  guidance with a target, no pending transition and positive motion.
+  Warm one round trip and time frames 3–14 on seven outbound legs.
+  Exclude acquisition and returns.
+
+Median ns per actor per frame, original → final. Cycle changes are
+medians of paired changes at 64 actors. Warm allocations were 0 B.
+
+| Workload | One actor | 64 actors | Cycles |
+| --- | ---: | ---: | ---: |
+| Walk | 1,161 → 967 | 486 → 309 | −36.7% |
+| Swim | 1,126 → 930 | 449 → 303 | −32.5% |
+| Near walk | 1,211 → 1,011 | 544 → 368 | −32.5% |
+| Near swim | 1,157 → 978 | 486 → 339 | −30.3% |
+| Guided Navigator | 4,192 → 3,804 | 2,755 → 2,521 | −8.4% |
+| Guided direct | 3,296 → 2,883 | 2,103 → 1,893 | −9.8% |
+
+Every 64-actor zero-strafe guided pair improved. Mixed walking and
+swimming saved 7.0% and 6.0% of cycles. Quarter turns changed −1.3%
+and −0.1%. With ordinary sideways limits (3 walking, 18 swimming,
+4 guided), walking and swimming changed −0.8% and −1.0%. Ordinary
+guided Navigator and direct controls varied in both directions at
+−0.4% and +0.6%. One walker without a target used 1.23% more cycles.
+Putting that control first for ten runs with eleven timed batches gave
++0.44% against +0.57% for an identical baseline copy, with both signs
+in each series. No repeatable slowdown established.
+
+Guided proposals and accepted poses matched. A separate direct comparison
+used .NET 10 `Random(39)`, seven orientations including a one-raw X
+perturbation, walking and swimming, sideways limits of 0, one raw unit
+and 4, and reverse limits of 0 and 4. For each combination run 128 frames
+with varying input, drift and near targets. Alternate zero and high
+acceleration. Abort and retry each proposal, then reject, halve or
+accept it in rotation. All 10,752 raw proposals, accepted positions,
+committed velocities and swimming flags matched.
+
 ### TRB-Benchmark-038 - Isolate top-down guided step cost
 
 The [T1 comparison](2026-12-22-configurable-trek-speeds-plan.md#t1-measurements)

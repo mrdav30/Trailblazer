@@ -275,7 +275,13 @@ public partial class NavMotor
         {
             if (water.MaxSwimSidewaysSpeed <= Fixed64.Zero)
             {
-                var right = (request.Rotation * Vector3d.Right).Normalized;
+                if (!request.TryGetRotation(out var rotation))
+                {
+                    remaining.X = movement.X = Fixed64.Zero;
+                    return false;
+                }
+
+                var right = (rotation * Vector3d.Right).Normalized;
                 remaining -= right * Vector3d.Dot(remaining, right);
                 movement -= right * Vector3d.Dot(movement, right);
             }
@@ -288,7 +294,24 @@ public partial class NavMotor
         if (move.MaxBackwardsSpeed > Fixed64.Zero & move.MaxSidewaysSpeed > Fixed64.Zero)
             return true;
 
-        var forward = HorizontalForward(request.Rotation);
+        ConstrainHorizontalApproach(request, move, ref remaining, ref movement);
+        return true;
+    }
+
+    private static void ConstrainHorizontalApproach(in TrekRequest request, MoveLocomotion move,
+        ref Vector3d remaining, ref Vector3d movement)
+    {
+        // With identity facing the local axes already match world X and Z.
+        if (!request.TryGetRotation(out var rotation))
+        {
+            if (move.MaxSidewaysSpeed <= Fixed64.Zero)
+                remaining.X = movement.X = Fixed64.Zero;
+            if (move.MaxBackwardsSpeed <= Fixed64.Zero & remaining.Z < Fixed64.Zero)
+                remaining.Z = movement.Z = Fixed64.Zero;
+            return;
+        }
+
+        var forward = HorizontalForward(rotation);
         var distance = Vector3d.Dot(remaining, forward);
         var progress = Vector3d.Dot(movement, forward);
         if (move.MaxBackwardsSpeed <= Fixed64.Zero & distance < Fixed64.Zero)
@@ -301,7 +324,6 @@ public partial class NavMotor
             remaining = forward * Vector3d.Dot(remaining, forward);
             movement = forward * Vector3d.Dot(movement, forward);
         }
-        return true;
     }
 
     private void ConstrainFlightApproach(in TrekRequest request, ref Vector3d remaining, ref Vector3d movement)

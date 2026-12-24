@@ -22,24 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-039 - Measure unrotated approaches with strafing disabled
-
-**P3 · Optimization opportunity.** Repeat the [TRB-Issue-172 comparison](done/issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open)
-with the fix on `83d29d17`, Windows x64, .NET 10 Release, pinned sources.
-At 32 Hz with identity rotation, zero sideways capacity and a target two
-units ahead, a disposable variant extracted the projection and cleared X
-on both vectors directly for identity. Six alternating pairs at 64 actors
-cut walking from 468 to 315 ns per actor and swimming from 521 to 367 ns,
-both 0 B warm. Ordinary walking approaches cost 1.03% more cycles in that
-comparison. The zero-strafe case saves about 10 µs for the whole group.
-
-This predates [configurable speeds](done/2026-12-22-configurable-trek-speeds-plan.md#t2--introduce-shared-speed-configuration-and-intent).
-Rerun the paired control with matching speeds, travel and actor counts.
-Isolate the identity shortcut from the helper extraction. Compare mixed
-headings, ordinary sideways speeds and near-waypoint corrections. Preserve
-raw targets, lateral momentum and depth. Keep the simpler path if the
-benefit disappears in representative guided frames.
-
 ### TRB-Benchmark-040 - Isolate repeated diagonal steering limits
 
 **P3 · Accepted cost.** In the [TRB-Issue-173 paired runs](done/issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes)
@@ -56,6 +38,15 @@ complete-frame time with identical proposals, commits and retries.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-039 - Measure unrotated approaches with strafing disabled
+
+**Resolved 2026-12-23.** At identity, ignore locked axes directly on the
+two waypoint vectors. At 64 actors this saved 36.7% of walking cycles
+and 32.5% of swimming cycles. Complete guided frames saved 8.4% through
+Navigator and 9.8% directly, with 0 B warm. Reopen if the
+[matched controls](done/benchmark-signal-evidence.md#trb-benchmark-039---measure-unrotated-approaches-with-strafing-disabled)
+show a repeatable ordinary or rotated slowdown.
 
 ### TRB-Benchmark-038 - Isolate top-down guided step cost
 

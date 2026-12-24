@@ -184,8 +184,10 @@ public sealed class SidewaysSpeedTests
         world.LateSimulate();
     }
 
-    [Fact]
-    public void ApproachLeavesLateralMomentumAloneWhenTheActorCannotStrafe()
+    [Theory]
+    [InlineData(4, 1, 1)]
+    [InlineData(-4, -1, -4)]
+    public void ApproachPreservesMomentumOnDisabledAxes(int initialZ, int targetZ, int expectedZ)
     {
         using var world = TrailblazerWorldContext.CreateOwned();
         world.SetFrameRate(32);
@@ -193,12 +195,13 @@ public sealed class SidewaysSpeedTests
         var motor = new NavMotor(world, Contact(false));
         motor.Handler.Move.MaxSidewaysSpeed = Fixed64.Zero;
         motor.Handler.Move.MaxGroundAcceleration = Fixed64.Zero;
-        motor.SetVelocity(new Vector3d(3, 0, 4));
+        motor.Handler.Move.MaxBackwardsSpeed = Fixed64.Zero;
+        motor.SetVelocity(new Vector3d(3, 0, initialZ));
         var request = new TrekRequest { Direction = Vector3d.Forward, Speed = TrekSpeed.Fast };
         world.Simulate();
-        var target = new Vector3d(1, 0, 1) * world.DeltaTime;
+        var target = new Vector3d(1, 0, targetZ) * world.DeltaTime;
         Assert.True(motor.Simulate(request, out var step, out _, out _, target));
-        Assert.Equal(new Vector3d(3, 0, 1) * world.DeltaTime, step);
+        Assert.Equal(new Vector3d(3, 0, expectedZ) * world.DeltaTime, step);
         motor.LateSimulate(step, default, request.Rotation, Contact(false));
         world.LateSimulate();
     }

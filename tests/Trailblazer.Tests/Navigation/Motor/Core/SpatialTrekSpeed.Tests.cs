@@ -1,8 +1,6 @@
 using System;
 using FixedMathSharp;
-using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
-using Trailblazer.Pathing;
 using Xunit;
 
 namespace Trailblazer.Tests.Navigation.Motor;
@@ -209,8 +207,10 @@ public sealed class SpatialTrekSpeedTests
         world.LateSimulate();
     }
 
-    [Fact]
-    public void DisabledReverseBlocksOnlyTheBackwardWaypointComponent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisabledReverseBlocksOnlyTheBackwardWaypointComponent(bool halfTurn)
     {
         using var world = TrailblazerWorldContext.CreateOwned();
         world.SetFrameRate(32);
@@ -221,13 +221,20 @@ public sealed class SpatialTrekSpeedTests
         move.MaxBackwardsSpeed = Fixed64.Zero;
         move.MaxGroundAcceleration = (Fixed64)1024;
         move.MaxSidewaysSpeed = (Fixed64)8;
-        var request = new TrekRequest { Direction = Vector3d.Right, Speed = TrekSpeed.Fast };
+        var right = halfTurn ? Vector3d.Left : Vector3d.Right;
+        var forward = halfTurn ? Vector3d.Backward : Vector3d.Forward;
+        var request = new TrekRequest
+        {
+            Rotation = halfTurn ? new FixedQuaternion(default, Fixed64.One, default, default) : FixedQuaternion.Identity,
+            Direction = right,
+            Speed = TrekSpeed.Fast
+        };
         world.Simulate();
-        var target = new Vector3d(1, 0, -1) * world.DeltaTime;
+        var target = (right - forward) * world.DeltaTime;
         Assert.True(motor.Simulate(request, out var step, out _, out _, target));
-        Assert.Equal(Vector3d.Right * world.DeltaTime, step);
+        Assert.Equal(right * world.DeltaTime, step);
         motor.AbortTraversalFrame();
-        request.Direction = Vector3d.Forward + Vector3d.Left;
+        request.Direction = forward - right;
         Assert.True(motor.Simulate(request, out step, out _, out _, -target));
         Assert.Equal(-target, step);
         motor.LateSimulate(step, default, request.Rotation, Floor);

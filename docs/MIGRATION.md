@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Check steering registrations and group membership
+
+Use [FindNearestNeighbor](site/guides/NavSteering.md#find-a-nearby-actor)
+to query nearby bodies. Existing top-down routes need no opt-in or new
+registration. A spatial `Navigator.CheckVoxelOccupancy` override must call
+the base implementation for built-in discovery. If you own registration
+instead, publish a separate `ISteeringNeighbor` body with the actor's ID.
+
+Spatial group members must agree on the destination map ID as well as
+position. Prewarm both actors after joining or a pause. Run group samples
+serially in a stable actor order before committing anyone's movement.
+Upgrade lockstep peers together and regenerate replays that depended on
+expired membership, different destination maps, duplicate contributions
+or replaced controller tickets. The record format is unchanged.
+
 ### Split spatial route input from neighbor discovery
 
 Replace `INavigate` parameters with `ISteer` for route following or

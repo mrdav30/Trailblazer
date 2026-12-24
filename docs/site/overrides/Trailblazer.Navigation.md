@@ -16,8 +16,10 @@ before the actor starts its next leg.
 
 To drive your own vehicle, use [standalone steering](../guides/NavSteering.md).
 `NavSteering2D` proposes a limited center from the accepted pose. `NavSteering`
-reads accepted velocity from an `ISteer` host. Register an `ISteeringNeighbor`
-only for spatial discovery. A spatial `Navigator` supplies both views.
+reads accepted velocity from an `ISteer` host. To
+[discover nearby actors](../guides/NavSteering.md#find-a-nearby-actor),
+register an `ISteeringNeighbor` for spatial movement or an
+`ISteeringNeighbor2D` for top-down movement. Controllers already manage occupancy.
 [Pair a motor with steering](../guides/NavMotor.md#follow-a-guide-with-independent-modules)
 through `PlanarMovement.Simulate` or a spatial approach target. Use
 `MotionAcceptance.Classify` or a controller’s `LastStepOutcome` to distinguish

@@ -18,7 +18,14 @@ namespace Trailblazer.Navigation;
 internal struct NavigatorOccupancyTracker
 {
     private OccupantTicket _ticket;
-    internal WorldVoxelIndex? Index { get; private set; }
+    internal WorldVoxelIndex? Index { readonly get; private set; }
+
+    // The host may have replaced this registration at the very same address.
+    internal readonly bool OwnsRegistration(GridWorld world) =>
+        Index is WorldVoxelIndex index && OwnsRegistration(world, index);
+
+    internal readonly bool OwnsRegistration(GridWorld world, WorldVoxelIndex index) =>
+        GridScanManager.TryGetVoxelOccupant(world, index, _ticket, out _);
 
     public static void Update(GridWorld world, Navigator navigator, Vector3d position)
     {

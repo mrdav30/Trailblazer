@@ -86,10 +86,17 @@ public sealed partial class NavSteering2D : IDisposable
         ResetGuidance();
     }
 
-    private void EnsureStandalone()
+    internal void Retire() => _disposed = true;
+
+    private void EnsureLive()
     {
         if (_disposed || _context.IsDisposed)
             throw new ObjectDisposedException(nameof(NavSteering2D));
+    }
+
+    private void EnsureStandalone()
+    {
+        EnsureLive();
         ChronicleGuard.ThrowIfTrue((_resetHook == null) | SamplingGround,
             message: "Use standalone steering outside controller or guided movement preparation.");
     }

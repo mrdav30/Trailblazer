@@ -1,0 +1,79 @@
+//=======================================================================
+// NavSteering2D.Neighbors.cs
+//=======================================================================
+// MIT License, Copyright (c) 2026-present David Oravsky (mrdav30)
+// See LICENSE file in the project root for full license information.
+//=======================================================================
+
+using System;
+using FixedMathSharp;
+using GridForge.Grids;
+using GridForge.Spatial;
+using Trailblazer.Pathing;
+
+namespace Trailblazer.Navigation.Steering;
+
+/// <content>Discovers registered bodies on the actor's accepted top-down plane.</content>
+public sealed partial class NavSteering2D
+{
+    /// <summary>Finds the nearest top-down body strictly inside a local world-space range of the accepted center.</summary>
+    /// <remarks>No route or registration is required to look. Self, coincident centers and nonpositive
+    /// body radii are excluded. Equal distances favor the lowest ID in <see cref="Guid.CompareTo(Guid)"/>
+    /// order. Use a range whose square fits in Fixed64.
+    /// Squared distances at or below Fixed64.Epsilon are treated as coincident.
+    /// The returned body is live. Read it before commit.</remarks>
+    /// <returns>The nearest eligible neighbor on the current map, or null for side-view,
+    /// an unavailable map or no match.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The range is negative.</exception>
+    public ISteeringNeighbor2D? FindNearestNeighbor(Fixed64 range)
+    {
+        EnsureLive();
+        ChronicleGuard.ThrowIfArgumentOutOfRange(range < Fixed64.Zero, null, nameof(range));
+        if (range == Fixed64.Zero || _binding.Mode != NavigationMode2D.TopDown)
+            return null;
+
+        var graph = _context.Pathing.NavigationGraphStore.Current;
+        if (!graph.TryGetMap(CurrentMapId, out var map)
+            || !NavigationPlanarWork.TryGetControllerLayer(map, _binding, out var layer)
+            || (CurrentMapId == _mapId && layer != _binding))
+            return null;
+
+        // An embedding can lie on a shared face. Select the baked layer from its interior.
+        map.Map.GridBinding.TryGetCellPrism(new VoxelIndex(0, layer.LayerIndex, 0), out var prism);
+        var center = Pose.Center;
+        var nearest = new NearestNeighbor<ISteeringNeighbor2D>(range);
+        using var workspace = NeighborScan<ISteeringNeighbor2D>.Rent();
+        var bodies = workspace.Bodies;
+        GridScanManager.Resident.ScanRadiusInto(_context.World, center, range, bodies, workspace.Scratch, prism.Center.Y);
+        for (int i = 0; i < bodies.Count; i++)
+        {
+            var body = bodies[i];
+            if (body.GlobalId == GlobalId || body.Radius <= Fixed64.Zero)
+                continue;
+
+            Vector3d position = body.Position;
+            Fixed64 distanceSquared = (position.ToVector2d() - center).MagnitudeSquared;
+            if (distanceSquared <= Fixed64.Epsilon || !nearest.WouldSelect(body.GlobalId, distanceSquared)
+                || !IsRegistered(body, position, map, layer))
+                continue;
+
+            nearest.Body = body;
+            nearest.DistanceSquared = distanceSquared;
+        }
+        return nearest.Body;
+    }
+
+    private bool IsRegistered(ISteeringNeighbor2D body, Vector3d position,
+        NavigationMapInstance map, NavigationPlanarBinding layer)
+    {
+        if (body.TopDownCell is not NavigationCellAddress cell || cell.MapId != map.MapId
+            || cell.Index.y != layer.LayerIndex || position.Y != layer.EmbeddingY
+            || !map.Map.GridBinding.TryGetCellPrism(cell.Index, out var prism) || !prism.Contains(position))
+            return false;
+
+        var index = NavigationPlanarWork.Pin(map, cell.Index);
+        return body is Navigator2D controller
+            ? controller.OwnsRegistration(_context.World, index)
+            : GridOccupantManager.TryGetOccupancyTicket(_context.World, body, index, out _);
+    }
+}

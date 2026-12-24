@@ -221,27 +221,104 @@ in G3.
 
 ## G3 — Discover eligible neighbors once
 
-Keep direct route following usable without registration. Let a host
-register its own discoverable body. An installed controller uses its
-existing occupancy. Never create a second actor or ticket for the scan.
+**Complete.** [FindNearestNeighbor](../site/guides/NavSteering.md#find-a-nearby-actor)
+works from standalone and installed sessions without a route or observer
+ticket. The other body supplies its last accepted pose, velocity, radius
+and identity. Prepare everyone before committing anyone. Controllers keep
+their existing occupancy and must still own the exact ticket. A missing
+neighbor never certifies clearance.
 
-- Read the last committed identity, position, radius and velocity. Use
-  GridForge for lookup and Trailblazer for eligibility. Keep planar steering
-  in native coordinates. Filter unrelated worlds, layers, modes and retired
-  lifetimes before ranking. Test equal group numbers across maps, including
-  connected sectors. State when neighbors on opposite sides of a seam can
-  interact. Avoidance can include agents outside the movement group.
-- Check both sides of group eligibility before shaping. Today an active
-  caller can see a recently prewarmed peer after its own slot expires.
-  Compare first-frame order, peer-only refresh and rejoining a group.
-  Keep avoidance available without membership.
-- Verify a batch observes a consistent set of poses through preparation.
-  Exercise a cell crossing, failed occupancy handoff, stale registration,
-  disposal, reuse and a blocked actor. A missed ticket cannot grant passage.
-- Trace actual scan work and storage. Check zero radii, disabled influences,
-  empty cells, dense cells and coincident actors. Specify capacity and
-  exhaustion behavior. Avoid a scan when no influence can contribute.
-  Measure before adding a second index or cache.
+- The [top-down cases](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Neighbors.cs)
+  cover direct registration, dense cells, both preparation orders, blocking,
+  crossings, failed handoff, same-address reissue, disposal and ID reuse.
+  Use the accepted map and layer. Even actors sharing a destination and
+  group across connected sectors meet only after entry. Replacing a bound
+  layer at the same embedding invalidates the old observer. Side-view
+  performs no scan. G4 owns opt-in top-down forces.
+- [Spatial discovery](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Groups.cs)
+  remains world-space across grid boundaries. Group forces require current
+  slots on both sides, a shared group, destination and ordinal destination
+  map ID. The owner index reads the live session slot used for formation.
+  Prewarm everyone on entry or rejoin. Avoidance still works independently.
+- At `67ad3667`, [peer-only renewal and rejoining](../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs)
+  leaked group forces and [retiring an old session](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs)
+  could remove a replacement. Two tickets for one body doubled separation
+  from −0.8 to −1.6. Each spatial slot now contributes once per scan and
+  reuses its normalized direction only while the exact velocity matches.
+- One typed GridForge resident scan covers the largest enabled range.
+  Both modes share strict squared-distance and ID ranking. One pooled
+  workspace per simultaneous scan grows with the candidate count and
+  clears references on return. There is no second spatial index or
+  nearest-N truncation. A full voxel (255 registrations) can refuse
+  another ticket. A controller retries on the next eligible commit.
+
+### G3 replay and cost
+
+Repeat the [G1 gate](#gate-replay) on Windows x64 Release, 64 Navigators,
+Immediate A*, frames 3-16. Pair isolated loads in one process. Alternate
+load order and which case warms first. Measure whole frames, preparation
+and commit. On a separate replay, sample `ComputeCombinedSteering` and a
+typed resident scan at the same precommit positions. The scan is a control
+inside the local workload, so do not add their times.
+
+For [#042](benchmark-signal-hardening-backlog.md#trb-benchmark-042---isolate-spatial-group-cost-after-the-actor-split),
+compare `6c922f7e` with `67ad3667` across eight launches of 14 warmed
+trials. Default group cycles rose 0.13% and 0.25% by warm order. Four
+identical-build controls ranged from -1.73% to +2.05%. The local computation
+rose 1.10% across eight pairs, within the control range of -0.86% to
++1.13%. Neither result isolates a regression in commit.
+
+| G2 cycles per spatial actor | Prepare | Commit | Local computation | Scan alone |
+| --- | ---: | ---: | ---: | ---: |
+| Ungrouped | 22,630 | 5,309 | 12,648 | 9,670 |
+| Zero weights | 54,597 | 5,023 | 39,741 | 14,121 |
+| Default group | 75,420 | 7,424 | 52,369 | 16,888 |
+
+For G3, rotate two copies of `67ad3667` and the candidate through all
+six load orders. Take the median paired change over ten warmed trials
+per launch, then the median across launches. The control compares the
+two copies. Bytes cover all 896 actor steps per trial, including crossings.
+All five motion traces matched the baseline.
+
+| 64 Navigators | Full frame cycles | Control range | Bytes before / after |
+| --- | ---: | ---: | ---: |
+| Spatial, default group | -4.57% | -0.56% to +2.01% | 44,416 / 44,416 |
+| Spatial, zero weights | -72.80% | -2.20% to +0.84% | 41,544 / 40,448 |
+| Spatial, ungrouped | +1.80% | -11.40% to +1.47% | 40,448 / 40,448 |
+| Top-down, formation | +2.06% | -2.05% to +2.25% | 40,448 / 40,448 |
+| Top-down, ungrouped | +0.21% | -1.82% to +3.58% | 40,448 / 40,448 |
+
+The default group improved in every launch. Across four separate
+eight-trial runs its local calculation used 9.97% fewer cycles.
+Ungrouped spatial and top-down formation frames cost more in all six
+launches against the first baseline and five against the second. Small
+differences overlap control variation. Gravitas benchmarks ran concurrently.
+Keep G3 and isolate [ungrouped avoidance](benchmark-signal-hardening-backlog.md#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
+and [top-down formation](benchmark-signal-hardening-backlog.md#trb-benchmark-045---isolate-top-down-formation-cost)
+on a quiet machine before G4 adds optional top-down forces.
+
+With zero weights the old scan collected 26,156 entries over 896 samples.
+G3 skips it. Default groups share each peer's exact velocity calculation.
+After warming the scan pool, both spatial hosts saved 79,824 B across
+setup and the first two frames with 64 group members. A first scan and
+a larger crowd can still grow the buffers. Repeat 896 top-down lookups
+at ranges 1 1/8 and 3 3/4 with 64 independent observers at the gate
+starts and 64 registered controllers moving through the gate. Each
+of five warm repeats allocated 0 B at both ranges.
+
+Run `group-capture 1` on the Release benchmark executable. Keep
+[rechecks relative to each block](benchmark-signal-hardening-backlog.md#trb-benchmark-043---keep-movement-group-capture-on-the-same-replay-phase)
+and use the same preparation barrier for both builds. Group factors
+are zero here. This isolates membership churn from alignment. A first
+G3 candidate added 8 B per rejoin. The final session retains at most
+one reusable member and clears formation and scan history on insertion.
+A released slot conveys no membership. Replaying `Churn8` on the baseline
+with the corrected harness cost 36,608 B per 16 frames at 100 actors
+and 177,408 B at 500. Both fell to 0 B with unchanged pose hashes. All seven Release
+workloads at both sizes reported 0 B in each measured block. ReleaseLean repeated
+both `Churn8` sizes with the same hashes and allocations. This excludes
+admission and warmup. Tearing down a whole group can still require
+storage on recreation.
 
 ## G4 — Share decisions and retain native geometry
 

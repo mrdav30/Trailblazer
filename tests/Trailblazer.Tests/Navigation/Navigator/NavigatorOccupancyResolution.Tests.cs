@@ -8,6 +8,7 @@ using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using SwiftCollections;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
 using Xunit;
 
 namespace Trailblazer.Tests.Navigation;
@@ -107,11 +108,15 @@ public sealed class NavigatorOccupancyResolutionTests
             Assert.True(grid.TryAddVoxelOccupant(target, navigator));
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out var destinationTicket));
 
+            var steering = new NavSteering(context);
+            var observer = holeRoot - Vector3d.Right;
+            Assert.Null(steering.FindNearestNeighbor(observer, (Fixed64)4, Guid.Empty));
             Vector3d targetRoot = target.WorldPosition + Vector3d.Up * holeRoot.Y;
             navigator.AddPositionDelta(targetRoot - navigator.Position);
             navigator.LateSimulate();
 
             Assert.Equal(targetRoot, navigator.Position);
+            Assert.Same(navigator, steering.FindNearestNeighbor(observer, (Fixed64)4, Guid.Empty));
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, previous.WorldIndex, out OccupantTicket retained));
             Assert.Equal(original, retained);
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out var adopted));
@@ -134,9 +139,13 @@ public sealed class NavigatorOccupancyResolutionTests
         VoxelGrid grid = CreateSparseLine(context, out Voxel source, out Voxel target);
         TestNavigator navigator = CreateNavigator(context, source.WorldPosition
             + Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY);
+        var steering = new NavSteering(context);
+        var observer = navigator.Position + Vector3d.Right;
+        Assert.Same(navigator, steering.FindNearestNeighbor(observer, Fixed64.Two, Guid.Empty));
         Assert.True(grid.TryRemoveVoxelOccupant(source, navigator));
         Assert.True(grid.TryAddVoxelOccupant(source, navigator));
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out OccupantTicket replacement));
+        Assert.Null(steering.FindNearestNeighbor(observer, Fixed64.Two, Guid.Empty));
         navigator.LateSimulate();
         navigator.AddPositionDelta(target.WorldPosition - source.WorldPosition);
         navigator.LateSimulate();
@@ -144,6 +153,7 @@ public sealed class NavigatorOccupancyResolutionTests
         Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, source.WorldIndex, out var retained));
         Assert.Equal(replacement, retained);
         navigator.Reset();
+        Assert.Null(steering.FindNearestNeighbor(observer, (Fixed64)4, Guid.Empty));
     }
 
     [Fact]

@@ -533,8 +533,8 @@ public sealed class StandaloneNavSteeringTests
         replacement.ApplyGuidedTrekRequest(query, current, TraversalMedium.Solid, groupId: 1);
         replacement.PrewarmMovementGroup(current);
         var probe = new MovementGroupSession { GroupId = 1 };
-        bool Discoverable() => world.Navigation.MovementGroups.IsNeighbor(probe, current.GlobalId,
-            query.End.Position, world.FrameCount);
+        bool Discoverable() => world.Navigation.MovementGroups.FindNeighbor(probe, current.GlobalId,
+            query.End.Position, world.FrameCount, query.End.MapId) != null;
         Assert.True(Discoverable());
         // Sampling while idle must not claim the vessel or let this unrelated session retire it.
         var observer = new NavSteering(world);

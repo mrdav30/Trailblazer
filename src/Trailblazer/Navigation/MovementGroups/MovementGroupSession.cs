@@ -16,15 +16,18 @@ internal sealed class MovementGroupSession
 
     public int GroupIndex = -1;
 
+    // Reuse storage across group changes. Only the coordinator's live slot
+    // and owner index establish membership.
+    internal MovementGroupMember? Member;
+
     public Guid OwnerId;
 
-    public bool HasOwnerId;
+    public bool HasOwnerId => OwnerId != Guid.Empty;
 
     public void Reset()
     {
         GroupId = -1;
         GroupIndex = -1;
         OwnerId = Guid.Empty;
-        HasOwnerId = false;
     }
 }

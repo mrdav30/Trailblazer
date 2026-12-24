@@ -78,14 +78,44 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
         Vector3d destination = new(5, 0, 0);
 
         TestWorld.Context.Navigation.MovementGroups.Prewarm(session, initialOwner, destination, Vector3d.Zero, Fixed64.One);
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(probe, initialOwner, destination, TestWorld.Context.FrameCount).Should().BeTrue();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(probe, initialOwner, destination, TestWorld.Context.FrameCount).Should().NotBeNull();
 
         TestWorld.Context.Navigation.MovementGroups.CacheOwner(session, replacementOwner);
         TestWorld.Context.Navigation.MovementGroups.UpdateTarget(session, destination, Vector3d.Right, Fixed64.One)
             .TravelMode.Should().Be(MovementGroupTravelMode.Individual);
 
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(probe, initialOwner, destination, TestWorld.Context.FrameCount).Should().BeFalse();
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(probe, replacementOwner, destination, TestWorld.Context.FrameCount).Should().BeTrue();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(probe, initialOwner, destination, TestWorld.Context.FrameCount).Should().BeNull();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(probe, replacementOwner, destination, TestWorld.Context.FrameCount).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void RejoiningALiveGroupReusesStorageButRecomputesTheOffset()
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var waiting = new MovementGroupSession { GroupId = 7 };
+        var returning = new MovementGroupSession { GroupId = 7 };
+        var goal = Vector3d.Right * 10;
+        groups.Prewarm(waiting, FirstOwnerId, goal, Vector3d.Zero, Fixed64.One);
+        groups.Prewarm(returning, SecondOwnerId, goal, Vector3d.Left, Fixed64.One);
+        Assert.Equal(goal + Vector3d.Left * Fixed64.Half, Target(Vector3d.Left));
+
+        Vector3d actual = default;
+        void Rejoin()
+        {
+            groups.Remove(returning);
+            returning.Reset();
+            returning.GroupId = 7;
+            groups.CacheOwner(returning, SecondOwnerId);
+            actual = Target(Vector3d.Right);
+        }
+
+        Rejoin();
+        Assert.Equal(goal + Vector3d.Right * Fixed64.Half, actual);
+        Assert.Equal(0, AllocationTestUtility.MeasureAllocatedBytes(Rejoin));
+        Assert.Equal(goal + Vector3d.Right * Fixed64.Half, actual);
+
+        Vector3d Target(Vector3d position) =>
+            groups.UpdateTarget(returning, goal, position, Fixed64.One).Destination;
     }
 
     [Fact]
@@ -104,14 +134,14 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
         context.Simulate();
         context.Simulate();
         long frame = context.FrameCount;
-        coordinator.IsNeighbor(probe, FirstOwnerId, originalDestination, frame).Should().BeFalse();
+        coordinator.FindNeighbor(probe, FirstOwnerId, originalDestination, frame).Should().BeNull();
 
         destination += Vector3d.Right;
         long allocated = AllocationTestUtility.MeasureAllocatedBytes(update);
 
         allocated.Should().Be(0);
-        coordinator.IsNeighbor(probe, FirstOwnerId, destination, frame).Should().BeTrue();
-        coordinator.IsNeighbor(probe, FirstOwnerId, originalDestination, frame).Should().BeFalse();
+        coordinator.FindNeighbor(probe, FirstOwnerId, destination, frame).Should().NotBeNull();
+        coordinator.FindNeighbor(probe, FirstOwnerId, originalDestination, frame).Should().BeNull();
     }
 
     [Fact]
@@ -202,6 +232,60 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void ChangingOwnerBeforePublicationDoesNotExposeEitherActor()
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var session = new MovementGroupSession { GroupId = 1 };
+        groups.CacheOwner(session, FirstOwnerId);
+        groups.CacheOwner(session, Guid.NewGuid());
+        Assert.Null(groups.FindNeighbor(session, FirstOwnerId, default, TestWorld.Context.FrameCount));
+        Assert.Null(groups.FindNeighbor(session, session.OwnerId, default, TestWorld.Context.FrameCount));
+        groups.Remove(session);
+        Assert.True(groups.IsEmpty);
+    }
+
+    [Fact]
+    public void RemovingRetiredSessionKeepsReplacementWithSameIdAndSlot()
+    {
+        var context = TestWorld.Context;
+        var groups = context.Navigation.MovementGroups;
+        var retired = new MovementGroupSession { GroupId = 6 };
+        var replacement = new MovementGroupSession { GroupId = 6 };
+        Vector3d destination = new(3, 0, 0);
+        groups.Prewarm(retired, FirstOwnerId, destination, Vector3d.Zero, Fixed64.One);
+        context.Reset();
+        groups.Prewarm(replacement, FirstOwnerId, destination, Vector3d.Right, Fixed64.One);
+        Assert.Equal(retired.GroupIndex, replacement.GroupIndex);
+        Assert.False(groups.IsCurrentMember(retired, FirstOwnerId, destination, context.FrameCount));
+        Assert.True(groups.IsCurrentMember(replacement, FirstOwnerId, destination, context.FrameCount));
+
+        groups.Remove(retired);
+
+        Assert.NotNull(groups.FindNeighbor(replacement, FirstOwnerId, destination, context.FrameCount));
+        groups.Remove(replacement);
+        Assert.True(groups.IsEmpty);
+    }
+
+    [Fact]
+    public void ChangingOnlyTheDestinationMapRebuildsFormationAgainstTheNewPeers()
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var walker = new MovementGroupSession { GroupId = 3 };
+        var west = new MovementGroupSession { GroupId = 3 };
+        var east = new MovementGroupSession { GroupId = 3 };
+        var goal = Vector3d.Right * 10;
+        groups.UpdateTarget(west, goal, Vector3d.Left, Fixed64.One, destinationMapId: "west");
+        groups.UpdateTarget(east, goal, Vector3d.Right, Fixed64.One, destinationMapId: "east");
+
+        Assert.Equal(goal, Target(null));
+        Assert.Equal(goal + Vector3d.Right * Fixed64.Half, Target("west"));
+        Assert.Equal(goal + Vector3d.Left * Fixed64.Half, Target("east"));
+
+        Vector3d Target(string? map) => groups.UpdateTarget(
+            walker, goal, Vector3d.Zero, Fixed64.One, destinationMapId: map).Destination;
+    }
+
+    [Fact]
     public void Remove_ShouldDropMembershipWhenSessionPointsAtMissingGroup()
     {
         TestWorld.Context.Simulate();
@@ -212,12 +296,12 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
         Vector3d destination = new(3, 0, 0);
 
         TestWorld.Context.Navigation.MovementGroups.Prewarm(session, ownerId, destination, Vector3d.Zero, Fixed64.One);
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(probe, ownerId, destination, TestWorld.Context.FrameCount).Should().BeTrue();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(probe, ownerId, destination, TestWorld.Context.FrameCount).Should().NotBeNull();
 
-        session.GroupId = 99;
+        TestWorld.Context.Navigation.MovementGroups.Reset();
         TestWorld.Context.Navigation.MovementGroups.Remove(session);
 
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(probe, ownerId, destination, TestWorld.Context.FrameCount).Should().BeFalse();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(probe, ownerId, destination, TestWorld.Context.FrameCount).Should().BeNull();
         session.GroupIndex.Should().Be(-1);
     }
 
@@ -241,34 +325,34 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
             Vector3d.Zero,
             Fixed64.One);
 
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 new MovementGroupSession { GroupId = 13 },
                 ownerId,
                 destination,
                 frame)
-            .Should().BeFalse();
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+            .Should().BeNull();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 new MovementGroupSession { GroupId = 12 },
                 ownerId,
                 destination + Vector3d.Right,
                 frame)
-            .Should().BeFalse();
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+            .Should().BeNull();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 new MovementGroupSession { GroupId = 12 },
                 ownerId,
                 destination,
                 frame + 2)
-            .Should().BeFalse();
+            .Should().BeNull();
 
         TestWorld.Context.Simulate();
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
-            member, ownerId, destination, TestWorld.Context.FrameCount).Should().BeTrue();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
+            member, ownerId, destination, TestWorld.Context.FrameCount).Should().NotBeNull();
         TestWorld.Context.Simulate();
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
-            member, ownerId, destination, TestWorld.Context.FrameCount).Should().BeFalse();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
+            member, ownerId, destination, TestWorld.Context.FrameCount).Should().BeNull();
         TestWorld.Context.Reset();
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
-            member, ownerId, destination, TestWorld.Context.FrameCount).Should().BeFalse();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
+            member, ownerId, destination, TestWorld.Context.FrameCount).Should().BeNull();
     }
 
     [Fact]
@@ -299,18 +383,18 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
 
         var probe = new MovementGroupSession { GroupId = 14 };
         first.GroupIndex.Should().Be(-1);
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 probe,
                 firstOwner,
                 destination,
                 TestWorld.Context.FrameCount)
-            .Should().BeFalse();
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+            .Should().BeNull();
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 probe,
                 secondOwner,
                 destination,
                 TestWorld.Context.FrameCount)
-            .Should().BeTrue();
+            .Should().NotBeNull();
     }
 
     [Theory]

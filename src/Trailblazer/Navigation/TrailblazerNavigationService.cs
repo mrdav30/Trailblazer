@@ -38,7 +38,7 @@ internal sealed class TrailblazerNavigationService
         _planarMovementGroups ??= new();
         if (!_planarMovementGroups.TryGetValue(mapId, out var groups))
         {
-            groups = new MovementGroupCoordinatorState(context);
+            groups = new MovementGroupCoordinatorState(context, planar: true);
             _planarMovementGroups[mapId] = groups;
         }
         return groups;

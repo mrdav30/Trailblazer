@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-176`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-177`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -25,6 +25,17 @@ contracts before local tooling.
 No open issues.
 
 ## Resolved Issues
+
+### TRB-Issue-176 - Exercise composite traversal declarations
+
+**Resolved 2026-12-24.** At `67ad3667`, the enum had no composite aliases.
+The [single-bit guard](../../src/Trailblazer/Pathing/Traversal/TraversalCapabilityMask.cs)
+therefore covered only three of four branches in both profiles. The builder
+now accepts the declarations as input. Runtime still builds the same mask
+once. The [regression](../../tests/Trailblazer.Tests/Pathing/Query/NavigationProfileContracts.Tests.cs)
+includes a composite with an otherwise unnamed bit. All four branches ran.
+Reopen if a composite grants an undeclared ability or a new individual bit
+is rejected.
 
 ### Closed Investigations
 

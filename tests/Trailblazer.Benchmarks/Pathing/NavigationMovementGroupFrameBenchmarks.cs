@@ -6,7 +6,6 @@ using System.Text.Json;
 using BenchmarkDotNet.Attributes;
 using FixedMathSharp;
 using GridForge.Grids;
-using GridForge.Spatial;
 using SwiftCollections;
 using Trailblazer.Navigation.MovementGroups;
 using Trailblazer.Pathing;
@@ -98,15 +97,18 @@ public class NavigationMovementGroupFrameBenchmarks
                 {
                     var session = new MovementGroupSession { GroupId = group };
                     _fixture.Context.Navigation.MovementGroups.UpdateTarget(session, _template.End.Position,
-                        _template.Start.Position, _template.Agent.Shape.Radius);
+                        _template.Start.Position, _template.Agent.Shape.Radius, destinationMapId: _template.End.MapId);
                     padding.Add(session);
                 }
+        // Each replay advances the clock by four preparation frames plus one
+        // recheck interval. Keep each actor's phase relative to the same start.
+        int firstPhase = (int)(_fixture.Context.FrameCount % Frames);
         for (int i = 0; i < AgentCount; i++)
         {
             BenchmarkNavigator agent = _agents[i];
             agent.PrepareFrame();
             agent.Steering.GroupFactor = Fixed64.Zero;
-            agent.Steering.ConfigurePathRechecks(16, i % 16);
+            agent.Steering.ConfigurePathRechecks(Frames, (firstPhase + i) % Frames);
             _queries[i] = QueryFor(agent);
             agent.ApplyGuidedTrekRequest(_queries[i], Navigation.Motor.TrekSpeed.Slow, groupId: GroupId(i));
         }
@@ -134,10 +136,9 @@ public class NavigationMovementGroupFrameBenchmarks
             }
         _fixture.Context.Simulate();
         foreach (BenchmarkNavigator agent in _agents)
-        {
             agent.Simulate();
+        foreach (BenchmarkNavigator agent in _agents)
             agent.LateSimulate();
-        }
         _fixture.Context.LateSimulate();
     }
 
@@ -185,8 +186,8 @@ public class NavigationMovementGroupFrameBenchmarks
             Require(agent.Steering.MovementGroupID == GroupId(i), "Group identity changed.");
             _movement[i] += Math.Abs(agent.Position.X.m_rawValue - agent.LastPosition.X.m_rawValue)
                 + Math.Abs(agent.Position.Z.m_rawValue - agent.LastPosition.Z.m_rawValue);
-            Require(_fixture.Context.Navigation.MovementGroups.IsNeighbor(_membershipProbes[i], agent.GlobalId,
-                _template.End.Position, _fixture.Context.FrameCount) == (GroupId(i) >= 0),
+            Require((_fixture.Context.Navigation.MovementGroups.FindNeighbor(_membershipProbes[i], agent.GlobalId,
+                _template.End.Position, _fixture.Context.FrameCount, _template.End.MapId) != null) == (GroupId(i) >= 0),
                 "Missing/falsely retained group membership.");
             hash = Fold(hash, agent.Position.X.m_rawValue);
             hash = Fold(hash, agent.Position.Z.m_rawValue);
@@ -263,10 +264,10 @@ public class NavigationMovementGroupFrameBenchmarks
         var groups = (SwiftDictionary<int, MovementGroupState>)typeof(MovementGroupCoordinatorState)
             .GetField("_movementGroups", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(coordinator);
         // Measure the committed group. Only a replacement preview excludes a previous member.
-        object[] arguments = { groups[17], Vector3d.Zero, context.FrameCount - 1, null, Vector3d.Zero, Fixed64.Zero, 0 };
+        object[] arguments = { groups[17], Vector3d.Zero, null, context.FrameCount - 1, null, Vector3d.Zero, Fixed64.Zero, 0 };
         bool valid = (bool)typeof(MovementGroupCoordinatorState).GetMethod("TryGetFormationMetrics",
             BindingFlags.Instance | BindingFlags.NonPublic).Invoke(coordinator, arguments);
-        Require(valid && (Vector3d)arguments[4] == Vector3d.Zero && (int)arguments[6] == 3,
+        Require(valid && (Vector3d)arguments[5] == Vector3d.Zero && (int)arguments[7] == 3,
             "Saturated formation sum lost baseline slot order after non-tail removal.");
         Console.WriteLine("MOVEMENT_GROUP_ORDER_CONTROL center=0 members=3 passed=true");
     }
@@ -274,10 +275,21 @@ public class NavigationMovementGroupFrameBenchmarks
     [IterationCleanup]
     public void Export() => Console.WriteLine("MOVEMENT_GROUP_SAMPLES " + JsonSerializer.Serialize(new
     {
-        process = Environment.ProcessId, iteration = ++_iteration, workload = Workload, agents = AgentCount,
-        frames = Frames, preparationFrames = PreparationFrames, frameRate = 32, stopwatchFrequency = Stopwatch.Frequency,
-        ticks = _ticks, allocatedBytes = _bytes, collectionMasks = _collections, hashes = _hashes,
-        joinTicks = _joinTicks, joinBytes = _joinBytes, backingArrayElementBytes = BackingArrayBytes(),
+        process = Environment.ProcessId,
+        iteration = ++_iteration,
+        workload = Workload,
+        agents = AgentCount,
+        frames = Frames,
+        preparationFrames = PreparationFrames,
+        frameRate = 32,
+        stopwatchFrequency = Stopwatch.Frequency,
+        ticks = _ticks,
+        allocatedBytes = _bytes,
+        collectionMasks = _collections,
+        hashes = _hashes,
+        joinTicks = _joinTicks,
+        joinBytes = _joinBytes,
+        backingArrayElementBytes = BackingArrayBytes(),
         sessionAllocationBytes = _sessionAllocationBytes
     }));
 
@@ -303,28 +315,28 @@ public class NavigationMovementGroupFrameBenchmarks
         string[] workloads = (string[])Workloads.Clone();
         if (launch % 2 == 0) Array.Reverse(workloads);
         foreach (int count in new[] { 100, 500 })
-        foreach (string workload in workloads)
-        {
-            if (selection != null && selection != workload) continue;
-            var scenario = new NavigationMovementGroupFrameBenchmarks { AgentCount = count, Workload = workload };
-            try
+            foreach (string workload in workloads)
             {
-                scenario.Setup();
-                var warmup = Stopwatch.StartNew();
-                for (int block = 0; block < 3 || warmup.ElapsedMilliseconds < 750; block++)
+                if (selection != null && selection != workload) continue;
+                var scenario = new NavigationMovementGroupFrameBenchmarks { AgentCount = count, Workload = workload };
+                try
                 {
-                    scenario.Prepare();
-                    scenario.Simulate16Frames();
+                    scenario.Setup();
+                    var warmup = Stopwatch.StartNew();
+                    for (int block = 0; block < 3 || warmup.ElapsedMilliseconds < 750; block++)
+                    {
+                        scenario.Prepare();
+                        scenario.Simulate16Frames();
+                    }
+                    for (int iteration = 0; iteration < 3; iteration++)
+                    {
+                        scenario.Prepare();
+                        scenario.Simulate16Frames();
+                        scenario.Export();
+                    }
                 }
-                for (int iteration = 0; iteration < 3; iteration++)
-                {
-                    scenario.Prepare();
-                    scenario.Simulate16Frames();
-                    scenario.Export();
-                }
+                finally { scenario.Cleanup(); }
             }
-            finally { scenario.Cleanup(); }
-        }
         return 0;
     }
 }

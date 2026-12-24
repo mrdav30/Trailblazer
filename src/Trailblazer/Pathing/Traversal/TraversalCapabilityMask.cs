@@ -12,12 +12,13 @@ namespace Trailblazer.Pathing;
 /// <summary>Builds the validation mask once from individually named traversal capability bits.</summary>
 internal static class TraversalCapabilityMask
 {
-    internal static readonly TraversalCapability Known = GetKnown();
+    internal static readonly TraversalCapability Known =
+        GetKnown((TraversalCapability[])Enum.GetValues(typeof(TraversalCapability)));
 
-    private static TraversalCapability GetKnown()
+    internal static TraversalCapability GetKnown(ReadOnlySpan<TraversalCapability> declarations)
     {
         TraversalCapability known = TraversalCapability.None;
-        foreach (TraversalCapability capability in (TraversalCapability[])Enum.GetValues(typeof(TraversalCapability)))
+        foreach (TraversalCapability capability in declarations)
         {
             int bit = (int)capability;
             // Composite aliases must not introduce bits without a named individual capability.

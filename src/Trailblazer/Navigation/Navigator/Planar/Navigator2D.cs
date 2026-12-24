@@ -21,7 +21,7 @@ namespace Trailblazer.Navigation;
 /// Advance the context, prepare all controllers, resolve host motion, commit all controllers, then run the late step.
 /// Queue writes from motion and occupancy notifications for the next ordered host command boundary.
 /// </remarks>
-public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
+public abstract partial class Navigator2D : IDisposable, ISteeringNeighbor2D
 {
     private readonly PlanarActorBinding _actor;
     private readonly IDisposable _resetHook;
@@ -80,7 +80,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         : this(context, initialMapId, globalId, initialPose,
             new NavigationAgentProfile2D(NavigationMode2D.TopDown, radius, Fixed64.Zero, Fixed64.Zero,
                 Fixed64.Zero, Fixed64.Zero, NavigationCell.ToMedia(medium), capabilities),
-            (modules & NavigatorModules.Motor) != 0 ? NavigationMotorSettings2D.TopDown(moveSpeed) : default, medium, modules) { }
+            (modules & NavigatorModules.Motor) != 0 ? NavigationMotorSettings2D.TopDown(moveSpeed) : default, medium, modules)
+    { }
 
     /// <summary>Binds native body geometry and motor tuning to a published layer of the same mode.</summary>
     /// <remarks>The explicit medium identifies navigation intent independently of physical grounding.</remarks>
@@ -88,7 +89,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         NavigationPose2D initialPose, NavigationAgentProfile2D profile, NavigationMotorSettings2D settings,
         TraversalMedium medium = TraversalMedium.Solid, NavigatorModules modules = NavigatorModules.All)
         : this((modules & NavigatorModules.Motor) != 0 ? new LocomotionProfile2D(settings) : default,
-            context, initialMapId, globalId, initialPose, profile, medium, modules) { }
+            context, initialMapId, globalId, initialPose, profile, medium, modules)
+    { }
 
     /// <summary>Binds a setup-time locomotion profile and body geometry to a published planar layer.</summary>
     protected Navigator2D(LocomotionProfile2D locomotionProfile, TrailblazerWorldContext context, string initialMapId,
@@ -108,7 +110,8 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
         {
             locomotionProfile.Validate(profile.Mode);
             _motor = new NavMotor2D(context, profile.Mode, initial, locomotionProfile, profile.Capabilities,
-                profile.MinimumSupportNormalDot) { NavigatorOwned = true };
+                profile.MinimumSupportNormalDot)
+            { NavigatorOwned = true };
         }
         else
             _host = new HostMotion { Pose = initialPose, Condition = initial.Condition };
@@ -130,6 +133,15 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
 
     /// <inheritdoc/>
     public byte OccupantGroupId { get; set; }
+
+    Fixed64 ISteeringNeighbor2D.Radius => NavigationProfile.Radius;
+
+    NavigationCellAddress? ISteeringNeighbor2D.TopDownCell =>
+        _binding.Mode == NavigationMode2D.TopDown && _occupancy.Index is WorldVoxelIndex index
+            ? new NavigationCellAddress(CurrentMapId, index.VoxelIndex) : null;
+
+    internal bool OwnsRegistration(GridWorld world, WorldVoxelIndex index) =>
+        _occupancy.OwnsRegistration(world, index);
 
     Vector3d IVoxelOccupant.Position => new(Pose.Center.X, _binding.EmbeddingY, Pose.Center.Y);
 
@@ -516,6 +528,7 @@ public abstract partial class Navigator2D : IDisposable, IVoxelOccupant
             return;
         ChronicleGuard.ThrowIfTrue(Busy, message: "Cannot dispose during a frame operation.");
         _disposed = true;
+        _steering?.Retire();
         _selectGuidedSpeed = null;
         _context.World.OnReset -= ResetNavigation;
         _resetHook.Dispose();

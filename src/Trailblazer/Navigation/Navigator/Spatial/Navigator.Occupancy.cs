@@ -43,6 +43,7 @@ public abstract partial class Navigator
     /// <remarks>
     /// A failed registration retires the exited ticket and warns. It does not undo accepted motion
     /// or suppress committed-cell reporting. Queue host changes until the next command boundary.
+    /// Call the base implementation to keep this controller discoverable by spatial steering.
     /// </remarks>
     /// <param name="init">True during initialization or record restoration.</param>
     protected virtual void CheckVoxelOccupancy(bool init = false)

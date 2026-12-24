@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-043`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-046`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,20 +22,50 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-042 - Isolate spatial group cost after the actor split
+### TRB-Benchmark-044 - Isolate ungrouped spatial avoidance
 
-**P2, 2026-12-24.** Against `6c922f7e`, 64 Navigators with default group
-forces used 0.9-1.5% more cycles in the [G2 gate encounter](2026-12-22-movement-groups-and-local-steering-plan.md#g2-replay-and-cost)
-on Windows x64 Release. The group took about 23-31 microseconds more
-per frame. Allocations and accepted trajectories matched. The cost is
-accepted for G2. Repeat Immediate A* frames 3-16 with both warmup orders.
-In G3 time preparation, discovery and commit separately with groups off,
-weights zero and defaults. Compare identical binaries first to bound
-placement noise before attributing cost.
+**Before G4.** Run the [G3 replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
+against `67ad3667` on Windows x64 Release with no competing benchmarks.
+At 64 ungrouped spatial Navigators, whole-frame cycles rose 1.80% across
+six launches and 2.19% against a second baseline. Local computation rose
+2.72% in four probes, the scan alone 0.82%. Gravitas benchmarks shared
+the machine. Repeat with avoidance enabled and disabled, separating
+resident collection, ticket validation and dodge math. Keep identical-build
+controls, accepted poses and bytes per trial.
+
+### TRB-Benchmark-045 - Isolate top-down formation cost
+
+**Before G4.** Repeat the [G3 replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
+against `67ad3667` on Windows x64 Release without the concurrent Gravitas
+workload. At 64 top-down Navigators, formation frames used 2.06% more
+cycles and 2.25% more against a second baseline. Identical builds varied
+by -2.05% to +2.25%. Ungrouped frames moved 0.21%. Automatic local
+forces are still off. Separate formation resolution from occupancy commit
+and compare grouped and ungrouped actors at the same gate. Require matching
+poses and allocation counts before attributing a cost.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-043 - Keep movement group capture on the same replay phase
+
+At `67ad3667`, `group-capture 1 Small8` on Windows x64 Release failed its
+first replay. Each block advanced 20 frames while absolute rechecks repeated
+every 16. Shifting each phase with the block start alone restored the hashes
+at 100 and 500 actors. The [capture](../../tests/Trailblazer.Benchmarks/Pathing/NavigationMovementGroupFrameBenchmarks.cs)
+now also prepares everyone before any commit. Reopen on a divergent frame
+in `group-capture 1`. Compare like schedules and commit order first.
+[Workloads and allocation evidence](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
+
+### TRB-Benchmark-042 - Isolate spatial group cost after the actor split
+
+G2's 0.9-1.5% increase for 64 spatial Navigators with default group forces
+did not repeat outside identical-binary variation. Local steering was
+slightly slower in isolation. The [G3 comparison](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
+found redundant scans at zero weights and repeated velocity normalization
+at default weights. Both are addressed. Reopen if the default group's
+complete frame regresses beyond paired controls in the G4 replay.
 
 <a id="trb-benchmark-041"></a>
 ### TRB-Benchmark-041 - Verify a second formation leg

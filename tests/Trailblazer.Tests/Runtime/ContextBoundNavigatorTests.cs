@@ -165,20 +165,20 @@ public sealed class ContextBoundNavigatorTests : IDisposable
             Vector3d.Zero,
             Fixed64.One);
 
-        contextB.Navigation.MovementGroups.IsNeighbor(
+        contextB.Navigation.MovementGroups.FindNeighbor(
                 contextBProbe,
                 contextAOwner,
                 destination,
                 contextB.FrameCount)
             .Should()
-            .BeFalse();
-        contextB.Navigation.MovementGroups.IsNeighbor(
+            .BeNull();
+        contextB.Navigation.MovementGroups.FindNeighbor(
                 contextBProbe,
                 contextBOwner,
                 destination,
                 contextB.FrameCount)
             .Should()
-            .BeTrue();
+            .NotBeNull();
     }
 
     private static TrailblazerWorldContext CreateContextWithGrid()

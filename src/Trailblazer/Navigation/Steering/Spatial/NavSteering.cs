@@ -8,8 +8,6 @@
 using System;
 using Chronicler;
 using FixedMathSharp;
-using GridForge.Grids;
-using SwiftCollections;
 using Trailblazer.Navigation.MovementGroups;
 using Trailblazer.Pathing;
 
@@ -402,10 +400,6 @@ public partial class NavSteering : IRecordable
     public Fixed64 BrakingPower = DefaultBrakingPower;
 
     private readonly MovementGroupSession _movementGroupSession = new();
-
-    private readonly SwiftList<ISteeringNeighbor> _nearbySteerAgents = new();
-
-    private readonly GridScanScratch _scanScratch = new();
 
     private TrailblazerWorldContext? _context;
 

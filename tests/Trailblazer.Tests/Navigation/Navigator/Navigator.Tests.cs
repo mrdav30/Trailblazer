@@ -3393,12 +3393,12 @@ public partial class NavigatorTests : IDisposable
 
         navigator.PrewarmMovementGroup();
 
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 new MovementGroupSession { GroupId = 16 },
                 navigator.GlobalId,
                 end,
                 TestWorld.Context.FrameCount)
-            .Should().BeTrue();
+            .Should().NotBeNull();
     }
 
     [Fact]

@@ -121,6 +121,22 @@ public sealed class NavigationProfileContractsTests
     }
 
     [Fact]
+    public void CompositeDeclarationCannotIntroduceAnUnnamedCapability()
+    {
+        const TraversalCapability unnamed = (TraversalCapability)(1 << 12);
+        var declarations = new[]
+        {
+            TraversalCapability.None,
+            TraversalCapability.Jump,
+            TraversalCapability.Jump | unnamed,
+            TraversalCapability.Climb
+        };
+
+        Assert.Equal(TraversalCapability.Jump | TraversalCapability.Climb,
+            TraversalCapabilityMask.GetKnown(declarations));
+    }
+
+    [Fact]
     public void NavigationAgentProfile_ShouldAcceptEveryDeclaredCapabilityBit()
     {
         KinematicBodyShape shape = new(Fixed64.Half, (Fixed64)2, Fixed64.One);

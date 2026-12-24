@@ -22,14 +22,19 @@ internal sealed class MovementGroupCoordinatorState
     private const int MovementGroupHistoryFrames = 1;
 
     private readonly TrailblazerWorldContext _context;
+    private readonly bool _planar;
 
     private readonly SwiftDictionary<int, MovementGroupState> _movementGroups = new();
 
-    private readonly SwiftDictionary<Guid, MovementGroupMembership> _movementGroupMemberships = new();
+    // Formation-only hosts need no owner index. Read the live session's slot
+    // so scans use the same destination and age as formation selection.
+    private SwiftDictionary<Guid, MovementGroupSession>? _membersByOwner;
+    private long _scan;
 
-    internal MovementGroupCoordinatorState(TrailblazerWorldContext context)
+    internal MovementGroupCoordinatorState(TrailblazerWorldContext context, bool planar = false)
     {
         _context = context;
+        _planar = planar;
     }
 
     private long FrameCount => _context.FrameCount;
@@ -38,14 +43,11 @@ internal sealed class MovementGroupCoordinatorState
 
     internal void CacheOwner(MovementGroupSession session, Guid ownerId)
     {
-        if (session.HasOwnerId && session.OwnerId == ownerId)
+        if (session.OwnerId == ownerId)
             return;
 
-        if (session.HasOwnerId)
-            _movementGroupMemberships.Remove(session.OwnerId);
-
+        RemoveOwner(session);
         session.OwnerId = ownerId;
-        session.HasOwnerId = true;
     }
 
     internal void Prewarm(
@@ -53,13 +55,14 @@ internal sealed class MovementGroupCoordinatorState
         Guid ownerId,
         Vector3d requestedDestination,
         Vector3d position,
-        Fixed64 radius)
+        Fixed64 radius,
+        string? destinationMapId = null)
     {
         if (session.GroupId < 0)
             return;
 
         CacheOwner(session, ownerId);
-        UpdateTarget(session, requestedDestination, position, radius);
+        UpdateTarget(session, requestedDestination, position, radius, destinationMapId: destinationMapId);
     }
 
     internal MovementGroupTarget UpdateTarget(
@@ -67,19 +70,24 @@ internal sealed class MovementGroupCoordinatorState
         Vector3d requestedDestination,
         Vector3d position,
         Fixed64 radius,
-        bool resetFormationOffset = false)
+        bool resetFormationOffset = false,
+        string? destinationMapId = null)
     {
         if (session.GroupId < 0)
             return new(MovementGroupTravelMode.None, requestedDestination);
 
         MovementGroupState group = GetOrCreateGroup(session.GroupId);
-        MovementGroupMember self = GetOrCreateMember(session, group, ref resetFormationOffset);
+        MovementGroupMember self = GetOrCreateMember(session, group);
+        if (resetFormationOffset || self.RequestedDestination != requestedDestination || self.DestinationMapId != destinationMapId)
+            self.HasFormationOffset = false;
 
-        if (self.RequestedDestination != requestedDestination)
-            resetFormationOffset = true;
-
-        UpdateMemberState(self, requestedDestination, position, radius, resetFormationOffset);
-        UpdateMembership(self);
+        self.Position = position;
+        self.Radius = radius;
+        self.RequestedDestination = requestedDestination;
+        self.DestinationMapId = destinationMapId;
+        self.LastSeenFrame = FrameCount;
+        if (session.HasOwnerId)
+            (_membersByOwner ??= new())[session.OwnerId] = session;
 
         return ResolveTarget(group, requestedDestination, position, radius, self, null);
     }
@@ -104,10 +112,13 @@ internal sealed class MovementGroupCoordinatorState
         Vector3d center = preview ? position : Vector3d.Zero;
         Fixed64 averageRadius = preview ? radius : Fixed64.Zero;
         int count = preview ? 1 : 0;
-        if (!TryGetFormationMetrics(group, destination, minFrame, previous, ref center, ref averageRadius, ref count))
+        // Planar previews already use one coordinator per destination map.
+        string? destinationMapId = self?.DestinationMapId;
+        if (!TryGetFormationMetrics(group, destination, destinationMapId, minFrame, previous,
+            ref center, ref averageRadius, ref count))
             return new(MovementGroupTravelMode.Individual, destination);
 
-        var maxSpreadSq = UpdateFormationOffsets(group, destination, minFrame, center, previous, preview);
+        var maxSpreadSq = UpdateFormationOffsets(group, destination, destinationMapId, minFrame, center, previous, preview);
         if (preview)
             maxSpreadSq = FixedMath.Max(maxSpreadSq, (position - center).MagnitudeSquared);
         var allowedSpreadSq = averageRadius * averageRadius * (Fixed64)(count * 2);
@@ -125,36 +136,52 @@ internal sealed class MovementGroupCoordinatorState
         if (_movementGroups.TryGetValue(session.GroupId, out MovementGroupState group))
         {
             // A surviving session's old slot may have been reused after world reset.
-            if (TryGetMember(session, group, out _))
+            if (TryGetMember(session, group, out var member))
+            {
                 group.Members.TryRemoveAt(session.GroupIndex);
+                member.DestinationMapId = null;
+            }
             if (group.Members.Count == 0)
                 _movementGroups.Remove(session.GroupId);
         }
-        if (session.HasOwnerId)
-        {
-            _movementGroupMemberships.Remove(session.OwnerId);
-        }
+        RemoveOwner(session);
 
         session.GroupIndex = -1;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool IsNeighbor(
-        MovementGroupSession session,
-        Guid otherId,
-        Vector3d requestedDestination,
-        long currentFrame)
+    private void RemoveOwner(MovementGroupSession session)
     {
-        return _movementGroupMemberships.TryGetValue(otherId, out MovementGroupMembership membership)
-            && membership.GroupId == session.GroupId
-            && membership.RequestedDestination == requestedDestination
-            && membership.LastSeenFrame >= currentFrame - MovementGroupHistoryFrames;
+        // After a reset, the same actor ID may already belong to a different session.
+        if (session.HasOwnerId && _membersByOwner != null && _membersByOwner.TryGetValue(session.OwnerId, out var owner)
+            && owner == session)
+            _membersByOwner.Remove(session.OwnerId);
     }
+
+    // Distinct GridForge tickets may refer to the very same group member.
+    internal long BeginScan() => checked(++_scan);
+
+    internal bool IsCurrentMember(
+        MovementGroupSession session,
+        Guid ownerId,
+        Vector3d requestedDestination,
+        long currentFrame,
+        string? destinationMapId = null) =>
+        FindNeighbor(session, ownerId, requestedDestination, currentFrame, destinationMapId) is { } member
+        && member == session.Member;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal MovementGroupMember? FindNeighbor(MovementGroupSession session, Guid otherId,
+        Vector3d requestedDestination, long currentFrame, string? destinationMapId = null) =>
+        _membersByOwner != null && _membersByOwner.TryGetValue(otherId, out var peer)
+            && peer.GroupId == session.GroupId
+            && IsEligibleGroupMember(peer.Member!, requestedDestination, destinationMapId, currentFrame - MovementGroupHistoryFrames)
+            ? peer.Member : null;
 
     internal void Reset()
     {
         _movementGroups.Clear();
-        _movementGroupMemberships.Clear();
+        _membersByOwner?.Clear();
+        _scan = 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -170,58 +197,25 @@ internal sealed class MovementGroupCoordinatorState
 
     private static bool TryGetMember(MovementGroupSession session, MovementGroupState group,
         out MovementGroupMember member) =>
-        group.Members.TryGetValue(session.GroupIndex, out member) && member.Session == session;
+        group.Members.TryGetValue(session.GroupIndex, out member) && member == session.Member;
 
-    private static MovementGroupMember GetOrCreateMember(
-        MovementGroupSession session,
-        MovementGroupState group,
-        ref bool resetFormationOffset)
+    private MovementGroupMember GetOrCreateMember(MovementGroupSession session, MovementGroupState group)
     {
         if (TryGetMember(session, group, out var self))
             return self;
 
-        self = new(session);
+        self = session.Member ??= _planar ? new MovementGroupMember() : new SpatialMovementGroupMember();
+        self.HasFormationOffset = false;
+        if (self is SpatialMovementGroupMember spatial)
+            spatial.LastScan = 0;
         session.GroupIndex = group.Members.Add(self);
-        resetFormationOffset = true;
         return self;
-    }
-
-    private void UpdateMemberState(
-        MovementGroupMember self,
-        Vector3d requestedDestination,
-        Vector3d position,
-        Fixed64 radius,
-        bool resetFormationOffset)
-    {
-        self.Position = position;
-        self.Radius = radius;
-        self.RequestedDestination = requestedDestination;
-        self.LastSeenFrame = FrameCount;
-
-        if (resetFormationOffset)
-            self.HasFormationOffset = false;
-    }
-
-    private void UpdateMembership(MovementGroupMember self)
-    {
-        var session = self.Session;
-        if (!session.HasOwnerId)
-            return;
-
-        if (!_movementGroupMemberships.TryGetValue(session.OwnerId, out var membership))
-        {
-            membership = new MovementGroupMembership();
-            _movementGroupMemberships.Add(session.OwnerId, membership);
-        }
-
-        membership.GroupId = session.GroupId;
-        membership.RequestedDestination = self.RequestedDestination;
-        membership.LastSeenFrame = self.LastSeenFrame;
     }
 
     private bool TryGetFormationMetrics(
         MovementGroupState group,
         Vector3d requestedDestination,
+        string? destinationMapId,
         long minFrame,
         MovementGroupMember? previous,
         ref Vector3d groupCenter,
@@ -230,7 +224,7 @@ internal sealed class MovementGroupCoordinatorState
     {
         foreach (MovementGroupMember member in group.Members)
         {
-            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, minFrame))
+            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
                 continue;
 
             groupCenter += member.Position;
@@ -249,6 +243,7 @@ internal sealed class MovementGroupCoordinatorState
     private static Fixed64 UpdateFormationOffsets(
         MovementGroupState group,
         Vector3d requestedDestination,
+        string? destinationMapId,
         long minFrame,
         Vector3d groupCenter,
         MovementGroupMember? previous,
@@ -258,7 +253,7 @@ internal sealed class MovementGroupCoordinatorState
 
         foreach (MovementGroupMember member in group.Members)
         {
-            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, minFrame))
+            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
                 continue;
 
             Vector3d formationOffset = member.Position - groupCenter;
@@ -277,9 +272,11 @@ internal sealed class MovementGroupCoordinatorState
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsEligibleGroupMember(MovementGroupMember member, Vector3d requestedDestination, long minFrame)
+    private static bool IsEligibleGroupMember(MovementGroupMember member, Vector3d requestedDestination,
+        string? destinationMapId, long minFrame)
     {
         return member.LastSeenFrame >= minFrame
-            && member.RequestedDestination == requestedDestination;
+            && member.RequestedDestination == requestedDestination
+            && member.DestinationMapId == destinationMapId;
     }
 }

@@ -397,12 +397,6 @@ public class NavSteeringTests : IDisposable
             BehaviorWeights = new GroupBehaviorWeights { Alignment = Fixed64.One }
         };
         var other = new NavSteering(TestWorld.Context);
-        var query = CreateSurfaceQuery();
-        PathQuery ToOrigin(MockSteerAgent actor) => new(
-            new NavigationEndpoint(actor.Position - Vector3d.Up * actor.BodyShape.RootToFootOffsetY),
-            new NavigationEndpoint(Vector3d.Zero), actor.NavigationProfile, query.AreaPolicy,
-            query.Traversal, query.Algorithm, query.Budget, allowTransitions: false);
-
         Assert.True(TestWorld.World.TryGetGrid(owner.Position, out var grid));
         Assert.True(grid!.TryAddVoxelOccupant(peer));
         steering.AddToMovementGroup(7);
@@ -422,6 +416,90 @@ public class NavSteeringTests : IDisposable
 
         Vector3d Sample() => steering.ComputeCombinedSteering(
             owner.Position, Vector3d.Right, Fixed64.One, owner.Radius, owner.GlobalId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GroupForcesRequireTwoCurrentActorsRegardlessOfPrewarmOrder(bool ownerFirst)
+    {
+        var world = TestWorld.Context;
+        var owner = new MockSteerAgent(Vector3d.Right) { Size = Fixed64.One };
+        var peer = new MockSteerAgent(Vector3d.Right * 2) { Size = Fixed64.One };
+        Assert.True(TestWorld.World.TryGetGrid(owner.Position, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(peer));
+        var steering = new NavSteering(world)
+        {
+            BehaviorWeights = new GroupBehaviorWeights { Cohesion = Fixed64.One }
+        };
+        var other = new NavSteering(world);
+        steering.ApplyGuidedTrekRequest(ToOrigin(owner), owner, TraversalMedium.Solid, groupId: 7);
+        other.ApplyGuidedTrekRequest(ToOrigin(peer), peer, TraversalMedium.Solid, groupId: 7);
+        if (ownerFirst)
+            steering.PrewarmMovementGroup(owner);
+        else
+            other.PrewarmMovementGroup(peer);
+        Assert.Equal(Vector3d.Zero, Sample(owner.GlobalId));
+
+        steering.PrewarmMovementGroup(owner);
+        other.PrewarmMovementGroup(peer);
+        Assert.Equal(Vector3d.Right, Sample(owner.GlobalId));
+        Assert.Equal(Vector3d.Zero, Sample(Guid.NewGuid()));
+        world.Simulate();
+        Assert.Equal(Vector3d.Right, Sample(owner.GlobalId));
+        world.LateSimulate();
+        world.Simulate();
+        other.PrewarmMovementGroup(peer);
+        Assert.Equal(Vector3d.Zero, Sample(owner.GlobalId));
+        steering.BehaviorWeights = new GroupBehaviorWeights { Avoidance = Fixed64.One };
+        Assert.Equal(Vector3d.Forward, Sample(owner.GlobalId));
+        steering.PrewarmMovementGroup(owner);
+        steering.BehaviorWeights = new GroupBehaviorWeights { Cohesion = Fixed64.One };
+        Assert.Equal(Vector3d.Right, Sample(owner.GlobalId));
+        world.LateSimulate();
+        steering.StopMove();
+        other.StopMove();
+
+        Vector3d Sample(Guid id) => steering.ComputeCombinedSteering(
+            owner.Position, Vector3d.Right, Fixed64.One, owner.Radius, id);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("West")]
+    public void GroupForcesMatchTheExactDestinationMapEvenAtTheSamePosition(string? peerMap)
+    {
+        var owner = new MockSteerAgent(Vector3d.Right) { Size = Fixed64.One };
+        var peer = new MockSteerAgent(Vector3d.Right * 2) { Size = Fixed64.One };
+        Assert.True(TestWorld.World.TryGetGrid(owner.Position, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(peer));
+        var steering = new NavSteering(TestWorld.Context)
+        {
+            BehaviorWeights = new GroupBehaviorWeights { Cohesion = Fixed64.One }
+        };
+        var other = new NavSteering(TestWorld.Context);
+        steering.ApplyGuidedTrekRequest(ToOrigin(owner, "west"), owner, TraversalMedium.Solid, groupId: 7);
+        steering.PrewarmMovementGroup(owner);
+        other.ApplyGuidedTrekRequest(ToOrigin(peer, peerMap), peer, TraversalMedium.Solid, groupId: 7);
+        other.PrewarmMovementGroup(peer);
+        Assert.Equal(Vector3d.Zero, Sample());
+
+        other.ApplyGuidedTrekRequest(ToOrigin(peer, "west"), peer, TraversalMedium.Solid, groupId: 7);
+        Assert.Equal(Vector3d.Right, Sample());
+        steering.StopMove();
+        other.StopMove();
+
+        Vector3d Sample() => steering.ComputeCombinedSteering(
+            owner.Position, Vector3d.Right, Fixed64.One, owner.Radius, owner.GlobalId);
+    }
+
+    private static PathQuery ToOrigin(MockSteerAgent actor, string? map = null)
+    {
+        var query = CreateSurfaceQuery();
+        return new PathQuery(
+            new NavigationEndpoint(actor.Position - Vector3d.Up * actor.BodyShape.RootToFootOffsetY),
+            new NavigationEndpoint(Vector3d.Zero, map), actor.NavigationProfile, query.AreaPolicy,
+            query.Traversal, query.Algorithm, query.Budget, allowTransitions: false);
     }
 
     [Fact]
@@ -464,6 +542,76 @@ public class NavSteeringTests : IDisposable
     }
 
     [Fact]
+    public void DisabledForcesSkipDiscoveryAndCombinedForcesVisitEachBodyOnce()
+    {
+        var owner = new MockSteerAgent(Vector3d.Right) { Size = Fixed64.One };
+        var peer = new MockSteerAgent(Vector3d.Right * 2) { Size = Fixed64.One };
+        var steering = new NavSteering(TestWorld.Context);
+        var other = new NavSteering(TestWorld.Context);
+        steering.ApplyGuidedTrekRequest(ToOrigin(owner), owner, TraversalMedium.Solid, groupId: 7);
+        other.ApplyGuidedTrekRequest(ToOrigin(peer), peer, TraversalMedium.Solid, groupId: 7);
+        steering.PrewarmMovementGroup(owner);
+        other.PrewarmMovementGroup(peer);
+        var body = new Neighbor(peer.Position, peer.Radius) { GlobalId = peer.GlobalId };
+        Assert.True(TestWorld.World.TryGetGrid(peer.Position, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(body));
+        // A closer non-member wins avoidance. The group peer is considered once.
+        Assert.True(grid!.TryAddVoxelOccupant(new Neighbor(owner.Position + Vector3d.Right * Fixed64.Half, peer.Radius)));
+        var weights = steering.BehaviorWeights;
+        steering.BehaviorWeights = default;
+        int before = body.PositionReads;
+        Assert.Equal(Vector3d.Zero, Sample(owner.Radius));
+        steering.BehaviorWeights = weights;
+        Assert.Equal(Vector3d.Zero, Sample(Fixed64.Zero));
+        Assert.Null(steering.FindNearestNeighbor(owner.Position, Fixed64.Zero, owner.GlobalId));
+        Assert.Equal(before, body.PositionReads);
+        Assert.NotEqual(Vector3d.Zero, Sample(owner.Radius));
+        Assert.Equal(1, body.RadiusReads);
+        Assert.True(body.PositionReads > before);
+        steering.StopMove();
+        other.StopMove();
+
+        Vector3d Sample(Fixed64 radius) => steering.ComputeCombinedSteering(
+            owner.Position, Vector3d.Right, Fixed64.One, radius, owner.GlobalId);
+    }
+
+    [Fact]
+    public void ASecondVoxelTicketDoesNotDoubleSeparation()
+    {
+        var owner = new MockSteerAgent(Vector3d.Right) { Size = Fixed64.One };
+        var peer = new MockSteerAgent(Vector3d.Right * 2) { Size = Fixed64.One };
+        var steering = new NavSteering(TestWorld.Context)
+        {
+            BehaviorWeights = new GroupBehaviorWeights { Separation = Fixed64.One }
+        };
+        var other = new NavSteering(TestWorld.Context);
+        steering.ApplyGuidedTrekRequest(ToOrigin(owner), owner, TraversalMedium.Solid, groupId: 7);
+        other.ApplyGuidedTrekRequest(ToOrigin(peer), peer, TraversalMedium.Solid, groupId: 7);
+        steering.PrewarmMovementGroup(owner);
+        other.PrewarmMovementGroup(peer);
+        Assert.True(TestWorld.World.TryGetGrid(owner.Position, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(peer));
+        var separation = Sample();
+        Assert.True(separation.X < Fixed64.Zero);
+
+        // The first scan in a fresh coordinator must count a reused peer even
+        // when its previous scan number was also one.
+        TestWorld.Context.Navigation.MovementGroups.Reset();
+        steering.PrewarmMovementGroup(owner);
+        other.PrewarmMovementGroup(peer);
+        Assert.Equal(separation, Sample());
+        Assert.True(grid!.TryGetVoxel(new VoxelIndex(5, 4, 4), out var extra));
+        Assert.True(grid.TryAddVoxelOccupant(extra!, peer));
+        Assert.Equal(separation, Sample());
+        Assert.Equal(separation, Sample());
+        steering.StopMove();
+        other.StopMove();
+
+        Vector3d Sample() => steering.ComputeCombinedSteering(
+            owner.Position, Vector3d.Right, Fixed64.One, owner.Radius, owner.GlobalId);
+    }
+
+    [Fact]
     public void ComputeCombinedSteering_ShouldExcludeSameGroupNeighborOutsideGroupRadius()
     {
         var owner = new MockSteerAgent(Vector3d.Zero)
@@ -479,7 +627,7 @@ public class NavSteeringTests : IDisposable
         {
             GroupFactor = Fixed64.One,
             AvoidFactor = (Fixed64)4,
-            BehaviorWeights = new GroupBehaviorWeights()
+            BehaviorWeights = new GroupBehaviorWeights { Cohesion = Fixed64.One }
         };
         var neighborSteering = new NavSteering(TestWorld.Context);
         ownerSteering.ApplyPathQuery(query, groupId: 7);
@@ -497,7 +645,33 @@ public class NavSteeringTests : IDisposable
             owner.GlobalId);
 
         force.Should().Be(Vector3d.Zero);
+        ownerSteering.GroupFactor = (Fixed64)4;
+        Assert.Equal(Vector3d.Right, ownerSteering.ComputeCombinedSteering(
+            owner.Position, owner.Velocity, Fixed64.One, owner.Radius, owner.GlobalId));
         grid!.TryRemoveVoxelOccupant(neighbor).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(3, 0, -5)]
+    [InlineData(-3, 0, 5)]
+    [InlineData(3, 2, -5)]
+    [InlineData(-3, -2, 5)]
+    [InlineData(0, 1, 0)]
+    public void DodgeMatchesTheNormalizedHorizontalTangent(int x, int y, int z)
+    {
+        var offset = new Vector3d(x, y, z) * Fixed64.Eighth;
+        var peer = new Neighbor(offset, Fixed64.Quarter);
+        Assert.True(TestWorld.World.TryGetGrid(offset, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(peer));
+        var steer = new NavSteering(TestWorld.Context);
+        var velocity = Vector3d.Right + Vector3d.Up;
+        var tangent = new Vector3d(-offset.Z, Fixed64.Zero, offset.X);
+        if (Vector3d.Dot(velocity, offset) < Fixed64.Zero)
+            tangent = -tangent;
+
+        var expected = tangent.Normalized * ((Fixed64.One + peer.Radius) / FixedMath.Sqrt(offset.MagnitudeSquared))
+            * Vector3d.Dot(velocity.Normalized, offset.Normalized);
+        Assert.Equal(expected, steer.ComputeCombinedSteering(default, velocity, Fixed64.One, Fixed64.One, Guid.Empty));
     }
 
     [Theory]
@@ -521,6 +695,10 @@ public class NavSteeringTests : IDisposable
         grid.TryAddVoxelOccupant(reverseRegistration ? lower : higher).Should().BeTrue();
 
         var steer = new NavSteering(TestWorld.Context);
+        Assert.Throws<ArgumentOutOfRangeException>(() => steer.FindNearestNeighbor(default, -Fixed64.One, Guid.Empty));
+        Assert.Null(steer.FindNearestNeighbor(default, Fixed64.Quarter, Guid.Empty));
+        Assert.Same(lower, steer.FindNearestNeighbor(default, Fixed64.One, Guid.Empty));
+        Assert.Same(higher, steer.FindNearestNeighbor(default, Fixed64.One, lower.GlobalId));
         Vector3d force = steer.ComputeCombinedSteering(
             Vector3d.Zero, Vector3d.Right, Fixed64.One, Fixed64.Eighth, Guid.Empty);
 
@@ -592,15 +770,16 @@ public class NavSteeringTests : IDisposable
         steer.PrewarmMovementGroup(owner);
         peer.PrewarmMovementGroup(neighbor);
 
-        foreach (int groupId in new[] { 7, -1, 7 })
-        {
-            steer.MovementGroupID = groupId;
-            Vector3d force = steer.ComputeCombinedSteering(
-                owner.Position, owner.Velocity, Fixed64.One, owner.Radius, owner.GlobalId);
+        Assert.Equal(Vector3d.Right, Sample());
+        steer.LeaveMovementGroup();
+        Assert.Equal(Vector3d.Zero, Sample());
+        steer.AddToMovementGroup(7);
+        Assert.Equal(Vector3d.Zero, Sample());
+        steer.PrewarmMovementGroup(owner);
+        Assert.Equal(Vector3d.Right, Sample());
 
-            force.Should().Be(groupId == -1 ? Vector3d.Zero : Vector3d.Right,
-                "a peer outside avoidance range contributes only while the owner belongs to its group");
-        }
+        Vector3d Sample() => steer.ComputeCombinedSteering(
+            owner.Position, owner.Velocity, Fixed64.One, owner.Radius, owner.GlobalId);
     }
 
     [Theory]
@@ -1015,12 +1194,12 @@ public class NavSteeringTests : IDisposable
 
         steer.PrewarmMovementGroup(owner);
 
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 new MovementGroupSession { GroupId = 77 },
                 owner.GlobalId,
                 Vector3d.Zero,
                 TestWorld.Context.FrameCount)
-            .Should().BeFalse();
+            .Should().BeNull();
     }
 
     [Fact]
@@ -1032,22 +1211,22 @@ public class NavSteeringTests : IDisposable
         steer.ApplyPathQuery(query, groupId: 7);
         steer.PrewarmMovementGroup(owner);
         var probe = new MovementGroupSession { GroupId = 7 };
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 probe,
                 owner.GlobalId,
                 query.End.Position,
                 TestWorld.Context.FrameCount)
-            .Should().BeTrue();
+            .Should().NotBeNull();
 
         steer.AddToMovementGroup(7);
 
         steer.MovementGroupID.Should().Be(7);
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 probe,
                 owner.GlobalId,
                 query.End.Position,
                 TestWorld.Context.FrameCount)
-            .Should().BeTrue();
+            .Should().NotBeNull();
     }
 
     [Fact]
@@ -1063,12 +1242,12 @@ public class NavSteeringTests : IDisposable
         steer.AddToMovementGroup(8);
 
         steer.MovementGroupID.Should().Be(8);
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 oldProbe,
                 owner.GlobalId,
                 query.End.Position,
                 TestWorld.Context.FrameCount)
-            .Should().BeFalse();
+            .Should().BeNull();
     }
 
     [Fact]
@@ -1080,22 +1259,22 @@ public class NavSteeringTests : IDisposable
         steer.ApplyPathQuery(query, groupId: 7);
         steer.PrewarmMovementGroup(owner);
         var oldProbe = new MovementGroupSession { GroupId = 7 };
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 oldProbe,
                 owner.GlobalId,
                 query.End.Position,
                 TestWorld.Context.FrameCount)
-            .Should().BeTrue();
+            .Should().NotBeNull();
         using TrailblazerWorldContext replacement = TrailblazerWorldContext.CreateOwned();
 
         steer.BindContext(replacement);
 
-        TestWorld.Context.Navigation.MovementGroups.IsNeighbor(
+        TestWorld.Context.Navigation.MovementGroups.FindNeighbor(
                 oldProbe,
                 owner.GlobalId,
                 query.End.Position,
                 TestWorld.Context.FrameCount)
-            .Should().BeFalse();
+            .Should().BeNull();
     }
 
     [Fact]
@@ -1591,9 +1770,26 @@ public class NavSteeringTests : IDisposable
         public Guid GlobalId { get; init; } =
             new("40000000-0000-0000-0000-000000000001");
 
-        public Vector3d Position => position;
+        public int PositionReads { get; private set; }
+        public int RadiusReads { get; private set; }
+
+        public Vector3d Position
+        {
+            get
+            {
+                PositionReads++;
+                return position;
+            }
+        }
         public Vector3d Velocity { get; set; }
-        public Fixed64 Radius => radius;
+        public Fixed64 Radius
+        {
+            get
+            {
+                RadiusReads++;
+                return radius;
+            }
+        }
         public byte OccupantGroupId => 1;
     }
 }

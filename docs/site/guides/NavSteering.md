@@ -35,11 +35,48 @@ calls need none.
   Rebinding an active trek first checks the new world. A conflict leaves the
   original route intact.
 
-For spatial avoidance, register a body implementing `ISteeringNeighbor` with
-GridForge. Supply its accepted position, velocity, radius and the same ID. A
-Navigator already handles registration. A direct host keeps its own ticket.
-GridForge's occupant group filters scans. The trek's movement group coordinates
-formation travel. Planar actors don't participate in that spatial neighbor scan.
+## Find a nearby actor
+
+For example, a cart waiting at a gate can look for nearby traffic before
+its host decides whether to yield. It needs neither a route nor a ticket to
+look. The other actor needs a live GridForge registration to be seen.
+
+These calls use existing steering sessions and a range in world units.
+
+```csharp
+// Top-down, from the last accepted center.
+ISteeringNeighbor2D? cart = planar.FindNearestNeighbor(Fixed64.Two);
+
+// Spatial, from a host's accepted position.
+ISteeringNeighbor? walker = spatial.FindNearestNeighbor(
+    actor.Position, Fixed64.Two, actor.GlobalId);
+```
+
+Use the same calls on a controller's installed `Steering` module. Query
+before anyone commits the next move. The result is a live body, so read its
+position and velocity now. A null result cannot prove a path is clear.
+Neither query changes the heading, reserves a cell or moves the actor.
+Top-down guidance still follows its route without automatic avoidance.
+
+| Who can see whom? | What to register for a standalone actor |
+| --- | --- |
+| Top-down actors on the same accepted map and layer. Even connected sectors stay separate until both actors are on the same map. | Implement `ISteeringNeighbor2D`. Supply the actual `TopDownCell` address, world XZ center at the layer's embedding Y and planar velocity. |
+| Spatial actors in the same world, including across resident grid boundaries. Walls and navigation overlays do not hide a nearby body. | Implement `ISteeringNeighbor`. Supply world position and velocity. |
+| Side-view actors do not participate. | No neighbor registration is needed. |
+
+Both Navigators already manage their own occupancy, even with steering
+omitted. For a custom body, use the actor's ID and positive radius, register
+with GridForge and maintain the ticket as the actor moves. Retire it before
+reusing the ID. Keep getters side-effect free and registrations and accepted
+poses stable through the entire preparation batch. A failed handoff or a
+replaced controller ticket can leave a body invisible until it registers
+again. The [controller's accepted motion](Navigator.md) still stands.
+
+The range is exclusive. Use local ranges whose squares fit in `Fixed64`.
+A negative range throws. Zero skips the scan. Both modes skip the caller and
+centers whose squared distance is at most `Fixed64.Epsilon`. Equal squared
+distances favor the lowest `GlobalId` in `Guid.CompareTo` order. Membership
+in a movement group is independent of visibility.
 
 ## Drive a top-down vehicle
 
@@ -564,12 +601,18 @@ all local forces. Guided steering already includes this adjustment in
 `Simulate`. Applying it again would scan twice and double the influence.
 
 For separation, alignment and cohesion, give the actors active treks with
-the same group ID and requested destination. Register the bodies you
-want others to discover as `ISteeringNeighbor` instances in GridForge.
-Call `PrewarmMovementGroup` for each actor before the first sample to
-establish membership. If you skip `Simulate`, repeat this each frame.
-`ComputeCombinedSteering` reads membership without refreshing it. A group
-number alone gives an idle actor no formation target.
+the same group ID, destination position and destination map ID. An omitted
+map matches only another omitted map. [Register the bodies](#find-a-nearby-actor)
+that other actors should see. A body occupying multiple voxels contributes
+once. An actor outside the group can still be avoided.
+
+Within one context, prewarm and sample spatial groups serially in a
+stable actor order. Do not launch another sample from a body getter.
+Call `PrewarmMovementGroup` for **everyone** before the first sample or
+after rejoining. This keeps the first actor from sampling an incomplete
+group. Both actors need membership from this frame or the previous one.
+`Simulate` refreshes it during movement. If you skip that call, prewarm each
+frame. `ComputeCombinedSteering` never refreshes an expired slot.
 
 `GroupFactor` and `AvoidFactor` are non-negative multipliers of the agent's body
 radius, not world-space distances. Their defaults are 10 and 3 respectively.
@@ -584,11 +627,12 @@ avoidance range. If calling `ComputeCombinedSteering(...)` directly, supply a
 non-negative world-space body radius. Zero produces no local steering force.
 A negative radius throws even when speed is zero.
 
-Spatial avoidance picks the nearest eligible neighbor strictly inside that
-range. If two neighbors are equally close by squared distance, the lower
-`GlobalId` wins in `Guid.CompareTo` order. Give each body a unique ID
-and keep it the same across peers and replays. The same rule applies to
-standalone steering and Navigator, regardless of registration order.
+One resident scan covers the largest active range. Setting all local
+weights to zero skips discovery and preserves formation targeting.
+The scan reuses temporary storage that can grow for denser crowds. It
+doesn't truncate the list to a fixed number of neighbors. GridForge can
+refuse registration in a full voxel. Always check a host registration's
+result and resolve physical contact independently.
 
 When two walkers approach a narrow gate, a clear line to the shared goal
 can still put a walker’s shoulder through a post if it aims off to one side.

@@ -208,7 +208,8 @@ public partial class NavSteering
             vessel.GlobalId,
             _requestedDestination,
             vessel.Position,
-            vessel.NavigationProfile.Shape.Radius);
+            vessel.NavigationProfile.Shape.Radius,
+            _currentQuery.GetValueOrDefault().End.MapId);
     }
 
     #endregion

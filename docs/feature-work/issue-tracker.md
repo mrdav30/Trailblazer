@@ -22,30 +22,6 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-<a id="trb-issue-174"></a>
-
-### TRB-Issue-174 — Equal-distance neighbors can reverse a spatial dodge
-
-**High · confirmed · `5df861eb`, Windows x64 Release, pinned sources.**
-With identical IDs, positions and insertion order, fresh worlds can pick
-opposite directions. In the [64-actor replay](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay),
-ungrouped Immediate A* actor 2 committed (2.225, 2.075) or (2.225, 1.925)
-on frame 2. This breaks lockstep even without group membership.
-
-1. Create a fresh rectangular grid from (−1, −1, −1) to (22, 3, 12).
-   Use GUIDs with first fields 1, 2 and 3 and all remaining bytes zero.
-   At P = (17/8, 0, 2), register `ISteeringNeighbor` bodies 1 at P − X
-   then 3 at P + X, one unit away. Both use occupant group 1, radius ⅜
-   and velocity (4, 0, 0).
-2. Call `new NavSteering(context).ComputeCombinedSteering` at P with
-   that velocity, speed 4, radius ⅜ and ID 2. No trek is required.
-   Across 16 fresh worlds the scan returned both bodies. Body 1 first
-   gave Z = −¾, body 3 first gave +¾ (raw ±3221225472).
-3. [Nearest selection](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Groups.cs)
-   keeps the first equal distance. Break ties by stable identity among
-   eligible candidates, retaining the strict outside boundary. Force both
-   orders in a regression and replay direct and integrated crowds.
-
 <a id="trb-issue-175"></a>
 
 ### TRB-Issue-175 — Spatial steering aims at an unverified formation offset
@@ -86,6 +62,7 @@ cover the 2026-09-01 coverage-hardening pass.
 
 | Issue and evidence | Recorded outcome |
 | --- | --- |
+| <a id="trb-issue-174"></a> [TRB-Issue-174 — Spatial avoidance ties](done/issue-evidence.md#trb-issue-174---equal-distance-neighbors-can-reverse-a-spatial-dodge) | Fixed 2026-12-23. The lowest actor ID wins an equal-distance tie inside avoidance range. Reopen if scan order changes the dodge or the accepted replay for identical inputs. |
 | <a id="trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes"></a> [TRB-Issue-173 — Spatial acceleration](done/issue-evidence.md#trb-issue-173---spatial-acceleration-can-lose-its-bound-at-extreme-magnitudes) | Fixed 2026-12-23. Reopen if a spatial steering change or horizontal flight target exceeds its budget after rounding, or a clipped climb grants extra speed on the next step. |
 | <a id="trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open"></a> [TRB-Issue-172 — Zero sideways speed](done/issue-evidence.md#trb-issue-172---zero-sideways-speed-leaves-a-spatial-traversal-open) | Fixed 2026-12-23. Disabling strafe preserves forward, reverse and swim depth control. Reopen if the query or motor throws, tiny lateral limits erase forward input, or a waypoint adds or cancels lateral motion. |
 | <a id="trb-issue-168--local-zip-creation-depends-on-the-checkout-name"></a> [TRB-Issue-168 — Local core ZIPs in renamed checkouts](done/issue-evidence.md#trb-issue-168---local-core-zips-in-renamed-checkouts) | Fixed 2026-12-22. The helper stages four package-mode ZIPs. Reopen if a renamed checkout skips a target, includes source-mode dependencies or overwrites development outputs. |

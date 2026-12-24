@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System;
-using System.Runtime.CompilerServices;
 using FixedMathSharp;
 using GridForge.Grids;
 using Trailblazer.Navigation.MovementGroups;
@@ -22,7 +21,11 @@ public partial class NavSteering
     /// Computes a combined steering vector—
     /// Separation, Alignment, Cohesion, plus single-nearest obstacle avoidance.
     /// </summary>
-    /// <remarks>The body radius is a non-negative world-space distance. Zero produces no local steering force.</remarks>
+    /// <remarks>
+    /// The body radius is a non-negative world-space distance. Zero produces no local steering force.
+    /// Avoidance selects the nearest eligible neighbor strictly inside its range. Equal squared
+    /// distances favor the lowest GlobalId in <see cref="Guid.CompareTo(Guid)"/> order.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="radius"/> is negative, including when speed is nonpositive.
     /// </exception>
@@ -39,18 +42,16 @@ public partial class NavSteering
             return Vector3d.Zero;
 
         TrailblazerWorldContext context = ResolveContext();
+        MovementGroupCoordinatorState groups = context.Navigation.MovementGroups;
         long currentFrame = context.FrameCount;
 
-        // we need to see everybody who might influence us—either for group or for avoidance
-        Fixed64 groupRadius = radius * GroupFactor;
+        // Ungrouped agents only use avoidance. Check range before looking up membership.
+        Fixed64 groupRadius = IsInGroup ? radius * GroupFactor : Fixed64.Zero;
         Fixed64 invGR = groupRadius == Fixed64.Zero
             ? Fixed64.Zero
             : Fixed64.One / groupRadius;
         Fixed64 avoidRadius = radius * AvoidFactor;
-        // Ungrouped agents only use avoidance.
-        Fixed64 scanRadius = !IsInGroup
-            ? avoidRadius
-            : FixedMath.Max(groupRadius, avoidRadius);
+        Fixed64 scanRadius = FixedMath.Max(groupRadius, avoidRadius);
         Fixed64 groupRadiusSq = groupRadius * groupRadius;
 
         // Accumulators
@@ -76,7 +77,8 @@ public partial class NavSteering
             if (other.Radius <= Fixed64.Zero)
                 continue;
 
-            if (other.GlobalId == id)
+            Guid otherId = other.GlobalId;
+            if (otherId == id)
                 continue;
 
             Vector3d offset = other.Position - position;
@@ -85,7 +87,8 @@ public partial class NavSteering
                 continue;
 
             // Group behaviors
-            if (IsGroupNeighbor(other.GlobalId, currentFrame) && distSq < groupRadiusSq)
+            if (distSq < groupRadiusSq &&
+                groups.IsNeighbor(_movementGroupSession, otherId, _requestedDestination, currentFrame))
             {
                 groupCount++;
                 Fixed64 d = FixedMath.Sqrt(distSq);
@@ -98,8 +101,9 @@ public partial class NavSteering
                 cohesionCM += other.Position;
             }
 
-            // Track nearest for avoidance
-            if (distSq < closestDistSq)
+            // Until a candidate wins, closestDistSq is the exclusive range boundary.
+            if (distSq < closestDistSq ||
+                (distSq == closestDistSq && closest != null && otherId.CompareTo(closest.GlobalId) < 0))
             {
                 closestDistSq = distSq;
                 closest = other;
@@ -170,10 +174,6 @@ public partial class NavSteering
 
         _destination = _currentQuery.GetValueOrDefault().ArrivalRadius.HasValue ? _requestedDestination : target.Destination;
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsGroupNeighbor(Guid otherId, long currentFrame)
-        => MovementGroups.IsNeighbor(_movementGroupSession, otherId, _requestedDestination, currentFrame);
 
     #endregion
 }

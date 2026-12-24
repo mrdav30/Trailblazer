@@ -15,8 +15,8 @@ Revisit only for a concrete platformer behavior with its own traversal rules.
 
 **Baseline complete at `5df861eb`.** Membership, a reachable destination
 and a safe next step are three separate decisions. A group slot guarantees
-neither a distinct cell nor clearance. Fix the [avoidance tie](issue-tracker.md#trb-issue-174)
-before comparing crowd replays. Keep the [offset failure](issue-tracker.md#trb-issue-175)
+neither a distinct cell nor clearance. The [avoidance tie](issue-tracker.md#trb-issue-174)
+is fixed. Keep the [offset failure](issue-tracker.md#trb-issue-175)
 as a separate control when validating the actual leg in G5.
 
 | Existing owner | Starting behavior |
@@ -64,8 +64,8 @@ or 89. With default weights only one arrived. Neither spatial Flow actor
 cleared the gate in any pair run.
 
 For 64 actors the counts below are **standalone / Navigator** arrivals
-by frame 384. Treat the spatial avoidance runs as observations until
-TRB-Issue-174 is fixed. Equal counts can hide different accepted poses.
+by frame 384. These runs predate the tie fix. Equal counts can hide
+different accepted poses.
 
 | Mode and acquisition | Ungrouped | Formation only | Formation with local forces |
 | --- | --- | --- | --- |
@@ -252,6 +252,14 @@ requests only a direction must supply its own clearance check.
 
 ## G6 — Verify crowds, recovery and cost
 
+- Send ten agents to one point and leave the first arrival there. Use
+  collision resolution that prevents overlap. With room for ten, verify
+  that the others settle at distinct reachable positions near the goal.
+  Then limit the area to fewer than ten legal positions. Decide how hosts
+  see that the formation is full and when a released position permits a
+  retry. Verify that overflow agents neither keep pushing toward the
+  occupied center nor report arrival outside the allowed area. Repeat in
+  top-down and spatial modes with different registration orders.
 - Send a compact squad and a dispersed squad through the gate. Check
   slot changes, rejected and successful replacement, an unreachable offset,
   arrival, group switching, cancellation and rejoining. Keep live leases

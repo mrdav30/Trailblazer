@@ -550,8 +550,14 @@ Zero `GroupFactor` disables separation, alignment, and cohesion forces without
 disabling avoidance or leaving the movement group. Zero `AvoidFactor` disables
 avoidance without disabling group forces. Ungrouped agents scan only their
 avoidance range. If calling `ComputeCombinedSteering(...)` directly, supply a
-non-negative world-space body radius: zero produces no local steering force; a
-negative radius throws even when speed is zero.
+non-negative world-space body radius. Zero produces no local steering force.
+A negative radius throws even when speed is zero.
+
+Spatial avoidance picks the nearest eligible neighbor strictly inside that
+range. If two neighbors are equally close by squared distance, the lower
+`GlobalId` wins in `Guid.CompareTo` order. Give each body a unique ID
+and keep it the same across peers and replays. The same rule applies to
+standalone steering and Navigator, regardless of registration order.
 
 Movement groups shape ordinary destinations/headings after path selection. They
 do not modify medium-state graph connectivity and do not merge semantic action

@@ -469,27 +469,72 @@ public class NavSteeringTests : IDisposable
         grid!.TryRemoveVoxelOccupant(neighbor).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AvoidanceBreaksDistanceTiesByActorId(bool reverseRegistration)
+    {
+        TestWorld.World.TryGetGrid(Vector3d.Zero, out VoxelGrid? grid).Should().BeTrue();
+        // Both bodies occupy one voxel. IDs 1 and 256 distinguish Guid order from byte order.
+        Vector3d offset = Vector3d.Right * Fixed64.Quarter;
+        var lower = new Neighbor(offset, Fixed64.Eighth)
+        {
+            GlobalId = new Guid("00000001-0000-0000-0000-000000000000")
+        };
+        var higher = new Neighbor(-offset, Fixed64.Eighth)
+        {
+            GlobalId = new Guid("00000100-0000-0000-0000-000000000000")
+        };
+        grid!.TryAddVoxelOccupant(reverseRegistration ? higher : lower).Should().BeTrue();
+        grid.TryAddVoxelOccupant(reverseRegistration ? lower : higher).Should().BeTrue();
+
+        var steer = new NavSteering(TestWorld.Context);
+        Vector3d force = steer.ComputeCombinedSteering(
+            Vector3d.Zero, Vector3d.Right, Fixed64.One, Fixed64.Eighth, Guid.Empty);
+
+        force.Should().Be(Vector3d.Forward);
+    }
+
     [Fact]
-    public void ComputeCombinedSteering_ShouldPreserveFirstNearestAcrossScanCellBoundaries()
+    public void AvoidanceExcludesTheExactRangeBoundary()
+    {
+        TestWorld.World.TryGetGrid(Vector3d.Zero, out VoxelGrid? grid).Should().BeTrue();
+        grid!.TryAddVoxelOccupant(new Neighbor(Vector3d.Right, Fixed64.Half)).Should().BeTrue();
+        var steer = new NavSteering(TestWorld.Context) { AvoidFactor = Fixed64.Two };
+
+        steer.ComputeCombinedSteering(Vector3d.Zero, Vector3d.Right, Fixed64.One, Fixed64.Half, Guid.Empty)
+            .Should().Be(Vector3d.Zero);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AvoidancePrefersDistanceThenActorIdAcrossScanCells(bool lowerIdAhead)
     {
         TestWorld.Attach(new GridWorld(), takeOwnership: true);
         TestWorld.World.TryAddGrid(new GridConfiguration(
             new Vector3d(-4, -4, -4), new Vector3d(8, 8, 8),
             scanCellSize: 1), out _).Should().BeTrue();
         TestWorld.World.TryGetGrid(Vector3d.Zero, out VoxelGrid? grid).Should().BeTrue();
-        // The lower-X cell wins the tie despite reversed registration order.
-        // Removing the farther occupant from the scan must not change that.
-        foreach (int x in new[] { 2, 1, -1 })
-            grid!.TryAddVoxelOccupant(new MockSteerAgent(new Vector3d(x, 0, 0))
-            {
-                Size = Fixed64.One
-            }).Should().BeTrue();
+        // Keep the cell order fixed and swap IDs so either cell can win.
+        var behind = new Neighbor(Vector3d.Left, Fixed64.Half) { GlobalId = Id(lowerIdAhead ? 3 : 2) };
+        var ahead = new Neighbor(Vector3d.Right, Fixed64.Half) { GlobalId = Id(lowerIdAhead ? 2 : 3) };
+        var farther = new Neighbor(Vector3d.Right * Fixed64.Two, Fixed64.Half) { GlobalId = Id(1) };
+        grid!.TryAddVoxelOccupant(farther).Should().BeTrue();
+        grid.TryAddVoxelOccupant(ahead).Should().BeTrue();
+        grid.TryAddVoxelOccupant(behind).Should().BeTrue();
         var steer = new NavSteering(TestWorld.Context);
 
-        Vector3d force = steer.ComputeCombinedSteering(
-            Vector3d.Zero, Vector3d.Right, Fixed64.One, Fixed64.Half, Guid.Empty);
+        Dodge().Should().Be(lowerIdAhead ? Vector3d.Forward : Vector3d.Backward);
+        grid.TryRemoveVoxelOccupant(ahead).Should().BeTrue();
+        Dodge().Should().Be(Vector3d.Backward);
+        steer.AvoidFactor = (Fixed64)5;
+        Dodge().Should().Be(Vector3d.Backward);
 
-        force.Should().Be(Vector3d.Backward);
+        static Guid Id(int value) => new(value, 0, 0, new byte[8]);
+
+        Vector3d Dodge() => steer.ComputeCombinedSteering(
+            Vector3d.Zero, Vector3d.Right, Fixed64.One, Fixed64.Half, Guid.Empty);
     }
 
     [Fact]

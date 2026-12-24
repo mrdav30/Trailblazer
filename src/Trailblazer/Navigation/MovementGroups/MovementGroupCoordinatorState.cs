@@ -145,10 +145,8 @@ internal sealed class MovementGroupCoordinatorState
         Vector3d requestedDestination,
         long currentFrame)
     {
-        if (session.GroupId < 0 || !_movementGroupMemberships.TryGetValue(otherId, out MovementGroupMembership membership))
-            return false;
-
-        return membership.GroupId == session.GroupId
+        return _movementGroupMemberships.TryGetValue(otherId, out MovementGroupMembership membership)
+            && membership.GroupId == session.GroupId
             && membership.RequestedDestination == requestedDestination
             && membership.LastSeenFrame >= currentFrame - MovementGroupHistoryFrames;
     }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Replay spatial avoidance ties consistently
+
+`NavSteering.ComputeCombinedSteering` and spatial Navigator now break
+equal-distance avoidance ties by the lowest `GlobalId` in `Guid.CompareTo`
+order. Previously the first neighbor scanned won. A tied dodge can change
+the rest of a replay. Update lockstep peers together, preserve each body's
+unique ID and regenerate affected replay expectations. Existing saves
+need no conversion.
+
 ### Align MemoryPack in Standard builds
 
 If your host pins MemoryPack 1.21.4, update it to 1.22.0 or remove the direct

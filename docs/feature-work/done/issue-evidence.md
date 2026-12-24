@@ -245,6 +245,60 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-174 - Equal-distance neighbors can reverse a spatial dodge
+
+**Fixed 2026-12-23.** On `5df861eb` and `cf495a8b`, Windows x64 Release
+with pinned sources, spatial avoidance kept the first equally close body
+returned by GridForge. In the [G1 gate replay](../2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay),
+ungrouped Immediate A* actor 2 committed (2.225, 2.075) or (2.225, 1.925)
+on frame 2 despite identical inputs.
+
+- In a fresh rectangular grid from (−1, −1, −1) to (22, 3, 12), put
+  P at (17/8, 0, 2). Register `ISteeringNeighbor` bodies 1 at P − X
+  and 3 at P + X in that order, one unit away. Use occupant group 1,
+  radius 3/8, velocity (4, 0, 0) and GUIDs with only the first field set.
+- Call `new NavSteering(context).ComputeCombinedSteering` for ID 2 at P
+  with that velocity, speed 4 and the same radius. No trek is required.
+  Across 16 fresh worlds on `cf495a8b`, body 1 first gave Z = −0.75
+  twelve times and body 3 first gave +0.75 four times.
+- [Spatial steering](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Groups.cs)
+  now compares `GlobalId` with `Guid.CompareTo` only when two eligible
+  distances tie. The range limit remains exclusive. All 16 trials gave
+  raw Z = −3221225472. [Regression tests](../../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs)
+  reverse registration within a voxel, swap IDs across scan cells and
+  check both a closer higher ID and the exact range boundary.
+
+**Replay.** Run the G1 spatial pair and 64-actor gate with register-first
+handoffs. Compare all 384 frames for Immediate and Scheduled A* and Flow
+with ungrouped, zero-weight group and default group controls. Two Windows
+runs (.NET 10.0.16) and Linux under WSL (.NET 10.0.7, same Release DLL)
+matched across all 608,256 actor samples per run. Direct and Navigator
+proposals, accepted poses, statuses, slots and final headings agreed. Actor 2
+committed (2.225, 1.925). Both hosts recorded 7 / 64 ungrouped Immediate
+A* arrivals. Grouped Flow still stalled with zero weights
+([TRB-Issue-175](../issue-tracker.md#trb-issue-175)).
+
+**Cost.** The scan reads each candidate ID once for filtering and
+membership, checks group range before membership and reuses the world's
+coordinator. Only grouped callers reach membership lookup, and only
+nonnegative groups can store membership. Matching the stored group ID
+already excludes ungrouped sessions. An intermediate build still resolved the context per group
+neighbor and measured 2.7% more cycles on 64 installed actors. Compare
+the final build with `cf495a8b` on the G1 Windows setup. Alternate order
+across eight paired launches, discard one of six fresh scenes and take
+median thread cycles per actor per frame over Immediate A* frames 3–16.
+
+- At 64 actors, zero group weights keep trajectories matched while
+  exercising the scan. Standalone went from 60,533 to 60,277 cycles and
+  Navigator from 62,588 to 62,455. Both allocated the same 41,544 B per
+  fresh segment before and after the fix.
+- Solo medians moved +2.0% and +0.9%. With 32 fresh scenes per launch
+  instead of six, those differences were +0.3% and -2.0%. No consistent
+  slowdown emerged. The first crossing still allocated 632 B.
+- In the two-neighbor reproduction above, eight warm blocks of 8192 calls
+  per launch allocated 0 B. Across six alternating pairs the median was
+  787 to 789 ns per call. Timing varied enough to preclude a speed claim.
+
 ### TRB-Issue-173 - Spatial acceleration can lose its bound at extreme magnitudes
 
 **Fixed 2026-12-23.** Confirmed at `2ecf78f1` during [speed integration](2026-12-22-configurable-trek-speeds-plan.md#t5--verify-replay-performance-and-migration)

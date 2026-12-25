@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-178`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-181`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,6 +22,42 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
+### TRB-Issue-179 - A spatial direct leg can change after saving across a cell face
+
+**P1, confirmed during G6 against the direct ray from `5db552a6`.** Use the
+[gate replay](done/2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+with two spatial walkers at X 11 and 11⅞, Z 5, target X 13, group 9,
+zero weights, Immediate A* and `ConfigurePathRechecks(64)`. Hold the first
+walker through frame 4. Once its peer arrives on frame 10, save the survivor
+at X 11¾. Stop, populate JSON and prewarm. Uninterrupted it reaches the
+offset at 12.5625 on frame 18. After load it follows the graph to 13 on
+frame 21 despite retaining the same offset.
+
+[The ray seed](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.cs)
+requires one prism to contain the whole foot. In ⅛ steps from X 11 to 12½
+with radii 0, ¼ and ⅜, 13 of 39 starts failed. An isolated `Motion` sweep
+proved both legs in all 39. Compare fresh admission, scheduled validation,
+periodic rechecks and restoration before expanding the rule. Keep cost
+neutrality, actual body coverage, closed faces and shared work limits.
+Never treat a saved target as proof.
+
+### TRB-Issue-180 - A spatial dodge can wait a full visibility interval
+
+**P2 investigation, reproduced on `5db552a6` and G6.** Repeat the
+[gatepost case](#trb-issue-178---a-top-down-dodge-strands-the-actor-beside-a-gatepost)
+with spatial walkers, height 1, root offset ½ and the same radius and
+speed. The third accepted step ends near (10.84309, 4.68115). Both the
+next adjustment and the straight sweep fail. A* and Flow in either mode
+hold at `LocalRecoveryRequired` for 13 frames, or 61 with
+`ConfigurePathRechecks(64)`. Both recover. Zero weights avoid the hold.
+
+Compare [a failed straight retry](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Motion.cs)
+with the configured visibility schedule. Evaluate invalidating that direct
+leg for the next eligible validation turn. Preserve phased work limits,
+waiting semantics and host control after collision. Measure against
+[spatial clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
+before adding long continuation rays to every dodge.
+
 ### TRB-Issue-177 - Formation centers saturate far from the origin
 
 **P2, confirmed on `5e60f9b3`, Windows x64 Release.** In
@@ -35,9 +71,32 @@ positions saturates before division, inflating the apparent spread.
 Check [TryGetFormationMetrics](../../src/Trailblazer/Navigation/MovementGroups/MovementGroupCoordinatorState.cs)
 for both preview and admission. Preserve rounding, frozen slots and
 insertion order. Cover widely separated peers as well as translated
-clusters. G4's local cohesion fix applies only to nearby bodies.
+clusters. Include destination-plus-offset saturation in live and restored
+groups. G4's local cohesion fix applies only to nearby bodies.
 
 ## Resolved Issues
+
+### TRB-Issue-178 - A top-down dodge strands the actor beside a gatepost
+
+**Resolved 2026-12-24.** Reproduction on `5db552a6`, Windows x64 Release. On the
+[gate floor](done/2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay),
+use two ungrouped top-down Navigators with steering and motor, radius ⅜,
+speed 4 and 32 Hz. Park one at (11.375, 5.75). Send the other from
+(11, 5) to (11, 4) with only `Avoidance = 1`. Prepare both before committing
+every proposal unchanged. Neither body touches the other.
+
+On frame 4 the mover reaches (10.84309, 4.68115), rounded. The step clears
+the post at (10.5, 4.5), but the next straight step clips it. Frames 5–40
+hold at `NoPath` with the guide still active. Zero weights reach the goal
+on frame 9. Both A* and Flow reproduce in Immediate and Scheduled modes.
+
+The [top-down check](../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarWork.Controller.cs)
+now proves the continuation before committing to a bend. Both sweeps and
+the straight retry share the order budget. [Standalone and integrated actors](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Gate.cs)
+match through arrival. Reopen if an accepted dodge again strands a cart.
+The spatial control recovers on its configured visibility check. See
+[G6](done/2026-12-22-movement-groups-and-local-steering-plan.md#verify-collision-and-recovery)
+for the difference.
 
 ### TRB-Issue-176 - Exercise composite traversal declarations
 

@@ -90,6 +90,77 @@ public sealed class GravitasNavigator2DGuidanceTests
         Assert.Equal(Vector2d.Zero, actor.Velocity);
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void GuidedWall_ShouldHoldInwardTravelThenAcceptAnExplicitTangent(PathAlgorithm algorithm, bool corner)
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishCorridor(world, navigation, physics);
+        var start = Vector2d.Forward;
+        var wall = AddBox(physics, start + Vector2d.Right * Fixed64.FromFraction(3, 4), new Vector2d(1, 4), HostY);
+        if (corner)
+            AddBox(physics, start + Vector2d.Forward * Fixed64.FromFraction(3, 4), new Vector2d(4, 1), HostY);
+        using var actor = CreateActor(navigation, physics, FirstId, start, Fixed64.Quarter, NavigatorModules.Steering);
+        using var peer = CreateActor(navigation, physics, SecondId, new Vector2d(4, 1), Fixed64.Quarter);
+        Assert.Equal(NavigationGuideStatus.Success, actor.ApplyGuidedTrekRequest(Cell(2), Policy.Key, algorithm, Budget));
+        var inward = Vector2d.Right * Fixed64.Eighth;
+        var tangent = -Vector2d.Forward * Fixed64.Eighth;
+
+        Vector2d Resolve(Vector2d? host = null)
+        {
+            Vector2d suggested = default;
+            actor.SelectHostDisplacement = delta =>
+            {
+                suggested = delta;
+                return host ?? delta;
+            };
+            navigation.Simulate();
+            physics.Simulate();
+            actor.Simulate(Fixed64.Eighth);
+            peer.Simulate();
+            Assert.Equal(actor.Pose.Center + (host ?? suggested), actor.Body.Agent.Transform.WorldPositionXZ);
+            physics.LateSimulate();
+            actor.LateSimulate();
+            peer.LateSimulate();
+            navigation.LateSimulate();
+            AssertAcceptedPose(peer, new Vector2d(4, 1));
+            AssertAcceptedPose(actor, actor.Body.Position);
+            Assert.False(actor.HasArrived);
+            Assert.Equal(Cell(0), actor.LastCommittedCell!.Value.Address);
+            return suggested;
+        }
+
+        Assert.Equal(Vector2d.Zero, Resolve()); // accept the origin
+        Assert.Equal(inward, Resolve());
+        AssertAcceptedPose(actor, start);
+        Assert.Equal(inward, Resolve(inward - tangent * Fixed64.Half));
+        AssertAcceptedPose(actor, start);
+        Assert.Equal(Vector2d.Zero, actor.Velocity);
+
+        var bodyRecord = GravitasRecordSnapshot.Save(actor.Body, memoryPack: false);
+        var actorRecord = GravitasRecordSnapshot.Save(actor, memoryPack: false);
+        Assert.Equal(inward, Resolve(tangent));
+        AssertAcceptedPose(actor, start + tangent);
+        var acceptedVelocity = actor.Velocity;
+
+        GravitasRecordSnapshot.Load(actor.Body, bodyRecord);
+        GravitasRecordSnapshot.Load(actor, actorRecord);
+        Assert.Equal(Vector2d.Zero, Resolve()); // reacquire the origin from the blocked pose
+        AssertAcceptedPose(actor, start);
+        Assert.Equal(inward, Resolve(tangent));
+        AssertAcceptedPose(actor, start + tangent);
+        Assert.Equal(acceptedVelocity, actor.Velocity);
+        wall.Deactivate();
+        var next = Resolve();
+        Assert.True(next.X > Fixed64.Zero && next.Y > Fixed64.Zero);
+        AssertAcceptedPose(actor, start + tangent + next);
+    }
+
     [Fact]
     public void GuidedGroup_ShouldCommitDistinctFormationCellsThroughOneSharedResolve()
     {

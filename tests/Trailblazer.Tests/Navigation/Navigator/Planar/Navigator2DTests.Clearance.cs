@@ -97,12 +97,28 @@ public sealed partial class Navigator2DTests
         var straight = start + Vector2d.Right * Fixed64.Half;
         var budget = new NavigationWorkBudget(512, 32, 0, edges, 0, 0, 0, 0, 0, 128, 0);
         Assert.Equal(NavigationGuideStatus.NoPath, context.Pathing.ValidatePlanarBend("plane", binding,
-            start, bend, Fixed64.Quarter, Policy.Key, TraversalMedium.Solid, TraversalCapability.None, budget,
+            start, bend, start + Vector2d.Right, Fixed64.Quarter, Policy.Key, TraversalMedium.Solid, TraversalCapability.None, budget,
             ("plane", "plane"), out var remaining));
         Assert.True(remaining.MaxLookupProbes < budget.MaxLookupProbes);
         Assert.True(remaining.MaxCoveredVoxelIntervals < budget.MaxCoveredVoxelIntervals);
         Assert.Equal(expected, context.Pathing.ValidatePlanarMotion("plane", binding, start, straight, Fixed64.Quarter,
             Policy.Key, TraversalMedium.Solid, TraversalCapability.None, remaining, ("plane", "plane")));
+    }
+
+    [Theory]
+    [InlineData(1, 1, NavigationGuideStatus.BudgetExceeded)]
+    [InlineData(2, 1, NavigationGuideStatus.Success)]
+    [InlineData(2, 20, NavigationGuideStatus.NoPath)]
+    public void TopDownDodgeMustAffordAContinuationToTheSelectedWaypoint(int edges, int x, NavigationGuideStatus expected)
+    {
+        using var context = CreateScene(false);
+        Assert.True(context.Pathing.TryGetPlanarBinding("plane", out var binding));
+        var start = Vector2d.Forward;
+        var bend = start + new Vector2d(Fixed64.Quarter, -Fixed64.Eighth);
+        var budget = new NavigationWorkBudget(512, 32, 0, edges, 0, 0, 0, 0, 0, 128, 0);
+        Assert.Equal(expected, context.Pathing.ValidatePlanarBend("plane", binding,
+            start, bend, new Vector2d(x, 1), Fixed64.Quarter, Policy.Key, TraversalMedium.Solid,
+            TraversalCapability.None, budget, ("plane", "plane"), out _));
     }
 
     [Fact]

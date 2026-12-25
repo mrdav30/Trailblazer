@@ -747,7 +747,8 @@ public sealed partial class Navigator2DTests
             Fixed64? speed = null, TraversalCapability capabilities = TraversalCapability.None,
             NavigatorModules modules = NavigatorModules.All)
             : base(context, "plane", Guid.Parse(alternateId ? "7f2bd0a1-fd02-4cb9-bc66-5979d1ba48f3" : "7f2bd0a1-fd02-4cb9-bc66-5979d1ba48f2"),
-                new NavigationPose2D(center, Fixed64.Zero), radius, speed ?? (Fixed64)4, TraversalMedium.Solid, capabilities, modules) { }
+                new NavigationPose2D(center, Fixed64.Zero), radius, speed ?? (Fixed64)4, TraversalMedium.Solid, capabilities, modules)
+        { }
 
         internal NavigationMotionRequest2D Request { get; private set; }
         internal Action? OnSubmit { get; set; }
@@ -770,6 +771,14 @@ public sealed partial class Navigator2DTests
 
         internal void Accept(Vector2d center, Fixed64? rotation = null) =>
             _accepted = new NavigationPose2D(center, rotation ?? Request.Target.RotationRadians);
+
+        internal NavigationProfileReplacementStatus AcceptProfile(NavigationAgentProfile2D profile) =>
+            TryReplaceNavigationProfile(profile, static (NavigationAgentProfile2D _, Vector2d _, Action publish, out Exception? error) =>
+            {
+                error = null;
+                publish();
+                return NavigationProfileReplacementStatus.Applied;
+            });
 
         protected override void SubmitMotionTarget(in NavigationMotionRequest2D request)
         {

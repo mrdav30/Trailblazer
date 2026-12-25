@@ -38,7 +38,7 @@ internal sealed partial class NavigationPlanarWork
     internal NavigationGuideStatus ValidateMotion(GridWorld world, NavigationWorldGraph graph,
         NavigationMapInstance map, NavigationPlanarBinding binding, Vector2d start, Vector2d end, Fixed64 radius,
         TraversalMedia medium, TraversalCapability capabilities, NavigationAreaPolicy policy, NavigationWorkMeter meter,
-        (string? Start, string? End) preferredMaps, Fixed64 axisLength)
+        (string? Start, string? End) preferredMaps, Fixed64 axisLength, Vector2d? waypoint)
     {
         if (!meter.TryConsumeEvaluatedEdges(1))
             return NavigationGuideStatus.BudgetExceeded;
@@ -49,8 +49,20 @@ internal sealed partial class NavigationPlanarWork
         status = FindControllerCell(world, graph, binding, end, meter, out _, out _, out var target, preferredMaps.End);
         if (status != NavigationGuideStatus.Success)
             return status;
-        return TraceBoundMotion(world, graph, map, binding, source!.WorldIndex, target!.WorldIndex,
+        status = TraceBoundMotion(world, graph, map, binding, source!.WorldIndex, target!.WorldIndex,
             start, end, radius, axisLength, medium, capabilities, policy, meter);
+        if (status != NavigationGuideStatus.Success || !waypoint.HasValue)
+            return status;
+
+        // A dodge can clear a corner but strand the actor on the wrong side. Prove the
+        // return to the selected waypoint with the same snapshot, bend cell and meter.
+        if (!meter.TryConsumeEvaluatedEdges(1))
+            return NavigationGuideStatus.BudgetExceeded;
+        status = FindControllerCell(world, graph, binding, waypoint.Value, meter, out _, out _, out var goal, preferredMaps.End);
+        return status == NavigationGuideStatus.Success
+            ? TraceBoundMotion(world, graph, map, binding, target.WorldIndex, goal!.WorldIndex,
+                end, waypoint.Value, radius, axisLength, medium, capabilities, policy, meter)
+            : status;
     }
 
     internal NavigationGuideStatus TraceBoundMotion(GridWorld world, NavigationWorldGraph graph,

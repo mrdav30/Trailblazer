@@ -51,13 +51,14 @@ internal sealed class MovementGroupCoordinatorState
         Vector3d requestedDestination,
         Vector3d position,
         Fixed64 radius,
-        string? destinationMapId = null)
+        string? destinationMapId = null,
+        bool localOnly = false)
     {
         if (session.GroupId < 0)
             return;
 
         CacheOwner(session, ownerId);
-        UpdateTarget(session, requestedDestination, position, radius, destinationMapId: destinationMapId);
+        UpdateTarget(session, requestedDestination, position, radius, destinationMapId: destinationMapId, localOnly: localOnly);
     }
 
     internal MovementGroupTarget UpdateTarget(
@@ -76,7 +77,7 @@ internal sealed class MovementGroupCoordinatorState
         MovementGroupState group = GetOrCreateGroup(session.GroupId);
         MovementGroupMember self = GetOrCreateMember(session, group);
         if (resetFormationOffset || self.RequestedDestination != requestedDestination || self.DestinationMapId != destinationMapId)
-            self.HasFormationOffset = false;
+            self.ClearFormation();
 
         long previousFrame = self.LastSeenFrame;
         self.Position = position;
@@ -87,11 +88,11 @@ internal sealed class MovementGroupCoordinatorState
         if (session.HasOwnerId)
             (_membersByOwner ??= new())[session.OwnerId] = session;
 
-        // A top-down regional trek can contribute to local steering without
+        // A regional trek in either dimension can contribute to local steering without
         // displacing an exact-goal peer into a different formation cell.
         self.LocalOnly = localOnly;
         if (localOnly)
-            return default;
+            return new(MovementGroupTravelMode.GroupIndividual, requestedDestination);
 
         // A planar actor keeps its chosen goal but still publishes its pose for peers.
         // While continuously present, it overlapped every current peer on one of
@@ -133,7 +134,9 @@ internal sealed class MovementGroupCoordinatorState
         if (preview)
             maxSpreadSq = FixedMath.Max(maxSpreadSq, (position - center).MagnitudeSquared);
         var allowedSpreadSq = averageRadius * averageRadius * (Fixed64)(count * 2);
-        if (maxSpreadSq > allowedSpreadSq || (destination - center).MagnitudeSquared <= maxSpreadSq)
+        // At the boundary the leading foot can already be on the shared goal. Keep
+        // the frozen slots eligible there so a compact group can still fan out.
+        if (maxSpreadSq > allowedSpreadSq || (destination - center).MagnitudeSquared < maxSpreadSq)
             return new(MovementGroupTravelMode.GroupIndividual, destination);
 
         return new(MovementGroupTravelMode.Formation, destination + (self?.FormationOffset ?? position - center));
@@ -156,6 +159,8 @@ internal sealed class MovementGroupCoordinatorState
                 _movementGroups.Remove(session.GroupId);
         }
         RemoveOwner(session);
+        if (session.Member != null)
+            session.Member.ClearFormation();
 
         session.GroupIndex = -1;
     }
@@ -216,7 +221,9 @@ internal sealed class MovementGroupCoordinatorState
             return self;
 
         self = session.Member ??= new MovementGroupMember();
-        self.HasFormationOffset = false;
+        // An unregistered member can carry a restored offset. A stale slot after reset cannot.
+        if (session.GroupIndex >= 0)
+            self.ClearFormation();
         self.LastScan = 0;
         session.GroupIndex = group.Members.Add(self);
         return self;

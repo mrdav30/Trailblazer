@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-048`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-049`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -24,7 +24,7 @@ workloads, relevance to upcoming work and confidence in the signal.
 
 ### TRB-Benchmark-047 - Reuse spatial step clearance
 
-**P1.** [G5 gate and reproduction](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost).
+**P1.** [G5 gate and reproduction](done/2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost).
 Against `d5a230a3`, checking actual travel added 0.17–0.22 ms per 64 default
 walkers per frame. Forcing identical accepted steps cost 25–28% more cycles
 with defaults and 77% more with zero weights. Frame bytes stayed flat.
@@ -34,16 +34,31 @@ unchanged step under the same world, graph, body and leg. Reject reuse
 on a bend, push, stale publication or incomplete proof. Repeat the full
 gate with matching poses, budgets, arrivals and swept post clearance.
 
+### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
+
+**P2.** Repeat the [G6 paired runs](done/2026-12-22-movement-groups-and-local-steering-plan.md#isolate-the-top-down-continuation)
+with 64 actors. The return leg added 128 body sweeps over 896 steps.
+With all local forces enabled it cost 4.75–5.7% more cycles across two
+sets of 20 pairs. Default weights skipped it. Both controller blocks
+allocated 40,448 B including occupancy crossings.
+
+Reusing the bound layers and guide cell saved no repeatable time.
+Profile the second [body trace](../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarWork.cs)
+separately for interior, portal and corner steps. Test whether an
+existing proof covers the complete return segment. Preserve budget and
+snapshot failures, exact accepted traces and
+[gatepost clearance](issue-tracker.md#trb-issue-178---a-top-down-dodge-strands-the-actor-beside-a-gatepost).
+
 ## Resolved Signals
 
 <a id="closed-signals"></a>
 
 ### TRB-Benchmark-046 - Separate spatial crowd density from steering cost
 
-The [G4 comparison](2026-12-22-movement-groups-and-local-steering-plan.md#g4-replay-and-cost)
+The [G4 comparison](done/2026-12-22-movement-groups-and-local-steering-plan.md#g4-replay-and-cost)
 against `5e60f9b3` found 34% more peer contributions and 5.33% more
 cycles. Holding movement fixed removed the signal. The
-[G5 repeat](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost)
+[G5 repeat](done/2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost)
 held scans, residents and eligible peers identical and isolated a new
 cost even with all forces disabled. Follow #047 for clearance. Reopen
 #046 if local force cost increases at matched density and proof counts.
@@ -51,7 +66,7 @@ cost even with all forces disabled. Follow #047 for clearance. Reopen
 ### TRB-Benchmark-045 - Isolate top-down formation cost
 
 At `98c111c4`, all 896 samples recomputed formation targets after the
-actor chose its goal. [The quiet replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-follow-up-on-a-quiet-machine)
+actor chose its goal. [The quiet replay](done/2026-12-22-movement-groups-and-local-steering-plan.md#g3-follow-up-on-a-quiet-machine)
 isolated the cost to preparation. Current members with frozen offsets
 now publish their pose and frame without resolving the group again.
 This saved 17.14% of controller cycles and 16.54% for standalone actors.
@@ -60,7 +75,7 @@ refresh regresses in the G4 gate with local forces disabled.
 
 ### TRB-Benchmark-044 - Isolate ungrouped spatial avoidance
 
-The [quiet replay](2026-12-22-movement-groups-and-local-steering-plan.md#g3-follow-up-on-a-quiet-machine)
+The [quiet replay](done/2026-12-22-movement-groups-and-local-steering-plan.md#g3-follow-up-on-a-quiet-machine)
 reproduced the increase at `98c111c4`. Exact ticket validation
 accounts for about 3% of the 64-actor frame. Deferring it to the winner
 gave no reliable saving. Keep the single pass. Reopen if GridForge can
@@ -75,13 +90,13 @@ every 16. Shifting each phase with the block start alone restored the hashes
 at 100 and 500 actors. The [capture](../../tests/Trailblazer.Benchmarks/Pathing/NavigationMovementGroupFrameBenchmarks.cs)
 now also prepares everyone before any commit. Reopen on a divergent frame
 in `group-capture 1`. Compare like schedules and commit order first.
-[Workloads and allocation evidence](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
+[Workloads and allocation evidence](done/2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
 
 ### TRB-Benchmark-042 - Isolate spatial group cost after the actor split
 
 G2's 0.9-1.5% increase for 64 spatial Navigators with default group forces
 did not repeat outside identical-binary variation. Local steering was
-slightly slower in isolation. The [G3 comparison](2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
+slightly slower in isolation. The [G3 comparison](done/2026-12-22-movement-groups-and-local-steering-plan.md#g3-replay-and-cost)
 found redundant scans at zero weights and repeated velocity normalization
 at default weights. Both are addressed. Reopen if the default group's
 complete frame regresses beyond paired controls in the G4 replay.

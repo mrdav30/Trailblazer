@@ -201,7 +201,7 @@ public abstract partial class Navigator
             ref _frameRequest);
         Steering?.CommitProfileReplacement(
             replacementQuery,
-            replacementPosition,
+            FootPosition,
             replacement.Shape.Radius);
         // Let the physical host finish its notifications even when a cell
         // or locomotion observer fails after the accepted profile is live.

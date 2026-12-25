@@ -16,7 +16,7 @@ namespace Trailblazer.Navigation.Steering;
 /// <summary>Holds a planar destination and its acquisition options independently of any guide.</summary>
 internal struct PlanarTrek : IRecordable
 {
-    private const int CurrentSchemaVersion = 3;
+    private const int CurrentSchemaVersion = 4;
 
     internal NavigationCellAddress Source;
     internal NavigationCellAddress Destination;
@@ -58,7 +58,7 @@ internal struct PlanarTrek : IRecordable
         }
     }
 
-    private static void LookAddress(IChronicler chronicler, ref NavigationCellAddress address, string prefix)
+    internal static void LookAddress(IChronicler chronicler, ref NavigationCellAddress address, string prefix)
     {
         string? map = address.MapId;
         var (x, y, z) = (address.Index.x, address.Index.y, address.Index.z);

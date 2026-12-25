@@ -32,8 +32,8 @@ public sealed partial class NavSteering2D
             GuideCost = default;
             GuidanceStatus = NavigationGuideStatus.Pending;
             _lastAcquisitionFrame = -1;
-            _formationGoalChosen = false;
-            _routeGoal = _trek.Destination;
+            // Reprove the chosen cell with the replacement shape. Re-centering here
+            // would make the target depend on whether peers were restored recently.
             _resumeSideView = _binding.Mode == NavigationMode2D.SideView;
             RefreshGroupTarget();
         }
@@ -68,6 +68,9 @@ public sealed partial class NavSteering2D
         if (frame.Trek is PlanarTrek restored)
         {
             InstallTrek(restored);
+            _formationGoalChosen = frame.FormationGoal.MapId != null;
+            if (_formationGoalChosen)
+                _routeGoal = frame.FormationGoal;
             _resumeSideView = _binding.Mode == NavigationMode2D.SideView && !restored.Arrived;
             GuidanceStatus = restored.Arrived ? NavigationGuideStatus.Success : NavigationGuideStatus.Pending;
         }

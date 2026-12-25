@@ -43,7 +43,7 @@ public partial class NavSteering
 
     internal void CommitProfileReplacement(
         PathQuery? replacementQuery,
-        Vector3d rootPosition,
+        Vector3d footPosition,
         Fixed64 radius)
     {
         if (_currentQuery.HasValue)
@@ -54,9 +54,8 @@ public partial class NavSteering
             _hasLineOfSightPath = false;
             _pathCheckCooldown = 0;
             _shouldRequestPathThisFrame = _shouldMove;
+            if (IsInGroup)
+                UpdateMovementGroupState(footPosition, radius);
         }
-
-        if (IsInGroup)
-            UpdateMovementGroupState(rootPosition, radius);
     }
 }

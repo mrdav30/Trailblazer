@@ -19,7 +19,7 @@ namespace Trailblazer.Navigation;
 /// <content>Stages and applies recorded navigator state.</content>
 public abstract partial class Navigator
 {
-    private const int CurrentSerializationSchemaVersion = 12;
+    private const int CurrentSerializationSchemaVersion = 13;
 
     #region Serialization
 
@@ -119,7 +119,7 @@ public abstract partial class Navigator
 
         if (isLoading)
         {
-            stagedSteering?.ValidateArrival(restoredQuery);
+            stagedSteering?.ValidateRestoredTrek(restoredQuery);
             ChronicleGuard.ThrowIfTrue(isGuided != restoredQuery.HasValue,
                 message: "Serialized guided state must agree with the Navigator path session.");
             ChronicleGuard.ThrowIfTrue(rotation == FixedQuaternion.Zero,

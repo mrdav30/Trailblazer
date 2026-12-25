@@ -540,6 +540,7 @@ public sealed partial class Navigator2DSupportTests
             SerializationUtility.SetPayloadValue(payload, memoryPack, 0, "Trek", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 1, "Trek", "SchemaVersion"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, 2, "Trek", "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(payload, memoryPack, 3, "Trek", "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(payload, memoryPack, "Trek", "DestinationMedium"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, TraversalMedium.Liquid, "Trek", "DestinationMedium"),
             SerializationUtility.SetPayloadValue(payload, memoryPack, -Fixed64.One, "Trek", "ArrivalRadius"),

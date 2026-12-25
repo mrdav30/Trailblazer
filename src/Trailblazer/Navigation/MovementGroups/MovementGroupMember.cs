@@ -24,6 +24,11 @@ internal sealed class MovementGroupMember
 
     public bool HasFormationOffset;
 
+    // Keep these flags together. A nullable field adds 8 bytes per member on x64.
+    // Only the first fresh proof needs to distinguish a shared leg from an offset.
+    internal bool ResumeDirect;
+    internal bool UseOffset;
+
     public bool LocalOnly;
 
     public long LastSeenFrame;
@@ -32,6 +37,12 @@ internal sealed class MovementGroupMember
 
     private Vector3d _velocity;
     private Vector3d _direction;
+
+    internal void ClearFormation()
+    {
+        HasFormationOffset = false;
+        ResumeDirect = false;
+    }
 
     // Many observers see the same velocity during preparation. The value itself
     // is the key because a direct host can commit again in the same frame.

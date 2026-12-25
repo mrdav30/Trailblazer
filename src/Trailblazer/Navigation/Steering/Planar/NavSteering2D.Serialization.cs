@@ -17,7 +17,8 @@ public sealed partial class NavSteering2D : IRecordable
 {
     /// <summary>Saves or restores a standalone session between steps on a matching actor and world.</summary>
     /// <remarks>Record installed steering through Navigator2D. Refresh physical contact after loading.
-    /// Active routes reacquire from the accepted pose. Tickets, leases and pending actions are transient.</remarks>
+    /// A chosen top-down formation cell survives. Active routes reacquire from the accepted pose.
+    /// Tickets, leases and pending actions are transient.</remarks>
     public void RecordData(IChronicler chronicler)
     {
         EnsureIdle();
@@ -57,7 +58,8 @@ public sealed partial class NavSteering2D : IRecordable
         GroupFactor = GroupFactor,
         AvoidFactor = AvoidFactor,
         BehaviorWeights = BehaviorWeights,
-        Trek = CaptureTrek(cell)
+        Trek = CaptureTrek(cell),
+        FormationGoal = _formationGoalChosen ? _routeGoal : default
     };
 
     internal static void ValidateRecord(in PlanarSteeringRecord frame, in NavigationAgentProfile2D profile)
@@ -72,6 +74,7 @@ public sealed partial class NavSteering2D : IRecordable
         NavigationFramePhase.ValidateConfiguration(frame.VisibilityInterval, frame.VisibilityPhase);
         if (frame.Trek is PlanarTrek trek)
         {
+            ValidateFormationGoal(trek, frame.FormationGoal);
             // A completed route cannot still owe a medium handoff.
             ChronicleGuard.ThrowIfTrue(!CanRequestMedium(profile, frame.Medium, trek.DestinationMedium,
                 trek.AllowTransitions && !trek.Arrived),
@@ -81,5 +84,14 @@ public sealed partial class NavSteering2D : IRecordable
                 | trek.ArrivalRadius < Fixed64.Zero
                 | (sideView != (trek.Source.MapId != null)), message: "Serialized Navigator2D trek options are invalid.");
         }
+    }
+
+    // A preferred cell is on the original top-down layer. Reacquisition proves the route.
+    private static void ValidateFormationGoal(in PlanarTrek trek, NavigationCellAddress goal)
+    {
+        if (goal.MapId != null)
+            ChronicleGuard.ThrowIfTrue(trek.MovementGroupId < 0 || trek.Range.HasValue
+                || goal.MapId != trek.Destination.MapId || goal.Index.y != trek.Destination.Index.y,
+                message: "Invalid planar formation target.");
     }
 }

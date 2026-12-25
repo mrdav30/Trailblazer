@@ -11,7 +11,7 @@ caller should be able to write the order before it knows who will receive it.
 Commit `c641f45d` lets a host [choose a guided rate](../../site/guides/Navigator.md#choose-speed-on-a-guided-leg).
 Define what that choice means on a standalone motor, either Navigator
 and the Gravitas adapters. Cover top-down, side-view and spatial actors
-before [movement groups and local steering](../2026-12-22-movement-groups-and-local-steering-plan.md).
+before [movement groups and local steering](2026-12-22-movement-groups-and-local-steering-plan.md).
 Keep speed resolution independent of neighbor discovery and usable
 without a Navigator. A host supplying its own motion can still omit the motor.
 

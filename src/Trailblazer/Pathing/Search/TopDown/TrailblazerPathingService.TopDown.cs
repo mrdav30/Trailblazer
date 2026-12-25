@@ -99,7 +99,7 @@ public sealed partial class TrailblazerPathingService
         NavigationCellAddress destination, Fixed64 radius, NavigationAreaPolicyKey areaPolicy, TraversalMedium medium,
         TraversalCapability capabilities, NavigationWorkBudget budget, out NavigationCellAddress address, out NavigationWorkBudget retryBudget,
         Vector2d? motionTarget = null, NavigationPlanarBinding? controllerBinding = null,
-        (string? Start, string? End) preferredMaps = default, Fixed64 axisLength = default)
+        (string? Start, string? End) preferredMaps = default, Fixed64 axisLength = default, Vector2d? waypoint = null)
     {
         areaPolicy.Validate(nameof(areaPolicy));
         address = default;
@@ -135,7 +135,7 @@ public sealed partial class TrailblazerPathingService
             immediate.WorkMeter.Reset(budget);
             NavigationGuideStatus status = motionTarget is Vector2d target
                 ? topDown.ValidateMotion(world, graph, source, binding, center, target, radius, media,
-                    capabilities, policy, immediate.WorkMeter, preferredMaps, axisLength)
+                    capabilities, policy, immediate.WorkMeter, preferredMaps, axisLength, waypoint)
                 : sourceIndex is VoxelIndex index
                 ? topDown.ValidateLeg(world, graph, source, binding, index, destination, radius, media,
                     capabilities, policy, immediate.WorkMeter)
@@ -166,11 +166,11 @@ public sealed partial class TrailblazerPathingService
             preferredMaps, axisLength);
 
     internal NavigationGuideStatus ValidatePlanarBend(string mapId, NavigationPlanarBinding binding, Vector2d start,
-        Vector2d end, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,
+        Vector2d end, Vector2d waypoint, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,
         TraversalCapability capabilities, NavigationWorkBudget budget, (string? Start, string? End) preferredMaps,
         out NavigationWorkBudget retryBudget) =>
         RunTopDownQuery(mapId, null, start, default, radius, policy, medium, capabilities, budget, out _, out retryBudget,
-            end, binding, preferredMaps);
+            end, binding, preferredMaps, waypoint: waypoint);
 
     internal NavigationGuideStatus ResolvePlanarControllerStart(string mapId, NavigationPlanarBinding binding,
         Vector2d center, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,

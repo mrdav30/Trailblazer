@@ -8,6 +8,7 @@
 using System;
 using Chronicler;
 using FixedMathSharp;
+using Trailblazer.Navigation.MovementGroups;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Steering;
@@ -17,13 +18,14 @@ public partial class NavSteering
 {
     #region Serialization
 
-    private const int StandaloneSchemaVersion = 1;
+    private const int StandaloneSchemaVersion = 2;
 
     /// <summary>Records steering state and, for standalone actors, the bound actor ID and active trek.</summary>
     /// <remarks>
     /// Restore an installed session through its Navigator. For standalone steering restore the
     /// matching actor pose, profile and medium before the next heading. Loading discards live
-    /// acquisition work and reacquires from the next accepted foot. Never load during sampling.
+    /// acquisition work and reacquires from the next accepted foot. Frozen group offsets survive,
+    /// but group membership and clearance must be rebuilt. Never load during sampling.
     /// </remarks>
     public virtual void RecordData(IChronicler chronicler)
     {
@@ -45,7 +47,7 @@ public partial class NavSteering
         var staged = CreateSerializationValidationShell();
         staged.RecordFields(chronicler);
         staged.RecordStandaloneTrek(chronicler);
-        staged.ValidateArrival(staged._currentQuery);
+        staged.ValidateRestoredTrek(staged._currentQuery);
         if (_currentQuery.HasValue && staged._currentQuery.HasValue)
             ChronicleGuard.ThrowIfTrue(_standaloneActorId != staged._standaloneActorId
                 || _currentQuery.Value.Agent != staged._currentQuery.Value.Agent,
@@ -108,27 +110,56 @@ public partial class NavSteering
         RecordValues.Look(chronicler, ref _waypointTolerance, "WaypointTolerance", DefaultWaypointTolerance);
         RecordValues.Look(chronicler, ref _groupFactor, "GroupFactor", DefaultGroupFactor);
         RecordValues.Look(chronicler, ref _avoidFactor, "AvoidFactor", DefaultAvoidFactor);
+        RecordValues.Look(chronicler, ref BehaviorWeights, "BehaviorWeights", DefaultBehaviorWeights);
+        RecordValues.Look(chronicler, ref BrakingPower, "BrakingPower", DefaultBrakingPower);
         if (chronicler.Mode == SerializationMode.Loading)
         {
             ChronicleGuard.ThrowIfTrue(
                 _groupFactor < Fixed64.Zero || _avoidFactor < Fixed64.Zero,
                 message: "Serialized steering range factors must be non-negative.");
-        }
-        RecordValues.Look(chronicler, ref BehaviorWeights, "BehaviorWeights", DefaultBehaviorWeights);
-        RecordValues.Look(chronicler, ref BrakingPower, "BrakingPower", DefaultBrakingPower);
-        // Existing Navigator records omit group zero. A negative one explicitly means no membership.
-        RecordValues.Look(chronicler, ref _movementGroupSession.GroupId, "MovementGroupId", 0);
-        if (chronicler.Mode == SerializationMode.Loading)
-        {
-            ChronicleGuard.ThrowIfTrue(MovementGroupID < -1, message: "Invalid steering group ID.");
             ChronicleGuard.ThrowIfTrue(BrakingPower < Fixed64.Zero || WaypointTolerance < Fixed64.Zero,
                 message: "Serialized steering limits must be non-negative.");
         }
+        RecordMovementGroup(chronicler);
     }
 
-    internal void ValidateArrival(PathQuery? query) =>
+    private void RecordMovementGroup(IChronicler chronicler)
+    {
+        // Group zero is a valid ID. A negative one explicitly means no membership.
+        RecordValues.Look(chronicler, ref _movementGroupSession.GroupId, "MovementGroupId", 0);
+        Vector3d? offset = _movementGroupSession.Member is { HasFormationOffset: true } member
+            ? member.FormationOffset : null;
+        RecordValues.Look(chronicler, ref offset, "FormationOffset", null);
+        if (!offset.HasValue)
+            return;
+
+        bool? useOffset = null;
+        if (HasLineOfSightPath)
+            useOffset = _destination != _requestedDestination;
+        else if (_movementGroupSession.Member is { ResumeDirect: true } saved)
+            useOffset = saved.UseOffset;
+        RecordValues.Look(chronicler, ref useOffset, "UseFormationOffset", null);
+        if (chronicler.Mode == SerializationMode.Loading)
+        {
+            _movementGroupSession.Member = new MovementGroupMember
+            {
+                FormationOffset = offset.Value,
+                HasFormationOffset = true,
+                ResumeDirect = useOffset.HasValue,
+                UseOffset = useOffset.GetValueOrDefault()
+            };
+        }
+    }
+
+    internal void ValidateRestoredTrek(PathQuery? query)
+    {
         ChronicleGuard.ThrowIfTrue(_isAtDestination && query.HasValue,
             message: "A completed steering session cannot still own an active query.");
+        ChronicleGuard.ThrowIfTrue(MovementGroupID < -1, message: "Invalid steering group ID.");
+        if (_movementGroupSession.Member != null)
+            ChronicleGuard.ThrowIfTrue(MovementGroupID < 0 || query is not { ArrivalRadius: null },
+                message: "A formation offset requires an active exact group trek.");
+    }
 
     internal void RestoreValidatedSteering(NavSteering staged, PathQuery? query)
     {
@@ -149,6 +180,13 @@ public partial class NavSteering
         _movementGroupSession.GroupId = staged.MovementGroupID;
         _requestedDestination = query?.End.Position ?? Vector3d.Zero;
         _destination = _requestedDestination;
+        // Restore intent only. A fresh sample publishes the foot and proves the leg again.
+        if (staged._movementGroupSession.Member is { } member)
+        {
+            member.RequestedDestination = _requestedDestination;
+            member.DestinationMapId = query.GetValueOrDefault().End.MapId;
+            _movementGroupSession.Member = member;
+        }
         _targetDirection = staged._targetDirection;
         _lastTargetDirection = staged._lastTargetDirection;
         _isStuck = staged._isStuck;

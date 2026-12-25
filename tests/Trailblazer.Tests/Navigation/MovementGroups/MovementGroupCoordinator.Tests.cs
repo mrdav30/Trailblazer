@@ -199,6 +199,25 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void FrozenOffsetsRemainEligibleAtTheEdgeOfACompactGroup()
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var left = new MovementGroupSession { GroupId = 5 };
+        var right = new MovementGroupSession { GroupId = 5 };
+        var goal = Vector3d.Right * (Fixed64)10;
+        groups.UpdateTarget(left, goal, Vector3d.Zero, Fixed64.One);
+        groups.UpdateTarget(right, goal, Vector3d.Right * 2, Fixed64.One);
+        groups.UpdateTarget(left, goal, goal - Vector3d.Right, Fixed64.One);
+
+        var onEdge = groups.UpdateTarget(right, goal, goal, Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.Formation, onEdge.TravelMode);
+        Assert.Equal(goal + Vector3d.Right, onEdge.Destination);
+        var inside = groups.UpdateTarget(right, goal, goal + Vector3d.Right, Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.GroupIndividual, inside.TravelMode);
+        Assert.Equal(goal, inside.Destination);
+    }
+
+    [Fact]
     public void UpdateTarget_ShouldFallbackToGroupIndividualWhenFormationSpreadIsTooLarge()
     {
         TestWorld.Context.Simulate();

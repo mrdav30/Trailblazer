@@ -428,6 +428,10 @@ public sealed class StandaloneNavSteeringTests
         {
             left.ApplyGuidedTrekRequest(leftQuery, first, TraversalMedium.Solid, groupId: 9);
             right.ApplyGuidedTrekRequest(rightQuery, second, TraversalMedium.Solid, groupId: 9);
+            // A frozen offset may predate either actor's first visibility proof.
+            var unsampled = SerializationUtility.SerializeRecord(right, false);
+            SerializationUtility.PopulateRecord(right, unsampled, false);
+            right.PrewarmMovementGroup(second);
             SamplePair();
             Assert.Throws<ArgumentException>(() =>
                 right.ApplyGuidedTrekRequest(route, second, TraversalMedium.Solid, groupId: 7));
@@ -456,12 +460,98 @@ public sealed class StandaloneNavSteeringTests
         }
     }
 
+    [Fact]
+    public void ChangingRootHeightBeforeAStandalonePeerJoinsKeepsBothTargetsOnTheFloor()
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var lane, neutral: true);
+        var goal = new NavigationEndpoint(lane.Start.Position + Vector3d.Right * Fixed64.Two, "acquisition");
+        lane = new PathQuery(lane.Start, goal, lane.Agent, lane.AreaPolicy, lane.Traversal, lane.Algorithm,
+            lane.Budget, allowTransitions: false);
+        var left = new TestNavigator(context);
+        left.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, lane.Start.Position, lane.Agent,
+            globalId: new Guid(2, 0, 0, new byte[8]), modules: NavigatorModules.Steering);
+        var right = new NavSteering(context);
+        try
+        {
+            left.ApplyGuidedTrekRequest(lane, groupId: 5);
+            var shape = new KinematicBodyShape(default, Fixed64.One, Fixed64.Half);
+            var tallerRoot = new NavigationAgentProfile(shape, default, default, TraversalMedia.Solid, TraversalCapability.None);
+            Assert.Equal(NavigationProfileReplacementStatus.Applied, left.TryReplaceNavigationProfile(tallerRoot));
+            Assert.Equal(lane.Start.Position, left.FootPosition);
+
+            var route = lane.WithAgentAndStartState(lane.Agent, lane.Start.Position + Vector3d.Right,
+                TraversalMedium.Solid, "acquisition");
+            var peer = new Vehicle(route);
+            right.ApplyGuidedTrekRequest(route, peer, TraversalMedium.Solid, groupId: 5);
+            context.Simulate();
+            left.Simulate(Fixed64.Quarter);
+            Assert.Equal(Vector3d.Right, right.Simulate(peer, out _));
+            Assert.Equal(lane.End.Position - Vector3d.Right * Fixed64.Half, left.Steering!.ApproachTarget);
+            Assert.Equal(lane.End.Position + Vector3d.Right * Fixed64.Half, right.ApproachTarget);
+            left.AcceptPosition(left.RequestedFramePosition);
+            context.LateSimulate();
+        }
+        finally
+        {
+            right.StopMove();
+            left.Reset();
+        }
+    }
+
     [Theory]
-    [InlineData(NavigationAcquisitionMode.Immediate)]
-    [InlineData(NavigationAcquisitionMode.Scheduled)]
-    public void DirectOnlyFormationChangesWaitForAProvenLeg(NavigationAcquisitionMode mode)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void LateJoinUsesFeetAndKeepsRegionalOrdersOutOfTheFormationCenter(bool prewarm, bool regional)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var lane, neutral: true);
+        var shape = new KinematicBodyShape(default, Fixed64.One, regional ? default : Fixed64.Half);
+        var profile = new NavigationAgentProfile(shape, default, default, TraversalMedia.Solid, TraversalCapability.None);
+        var route = lane.WithAgentAndStartState(profile, lane.Start.Position, TraversalMedium.Solid, "acquisition");
+        var left = new NavSteering(context);
+        var right = new NavSteering(context);
+        var first = new Vehicle(route);
+        var otherRoute = new PathQuery(new NavigationEndpoint(route.Start.Position + Vector3d.Right, "acquisition"),
+            route.End, profile, lane.AreaPolicy, lane.Traversal, lane.Algorithm, lane.Budget, false,
+            arrivalRadius: regional ? Fixed64.Quarter : null);
+        var second = new Vehicle(otherRoute) { GlobalId = new Guid(2, 0, 0, new byte[8]) };
+        try
+        {
+            left.ConfigurePathRechecks(1);
+            left.ApplyGuidedTrekRequest(route, first, TraversalMedium.Solid, groupId: 5);
+            context.Simulate();
+            if (prewarm)
+                left.PrewarmMovementGroup(first);
+            else
+                Assert.Equal(Vector3d.Right, left.Simulate(first, out _));
+            context.LateSimulate();
+
+            right.ApplyGuidedTrekRequest(otherRoute, second, TraversalMedium.Solid, groupId: 5);
+            context.Simulate();
+            right.PrewarmMovementGroup(second);
+            Assert.Equal(Vector3d.Right, left.Simulate(first, out _));
+            Assert.Equal(route.End.Position - (regional ? default : Vector3d.Right * Fixed64.Half), left.ApproachTarget);
+            Assert.Equal(route.End, left.CurrentQuery!.Value.End);
+            context.LateSimulate();
+        }
+        finally
+        {
+            left.StopMove();
+            right.StopMove();
+        }
+    }
+
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, false)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, false)]
+    [InlineData(NavigationAcquisitionMode.Immediate, true)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, true)]
+    public void DirectOnlyFormationChangesWaitForAProvenLeg(NavigationAcquisitionMode mode, bool restore)
     {
         using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var route, neutral: true);
+        using var fresh = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out _, neutral: true);
+        var sampleWorld = context;
         var owner = new Vehicle(route);
         var steering = new NavSteering(context) { CanPathfind = false };
         var peer = new NavSteering(context);
@@ -475,6 +565,14 @@ public sealed class StandaloneNavSteeringTests
             ExpectCommonLeg();
 
             peer.ApplyGuidedTrekRequest(otherRoute, other, TraversalMedium.Solid, groupId: 9);
+            if (restore)
+            {
+                // A new peer has frozen both offsets but the current leg still aims at the common goal.
+                RoundTrip();
+                RoundTrip(); // Saving again before prewarming must keep the pending choice.
+                steering.PrewarmMovementGroup(owner);
+                ExpectCommonLeg();
+            }
             Sample();
             Assert.Equal(route.End.Position, steering.ApproachTarget);
             Sample();
@@ -483,7 +581,15 @@ public sealed class StandaloneNavSteeringTests
             Assert.Equal(route.End.Position - Vector3d.Right * Fixed64.Half, steering.ApproachTarget);
             Assert.Equal(route.End, steering.CurrentQuery!.Value.End);
 
-            steering.LeaveMovementGroup();
+            if (restore)
+            {
+                // Rebinding drops the old world's slot even between population and first sample.
+                RoundTrip();
+                steering.BindContext(fresh);
+                sampleWorld = fresh;
+            }
+            else
+                steering.LeaveMovementGroup();
             Assert.False(steering.HasLineOfSightPath);
             ExpectCommonLeg();
         }
@@ -491,6 +597,12 @@ public sealed class StandaloneNavSteeringTests
         {
             steering.StopMove();
             peer.StopMove();
+        }
+
+        void RoundTrip()
+        {
+            var saved = SerializationUtility.SerializeRecord(steering, false);
+            SerializationUtility.PopulateRecord(steering, saved, false);
         }
 
         void ExpectCommonLeg()
@@ -503,10 +615,11 @@ public sealed class StandaloneNavSteeringTests
 
         void Sample()
         {
-            context.Simulate();
-            peer.PrewarmMovementGroup(other);
+            sampleWorld.Simulate();
+            if (sampleWorld == context)
+                peer.PrewarmMovementGroup(other);
             steering.Simulate(owner, out _);
-            context.LateSimulate();
+            sampleWorld.LateSimulate();
         }
     }
 
@@ -760,6 +873,7 @@ public sealed class StandaloneNavSteeringTests
             SerializationUtility.SetPayloadValue(saved, memoryPack, -2, "MovementGroupId"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, true, "IsAtDestination"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, 0, "StandaloneSchemaVersion"),
+            SerializationUtility.SetPayloadValue(saved, memoryPack, 1, "StandaloneSchemaVersion"),
             SerializationUtility.RemovePayloadEntry(saved, memoryPack, "ActorId"),
             SerializationUtility.RemovePayloadEntry(saved, memoryPack, "Query"),
             SerializationUtility.SetPayloadValue(saved, memoryPack, new Guid(2, 0, 0, new byte[8]), "ActorId"),
@@ -855,12 +969,18 @@ public sealed class StandaloneNavSteeringTests
     }
 
     [Theory]
-    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar)]
-    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.FlowField)]
-    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.AStar)]
-    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar, null)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.FlowField, null)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.AStar, null)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField, null)]
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar, false)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField, false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(NavigationAcquisitionMode.Immediate, PathAlgorithm.AStar, true)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, PathAlgorithm.FlowField, true)]
+#endif
     public void DirectOnlyBlockedActorRetriesFourTimesThenStops(
-        NavigationAcquisitionMode mode, PathAlgorithm algorithm)
+        NavigationAcquisitionMode mode, PathAlgorithm algorithm, bool? restoreWithMemoryPack)
     {
         using var context = NavSteeringAcquisitionTests.CreateContext(algorithm, out var query, neutral: true);
         context.SetFrameRate(32);
@@ -876,10 +996,18 @@ public sealed class StandaloneNavSteeringTests
         {
             // Physics rejects every proposal on a clear ray. Only usable headings
             // count toward the quarter-second window, never queued frames.
+            long startFrame = context.FrameCount;
             for (int i = 0; i < 8; i++)
                 Assert.Equal(Vector3d.Right, NextSample());
+            if (mode == NavigationAcquisitionMode.Scheduled)
+                Assert.True(context.FrameCount > startFrame + 8);
             for (int retry = 0; retry < 4; retry++)
             {
+                if (retry == 2 && restoreWithMemoryPack is bool memoryPack)
+                {
+                    var record = SerializationUtility.SerializeRecord(steering, memoryPack);
+                    SerializationUtility.PopulateRecord(steering, record, memoryPack);
+                }
                 Assert.Equal(Vector3d.Zero, NextSample());
                 Assert.False(steering.HasLineOfSightPath);
                 Assert.True(steering.ShouldMove);
@@ -937,6 +1065,19 @@ public sealed class StandaloneNavSteeringTests
             Assert.Equal(query.Start.Position + actor.Velocity * context.DeltaTime,
                 steering.CurrentQuery!.Value.Start.Position);
             Assert.False(steering.IsStuck);
+
+            // Matching the threshold restores both the slow window and all four retries.
+            actor.Velocity = Vector3d.Zero;
+            Assert.Equal(Vector3d.Right, NextSample());
+            Assert.Equal(Vector3d.Right, NextSample());
+            for (int retry = 0; retry < 4; retry++)
+            {
+                Assert.Equal(Vector3d.Zero, NextSample());
+                Assert.True(steering.ShouldMove);
+            }
+            Assert.Equal(Vector3d.Zero, NextSample());
+            Assert.True(steering.IsStuck);
+            Assert.False(steering.ShouldMove);
         }
         finally
         {

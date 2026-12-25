@@ -102,7 +102,7 @@ This distinction is intentional. A resumed moving controller must start from its
 restored physical state, while a standalone `PathQueryRecord` is an exact value
 round trip.
 
-Spatial Navigator requires schema 12. Loading recomputes `Speed` from
+Spatial Navigator requires schema 13. Loading recomputes `Speed` from
 the saved `Velocity`, so a stale startup speed cannot affect the next
 steering sample. Acceleration and the stuck threshold retain their saved
 values. An omitted pose rotation means identity. A
@@ -441,7 +441,7 @@ would leave the rest of the actor on a different journey.
 
 **Planar** — `Trailblazer.NavSteering2D` schema 2 saves the accepted pose,
 medium, layer binding, body profile, acquisition and visibility settings,
-local steering tuning and an optional schema 3 trek. Restore the host's own
+local steering tuning and an optional schema 4 trek. Restore the host's own
 accepted velocity for the next `Simulate(distance, velocity)` call.
 For a new session, the original map must be published at
 construction. Match its binding, actor ID and profile. Restore the accepted
@@ -450,13 +450,26 @@ continue across a retired sector once its route uses the new one. Use
 `RefreshSupport` to supply fresh support or water contact. A grounded actor
 between anchors can prove a connector from that support.
 
-**Spatial** — `NavSteering` standalone schema 1 saves steering settings and
+**Spatial** — `NavSteering` standalone schema 2 saves steering settings and
 progress, with the actor ID and `PathQueryRecord` for an active trek. Restore
 the host's own vessel, including its accepted pose, profile and medium. Use the
 same actor when sampling the next heading. A fresh `new NavSteering(context)`
 can receive the checkpoint.
 
-Both records keep eligible group IDs. To resume with the full group,
+Standalone and installed steering save the same group intent. Top-down
+steering keeps a chosen formation cell. Spatial steering keeps its frozen
+offset and whether the active direct leg aimed at that offset or the
+shared goal. This matters if one walker moves while the other waits, or
+one arrives before the save. Both modes check the route again. A saved
+preference never grants clearance or reserves a place.
+
+A spatial body can straddle two walkable cells during travel. A fresh
+direct check currently requires the starting body to fit in one cell.
+If it fails, a graph route can take the walker to the common goal instead.
+Allow for reacquisition time and a different arrival order when replaying
+from such a checkpoint.
+
+To resume with the full group,
 [prewarm each member](NavSteering.md#keep-the-group-current) before the
 first sample. Otherwise membership rebuilds as actors resume.
 Tickets, leases, cursors, connector proofs and pending actions are transient.
@@ -472,7 +485,7 @@ profile supplies the radius. With Motor installed, the `Motor` record uses the
 same schema 18 [planar motor payload](#standalone-planar-motor-records) as
 standalone `NavMotor2D`. See
 [installation checks](#match-the-controller-installation). The optional `Trek`
-uses schema 3 and records the destination, its `DestinationMedium` and the
+uses schema 4 and records the destination, its `DestinationMedium` and the
 optional arrival radius. The controller saves its guided speed separately. The
 reader rejects older shell and trek schemas before changing the live controller.
 
@@ -508,7 +521,7 @@ live tuning or releasing a pending request.
 
 The outer record preserves group and acquisition settings and durable
 destination intent. A ranged trek reacquires a reachable approach to its
-original requested destination after load. The selected route endpoint is
+original requested destination after load. The selected regional approach is
 transient. Turning resumes from the accepted orientation and saved requests.
 After a successful population, refresh side-view support before the first
 frame's commands. A fresh carrier sample at the recorded prior pose with the

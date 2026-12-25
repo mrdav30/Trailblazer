@@ -489,6 +489,15 @@ or general-purpose step-up solver. CCD limits and unsupported shape pairs remain
 Gravitas limits; conservative clipping does not mean a route is unreachable or a
 gameplay action succeeded.
 
+When a group reaches a wall, prepare all bodies, resolve once and commit
+everyone, including anyone held at the wall. A walker can still have a
+valid guide after a blocked step. To move along the wall, request that
+direction explicitly. If the host deflects an actor around the corner,
+steering checks the next step from the new pose. See the guided wall and
+corner tests for [top-down](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Guidance.Tests.cs)
+and [spatial](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Modules.Tests.cs)
+controllers.
+
 Ladders, jumps, and other semantic actions remain host owned. Approach the exact
 surfaced action, perform bounded physical movement, and complete its exact
 instruction only after the accepted pose satisfies the action. For a guided 3D

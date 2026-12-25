@@ -22,11 +22,6 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md)
-  - Prove standalone and guided local steering for top-down and spatial
-    crowds. Preserve manual input, verify clearance after avoidance and
-    return control to the host when recovery ends. Compare exact and ranged
-    orders under physical contention.
 - [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
   - Start with an arrival radius for rallies and a moving objective for
     pursuit. Evaluate optional distinct assignments for limited places,
@@ -41,8 +36,9 @@ instead of burying it in notes.
 
 ## Deferred / Evidence-Gated
 
-**Registration-Aware Spatial Queries.** After [G6 of Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost),
-use the spatial and top-down crowds to evaluate [GF-Benchmark-018](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).
+**Registration-Aware Spatial Queries.** Use the
+[G6 spatial and top-down crowds](done/2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost)
+to evaluate [GF-Benchmark-018](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).
 [TRB-Benchmark-044](benchmark-signal-hardening-backlog.md#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
 attributed about 3% of the 64-actor ungrouped spatial frame to checking
 registration tickets. GridForge could return the exact registration with
@@ -73,6 +69,12 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Movement Groups and Local Steering Parity](done/2026-12-22-movement-groups-and-local-steering-plan.md)
+  - Run [standalone steering](../site/guides/NavSteering.md#movement-groups)
+    or [send a squad through a gate](../site/guides/Navigator.md#send-a-squad-through-a-gate).
+    A formation preference can survive a save. Hosts still own collision
+    resolution and any requirement for distinct destinations.
 
 - [Configurable Trek Speeds](done/2026-12-22-configurable-trek-speeds-plan.md)
   - Give actors the same order and let each module resolve its pace.

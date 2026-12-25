@@ -135,7 +135,7 @@ public class NavigatorSerializationTests : IDisposable
         string json = JsonRecordSerializer.Serialize(source);
 
         using JsonDocument document = JsonDocument.Parse(json);
-        document.RootElement.GetProperty("SchemaVersion").GetInt32().Should().Be(12);
+        document.RootElement.GetProperty("SchemaVersion").GetInt32().Should().Be(13);
         document.RootElement.GetProperty("Turning").GetProperty("SchemaVersion").GetInt32().Should().Be(2);
         JsonElement session = document.RootElement.GetProperty("PathSession");
         session.GetProperty("SchemaVersion").GetInt32().Should().Be(2);
@@ -184,6 +184,7 @@ public class NavigatorSerializationTests : IDisposable
         {
             SerializationUtility.SetPayloadValue(current, useMemoryPack, 10, "SchemaVersion"),
             SerializationUtility.SetPayloadValue(current, useMemoryPack, 11, "SchemaVersion"),
+            SerializationUtility.SetPayloadValue(current, useMemoryPack, 12, "SchemaVersion"),
             SerializationUtility.RemovePayloadEntry(current, useMemoryPack, "FrameRequest"),
             SerializationUtility.RemovePayloadEntry(current, useMemoryPack, "FrameRequest", "RequestedSpeed"),
             SerializationUtility.SetPayloadValue(current, useMemoryPack, -4L, "FrameRequest", "RequestedSpeed")

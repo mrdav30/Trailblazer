@@ -1,6 +1,6 @@
 # Deterministic Formation Placement
 
-**Proposed follow-up to [movement groups and local steering](2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).**
+**Proposed follow-up to [movement groups and local steering](done/2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).**
 Ten workers get one order to gather near a mine. If any reachable position
 in range will do, start with `arrivalRadius`. If the mine has seven work
 stations, the host needs to know which seven workers have a place and what
@@ -50,7 +50,7 @@ actions out of the first implementation.
 
 ## F1 — Establish when a radius is enough
 
-Start from the [G6 crowd controls](2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).
+Start from the [G6 crowd controls](done/2026-12-22-movement-groups-and-local-steering-plan.md#g6--verify-crowds-recovery-and-cost).
 Run the same orders through standalone modules and both Navigators. Keep
 the same starting poses, stable actor IDs, fixed step and obstacle layout.
 

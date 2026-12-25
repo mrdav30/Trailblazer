@@ -157,29 +157,21 @@ public partial class NavSteering
             MovementGroups.CacheOwner(_movementGroupSession, vessel.GlobalId);
     }
 
-    private Vector3d UpdateMovementGroupState(
-        Vector3d position,
-        Fixed64 radius,
-        bool resetFormationOffset = false)
+    private Vector3d UpdateMovementGroupState(Vector3d foot, Fixed64 radius, bool resetOffset = false)
     {
-        var target = new MovementGroupTarget(
-            travelMode: IsInGroup ? MovementGroupTravelMode.Individual : MovementGroupTravelMode.None,
-            destination: _requestedDestination);
-
+        var preferred = _requestedDestination;
         if (IsInGroup)
         {
-            target = MovementGroups.UpdateTarget(
-                _movementGroupSession,
-                _requestedDestination,
-                position,
-                radius,
-                resetFormationOffset,
-                _currentQuery.GetValueOrDefault().End.MapId);
+            // Formation shares the route's foot coordinates. Neighbor discovery uses body roots.
+            var query = _currentQuery.GetValueOrDefault();
+            preferred = MovementGroups.UpdateTarget(_movementGroupSession, _requestedDestination, foot,
+                radius, resetOffset, query.End.MapId, localOnly: query.ArrivalRadius.HasValue).Destination;
+            var member = _movementGroupSession.Member!;
+            if (member.ResumeDirect)
+                preferred = member.UseOffset ? _requestedDestination + member.FormationOffset : _requestedDestination;
         }
 
-        // A new offset is only a candidate. Keep an active direct leg bound to the
-        // endpoint its last visibility check proved until the next scheduled check.
-        Vector3d preferred = _currentQuery.GetValueOrDefault().ArrivalRadius.HasValue ? _requestedDestination : target.Destination;
+        // Keep an active direct leg bound to the endpoint its last visibility check proved.
         if (!HasLineOfSightPath)
             _destination = preferred;
         return preferred;

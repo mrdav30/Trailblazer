@@ -23,6 +23,7 @@ internal struct PlanarSteeringRecord
     internal Fixed64 AvoidFactor;
     internal GroupBehaviorWeights BehaviorWeights;
     internal PlanarTrek? Trek;
+    internal NavigationCellAddress FormationGoal;
 
     internal void LookOptions(IChronicler chronicler)
     {
@@ -34,5 +35,7 @@ internal struct PlanarSteeringRecord
         RecordValues.Look(chronicler, ref AvoidFactor, "AvoidFactor", LocalSteering.DefaultAvoidFactor);
         RecordValues.Look(chronicler, ref BehaviorWeights, "BehaviorWeights", default);
         RecordNullableDeep.Look(chronicler, ref Trek, "Trek");
+        if (Trek.HasValue)
+            PlanarTrek.LookAddress(chronicler, ref FormationGoal, "Formation");
     }
 }

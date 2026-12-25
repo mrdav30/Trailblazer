@@ -1,5 +1,6 @@
 using System;
 using FixedMathSharp;
+using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -126,6 +127,73 @@ public sealed class GravitasNavigator3DModuleTests
         world.Step(actor);
         Assert.True(navigator.Position.Y > world.StartRoot.Y);
         Assert.Equal(NavigationSupportStatus.NoSupport, navigator.SupportStatus);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    public void GuidedWall_ShouldHoldInwardTravelThenAcceptAnExplicitTangent(PathAlgorithm algorithm, bool corner)
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, Fixed64.Quarter),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
+        var start = world.StartFoot + Vector3d.Up * Fixed64.Quarter;
+        var wall = world.AddBox(start + Vector3d.Right * Fixed64.FromFraction(3, 4), new Vector3d(1, 4, 4));
+        if (corner)
+            world.AddBox(start + Vector3d.Forward * Fixed64.FromFraction(3, 4), new Vector3d(4, 4, 1));
+        using var actor = world.CreateActor(profile: profile, modules: NavigatorModules.Steering);
+        using var peer = world.CreateActor(world.EndRoot);
+        var vehicle = actor.Navigator;
+        vehicle.Steering!.BrakingPower = (Fixed64)64;
+        vehicle.ApplyGuidedTrekRequest(world.CreateQueryForProfile(algorithm, profile));
+        var inward = Vector3d.Right * Fixed64.Eighth;
+        var tangent = Vector3d.Backward * Fixed64.Eighth;
+
+        Vector3d Resolve(Vector3d? host = null)
+        {
+            Vector3d suggested = default;
+            vehicle.SelectHostDisplacement = delta =>
+            {
+                suggested = delta;
+                return host ?? delta;
+            };
+            world.Trailblazer.Simulate();
+            world.Gravitas.Simulate();
+            vehicle.Simulate(Fixed64.Eighth);
+            peer.Navigator.Simulate();
+            Assert.Equal(vehicle.Position + (host ?? suggested), actor.Body.PositionTransform.WorldPosition);
+            world.Resolve(actor, peer);
+            Assert.Equal(world.EndRoot, peer.Navigator.Position);
+            Assert.Equal(actor.Body.Position3d, vehicle.Position);
+            Assert.True(vehicle.IsGuided);
+            Assert.Equal(new VoxelIndex(4, 4, 4), vehicle.LastCommittedCell!.Value.Address.Index);
+            return suggested;
+        }
+
+        Assert.Equal(inward, Resolve());
+        Assert.Equal(start, vehicle.Position);
+        Assert.Equal(inward, Resolve(inward - tangent * Fixed64.Half));
+        Assert.Equal(start, vehicle.Position);
+        Assert.Equal(Vector3d.Zero, vehicle.Velocity);
+
+        var bodyRecord = GravitasRecordSnapshot.Save(actor.Body, memoryPack: false);
+        var actorRecord = GravitasRecordSnapshot.Save(vehicle, memoryPack: false);
+        Assert.Equal(inward, Resolve(tangent));
+        Assert.Equal(start + tangent, vehicle.Position);
+        var acceptedVelocity = vehicle.Velocity;
+
+        GravitasRecordSnapshot.Load(actor.Body, bodyRecord);
+        GravitasRecordSnapshot.Load(vehicle, actorRecord);
+        Assert.Equal(start, vehicle.Position);
+        Assert.Equal(inward, Resolve(tangent));
+        Assert.Equal(start + tangent, vehicle.Position);
+        Assert.Equal(acceptedVelocity, vehicle.Velocity);
+        wall.Deactivate();
+        var next = Resolve();
+        Assert.True(next.X > Fixed64.Zero && next.Z > Fixed64.Zero);
+        Assert.Equal(start + tangent + next, vehicle.Position);
     }
 
     [Fact]

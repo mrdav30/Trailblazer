@@ -190,9 +190,9 @@ public partial class NavSteering
     /// Rebuilds this steering session's shared movement-group membership from the current runtime owner state.
     /// </summary>
     /// <remarks>
-    /// Call this after loading multiple grouped steering sessions when you want the coordinator warmed
-    /// before the next simulation frame. If it is skipped, grouped steering will still recover lazily
-    /// during <see cref="Simulate"/>.
+    /// After load, prewarm every member in stable order before sampling any of them. Otherwise
+    /// <see cref="Simulate"/> rebuilds membership lazily and early callers can miss their peers.
+    /// Formation uses accepted feet. Regional orders participate only in local steering.
     /// </remarks>
     /// <param name="vessel">The owning Navigator or the standalone actor whose position, radius and ID seed the coordinator.</param>
     public void PrewarmMovementGroup(ISteer vessel)
@@ -203,13 +203,10 @@ public partial class NavSteering
         if (!ShouldMove || !IsInGroup)
             return;
 
-        MovementGroups.Prewarm(
-            _movementGroupSession,
-            vessel.GlobalId,
-            _requestedDestination,
-            vessel.Position,
-            vessel.NavigationProfile.Shape.Radius,
-            _currentQuery.GetValueOrDefault().End.MapId);
+        var shape = vessel.NavigationProfile.Shape;
+        var query = _currentQuery.GetValueOrDefault();
+        MovementGroups.Prewarm(_movementGroupSession, vessel.GlobalId, _requestedDestination,
+            FootPosition(vessel, shape), shape.Radius, query.End.MapId, query.ArrivalRadius.HasValue);
     }
 
     #endregion

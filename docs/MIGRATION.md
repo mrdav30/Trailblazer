@@ -2,10 +2,30 @@
 
 ## Unreleased
 
+### Recreate group checkpoints
+
+Rebuild hosts and adapters together. Recreate spatial `Navigator` records
+(12 → 13), standalone `NavSteering` records (1 → 2) and planar `Trek` records
+(3 → 4) in either `Navigator2D` or standalone `NavSteering2D`. The planar
+outer versions remain 8 and 2. Older records lack the
+[formation choice](site/guides/Serialization.md#standalone-steering-records).
+Restore the actors in the original build and finish their journeys before
+exporting host state, or resubmit orders from accepted poses in the new
+build and save fresh checkpoints. A resubmitted squad can choose new places.
+Prewarm all members in stable order before anyone moves.
+
+Spatial groups now use feet consistently across late joins and profile
+changes. Ranged actors in either mode stay out of the formation center.
+A compact group can still try its offsets at the exact edge of its spread.
+Replacing a top-down profile rechecks the chosen cell with the new shape.
+For top-down local steering, allow up to three evaluated edges and enough
+lookup and sweep work for a dodge, its path back to the waypoint and a
+straight retry. A tight budget can now hold a step with `BudgetExceeded`.
+
 ### Check guided travel after steering
 
-Upgrade lockstep peers together and regenerate movement replays. This change
-adds no saved fields. `Navigator` and `Navigator2D` can now take a checked
+Upgrade lockstep peers together and regenerate movement replays.
+`Navigator` and `Navigator2D` can now take a checked
 straight step when a dodge would clip a wall. Spatial guidance can hold
 propulsion if the body or the selected Flow passage cannot admit the step.
 
@@ -151,7 +171,7 @@ explicit aim. Pause `Turning.CanTurn` to hold a queued turn. Fast has no special
 facing behavior.
 
 Recreate [checkpoints](site/guides/Serialization.md) containing these records.
-Spatial Navigator requires schema 12, spatial motor and request records require
+Spatial Navigator requires schema 13, spatial motor and request records require
 version 1 and preset records use `SpeedSchema` 2. Planar Navigator uses version
 8, its trek version 3 and its motor version 18. Match planar presets to the
 restore shell. To carry progress forward, read the old save with the old build,
@@ -243,7 +263,7 @@ versions need no further schema change for the final turning fixes.
 | Owner                | What to restore                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Standalone turn      | Version 2 for the same dimension and mode, plus the host's accepted pose and clock.                                                                                 |
-| Spatial `Navigator`  | Controller version 12. A supplied `Turning` child must be version 2. A partial load can omit it.                                                                    |
+| Spatial `Navigator`  | Controller version 13. A supplied `Turning` child must be version 2. A partial load can omit it.                                                                    |
 | Planar `Navigator2D` | Controller version 8 with the same installed modules. Supply `FaceMovement` and turn version 2 when Turning is installed, motor version 18 when Motor is installed. |
 | Direct `NavMotor2D`  | Version 18. Save a separate turn only if the host uses one.                                                                                                         |
 
@@ -348,7 +368,7 @@ for fresh acquisition even with unphased Immediate steering.
 
 For
 [standalone checkpoints](site/guides/Serialization.md#standalone-steering-records),
-use schema 2 for planar and schema 1 for spatial steering.
+use schema 2 for both standalone steering sessions.
 Old standalone spatial settings records lack
 actor and journey information and are rejected. Reapply the settings, resubmit
 the trek from the restored vessel and save a new checkpoint.
@@ -980,7 +1000,7 @@ single-medium overloads keep their original routing scope.
 ### Recreate or migrate planar Navigator saves
 
 `Navigator2D` requires schema 8 and standalone `NavSteering2D` requires
-schema 2. The optional `Trek` remains at schema 3. Both readers reject older
+schema 2. The optional `Trek` uses schema 4. Both readers reject older
 records, including controller schema 7 and standalone steering schema 1,
 before changing live state. This applies to JSON and Standard MemoryPack.
 
@@ -1114,7 +1134,7 @@ zero quaternion, and `ApplyRotationDelta` rejects a zero delta.
 assignment of zero is rejected. Rebuild callers and replace ref access to the
 old field with reading or assigning the property.
 
-Spatial Navigator schema 12 rejects an explicit zero pose rotation. Use identity
+Spatial Navigator schema 13 rejects an explicit zero pose rotation. Use identity
 for an unrotated pose. Read older saves with their original build before
 transferring state. Replays that used zero poses can continue differently
 because rotation deltas now compose with identity.
@@ -1127,10 +1147,10 @@ allows a reachable approach inside a positive range. Omit the argument or pass
 zero for exact arrival at the resolved endpoint.
 
 Re-record spatial Navigator schema 9 and standalone query or trek records from
-before this change. The current spatial Navigator uses schema 12, spatial
+before this change. The current spatial Navigator uses schema 13, spatial
 queries and sessions use schema 2, and the
 [planar Navigator](#recreate-or-migrate-planar-navigator-saves) uses schema 8
-with trek schema 3. Spatial Navigator schemas 11 and earlier and retired
+with trek schema 4. Spatial Navigator schemas 12 and earlier and retired
 query or trek schemas reject before population.
 
 ### Shared diagnostics extraction
@@ -1370,7 +1390,7 @@ Use a stable, nonnegative host ordinal. See the evergreen
 for disabled countdown behavior, phase boundaries, lifecycle resets, and burst
 caveats.
 
-The spatial Navigator writes [schema 12](#zero-spatial-rotations), which retains
+The spatial Navigator writes [schema 13](#zero-spatial-rotations), which retains
 the explicit support normal, controlled descent, periodic direct line-of-sight
 interval and phase, and durable acquisition mode. It also preserves active and
 buffered turning, including target rotation and completion, pending target,

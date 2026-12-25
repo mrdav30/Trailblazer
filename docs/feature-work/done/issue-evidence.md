@@ -248,7 +248,7 @@ alone do not justify renewed open-ended investigation.
 ### TRB-Issue-175 - Spatial steering aims at an unverified formation offset
 
 **Fixed 2026-12-24.** On `5df861eb` and `355d04bd`, Windows x64 Release with
-pinned sources, run [the G1 gate pair](../2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+pinned sources, run [the G1 gate pair](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
 with Flow, group 7 and zero weights. Accept every proposal to isolate
 guidance. Both hosts and acquisition modes stalled. Immediate slot 0
 reached (8, 5) on frame 16. On frame 17
@@ -257,7 +257,7 @@ checked (16, 5) but [`FindTargetDirection`](../../../src/Trailblazer/Navigation/
 aimed at (16, 4). The accepted XZ step was (+0.124035, −0.015504).
 By frame 29 the center (9.612452, 4.798444) was inside the opening
 but Z − ⅜ crossed the 4.5 edge. Slot 0 stayed near (9.984556, 4.751931)
-from frame 32 through 384. The [wider pair](../2026-12-22-movement-groups-and-local-steering-plan.md#slot-admission-and-replacement)
+from frame 32 through 384. The [wider pair](2026-12-22-movement-groups-and-local-steering-plan.md#slot-admission-and-replacement)
 also stalled without a wall. The unchecked diagonal left the body too
 close to a corridor edge to prove the next leg.
 
@@ -284,7 +284,7 @@ combinations.
 
 Two Windows replays and one Linux replay under WSL using the same
 Release DLL matched across all 608,256 spatial actor samples. The 202,752
-ungrouped samples also matched `355d04bd`. See [G5](../2026-12-22-movement-groups-and-local-steering-plan.md#g5--verify-the-adjusted-route-in-both-directions)
+ungrouped samples also matched `355d04bd`. See [G5](2026-12-22-movement-groups-and-local-steering-plan.md#g5--verify-the-adjusted-route-in-both-directions)
 for the 64-member controls with and without local forces.
 See [the cost of a second ray](../benchmark-signal-hardening-backlog.md#trb-benchmark-041)
 for the forced-check comparison.
@@ -293,7 +293,7 @@ for the forced-check comparison.
 
 **Fixed 2026-12-23.** On `5df861eb` and `cf495a8b`, Windows x64 Release
 with pinned sources, spatial avoidance kept the first equally close body
-returned by GridForge. In the [G1 gate replay](../2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay),
+returned by GridForge. In the [G1 gate replay](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay),
 ungrouped Immediate A* actor 2 committed (2.225, 2.075) or (2.225, 1.925)
 on frame 2 despite identical inputs.
 

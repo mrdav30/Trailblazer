@@ -298,7 +298,17 @@ shared by both attempts. This is separate from acquiring and sampling the
 guide. Large bodies can span several voxel columns even on a short step.
 The [generated sector example](VolumeTraversal.md#generated-grid-example)
 gives the controller the same larger allowance as the standalone Flow host.
-Top-down movement shares one order budget between the two sweeps.
+A top-down dodge must also leave a clear line from the proposed center to
+the selected waypoint. For example, a cart can clear a gatepost and still
+end up on the wrong side of its corner. Allow up to three evaluated edges
+for the bend, its continuation and a straight retry. All three share the
+order's motion budget. Straight steps need just their own sweep.
+
+A spatial direct leg can span many cells. Steering checks actual travel
+each frame and rechecks the full leg on its visibility schedule. If a
+dodge leaves the next step blocked, `LocalRecoveryRequired` can persist
+until that recheck. Shorter intervals trade more validation work for an
+earlier response.
 Read `NavSteering.LastMovementStatus` for a spatial refusal. `BudgetExceeded`
 means the proof ran out of work. `LocalRecoveryRequired` means the route
 could not support the step. A stale sample needs a fresh heading. A successful
@@ -724,6 +734,13 @@ result and resolve physical contact independently.
 
 ### Check what the route guarantees
 
+A compact group can still try its offsets when the shared goal lies
+exactly at the edge of its current spread. This lets two walkers that
+converged in a gate separate again. When the goal lies strictly inside
+that spread or the group is too dispersed, the coordinator suggests
+the common goal. A top-down actor keeps its chosen cell until it needs
+a fallback or receives a new order.
+
 When two walkers approach a narrow gate, a clear line to the shared goal
 can still put a walker’s shoulder through a post if it aims off to one side.
 Spatial steering checks the shared goal first. If that direct route is clear
@@ -738,9 +755,14 @@ at the same goal, so hosts still resolve collisions and spacing. A direct
 check covers the chosen leg before any local forces or physical deflections.
 
 Groups preserve each actor's arrival region, medium changes and actions.
-Top-down actors with an arrival radius can influence peers through local
-forces. They keep their own region and stay out of the formation center,
-so joining the group cannot move an exact-goal peer into a different cell.
+In both modes, actors with an arrival radius can influence peers through
+local forces. They keep their own region and stay out of the formation
+center. Spatial groups use accepted **feet** for formation, even when two
+actors have different root heights. Neighbor scans still use body positions.
+
+On load, [restore the chosen target](Serialization.md#standalone-steering-records)
+and prewarm before sampling. The first step needs fresh route evidence.
+An actor can lose its preferred spot if the map has changed.
 
 In both modes, if the adjusted heading would cancel the selected direction,
 point sideways or send the actor backwards, guidance keeps the original
@@ -749,6 +771,8 @@ the straight step if a bend would leave the actor just as far away or
 farther. A top-down cart goes straight when it can reach the waypoint
 this frame. A safe step does not reserve a distinct arrival position.
 Resolve collisions and commit the movement the host actually accepted.
+See [sending a squad through a gate](Navigator.md#send-a-squad-through-a-gate)
+for the difference between approaching together and finding room to stop.
 
 ## Common Mistakes
 

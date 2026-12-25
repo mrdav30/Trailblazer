@@ -266,6 +266,48 @@ Keep committing motion while
 runs. After loading a [mid-action checkpoint](Serialization.md#pending-actions),
 wait for a fresh instruction before trying to complete it.
 
+## Send a squad through a gate
+
+Ten actors can share a route through a gap even if only one fits at the
+flag. Give them the same group ID for the journey. Choose the order by
+what counts as success.
+
+- **Touch a switch.** Use an exact, ungrouped order for the actor that must
+  stand there. If it stays, later actors can keep pushing against it.
+- **Rally near the flag.** Give each actor a positive `arrivalRadius`. A
+  reachable approach can work even when the flag itself is blocked. A
+  narrow entrance can still keep part of the squad outside the circle.
+- **Guard separate posts.** Assign distinct reachable destinations in
+  host code. A group ID alone reserves no space.
+
+This excerpt assumes initialized top-down controllers with steering and
+motor, a published destination and policy, and an array in stable actor
+order. Check each result before treating an order as accepted.
+
+```csharp
+foreach (var actor in squad)
+{
+    actor.Steering!.BehaviorWeights = GroupBehaviorWeights.Default;
+    var status = actor.ApplyGuidedTrekRequest(flag, policy, PathAlgorithm.FlowField,
+        budget, groupId: 7, arrivalRadius: (Fixed64)2);
+    if (status is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
+        ReportRefusal(actor, status); // Host callback
+}
+foreach (var actor in squad)
+    actor.PrewarmMovementGroup();
+```
+
+For spatial walkers, set the radius on each actor's `PathQuery`, then call
+`actor.ApplyGuidedTrekRequest(query, groupId: 7)`. Spatial steering already
+uses the [default weights](NavSteering.md#choose-the-influences). Omit the
+radius in either mode to let a compact group try formation offsets.
+
+Prepare the whole squad before resolving collisions. Commit each accepted
+pose, including stationary ones. If the leader blocks the gate, the host
+can move it on, retarget the followers or stop them. Check
+[step outcomes](NavSteering.md#read-the-result-of-a-step) before deciding
+to replace a route.
+
 ## Top-down Navigator2D
 
 `Navigator2D` follows an A* or Flow route for a circle on published top-down

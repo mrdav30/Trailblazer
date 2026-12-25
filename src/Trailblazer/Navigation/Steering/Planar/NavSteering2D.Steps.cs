@@ -78,7 +78,7 @@ public sealed partial class NavSteering2D
             return target;
         }
         if (!_requiresConnector || target != waypoint)
-            status = ProveTopDownTarget(travel, leg, length, address.MapId, ref heading, ref target);
+            status = ProveTopDownTarget(travel, leg, length, waypoint, address.MapId, ref heading, ref target);
         if (status == NavigationGuideStatus.Success)
             status = guide.Status;
         ApplyGuideStatus(status);
@@ -130,7 +130,7 @@ public sealed partial class NavSteering2D
     }
 
     private NavigationGuideStatus ProveTopDownTarget<T>(T travel, Vector2d leg, Fixed64 length,
-        string destinationMap, ref Vector2d heading, ref Vector2d target) where T : struct, IPlanarTravel
+        Vector2d waypoint, string destinationMap, ref Vector2d heading, ref Vector2d target) where T : struct, IPlanarTravel
     {
         var pathing = _context.Pathing;
         var maps = (CurrentMapId, destinationMap);
@@ -141,7 +141,7 @@ public sealed partial class NavSteering2D
         var graph = pathing.NavigationGraphStore.Current;
         var world = _context.World;
         var epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
-        var status = pathing.ValidatePlanarBend(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
+        var status = pathing.ValidatePlanarBend(_mapId, _binding, Pose.Center, target, waypoint, NavigationProfile.Radius,
             _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, _trek.Budget, maps, out var remaining);
         if (status == NavigationGuideStatus.NoPath)
         {

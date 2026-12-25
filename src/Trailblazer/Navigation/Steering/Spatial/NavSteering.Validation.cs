@@ -171,6 +171,8 @@ public partial class NavSteering
         }
 
         RefreshLineOfSightState(position, preferredTarget);
+        if (_movementGroupSession.Member is { } member)
+            member.ResumeDirect = false;
         return true;
     }
 

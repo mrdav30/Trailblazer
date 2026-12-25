@@ -21,7 +21,7 @@ in ray expansion and 28% in capsule intervals, including nested calls.
   axis projections can prove clearance before exact segment distance.
   The combined results below require both changes.
 
-**Reproduction.** Use the [G1 pair](../2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+**Reproduction.** Use the [G1 pair](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
 with Immediate Flow, group 7, zero weights and register-first handoffs.
 Use Release, Windows x64 .NET 10.0.16, pinned sources, CPU 6, tiering
 and concurrent GC off. Alternate six process pairs and compare median

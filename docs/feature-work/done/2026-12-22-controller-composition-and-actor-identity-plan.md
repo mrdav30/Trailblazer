@@ -53,7 +53,7 @@ A registered [`ISteeringNeighbor`](../../../src/Trailblazer/Navigation/Steering/
 supplies identity, position, radius and accepted velocity for avoidance.
 Spatial Navigators supply both views. GridForge scan groups filter discovery.
 Trek groups coordinate destinations. Planar sessions already take snapshots.
-The [local steering plan](../2026-12-22-movement-groups-and-local-steering-plan.md)
+The [local steering plan](2026-12-22-movement-groups-and-local-steering-plan.md)
 owns their first neighbor consumer and clearance after avoidance.
 
 ## C4 — Put each reusable decision on its owner

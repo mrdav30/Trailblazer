@@ -97,7 +97,7 @@ public sealed partial class NavSteering2D : IDisposable
     private void EnsureStandalone()
     {
         EnsureLive();
-        ChronicleGuard.ThrowIfTrue((_resetHook == null) | SamplingGround,
+        ChronicleGuard.ThrowIfTrue((_resetHook == null) | SamplingStep,
             message: "Use standalone steering outside controller or guided movement preparation.");
     }
 
@@ -123,7 +123,7 @@ public sealed partial class NavSteering2D : IDisposable
     {
         if (_disposed)
             return;
-        ChronicleGuard.ThrowIfTrue((_resetHook == null) | SamplingGround,
+        ChronicleGuard.ThrowIfTrue((_resetHook == null) | SamplingStep,
             message: "Dispose standalone steering outside controller or guided movement preparation.");
         _disposed = true;
         _context.World.OnReset -= Reset;

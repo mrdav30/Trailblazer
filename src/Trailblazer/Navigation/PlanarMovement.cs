@@ -37,7 +37,7 @@ public static class PlanarMovement
         var epoch = motor.CaptureStandaloneFrame(input, carrierDisplacement);
         steering.BeginGroundStep(motor.Context);
         // A host speed selector must not commit, abort or replace either peer while sampling.
-        motor.NavigatorBusy = steering.SamplingGround = true;
+        motor.NavigatorBusy = steering.SamplingStep = true;
         try
         {
             motor.BeginStandaloneFrame(epoch);
@@ -49,7 +49,7 @@ public static class PlanarMovement
         }
         finally
         {
-            steering.SamplingGround = motor.NavigatorBusy = false;
+            steering.SamplingStep = motor.NavigatorBusy = false;
             if (!motor.HasPreparedMotion)
                 steering.ClearStep();
         }
@@ -74,25 +74,29 @@ public static class PlanarMovement
         Func<Vector2d, TrekSpeed, TrekSpeed>? select)
     {
         // Steering proves only the distance this actor can cover, including the final short leg.
-        var center = steering.PrepareSolid(new MotorTravel(motor, speed, select), motor.PreparedCarry != Vector2d.Zero);
+        var center = steering.PrepareSolid(new MotorTravel(motor, speed, select), motor.PreparedCarry != Vector2d.Zero, motor.Velocity);
         motor.TravelHeading = steering.PreparedHeading;
         return center;
     }
 
-    private readonly struct MotorTravel : IPlanarTravel
+    private struct MotorTravel : IPlanarTravel
     {
         private readonly NavMotor2D _motor;
-        private readonly TrekSpeed _speed;
-        private readonly Func<Vector2d, TrekSpeed, TrekSpeed>? _select;
+        private TrekSpeed _speed;
+        private Func<Vector2d, TrekSpeed, TrekSpeed>? _select;
 
         internal MotorTravel(NavMotor2D motor, TrekSpeed speed, Func<Vector2d, TrekSpeed, TrekSpeed>? select) =>
             (_motor, _speed, _select) = (motor, speed, select);
 
-        public Fixed64 GetDistance(Vector2d delta, Fixed64 length)
+        public Fixed64 GetDistance(Vector2d delta, Fixed64 length, Vector2d original)
         {
-            var speed = _select == null ? _speed
-                : GuidedSpeed.Select(_select, delta, _speed, _motor.MotionFrame.Epoch, _motor.Context);
-            return _motor.PrepareGuideDistance(delta, length, _motor.Context.DeltaTime, speed);
+            // A rejected bend may require measuring the straight leg again. Ask the host only once.
+            if (_select != null)
+            {
+                _speed = GuidedSpeed.Select(_select, original, _speed, _motor.MotionFrame.Epoch, _motor.Context);
+                _select = null;
+            }
+            return _motor.PrepareGuideDistance(delta, length, _motor.Context.DeltaTime, _speed);
         }
     }
 }

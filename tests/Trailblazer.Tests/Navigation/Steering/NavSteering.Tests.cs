@@ -7,6 +7,7 @@ using GridForge.Grids;
 using GridForge.Spatial;
 using SwiftCollections;
 using Trailblazer.Navigation;
+using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.MovementGroups;
 using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
@@ -17,6 +18,24 @@ namespace Trailblazer.Tests.Navigation.Steering;
 [Collection("PathingCollection")]
 public class NavSteeringTests : IDisposable
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CohesionKeepsNearbyPeersInFrontAtLargeWorldCoordinates(bool reverse)
+    {
+        var observer = new Vector3d(1_200_000_000, 1_200_000_000, 0);
+        var forces = new LocalSteering(observer);
+        Add(reverse ? 2 : 1);
+        Add(reverse ? 1 : 2);
+        Assert.Equal(Vector3d.Right, forces.Force(observer, new GroupBehaviorWeights { Cohesion = Fixed64.One }));
+
+        void Add(int units)
+        {
+            var offset = Vector3d.Right * (Fixed64)units;
+            forces.Add(observer + offset, offset, offset.MagnitudeSquared, default, Fixed64.Two, Fixed64.Half);
+        }
+    }
+
     public NavSteeringTests()
     {
         if (TestWorld.IsActive)
@@ -315,8 +334,10 @@ public class NavSteeringTests : IDisposable
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(0)] // A one-raw-unit forward component rounds away next to the dodge.
     public void GetHeading_ShouldPreserveFullPathIntentWhenGroupForcesOpposeIt(
-        int cohesionDenominator)
+        int halfUnits)
     {
         var owner = new MockSteerAgent(Vector3d.Zero)
         {
@@ -327,15 +348,17 @@ public class NavSteeringTests : IDisposable
             Velocity = Vector3d.Zero
         };
         PathQuery query = CreateSurfaceQuery();
-        Fixed64 cohesion = Fixed64.FromFraction(1, cohesionDenominator);
+        Fixed64 cohesion = halfUnits == 0 ? Fixed64.One - Fixed64.MinIncrement : Fixed64.FromFraction(halfUnits, 2);
         var ownerSteering = new FallbackNavSteering(Vector3d.Left)
         {
             BehaviorWeights = new GroupBehaviorWeights
             {
-                Cohesion = cohesion
+                Cohesion = cohesion,
+                Avoidance = halfUnits == 0 ? (Fixed64)16 : Fixed64.Zero
             }
         };
         var neighborSteering = new NavSteering(TestWorld.Context);
+        ownerSteering.AvoidFactor = (Fixed64)10;
         ownerSteering.ApplyPathQuery(query, groupId: 7);
         neighborSteering.ApplyPathQuery(query, groupId: 7);
         ownerSteering.PrewarmMovementGroup(owner);
@@ -351,7 +374,9 @@ public class NavSteeringTests : IDisposable
             owner.GlobalId);
         Vector3d heading = ownerSteering.Simulate(owner, out _);
 
-        combined.Should().Be(Vector3d.Right * cohesion,
+        if (halfUnits == 0)
+            Assert.True(combined.Z.Abs() > Fixed64.Two);
+        combined.X.Should().Be(cohesion,
             "the regression requires group forces to oppose the selected path heading");
         heading.Should().Be(Vector3d.Left,
             "local group shaping must not reduce or erase a valid navigation direction's throttle");
@@ -703,6 +728,68 @@ public class NavSteeringTests : IDisposable
             Vector3d.Zero, Vector3d.Right, Fixed64.One, Fixed64.Eighth, Guid.Empty);
 
         force.Should().Be(Vector3d.Forward);
+    }
+
+    [Fact]
+    public void GuidedSpatialDodgeKeepsTheAcceptedTraceWhenRegistrationOrderChanges()
+    {
+        var trace = Run(lowerFirst: true);
+        Assert.True(trace[0].X > Fixed64.Zero && trace[0].Z > Fixed64.Zero);
+        Assert.Equal(trace, Run(lowerFirst: false));
+
+        static Vector3d[] Run(bool lowerFirst)
+        {
+            using var context = PathTestFactory.CreateContextWithGrid();
+            context.SetFrameRate(16);
+            Assert.True(context.World.TryGetGrid(Vector3d.Zero, out var grid));
+            Assert.NotNull(grid);
+            Assert.True(grid.Configuration.TryNormalize(out var binding));
+            var source = new VoxelIndex(4, 4, 4);
+            var end = new VoxelIndex(5, 4, 4);
+            var ground = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+            var map = new NavigationMapBuilder("lane", binding).AddCell(source, ground).AddCell(end, ground).Build();
+            var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+                new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+            GuidedPathTestScene.PublishMapAndPolicy(context, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+            context.LateSimulate();
+            var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Eighth, Fixed64.One, Fixed64.Half),
+                Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+            var start = GuidedPathTestScene.Anchor(binding, source);
+            var query = new PathQuery(new NavigationEndpoint(start, "lane"),
+                new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, end), "lane"), profile, policy.Key,
+                new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.AStar,
+                new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 128, 1024, 0), allowTransitions: false);
+
+            var root = start + Vector3d.Up * profile.Shape.RootToFootOffsetY;
+            var offset = Vector3d.Right * Fixed64.Quarter;
+            var lower = new Neighbor(root + offset, Fixed64.Eighth) { GlobalId = new Guid(1, 0, 0, new byte[8]) };
+            var higher = new Neighbor(root - offset, Fixed64.Eighth) { GlobalId = new Guid(256, 0, 0, new byte[8]) };
+            Assert.True(grid.TryAddVoxelOccupant(source, lowerFirst ? lower : higher));
+            Assert.True(grid.TryAddVoxelOccupant(source, lowerFirst ? higher : lower));
+
+            var actor = new TestNavigator(context);
+            actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, root, profile,
+                velocity: Vector3d.Right, globalId: new Guid(2, 0, 0, new byte[8]), modules: NavigatorModules.Steering);
+            try
+            {
+                actor.Steering!.BehaviorWeights = new() { Avoidance = Fixed64.One };
+                actor.ApplyGuidedTrekRequest(query);
+                var accepted = new Vector3d[3];
+                for (int i = 0; i < accepted.Length; i++)
+                {
+                    context.Simulate();
+                    actor.Simulate(Fixed64.Eighth);
+                    actor.AcceptPosition(actor.RequestedFramePosition);
+                    accepted[i] = actor.Position - root;
+                    context.LateSimulate();
+                }
+                return accepted;
+            }
+            finally
+            {
+                actor.Reset();
+            }
+        }
     }
 
     [Fact]

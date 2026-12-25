@@ -12,5 +12,5 @@ namespace Trailblazer.Navigation.Steering;
 /// <summary>Supplies permitted travel after sampling a leg and before proving its bounded target.</summary>
 internal interface IPlanarTravel
 {
-    Fixed64 GetDistance(Vector2d delta, Fixed64 length);
+    Fixed64 GetDistance(Vector2d delta, Fixed64 length, Vector2d original);
 }

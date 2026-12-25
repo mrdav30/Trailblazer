@@ -25,23 +25,17 @@ public partial class NavSteering : IRecordable
     /// <summary>
     /// Default body-radius multiplier for the group-neighbor search range.
     /// </summary>
-    protected static readonly Fixed64 DefaultGroupFactor = (Fixed64)10;
+    protected static readonly Fixed64 DefaultGroupFactor = LocalSteering.DefaultGroupFactor;
 
     /// <summary>
     /// Default body-radius multiplier for the avoidance search range.
     /// </summary>
-    protected static readonly Fixed64 DefaultAvoidFactor = (Fixed64)3;
+    protected static readonly Fixed64 DefaultAvoidFactor = LocalSteering.DefaultAvoidFactor;
 
     /// <summary>
     /// Default weights used for group-based steering calculations (separation, alignment, cohesion).
     /// </summary>
-    protected static readonly GroupBehaviorWeights DefaultBehaviorWeights = new()
-    {
-        Separation = (Fixed64)2,
-        Alignment = Fixed64.Half,
-        Cohesion = Fixed64.FromFraction(1, 5),
-        Avoidance = Fixed64.One
-    };
+    protected static readonly GroupBehaviorWeights DefaultBehaviorWeights = GroupBehaviorWeights.Default;
 
     /// <summary>
     /// Default world-space tolerance used when advancing between ordinary guide steps.

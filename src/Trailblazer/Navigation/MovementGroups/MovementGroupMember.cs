@@ -10,7 +10,7 @@ using FixedMathSharp;
 namespace Trailblazer.Navigation.MovementGroups;
 
 /// <summary>Tracks an agent's position, requested destination, and formation offset within a movement group.</summary>
-internal class MovementGroupMember
+internal sealed class MovementGroupMember
 {
     public Vector3d Position;
 
@@ -24,5 +24,24 @@ internal class MovementGroupMember
 
     public bool HasFormationOffset;
 
+    public bool LocalOnly;
+
     public long LastSeenFrame;
+
+    internal long LastScan;
+
+    private Vector3d _velocity;
+    private Vector3d _direction;
+
+    // Many observers see the same velocity during preparation. The value itself
+    // is the key because a direct host can commit again in the same frame.
+    internal Vector3d Direction(Vector3d velocity)
+    {
+        if (velocity != _velocity)
+        {
+            _direction = velocity.Normalized;
+            _velocity = velocity;
+        }
+        return _direction;
+    }
 }

@@ -1,4 +1,5 @@
 using System;
+using Chronicler;
 using FixedMathSharp;
 using FluentAssertions;
 using Trailblazer.Navigation;
@@ -11,6 +12,76 @@ namespace Trailblazer.Tests.Navigation;
 
 public sealed partial class Navigator2DTests
 {
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void LocalSteeringTuningRoundTripsWithItsOwner(bool memoryPack)
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        using var direct = new NavSteering2D(context, "plane", Guid.Parse("52b85b56-8126-4215-9234-5e91bcba4fe3"),
+            new NavigationMotionResult2D(host.Pose, NavigationSupportStatus.NotApplicable), host.NavigationProfile);
+        RoundTrip(direct, direct);
+        RoundTrip(host, host.Steering!);
+
+        void RoundTrip(IRecordable owner, NavSteering2D steering)
+        {
+            var weights = new GroupBehaviorWeights
+            {
+                Separation = Fixed64.Two,
+                Alignment = Fixed64.Quarter,
+                Cohesion = Fixed64.Half,
+                Avoidance = Fixed64.One
+            };
+            var defaults = SerializationUtility.SerializeRecord(owner, memoryPack);
+            steering.GroupFactor = (Fixed64)7;
+            steering.AvoidFactor = (Fixed64)4;
+            steering.BehaviorWeights = weights;
+            var tuned = SerializationUtility.SerializeRecord(owner, memoryPack);
+
+            SerializationUtility.PopulateRecord(owner, defaults, memoryPack);
+            Assert.Equal((Fixed64)10, steering.GroupFactor);
+            Assert.Equal((Fixed64)3, steering.AvoidFactor);
+            Assert.Equal(default(GroupBehaviorWeights), steering.BehaviorWeights);
+
+            SerializationUtility.PopulateRecord(owner, tuned, memoryPack);
+            Assert.Equal((Fixed64)7, steering.GroupFactor);
+            Assert.Equal((Fixed64)4, steering.AvoidFactor);
+            Assert.Equal(weights, steering.BehaviorWeights);
+        }
+    }
+
+    [Theory]
+    [InlineData("GroupFactor")]
+    [InlineData("AvoidFactor")]
+    public void NegativeLocalSteeringFactorPreservesLiveTuningAndPendingRequest(string member)
+    {
+        using var context = CreateScene(portal: false);
+        using var host = new Host(context, default, Fixed64.Quarter);
+        var steering = host.Steering!;
+        steering.GroupFactor = (Fixed64)7;
+        steering.AvoidFactor = (Fixed64)4;
+        var saved = SerializationUtility.SerializeRecord(host, false);
+        var invalid = SerializationUtility.SetPayloadValue(saved, false, Fixed64.FromRaw(-1), member);
+
+        steering.GroupFactor = Fixed64.Two;
+        steering.AvoidFactor = Fixed64.One;
+        var weights = new GroupBehaviorWeights { Avoidance = Fixed64.Half };
+        steering.BehaviorWeights = weights;
+        host.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        Assert.Equal(NavigationGuideStatus.Pending,
+            host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, PathAlgorithm.AStar, Budget));
+
+        Assert.Throws<InvalidOperationException>(() => SerializationUtility.PopulateRecord(host, invalid, false));
+        Assert.Equal(Fixed64.Two, steering.GroupFactor);
+        Assert.Equal(Fixed64.One, steering.AvoidFactor);
+        Assert.Equal(weights, steering.BehaviorWeights);
+        Assert.Equal(NavigationGuideStatus.Pending, host.GuidanceStatus);
+        Assert.Equal(1, context.Guides.Scheduler.RetainedRequestCount);
+    }
+
     [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK

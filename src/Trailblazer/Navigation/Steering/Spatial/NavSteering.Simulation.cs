@@ -406,12 +406,11 @@ public partial class NavSteering
         if (localSteering == Vector3d.Zero)
             return;
 
-        _targetDirection += localSteering;
-        // Local steering shapes a selected path heading; it does not own
-        // movement throttle or permission to erase that path indefinitely.
-        _targetDirection = _targetDirection == Vector3d.Zero
-            ? pathDirection
-            : _targetDirection.Normalized;
+        // Normalization can round a small forward component away. Only keep a
+        // heading that still makes forward progress at the actual output precision.
+        var adjusted = (pathDirection + localSteering).Normalized;
+        if (Vector3d.CompareProjection(adjusted, Vector3d.Zero, pathDirection) > 0)
+            _targetDirection = adjusted;
     }
 
     private bool ShouldArriveWithoutNavigationGuidance(Vector3d acceptedFoot) =>

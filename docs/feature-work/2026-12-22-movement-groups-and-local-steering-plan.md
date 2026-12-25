@@ -397,31 +397,83 @@ across the three builds.
 
 ## G4 — Share decisions and retain native geometry
 
-1. Start with the [spatial steering tests](../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs).
-   Drive the G2 encounter through public calls in both modes, then supply
-   the same accepted states and intended headings through route following.
-   Compare the local adjustment before route clearance. Verify one scan
-   per active evaluation and no change to lease or slot ownership. Exercise
-   a host that omits local steering entirely. Give top-down callers
-   independent group and avoidance controls. Preserve the spatial defaults.
-   Start planar avoidance as opt-in to protect existing replay trajectories.
-   Drive the same manual input past a neighbor with steering omitted,
-   installed but idle, then explicitly applied by the host. The first
-   two proposals must match. In the third, verify the host can apply
-   avoidance once with group forces disabled.
-2. Share neighbor eligibility, influence ranges, weighting and cancellation
-   rules where equivalent. Keep native vector math and body clearance.
-   Inspect spatial vertical separation and horizontal dodge behavior before
-   reusing it for ground, flying or swimming agents.
-3. Test separation, alignment, cohesion and avoidance separately, then
-   together. Cover opposing forces, stationary starts, zero weights,
-   very small speeds and exact overlap. A local force may shape a heading
-   without owning throttle or erasing valid progress indefinitely.
-4. Repeat [the spatial tie](issue-tracker.md#trb-issue-174) in both modes.
-   Reverse insertion order and compare accepted traces. Establish stable
-   tie selection and accumulation order. Preserve
-   intentional slot ordering and document any change to spatial ties.
-   Check that the first eligible candidate cannot hide a closer one.
+[Standalone steering and Navigator](../site/guides/NavSteering.md#movement-groups)
+now use the same force weights, range defaults and [local calculation](../../src/Trailblazer/Navigation/Steering/LocalSteering.cs).
+Spatial weights retain their defaults. Top-down weights start at zero.
+A host can opt into avoidance alone and can apply the adjustment to
+manual input explicitly. One resident scan covers both ranges. Each
+registered peer contributes once, even with multiple tickets. Reuse
+a member's direction only while its accepted velocity matches.
+
+- [Top-down](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.LocalSteering.cs)
+  checks the accepted map, layer and ticket. A regional member influences
+  its peers without moving their formation center. Allowing it to move
+  that center redirected an exact-goal peer toward a disconnected slot.
+  The standalone velocity overload, motor and host-driven controller
+  shape ordinary Solid legs. Keep the original step if a bend cannot
+  reduce the remaining distance or the waypoint is already in reach.
+  A fallback reuses the host's speed selection. Side-view, connectors,
+  actions and planar volume propulsion keep their existing rules.
+- [Spatial steering](../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs)
+  measures separation and approach in 3D and dodges horizontally, including
+  for swimmers and flyers. Reject a nonforward heading after normalization.
+  A one-unit raw forward component can round to zero beside a strong dodge.
+  Both modes keep distance then GUID ordering. Reversing two equal-distance
+  registrations preserved three accepted frames in each mode.
+- Two peers ahead at 1.2 billion world units previously pulled the observer
+  backwards and down. Average near a whole-unit origin to preserve ties
+  to even. [Formation centers](issue-tracker.md#trb-issue-177---formation-centers-saturate-far-from-the-origin)
+  need separate treatment because members can be far apart.
+  [Recreate planar records](../MIGRATION.md#enable-top-down-local-steering)
+  and prewarm group members in stable order after restore.
+
+### G4 replay and cost
+
+Repeat the [G1 gate](#gate-replay) against `5e60f9b3` with the G3 paired
+Windows x64 Release setup, 64 actors, Immediate A* and frames 3-16.
+Keep the same pinned dependencies. Compare accepted states separately
+from timing. The controller and direct top-down formation traces,
+ungrouped top-down trace and spatial zero-weight trace matched the
+baseline. Both spatial cases with avoidance enabled changed trajectories.
+
+- With proposals accepted unchanged, default spatial groups used 5.33%
+  more cycles across two six-trial launches. A four-launch comparison
+  before sharing the planar direction cache measured +5.75%. Forcing
+  every spatial actor to accept +1/8 along X each frame instead measured
+  -0.06% over four eight-trial launches and +0.23% on a final repeat
+  with the shared cache. Identical builds varied from
+  -1.92% to +1.65% in that control. The changed route matters to cost.
+  The 896-step block fell from 44,416 to 40,448 B. Repeat with
+  [candidate counts after G5](benchmark-signal-hardening-backlog.md#trb-benchmark-046---separate-spatial-crowd-density-from-steering-cost).
+- Sharing the spatial direction cache with top-down members saved 10.07%
+  of full-frame cycles over eight paired trials with all forces enabled.
+  The 16-frame trace matched the uncached version. In a separate
+  eight-trial comparison, enabling all four weights on top-down
+  Navigators raised the median actor step from 8.23 to 29.65 microseconds
+  (about 1.37 ms extra per frame for 64 actors). Both blocks allocated
+  40,448 B, including crossings. Direct top-down formation stayed at 0 B.
+  Tuning adds 48 B per planar session. Across 64 grouped actors, setup
+  through frame two allocated about 12-14 KiB more including the owner
+  index and reusable members.
+
+In a separate untimed replay the pose and heading hashes matched the
+timed builds. For frames 3-16 the default spatial group made 890 scans
+on both builds. Mean progress along X since spawn rose from 0.33 to 1.44
+units. The scans returned 19,395 then 25,461 residents, with 18,311 then
+24,555 eligible peer contributions. The ungrouped control returned
+4,054 then 4,052 residents across 896 scans.
+
+Standalone spatial peers and Navigator agreed on all 98,304 accepted
+positions over 384 frames in the four 64-actor combinations of A* and
+Flow with Immediate and Scheduled acquisition. Compare the same
+default-weight group, prepare everyone first and accept every proposal.
+Immediate and Scheduled A* finished with 63 and 62 arrivals respectively.
+Neither Flow run had an arrival. Use the G5 cases below to investigate.
+
+Windows and Linux passed both profiles on pinned sources. Release ran
+5,028 core and 265 adapter tests, ReleaseLean 4,796 and 242. Both
+assemblies met the raw coverage gate in every run. DocFX passed with
+warnings as errors and the assembled Pages check passed.
 
 ## G5 — Verify the adjusted route in both directions
 
@@ -441,6 +493,16 @@ All 64 finished at one center. With default group weights, only 7 of
 For Immediate A*, 55 actors overlapped a gatepost at least once. Use
 that contrast to isolate the effect of local steering. Keep endpoint
 contention in G6.
+
+**G4 comparison.** Replay Immediate spatial Navigators through frame 384
+with default weights and no physical rejection. A* arrivals rose from
+7 to 63. Of those, 62 occupied (16, 5). The count of actors whose
+accepted radius overlapped a gatepost fell from 55 to 34. Flow still
+had no arrivals. Overlap rose from 3 to 7 and no Flow actor moved after
+frame 80. Trace the first overlapping segment and the first missing Flow
+heading separately. Check the accepted position against the posts at
+X = 10, leaving the unit gap centered on Z = 5. Faster progress alone
+does not prove clearance.
 
 - Put a neighbor on one side of a narrow passage and a blocked cell on
   the other. Keep the original leg clear. Make the adjusted centerline

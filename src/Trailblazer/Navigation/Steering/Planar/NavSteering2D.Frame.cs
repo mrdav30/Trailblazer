@@ -27,7 +27,7 @@ public sealed partial class NavSteering2D
     /// <summary>Whether an accepted result or abort is due for this step.</summary>
     public bool HasPreparedStep { get; private set; }
 
-    internal bool SamplingGround { get; set; }
+    internal bool SamplingStep { get; set; }
 
     internal void BeginGroundStep(TrailblazerWorldContext context)
     {
@@ -45,22 +45,42 @@ public sealed partial class NavSteering2D
     /// <remarks>Call after Simulate. Zero travel can still expose an aiming direction or accept an
     /// occupied anchor. Supply current flight permission for Gas. For nonzero side-view platform
     /// travel, set carried and resolve that displacement yourself. Commit even when stationary.</remarks>
-    public Vector2d Simulate(Fixed64 maxDistance, bool canFly = false, bool carried = false)
+    public Vector2d Simulate(Fixed64 maxDistance, bool canFly = false, bool carried = false) =>
+        Simulate(maxDistance, Vector2d.Zero, canFly, carried);
+
+    /// <summary>Samples a guided leg with optional local steering on ordinary top-down Solid steps.</summary>
+    /// <remarks>Supply world units per second. A stationary actor follows the original leg.
+    /// Use the distance-only overload to omit local forces. Commit or abort either proposal once.</remarks>
+    public Vector2d Simulate(Fixed64 maxDistance, Vector2d velocity, bool canFly = false, bool carried = false)
     {
         EnsureIdle();
         ChronicleGuard.ThrowIfArgumentOutOfRange(maxDistance < Fixed64.Zero, actualValue: null, nameof(maxDistance));
         BeginStep();
-        return SampleStep(maxDistance, canFly, carried);
+        SamplingStep = true;
+        try
+        {
+            return SampleStep(maxDistance, canFly, carried, velocity);
+        }
+        catch
+        {
+            // A host body can fail while reading the resident scan. No target was issued.
+            ClearStep();
+            throw;
+        }
+        finally
+        {
+            SamplingStep = false;
+        }
     }
 
-    internal Vector2d SampleStep(Fixed64 maxDistance, bool canFly, bool carried)
+    internal Vector2d SampleStep(Fixed64 maxDistance, bool canFly, bool carried, Vector2d velocity)
     {
         AdvanceAcquisition();
         _target = Pose.Center;
         if (_actor.Medium == TraversalMedium.Solid)
         {
             if (HasSolidLeg)
-                _target = PrepareSolid(new DistanceLimit(maxDistance), carried);
+                _target = PrepareSolid(new DistanceLimit(maxDistance), carried, velocity);
         }
         else if (TrySampleVolume(AdmitsVolume(_actor.Medium, canFly), out var step, out var delta, out var length))
         {
@@ -75,7 +95,7 @@ public sealed partial class NavSteering2D
     {
         private readonly Fixed64 _limit;
         internal DistanceLimit(Fixed64 limit) => _limit = limit;
-        public Fixed64 GetDistance(Vector2d delta, Fixed64 length) => _limit;
+        public Fixed64 GetDistance(Vector2d delta, Fixed64 length, Vector2d original) => _limit;
     }
 
     /// <summary>Commits the accepted pose and support. A blocked step preserves the remaining route.</summary>

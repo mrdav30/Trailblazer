@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-046`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-047`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,7 +22,20 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-No active signals.
+### TRB-Benchmark-046 - Separate spatial crowd density from steering cost
+
+**P2, repeat after G5.** In the [G4 replay](2026-12-22-movement-groups-and-local-steering-plan.md#g4-replay-and-cost)
+against `5e60f9b3`, 64 spatial Navigators following their own proposals
+used 5.33% more cycles with default weights. Holding accepted movement
+fixed gave no clear difference. With the new headings the same 890 scans
+found 34% more eligible peers. Compare at matched density before tuning
+the calculation. More agents now reach the gate early.
+
+Repeat the Windows x64 Release gate with the same initial poses and
+then with identical accepted displacements. Count residents, eligible
+peers, clearance checks and completed steps per frame. Compare time
+per candidate and per accepted step. Keep the forward-progress check
+and exact registration evidence in both runs.
 
 ## Resolved Signals
 

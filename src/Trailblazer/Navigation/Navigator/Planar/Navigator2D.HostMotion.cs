@@ -66,7 +66,7 @@ public abstract partial class Navigator2D
         {
             var center = Pose.Center;
             _host.Carried = carried;
-            _host.Leg = _steering?.SampleStep(maxDistance, canFly, carried) ?? center;
+            _host.Leg = _steering?.SampleStep(maxDistance, canFly, carried, _host.Velocity) ?? center;
             var target = _host.Leg;
             if (_host.Displacement != null)
             {

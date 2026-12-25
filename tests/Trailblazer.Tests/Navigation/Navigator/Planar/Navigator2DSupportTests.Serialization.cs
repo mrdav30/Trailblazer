@@ -259,7 +259,7 @@ public sealed partial class Navigator2DSupportTests
 
         using var document = JsonDocument.Parse((string)SerializationUtility.SerializeRecord(host, useMemoryPack: false));
         var root = document.RootElement;
-        root.GetProperty("SchemaVersion").GetInt32().Should().Be(7);
+        root.GetProperty("SchemaVersion").GetInt32().Should().Be(8);
         root.GetProperty("Turning").GetProperty("PlanarTurnSchemaVersion").GetInt32().Should().Be(2);
         root.GetProperty("FaceMovement").GetBoolean().Should().BeTrue();
         var motor = root.GetProperty("Motor");

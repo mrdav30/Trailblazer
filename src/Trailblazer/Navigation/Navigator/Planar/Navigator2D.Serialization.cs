@@ -19,7 +19,7 @@ namespace Trailblazer.Navigation;
 public abstract partial class Navigator2D : IRecordable
 {
     private const string RecordKind = "Trailblazer.Navigator2D";
-    private const int RecordSchemaVersion = 7;
+    private const int RecordSchemaVersion = 8;
 
     /// <summary>Records accepted planar motion, turn intent and durable guidance, or populates a matching existing shell.</summary>
     /// <remarks>

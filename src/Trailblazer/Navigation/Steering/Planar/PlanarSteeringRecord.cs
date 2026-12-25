@@ -6,6 +6,7 @@
 //=======================================================================
 
 using Chronicler;
+using FixedMathSharp;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Steering;
@@ -18,6 +19,9 @@ internal struct PlanarSteeringRecord
     internal int? VisibilityPhase;
     internal string? AcceptedMap;
     internal NavigationAcquisitionMode AcquisitionMode;
+    internal Fixed64 GroupFactor;
+    internal Fixed64 AvoidFactor;
+    internal GroupBehaviorWeights BehaviorWeights;
     internal PlanarTrek? Trek;
 
     internal void LookOptions(IChronicler chronicler)
@@ -26,6 +30,9 @@ internal struct PlanarSteeringRecord
         RecordValues.Look(chronicler, ref AcquisitionMode, "AcquisitionMode", NavigationAcquisitionMode.Immediate);
         RecordValues.Look(chronicler, ref VisibilityInterval, "VisibilityInterval", 0);
         RecordValues.Look(chronicler, ref VisibilityPhase, "VisibilityPhase", null);
+        RecordValues.Look(chronicler, ref GroupFactor, "GroupFactor", LocalSteering.DefaultGroupFactor);
+        RecordValues.Look(chronicler, ref AvoidFactor, "AvoidFactor", LocalSteering.DefaultAvoidFactor);
+        RecordValues.Look(chronicler, ref BehaviorWeights, "BehaviorWeights", default);
         RecordNullableDeep.Look(chronicler, ref Trek, "Trek");
     }
 }

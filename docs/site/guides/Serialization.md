@@ -439,9 +439,11 @@ would leave the rest of the actor on a different journey.
    route reacquires under the saved policy. Scheduled actors can wait again.
    Keep resolving external movement during that wait.
 
-**Planar** — `Trailblazer.NavSteering2D` schema 1 saves the accepted pose,
-medium, layer binding, body profile, acquisition and visibility settings and an
-optional schema 3 trek. For a new session, the original map must be published at
+**Planar** — `Trailblazer.NavSteering2D` schema 2 saves the accepted pose,
+medium, layer binding, body profile, acquisition and visibility settings,
+local steering tuning and an optional schema 3 trek. Restore the host's own
+accepted velocity for the next `Simulate(distance, velocity)` call.
+For a new session, the original map must be published at
 construction. Match its binding, actor ID and profile. Restore the accepted
 sector and any referenced route addresses too. A session that already exists can
 continue across a retired sector once its route uses the new one. Use
@@ -454,14 +456,16 @@ the host's own vessel, including its accepted pose, profile and medium. Use the
 same actor when sampling the next heading. A fresh `new NavSteering(context)`
 can receive the checkpoint.
 
-Both records keep eligible group IDs. Membership rebuilds as actors resume.
+Both records keep eligible group IDs. To resume with the full group,
+[prewarm each member](NavSteering.md#keep-the-group-current) before the
+first sample. Otherwise membership rebuilds as actors resume.
 Tickets, leases, cursors, connector proofs and pending actions are transient.
 Save any host-side action effects separately and only complete a newly delivered
 instruction.
 
 ## Planar Navigator Records
 
-`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 7 for
+`Navigator2D` uses the record kind `Trailblazer.Navigator2D` and schema 8 for
 every profile. With Turning installed, it requires `FaceMovement` and one
 [`Turning` child](#standalone-planar-turns) at version 2. The matching body
 profile supplies the radius. With Motor installed, the `Motor` record uses the
@@ -494,6 +498,13 @@ intent as input after loading with matching tuning.
 Publish the world and restore the host body's accepted pose before populating
 the controller. For a saved posture, initialize the body and shell with that
 posture's envelope.
+
+With steering installed, the outer record saves the same
+[local steering settings](NavSteering.md#choose-the-influences) as a
+standalone planar session. Both restore `BehaviorWeights`, `GroupFactor`
+and `AvoidFactor` even without a trek. The defaults are zero weights and
+range factors 10 and 3. A negative factor rejects the record before replacing
+live tuning or releasing a pending request.
 
 The outer record preserves group and acquisition settings and durable
 destination intent. A ranged trek reacquires a reachable approach to its

@@ -192,6 +192,13 @@ public abstract partial class Navigator2D : IDisposable, ISteeringNeighbor2D
     /// <summary>Reports entry into a different committed cell, area, or medium.</summary>
     public event Action<NavigationCommittedCellState?>? CommittedCellChanged;
 
+    /// <summary>Refreshes the installed steering session's group slot before the next batch of local samples.</summary>
+    public void PrewarmMovementGroup()
+    {
+        EnsureIdle();
+        RequireSteering().RefreshMembership();
+    }
+
     /// <summary>Releases the current route and clears arrival and guidance status.</summary>
     public void CancelGuidance()
     {

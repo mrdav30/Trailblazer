@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Enable top-down local steering
+
+Rebuild hosts and adapters together. Top-down guidance keeps zero local
+weights by default. To opt into the spatial mix, set `BehaviorWeights` on
+`NavSteering2D` or `Navigator2D.Steering` to `GroupBehaviorWeights.Default`.
+For standalone steering, replace `Simulate(distance)` with
+`Simulate(distance, acceptedVelocity)` on guided Solid legs. Pass world units
+per second. If an old call passed an untyped `default` as the second
+argument, use `canFly: false` to select the distance-only overload.
+`PlanarMovement` and `Navigator2D` supply this velocity already.
+Keep manual adjustments [explicit](site/guides/NavSteering.md#apply-a-manual-adjustment-once).
+
+Upgrade lockstep peers together. Spatial guidance now keeps the original
+heading when local forces would turn it sideways or backwards. At large
+world coordinates, cohesion now averages nearby positions relative to a
+local origin so their sum can no longer saturate just because the group
+is far from zero. Regenerate affected replays. Spatial steering records
+retain their format. For both planar modes, [recreate older saves](#recreate-or-migrate-planar-navigator-saves)
+even if you leave the new weights at zero.
+
 ### Check steering registrations and group membership
 
 Use [FindNearestNeighbor](site/guides/NavSteering.md#find-a-nearby-actor)
@@ -15,7 +35,7 @@ position. Prewarm both actors after joining or a pause. Run group samples
 serially in a stable actor order before committing anyone's movement.
 Upgrade lockstep peers together and regenerate replays that depended on
 expired membership, different destination maps, duplicate contributions
-or replaced controller tickets. The record format is unchanged.
+or replaced controller tickets. The spatial record format is unchanged.
 
 ### Split spatial route input from neighbor discovery
 
@@ -114,7 +134,7 @@ facing behavior.
 Recreate [checkpoints](site/guides/Serialization.md) containing these records.
 Spatial Navigator requires schema 12, spatial motor and request records require
 version 1 and preset records use `SpeedSchema` 2. Planar Navigator uses version
-7, its trek version 3 and its motor version 18. Match planar presets to the
+8, its trek version 3 and its motor version 18. Match planar presets to the
 restore shell. To carry progress forward, read the old save with the old build,
 transfer host state and tuning, then capture a fresh checkpoint. Rebind
 selectors and target tracking in the host.
@@ -205,7 +225,7 @@ versions need no further schema change for the final turning fixes.
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Standalone turn      | Version 2 for the same dimension and mode, plus the host's accepted pose and clock.                                                                                 |
 | Spatial `Navigator`  | Controller version 12. A supplied `Turning` child must be version 2. A partial load can omit it.                                                                    |
-| Planar `Navigator2D` | Controller version 7 with the same installed modules. Supply `FaceMovement` and turn version 2 when Turning is installed, motor version 18 when Motor is installed. |
+| Planar `Navigator2D` | Controller version 8 with the same installed modules. Supply `FaceMovement` and turn version 2 when Turning is installed, motor version 18 when Motor is installed. |
 | Direct `NavMotor2D`  | Version 18. Save a separate turn only if the host uses one.                                                                                                         |
 
 Save after committing or aborting. A spatial Navigator now rejects a save during
@@ -304,13 +324,13 @@ A spatial action now stays live while waiting at its source, including at one
 tick per second. Cancelling from a traversal callback suppresses the cancelled
 instruction. Keep all peers on the same build for replay. Planar hosts can now
 [follow a route directly](site/guides/NavSteering.md) or inspect
-`Navigator2D.Steering`. Controller schemas are unchanged. Controller saves need
-no conversion. Spatial routes recheck visibility on resume, so budget for fresh
-acquisition even with unphased Immediate steering.
+`Navigator2D.Steering`. Spatial routes recheck visibility on resume, so budget
+for fresh acquisition even with unphased Immediate steering.
 
 For
 [standalone checkpoints](site/guides/Serialization.md#standalone-steering-records),
-use schema 1 for each dimension. Old standalone spatial settings records lack
+use schema 2 for planar and schema 1 for spatial steering.
+Old standalone spatial settings records lack
 actor and journey information and are rejected. Reapply the settings, resubmit
 the trek from the restored vessel and save a new checkpoint.
 
@@ -940,9 +960,16 @@ single-medium overloads keep their original routing scope.
 
 ### Recreate or migrate planar Navigator saves
 
-`Navigator2D` requires schema 7 and its optional `Trek` requires schema 3. The
-reader rejects older records, including shell schema 6 and trek schema 2, before
-changing the live controller. This applies to JSON and Standard MemoryPack.
+`Navigator2D` requires schema 8 and standalone `NavSteering2D` requires
+schema 2. The optional `Trek` remains at schema 3. Both readers reject older
+records, including controller schema 7 and standalone steering schema 1,
+before changing live state. This applies to JSON and Standard MemoryPack.
+
+When converting a record with steering, initialize `BehaviorWeights` to
+zero, `GroupFactor` to 10 and `AvoidFactor` to 3 to keep local steering off.
+For a standalone session, restore the accepted pose and profile, resubmit
+the trek and save a new checkpoint. Keep the host's velocity with its own
+state. Prewarm the group before resuming local steering.
 
 Keep a compatible older Trailblazer build available to open old saves. To
 restart from an old save on the current version, export the host state with that
@@ -1081,10 +1108,11 @@ allows a reachable approach inside a positive range. Omit the argument or pass
 zero for exact arrival at the resolved endpoint.
 
 Re-record spatial Navigator schema 9 and standalone query or trek records from
-before this change. Spatial Navigator uses schema 12, spatial queries and
-sessions use schema 2, and the planar Navigator uses schema 7 with trek
-schema 3. Spatial Navigator schemas 11 and earlier and retired query or trek
-schemas reject before population.
+before this change. The current spatial Navigator uses schema 12, spatial
+queries and sessions use schema 2, and the
+[planar Navigator](#recreate-or-migrate-planar-navigator-saves) uses schema 8
+with trek schema 3. Spatial Navigator schemas 11 and earlier and retired
+query or trek schemas reject before population.
 
 ### Shared diagnostics extraction
 

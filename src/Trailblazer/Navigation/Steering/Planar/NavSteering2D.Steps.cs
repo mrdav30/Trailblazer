@@ -17,11 +17,11 @@ public sealed partial class NavSteering2D
     internal bool HasIntent => _hasIntent;
     internal bool HasSolidLeg => _guide.HasValue && !_heldTransition.HasValue;
 
-    internal Vector2d PrepareSolid<T>(T travel, bool carried) where T : struct, IPlanarTravel
+    internal Vector2d PrepareSolid<T>(T travel, bool carried, Vector2d velocity) where T : struct, IPlanarTravel
     {
         var guide = _guide!.Value;
         if (_binding.Mode == NavigationMode2D.TopDown)
-            return PrepareGuidedCenter(new NavigationTopDownGuideLease(guide), travel, out _mayAdvance);
+            return PrepareGuidedCenter(new NavigationTopDownGuideLease(guide), travel, velocity, out _mayAdvance);
 
         if (carried)
         {
@@ -32,7 +32,7 @@ public sealed partial class NavSteering2D
         return target;
     }
 
-    private Vector2d PrepareGuidedCenter<T>(NavigationTopDownGuideLease guide, T travel, out bool mayAdvance)
+    private Vector2d PrepareGuidedCenter<T>(NavigationTopDownGuideLease guide, T travel, Vector2d velocity, out bool mayAdvance)
         where T : struct, IPlanarTravel
     {
         mayAdvance = false;
@@ -64,7 +64,7 @@ public sealed partial class NavSteering2D
                 return waypoint;
             }
         }
-        if (!TryGetStepTarget(waypoint, travel, out Vector2d target, out _, out var heading))
+        if (!TryGetStepTarget(waypoint, travel, out Vector2d target, out _, out var heading, velocity))
         {
             GuidanceStatus = NavigationGuideStatus.CostOverflow;
             return Pose.Center;
@@ -106,14 +106,29 @@ public sealed partial class NavSteering2D
     }
 
     private bool TryGetStepTarget<T>(Vector2d waypoint, T travel, out Vector2d target,
-        out Fixed64 distance, out Vector2d delta) where T : struct, IPlanarTravel
+        out Fixed64 distance, out Vector2d delta, Vector2d velocity = default) where T : struct, IPlanarTravel
     {
         target = Pose.Center;
         distance = default;
         if (!TryMeasureLeg(waypoint, out delta, out Fixed64 length))
             return false;
-        distance = travel.GetDistance(delta, length);
-        target = Pose.Center + PlanarMotion.LimitStep(delta, length, distance);
+        var original = delta;
+        if (!_requiresConnector && velocity != Vector2d.Zero
+            && (BehaviorWeights.Avoidance != Fixed64.Zero || BehaviorWeights.HasGroupForces))
+            delta = AdjustLeg(delta, length, velocity);
+        distance = travel.GetDistance(delta, length, original);
+        var step = PlanarMotion.LimitStep(delta, length, distance);
+        if (delta != original)
+        {
+            // A positive projection alone can still increase the distance on a short leg.
+            if (distance < length && PlanarMotion.TryAdvance(Pose.Center, original, step, out target))
+                return true;
+
+            delta = original;
+            distance = travel.GetDistance(delta, length, original);
+            step = PlanarMotion.LimitStep(delta, length, distance);
+        }
+        target = Pose.Center + step;
         return true;
     }
 

@@ -29,6 +29,9 @@ internal static class PlanarMotion
         point == start || point == end || new FixedSegment2d(start, end)
             .TryGetUniqueIntersection(new FixedSegment2d(point, point), out _);
 
+    internal static bool TryAdvance(Vector2d center, Vector2d leg, Vector2d step, out Vector2d target) =>
+        Vector2d.TryAdd(center, step, out target) && Vector2d.CompareMagnitudeSquared(leg - step, leg) < 0;
+
     internal static Vector2d LimitRoundedStep(Vector2d step, Fixed64 distance)
     {
         if (Vector2d.CompareMagnitudeSquared(step, new Vector2d(distance, Fixed64.Zero)) > 0)

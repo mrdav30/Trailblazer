@@ -47,29 +47,14 @@ public partial class NavSteering
 
         var context = ResolveContext();
         Fixed64 groupRadius = GroupRange(context, id, radius);
-        Fixed64 avoidRadius = BehaviorWeights.Avoidance == Fixed64.Zero ? Fixed64.Zero : radius * AvoidFactor;
+        Fixed64 avoidRadius = LocalSteering.AvoidRange(radius, AvoidFactor, BehaviorWeights.Avoidance);
         var nearest = new NearestNeighbor<ISteeringNeighbor>(avoidRadius);
         Vector3d groupForce = ScanNeighbors(context, position, id, groupRadius, avoidRadius, ref nearest);
         if (nearest.Body == null)
             return groupForce;
 
-        Vector3d dir = nearest.Body.Position - position;
-        bool dodgeLeft = Vector3d.Dot(velocity, dir) >= Fixed64.Zero;
-        Vector3d unit = dir.Normalized;
-        // Rotating a horizontal unit vector preserves its length. For a peer
-        // above or below us the horizontal projection needs its own normalization.
-        Vector3d horizontal = dir.Y == Fixed64.Zero ? unit : new Vector3d(dir.X, Fixed64.Zero, dir.Z).Normalized;
-        Vector3d perp = dodgeLeft
-            ? new(-horizontal.Z, Fixed64.Zero, horizontal.X)
-            : new(horizontal.Z, Fixed64.Zero, -horizontal.X);
-
-        // Direct approaches have more influence than near misses.
-        Fixed64 dynamicAvoidWeight = Vector3d.Dot(velocity.Normalized, unit);
-        Fixed64 totalAvoidWeight = BehaviorWeights.Avoidance * dynamicAvoidWeight;
-        Vector3d avoidance = perp
-            * ((radius + nearest.Body.Radius) / FixedMath.Sqrt(nearest.DistanceSquared))
-            * totalAvoidWeight;
-        return groupForce + avoidance;
+        return groupForce + LocalSteering.Dodge(velocity, nearest.Body.Position - position, nearest.DistanceSquared,
+            radius + nearest.Body.Radius, BehaviorWeights.Avoidance);
     }
 
     /// <summary>Finds the nearest registered spatial body strictly inside a local world-space range.</summary>
@@ -90,8 +75,7 @@ public partial class NavSteering
 
     private Fixed64 GroupRange(TrailblazerWorldContext context, Guid id, Fixed64 radius) =>
         IsInGroup && ShouldMove && GroupFactor > Fixed64.Zero
-        && (BehaviorWeights.Separation != Fixed64.Zero || BehaviorWeights.Alignment != Fixed64.Zero
-            || BehaviorWeights.Cohesion != Fixed64.Zero)
+        && BehaviorWeights.HasGroupForces
         && context.Navigation.MovementGroups.IsCurrentMember(_movementGroupSession, id,
             _requestedDestination, context.FrameCount, _currentQuery.GetValueOrDefault().End.MapId)
         ? radius * GroupFactor : Fixed64.Zero;
@@ -109,10 +93,7 @@ public partial class NavSteering
         Fixed64 inverseRange = groupRadius == Fixed64.Zero ? Fixed64.Zero : Fixed64.One / groupRadius;
         Fixed64 groupRadiusSq = groupRadius * groupRadius;
 
-        Vector3d separation = Vector3d.Zero;
-        Vector3d alignment = Vector3d.Zero;
-        Vector3d cohesionCM = Vector3d.Zero;
-        int groupCount = 0;
+        var forces = new LocalSteering(position);
 
         // Independent agents continue to steer around each other when terrain overlays change.
         using var workspace = NeighborScan<ISteeringNeighbor>.Rent();
@@ -141,25 +122,19 @@ public partial class NavSteering
             if (distSq <= Fixed64.Epsilon)
                 continue;
 
-            var member = distSq < groupRadiusSq
+            var peer = distSq < groupRadiusSq
                 ? groups.FindNeighbor(_movementGroupSession, otherId, _requestedDestination, currentFrame, destinationMapId)
                 : null;
             bool closer = nearest.WouldSelect(otherId, distSq);
-            if (member == null && !closer)
+            if (peer == null && !closer)
                 continue;
             if (other is Navigator navigator && !navigator.Occupancy.OwnsRegistration(context.World))
                 continue;
 
-            if (member is SpatialMovementGroupMember peer && peer.LastScan != scan)
+            if (peer != null && peer.LastScan != scan)
             {
                 peer.LastScan = scan;
-                groupCount++;
-                Fixed64 distance = FixedMath.Sqrt(distSq);
-                Vector3d normal = offset * (Fixed64.One / distance);
-                Fixed64 push = (groupRadius - distance) * inverseRange;
-                separation -= normal * push;
-                alignment += peer.Direction(other.Velocity);
-                cohesionCM += otherPosition;
+                forces.Add(otherPosition, offset, distSq, peer.Direction(other.Velocity), groupRadius, inverseRange);
             }
 
             if (closer)
@@ -169,12 +144,7 @@ public partial class NavSteering
             }
         }
 
-        if (groupCount == 0)
-            return Vector3d.Zero;
-
-        return separation * BehaviorWeights.Separation
-            + (alignment / groupCount).Normalized * BehaviorWeights.Alignment
-            + (cohesionCM / groupCount - position).Normalized * BehaviorWeights.Cohesion;
+        return forces.Force(position, BehaviorWeights);
     }
 
     #endregion

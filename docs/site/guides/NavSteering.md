@@ -56,7 +56,7 @@ Use the same calls on a controller's installed `Steering` module. Query
 before anyone commits the next move. The result is a live body, so read its
 position and velocity now. A null result cannot prove a path is clear.
 Neither query changes the heading, reserves a cell or moves the actor.
-Top-down guidance still follows its route without automatic avoidance.
+To let the cart steer around traffic, [enable local steering](#movement-groups).
 
 | Who can see whom? | What to register for a standalone actor |
 | --- | --- |
@@ -594,45 +594,94 @@ Relevant changes reacquire; unrelated changes can reuse the cached payload.
 
 ## Movement Groups
 
-For a spatial vehicle with its own motor, call
-`steering.ComputeCombinedSteering(position, velocity, velocity.Magnitude, radius, id)`
-to avoid registered neighbors without a route. A nonpositive speed disables
-all local forces. Guided steering already includes this adjustment in
-`Simulate`. Applying it again would scan twice and double the influence.
+The cart can dodge the nearest [registered neighbor](#find-a-nearby-actor)
+without joining a group. Top-down steering starts with all four weights at
+zero. To enable avoidance alone on an existing standalone `NavSteering2D`
+session, set its weights once and pass the cart's last **accepted velocity**
+in world units per second when sampling the route.
 
-For separation, alignment and cohesion, give the actors active treks with
-the same group ID, destination position and destination map ID. An omitted
-map matches only another omitted map. [Register the bodies](#find-a-nearby-actor)
-that other actors should see. A body occupying multiple voxels contributes
-once. An actor outside the group can still be avoided.
+```csharp
+// Setup
+planar.BehaviorWeights = new GroupBehaviorWeights { Avoidance = Fixed64.One };
 
-Within one context, prewarm and sample spatial groups serially in a
-stable actor order. Do not launch another sample from a body getter.
-Call `PrewarmMovementGroup` for **everyone** before the first sample or
-after rejoining. This keeps the first actor from sampling an incomplete
-group. Both actors need membership from this frame or the previous one.
-`Simulate` refreshes it during movement. If you skip that call, prewarm each
-frame. `ComputeCombinedSteering` never refreshes an expired slot.
+// During the fixed step, with a quarter unit of travel available
+Vector2d target = planar.Simulate(Fixed64.Quarter, acceptedVelocity);
+```
 
-`GroupFactor` and `AvoidFactor` are non-negative multipliers of the agent's body
-radius, not world-space distances. Their defaults are 10 and 3 respectively.
-Both can be changed at runtime; assigning a negative value throws
-`ArgumentOutOfRangeException` and preserves the previous value. Values are never
-silently clamped.
+Resolve that center and call `LateSimulate` with the accepted result as
+[usual](#drive-a-top-down-vehicle). The distance-only overload skips local
+forces. `PlanarMovement.Simulate` and `Navigator2D` supply velocity themselves,
+including when the controller uses host propulsion. Set the same weights
+on `navigator.Steering` when steering is installed.
 
-Zero `GroupFactor` disables separation, alignment, and cohesion forces without
-disabling avoidance or leaving the movement group. Zero `AvoidFactor` disables
-avoidance without disabling group forces. Ungrouped agents scan only their
-avoidance range. If calling `ComputeCombinedSteering(...)` directly, supply a
-non-negative world-space body radius. Zero produces no local steering force.
-A negative radius throws even when speed is zero.
+Automatic planar adjustment applies to ordinary top-down Solid legs. A
+stopped cart starts along the original leg, including after a blocked move.
+Connectors, actions, swimming, flight and side-view steps keep their own
+guidance. `PreparedHeading` includes any adjustment and retains the leg's
+distance limit. `SelectGuidedSpeed` still receives the original leg vector.
 
-One resident scan covers the largest active range. Setting all local
-weights to zero skips discovery and preserves formation targeting.
+### Choose the influences
+
+Assign `GroupBehaviorWeights.Default` to use the spatial mix in either mode.
+Assign `default` to disable all four influences while keeping formation targets.
+
+| Weight | Spatial default | Effect |
+| --- | --- | --- |
+| `Separation` | 2 | Steer away from nearby group members. |
+| `Alignment` | ½ | Follow their average direction of travel. |
+| `Cohesion` | ⅕ | Steer toward their average position. |
+| `Avoidance` | 1 | Dodge the nearest eligible body, including one outside the group. |
+
+`GroupFactor` and `AvoidFactor` set the two search ranges in body radii.
+Their defaults are 10 and 3. Zero disables that range independently. A
+negative assignment throws `ArgumentOutOfRangeException` and preserves the
+previous value. Spatial steering measures the full 3D distance and approach
+but dodges horizontally. Top-down steering uses the actor's plane.
+
+### Apply a manual adjustment once
+
+Manual input is unchanged even with steering installed. To shape your own
+input, sample once before committing any actor, then combine the returned
+adjustment with your intended direction and choose the throttle yourself.
+These calls need no route.
+
+- **Top-down** — `planar.ComputeCombinedSteering(velocity, velocity.Magnitude)`.
+  Side-view returns zero.
+- **Spatial** — `spatial.ComputeCombinedSteering(position, velocity, velocity.Magnitude, radius, id)`.
+  Supply the accepted world position and body radius. Zero radius gives no
+  force. A negative radius throws even at rest.
+
+Use accepted world velocity in both cases. Nonpositive speed suppresses all
+forces. Adding the adjustment again to a guided step that already includes
+it would scan twice and double the influence.
+
+### Keep the group current
+
+For separation, alignment and cohesion, give actors active treks with the
+same group ID, destination position and destination map ID. An omitted
+spatial map matches only another omitted map. Register the bodies that other
+actors should see. A body occupying multiple voxels contributes once. A
+member with its own weights disabled can still influence its peers.
+
+Prewarm **everyone** before the first group sample and after loading,
+pausing or rejoining. Call `PrewarmMovementGroup()` on either Navigator
+with steering installed or on standalone `NavSteering2D`. Standalone spatial
+steering takes `PrewarmMovementGroup(vessel)`. Both actors need membership
+from this frame or the previous one. Ordinary movement refreshes membership.
+If you skip it, prewarm each frame. `ComputeCombinedSteering` never refreshes
+an expired slot.
+
+Within one context, prewarm and sample serially in a stable actor order.
+Finish preparing everyone before committing any movement. Do not launch
+another sample from a body getter.
+
+One resident scan covers the largest active range. Zero weights skip discovery.
 The scan reuses temporary storage that can grow for denser crowds. It
 doesn't truncate the list to a fixed number of neighbors. GridForge can
 refuse registration in a full voxel. Always check a host registration's
 result and resolve physical contact independently.
+
+### Check what the route guarantees
 
 When two walkers approach a narrow gate, a clear line to the shared goal
 can still put a walker’s shoulder through a post if it aims off to one side.
@@ -648,15 +697,17 @@ at the same goal, so hosts still resolve collisions and spacing. A direct
 check covers the chosen leg before any local forces or physical deflections.
 
 Groups preserve each actor's arrival region, medium changes and actions.
-Call `PrewarmMovementGroup(...)` after loading to restore membership early,
-or let it rebuild on the next sample.
+Top-down actors with an arrival radius can influence peers through local
+forces. They keep their own region and stay out of the formation center,
+so joining the group cannot move an exact-goal peer into a different cell.
 
-Group and avoidance forces shape direction, not movement throttle. A nonzero
-combined result is normalized back to a heading. If local shaping exactly
-cancels the selected path direction, steering retains that path direction so a
-stable formation cannot erase valid guidance indefinitely. Destination
-deceleration remains responsible for reducing the requested movement magnitude;
-the host still decides which motion is physically accepted.
+In both modes, if the adjusted heading would cancel the selected direction,
+point sideways or send the actor backwards, guidance keeps the original
+direction. A top-down cart also takes the straight step if it can reach
+the waypoint this frame or if the bend would leave it just as far away
+or farther. Speed control still owns the travel budget. A local adjustment
+alone guarantees neither a clear route nor a distinct arrival position.
+Resolve collisions and commit the movement the host actually accepted.
 
 ## Common Mistakes
 

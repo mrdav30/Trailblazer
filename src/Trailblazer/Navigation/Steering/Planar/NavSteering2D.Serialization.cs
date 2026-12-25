@@ -23,7 +23,7 @@ public sealed partial class NavSteering2D : IRecordable
         EnsureIdle();
         bool loading = chronicler.Mode == SerializationMode.Loading;
         var epoch = (_context.FrameCount, _context.ClockLifetime, _context.WorldResetCount);
-        _actor.RecordShell(chronicler, loading, "Trailblazer.NavSteering2D", 1);
+        _actor.RecordShell(chronicler, loading, "Trailblazer.NavSteering2D", 2);
         var center = Pose.Center;
         var angle = Pose.RotationRadians;
         RecordValues.Look(chronicler, ref center, "Center", Vector2d.Zero);
@@ -54,6 +54,9 @@ public sealed partial class NavSteering2D : IRecordable
         AcquisitionMode = AcquisitionMode,
         VisibilityInterval = _visibilityInterval,
         VisibilityPhase = _visibilityPhase,
+        GroupFactor = GroupFactor,
+        AvoidFactor = AvoidFactor,
+        BehaviorWeights = BehaviorWeights,
         Trek = CaptureTrek(cell)
     };
 
@@ -64,6 +67,8 @@ public sealed partial class NavSteering2D : IRecordable
             message: "Serialized Navigator2D medium is outside its configured profile.");
         ChronicleGuard.ThrowIfTrue(frame.AcquisitionMode != NavigationAcquisitionMode.Immediate
             & frame.AcquisitionMode != NavigationAcquisitionMode.Scheduled, message: "Serialized Navigator2D acquisition mode is invalid.");
+        ChronicleGuard.ThrowIfTrue(frame.GroupFactor < Fixed64.Zero || frame.AvoidFactor < Fixed64.Zero,
+            message: "Serialized steering range factors must be non-negative.");
         NavigationFramePhase.ValidateConfiguration(frame.VisibilityInterval, frame.VisibilityPhase);
         if (frame.Trek is PlanarTrek trek)
         {

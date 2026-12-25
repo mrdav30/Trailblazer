@@ -20,6 +20,10 @@ reads accepted velocity from an `ISteer` host. To
 [discover nearby actors](../guides/NavSteering.md#find-a-nearby-actor),
 register an `ISteeringNeighbor` for spatial movement or an
 `ISteeringNeighbor2D` for top-down movement. Controllers already manage occupancy.
+Use [local steering](../guides/NavSteering.md#movement-groups) for avoidance
+or group movement. Top-down sessions start with zero weights. Assign
+`GroupBehaviorWeights.Default` to use the spatial mix.
+
 [Pair a motor with steering](../guides/NavMotor.md#follow-a-guide-with-independent-modules)
 through `PlanarMovement.Simulate` or a spatial approach target. Use
 `MotionAcceptance.Classify` or a controller’s `LastStepOutcome` to distinguish

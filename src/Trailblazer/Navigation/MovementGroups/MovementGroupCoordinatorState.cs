@@ -22,20 +22,15 @@ internal sealed class MovementGroupCoordinatorState
     private const int MovementGroupHistoryFrames = 1;
 
     private readonly TrailblazerWorldContext _context;
-    private readonly bool _planar;
 
     private readonly SwiftDictionary<int, MovementGroupState> _movementGroups = new();
 
-    // Formation-only hosts need no owner index. Read the live session's slot
-    // so scans use the same destination and age as formation selection.
+    // Index every identified member, even when only its peers enable local forces.
+    // Read the live slot so both decisions use the same destination and age.
     private SwiftDictionary<Guid, MovementGroupSession>? _membersByOwner;
     private long _scan;
 
-    internal MovementGroupCoordinatorState(TrailblazerWorldContext context, bool planar = false)
-    {
-        _context = context;
-        _planar = planar;
-    }
+    internal MovementGroupCoordinatorState(TrailblazerWorldContext context) => _context = context;
 
     private long FrameCount => _context.FrameCount;
 
@@ -72,7 +67,8 @@ internal sealed class MovementGroupCoordinatorState
         Fixed64 radius,
         bool resetFormationOffset = false,
         string? destinationMapId = null,
-        bool keepFormationGoal = false)
+        bool keepFormationGoal = false,
+        bool localOnly = false)
     {
         if (session.GroupId < 0)
             return new(MovementGroupTravelMode.None, requestedDestination);
@@ -90,6 +86,12 @@ internal sealed class MovementGroupCoordinatorState
         self.LastSeenFrame = FrameCount;
         if (session.HasOwnerId)
             (_membersByOwner ??= new())[session.OwnerId] = session;
+
+        // A top-down regional trek can contribute to local steering without
+        // displacing an exact-goal peer into a different formation cell.
+        self.LocalOnly = localOnly;
+        if (localOnly)
+            return default;
 
         // A planar actor keeps its chosen goal but still publishes its pose for peers.
         // While continuously present, it overlapped every current peer on one of
@@ -213,10 +215,9 @@ internal sealed class MovementGroupCoordinatorState
         if (TryGetMember(session, group, out var self))
             return self;
 
-        self = session.Member ??= _planar ? new MovementGroupMember() : new SpatialMovementGroupMember();
+        self = session.Member ??= new MovementGroupMember();
         self.HasFormationOffset = false;
-        if (self is SpatialMovementGroupMember spatial)
-            spatial.LastScan = 0;
+        self.LastScan = 0;
         session.GroupIndex = group.Members.Add(self);
         return self;
     }
@@ -233,7 +234,7 @@ internal sealed class MovementGroupCoordinatorState
     {
         foreach (MovementGroupMember member in group.Members)
         {
-            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
+            if (member == previous || member.LocalOnly || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
                 continue;
 
             groupCenter += member.Position;
@@ -262,7 +263,7 @@ internal sealed class MovementGroupCoordinatorState
 
         foreach (MovementGroupMember member in group.Members)
         {
-            if (member == previous || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
+            if (member == previous || member.LocalOnly || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
                 continue;
 
             Vector3d formationOffset = member.Position - groupCenter;

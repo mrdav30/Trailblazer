@@ -60,6 +60,9 @@ public sealed partial class NavSteering2D
     {
         Pose = pose;
         AcquisitionMode = frame.AcquisitionMode;
+        _groupFactor = frame.GroupFactor;
+        _avoidFactor = frame.AvoidFactor;
+        BehaviorWeights = frame.BehaviorWeights;
         _visibilityInterval = frame.VisibilityInterval;
         _visibilityPhase = frame.VisibilityPhase;
         if (frame.Trek is PlanarTrek restored)

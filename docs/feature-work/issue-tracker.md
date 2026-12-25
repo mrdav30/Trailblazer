@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-177`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-178`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,20 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-No open issues.
+### TRB-Issue-177 - Formation centers saturate far from the origin
+
+**P2, confirmed on `5e60f9b3`, Windows x64 Release.** In
+[the coordinator fixture](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs),
+call `UpdateTarget` in order for two new group-5 sessions. Use radius 1,
+positions (X, 0, 0) and (X + 2, 0, 0), and destination (X + 10, 0, 0).
+At X = 0 the second target is `Formation` at X + 11. At X = 1,200,000,000
+the same pair gets `GroupIndividual` instead. Adding the two absolute
+positions saturates before division, inflating the apparent spread.
+
+Check [TryGetFormationMetrics](../../src/Trailblazer/Navigation/MovementGroups/MovementGroupCoordinatorState.cs)
+for both preview and admission. Preserve rounding, frozen slots and
+insertion order. Cover widely separated peers as well as translated
+clusters. G4's local cohesion fix applies only to nearby bodies.
 
 ## Resolved Issues
 

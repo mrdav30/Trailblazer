@@ -29,19 +29,30 @@ public sealed partial class NavSteering2D
     {
         EnsureLive();
         ChronicleGuard.ThrowIfArgumentOutOfRange(range < Fixed64.Zero, null, nameof(range));
+        var nearest = new NearestNeighbor<ISteeringNeighbor2D>(range);
+        ScanNeighbors(range, Fixed64.Zero, ref nearest);
+        return nearest.Body;
+    }
+
+    private Vector2d ScanNeighbors(Fixed64 range, Fixed64 groupRange, ref NearestNeighbor<ISteeringNeighbor2D> nearest)
+    {
         if (range == Fixed64.Zero || _binding.Mode != NavigationMode2D.TopDown)
-            return null;
+            return default;
 
         var graph = _context.Pathing.NavigationGraphStore.Current;
         if (!graph.TryGetMap(CurrentMapId, out var map)
             || !NavigationPlanarWork.TryGetControllerLayer(map, _binding, out var layer)
             || (CurrentMapId == _mapId && layer != _binding))
-            return null;
+            return default;
 
         // An embedding can lie on a shared face. Select the baked layer from its interior.
         map.Map.GridBinding.TryGetCellPrism(new VoxelIndex(0, layer.LayerIndex, 0), out var prism);
         var center = Pose.Center;
-        var nearest = new NearestNeighbor<ISteeringNeighbor2D>(range);
+        var origin = new Vector3d(center.X, layer.EmbeddingY, center.Y);
+        var squaredRange = groupRange * groupRange;
+        long scan = groupRange > Fixed64.Zero ? _groupCoordinator!.BeginScan() : 0;
+        Fixed64 inverseRange = groupRange > Fixed64.Zero ? Fixed64.One / groupRange : Fixed64.Zero;
+        var forces = new LocalSteering(origin);
         using var workspace = NeighborScan<ISteeringNeighbor2D>.Rent();
         var bodies = workspace.Bodies;
         GridScanManager.Resident.ScanRadiusInto(_context.World, center, range, bodies, workspace.Scratch, prism.Center.Y);
@@ -53,14 +64,31 @@ public sealed partial class NavSteering2D
 
             Vector3d position = body.Position;
             Fixed64 distanceSquared = (position.ToVector2d() - center).MagnitudeSquared;
-            if (distanceSquared <= Fixed64.Epsilon || !nearest.WouldSelect(body.GlobalId, distanceSquared)
-                || !IsRegistered(body, position, map, layer))
+            if (distanceSquared <= Fixed64.Epsilon)
                 continue;
 
-            nearest.Body = body;
-            nearest.DistanceSquared = distanceSquared;
+            var peer = distanceSquared < squaredRange
+                ? _groupCoordinator!.FindNeighbor(_groupSession!, body.GlobalId,
+                    _groupSession!.Member!.RequestedDestination, _context.FrameCount)
+                : null;
+            bool closer = nearest.WouldSelect(body.GlobalId, distanceSquared);
+            if ((peer == null && !closer) || !IsRegistered(body, position, map, layer))
+                continue;
+
+            if (peer != null && peer.LastScan != scan)
+            {
+                peer.LastScan = scan;
+                forces.Add(position, position - origin, distanceSquared, peer.Direction(Horizontal(body.Velocity)),
+                    groupRange, inverseRange);
+            }
+
+            if (closer)
+            {
+                nearest.Body = body;
+                nearest.DistanceSquared = distanceSquared;
+            }
         }
-        return nearest.Body;
+        return forces.Force(origin, BehaviorWeights).ToVector2d();
     }
 
     private bool IsRegistered(ISteeringNeighbor2D body, Vector3d position,

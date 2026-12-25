@@ -21,10 +21,25 @@ public sealed partial class NavSteering2D
     /// <summary>Gets the current movement group ID, or -1 outside a group.</summary>
     public int MovementGroupId => _hasIntent ? _trek.MovementGroupId : -1;
 
+    /// <summary>Publishes the current top-down group slot without sampling or advancing guidance.</summary>
+    /// <remarks>After loading or pausing, prewarm every member before anyone samples local forces.
+    /// Use Navigator2D.PrewarmMovementGroup for an installed session.</remarks>
+    public void PrewarmMovementGroup()
+    {
+        EnsureIdle();
+        RefreshMembership();
+    }
+
+    internal void RefreshMembership()
+    {
+        if (MovementGroupId >= 0)
+            UpdateGroup(_trek);
+    }
+
     private MovementGroupTarget UpdateGroup(in PlanarTrek trek, bool preview = false)
     {
-        // A formation offset cannot replace the target that defines a requested arrival region.
-        if (trek.MovementGroupId < 0 || trek.Range.HasValue
+        // A region still participates in local forces. Never preview or adopt an offset for it.
+        if (trek.MovementGroupId < 0 || (preview && trek.Range.HasValue)
             || !_context.Pathing.TryGetTopDownCenter(trek.Destination, _binding, out Vector2d center))
             return default;
 
@@ -46,8 +61,10 @@ public sealed partial class NavSteering2D
         _groupCoordinator ??= navigation.GetPlanarMovementGroups(_context, trek.Destination.MapId);
         _groupSession ??= new MovementGroupSession();
         _groupSession.GroupId = trek.MovementGroupId;
+        // An actor can influence a peer even with all of its own weights disabled.
+        _groupSession.OwnerId = GlobalId;
         return _groupCoordinator.UpdateTarget(_groupSession, destination, position, NavigationProfile.Radius,
-            keepFormationGoal: _formationGoalChosen);
+            keepFormationGoal: _formationGoalChosen, localOnly: trek.Range.HasValue);
     }
 
     private bool TryResolveFormation(in PlanarTrek trek, MovementGroupTarget target, out NavigationCellAddress goal)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FixedMathSharp;
+using GridForge.Configuration;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -12,6 +13,91 @@ namespace Trailblazer.Tests.Navigation.Steering;
 
 public sealed class SpatialRecoveryTests
 {
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, null, false)]
+    [InlineData(NavigationAcquisitionMode.Immediate, "annex", false)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, "unused", false)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, "annex", true)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, "annex", true, PathAlgorithm.FlowField)]
+    [InlineData(NavigationAcquisitionMode.Immediate, "unused", true)]
+    [InlineData(NavigationAcquisitionMode.Immediate, "unused", true, PathAlgorithm.FlowField)]
+    [InlineData(NavigationAcquisitionMode.Immediate, "unused", true, PathAlgorithm.AStar, false)]
+    [InlineData(NavigationAcquisitionMode.Immediate, "unused", true, PathAlgorithm.FlowField, false)]
+    public void VisibleGateRemainsPassableWithAnotherGrid(NavigationAcquisitionMode mode, string? otherMap,
+        bool overlap, PathAlgorithm algorithm = PathAlgorithm.AStar, bool named = true)
+    {
+        using var context = PathTestFactory.CreateContextWithGrid(new Vector3d(-1, -1, -1), new Vector3d(22, 3, 12));
+        context.SetFrameRate(32);
+        Assert.True(context.World.TryGetGrid(Vector3d.Zero, out var grid));
+        var map = new NavigationMapBuilder("route", grid!.Configuration);
+        var cell = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        for (int x = 8; x <= 10; x++)
+            for (int z = 4; z <= 6; z++)
+                if (x != 10 || z == 5)
+                    map.AddCell(new VoxelIndex(x + 1, 1, z + 1), cell);
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        var route = new NavigationMapCommitOperation(new PreparedNavigationMap(map.Build(), 1),
+            OverlayReplacementPolicy.Clear, 2, 1);
+        var rules = new NavigationAreaPolicyCommitOperation(policy, 1, 1);
+        Assert.True(context.Pathing.Admit(rules));
+        Assert.True(context.Pathing.Admit(route));
+        if (otherMap != null)
+        {
+            var other = overlap
+                ? new GridConfiguration(new Vector3d(8, -1, -1), new Vector3d(100, 3, 8))
+                : new GridConfiguration(new Vector3d(100, -1, -1), new Vector3d(108, 2, 7));
+            Assert.True(context.World.TryAddGrid(other, out _));
+            var unused = new NavigationMapBuilder(otherMap, other);
+            unused.AddCell(new VoxelIndex(1, 1, 1), cell);
+            var publish = new NavigationMapCommitOperation(new PreparedNavigationMap(unused.Build(), 1),
+                OverlayReplacementPolicy.Clear, 3, context.FrameCount + 1);
+            Assert.True(context.Pathing.Admit(publish));
+            GuidedPathTestScene.AdvanceUntilApplied(context, route.Receipt, rules.Receipt, publish.Receipt);
+        }
+        else
+            GuidedPathTestScene.AdvanceUntilApplied(context, route.Receipt, rules.Receipt);
+        context.LateSimulate();
+        Assert.Equal(overlap, context.World.MayHaveOverlappingRegistrations);
+        Assert.Equal(otherMap == null ? 1 : 2, context.Pathing.NavigationGraphStore.Current.MapCount);
+
+        var stride = Fixed64.FromFraction(3, 8);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(stride, Fixed64.One, Fixed64.Half),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var start = new Vector3d(9, 0, 4) - Vector3d.Up * Fixed64.Half;
+        var goal = start + Vector3d.Right + Vector3d.Forward;
+        var id = named ? "route" : null;
+        var query = new PathQuery(new NavigationEndpoint(start, id), new NavigationEndpoint(goal, id),
+            profile, policy.Key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
+            new NavigationWorkBudget(1048576, 1024, 4096, 65536, 65536, 1024, 1024, 1024, 65536, 65536, 0), allowTransitions: false);
+        var actor = new TestNavigator(context);
+        try
+        {
+            actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, new Vector3d(9, 0, 4), profile,
+                modules: NavigatorModules.Steering);
+            var steering = actor.Steering!;
+            steering.ConfigureAcquisitionMode(mode);
+            steering.ConfigurePathRechecks(64);
+            steering.WaypointTolerance = Fixed64.Zero;
+            actor.ApplyGuidedTrekRequest(query);
+            for (int frame = 0; frame < 32 && !steering.IsAtDestination; frame++)
+            {
+                context.Simulate();
+                actor.Simulate(stride);
+                if (actor.FootPosition == start + Vector3d.Forward * stride)
+                    Assert.Equal(NavigationGuideStatus.Success, steering.LastMovementStatus);
+                actor.AcceptPosition(actor.RequestedFramePosition);
+                context.LateSimulate();
+            }
+            Assert.True(steering.IsAtDestination);
+            Assert.Equal(goal, actor.FootPosition);
+        }
+        finally
+        {
+            actor.Reset();
+        }
+    }
+
     [Theory]
     [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
     [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]

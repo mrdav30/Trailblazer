@@ -22,22 +22,6 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-181 - An unused second map can stall a short spatial step
-
-**P2 investigation, reproduced on `a1e64336`, Windows x64 Release.**
-Repeat [entering the gate](done/issue-evidence.md#trb-issue-180---spatial-gatepost-recovery)
-with standalone steering and motor. Add a grid at (100,−1,−1), size
-(8,3,8), and publish a second map with one Solid cell at index (1,1,1).
-Immediate A* reaches (9,4.375) on frame 1. Frames 2–96 return
-`BudgetExceeded` for the step to (9,4.5). Scheduled also stalls.
-The extra map never touches the route.
-
-With the peer removed, the second step still fails at 128 and 143
-`MaxCurrentNodeLookupProbes` but passes at 144. Check the
-[interior shortcut](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.Motion.cs)
-and exact fallback. Determine whether a local proof can safely ignore
-distant maps. Preserve probes, seams and overlapping registrations.
-
 ### TRB-Issue-177 - Formation centers saturate far from the origin
 
 **P2, confirmed on `5e60f9b3`, Windows x64 Release.** In
@@ -55,6 +39,19 @@ clusters. Include destination-plus-offset saturation in live and restored
 groups. G4's local cohesion fix applies only to nearby bodies.
 
 ## Resolved Issues
+
+### TRB-Issue-181 - An unused second map can stall a short spatial step
+
+**Fixed 2026-12-25.** The [second grid](done/issue-evidence.md#trb-issue-181---a-second-grid-at-the-gate)
+extended back over the gate. Its registration alone forced expensive
+body traces. Spatial steps now check the visible floor and shoulders
+locally when possible. All 32 stalled A* and Flow runs reached the
+goal with the default budget. Disjoint maps also keep the short check
+when the start map is named.
+
+Reopen if a [visible gate](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+stalls again or a [masked shoulder](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationInteriorMotionTests.cs)
+is accepted.
 
 ### TRB-Issue-180 - A spatial dodge can wait a full visibility interval
 

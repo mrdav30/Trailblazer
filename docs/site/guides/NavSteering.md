@@ -299,6 +299,14 @@ acquiring and sampling the guide. Large bodies can span several voxel columns
 even on a short step.
 The [generated sector example](VolumeTraversal.md#generated-grid-example)
 gives the controller the same larger allowance as the standalone Flow host.
+
+On open rectangular ground, a short step can usually be checked against
+the floor and the cells under the actor's shoulders. If the start map is
+known, steering tries it first. A seam or a turn near a wall can require
+a full trace with the remaining allowance. If a walker repeatedly reports
+`BudgetExceeded`, check [grid bounds and priority](NavigationMaps.md#binding-named-registrations)
+before raising `MaxCurrentNodeLookupProbes`.
+
 A top-down dodge must also leave a clear line from the proposed center to
 the selected waypoint. For example, a cart can clear a gatepost and still
 end up on the wrong side of its corner. Allow up to three evaluated edges

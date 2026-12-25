@@ -14,13 +14,15 @@ namespace Trailblazer.Pathing;
 /// <content>Proves short movements on open rectangular ground before requesting an exact union.</content>
 internal readonly partial struct NavigationVolumeAnchorEvaluator
 {
-    internal bool CoversInterior(Vector3d start, Vector3d end, NavigationWorkMeter meter)
+    internal bool CoversInterior(Vector3d start, Vector3d end, NavigationWorkMeter meter, string? preferredMapId)
     {
-        // This proof never crosses a centerline portal. Pin the same spatial
-        // generation a trace would see and defer all ambiguous picks to it.
-        if (_graph.MapCount != 1 || _world.MayHaveOverlappingRegistrations)
+        // A route may have crossed a seam since admission. The start map is
+        // only a hint. Never scan every published map to prove a short step.
+        int ordinal = _graph.MapCount == 1 ? 0
+            : preferredMapId == null ? -1 : _graph.FindMapOrdinal(preferredMapId);
+        if (ordinal < 0)
             return false;
-        var map = _graph.GetInstance(0);
+        var map = _graph.GetInstance(ordinal);
         var binding = map.Map.GridBinding.Key;
         if (!map.Map.IsSpatial || binding.TopologyKind != GridTopologyKind.RectangularPrism
             || !meter.TryConsumeLookupProbes(1) || !_world.TryGetGrid(map.GridIdentity.GridIndex, out var grid))
@@ -37,15 +39,18 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         System.Diagnostics.Debug.Assert(indexed, "The hint lies within the active grid bounds.");
         var address = new NavigationCellAddress(map.MapId, index);
         if (!_graph.TryGetSurfaceComponent(address, TraversalMedium.Solid, out var component, out _)
-            || _graph.IsSurfaceComponentClosed(component)
-            || EvaluateSurfaceVisibility(address, meter) != NavigationVolumeAnchorStatus.Success)
+            || _graph.IsSurfaceComponentClosed(component))
             return false;
 
-        _graph.TryGetNodeRef(0, index, out var source);
+        _graph.TryGetNodeRef(ordinal, index, out var source);
         if (!IsPassable(source, TraversalMedium.Solid, out var prism)
             || start.Y != prism.VerticalMin || end.Y != prism.VerticalMin || _profile.Shape.Height > size.LayerHeight)
             return false;
+        // After a seam the clamped index can be far behind the actor. Do not
+        // spend visibility probes there unless the prism actually fits.
         return meter.TryConsumeGuidePrismChecks(1)
+            && CanBoundShoulders(prism, start, end, crossesPortal: false)
+            && EvaluateSurfaceVisibility(address, meter) == NavigationVolumeAnchorStatus.Success
             && CoversShoulders(source, prism, start, end, meter, _workspace.Dependencies)
             && meter.TryConsumeTraceIntervals(1);
     }
@@ -56,17 +61,23 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         // The directed ray has already checked this centerline and the live grid generation.
         // An open rectangular patch can also prove the whole shoulder sweep. A missing
         // corner of the box alone says nothing about a round body, so retain the exact trace.
-        if (!_world.MayHaveOverlappingRegistrations && source.MapOrdinal == target.MapOrdinal)
-        {
-            _graph.TryGetNodeState(source, TraversalMedium.Solid, out _, out var prism);
-            if (CoversShoulders(source, prism, start, end, meter, dependencies, !source.Equals(target)))
-                return NavigationVolumeAnchorStatus.Success;
-        }
+        if (!_world.MayHaveOverlappingRegistrations && CoversMappedLeg(source, target, start, end, meter, dependencies))
+            return NavigationVolumeAnchorStatus.Success;
         var result = EvaluateSegment(new NavigationMediumStateRef(source, TraversalMedium.Solid),
             new NavigationMediumStateRef(target, TraversalMedium.Solid), start, end, meter, dependencies, motion: true);
         return result == NavigationVolumeAnchorStatus.Unavailable && source.Equals(target)
             ? CheckSeamShoulder(source, start, end, meter, dependencies)
             : result;
+    }
+
+    internal bool CoversMappedLeg(NavigationNodeRef source, NavigationNodeRef target, Vector3d start, Vector3d end,
+        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+    {
+        if (source.MapOrdinal != target.MapOrdinal)
+            return false;
+        _graph.TryGetNodeState(source, TraversalMedium.Solid, out _, out var prism);
+        return CanBoundShoulders(prism, start, end, !source.Equals(target))
+            && CoversShoulders(source, prism, start, end, meter, dependencies);
     }
 
     private NavigationVolumeAnchorStatus CheckSeamShoulder(NavigationNodeRef source, Vector3d start, Vector3d end,
@@ -100,43 +111,53 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         return NavigationVolumeAnchorStatus.Unavailable;
     }
 
-    private bool CoversShoulders(NavigationNodeRef source, in GridCellPrism prism, Vector3d start, Vector3d end,
-        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies, bool crossesPortal = false)
+    private bool CanBoundShoulders(in GridCellPrism prism, Vector3d start, Vector3d end, bool crossesPortal)
     {
-        var radius = _profile.Shape.Radius;
-        if (prism.TopologyKind != GridTopologyKind.RectangularPrism || radius > prism.PlanarInradius
+        if (prism.TopologyKind != GridTopologyKind.RectangularPrism || _profile.Shape.Radius > prism.PlanarInradius
             || !prism.Contains(start))
             return false;
 
-        // GridForge orders rectangular vertices from the minimum corner. Each
-        // shoulder extends at most one neighbor beyond the center's prism.
+        if (prism.Contains(end))
+            return true;
+
+        // An outward-rounded portal parameter may put the endpoint just inside
+        // the next cell. Half a cell of overrun plus at most half a cell of
+        // radius still fits the same one-neighbor box.
         var min = prism.GetFootprintVertex(0);
         var max = prism.GetFootprintVertex(2);
-        // An outward-rounded portal parameter may put the endpoint just inside
-        // the next cell. Keep the exact endpoint. Half a cell of overrun plus
-        // at most half a cell of radius still fits the same one-neighbor box.
-        if (!prism.Contains(end))
-        {
-            var overrun = FixedMath.Max(FixedMath.Max(min.X - end.X, end.X - max.X),
-                FixedMath.Max(min.Y - end.Z, end.Z - max.Y));
-            if (!crossesPortal || end.Y != start.Y || overrun > prism.PlanarInradius)
-                return false;
-        }
+        var overrun = FixedMath.Max(FixedMath.Max(min.X - end.X, end.X - max.X),
+            FixedMath.Max(min.Y - end.Z, end.Z - max.Y));
+        return crossesPortal && end.Y == start.Y && overrun <= prism.PlanarInradius;
+    }
+
+    private bool CoversShoulders(NavigationNodeRef source, in GridCellPrism prism, Vector3d start, Vector3d end,
+        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+    {
+        // GridForge orders rectangular vertices from the minimum corner.
+        var min = prism.GetFootprintVertex(0);
+        var max = prism.GetFootprintVertex(2);
+        var radius = _profile.Shape.Radius;
         var map = _graph.GetInstance(source.MapOrdinal);
         var cell = map.GetSlotIndex(source.CellSlot);
         int left = FixedMath.Min(start.X, end.X) < min.X + radius ? cell.x - 1 : cell.x;
         int right = FixedMath.Max(start.X, end.X) > max.X - radius ? cell.x + 1 : cell.x;
         int back = FixedMath.Min(start.Z, end.Z) < min.Y + radius ? cell.z - 1 : cell.z;
         int front = FixedMath.Max(start.Z, end.Z) > max.Y - radius ? cell.z + 1 : cell.z;
+        bool checkVisibility = _world.MayHaveOverlappingRegistrations;
         for (int z = back; z <= front; z++)
             for (int x = left; x <= right; x++)
             {
                 if (x == cell.x && z == cell.z)
                     continue;
+                var index = new VoxelIndex(x, cell.y, z);
                 if (!meter.TryConsumeLookupProbes(1)
-                    || !_graph.TryGetNodeRef(source.MapOrdinal, new VoxelIndex(x, cell.y, z), out var node)
+                    || !_graph.TryGetNodeRef(source.MapOrdinal, index, out var node)
                     || !IsPassable(node, TraversalMedium.Solid)
                     || !dependencies.TryRecordPage(map.MapId, node.CellSlot / NavigationSemanticPage.SlotCount))
+                    return false;
+                // A higher priority grid can mask just the shoulder, even at a sparse hole.
+                if (checkVisibility && EvaluateSurfaceVisibility(new NavigationCellAddress(map.MapId, index), meter)
+                    != NavigationVolumeAnchorStatus.Success)
                     return false;
             }
         return true;

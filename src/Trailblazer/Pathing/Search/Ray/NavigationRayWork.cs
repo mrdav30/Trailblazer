@@ -85,9 +85,18 @@ internal sealed partial class NavigationRayWork
         _activeMappingMemo = null;
     }
 
-    internal bool CoversInterior(NavigationWorkMeter meter) =>
-        new NavigationVolumeAnchorEvaluator(_request.World, _request.ExpectedGraph, _request.Profile,
-            _request.AreaPolicy, _workspace).CoversInterior(_request.Start, _request.End, meter);
+    internal bool CoversInterior(NavigationWorkMeter meter, string? preferredMapId)
+    {
+        var evaluator = new NavigationVolumeAnchorEvaluator(_request.World, _request.ExpectedGraph, _request.Profile,
+            _request.AreaPolicy, _workspace);
+        if (evaluator.CoversInterior(_request.Start, _request.End, meter, preferredMapId))
+            return true;
+
+        // This attempt precedes all ray work. Keep its charges, but leave the
+        // exact trace its full page capacity if a box corner failed the proof.
+        _workspace.Dependencies.Reset();
+        return false;
+    }
 
     internal NavigationRayStatus Advance(NavigationWorkMeter meter)
     {
@@ -1195,17 +1204,19 @@ internal sealed partial class NavigationRayWork
             contained = evaluator.CanCertifyRectangularPortal(portal, unequalPortal, out bool unequal);
             unequalPortal = contained && unequal;
         }
-        if (sweep)
+        if (sweep || !contained)
         {
-            // GridForge certifies the union between neighboring prisms. Include the
-            // receiving side of the portal so consecutive sweeps meet exactly.
+            // MapOne already verified the centerline. Even a leg that fits its
+            // portals needs visible shoulders when registrations overlap.
             var end = Vector3d.Lerp(_request.Start, _request.End, endParameter);
-            coverage = evaluator.EvaluateMotion(source, target, start, end, meter, _workspace.Dependencies);
-        }
-        else if (!contained)
-        {
-            coverage = evaluator.EvaluateSurfaceSegment(source, target, start, Vector3d.Lerp(_request.Start, _request.End, endParameter),
-                meter, _workspace.Dependencies);
+            if (_request.EndpointAllowance == NavigationRayEndpointAllowance.Motion
+                && _request.World.MayHaveOverlappingRegistrations
+                && evaluator.CoversMappedLeg(source, target, start, end, meter, _workspace.Dependencies))
+                coverage = NavigationVolumeAnchorStatus.Success;
+            else
+                coverage = sweep
+                    ? evaluator.EvaluateMotion(source, target, start, end, meter, _workspace.Dependencies)
+                    : evaluator.EvaluateSurfaceSegment(source, target, start, end, meter, _workspace.Dependencies);
         }
         else if (portal.Portal.IsValid)
         {

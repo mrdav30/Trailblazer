@@ -26,7 +26,8 @@ public sealed partial class TrailblazerGuideService
             if (!graph.AreaCatalog.TryGet(query.AreaPolicy, out var policy))
                 return NavigationGuideStatus.Stale;
             status = pathing.ImmediateRayWorkspace.RunRay(_context.World, store, graph, query.Agent, policy,
-                query.Traversal.StartMedium, start, end, default, ref meter, NavigationRayEndpointAllowance.Motion);
+                query.Traversal.StartMedium, start, end, default, ref meter, NavigationRayEndpointAllowance.Motion,
+                query.Start.MapId);
         }
 
         // A clear foot can still leave Flow's selected passage. Release the ray lock

@@ -62,7 +62,8 @@ internal sealed class NavigationImmediateRayWorkspace
         Vector3d end,
         NavigationRayChainConstraint constraint,
         ref GuideSampleWorkMeter meter,
-        NavigationRayEndpointAllowance endpointAllowance = NavigationRayEndpointAllowance.StartPrefix)
+        NavigationRayEndpointAllowance endpointAllowance = NavigationRayEndpointAllowance.StartPrefix,
+        string? preferredMapId = null)
     {
         lock (SyncRoot)
         {
@@ -90,7 +91,8 @@ internal sealed class NavigationImmediateRayWorkspace
             {
                 ulong sequence = world.ChangeSequence;
                 if (endpointAllowance == NavigationRayEndpointAllowance.Motion && medium == TraversalMedium.Solid
-                    && constraint.Kind == NavigationRayChainConstraintKind.Unrestricted && ray.CoversInterior(rayMeter))
+                    && constraint.Kind == NavigationRayChainConstraintKind.Unrestricted
+                    && ray.CoversInterior(rayMeter, preferredMapId))
                     status = NavigationWorldGraphStore.IsSampleEpochCurrent(
                         ReferenceEquals(graph, store.Current), world.ChangeSequence, sequence)
                         ? NavigationRayStatus.Success : NavigationRayStatus.Stale;

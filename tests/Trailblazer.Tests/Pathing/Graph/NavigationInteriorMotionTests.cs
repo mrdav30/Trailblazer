@@ -21,7 +21,8 @@ public sealed class NavigationInteriorMotionTests
     private static NavigationGuideStatus Move(GridWorld world, NavigationWorldGraphStore store,
         NavigationWorldGraph graph, Vector3d start, Vector3d end, Fixed64? height = null,
         int probes = 1024, int prisms = 128, int intervals = 128, int pages = 32,
-        NavigationImmediateRayWorkspace? workspace = null, NavigationRayChainConstraint constraint = default)
+        NavigationImmediateRayWorkspace? workspace = null, NavigationRayChainConstraint constraint = default,
+        string? preferredMapId = null)
     {
         var profile = new NavigationAgentProfile(
             new KinematicBodyShape(Fixed64.FromFraction(3, 8), height ?? Fixed64.One, Fixed64.Zero),
@@ -29,7 +30,7 @@ public sealed class NavigationInteriorMotionTests
         var meter = new GuideSampleWorkMeter(new GuideSampleWorkBudget(probes, 128, 0, 128, prisms, intervals, 0));
         workspace ??= new NavigationImmediateRayWorkspace(4, pages, 32, 128, 128);
         return workspace.RunRay(world, store, graph, profile, Harness.Policy, TraversalMedium.Solid,
-            start, end, constraint, ref meter, NavigationRayEndpointAllowance.Motion);
+            start, end, constraint, ref meter, NavigationRayEndpointAllowance.Motion, preferredMapId);
     }
 
     [Theory]
@@ -203,6 +204,68 @@ public sealed class NavigationInteriorMotionTests
         var store = context.Pathing.NavigationGraphStore;
         Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(context.World, store, store.Current, foot, foot));
         context.LateSimulate();
+    }
+
+    [Fact]
+    public void AVisibleFootCannotAuthorizeAShoulderUnderAnotherGrid()
+    {
+        using var world = new GridWorld();
+        var neighbor = new VoxelIndex(2, 0, 1);
+        var fixture = Harness.CreateSingleMap(world, Ground, new[] { Center, neighbor }, "lane");
+        using var store = Harness.CreateStore(fixture.Graph);
+        var start = Harness.GetFoot(fixture.Binding, Center);
+        var end = start + Vector3d.Right * Fixed64.Quarter;
+        var center = Harness.GetFoot(fixture.Binding, neighbor) + Vector3d.Up * Fixed64.Half;
+        var hole = new GridConfiguration(center, center, storageKind: GridStorageKind.Sparse);
+        Assert.True(world.TryRegisterGrid(new GridRegistrationDefinition(hole, "underlay", -1), out _));
+        var workspace = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, start, end, workspace: workspace));
+        Assert.Equal(0, workspace.WorkMeter.CoveredVoxelIntervals);
+        int probes = workspace.WorkMeter.LookupProbes;
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, start, end, probes: probes));
+        Assert.Equal(NavigationGuideStatus.BudgetExceeded, Move(world, store, fixture.Graph, start, end, probes: probes - 1));
+
+        Assert.True(world.TryRegisterGrid(new GridRegistrationDefinition(hole, "mask", 1), out _));
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, start, start));
+        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(world, store, fixture.Graph, start, end));
+    }
+
+    [Fact]
+    public void ASecondMapStillAllowsABoundedInteriorProofOnTheNamedFloor()
+    {
+        using var fixture = Harness.CreateAutomaticSeam(stacked: false);
+        using var store = Harness.CreateStore(fixture.Graph);
+        var world = fixture.Context.World;
+        var start = fixture.End;
+        var end = start + Vector3d.Right * Fixed64.Quarter;
+        var workspace = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success,
+            Move(world, store, fixture.Graph, start, end, workspace: workspace, preferredMapId: "target"));
+        Assert.Equal(0, workspace.WorkMeter.CoveredVoxelIntervals);
+        int probes = workspace.WorkMeter.LookupProbes;
+        Assert.Equal(NavigationGuideStatus.Success,
+            Move(world, store, fixture.Graph, start, end, probes: probes, preferredMapId: "target"));
+        Assert.Equal(NavigationGuideStatus.BudgetExceeded,
+            Move(world, store, fixture.Graph, start, end, probes: probes - 1, preferredMapId: "target"));
+        // The admission map may already be behind us. The ordinary trace can still prove the step.
+        Assert.Equal(NavigationGuideStatus.Success,
+            Move(world, store, fixture.Graph, start, end, preferredMapId: "source"));
+    }
+
+    [Fact]
+    public void CrossingASeamAboveAnUnderlayStillChecksBothMaps()
+    {
+        using var fixture = Harness.CreateAutomaticSeam(stacked: false);
+        using var store = Harness.CreateStore(fixture.Graph);
+        var world = fixture.Context.World;
+        var underlay = new GridConfiguration(Vector3d.Zero, Vector3d.Right * 2,
+            topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2));
+        Assert.True(world.TryRegisterGrid(new GridRegistrationDefinition(underlay, "underlay", -1), out _));
+
+        var workspace = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success,
+            Move(world, store, fixture.Graph, fixture.Start, fixture.End, workspace: workspace, preferredMapId: "source"));
+        Assert.True(workspace.WorkMeter.VolumeUnionChecks > 0);
     }
 
     [Fact]

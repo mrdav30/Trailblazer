@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-051`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-052`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -34,6 +34,11 @@ unchanged step under the same world, graph, body and leg. Reject reuse
 on a bend, push, stale publication or incomplete proof. Repeat the full
 gate with matching poses, budgets, arrivals and swept post clearance.
 
+Include the [second-grid gate](done/issue-evidence.md#trb-issue-181---a-second-grid-at-the-gate).
+The permanent stall is fixed. With the parked peer both algorithms still
+hold for one frame at 128 probes. Separate the A* continuation from the
+Flow passage check and count repeated probes before trying to reuse them.
+
 ### TRB-Benchmark-049 - Repeated spatial direct checks
 
 **P2.** [TRB-Issue-179 measurements](done/issue-evidence.md#cost-of-rechecking-a-spatial-direct-leg)
@@ -48,6 +53,22 @@ shared lanes at intervals 1, 16 and 64. Measure unchanged starts and
 moving feet. Investigate repeated ray work only where the profile,
 world, graph, policy, body and actual segment still agree. Preserve
 work limits, stale outcomes and separate formation proofs.
+
+### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
+
+**P2.** Run `recovery-smoke AStar100 Scheduled Default` with the
+[benchmark host](../benchmarking.md#navigator-acquisition-and-recovery-episodes).
+On Windows x64 .NET 10 Release with pinned siblings, `76320e93` and the
+#181 fix matched all 10,000 frame checksums. With 100 retained requests,
+82 agents were ready by frame 9,924 and 18 were still pending at the cap.
+There were 83 builds started, 82 completed and no terminal failures.
+This reproduces the [original latency failure](done/navigationRecoveryPlan.md#final-recovery-measurements).
+Immediate A* and both Flow100 controls passed.
+
+Only two operations ran in 9,669 frames despite a limit of 64. Identify
+which work limit ends each slice. Vary that allowance alone and compare
+readiness with complete frame cost. Preserve FIFO, total budgets, the
+10,000-frame cap and the failing exit for unfinished runs.
 
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 

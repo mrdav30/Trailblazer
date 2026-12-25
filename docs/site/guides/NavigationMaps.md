@@ -37,6 +37,12 @@ at that geometry makes the binding dormant until the ambiguity clears. Exact
 world, slot and generation identities distinguish replacements even when the
 registration name is reused.
 
+Check the bounds of any extra grid, even one with no navigation map.
+The two vectors in `GridConfiguration` are opposite corners. For an X range
+from 100 to 108, pass 100 and 108. Passing 100 and 8 extends the grid back
+to X 8. A higher-priority registration can hide part of a road there even
+when the winning grid has a sparse hole.
+
 Automatic spatial routing uses the visible physical cells. A higher-priority
 bridge can connect the walkable banks of a lower sparse grid. Missing cells,
 unmapped winners and incompatible traversal profiles can interrupt the route. On

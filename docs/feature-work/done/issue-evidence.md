@@ -245,6 +245,64 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-181 - A second grid at the gate
+
+Repeat [entering the gate](#trb-issue-180---spatial-gatepost-recovery) at
+32 Hz, with and without the peer. The original report used `a1e64336`.
+Reproduced against `76320e93` on Windows x64, .NET 10 Release with the
+pinned source stack. Keep the road first at equal priority and optionally
+publish a second map with one Solid cell at (1,1,1).
+
+**Two different cases.** The original `GridConfiguration` used (100,−1,−1)
+and (8,3,8) as corners. Its X range was 8–100, overlapping the road even
+though the map's only cell was off the route. Registering that grid alone
+reproduced the stall. Use (108,2,7) as the second corner for the disjoint
+control. Reversing priority can hide the road and legitimately deny entry.
+
+- **Overlap.** Immediate A* reached (9,4.375) on frame 1. Frames 2–96 held
+  at `BudgetExceeded` trying to reach (9,4.5). Scheduled held from frame 4.
+  Without the peer, 143 lookup probes failed and 144 allowed arrival.
+  Flow crosses the face in one step. It needed 233 probes to finish.
+- **Disjoint.** The original named A* step took four probes with one map
+  and needed 24 with two. At the default 128 both already passed.
+  The same step now needs four with 1, 2, 3, 8 or 16 maps.
+
+The [short proof](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.Motion.cs)
+was disabled by either a second map or any overlap. The motion ray could
+then trace the whole body again on each side of a portal. A named floor is
+now a candidate only. Validate containment, current visibility and the
+passable shoulder cells. At a crossing, keep the directed portal proof.
+Use the remaining budget for exact geometry when a local check falls short.
+
+**Replay.** Compare standalone steering plus motor with Navigator, A* and
+Flow, Immediate and Scheduled, with and without the peer, and both map ID
+sort orders. At 128 all 32 overlapping cases now finish. At 8192 all 32
+match the previous frame histories. The 224 disjoint controls also match,
+including order changes. Without the peer the overlapping route now
+needs 8 probes for A* and 94 for Flow. With the peer there is still one
+budget hold at 128 before arrival on frames 10/12 for A* or 8/10 for Flow
+(Immediate/Scheduled). Allow 459 or 176 respectively to avoid that hold
+in this fixture. These thresholds describe this route only.
+
+**Cost.** Hold the accepted pose before the first or second step, veto
+each proposal and repeat the full frame without a peer. Compare 16
+paired samples of 1,024 warm frames in two launches with reversed order.
+Use 128 probes on disjoint grids and 8192 on the overlap so both builds
+propose the same movement. Frame checksums matched and warm frames
+allocated 0 B.
+
+| Repeated step | Median cycles before | After | Paired change |
+| --- | ---: | ---: | ---: |
+| Disjoint A* first | 49,559 | 16,299 | −67% |
+| Disjoint A* second | 54,841 | 18,777 | −66% |
+| Overlapping A* first | 320,898 | 17,547 | −95% |
+| Overlapping A* second | 328,115 | 20,201 | −94% |
+| Overlapping Flow second | 589,918 | 128,194 | −79% |
+
+Other test suites and builds ran concurrently. Changes near 1% in
+single-map and disjoint Flow controls are inconclusive. The timings cover
+repeated clearance checks only.
+
 ### TRB-Issue-180 - Spatial gatepost recovery
 
 Use the [G6 gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)

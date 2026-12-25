@@ -24,6 +24,11 @@ straight retry. A tight budget can now hold a step with `BudgetExceeded`.
 
 ### Check guided travel after steering
 
+Spatial walkers can now pass a visible gate where another grid used to
+exhaust the step budget. Recheck [overlapping registrations](site/guides/NavigationMaps.md#binding-named-registrations)
+and replay tight routes with the same build on every peer. Arrival frames
+can change. No API or saved-data migration is needed for this fix.
+
 Upgrade lockstep peers together and regenerate movement replays.
 A spatial walker straddling an open cell face can now keep a direct leg
 where it previously switched to a graph guide. This also applies after

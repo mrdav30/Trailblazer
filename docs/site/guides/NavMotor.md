@@ -52,10 +52,13 @@ suite.
   Give `motor.LateSimulate` and `steering.LateSimulate` the same result.
 - [Spatial walker](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Composition/SpatialRouteTests.cs).
   Call `steering.Simulate(actor, out var action)` once. On an ordinary step,
-  pass the heading in the request and `approachTarget: steering.ApproachTarget`
-  to `motor.Simulate`. This bounds controlled travel without shortening platform
-  carry, gravity or a jump. The next steering sample observes the accepted
-  position. Handle an action separately.
+  set `request.Direction` to that heading and `request.FootPosition` to the
+  sampled foot. Use `SpatialMovement.Simulate(motor, steering, request,
+  out var travel, out var carry, out var rotationDelta)`. It
+  [checks voluntary travel](NavSteering.md#check-the-next-step) without
+  shortening carry, gravity or a jump. Use `steering.TargetDirection` for
+  automatic facing after a retry. Use the motor directly while waiting or
+  executing a host action. The next sample observes the accepted position.
 
 For either route, prepare the optional turn independently and return its
 accepted rotation or facing. Abort each open proposal if submission fails.

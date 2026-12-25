@@ -64,11 +64,12 @@ public sealed partial class NavSteering2D
                 return waypoint;
             }
         }
-        if (!TryGetStepTarget(waypoint, travel, out Vector2d target, out _, out var heading, velocity))
+        if (!TryMeasureLeg(waypoint, out var leg, out var length))
         {
             GuidanceStatus = NavigationGuideStatus.CostOverflow;
             return Pose.Center;
         }
+        var target = GetTopDownTarget(ref travel, leg, length, velocity, out var heading);
         if (visible && target == Pose.Center)
         {
             PreparedHeading = heading;
@@ -77,10 +78,7 @@ public sealed partial class NavSteering2D
             return target;
         }
         if (!_requiresConnector || target != waypoint)
-        {
-            status = _context.Pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
-                _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, _trek.Budget, (CurrentMapId, address.MapId));
-        }
+            status = ProveTopDownTarget(travel, leg, length, address.MapId, ref heading, ref target);
         if (status == NavigationGuideStatus.Success)
             status = guide.Status;
         ApplyGuideStatus(status);
@@ -105,31 +103,57 @@ public sealed partial class NavSteering2D
         return Vector2d.TrySubtract(waypoint, Pose.Center, out delta) && delta.TryGetMagnitudeCeiling(out length);
     }
 
-    private bool TryGetStepTarget<T>(Vector2d waypoint, T travel, out Vector2d target,
-        out Fixed64 distance, out Vector2d delta, Vector2d velocity = default) where T : struct, IPlanarTravel
+    private Vector2d StraightTarget<T>(T travel, Vector2d leg, Fixed64 length, out Fixed64 distance)
+        where T : struct, IPlanarTravel
     {
-        target = Pose.Center;
-        distance = default;
-        if (!TryMeasureLeg(waypoint, out delta, out Fixed64 length))
-            return false;
-        var original = delta;
+        distance = travel.GetDistance(leg, length, leg);
+        return Pose.Center + PlanarMotion.LimitStep(leg, length, distance);
+    }
+
+    private Vector2d GetTopDownTarget<T>(ref T travel, Vector2d leg, Fixed64 length, Vector2d velocity, out Vector2d heading)
+        where T : struct, IPlanarTravel
+    {
+        heading = leg;
         if (!_requiresConnector && velocity != Vector2d.Zero
             && (BehaviorWeights.Avoidance != Fixed64.Zero || BehaviorWeights.HasGroupForces))
-            delta = AdjustLeg(delta, length, velocity);
-        distance = travel.GetDistance(delta, length, original);
-        var step = PlanarMotion.LimitStep(delta, length, distance);
-        if (delta != original)
+            heading = AdjustLeg(leg, length, velocity);
+        if (heading != leg)
         {
             // A positive projection alone can still increase the distance on a short leg.
-            if (distance < length && PlanarMotion.TryAdvance(Pose.Center, original, step, out target))
-                return true;
-
-            delta = original;
-            distance = travel.GetDistance(delta, length, original);
-            step = PlanarMotion.LimitStep(delta, length, distance);
+            var distance = travel.GetDistance(heading, length, leg);
+            var step = PlanarMotion.LimitStep(heading, length, distance);
+            if (distance < length && PlanarMotion.TryAdvance(Pose.Center, leg, step, out var target))
+                return target;
+            heading = leg;
         }
-        target = Pose.Center + step;
-        return true;
+        return StraightTarget(travel, leg, length, out _);
+    }
+
+    private NavigationGuideStatus ProveTopDownTarget<T>(T travel, Vector2d leg, Fixed64 length,
+        string destinationMap, ref Vector2d heading, ref Vector2d target) where T : struct, IPlanarTravel
+    {
+        var pathing = _context.Pathing;
+        var maps = (CurrentMapId, destinationMap);
+        if (heading == leg)
+            return pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
+                _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, _trek.Budget, maps);
+
+        var graph = pathing.NavigationGraphStore.Current;
+        var world = _context.World;
+        var epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
+        var status = pathing.ValidatePlanarBend(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
+            _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, _trek.Budget, maps, out var remaining);
+        if (status == NavigationGuideStatus.NoPath)
+        {
+            // Gradual motion depends on direction. Reuse the selected speed and recompute
+            // the actual bounded step before spending the rest of the same allowance.
+            heading = leg;
+            target = StraightTarget(travel, leg, length, out _);
+            status = pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
+                _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, remaining, maps);
+        }
+        return TrailblazerPathingService.ResolvePlanarSnapshotStatus(status, graph, pathing.NavigationGraphStore.Current,
+            epoch, (world.SpawnToken, world.Version, world.ChangeSequence));
     }
 
     private void CommitGuidance(Vector2d previousCenter, string? acceptedMapId, bool canSwim)

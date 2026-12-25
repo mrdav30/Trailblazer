@@ -353,7 +353,7 @@ public partial class NavSteering
     {
         if (status != NavigationGuideStatus.LocalRecoveryRequired)
             PreparePathRetry();
-        LastAcquisitionStatus = status;
+        LastMovementStatus = LastAcquisitionStatus = status;
         (_acquisitionState ??= new AcquisitionState()).DeferAcquisition = true;
         MarkAcquisitionAttempt();
     }

@@ -36,7 +36,8 @@ public partial class NavMotor
     /// <param name="platformRotationDelta">The platform rotation delta to apply to the object.</param>
     /// <param name="approachTarget">
     /// Optional world-space endpoint for controlled travel, measured from the request's foot position
-    /// or its origin when omitted. Pass the current steering leg's foot target for ordinary guidance.
+    /// or its origin when omitted. This limits distance only. Use <see cref="SpatialMovement.Simulate"/>
+    /// to check the resulting step against the route.
     /// Walking follows the support plane. Gravity, jump and platform motion remain independent.
     /// </param>
     /// <exception cref="OverflowException">An unrepresentable propulsion speed, velocity change, mantle displacement or uncapped fall speed aborts the pending traversal.</exception>
@@ -56,7 +57,8 @@ public partial class NavMotor
         Vector3d? approachTarget,
         out Vector3d locomotionDisplacement,
         out Vector3d platformDisplacement,
-        out FixedQuaternion platformRotationDelta)
+        out FixedQuaternion platformRotationDelta,
+        SpatialTravel travel = default)
     {
         ResetTraversalOutputs(out locomotionDisplacement, out platformDisplacement, out platformRotationDelta);
         if (!TryBeginTraversalFrame())
@@ -66,7 +68,7 @@ public partial class NavMotor
         try
         {
             PrepareTraversalState(request);
-            Vector3d approachCorrection = ResolveTraversalForces(request, approachTarget);
+            Vector3d approachCorrection = ResolveTraversalForces(request, approachTarget, travel);
 
             locomotionDisplacement = ResolveLocomotionDisplacement();
             _requestedVerticalTravel = locomotionDisplacement.Y;
@@ -165,18 +167,13 @@ public partial class NavMotor
 
     #region Traversal Force Resolution
 
-    private Vector3d ResolveTraversalForces(in TrekRequest request, Vector3d? approachTarget)
+    private Vector3d ResolveTraversalForces(in TrekRequest request, Vector3d? approachTarget, SpatialTravel travel)
     {
         // Flight owns all three axes. Leave the previous fall, hold and slope state
         // intact until the host accepts the frame, even when steering to a hover.
         if (HasPendingFlight)
         {
-            _preparedControl = true;
-            // As in side-view, a floor correction is not takeoff speed.
-            if (IsOnSolid)
-                _forceOutput.Y = Fixed64.Zero;
-            ApplyDesiredVelocity(GetSteeringVelocity(request, flying: true));
-            var correction = ResolveApproachCorrection(request, approachTarget);
+            var correction = PreparePropulsion(request, approachTarget, travel, out _);
             _forceOutput.Y -= FlightControl.ResidualGravity(Handler.Forces.Gravity * DeltaTime, FlyModule!.GravityCompensation);
             return correction;
         }
@@ -184,8 +181,7 @@ public partial class NavMotor
         if (HasPendingClimb)
             return ResolveClimbForces(request, approachTarget);
 
-        ComputeMovementForces(request, out bool sliding);
-        Vector3d approachCorrection = ResolveApproachCorrection(request, approachTarget);
+        Vector3d approachCorrection = PreparePropulsion(request, approachTarget, travel, out bool sliding);
 
         // Only held input extends a previous launch. A press independently requests a new impulse.
         _releaseHold = JumpModule is { IsHoldingJump: true } held
@@ -196,6 +192,55 @@ public partial class NavMotor
         if (request.IsRequestingJump && request.CanAffordJump && CanApplyJumpForce(request.Origin.Y))
             PrepareLaunch(approachCorrection);
         return approachCorrection;
+    }
+
+    private Vector3d PreparePropulsion(in TrekRequest request, Vector3d? approachTarget,
+        SpatialTravel travel, out bool sliding)
+    {
+        var correction = ComputePropulsion(request, approachTarget, out sliding);
+        if (!travel.IsGuided || !_preparedControl || travel.Allows(ControlledStep(correction), out var retry))
+            return correction;
+
+        if (retry != default)
+        {
+            // Recompute gradual acceleration and axis limits from the accepted velocity.
+            // Keep the host speed, grip, flight, swim and jump decisions for this frame.
+            var straight = request;
+            straight.Direction = retry;
+            FrameSlopeAngle = CurrentState.GetSignedSlopeAngle(retry);
+            _forceOutput = Handler.Move.FrameVelocity;
+            correction = ComputePropulsion(straight, approachTarget, out sliding);
+            if (travel.Allows(ControlledStep(correction), out _))
+                return correction;
+        }
+
+        _forceOutput = default;
+        return default;
+    }
+
+    private Vector3d ControlledStep(Vector3d correction)
+    {
+        var step = ResolveLocomotionDisplacement() + correction;
+        // Ground stick and airborne vertical momentum belong to physical resolution.
+        if (!HasPendingFlight && !IsInLiquid && CurrentState.SlopeAngle == Fixed64.Zero)
+            step.Y = default;
+        return step;
+    }
+
+    private Vector3d ComputePropulsion(in TrekRequest request, Vector3d? approachTarget, out bool sliding)
+    {
+        if (HasPendingFlight)
+        {
+            sliding = false;
+            _preparedControl = true;
+            // As in side-view, a floor correction is not takeoff speed.
+            if (IsOnSolid)
+                _forceOutput.Y = Fixed64.Zero;
+            ApplyDesiredVelocity(GetSteeringVelocity(request, flying: true));
+        }
+        else
+            ComputeMovementForces(request, out sliding);
+        return ResolveApproachCorrection(request, approachTarget);
     }
 
     private Vector3d ResolveApproachCorrection(in TrekRequest request, Vector3d? approachTarget)

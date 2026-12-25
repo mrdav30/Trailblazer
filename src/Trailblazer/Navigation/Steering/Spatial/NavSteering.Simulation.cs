@@ -17,7 +17,7 @@ namespace Trailblazer.Navigation.Steering;
 public partial class NavSteering
 {
     /// <summary>Exact foot target of the leg sampled by the latest heading, including ordinary waypoints.</summary>
-    /// <remarks>Limit host travel to this target when present. An action still needs separate completion.</remarks>
+    /// <remarks>This limits approach distance. Clearance depends on the actual step. An action needs separate completion.</remarks>
     public Vector3d? ApproachTarget { get; private set; }
 
     #region Simulation Lifecycle
@@ -28,6 +28,7 @@ public partial class NavSteering
     protected virtual void OnInitialize()
     {
         ApproachTarget = null;
+        LastMovementStatus = null;
         ReleaseGroup();
 
         _stoppedFrameCount = 0;
@@ -105,6 +106,8 @@ public partial class NavSteering
     /// <remarks>
     /// Sample once per fixed frame with the same actor. An installed session requires its owning
     /// Navigator as the actor. Commit or abort any prepared motion before sampling again.
+    /// A heading alone does not certify travel. Use <see cref="SuggestDisplacement(Fixed64)"/>
+    /// or <see cref="SpatialMovement.Simulate"/> for a checked ordinary step.
     /// A nested heading read returns zero without advancing a second step.
     /// While an action is held, the heading stays zero and the same instruction
     /// is returned until completion, cancellation or invalidation.
@@ -122,6 +125,9 @@ public partial class NavSteering
         _sampling = true;
         try
         {
+            LastMovementStatus = null;
+            _straightHeading = default;
+            _rejoining = false;
             if (PendingTransition.HasValue)
             {
                 if (PendingTransitionGuideStatus == NavigationGuideStatus.Stale)
@@ -168,6 +174,7 @@ public partial class NavSteering
             // Installed steering already has the magnitude from the same accepted step.
             Vector3d velocity = vessel.Velocity;
             Fixed64 speed = _navigator?.Speed ?? velocity.Magnitude;
+            CaptureMotion(pathPosition);
             UpdateTargetDirection(vessel, pathPosition, shape.Radius, velocity, speed, out pendingTransition);
             if (_acquisitionState != null && _acquisitionState.DeferAcquisition)
             {
@@ -244,19 +251,19 @@ public partial class NavSteering
             else
                 status = flowGuide.TrySample(position, ResolveContext().Settings.GuideSampleBudget, out sample);
             targetDirection = sample.Heading;
-            if (status is NavigationGuideStatus.Stale
-                or NavigationGuideStatus.CapacityExceeded)
+            if (status != NavigationGuideStatus.Success)
             {
-                PreparePathRetry();
+                if (status is NavigationGuideStatus.Stale or NavigationGuideStatus.CapacityExceeded)
+                    PreparePathRetry();
+                LastMovementStatus = status;
                 return Vector3d.Zero;
             }
-            if (status != NavigationGuideStatus.Success)
-                return Vector3d.Zero;
             if (sample.HasTransition)
             {
                 pendingTransition = sample.Transition;
                 return Vector3d.Zero;
             }
+            _rejoining = sample.IsRejoining;
             ApproachTarget = sample.Target;
             if (sample.IsTransitionApproach || sample.IsGoalApproach)
                 targetDirection = sample.Target - position;
@@ -394,7 +401,7 @@ public partial class NavSteering
         _targetDirection = FindTargetDirection(
             pathPosition,
             out pendingTransition);
-        if (_targetDirection == Vector3d.Zero)
+        if (_targetDirection == Vector3d.Zero || HasNavigationConnector || _rejoining)
             return;
         Vector3d pathDirection = _targetDirection;
         Vector3d localSteering = ComputeCombinedSteering(
@@ -409,8 +416,11 @@ public partial class NavSteering
         // Normalization can round a small forward component away. Only keep a
         // heading that still makes forward progress at the actual output precision.
         var adjusted = (pathDirection + localSteering).Normalized;
-        if (Vector3d.CompareProjection(adjusted, Vector3d.Zero, pathDirection) > 0)
+        if (adjusted != pathDirection && Vector3d.CompareProjection(adjusted, Vector3d.Zero, pathDirection) > 0)
+        {
+            _straightHeading = pathDirection;
             _targetDirection = adjusted;
+        }
     }
 
     private bool ShouldArriveWithoutNavigationGuidance(Vector3d acceptedFoot) =>
@@ -581,6 +591,7 @@ public partial class NavSteering
         if (DistanceToTarget > Fixed64.Epsilon && DistanceToTarget <= slowDistance)
         {
             Fixed64 closingSpeed = DistanceToTarget / slowDistance;
+            _straightHeading *= closingSpeed;
             _targetDirection *= closingSpeed; // reduce magnitude = slow down
         }
     }

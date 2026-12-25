@@ -84,8 +84,9 @@ accepted pose.
 
 The spatial version uses the same units. For example, at 32 Hz a speed of six
 world units per second gives a budget of 3/16 per frame. The next foot target
-may be nearer. The spatial suggestion limits approach travel, and the host
-checks clearance. Passing no distance gives a motorless actor a zero suggestion
+may be nearer. Steering [checks guided travel](NavSteering.md#check-the-next-step)
+before calling `SelectHostDisplacement`. Check any displacement you substitute
+and resolve physical contact. Passing no distance gives a motorless actor a zero suggestion
 in either dimension.
 
 This fragment assumes a configured spatial actor and an admitted route.

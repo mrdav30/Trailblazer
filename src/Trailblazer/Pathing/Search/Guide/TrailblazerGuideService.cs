@@ -60,9 +60,9 @@ public sealed partial class TrailblazerGuideService
             return false;
 
         var meter = new GuideSampleWorkMeter(_context.Settings.GuideSampleBudget);
-        return NavigationSelectedEdgeProgressWork.RunRay(_context.World, store, lease.Graph, query.Agent,
+        return pathing.ImmediateRayWorkspace.RunRay(_context.World, store, lease.Graph, query.Agent,
             policy, step.Medium, foot, step.Position, NavigationRayChainConstraint.SourceOnly(step.Address),
-            ref meter, pathing.ImmediateRayWorkspace, NavigationRayEndpointAllowance.None)
+            ref meter, NavigationRayEndpointAllowance.None)
             == NavigationGuideStatus.Success;
     }
 

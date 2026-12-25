@@ -53,8 +53,11 @@ internal static partial class NavigationSelectedEdgeProgressWork
         out Vector3d target,
         out Vector3d heading,
         out bool isGoalApproach,
-        out bool isGoalReached)
+        out bool isGoalReached,
+        out bool rejoining,
+        bool checkingStep = false)
     {
+        rejoining = false;
         currentNode = default;
         nextSourceAddress = sourceAddress;
         target = default;
@@ -83,7 +86,9 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 out isGoalReached);
         }
         NavigationCellAddress currentSource = sourceAddress;
-        bool allowRecovery = true;
+        // A proposal must stay on the selected corridor. Recovery is reserved
+        // for actual poses and may run its own ray on the immediate workspace.
+        bool allowRecovery = !checkingStep;
         NavigationFlowNodeLookupStatus lookup;
         bool reuseNode;
         for (int initialNodeAllowance = meter.GetCurrentNodeLookupAllowance();
@@ -99,6 +104,21 @@ internal static partial class NavigationSelectedEdgeProgressWork
             if (node.TransitionInstructionOrdinal >= 0)
             {
                 nextSourceAddress = currentSource;
+                if (checkingStep)
+                {
+                    // Sampling the accepted pose owns the approach ray and action
+                    // token. Until then stay inside the source or at its anchor.
+                    Vector3d action = payload.TransitionInstructions[node.TransitionInstructionOrdinal].SourcePosition;
+                    if (actualFootPosition == action)
+                        return NavigationGuideStatus.Success;
+                    if (!meter.TryConsumePrismChecks(1))
+                        return NavigationGuideStatus.BudgetExceeded;
+                    graph.TryGetSeamPrism(currentSource, out GridCellPrism prism);
+                    KinematicBodyShape shape = payload.Key.Agent.Shape;
+                    if (!GridCellGeometry.IsNavigationBodyAnchorValid(
+                            prism, actualFootPosition, shape.Radius, shape.Height, default))
+                        return NavigationGuideStatus.LocalRecoveryRequired;
+                }
                 return NavigationGuideStatus.Success;
             }
             if (!reuseNode)
@@ -162,11 +182,13 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     allowRecovery,
                     out currentSource,
                     out Vector3d destinationRejoinHeading,
-                    out bool destinationRejoined);
+                    out Vector3d? destinationRejoined);
                 if (destinationRecovery != NavigationGuideStatus.Success)
                     return destinationRecovery;
-                if (destinationRejoined)
+                if (destinationRejoined.HasValue)
                 {
+                    rejoining = true;
+                    target = destinationRejoined.Value;
                     nextSourceAddress = sourceAddress;
                     heading = destinationRejoinHeading;
                     return NavigationGuideStatus.Success;
@@ -248,11 +270,13 @@ internal static partial class NavigationSelectedEdgeProgressWork
                         allowRecovery,
                         out currentSource,
                         out Vector3d rejoinHeading,
-                        out bool rejoined);
+                        out Vector3d? rejoined);
                     if (recovery != NavigationGuideStatus.Success)
                         return recovery;
-                    if (rejoined)
+                    if (rejoined.HasValue)
                     {
+                        rejoining = true;
+                        target = rejoined.Value;
                         nextSourceAddress = sourceAddress;
                         heading = rejoinHeading;
                         return NavigationGuideStatus.Success;
@@ -317,11 +341,13 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     allowRecovery,
                     out currentSource,
                     out Vector3d rejoinHeading,
-                    out bool rejoined);
+                    out Vector3d? rejoined);
                 if (recovery != NavigationGuideStatus.Success)
                     return recovery;
-                if (rejoined)
+                if (rejoined.HasValue)
                 {
+                    rejoining = true;
+                    target = rejoined.Value;
                     nextSourceAddress = sourceAddress;
                     heading = rejoinHeading;
                     return NavigationGuideStatus.Success;
@@ -432,7 +458,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 target = sourceAnchor;
                 nextSourceAddress = currentSource;
                 bool reachesGoal = IsGoalReached(payload, actualFootPosition, sourceAnchor);
-                NavigationGuideStatus destination = RunRay(
+                NavigationGuideStatus destination = immediateRayWorkspace.RunRay(
                     world,
                     store,
                     graph,
@@ -443,7 +469,6 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     sourceAnchor,
                     NavigationRayChainConstraint.SourceOnly(currentSource),
                     ref meter,
-                    immediateRayWorkspace,
                     reachesGoal && payload.Key.HasGoalRegion
                         ? NavigationRayEndpointAllowance.None
                         : NavigationRayEndpointAllowance.StartPrefix);
@@ -477,7 +502,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
             target = targetAnchor;
             if (actualFootPosition == targetAnchor)
             {
-                NavigationGuideStatus arrived = RunRay(
+                NavigationGuideStatus arrived = immediateRayWorkspace.RunRay(
                     world,
                     store,
                     graph,
@@ -487,8 +512,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     actualFootPosition,
                     actualFootPosition,
                     NavigationRayChainConstraint.SourceOnly(node.SelectedEdge.Target),
-                    ref meter,
-                    immediateRayWorkspace);
+                    ref meter);
                 if (arrived != NavigationGuideStatus.Success)
                     return arrived;
                 if (!meter.TryConsumeCursorRebases(1))
@@ -506,7 +530,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     return NavigationGuideStatus.BudgetExceeded;
                 if (targetPrism.Contains(actualCenter))
                 {
-                    NavigationGuideStatus arrival = RunRay(
+                    NavigationGuideStatus arrival = immediateRayWorkspace.RunRay(
                         world,
                         store,
                         graph,
@@ -517,7 +541,6 @@ internal static partial class NavigationSelectedEdgeProgressWork
                         targetAnchor,
                         NavigationRayChainConstraint.SourceOnly(node.SelectedEdge.Target),
                         ref meter,
-                        immediateRayWorkspace,
                         NavigationRayEndpointAllowance.None);
                     if (arrival == NavigationGuideStatus.Success)
                     {
@@ -531,7 +554,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 }
             }
 
-            NavigationGuideStatus status = RunRay(
+            NavigationGuideStatus status = immediateRayWorkspace.RunRay(
                 world,
                 store,
                 graph,
@@ -544,8 +567,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     currentSource,
                     node.SelectedEdge.Target,
                     node.SelectedEdge.CanonicalOutgoingOrdinal),
-                ref meter,
-                immediateRayWorkspace);
+                ref meter);
             if (status != NavigationGuideStatus.Success)
                 return status;
             nextSourceAddress = currentSource;
@@ -578,7 +600,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         graph.AreaCatalog.TryGet(
             payload.Key.AreaPolicy,
             out NavigationAreaPolicy areaPolicy);
-        NavigationGuideStatus status = RunRay(
+        NavigationGuideStatus status = immediateRayWorkspace.RunRay(
             world,
             store,
             graph,
@@ -588,74 +610,12 @@ internal static partial class NavigationSelectedEdgeProgressWork
             actualFootPosition,
             actionPosition,
             NavigationRayChainConstraint.SourceOnly(source),
-            ref meter,
-            immediateRayWorkspace);
+            ref meter);
         if (alreadyAtAction && status == NavigationGuideStatus.LocalRecoveryRequired)
             return NavigationGuideStatus.Success;
         return status == NavigationGuideStatus.Success
             ? TrySetHeadingUnchecked(actualFootPosition, actionPosition, out heading)
             : status;
-    }
-
-    internal static NavigationGuideStatus RunRay(
-        GridWorld world,
-        NavigationWorldGraphStore store,
-        NavigationWorldGraph graph,
-        NavigationAgentProfile agent,
-        NavigationAreaPolicy areaPolicy,
-        TraversalMedium medium,
-        Vector3d start,
-        Vector3d end,
-        NavigationRayChainConstraint constraint,
-        ref GuideSampleWorkMeter meter,
-        NavigationImmediateRayWorkspace immediateRayWorkspace,
-        NavigationRayEndpointAllowance endpointAllowance = NavigationRayEndpointAllowance.StartPrefix)
-    {
-        lock (immediateRayWorkspace.SyncRoot)
-        {
-            NavigationWorkMeter rayMeter = immediateRayWorkspace.WorkMeter;
-            rayMeter.ResetForGuideSample(
-                meter.GetCurrentNodeLookupAllowance(),
-                meter.GetCursorLegScanAllowance(),
-                meter.GetPortalCheckAllowance(),
-                meter.GetPrismCheckAllowance(),
-                meter.GetTraceIntervalAllowance());
-            NavigationRayWork ray = immediateRayWorkspace.RayWork;
-            ray.Begin(new NavigationRayRequest(
-                world,
-                store,
-                graph,
-                agent,
-                areaPolicy,
-                medium,
-                start,
-                end,
-                endpointAllowance,
-                constraint));
-            NavigationRayStatus status;
-            try
-            {
-                do
-                {
-                    status = ray.Advance(rayMeter);
-                }
-                while (status == NavigationRayStatus.Pending);
-            }
-            finally
-            {
-                ray.Reset();
-            }
-            meter.TryConsumeCurrentNodeLookupProbes(
-                checked(rayMeter.LookupProbes + rayMeter.CoveredVoxelIntervals));
-            meter.TryConsumeCursorLegScans(
-                checked(rayMeter.EvaluatedEdges + rayMeter.ConnectionLegs));
-            meter.TryConsumePortalChecks(rayMeter.GuidePortalChecks);
-            meter.TryConsumePrismChecks(rayMeter.GuidePrismChecks);
-            meter.TryConsumeTraceIntervals(rayMeter.TraceIntervals);
-            return status == NavigationRayStatus.Success
-                ? NavigationGuideStatus.Success
-                : NavigationGuideStatusMapper.ToPublic(status);
-        }
     }
 
     private static NavigationFlowNodeLookupStatus TryGetNode(

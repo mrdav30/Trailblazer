@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-047`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-048`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,24 +22,31 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-046 - Separate spatial crowd density from steering cost
+### TRB-Benchmark-047 - Reuse spatial step clearance
 
-**P2, repeat after G5.** In the [G4 replay](2026-12-22-movement-groups-and-local-steering-plan.md#g4-replay-and-cost)
-against `5e60f9b3`, 64 spatial Navigators following their own proposals
-used 5.33% more cycles with default weights. Holding accepted movement
-fixed gave no clear difference. With the new headings the same 890 scans
-found 34% more eligible peers. Compare at matched density before tuning
-the calculation. More agents now reach the gate early.
-
-Repeat the Windows x64 Release gate with the same initial poses and
-then with identical accepted displacements. Count residents, eligible
-peers, clearance checks and completed steps per frame. Compare time
-per candidate and per accepted step. Keep the forward-progress check
-and exact registration evidence in both runs.
+**P1.** [G5 gate and reproduction](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost).
+Against `d5a230a3`, checking actual travel added 0.17–0.22 ms per 64 default
+walkers per frame. Forcing identical accepted steps cost 25–28% more cycles
+with defaults and 77% more with zero weights. Frame bytes stayed flat.
+Keep the checks. Isolate same-cell steps, portal crossings and Flow
+passage checks separately. Test whether a proved prefix can cover an
+unchanged step under the same world, graph, body and leg. Reject reuse
+on a bend, push, stale publication or incomplete proof. Repeat the full
+gate with matching poses, budgets, arrivals and swept post clearance.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-046 - Separate spatial crowd density from steering cost
+
+The [G4 comparison](2026-12-22-movement-groups-and-local-steering-plan.md#g4-replay-and-cost)
+against `5e60f9b3` found 34% more peer contributions and 5.33% more
+cycles. Holding movement fixed removed the signal. The
+[G5 repeat](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost)
+held scans, residents and eligible peers identical and isolated a new
+cost even with all forces disabled. Follow #047 for clearance. Reopen
+#046 if local force cost increases at matched density and proof counts.
 
 ### TRB-Benchmark-045 - Isolate top-down formation cost
 

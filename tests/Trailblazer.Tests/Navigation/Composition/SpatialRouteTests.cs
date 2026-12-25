@@ -121,7 +121,9 @@ public sealed class SpatialRouteTests
                 Direction = heading,
                 Speed = hold ? TrekSpeed.Stationary : TrekSpeed.Fast
             };
-            Assert.True(motor.Simulate(request, out var travel, out var carry, out _, steering.ApproachTarget));
+            Assert.True(heading == default
+                ? motor.Simulate(request, out var travel, out var carry, out _)
+                : SpatialMovement.Simulate(motor, steering, request, out travel, out carry, out _));
             Assert.Equal(default, carry);
             var proposed = turn.Simulate(walker.Position, previous, rotation.Rotate(forward), rotation);
             actor.Simulate();

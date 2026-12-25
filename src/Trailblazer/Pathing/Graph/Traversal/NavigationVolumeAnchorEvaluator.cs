@@ -16,7 +16,7 @@ using GridForge.Utility;
 namespace Trailblazer.Pathing;
 
 /// <summary>Certifies one centered volume-body placement through GridForge's prism union.</summary>
-internal readonly struct NavigationVolumeAnchorEvaluator
+internal readonly partial struct NavigationVolumeAnchorEvaluator
 {
     private readonly GridWorld _world;
     private readonly NavigationWorldGraph _graph;
@@ -78,7 +78,8 @@ internal readonly struct NavigationVolumeAnchorEvaluator
         Vector3d sourceFootAnchor,
         Vector3d targetFootAnchor,
         NavigationWorkMeter meter,
-        NavigationDependencyWorkspace dependencies)
+        NavigationDependencyWorkspace dependencies,
+        bool motion = false)
     {
         bool hasSourceAddress = _graph.TryGetNodeAddress(
             source.Node,
@@ -97,7 +98,7 @@ internal readonly struct NavigationVolumeAnchorEvaluator
             NavigationCell.ToMedia(source.Medium),
             meter,
             dependencies,
-            out _);
+            out _, motion);
     }
 
     internal static bool TryGetBodyCenter(Vector3d foot, Fixed64 bodyHeight, out Vector3d center)
@@ -140,14 +141,18 @@ internal readonly struct NavigationVolumeAnchorEvaluator
         && target.TopologyKind == GridTopologyKind.RectangularPrism
         && radius <= FixedMath.Min(source.PlanarInradius, target.PlanarInradius);
 
-    internal NavigationVolumeAnchorStatus EvaluatePortalVisibility(in TraversalEdgeEvidence evidence, NavigationWorkMeter meter)
+    internal NavigationVolumeAnchorStatus EvaluatePortalVisibility(in TraversalEdgeEvidence evidence, NavigationWorkMeter meter) =>
+        EvaluatePortalVisibility(evidence.SourceAddress, evidence.TargetAddress, meter);
+
+    private NavigationVolumeAnchorStatus EvaluatePortalVisibility(NavigationCellAddress from, NavigationCellAddress to,
+        NavigationWorkMeter meter)
     {
         // Per-prism clearance constrains the body at every nonportal wall and over the
         // exact opening height. A rectangular neighbor at least a diameter deep covers
         // the portion beyond that face. Whole-cell visibility preserves that certificate
         // even when unequal metrics cannot form a shared GridForge body-trace lattice.
-        var source = EvaluateSurfaceVisibility(evidence.SourceAddress, meter);
-        return source == NavigationVolumeAnchorStatus.Success ? EvaluateSurfaceVisibility(evidence.TargetAddress, meter) : source;
+        var source = EvaluateSurfaceVisibility(from, meter);
+        return source == NavigationVolumeAnchorStatus.Success ? EvaluateSurfaceVisibility(to, meter) : source;
     }
 
     internal NavigationVolumeAnchorStatus EvaluateSurfaceVisibility(NavigationCellAddress address, NavigationWorkMeter meter)
@@ -191,7 +196,8 @@ internal readonly struct NavigationVolumeAnchorEvaluator
         TraversalMedia requestedMedia,
         NavigationWorkMeter meter,
         NavigationDependencyWorkspace dependencies,
-        out TraversalMedia qualifyingMedia)
+        out TraversalMedia qualifyingMedia,
+        bool motion = false)
     {
         qualifyingMedia = TraversalMedia.None;
         ulong before = _world.ChangeSequence;
@@ -315,8 +321,10 @@ internal readonly struct NavigationVolumeAnchorEvaluator
                 pageIndex = traceNode.CellSlot / NavigationSemanticPage.SlotCount;
             else
             {
+                // Acquisition can require a fresh publication. A voluntary bend onto
+                // unauthored ground in the current generation is simply obstructed.
                 if (traceCell.IsPhysicallyPresent)
-                    return composed ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Stale;
+                    return composed || motion ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Stale;
                 pageIndex = GraphPageDependencyAddress.UnslottedCoveragePage;
             }
             if (!dependencies.TryRecordPage(mapId, pageIndex))
@@ -405,9 +413,12 @@ internal readonly struct NavigationVolumeAnchorEvaluator
     }
 
     private bool IsPassable(NavigationNodeRef node, TraversalMedium medium)
+        => IsPassable(node, medium, out _);
+
+    private bool IsPassable(NavigationNodeRef node, TraversalMedium medium, out GridCellPrism prism)
     {
         TraversalMedia flag = NavigationCell.ToMedia(medium);
-        return _graph.TryGetNodeState(node, medium, out NavigationNodeState state, out _)
+        return _graph.TryGetNodeState(node, medium, out NavigationNodeState state, out prism)
             && state.IsPresent && !state.IsBlocked
             && (_profile.AllowedMedia & flag) != 0 && _profile.Shape.Height <= state.Cell.HeightClearance
             && TraversalEvaluator.IsCellPassable(state.Cell, flag, _profile.Capabilities, _profile.Shape.Radius, _areaPolicy, out _);

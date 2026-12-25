@@ -6,6 +6,7 @@
 //=======================================================================
 
 using System;
+using FixedMathSharp;
 using GridForge.Grids;
 
 namespace Trailblazer.Pathing;
@@ -49,6 +50,75 @@ internal sealed class NavigationImmediateRayWorkspace
     internal int UsedOrdinalCount;
     internal bool CertificateArmed;
     internal NavigationRayStatus DeferredStatus;
+
+    internal NavigationGuideStatus RunRay(
+        GridWorld world,
+        NavigationWorldGraphStore store,
+        NavigationWorldGraph graph,
+        NavigationAgentProfile agent,
+        NavigationAreaPolicy areaPolicy,
+        TraversalMedium medium,
+        Vector3d start,
+        Vector3d end,
+        NavigationRayChainConstraint constraint,
+        ref GuideSampleWorkMeter meter,
+        NavigationRayEndpointAllowance endpointAllowance = NavigationRayEndpointAllowance.StartPrefix)
+    {
+        lock (SyncRoot)
+        {
+            NavigationWorkMeter rayMeter = WorkMeter;
+            rayMeter.ResetForGuideSample(
+                meter.GetCurrentNodeLookupAllowance(),
+                meter.GetCursorLegScanAllowance(),
+                meter.GetPortalCheckAllowance(),
+                meter.GetPrismCheckAllowance(),
+                meter.GetTraceIntervalAllowance());
+            NavigationRayWork ray = RayWork;
+            ray.Begin(new NavigationRayRequest(
+                world,
+                store,
+                graph,
+                agent,
+                areaPolicy,
+                medium,
+                start,
+                end,
+                endpointAllowance,
+                constraint));
+            NavigationRayStatus status;
+            try
+            {
+                ulong sequence = world.ChangeSequence;
+                if (endpointAllowance == NavigationRayEndpointAllowance.Motion && medium == TraversalMedium.Solid
+                    && constraint.Kind == NavigationRayChainConstraintKind.Unrestricted && ray.CoversInterior(rayMeter))
+                    status = NavigationWorldGraphStore.IsSampleEpochCurrent(
+                        ReferenceEquals(graph, store.Current), world.ChangeSequence, sequence)
+                        ? NavigationRayStatus.Success : NavigationRayStatus.Stale;
+                else
+                {
+                    do
+                    {
+                        status = ray.Advance(rayMeter);
+                    }
+                    while (status == NavigationRayStatus.Pending);
+                }
+            }
+            finally
+            {
+                ray.Reset();
+            }
+            meter.TryConsumeCurrentNodeLookupProbes(
+                checked(rayMeter.LookupProbes + rayMeter.CoveredVoxelIntervals));
+            meter.TryConsumeCursorLegScans(
+                checked(rayMeter.EvaluatedEdges + rayMeter.ConnectionLegs));
+            meter.TryConsumePortalChecks(rayMeter.GuidePortalChecks);
+            meter.TryConsumePrismChecks(rayMeter.GuidePrismChecks);
+            meter.TryConsumeTraceIntervals(rayMeter.TraceIntervals);
+            return status == NavigationRayStatus.Success
+                ? NavigationGuideStatus.Success
+                : NavigationGuideStatusMapper.ToPublic(status);
+        }
+    }
 
     internal void ClearDirect()
     {

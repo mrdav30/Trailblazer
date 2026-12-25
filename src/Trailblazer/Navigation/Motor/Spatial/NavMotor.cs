@@ -278,7 +278,7 @@ public partial class NavMotor : IRecordable
         _context = context;
     }
 
-    private TrailblazerWorldContext RequireContext() => _context!;
+    internal TrailblazerWorldContext RequireContext() => _context!;
 
     /// <summary>
     /// Prepares the controller by linking it to the given object and setting initial state values.

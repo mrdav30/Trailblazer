@@ -266,17 +266,53 @@ vessel.Velocity = velocity;
 vessel.Position = acceptedRoot;
 ```
 
-A motorless host can [resolve an order](NavMotor.md#configure-move-speeds) with
-`var speed = speeds.Resolve(escort);` and call
-`NavSteering.SuggestDisplacement(heading, speed * context.DeltaTime, foot, steering.ApproachTarget)`.
-The result is world travel for this frame. The host still checks clearance. Read
-`ApproachTarget` from the **same** heading call. Limit controlled travel to that
-foot-space waypoint. At four frames per second a vehicle moving three units per
-second can travel 0.75 units. If the corner is only 0.5 units ahead, stop at the
-corner. Otherwise the next heading may point backwards. After resolution, use
-`MotionAcceptance.Classify` on the three root positions if you need the
-displacement outcome. Steering observes accepted progress through the next
-vessel sample.
+### Check the next step
+
+A heading tells you where to aim. It cannot tell you whether a shoulder will
+clip a gatepost until you know how far the actor can move. After sampling an
+ordinary heading, choose one way to prepare this frame's travel.
+
+- **Host propulsion.** Call `steering.SuggestDisplacement(speed * context.DeltaTime)`
+  for a world displacement from the sampled foot. At four frames per second,
+  three units per second allows 0.75 units. If the corner is only 0.5 units
+  ahead, the straight step ends at the corner.
+- **Standalone motor.** Pass the same foot and heading to
+  [SpatialMovement.Simulate](NavMotor.md#follow-a-guide-with-independent-modules).
+  It checks the step after acceleration, speed limits and approach braking.
+- **Navigator.** Call its usual `Simulate`. Guided motion gets the same checks
+  before the host resolves it, including with the motor omitted.
+
+If you take just the heading, use the static four-argument
+`NavSteering.SuggestDisplacement` or call the motor directly with
+`approachTarget: steering.ApproachTarget`, check the route yourself.
+These lower-level calls can limit travel to the waypoint without a map.
+
+Both top-down and spatial guidance test the moving body against published
+navigation data. A blocked dodge can fall back to the original leg once.
+The motor keeps the speed you selected and recalculates the straight step
+from the accepted velocity. An exhausted allowance stops the check immediately.
+A scheduled connector keeps its own validation turn and skips local shaping.
+
+Spatial movement uses one `context.Settings.GuideSampleBudget` for the step,
+shared by both attempts. This is separate from acquiring and sampling the
+guide. Large bodies can span several voxel columns even on a short step.
+The [generated sector example](VolumeTraversal.md#generated-grid-example)
+gives the controller the same larger allowance as the standalone Flow host.
+Top-down movement shares one order budget between the two sweeps.
+Read `NavSteering.LastMovementStatus` for a spatial refusal. `BudgetExceeded`
+means the proof ran out of work. `LocalRecoveryRequired` means the route
+could not support the step. A stale sample needs a fresh heading. A successful
+retry updates `TargetDirection` before automatic turning.
+
+The host still resolves collisions and checks any replacement displacement.
+Gravity, jumps, platform carry, slides and host-approved grips or mantles
+remain physical decisions. A push can leave the actor outside navigable space.
+Supply the actual result on the next sample and decide how to recover if the
+body cannot rejoin. For example, Flow can point back from outside the map
+while a checked step still needs navigable ground under the whole body.
+The host chooses whether to reposition that actor. Use
+`MotionAcceptance.Classify` on the three root positions to distinguish a
+clipped step from a deflection.
 
 When `Simulate` hands you an instruction, execute the action and update the
 vessel. Call
@@ -558,8 +594,13 @@ samples provide selected-edge headings and exact medium. A transition sample
 approaches the source action position using the same-medium ray/rejoin
 authority, then holds the exact instruction.
 
-Flow never rebinds across a selected transition or treats a zero heading action
-as arrival.
+A Solid step can fit the floor and still leave the passage Flow selected.
+Before submitting it, steering checks that Flow can read the proposed foot
+without advancing the cursor. A push or loss of direct visibility can leave
+the actor straddling another opening in the same cell. Flow can prove a short
+return to the cell anchor and resume there. Only the next accepted sample
+can advance the route or claim an action. Recovery cannot skip a selected
+transition. A held action with a zero heading still needs completion.
 
 ## Completion And Cancellation
 
@@ -703,10 +744,10 @@ so joining the group cannot move an exact-goal peer into a different cell.
 
 In both modes, if the adjusted heading would cancel the selected direction,
 point sideways or send the actor backwards, guidance keeps the original
-direction. A top-down cart also takes the straight step if it can reach
-the waypoint this frame or if the bend would leave it just as far away
-or farther. Speed control still owns the travel budget. A local adjustment
-alone guarantees neither a clear route nor a distinct arrival position.
+direction. Both [bounded movement paths](#check-the-next-step) also try
+the straight step if a bend would leave the actor just as far away or
+farther. A top-down cart goes straight when it can reach the waypoint
+this frame. A safe step does not reserve a distinct arrival position.
 Resolve collisions and commit the movement the host actually accepted.
 
 ## Common Mistakes

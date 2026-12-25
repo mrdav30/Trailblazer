@@ -47,6 +47,13 @@ internal sealed class NavigationWorldGraphStore : System.IDisposable
 
     internal NavigationWorldGraph Current => Volatile.Read(ref _current);
 
+    // A sample must survive both publication and live GridForge changes.
+    internal static bool IsSampleEpochCurrent(
+        bool payloadCurrent,
+        ulong currentWorldSequence,
+        ulong expectedWorldSequence) =>
+        payloadCurrent && currentWorldSequence == expectedWorldSequence;
+
     internal bool IsDisposed
     {
         get { lock (_sync) return _disposed; }

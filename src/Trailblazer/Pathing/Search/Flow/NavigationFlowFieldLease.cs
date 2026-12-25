@@ -69,6 +69,11 @@ public readonly struct NavigationFlowFieldLease : IDisposable
             out sample);
     }
 
+    /// <summary>Checks whether the proposed Solid foot remains sampleable without advancing the cursor.</summary>
+    internal NavigationGuideStatus CheckStep(Vector3d end, ref GuideSampleWorkMeter meter) =>
+        _inner?.TrySample(_generation, end, ref meter, out _, checkingStep: true)
+            ?? NavigationGuideStatus.Stale;
+
     /// <summary>Completes the exact held action once, after the host confirms arrival at its destination.</summary>
     public NavigationGuideStatus CompletePendingTransition(
         in NavigationTransitionInstruction instruction) =>

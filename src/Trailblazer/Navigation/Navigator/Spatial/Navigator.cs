@@ -702,6 +702,8 @@ public abstract partial class Navigator : ISteer, ISteeringNeighbor, IRecordable
         else
             PrepareHostMotion(frame, maxDistance);
 
+        if (IsGuided && Steering!.LastMovementStatus.HasValue)
+            _frameRequest.Direction = Steering.TargetDirection;
         if (_turning != null)
             PrepareFrameTurn();
     }
@@ -726,7 +728,8 @@ public abstract partial class Navigator : ISteer, ISteeringNeighbor, IRecordable
                 ? Steering!.ApproachTarget : null,
             out Vector3d locomotionDisplacement,
             out Vector3d platformDisplacement,
-            out FixedQuaternion platformRotationDelta);
+            out FixedQuaternion platformRotationDelta,
+            IsGuided ? Steering!.Travel : default);
         AddLocomotionDisplacement(locomotionDisplacement);
         AddPositionDelta(platformDisplacement);
         ApplyRotationDelta(platformRotationDelta);

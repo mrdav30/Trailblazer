@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Check guided travel after steering
+
+Upgrade lockstep peers together and regenerate movement replays. This change
+adds no saved fields. `Navigator` and `Navigator2D` can now take a checked
+straight step when a dodge would clip a wall. Spatial guidance can hold
+propulsion if the body or the selected Flow passage cannot admit the step.
+
+Standalone spatial hosts can opt into the same [bounded step](site/guides/NavSteering.md#check-the-next-step).
+After sampling an ordinary heading, replace the static distance helper with
+`steering.SuggestDisplacement(maxDistance)`, or replace the motor call that
+passes `ApproachTarget` with `SpatialMovement.Simulate(motor, steering, request,
+out var travel, out var carry, out var rotationDelta)`. Pass the sampled foot
+and direction. Allow trace, lookup and geometry work in `GuideSampleBudget`.
+Check `LastMovementStatus` separately from acquisition. A displaced Flow actor can now
+return to the anchor of its own cell before following the next edge.
+During recovery, use `NavigationFlowSample.Target` as the braking point.
+It now reports the exact rejoin point even when the selected edge ends
+farther away.
+
 ### Enable top-down local steering
 
 Rebuild hosts and adapters together. Top-down guidance keeps zero local

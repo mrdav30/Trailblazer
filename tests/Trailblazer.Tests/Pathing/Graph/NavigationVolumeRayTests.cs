@@ -65,6 +65,19 @@ public sealed class NavigationVolumeRayTests
         Assert.Equal(NavigationRayStatus.Success, result.Status);
         Assert.Equal(sourceAddress, result.StartAddress);
         Assert.Equal(targetAddress, result.EndAddress);
+
+        // The body center enters the next layer first. A foot-only trace would
+        // leave the entire short step in the lower layer.
+        var rise = (end - start) / (Fixed64)2;
+        var crossingFoot = start + rise;
+        var motion = new NavigationRayRequest(context.World, context.Pathing.NavigationGraphStore, lease.Graph,
+            profile, Policy, medium, crossingFoot - Vector3d.Up * Fixed64.Quarter,
+            crossingFoot + Vector3d.Up * Fixed64.Quarter, NavigationRayEndpointAllowance.Motion);
+        var step = RunRay(motion);
+        Assert.Equal(NavigationRayStatus.Success, step.Status);
+        Assert.Equal(sourceAddress, step.StartAddress);
+        Assert.Equal(targetAddress, step.EndAddress);
+        Assert.Equal(result.TraversalCost, step.TraversalCost);
     }
 
     [Fact]

@@ -20,15 +20,17 @@ public readonly struct NavigationFlowSample
         bool hasTransition,
         bool isTransitionApproach = false,
         bool isGoalApproach = false,
-        bool isGoalReached = false)
+        bool isGoalReached = false,
+        bool isRejoining = false)
     {
         Heading = heading;
         Target = target;
         Medium = medium;
         Transition = transition;
         HasTransition = hasTransition;
-        IsTransitionApproach = isTransitionApproach;
-        IsGoalApproach = isGoalApproach;
+        // One sample selects at most one approach. Keep the lease slot the same size.
+        _approach = isRejoining ? Approach.Rejoin : isTransitionApproach ? Approach.Transition
+            : isGoalApproach ? Approach.Goal : Approach.Ordinary;
         IsGoalReached = isGoalReached;
     }
 
@@ -36,7 +38,8 @@ public readonly struct NavigationFlowSample
     /// <remarks>Use <see cref="IsGoalReached"/> to distinguish arrival from a heading that rounds to zero.</remarks>
     public Vector3d Heading { get; }
 
-    /// <summary>Gets the exact movement or action-approach target.</summary>
+    /// <summary>Gets the selected movement, rejoin or action-approach target.</summary>
+    /// <remarks>An ordinary heading can aim at a portal along the way to this target.</remarks>
     public Vector3d Target { get; }
 
     /// <summary>Gets the exact traversal medium before this sample completes.</summary>
@@ -51,6 +54,11 @@ public readonly struct NavigationFlowSample
     /// <summary>Gets whether the sampled foot satisfies the request's arrival condition at the proved terminal approach.</summary>
     public bool IsGoalReached { get; }
 
-    internal bool IsTransitionApproach { get; }
-    internal bool IsGoalApproach { get; }
+    private enum Approach : byte { Ordinary, Transition, Goal, Rejoin }
+
+    private readonly Approach _approach;
+
+    internal bool IsRejoining => _approach == Approach.Rejoin;
+    internal bool IsTransitionApproach => _approach == Approach.Transition;
+    internal bool IsGoalApproach => _approach == Approach.Goal;
 }

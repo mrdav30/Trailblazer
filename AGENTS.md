@@ -218,8 +218,10 @@ abort rules.
 | Standalone turning                    | Actor pose, optional aim and heading                        | Accepted rotation or facing         |
 
 For a guided planar Solid leg, `PlanarMovement.Simulate` prepares both direct
-peers. Commit both with the same result. For a spatial leg, pass the current
-`ApproachTarget` to the motor. Never schedule an installed peer separately.
+peers. Commit both with the same result. For an ordinary spatial heading,
+`SpatialMovement.Simulate` checks the bounded motor step. A motorless host
+can use `steering.SuggestDisplacement(maxDistance)`. The raw heading and
+motor alone leave clearance to the host. Never schedule an installed peer separately.
 Reserve one ID per actor across all modes. Keep registration, group slots and
 ownership of that ID independent. See
 [actor identity](docs/site/guides/NavSteering.md#reserve-one-actor-id).

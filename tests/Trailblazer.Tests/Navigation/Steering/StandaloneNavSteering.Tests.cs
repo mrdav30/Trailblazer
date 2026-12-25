@@ -163,8 +163,7 @@ public sealed class StandaloneNavSteeringTests
             Assert.Equal(expected, heading);
             var distance = limit == Fixed64.Zero ? Fixed64.Zero : (Fixed64)speed * context.DeltaTime;
             // A 3/4-unit stride would overshoot the bend, especially after clipping.
-            var foot = vehicle.Position - Vector3d.Up * vehicle.BodyShape.RootToFootOffsetY;
-            var proposed = vehicle.Position + NavSteering.SuggestDisplacement(heading, distance, foot, steering.ApproachTarget);
+            var proposed = vehicle.Position + steering.SuggestDisplacement(distance);
             Assert.Equal(vehicle.Position + expected * limit, proposed);
             navigator.Simulate();
             Assert.Equal(navigator.FrameRequest.Direction, heading);

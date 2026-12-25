@@ -66,7 +66,8 @@ internal readonly struct NavigationRayRequest
     {
         start = Start;
         end = End;
-        if (ChainConstraint.Kind == NavigationRayChainConstraintKind.Unrestricted || Medium == TraversalMedium.Solid)
+        if (Medium == TraversalMedium.Solid || (ChainConstraint.Kind == NavigationRayChainConstraintKind.Unrestricted
+            && EndpointAllowance != NavigationRayEndpointAllowance.Motion))
             return true;
 
         // Exact volume addresses belong to the centerline. Portal and swept-body

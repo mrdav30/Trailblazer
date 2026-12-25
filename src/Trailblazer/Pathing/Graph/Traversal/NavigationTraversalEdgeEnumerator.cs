@@ -219,7 +219,7 @@ internal struct NavigationTraversalEdgeEnumerator
 
     internal NavigationTraversalEdgeAdvanceStatus AdvanceOne(
         NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies,
-        ref int edgeStepRemaining, ref int connectionStepRemaining, ref int lookupRemaining)
+        ref int edgeStepRemaining, ref int connectionStepRemaining, ref int lookupRemaining, bool volumeMotion = false)
     {
         ChronicleGuard.ThrowIfNull(meter, nameof(meter));
         ChronicleGuard.ThrowIfNull(dependencies, nameof(dependencies));
@@ -237,7 +237,7 @@ internal struct NavigationTraversalEdgeEnumerator
         if (_source.Medium == TraversalMedium.Gas
             || _source.Medium == TraversalMedium.Liquid)
         {
-            return AdvanceVolume(meter, dependencies, ref edgeStepRemaining, ref lookupRemaining);
+            return AdvanceVolume(meter, dependencies, ref edgeStepRemaining, ref lookupRemaining, volumeMotion);
         }
         if (_surfaceRouteActive)
         {
@@ -306,7 +306,7 @@ internal struct NavigationTraversalEdgeEnumerator
         NavigationWorkMeter meter,
         NavigationDependencyWorkspace dependencies,
         ref int edgeStepRemaining,
-        ref int lookupRemaining)
+        ref int lookupRemaining, bool volumeMotion)
     {
         while (TrySelectNextVolumeCandidate(
             out int directionOrdinal,
@@ -348,7 +348,7 @@ internal struct NavigationTraversalEdgeEnumerator
                 hasSeam,
                 meter,
                 dependencies,
-                out Fixed64 cost);
+                out Fixed64 cost, volumeMotion);
             NavigationAcquisitionSlice.ConsumeAtomicLookups(ref lookupRemaining, meter, lookupBefore);
             if (status == NavigationVolumeEdgeStatus.BudgetExceeded)
                 return NavigationTraversalEdgeAdvanceStatus.BudgetExceeded;

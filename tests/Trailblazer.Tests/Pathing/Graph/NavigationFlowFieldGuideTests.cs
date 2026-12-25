@@ -69,7 +69,7 @@ public sealed class NavigationFlowFieldGuideTests
         ulong expectedWorldSequence,
         bool expected)
     {
-        NavigationFlowFieldGuideLease.IsSampleEpochCurrent(
+        NavigationWorldGraphStore.IsSampleEpochCurrent(
                 payloadCurrent,
                 currentWorldSequence,
                 expectedWorldSequence)
@@ -314,6 +314,8 @@ public sealed class NavigationFlowFieldGuideTests
             new GuideSampleWorkBudget(1, 1, 1, 1, 1, 1, 1));
 
         lease.Status.Should().Be(NavigationGuideStatus.Stale);
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        lease.CheckStep(Vector3d.Zero, ref step).Should().Be(NavigationGuideStatus.Stale);
         lease.OriginIntegrationCost.Should().Be(Fixed64.Zero);
         lease.TrySampleHeading(
                 Vector3d.Zero,
@@ -911,9 +913,60 @@ public sealed class NavigationFlowFieldGuideTests
             .Should().Be(NavigationGuideStatus.Success);
 
         sample.Heading.Should().Be((selectedPortal - actualFoot).Normalized);
-        sample.Target.Should().Be(destinationFoot);
+        sample.Target.Should().Be(selectedPortal, "the selected exit is the end of the proved rejoin segment");
         sample.Medium.Should().Be(TraversalMedium.Solid);
         sample.HasTransition.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(2, 2, 1, 2, 2)]
+    [InlineData(3, 1, 1, 2, 2)]
+    [InlineData(3, 2, 0, 2, 2)]
+    [InlineData(3, 2, 1, 1, 2)]
+    [InlineData(3, 2, 1, 2, 1)]
+    public void CheckStep_ShouldChargeCachedWorkWithoutAdvancingTheAcceptedSource(
+        int probes, int legs, int portals, int prisms, int intervals)
+    {
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.Zero);
+        using NavigationFlowFieldPayloadCache cache = CreateCache(fixture);
+        NavigationFlowFieldPayloadLease payloadLease = Publish(cache, fixture);
+        cache.TryCreateGuide(
+                fixture.Store,
+                new NavigationFlowQueryResult(fixture.FarOrigin, payloadLease),
+                out NavigationFlowFieldLease guide)
+            .Should().Be(NavigationGuideStatus.Success);
+        fixture.Graph.TryGetNodeRef(fixture.FarOrigin, out NavigationNodeRef sourceRef)
+            .Should().BeTrue();
+        fixture.Graph.TryGetNodeState(sourceRef, out NavigationNodeState source)
+            .Should().BeTrue();
+        fixture.Graph.TryGetNodeRef(fixture.MarginOrigin, out NavigationNodeRef targetRef)
+            .Should().BeTrue();
+        fixture.Graph.TryGetNodeState(targetRef, out NavigationNodeState target)
+            .Should().BeTrue();
+
+        var noRecovery = new GuideSampleWorkBudget(3, 2, 0, 1, 2, 2, 0);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var shortByOne = new GuideSampleWorkMeter(
+                new GuideSampleWorkBudget(probes, legs, 0, portals, prisms, intervals, 0));
+            guide.CheckStep(source.FootAnchor, ref shortByOne).Should().Be(NavigationGuideStatus.BudgetExceeded);
+            var exact = new GuideSampleWorkMeter(noRecovery);
+            guide.CheckStep(source.FootAnchor, ref exact).Should().Be(NavigationGuideStatus.Success);
+            exact.GetCurrentNodeLookupAllowance().Should().Be(0);
+            exact.GetCursorLegScanAllowance().Should().Be(0);
+            exact.GetPortalCheckAllowance().Should().Be(0);
+            exact.GetPrismCheckAllowance().Should().Be(0);
+            exact.GetTraceIntervalAllowance().Should().Be(0);
+            guide.CheckStep(source.FootAnchor, ref exact).Should().Be(NavigationGuideStatus.BudgetExceeded);
+        }
+
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        guide.CheckStep(target.FootAnchor, ref step).Should().Be(NavigationGuideStatus.Success);
+        guide.TrySample(source.FootAnchor, noRecovery, out NavigationFlowSample sample)
+            .Should().Be(NavigationGuideStatus.Success);
+        sample.Target.Should().Be(target.FootAnchor);
+        guide.Dispose();
+        guide.CheckStep(source.FootAnchor, ref step).Should().Be(NavigationGuideStatus.Stale);
     }
 
     [Fact]
@@ -1099,6 +1152,8 @@ public sealed class NavigationFlowFieldGuideTests
                 out NavigationFlowFieldLease guide)
             .Should().Be(NavigationGuideStatus.Success);
 
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        guide.CheckStep(sourceAnchor, ref step).Should().Be(NavigationGuideStatus.LocalRecoveryRequired);
         var noNodeLookupBudget = new GuideSampleWorkBudget(
             maxCurrentNodeLookupProbes: 0,
             maxCursorLegScans: 128,
@@ -1199,6 +1254,8 @@ public sealed class NavigationFlowFieldGuideTests
             for (int i = 0; i < graphLeases.Length; i++)
                 graphLeases[i] = TestRequire.NotNull(fixture.Store.TryAcquire());
 
+            var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+            guide.CheckStep(source.FootAnchor, ref step).Should().Be(NavigationGuideStatus.CapacityExceeded);
             guide.TrySampleHeading(
                     source.FootAnchor,
                     GenerousSampleBudget,
@@ -1254,6 +1311,8 @@ public sealed class NavigationFlowFieldGuideTests
         fixture.Store.TryPublish(changed)
             .Should().Be(NavigationCandidatePublication.Published);
 
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        guide.CheckStep(source.FootAnchor, ref step).Should().Be(NavigationGuideStatus.Stale);
         guide.Status.Should().Be(NavigationGuideStatus.Stale);
         guide.TrySampleHeading(
                 source.FootAnchor,
@@ -1381,6 +1440,7 @@ public sealed class NavigationFlowFieldGuideTests
                 out NavigationCellAddress nextSource,
                 out Vector3d target,
                 out Vector3d heading,
+                out _,
                 out _,
                 out _)
             .Should().Be(NavigationGuideStatus.Stale);
@@ -1516,6 +1576,10 @@ public sealed class NavigationFlowFieldGuideTests
                 GenerousSampleBudget,
                 out Vector3d arrivedHeading)
             .Should().Be(NavigationGuideStatus.Success);
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        guide.CheckStep(destination.FootAnchor, ref step).Should().Be(NavigationGuideStatus.Success);
+        guide.CheckStep(actualFoot, ref step).Should().Be(NavigationGuideStatus.LocalRecoveryRequired,
+            "only an already displaced actor may use local recovery");
         guide.TrySampleHeading(
                 actualFoot,
                 GenerousSampleBudget,
@@ -2097,6 +2161,11 @@ public sealed class NavigationFlowFieldGuideTests
             Fixed64.Zero,
             Fixed64.Zero);
 
+        var noPortal = new GuideSampleWorkMeter(new GuideSampleWorkBudget(128, 128, 8, 0, 32, 32, 0));
+        guide.CheckStep(entry, ref noPortal).Should().Be(NavigationGuideStatus.BudgetExceeded);
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        guide.CheckStep(entry, ref step).Should().Be(NavigationGuideStatus.Success);
+        step.GetPortalCheckAllowance().Should().Be(GenerousSampleBudget.MaxPortalChecks - 1);
         guide.TrySampleHeading(entry, GenerousSampleBudget, out Vector3d heading)
             .Should().Be(NavigationGuideStatus.Success);
 
@@ -2688,6 +2757,12 @@ public sealed class NavigationFlowFieldGuideTests
             (Fixed64)3 / (Fixed64)8);
         sourcePrism.Contains(actualFoot).Should().BeTrue();
 
+        Vector3d inset = sourceState.FootAnchor + Vector3d.Forward * Fixed64.Quarter;
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        guide.CheckStep(inset, ref step).Should().Be(NavigationGuideStatus.Success);
+        guide.CheckStep(inset + Vector3d.Forward * Fixed64.MinIncrement, ref step)
+            .Should().Be(NavigationGuideStatus.LocalRecoveryRequired);
+        guide.CheckStep(targetState.FootAnchor, ref step).Should().Be(NavigationGuideStatus.Success);
         guide.TrySampleHeading(actualFoot, GenerousSampleBudget, out Vector3d heading)
             .Should().Be(NavigationGuideStatus.LocalRecoveryRequired);
 

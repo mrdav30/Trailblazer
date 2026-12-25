@@ -1,5 +1,6 @@
 using System;
 using FixedMathSharp;
+using GridForge.Grids;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
@@ -358,8 +359,15 @@ public sealed partial class Navigator2DTests
         Assert.Equal(NavigationGuideStatus.InvalidEnd,
             steering.ApplyGuidedTrekRequest(Cell(1000, 0), Policy.Key, algorithm, Budget));
         Assert.Equal(1, scheduler.RetainedValidationInterestCount);
+        // A nearby body can influence ordinary movement but cannot bend a connector
+        // whose validation turn covered only the route back to the original anchor.
+        var peer = new PlanarBody(1, new Vector3d(default, Fixed64.One, -Fixed64.Quarter));
+        Assert.True(context.World.TryGetGrid(peer.Position, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(Cell(0, 0).Index, peer));
+        steering.BehaviorWeights = new() { Avoidance = Fixed64.One };
         context.Simulate();
-        Assert.Equal(Vector2d.Zero, steering.Simulate(Fixed64.Quarter));
+        Assert.Equal(Vector2d.Right, steering.ComputeCombinedSteering(-Vector2d.Forward, Fixed64.One));
+        Assert.Equal(Vector2d.Forward * Fixed64.Eighth, steering.Simulate(Fixed64.Eighth, -Vector2d.Forward));
         steering.AbortStep();
         context.LateSimulate();
         Assert.Equal(offset, steering.Pose.Center);

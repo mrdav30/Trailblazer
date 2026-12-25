@@ -74,11 +74,11 @@ internal static partial class NavigationSelectedEdgeProgressWork
         bool allowRecovery,
         out NavigationCellAddress rebased,
         out Vector3d heading,
-        out bool rejoined)
+        out Vector3d? rejoinTarget)
     {
         rebased = default;
         heading = Vector3d.Zero;
-        rejoined = false;
+        rejoinTarget = null;
         if (!allowRecovery)
             return NavigationGuideStatus.LocalRecoveryRequired;
         NavigationGuideStatus rebase = TryRebase(
@@ -92,9 +92,23 @@ internal static partial class NavigationSelectedEdgeProgressWork
             coveredAddressGenerations,
             coveredAddressOutput,
             out rebased);
+        // After visibility is lost a valid foot can straddle an open face
+        // other than the selected exit. Rebasing to the same cell would just
+        // repeat the failed portal test. Prove the return to its own anchor.
+        if (rebase == NavigationGuideStatus.Success && rebased == sourceAddress)
+        {
+            graph.AreaCatalog.TryGet(payload.Key.AreaPolicy, out var policy);
+            var proof = immediateRayWorkspace.RunRay(world, store, graph, payload.Key.Agent, policy, medium,
+                actualFootPosition, sourceState.FootAnchor, NavigationRayChainConstraint.SourceOnly(sourceAddress),
+                ref meter, NavigationRayEndpointAllowance.Motion);
+            if (proof != NavigationGuideStatus.Success)
+                return proof;
+            rejoinTarget = sourceState.FootAnchor;
+            return TrySetHeadingUnchecked(actualFootPosition, sourceState.FootAnchor, out heading);
+        }
         if (rebase != NavigationGuideStatus.LocalRecoveryRequired)
             return rebase;
-        NavigationGuideStatus status = TryRejoin(
+        return TryRejoin(
             world,
             store,
             graph,
@@ -109,9 +123,8 @@ internal static partial class NavigationSelectedEdgeProgressWork
             actualFootPosition,
             ref meter,
             immediateRayWorkspace,
-            out heading);
-        rejoined = status == NavigationGuideStatus.Success;
-        return status;
+            out heading,
+            out rejoinTarget);
     }
 
     private static NavigationGuideStatus TryRejoin(
@@ -129,9 +142,11 @@ internal static partial class NavigationSelectedEdgeProgressWork
         Vector3d actualFootPosition,
         ref GuideSampleWorkMeter meter,
         NavigationImmediateRayWorkspace immediateRayWorkspace,
-        out Vector3d heading)
+        out Vector3d heading,
+        out Vector3d? rejoinTarget)
     {
         heading = Vector3d.Zero;
+        rejoinTarget = null;
         graph.AreaCatalog.TryGet(
             payload.Key.AreaPolicy,
             out NavigationAreaPolicy areaPolicy);
@@ -187,6 +202,8 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 }
                 if (status != NavigationRayStatus.Success)
                     return NavigationGuideStatusMapper.ToPublic(status);
+                // The motor must brake at the point this ray actually proved.
+                rejoinTarget = target.Position;
                 return TrySetHeadingUnchecked(
                     actualFootPosition,
                     target.Position,

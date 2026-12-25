@@ -1296,6 +1296,14 @@ public sealed class NavigationTransitionGuideTests
             Fixed64.Zero,
             Fixed64.Zero,
             (Fixed64)1 / (Fixed64)4);
+        var step = new GuideSampleWorkMeter(GenerousSampleBudget);
+        flowGuide.CheckStep(end, ref step).Should().Be(NavigationGuideStatus.LocalRecoveryRequired);
+        flowGuide.CheckStep(displaced, ref step).Should().Be(NavigationGuideStatus.Success);
+        step.GetPrismCheckAllowance().Should().Be(GenerousSampleBudget.MaxPrismChecks - 2);
+        var noPrism = new GuideSampleWorkMeter(new GuideSampleWorkBudget(256, 0, 0, 0, 0, 0, 0));
+        flowGuide.CheckStep(displaced, ref noPrism).Should().Be(NavigationGuideStatus.BudgetExceeded);
+        flowGuide.CheckStep(start, ref noPrism).Should().Be(NavigationGuideStatus.Success,
+            "proposing the action anchor must not claim a pending transition");
         var measuredLookup = new GuideSampleWorkMeter(GenerousSampleBudget);
         inner.TrySample(
                 flowGeneration,
@@ -1388,6 +1396,8 @@ public sealed class NavigationTransitionGuideTests
         sample.Target.Should().Be(start);
         sample.Medium.Should().Be(TraversalMedium.Solid);
         sample.Transition.Id.Should().Be("takeoff");
+        flowGuide.CheckStep(displaced, ref step).Should().Be(NavigationGuideStatus.LocalRecoveryRequired,
+            "an ordinary proposal cannot leave a held action");
         flowGuide.TrySample(
                 end,
                 GenerousSampleBudget,

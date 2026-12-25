@@ -92,17 +92,60 @@ public sealed partial class NavigationAutomaticSeamTests
         var query = new PathQuery(new NavigationEndpoint(from), new NavigationEndpoint(to), shape,
             NavigationAStarExitTestHarness.Policy.Key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid),
             PathAlgorithm.AStar, new NavigationWorkBudget(8192, 128, 128, 128, 128, 0, 0, 128, 128, 1024, 0), allowTransitions: false);
+        var store = context.Pathing.NavigationGraphStore;
+        NavigationRayRequest Step(int start, int end)
+        {
+            Vector3d At(int part) => from + (to - from) * Fixed64.FromFraction(part, 16);
+            return new NavigationRayRequest(context.World, store, store.Current, shape,
+                NavigationAStarExitTestHarness.Policy, TraversalMedium.Solid, At(start), At(end), NavigationRayEndpointAllowance.Motion);
+        }
+
+        NavigationRayStatus Motion(int start, int end, int pages = 2)
+        {
+            var ray = new NavigationRayWork(new NavigationRayWorkspace(4, pages, 32, 64, 64));
+            ray.Begin(Step(start, end));
+            return ray.Advance(new NavigationWorkMeter(query.Budget));
+        }
+
         void AssertCrossing()
         {
             context.Guides.TryGetDirectHeading(query, from, out _).Should().Be(NavigationRayStatus.Success);
+            Motion(0, 16).Should().Be(NavigationRayStatus.Success);
+            // Slow steps straddle the opening with the body alone before and after the center crosses.
+            Motion(6, 7).Should().Be(NavigationRayStatus.Success);
+            Motion(9, 10).Should().Be(NavigationRayStatus.Success);
             context.Guides.RequestGuide(query, out var guide).Should().Be(NavigationGuideStatus.Success);
             guide!.Value.Dispose();
         }
+
         AssertCrossing();
+        Motion(6, 7, pages: 1).Should().Be(NavigationRayStatus.CapacityExceeded);
+        Motion(-6, -7).Should().Be(NavigationRayStatus.Blocked, "the opposite wall has no opening");
+        var sample = new GuideSampleWorkMeter(new GuideSampleWorkBudget(8192, 128, 0, 128, 128, 128, 0));
+        var ray = new NavigationRayWork(new NavigationRayWorkspace(4, 2, 32, 64, 64));
+        ray.Begin(Step(6, 7));
+        ray.Advance(ref sample).Should().Be(NavigationRayStatus.Success);
+        int probes = 8192 - sample.GetCurrentNodeLookupAllowance();
+        int portals = 128 - sample.GetPortalCheckAllowance();
+        int prisms = 128 - sample.GetPrismCheckAllowance();
+        NavigationRayStatus Sample(int lookupLimit, int portalLimit, int prismLimit)
+        {
+            var meter = new GuideSampleWorkMeter(new GuideSampleWorkBudget(lookupLimit, 128, 0, portalLimit, prismLimit, 128, 0));
+            ray.Begin(Step(6, 7));
+            return ray.Advance(ref meter);
+        }
+        Sample(probes, portals, prisms).Should().Be(NavigationRayStatus.Success);
+        Sample(probes, portals - 1, prisms).Should().Be(NavigationRayStatus.BudgetExceeded);
+        Sample(probes, portals, prisms - 1).Should().Be(NavigationRayStatus.BudgetExceeded);
+        // The failed union, seam lookup and both visibility checks draw from the same allowance.
+        for (int limit = 0; limit < probes; limit++)
+            Sample(limit, portals, prisms).Should().Be(NavigationRayStatus.BudgetExceeded, "lookup limit was {0}", limit);
+
         context.World.TryRegisterGrid(new GridRegistrationDefinition(tall, "underlay", -1), out _).Should().BeTrue();
         AssertCrossing();
         context.World.TryRegisterGrid(new GridRegistrationDefinition(shortGrid, "unmapped", 3), out _).Should().BeTrue();
         context.Guides.TryGetDirectHeading(query, from, out _).Should().Be(NavigationRayStatus.Blocked);
+        Motion(reverse ? 9 : 6, reverse ? 10 : 7).Should().Be(NavigationRayStatus.Blocked);
     }
 
     [Theory]

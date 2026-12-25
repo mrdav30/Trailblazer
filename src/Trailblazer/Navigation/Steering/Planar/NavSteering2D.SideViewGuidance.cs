@@ -122,8 +122,9 @@ public sealed partial class NavSteering2D
         bool exactOrigin = PlanarMotion.IsOnSegment(start, end, Pose.Center);
         if ((requiresSupport && !IsGrounded) || (!exactOrigin && !_sideViewContinuesStage))
             return RejectPlanarStage(NavigationGuideStatus.InvalidStart);
-        if (!TryGetStepTarget(end, travel, out var bounded, out var distance, out var heading))
+        if (!TryMeasureLeg(end, out var heading, out var length))
             return RejectPlanarStage(NavigationGuideStatus.CostOverflow);
+        var bounded = StraightTarget(travel, heading, length, out var distance);
         // A stationary rider still needs a fair proof before aiming back at the source.
         bool stationary = bounded == Pose.Center && bounded != end;
         bool onRemainingSegment = exactOrigin && PlanarMotion.IsOnSegment(Pose.Center, end, bounded);

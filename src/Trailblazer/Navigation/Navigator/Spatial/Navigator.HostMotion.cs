@@ -65,8 +65,8 @@ public abstract partial class Navigator
         _host!.Frame = frame;
         // A zero budget still reaches the host selector and the virtual displacement hook.
         var suggested = maxDistance == Fixed64.Zero ? default
-            : NavSteering.SuggestDisplacement(_frameRequest.Direction, maxDistance,
-                FootPosition, IsGuided ? Steering!.ApproachTarget : null);
+            : IsGuided ? Steering!.PrepareDisplacement(maxDistance)
+            : NavSteering.SuggestDisplacement(_frameRequest.Direction, maxDistance, FootPosition, null);
         var travel = _host.Displacement?.Invoke(suggested) ?? suggested;
         if (!Vector3d.TryAdd(Position, travel, out _))
             throw new OverflowException("Host displacement exceeds the representable volume.");

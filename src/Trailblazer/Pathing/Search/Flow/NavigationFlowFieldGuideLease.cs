@@ -113,7 +113,8 @@ internal sealed class NavigationFlowFieldGuideLease
         ulong generation,
         Vector3d actualFootPosition,
         ref GuideSampleWorkMeter meter,
-        out NavigationFlowSample sample)
+        out NavigationFlowSample sample,
+        bool checkingStep = false)
     {
         lock (_sync)
         {
@@ -126,6 +127,8 @@ internal sealed class NavigationFlowFieldGuideLease
                     out NavigationFlowFieldPayload payload,
                     out NavigationWorldGraph? validatedGraph))
                 return MarkStaleUnderLock();
+            if (checkingStep && (_currentMedium != TraversalMedium.Solid || _hasPendingTransition))
+                return NavigationGuideStatus.LocalRecoveryRequired;
             NavigationFlowFieldPayloadCache owner = _owner!;
             GridWorld world = owner.World;
             ulong worldSequence = world.ChangeSequence;
@@ -163,7 +166,9 @@ internal sealed class NavigationFlowFieldGuideLease
                         out target,
                         out candidateHeading,
                         out bool isGoalApproach,
-                        out bool isGoalReached);
+                        out bool isGoalReached,
+                        out bool rejoining,
+                        checkingStep);
                 if (!dependencyCurrent
                     || !TryGetCurrentPayloadUnderLock(out _, out _, graph)
                     || world.ChangeSequence != worldSequence)
@@ -172,6 +177,8 @@ internal sealed class NavigationFlowFieldGuideLease
                 }
                 if (status == NavigationGuideStatus.Stale)
                     return MarkStaleUnderLock();
+                if (checkingStep)
+                    return status;
                 if (status == NavigationGuideStatus.Success)
                 {
                     bool sourceChanged = candidateSource != _currentSource;
@@ -197,7 +204,7 @@ internal sealed class NavigationFlowFieldGuideLease
                             actualFootPosition,
                             ref meter,
                             out sample);
-                        bool transitionEpochCurrent = IsSampleEpochCurrent(
+                        bool transitionEpochCurrent = NavigationWorldGraphStore.IsSampleEpochCurrent(
                             TryGetCurrentPayloadUnderLock(out _, out _, graph),
                             world.ChangeSequence,
                             worldSequence);
@@ -223,7 +230,8 @@ internal sealed class NavigationFlowFieldGuideLease
                         default,
                         hasTransition: false,
                         isGoalApproach: isGoalApproach,
-                        isGoalReached: isGoalReached);
+                        isGoalReached: isGoalReached,
+                        isRejoining: rejoining);
                 }
                 return status;
             }
@@ -281,12 +289,6 @@ internal sealed class NavigationFlowFieldGuideLease
         Debug.Assert(!advance || current < long.MaxValue);
         return current + (advance ? 1L : 0L);
     }
-
-    internal static bool IsSampleEpochCurrent(
-        bool payloadCurrent,
-        ulong currentWorldSequence,
-        ulong expectedWorldSequence) =>
-        payloadCurrent && currentWorldSequence == expectedWorldSequence;
 
     internal static NavigationGuideStatus ResolveTransitionCompletion(
         NavigationCellAddress destination,

@@ -83,7 +83,7 @@ internal sealed partial class NavigationRayWork
                     evidence.Portal,
                     _request.Start,
                     _request.End,
-                    _request.Profile.Shape.Radius,
+                    SurfaceTraceRadius,
                     _request.Profile.Shape.Height,
                     out Fixed64 sourceParameter,
                     out Fixed64 nextParameter);
@@ -132,23 +132,11 @@ internal sealed partial class NavigationRayWork
                     continue;
                 }
             }
-            if (!TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter))
-            {
-                geometryPassable = false;
-                continue;
-            }
             var allowance = portalOrdinal == 0
                 ? GetEndpointAllowance(sourceOrdinal, _workspace.ChainRecords[sourceOrdinal], isFinalSegment: false)
                 : GridNavigationBodySegmentEndpointAllowance.None;
-            if (!GridCellGeometry.IsNavigationBodySegmentValid(
-                    evidence.SourcePrism,
-                    currentPoint,
-                    outgoingPoint,
-                    _request.Profile.Shape.Radius,
-                    _request.Profile.Shape.Height,
-                    currentIncoming,
-                    evidence.Portal,
-                    allowance))
+            if (!CheckSurfacePrism(evidence.SourcePrism, currentPoint, outgoingPoint, currentIncoming, evidence.Portal,
+                    allowance, queryMeter, ref guideMeter, useGuideMeter, out bool sweep))
             {
                 geometryPassable = false;
                 continue;
@@ -156,7 +144,7 @@ internal sealed partial class NavigationRayWork
 
             NavigationRayStatus legStatus = CertifySurfaceLeg(_workspace.ChainRecords[currentOrdinal].Node,
                 evidence.DependencyNode, allowance == GridNavigationBodySegmentEndpointAllowance.None ? currentPoint : outgoingPoint,
-                nextParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal);
+                nextParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal, sweep);
             if (legStatus != NavigationRayStatus.Success)
                 return legStatus;
             currentOrdinal = nextOrdinal;

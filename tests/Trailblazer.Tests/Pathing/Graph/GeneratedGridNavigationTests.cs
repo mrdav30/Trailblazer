@@ -63,8 +63,7 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
                 output.WriteLine($"Smoke {medium} Y={from.y}->{to.y}: A* {aStar.Count - 1} legs, Flow {flow.Count - 1} legs, arrived.");
             }
 
-            if (medium == TraversalMedium.Gas)
-                FollowNavigator(context, Query(region, bottom, region, top, shape, medium, PathAlgorithm.AStar));
+            FollowNavigator(context, Query(region, bottom, region, top, shape, medium, PathAlgorithm.AStar));
         }
     }
 
@@ -84,7 +83,10 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
     private List<List<NavigationCellAddress>> TraverseSectors(TraversalMedium medium, bool reverseRegistration)
     {
         using var world = new GridWorld();
-        using var context = TrailblazerWorldContext.Attach(world);
+        // This 1.5-unit body spans several voxel columns even on a short step.
+        // Give Navigator the same finite sampling allowance as the direct Flow host.
+        using var context = TrailblazerWorldContext.Attach(world,
+            settings: PlanarSchedulingTestSettings.Create(guideSampleBudget: SampleBudget));
         GeneratedRegion[] regions = [SectorRecipe.Generate(0), SectorRecipe.Generate(1), SectorRecipe.Generate(2)];
         ushort middleSlot = 0;
         foreach (int index in reverseRegistration ? new[] { 2, 1, 0 } : new[] { 0, 1, 2 })
@@ -454,7 +456,7 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
                 }
             }
 
-            throw new XunitException($"Navigator stopped at {navigator.FootPosition}, expected {query.End.Position}.");
+            throw new XunitException($"Navigator stopped at {navigator.FootPosition}, expected {query.End.Position}. Last movement: {navigator.Steering!.LastMovementStatus}.");
         }
         finally
         {

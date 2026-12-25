@@ -730,6 +730,127 @@ public class NavSteeringTests : IDisposable
         force.Should().Be(Vector3d.Forward);
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    [InlineData(PathAlgorithm.AStar, true, true)]
+    [InlineData(PathAlgorithm.FlowField, true, true)]
+    [InlineData(PathAlgorithm.FlowField, false, true)]
+    // The blocked adjustment consumes two intervals. A straight retry needs one more.
+    [InlineData(PathAlgorithm.AStar, false, false, 2)]
+    [InlineData(PathAlgorithm.AStar, false, false, 3)]
+    [InlineData(PathAlgorithm.AStar, false, false, 2, true)]
+    [InlineData(PathAlgorithm.AStar, false, false, 3, true)]
+    [InlineData(PathAlgorithm.FlowField, true, true, 32, true)]
+    [InlineData(PathAlgorithm.AStar, true, false, 32, false, true)]
+    public void SpatialDodgeChecksBodyClearanceBeforeSubmittingMotion(PathAlgorithm algorithm, bool open,
+        bool graph = false, int intervals = 32, bool motor = false, bool fullStride = false)
+    {
+        var budget = new GuideSampleWorkBudget(256, 128, 8, 32, 32, intervals, 1);
+        using var context = TrailblazerWorldContext.CreateOwned(settings:
+            PlanarSchedulingTestSettings.Create(guideSampleBudget: budget));
+        Assert.True(context.World.TryAddGrid(new GridConfiguration(new Vector3d(-4, -4, -4), new Vector3d(8, 8, 8)), out _));
+        context.Forces.GravityForce = Fixed64.Zero;
+        context.SetFrameRate(16);
+        Assert.True(context.World.TryGetGrid(Vector3d.Zero, out var grid));
+        Assert.NotNull(grid);
+        Assert.True(grid.Configuration.TryNormalize(out var binding));
+        var source = new VoxelIndex(4, 4, 4);
+        var end = new VoxelIndex(5, 4, 4);
+        var ground = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        var builder = new NavigationMapBuilder("lane", binding).AddCell(source, ground).AddCell(end, ground);
+        if (open)
+            builder.AddCell(new VoxelIndex(4, 4, 5), ground);
+        var map = builder.Build();
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(context, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        context.LateSimulate();
+        var radius = Fixed64.Half - Fixed64.Eighth;
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(radius, Fixed64.One, Fixed64.Half),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var start = GuidedPathTestScene.Anchor(binding, source);
+        var query = new PathQuery(new NavigationEndpoint(start, "lane"),
+            new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, end), "lane"), profile, policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
+            new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 128, 1024, 0), allowTransitions: false,
+            arrivalRadius: graph ? Fixed64.Eighth : null);
+
+        var root = start + Vector3d.Up * profile.Shape.RootToFootOffsetY;
+        var offset = Vector3d.Right * Fixed64.Quarter;
+        var lower = new Neighbor(root + offset, radius) { GlobalId = new Guid(1, 0, 0, new byte[8]) };
+        Assert.True(grid.TryAddVoxelOccupant(source, lower));
+        var actor = new TestNavigator(context);
+        actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid, GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up } }, root, profile,
+            velocity: Vector3d.Right, globalId: new Guid(2, 0, 0, new byte[8]), modules: motor
+                ? NavigatorModules.Motor | NavigatorModules.Steering : NavigatorModules.Steering);
+        try
+        {
+            actor.Steering!.BrakingPower = (Fixed64)64;
+            actor.Steering.BehaviorWeights = new() { Avoidance = Fixed64.One };
+            int selections = 0;
+            if (motor)
+            {
+                var move = actor.Motor!.Handler.Move;
+                move.MaxGroundAcceleration = (Fixed64)1024;
+                move.MaxSidewaysSpeed = move.MaxBackwardsSpeed = (Fixed64)4;
+                move.Speeds = TrekSpeeds.FromMaximum((Fixed64)4);
+                actor.SelectGuidedSpeed = (_, speed) => { selections++; return speed; };
+            }
+            actor.ApplyGuidedTrekRequest(query, motor ? TrekSpeed.Fast : null);
+            context.Simulate();
+            // At a full stride the forward bend would finish farther from the goal.
+            var stride = fullStride ? Fixed64.One : Fixed64.Quarter;
+            if (motor)
+                actor.Simulate();
+            else
+                actor.Simulate(stride);
+            Assert.Equal(graph, actor.Steering.HasNavigationGuidance);
+            Assert.Equal(motor ? 1 : 0, selections);
+            var step = actor.RequestedFramePosition - root;
+            actor.AcceptPosition(actor.RequestedFramePosition);
+            context.LateSimulate();
+            if (intervals == 2)
+            {
+                Assert.Equal(NavigationGuideStatus.BudgetExceeded, actor.Steering.LastMovementStatus);
+                Assert.Equal(Vector3d.Zero, step);
+                return;
+            }
+            Assert.Equal(NavigationGuideStatus.Success, actor.Steering.LastMovementStatus);
+            Assert.True(step.X > Fixed64.Zero);
+            if (!fullStride && open && !(graph && algorithm == PathAlgorithm.FlowField))
+                Assert.True(step.Z > Fixed64.Eighth);
+            else
+                Assert.Equal(Vector3d.Right * stride, step);
+
+            if (open && graph && algorithm == PathAlgorithm.FlowField && !motor)
+            {
+                // A physical push through a different open face leaves the selected passage.
+                // Rejoin the source without another dodge, then follow the same lease.
+                context.Simulate();
+                actor.Simulate(Fixed64.Quarter);
+                actor.AcceptPosition(root + Vector3d.Forward * Fixed64.Quarter);
+                context.LateSimulate();
+                context.Simulate();
+                actor.Simulate(Fixed64.Quarter);
+                Assert.Equal(root, actor.RequestedFramePosition);
+                actor.AcceptPosition(root);
+                context.LateSimulate();
+                context.Simulate();
+                actor.Simulate(Fixed64.Eighth);
+                Assert.True(actor.RequestedFramePosition.X > root.X);
+                actor.AcceptPosition(actor.RequestedFramePosition);
+                context.LateSimulate();
+            }
+        }
+        finally
+        {
+            actor.Reset();
+        }
+    }
+
     [Fact]
     public void GuidedSpatialDodgeKeepsTheAcceptedTraceWhenRegistrationOrderChanges()
     {

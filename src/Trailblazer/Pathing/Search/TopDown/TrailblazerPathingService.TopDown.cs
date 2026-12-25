@@ -32,7 +32,7 @@ public sealed partial class TrailblazerPathingService
     {
         EnsureUsable();
         ChronicleGuard.ThrowIfArgument(string.IsNullOrWhiteSpace(mapId), nameof(mapId));
-        return RunTopDownQuery(mapId, null, center, default, radius, areaPolicy, medium, capabilities, budget, out address);
+        return RunTopDownQuery(mapId, null, center, default, radius, areaPolicy, medium, capabilities, budget, out address, out _);
     }
 
     /// <summary>Validates the swept top-down circle between the centers of two ordinary neighboring cells.</summary>
@@ -58,7 +58,7 @@ public sealed partial class TrailblazerPathingService
         if (destination.MapId == null)
             return NavigationGuideStatus.InvalidEnd;
         return RunTopDownQuery(source.MapId, source.Index, default, destination, radius, areaPolicy, medium,
-            capabilities, budget, out _);
+            capabilities, budget, out _, out _);
     }
 
     /// <summary>Finds an immediate route between cell centers on compatible published top-down maps.</summary>
@@ -97,12 +97,13 @@ public sealed partial class TrailblazerPathingService
 
     private NavigationGuideStatus RunTopDownQuery(string mapId, VoxelIndex? sourceIndex, Vector2d center,
         NavigationCellAddress destination, Fixed64 radius, NavigationAreaPolicyKey areaPolicy, TraversalMedium medium,
-        TraversalCapability capabilities, NavigationWorkBudget budget, out NavigationCellAddress address,
+        TraversalCapability capabilities, NavigationWorkBudget budget, out NavigationCellAddress address, out NavigationWorkBudget retryBudget,
         Vector2d? motionTarget = null, NavigationPlanarBinding? controllerBinding = null,
         (string? Start, string? End) preferredMaps = default, Fixed64 axisLength = default)
     {
         areaPolicy.Validate(nameof(areaPolicy));
         address = default;
+        retryBudget = default;
         TraversalMedia media = NavigationCell.ToMedia(medium);
         if (!IsTopDownProfileValid(radius, media, capabilities))
             return NavigationGuideStatus.InvalidProfile;
@@ -143,22 +144,39 @@ public sealed partial class TrailblazerPathingService
                     capabilities, policy, immediate.WorkMeter, out address, preferredMaps.Start!, axisLength)
                 : topDown.Resolve(world, graph, source, binding, center, radius, media, capabilities, policy,
                     immediate.WorkMeter, out address);
-            return FinishTopDownQuery(status, graph, _navigationGraph.Current, epoch,
+            status = FinishTopDownQuery(status, graph, _navigationGraph.Current, epoch,
                 (world.SpawnToken, world.Version, world.ChangeSequence), ref address);
+            if (status == NavigationGuideStatus.NoPath)
+            {
+                // A blocked bend can be retried along the original leg. Only the remaining
+                // motion work survives the workspace lease. No search or staged legs run here.
+                var meter = immediate.WorkMeter;
+                retryBudget = new NavigationWorkBudget(meter.RemainingLookupProbes, meter.RemainingEndpointCandidates,
+                    0, meter.RemainingEvaluatedEdges, 0, 0, 0, 0, meter.RemainingTraceIntervals,
+                    meter.RemainingCoveredVoxelIntervals, 0);
+            }
+            return status;
         }
     }
 
     internal NavigationGuideStatus ValidatePlanarMotion(string mapId, NavigationPlanarBinding binding, Vector2d start,
         Vector2d end, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,
         TraversalCapability capabilities, NavigationWorkBudget budget, (string? Start, string? End) preferredMaps = default, Fixed64 axisLength = default) =>
-        RunTopDownQuery(mapId, null, start, default, radius, policy, medium, capabilities, budget, out _, end, binding,
+        RunTopDownQuery(mapId, null, start, default, radius, policy, medium, capabilities, budget, out _, out _, end, binding,
             preferredMaps, axisLength);
+
+    internal NavigationGuideStatus ValidatePlanarBend(string mapId, NavigationPlanarBinding binding, Vector2d start,
+        Vector2d end, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,
+        TraversalCapability capabilities, NavigationWorkBudget budget, (string? Start, string? End) preferredMaps,
+        out NavigationWorkBudget retryBudget) =>
+        RunTopDownQuery(mapId, null, start, default, radius, policy, medium, capabilities, budget, out _, out retryBudget,
+            end, binding, preferredMaps);
 
     internal NavigationGuideStatus ResolvePlanarControllerStart(string mapId, NavigationPlanarBinding binding,
         Vector2d center, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,
         TraversalCapability capabilities, NavigationWorkBudget budget, out NavigationCellAddress address,
         string preferredMapId, Fixed64 axisLength = default) =>
-        RunTopDownQuery(mapId, null, center, default, radius, policy, medium, capabilities, budget, out address,
+        RunTopDownQuery(mapId, null, center, default, radius, policy, medium, capabilities, budget, out address, out _,
             controllerBinding: binding, preferredMaps: (preferredMapId, null), axisLength: axisLength);
 
     internal bool TryGetTopDownCenter(NavigationCellAddress address, NavigationPlanarBinding plane, out Vector2d center)

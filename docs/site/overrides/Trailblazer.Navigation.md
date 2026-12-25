@@ -25,7 +25,7 @@ or group movement. Top-down sessions start with zero weights. Assign
 `GroupBehaviorWeights.Default` to use the spatial mix.
 
 [Pair a motor with steering](../guides/NavMotor.md#follow-a-guide-with-independent-modules)
-through `PlanarMovement.Simulate` or a spatial approach target. Use
+through `PlanarMovement.Simulate` or `SpatialMovement.Simulate`. Use
 `MotionAcceptance.Classify` or a controller’s `LastStepOutcome` to distinguish
 [blocked, clipped and deflected steps](../guides/NavSteering.md#read-the-result-of-a-step)
 from the state of the route. Save

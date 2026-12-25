@@ -163,7 +163,7 @@ internal sealed partial class NavigationRayWork
             {
                 // Recovery may waive exterior distance at one end. A positive-length
                 // interval masking a published spatial grid is still inside that domain.
-                if (_request.EndpointAllowance != NavigationRayEndpointAllowance.None
+                if (_request.EndpointAllowance is NavigationRayEndpointAllowance.StartPrefix or NavigationRayEndpointAllowance.DestinationSuffix
                     && interval.TEnter < interval.TExit
                     && graph.TryGetMapId(interval.ConfigurationKey, interval.Cell.GridIndex,
                         interval.Cell.GridSpawnToken, out string maskedMap)

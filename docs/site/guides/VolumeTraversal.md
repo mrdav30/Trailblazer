@@ -157,11 +157,17 @@ the host explicitly authors that action.
 
 ## Generated Grid Example
 
-The column test shows the smallest setup. The host generates and registers
-sparse GridForge cells, authors a Gas or Liquid map, and follows A* and Flow
-guides. The three-sector test adds automatic seams and reacquires both guides
-after a sector reload.
-[Generated-grid integration tests on GitHub](https://github.com/mrdav30/Trailblazer/blob/0cf01334183bdf28328be35a61ccd09ed3c57a9c/tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs#L31)
+Start with the [generated column test](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs).
+The host registers sparse GridForge cells and authors a Gas or Liquid map.
+It follows A* and Flow up and down the column, then drives a flyer and a
+swimmer up it with Navigator. Both need clearance above the body as it rises.
+
+The three-sector test adds automatic seams and reacquires both guides
+after a sector reload. Its flyer is 1.5 units wide. Even a short step can
+touch several columns, so the host gives Navigator the same larger work
+allowance it uses for Flow sampling. If a route loads but the actor holds
+still, [check the movement status](NavSteering.md#check-the-next-step)
+before raising the search budget.
 
 ## Dynamic Fluids
 

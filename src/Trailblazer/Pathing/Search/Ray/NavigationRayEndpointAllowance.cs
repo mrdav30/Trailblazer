@@ -12,5 +12,7 @@ internal enum NavigationRayEndpointAllowance : byte
 {
     None,
     StartPrefix,
-    DestinationSuffix
+    DestinationSuffix,
+    // Both feet must be covered. The moving body may straddle several open cells.
+    Motion
 }

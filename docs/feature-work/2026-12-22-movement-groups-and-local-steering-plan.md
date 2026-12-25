@@ -477,57 +477,114 @@ warnings as errors and the assembled Pages check passed.
 
 ## G5 — Verify the adjusted route in both directions
 
-Use the [passing formation pair](issue-tracker.md#trb-issue-175) as the
-control. Both actors can now cross on the shared line and split beyond
-the gate without a second work allowance. Then vary
-local forces on a proven leg to isolate their effect. Trace the leg through
-[spatial adjustment](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs),
-[planar step validation](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Steps.cs),
-the motor's travel limit and the final accepted motion.
+A clear leg can become unsafe when local steering bends it. The
+[formation pair](issue-tracker.md#trb-issue-175) passed a narrow gate.
+But with 64 default-weight walkers and every proposal accepted, 55 A*
+actors clipped a post after #175. G4 improved that to 34. Seven Flow
+actors still clipped a post and the entire Flow group stopped by frame 80.
+Rebasing a displaced foot onto the same cell kept asking for an exit
+that its current pose could no longer reach.
 
-After #175, both hosts cleared the gate with all 64 zero-weight actors.
-Immediate A* and Flow finished by frame 153, Scheduled A* by 181 and
-Scheduled Flow by 205. No accepted center put the radius inside a post.
-All 64 finished at one center. With default group weights, only 7 of
-64 A* actors and no Flow actors arrived in either mode by frame 384.
-For Immediate A*, 55 actors overlapped a gatepost at least once. Use
-that contrast to isolate the effect of local steering. Keep endpoint
-contention in G6.
+- [Top-down](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Clearance.cs)
+  and [spatial](../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs)
+  steering try the straight leg once if the actual bend loses progress or
+  lacks clearance. The two attempts share the remaining work. Exhaustion,
+  capacity pressure and stale evidence hold travel without a fresh attempt.
+  Keep speed selection, action ownership and scheduled connector validation
+  separate. Side-view still follows its authored actions.
+- [SpatialMovement](../../src/Trailblazer/Navigation/SpatialMovement.cs)
+  checks voluntary travel after propulsion and braking. The motorless path
+  checks the distance-limited suggestion. Both share their checks with
+  Navigator. A raw heading still leaves clearance to the host. See
+  [checked travel](../site/guides/NavSteering.md#check-the-next-step) and
+  [migration](../MIGRATION.md#check-guided-travel-after-steering).
+- A Solid Flow proposal must also stay on its selected passage. Only the
+  actual foot may recover. An actor can return to its own cell anchor
+  without avoidance pushing it away again. Brake at the proved rejoin
+  point and keep the selected action pending until the host completes it.
+- [Short steps](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationInteriorMotionTests.cs)
+  on open rectangular ground can prove the swept box with the live prism
+  and passable neighbors. An inconclusive box falls back to exact geometry.
+  For [unequal ceilings](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationAutomaticSeamTests.Visibility.cs),
+  check the published opening even when only a shoulder has crossed.
+  Wide actors may need more work. The generated sector example now uses
+  its existing explicit Flow budget for Navigator too.
 
-**G4 comparison.** Replay Immediate spatial Navigators through frame 384
-with default weights and no physical rejection. A* arrivals rose from
-7 to 63. Of those, 62 occupied (16, 5). The count of actors whose
-accepted radius overlapped a gatepost fell from 55 to 34. Flow still
-had no arrivals. Overlap rose from 3 to 7 and no Flow actor moved after
-frame 80. Trace the first overlapping segment and the first missing Flow
-heading separately. Check the accepted position against the posts at
-X = 10, leaving the unit gap centered on Z = 5. Faster progress alone
-does not prove clearance.
+### G5 replay and cost
 
-- Put a neighbor on one side of a narrow passage and a blocked cell on
-  the other. Keep the original leg clear. Make the adjusted centerline
-  clear while the actor's radius overlaps the obstacle. Repeat in open
-  ground and with no neighbor. Include a low ceiling for spatial bodies.
-- Identify exactly which segment each entry point certifies. A heading
-  alone has no travel distance. Where movement is certified, check the
-  actual bounded voluntary segment after steering and before submission.
-  Reuse the owning sweep, profile, medium, publication and work budget.
-  Keep collision resolution, passive carry and host deviations explicit.
-- Try the original leg only if it remains proven and eligible. Otherwise
-  hold or return the existing retry or budget status. Rejecting an
-  adjustment must never invent a detour or slide along the wall. Verify
-  an explicit tangent independently for clearance. Never treat exhausted
-  work as clear, restart the allowance or advance a cursor on an unproved
-  deviation. Compare one-below and sufficient budgets.
-- Exercise a scheduled moving-origin connector, stale publication,
-  approach to a transition, arrival radius and accepted off-route push.
-  No formation offset may replace a requested goal region. Preserve
-  action ownership and require route evidence for advancement.
+Repeat the [gate](#gate-replay) against `d5a230a3`. Use the checked
+standalone step and the same accepted velocity as Navigator. All 64
+spatial actors arrived in each run. The two hosts matched at all
+98,304 default-weight positions. Test each consecutive segment against
+both posts at X 9.5–10.5, outside Z 4.5–5.5. Compare minimum squared
+distance with (⅜)², allowing tangency. No segment overlapped a post,
+including in the four zero-weight controls. The 294,912 rows across
+these twelve traces matched after normalizing line endings on Windows
+and Linux in both Release and ReleaseLean. Include the frame, actor,
+acquisition, arrival, pose, displacement, slot, visibility, goal, approach
+target, raw and adjusted headings and movement status in the trace.
+Compare the raw heading hook only between standalone hosts.
 
-Keep the proven leg as a passing control. Correct any remaining clearance
-gaps at the responsible owner and expose the same bounded operation to
-direct hosts. Document where a host that
-requests only a direction must supply its own clearance check.
+| Acquisition | Last arrival with defaults | Last arrival with zero weights | Default recovery / budget holds |
+| --- | ---: | ---: | ---: |
+| Immediate A* | 157 | 153 | 13 / 10 |
+| Immediate Flow | 169 | 153 | 44 / 6 |
+| Scheduled A* | 184 | 181 | 29 / 10 |
+| Scheduled Flow | 218 | 205 | 112 / 16 |
+
+These runs allow actors to share the destination. G6 still needs physical
+rejection, distinct positions and a full formation.
+
+On Windows x64 .NET 10 Release, use the pinned siblings, CPU 6, tiering
+and concurrent GC off. Compare complete Immediate A* frames 3–16 for 64
+actors. Alternate build order across seven measured pairs after two
+warmups in each of two opposite-order launches. Report median paired
+cycles and median microseconds per actor. For matched movement commit
+⅛ unit along +X regardless of the proposal. Count work separately in
+untimed runs. Default-weight poses and headings matched the timed builds.
+
+| Mode | G4 µs | G5 µs | Cycles |
+| --- | ---: | ---: | ---: |
+| Spatial group, defaults | 21.119 | 23.709 | +11.91% |
+| Spatial group, zero weights | 4.033 | 5.479 | +34.83% |
+| Spatial, ungrouped | 7.253 | 9.754 | +35.59% |
+| Matched spatial group, defaults | 14.861 | 18.982 | +28.01% |
+| Matched spatial group, zero weights | 4.021 | 7.148 | +76.63% |
+| Top-down Navigator, all forces | 30.644 | 30.445 | −0.57% |
+| Top-down standalone, all forces | 8.311 | 8.366 | +0.37% |
+
+| Default spatial group, 14 frames | Scans | Residents | Eligible peers | Step checks | Moving steps | ns per eligible peer | µs per moving step |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| G4, accept proposals | 890 | 25,461 | 24,555 | 0 | 890 | 771 | 21.26 |
+| G5, accept proposals | 895 | 25,924 | 25,003 | 897 | 895 | 850 | 23.74 |
+| G4, matched movement | 896 | 25,704 | 24,808 | 0 | 896 | 537 | 14.86 |
+| G5, matched movement | 896 | 25,704 | 24,808 | 896 | 896 | 686 | 18.98 |
+
+Divide full block time by each count. This includes all host work.
+The two launches measured +11.85% and +11.98% cycles for the default
+spatial group. The matched steps measured +26.14% and +29.89%.
+
+After the unequal-ceiling and refused-heading fixes, repeat against the
+final Release binary. The replay matched byte for byte. Default walkers
+took 21.722 → 25.169 µs (+14.51% cycles, +0.22 ms per 64 actors).
+Zero weights measured +34.38% and ungrouped +42.34%. Matched steps
+measured +24.87% with defaults and +77.26% with zero weights. Small
+top-down changes (−0.51% Navigator and −1.35% standalone) remain
+inconclusive. Even with identical density, checking actual spatial
+displacement has a cost.
+The initial exact sweep on every step took about 90 µs per actor with
+default weights. Keep the faster checked version and
+[track proof reuse](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance).
+Frame allocations stayed at 40,448 B per controller block including
+crossings and 0 B for direct top-down movement. Over 256 warmed
+constructions a standalone spatial session grew from 872 to 984 B.
+The Flow sample remains 216 B.
+
+The generated column now exercises both swimming and flight through
+Navigator. On Windows and Linux, Release passed 5,100 core and 265 adapter
+tests, ReleaseLean 4,868 and 242. Both assemblies met the full raw coverage
+gate in every lane. DocFX passed with warnings as errors. The assembled
+Pages check verified 561 rendered pages and 36 required files.
 
 ## G6 — Verify crowds, recovery and cost
 

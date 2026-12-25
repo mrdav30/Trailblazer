@@ -40,7 +40,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
         bool hasSeam,
         NavigationWorkMeter meter,
         NavigationDependencyWorkspace dependencies,
-        out Fixed64 cost)
+        out Fixed64 cost, bool motion = false)
     {
         cost = default;
         NavigationWorldGraph graph = _nodes.Graph;
@@ -105,18 +105,16 @@ internal readonly struct NavigationVolumeEdgeEvaluator
                 sourcePrism,
                 targetPrism,
                 out _));
-        NavigationVolumeEdgeStatus segmentStatus = CertifyResolvedSegment(
-            source,
-            target,
-            sourcePrism,
-            targetPrism,
-            sourceAnchor,
-            targetAnchor,
-            isPrimary,
-            meter,
-            dependencies);
-        if (segmentStatus != NavigationVolumeEdgeStatus.Passable)
-            return segmentStatus;
+        // A motion ray certifies the actual segment after selecting the intersected
+        // neighbor. A wide body can fit that segment without fitting either center.
+        if (!motion)
+        {
+            NavigationVolumeEdgeStatus segmentStatus = CertifyResolvedSegment(
+                source, target, sourcePrism, targetPrism, sourceAnchor, targetAnchor,
+                isPrimary, meter, dependencies);
+            if (segmentStatus != NavigationVolumeEdgeStatus.Passable)
+                return segmentStatus;
+        }
         if (!TryGetCost(
                 sourceAnchor,
                 targetAnchor,
@@ -149,7 +147,8 @@ internal readonly struct NavigationVolumeEdgeEvaluator
         Vector3d sourceFoot,
         Vector3d targetFoot,
         NavigationWorkMeter meter,
-        NavigationDependencyWorkspace dependencies)
+        NavigationDependencyWorkspace dependencies,
+        bool motion = false)
     {
         NavigationWorldGraph graph = _nodes.Graph;
         if (source.Medium != target.Medium)
@@ -193,7 +192,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
             targetFoot,
             allowPortalFastPath: true,
             meter,
-            dependencies);
+            dependencies, motion);
     }
 
     private NavigationVolumeEdgeStatus CertifyResolvedSegment(
@@ -205,7 +204,8 @@ internal readonly struct NavigationVolumeEdgeEvaluator
         Vector3d targetFoot,
         bool allowPortalFastPath,
         NavigationWorkMeter meter,
-        NavigationDependencyWorkspace dependencies)
+        NavigationDependencyWorkspace dependencies,
+        bool motion = false)
     {
         KinematicBodyShape shape = _nodes.Profile.Shape;
         bool fastPath;
@@ -272,7 +272,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
             sourceFoot,
             targetFoot,
             meter,
-            dependencies);
+            dependencies, motion);
         return status switch
         {
             NavigationVolumeAnchorStatus.Success => NavigationVolumeEdgeStatus.Passable,

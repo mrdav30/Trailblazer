@@ -15,6 +15,281 @@ namespace Trailblazer.Tests.Pathing.Graph;
 [Collection("PathingCollection")]
 public sealed class NavigationRayTests
 {
+    [Fact]
+    public void MotionRay_ShouldChargeTheNeighborLookupForARectangularShoulder()
+    {
+        using var world = new GridWorld();
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), new VoxelIndex[] { default, new(1, 0, 0) }, "motion");
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var foot = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default);
+        var end = foot + new Vector3d(Fixed64.One / 4, Fixed64.Zero, Fixed64.Zero);
+        var profile = MotionProfile();
+        // Neither center crosses the face. Only the shoulder needs the second cell.
+        RunRay(CreateRequest(world, store, fixture.Graph, profile, foot, end)).Status
+            .Should().Be(NavigationRayStatus.Blocked);
+        var request = CreateRequest(world, store, fixture.Graph, profile, foot, end,
+            endpointAllowance: NavigationRayEndpointAllowance.Motion);
+        var work = new NavigationRayWork(new NavigationRayWorkspace(4, 32, 32, 64, 64));
+        var meter = new NavigationWorkMeter(CreateRayBudget(64, 64));
+        work.Begin(request);
+        work.Advance(meter).Should().Be(NavigationRayStatus.Success);
+        meter.VolumeUnionChecks.Should().Be(0);
+        RunRay(request, CreateRayBudget(64, 64, lookupProbes: meter.LookupProbes - 1)).Status
+            .Should().Be(NavigationRayStatus.BudgetExceeded);
+        RunRay(request, CreateRayBudget(64, 64, lookupProbes: meter.LookupProbes)).Status
+            .Should().Be(NavigationRayStatus.Success);
+        var sample = new GuideSampleWorkMeter(new GuideSampleWorkBudget(
+            meter.LookupProbes + meter.CoveredVoxelIntervals, 64, 0, 64, 64, 64, 0));
+        work.Begin(request);
+        work.Advance(ref sample).Should().Be(NavigationRayStatus.Success);
+        sample.GetCurrentNodeLookupAllowance().Should().Be(0);
+        var noShoulderCheck = new GuideSampleWorkMeter(new GuideSampleWorkBudget(128, 64, 0, 64, 2, 64, 0));
+        work.Begin(request);
+        work.Advance(ref noShoulderCheck).Should().Be(NavigationRayStatus.BudgetExceeded);
+        RunRay(CreateRequest(world, store, fixture.Graph, profile, end, foot,
+            endpointAllowance: NavigationRayEndpointAllowance.Motion)).Status.Should().Be(NavigationRayStatus.Success);
+    }
+
+    [Fact]
+    public void MotionRay_ShouldRequireSpaceForTheShouldersSecondPage()
+    {
+        using var world = new GridWorld();
+        var cells = Enumerable.Range(0, NavigationSemanticPage.SlotCount + 1)
+            .Select(x => new VoxelIndex(x, 0, 0)).ToArray();
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(cells.Length), cells, "pages");
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var start = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[^2]);
+        var request = CreateRequest(world, store, fixture.Graph, MotionProfile(), start,
+            start + Vector3d.Right * Fixed64.Quarter, endpointAllowance: NavigationRayEndpointAllowance.Motion);
+
+        // The center stays on the first page. Only the shoulder needs the next one.
+        var work = new NavigationRayWork(new NavigationRayWorkspace(4, 1, 32, 64, 64));
+        var meter = new NavigationWorkMeter(CreateRayBudget(64, 64));
+        work.Begin(request);
+        work.Advance(meter).Should().Be(NavigationRayStatus.CapacityExceeded);
+        meter.VolumeUnionChecks.Should().Be(1);
+        RunRay(request).Status.Should().Be(NavigationRayStatus.Success);
+    }
+
+    [Fact]
+    public void MotionRay_ShouldSweepAnOverhangingStartThatStillTouchesItsSource()
+    {
+        using var world = new GridWorld();
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), new VoxelIndex[] { default, new(1, 0, 0) }, "overhang");
+        fixture.Graph.TryGetNodeRef(new NavigationCellAddress(fixture.MapId, default), out var source).Should().BeTrue();
+        var workspace = new NavigationRayWorkspace(4, 32, 32, 64, 64);
+        var evaluator = new NavigationVolumeAnchorEvaluator(world, fixture.Graph, MotionProfile(),
+            NavigationAStarExitTestHarness.Policy, workspace);
+        var meter = new NavigationWorkMeter(CreateRayBudget(64, 64));
+        var end = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default);
+        var start = end + Vector3d.Right * (Fixed64.Half + Fixed64.MinIncrement);
+
+        evaluator.EvaluateMotion(source, source, start, end, meter, workspace.Dependencies)
+            .Should().Be(NavigationVolumeAnchorStatus.Success);
+        meter.VolumeUnionChecks.Should().Be(1);
+    }
+
+    [Fact]
+    public void MotionRay_ShouldUseTheRoundFootprintAtAMissingDiagonalCorner()
+    {
+        using var world = new GridWorld();
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), new VoxelIndex[] { default, new(1, 0, 0), new(0, 0, 1) }, "corner");
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var start = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default);
+        NavigationRayRequest Step(Fixed64 offset) => CreateRequest(world, store, fixture.Graph, MotionProfile(),
+            start, start + new Vector3d(offset, Fixed64.Zero, offset), endpointAllowance: NavigationRayEndpointAllowance.Motion);
+
+        // Both boxes touch the missing (+X, +Z) cell. Only the second disc reaches its corner.
+        AssertMotionUnion(Step(Fixed64.FromFraction(3, 16)));
+        RunRay(Step(Fixed64.Quarter)).Status.Should().Be(NavigationRayStatus.Blocked);
+    }
+
+    [Fact]
+    public void MotionRay_ShouldSweepABodyWiderThanOneCell()
+    {
+        using var world = new GridWorld();
+        VoxelIndex[] cells = { default, new(1, 0, 0), new(0, 0, 1), new(1, 0, 1) };
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), cells, "wide");
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var shape = new KinematicBodyShape(Fixed64.FromFraction(5, 8), Fixed64.One, Fixed64.Zero);
+        var profile = new NavigationAgentProfile(shape, Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
+        var start = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default)
+            + new Vector3d(Fixed64.Quarter, Fixed64.Zero, Fixed64.Quarter);
+        AssertMotionUnion(CreateRequest(world, store, fixture.Graph, profile, start, start + Vector3d.Right * Fixed64.Eighth,
+            endpointAllowance: NavigationRayEndpointAllowance.Motion));
+    }
+
+    [Theory]
+    [InlineData(HexOrientation.PointyTop)]
+    [InlineData(HexOrientation.FlatTop)]
+    public void MotionRay_ShouldSweepTheShoulderAcrossAHexFace(HexOrientation orientation)
+    {
+        using var world = new GridWorld();
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(12, 2, 12),
+            topologyKind: GridTopologyKind.HexPrism,
+            topologyMetrics: GridTopologyMetrics.Hex(Fixed64.Two, Fixed64.One, orientation),
+            storageKind: GridStorageKind.Sparse);
+        grid.TryNormalize(out var binding).Should().BeTrue();
+        FindHexLine(binding, out var first, out var middle, out var last);
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world, grid, new[] { first, middle, last }, "hex");
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var start = NavigationAStarExitTestHarness.GetFoot(binding, middle);
+        var neighbor = NavigationAStarExitTestHarness.GetFoot(binding, last);
+        var end = Vector3d.Lerp(start, neighbor, Fixed64.FromFraction(7, 16));
+        AssertMotionUnion(CreateRequest(world, store, fixture.Graph, MotionProfile(), start, end,
+            endpointAllowance: NavigationRayEndpointAllowance.Motion));
+    }
+
+    private static void AssertMotionUnion(NavigationRayRequest request)
+    {
+        var work = new NavigationRayWork(new NavigationRayWorkspace(4, 32, 32, 64, 64));
+        var meter = new NavigationWorkMeter(CreateRayBudget(64, 64));
+        work.Begin(request);
+        work.Advance(meter).Should().Be(NavigationRayStatus.Success);
+        meter.VolumeUnionChecks.Should().Be(1);
+        RunRay(request, CreateRayBudget(64, meter.CoveredVoxelIntervals - 1)).Status
+            .Should().Be(NavigationRayStatus.BudgetExceeded);
+        RunRay(request, CreateRayBudget(64, meter.CoveredVoxelIntervals)).Status
+            .Should().Be(NavigationRayStatus.Success);
+    }
+
+    [Theory]
+    [InlineData(TraversalMedium.Solid, true)]
+    [InlineData(TraversalMedium.Solid, false)]
+    [InlineData(TraversalMedium.Gas, true)]
+    [InlineData(TraversalMedium.Gas, false)]
+    [InlineData(TraversalMedium.Liquid, true)]
+    [InlineData(TraversalMedium.Liquid, false)]
+    public void MotionRay_ShouldAllowTangencyButRejectShoulderOverlap(TraversalMedium medium, bool lowCeiling)
+    {
+        using var world = new GridWorld();
+        var media = NavigationCell.ToMedia(medium);
+        var source = new NavigationCell(media, TraversalCapability.None, default, Fixed64.Zero, Fixed64.One, Fixed64.One);
+        var shoulder = new NavigationCell(media, TraversalCapability.None, default, Fixed64.Zero,
+            lowCeiling ? Fixed64.One : Fixed64.One / 4, lowCeiling ? Fixed64.Half : Fixed64.One);
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), new VoxelIndex[] { default, new(1, 0, 0) }, "motion",
+            new[] { source, shoulder });
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var foot = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default);
+        if (medium != TraversalMedium.Solid)
+            foot += Vector3d.Up * Fixed64.Half;
+        var tangent = foot + new Vector3d(Fixed64.One / 8, Fixed64.Zero, Fixed64.Zero);
+        var overlap = foot + new Vector3d(Fixed64.One / 4, Fixed64.Zero, Fixed64.Zero);
+        NavigationRayStatus Trace(Vector3d start, Vector3d end) =>
+            RunRay(new NavigationRayRequest(world, store, fixture.Graph, MotionProfile(media),
+                NavigationAStarExitTestHarness.Policy, medium, start, end, NavigationRayEndpointAllowance.Motion)).Status;
+        Trace(foot, tangent).Should().Be(NavigationRayStatus.Success);
+        Trace(tangent, overlap).Should().Be(NavigationRayStatus.Blocked);
+    }
+
+    [Fact]
+    public void MotionRay_ShouldKeepTheDirectedChainAndItsSemanticCost()
+    {
+        using var world = new GridWorld();
+        var target = new VoxelIndex(1, 0, 0);
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), new VoxelIndex[] { default, target }, "motion",
+            new[] { NavigationAStarExitTestHarness.Cell, NavigationAStarExitTestHarness.ExpensiveCell });
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var start = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default);
+        var end = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, target);
+        var offset = new Vector3d(Fixed64.One / 4, Fixed64.Zero, Fixed64.Zero);
+        var result = RunRay(CreateRequest(world, store, fixture.Graph, MotionProfile(), start + offset, end - offset,
+            endpointAllowance: NavigationRayEndpointAllowance.Motion));
+        result.Status.Should().Be(NavigationRayStatus.Success);
+        result.EndAddress.Index.Should().Be(target);
+        result.TraversalCost.Should().Be((Fixed64)101);
+        result.IsSemanticCostNeutral.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MotionRay_ShouldUseTheOrdinaryPrismProofForAPointFootprint()
+    {
+        using var world = new GridWorld();
+        var target = new VoxelIndex(1, 0, 0);
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), new VoxelIndex[] { default, target }, "motion");
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Zero, Fixed64.One, Fixed64.Zero),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
+        var start = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default);
+        var end = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, target);
+        var work = new NavigationRayWork(new NavigationRayWorkspace(4, 32, 32, 64, 64));
+        var meter = new NavigationWorkMeter(CreateRayBudget(64, 64));
+        work.Begin(CreateRequest(world, store, fixture.Graph, profile, start, end));
+        work.Advance(meter).Should().Be(NavigationRayStatus.Success);
+        var exact = CreateRayBudget(meter.TraceIntervals, meter.CoveredVoxelIntervals,
+            lookupProbes: meter.LookupProbes, evaluatedEdges: meter.EvaluatedEdges);
+        RunRay(CreateRequest(world, store, fixture.Graph, profile, start, end,
+            endpointAllowance: NavigationRayEndpointAllowance.Motion), exact).Status.Should().Be(NavigationRayStatus.Success);
+        var headHitsRoof = start + Vector3d.Up * (Fixed64.One + Fixed64.Quarter);
+        RunRay(CreateRequest(world, store, fixture.Graph, profile, start, headHitsRoof,
+            endpointAllowance: NavigationRayEndpointAllowance.Motion)).Status.Should().Be(NavigationRayStatus.Blocked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MotionRay_ShouldTestTheShoulderBetweenTwoClearEndpoints(bool gap)
+    {
+        using var world = new GridWorld();
+        VoxelIndex[] cells = { default, new(1, 0, 0), new(2, 0, 0), new(0, 0, 1), new(2, 0, 1), new(1, 0, 1) };
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(3), gap ? cells[..^1] : cells, "motion");
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var offset = (NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[3])
+            - NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[0])) * (Fixed64.One / 4);
+        var start = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[0]) + offset;
+        var end = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[2]) + offset;
+        NavigationRayStatus Trace(Vector3d from, Vector3d to) =>
+            RunRay(CreateRequest(world, store, fixture.Graph, MotionProfile(), from, to,
+                endpointAllowance: NavigationRayEndpointAllowance.Motion), CreateRayBudget(64, 128)).Status;
+        Trace(start, start).Should().Be(NavigationRayStatus.Success);
+        Trace(end, end).Should().Be(NavigationRayStatus.Success);
+        Trace(start, end).Should().Be(gap ? NavigationRayStatus.Blocked : NavigationRayStatus.Success);
+    }
+
+    private static NavigationAgentProfile MotionProfile(TraversalMedia media = TraversalMedia.Solid) => new(
+        new KinematicBodyShape((Fixed64)3 / 8, Fixed64.One, Fixed64.Zero),
+        Fixed64.Zero, Fixed64.Zero, media, TraversalCapability.None);
+
+    [Theory]
+    [InlineData(TraversalMedium.Gas)]
+    [InlineData(TraversalMedium.Liquid)]
+    public void MotionRay_ShouldCheckTheOffCenterVolumeStepInsteadOfMovingBetweenAnchors(TraversalMedium medium)
+    {
+        using var world = new GridWorld();
+        var media = NavigationCell.ToMedia(medium);
+        var cell = new NavigationCell(media, TraversalCapability.None, default, Fixed64.Zero, Fixed64.One, Fixed64.Two);
+        VoxelIndex[] cells = { default, new(1, 0, 0), new(0, 0, 1), new(1, 0, 1) };
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), cells, "volume", new[] { cell, cell, cell, cell });
+        using var store = NavigationAStarExitTestHarness.CreateStore(fixture.Graph);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape((Fixed64)3 / 4, Fixed64.One, Fixed64.Zero),
+            Fixed64.Zero, Fixed64.Zero, media, TraversalCapability.None);
+        var center = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default)
+            + new Vector3d(Fixed64.Half - Fixed64.Eighth, Fixed64.Half, Fixed64.Half);
+        var start = center - Vector3d.Forward * Fixed64.Eighth;
+        NavigationRayRequest Step(Vector3d end) => new(world, store, fixture.Graph, profile,
+            NavigationAStarExitTestHarness.Policy, medium, start, end, NavigationRayEndpointAllowance.Motion);
+        var crossing = Step(center + Vector3d.Forward * Fixed64.Eighth);
+        var work = new NavigationRayWork(new NavigationRayWorkspace(4, 32, 32, 64, 64));
+        var meter = new NavigationWorkMeter(CreateRayBudget(64, 1024));
+        work.Begin(crossing);
+        work.Advance(meter).Should().Be(NavigationRayStatus.Success);
+        meter.VolumeUnionChecks.Should().Be(2, "the crossing and its suffix include the initial body");
+        RunRay(crossing, CreateRayBudget(64, meter.CoveredVoxelIntervals - 1)).Status
+            .Should().Be(NavigationRayStatus.BudgetExceeded);
+        RunRay(Step(center + Vector3d.Forward * Fixed64.Half), CreateRayBudget(64, 1024)).Status
+            .Should().Be(NavigationRayStatus.Blocked);
+    }
+
     [Theory]
     [InlineData(false, 0, (int)NavigationRayStatus.Success)]
     [InlineData(true, 0, (int)NavigationRayStatus.Blocked)]
@@ -831,6 +1106,17 @@ public sealed class NavigationRayTests
         work.Result.IsSemanticCostNeutral.Should().BeTrue();
         workspace.Dependencies.PageCount.Should().Be(1);
         workspace.Dependencies.ComponentCount.Should().Be(1);
+
+        var motion = new NavigationRayRequest(world, store, fixture.Graph, profile,
+            NavigationAStarExitTestHarness.Policy, medium, sourceAnchor, destinationAnchor,
+            NavigationRayEndpointAllowance.Motion);
+        motion.TryGetTraceEndpoints(out var traceStart, out var traceEnd).Should().BeTrue();
+        traceStart.Y.Should().Be(sourceAnchor.Y + profile.Shape.Height / 2);
+        traceEnd.Y.Should().Be(destinationAnchor.Y + profile.Shape.Height / 2);
+        var moved = RunRay(motion);
+        moved.Status.Should().Be(NavigationRayStatus.Success);
+        moved.EndAddress.Should().Be(destinationAddress);
+        moved.TraversalCost.Should().Be(work.Result.TraversalCost);
 
         var constrained = new NavigationRayWork(
             new NavigationRayWorkspace(1, 0, 4, 64, 64));

@@ -681,10 +681,10 @@ test below to compare both integrations with avoidance enabled.
   [the same leg](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Gate.cs)
   with standalone modules and Navigator. The bend, continuation and
   optional straight retry share the motion budget.
-- Spatial direct legs can span the whole route. The actual step is
-  checked each frame. The full ray follows the configured schedule.
+- Spatial direct legs used to wait 13 or 61 frames at this corner.
   [TRB-Issue-180](../issue-tracker.md#trb-issue-180---a-spatial-dodge-can-wait-a-full-visibility-interval)
-  tracks the 13 or 61 held frames at this corner.
+  retires a refused direct leg and checks the local turn back toward
+  the waypoint on Solid A* bends.
 - [Gravitas](../../site/guides/Gravitas.md#collision-and-traversal-limits)
   stops inward travel and accepts an explicit tangent. Guided wall
   and corner replays cover both algorithms. A host push changes the

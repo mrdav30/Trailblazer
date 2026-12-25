@@ -730,6 +730,57 @@ public class NavSteeringTests : IDisposable
         force.Should().Be(Vector3d.Forward);
     }
 
+    [Fact]
+    public void AvoidanceOnASimplifiedLegDoesNotNeedTheWholeRouteInOneStepBudget()
+    {
+        using var context = PathTestFactory.CreateContextWithGrid(new Vector3d(-4, -4, -4), new Vector3d(48, 8, 8));
+        Assert.True(context.World.TryGetGrid(Vector3d.Zero, out var grid));
+        Assert.True(grid!.Configuration.TryNormalize(out var binding));
+        var builder = new NavigationMapBuilder("lane", binding);
+        var ground = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        for (int x = 4; x <= 44; x++)
+        {
+            builder.AddCell(new VoxelIndex(x, 4, 4), ground);
+            builder.AddCell(new VoxelIndex(x, 4, 5), ground);
+        }
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(context, builder.Build(), 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        context.LateSimulate();
+        var radius = Fixed64.FromFraction(3, 8);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(radius, Fixed64.One, Fixed64.Half),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var start = GuidedPathTestScene.Anchor(binding, new VoxelIndex(4, 4, 4));
+        var goal = start + Vector3d.Right * 40;
+        // A goal range forces a graph route even though this lane is open.
+        var query = new PathQuery(new NavigationEndpoint(start, "lane"), new NavigationEndpoint(goal, "lane"),
+            profile, policy.Key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.AStar,
+            new NavigationWorkBudget(65536, 256, 256, 4096, 4096, 0, 0, 0, 1024, 4096, 4),
+            allowTransitions: false, arrivalRadius: Fixed64.Eighth);
+        var root = start + Vector3d.Up * Fixed64.Half;
+        var peer = new Neighbor(root + Vector3d.Right * Fixed64.Quarter, radius);
+        Assert.True(grid.TryAddVoxelOccupant(peer));
+        var actor = new TestNavigator(context);
+        actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, root, profile,
+            velocity: Vector3d.Right, modules: NavigatorModules.Steering);
+        try
+        {
+            actor.ApplyGuidedTrekRequest(query);
+            context.Simulate();
+            actor.Simulate(Fixed64.Quarter);
+            Assert.True(actor.Steering!.HasNavigationGuidance);
+            Assert.Equal(goal, actor.Steering.ApproachTarget);
+            Assert.Equal(NavigationGuideStatus.Success, actor.Steering.LastMovementStatus);
+            Assert.True(actor.RequestedFramePosition.Z > root.Z);
+            actor.AcceptPosition(actor.RequestedFramePosition);
+            context.LateSimulate();
+        }
+        finally
+        {
+            actor.Reset();
+        }
+    }
+
     [Theory]
     [InlineData(PathAlgorithm.AStar, false)]
     [InlineData(PathAlgorithm.AStar, true)]
@@ -743,6 +794,9 @@ public class NavSteeringTests : IDisposable
     [InlineData(PathAlgorithm.AStar, false, false, 3)]
     [InlineData(PathAlgorithm.AStar, false, false, 2, true)]
     [InlineData(PathAlgorithm.AStar, false, false, 3, true)]
+    // The open A* bend and the local return toward its waypoint share five intervals.
+    [InlineData(PathAlgorithm.AStar, true, true, 4)]
+    [InlineData(PathAlgorithm.AStar, true, true, 5)]
     [InlineData(PathAlgorithm.FlowField, true, true, 32, true)]
     [InlineData(PathAlgorithm.AStar, true, false, 32, false, true)]
     public void SpatialDodgeChecksBodyClearanceBeforeSubmittingMotion(PathAlgorithm algorithm, bool open,
@@ -812,7 +866,7 @@ public class NavSteeringTests : IDisposable
             var step = actor.RequestedFramePosition - root;
             actor.AcceptPosition(actor.RequestedFramePosition);
             context.LateSimulate();
-            if (intervals == 2)
+            if (intervals < (open && graph ? 5 : 3))
             {
                 Assert.Equal(NavigationGuideStatus.BudgetExceeded, actor.Steering.LastMovementStatus);
                 Assert.Equal(Vector3d.Zero, step);

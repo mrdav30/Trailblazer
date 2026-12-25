@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-050`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-051`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -48,6 +48,20 @@ shared lanes at intervals 1, 16 and 64. Measure unchanged starts and
 moving feet. Investigate repeated ray work only where the profile,
 world, graph, policy, body and actual segment still agree. Preserve
 work limits, stale outcomes and separate formation proofs.
+
+### TRB-Benchmark-050 - Spatial crowd reacquisition
+
+**P2.** Repeat [the 64-walker comparison](done/issue-evidence.md#crowd-recovery-and-cost)
+against `a1e64336`. Recovering promptly raised Immediate A* guide
+acquisitions after frame 16 from 35 to 50, adding 24,184 B in preparation
+and 3.22% more cycles per trip. Immediate Flow budget holds rose from
+6 to 22. Scheduled Flow's median improved by six frames but its last
+walker took 17 extra frames.
+
+Separate repeated guide acquisition from [open-floor detours](done/issue-evidence.md#open-floor-detours)
+and ticket waits. Compare per-actor switches, path length, median and
+last arrival with and without local forces. Preserve bounded recovery,
+directional and cost rules, full body clearance and replay after restore.
 
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 

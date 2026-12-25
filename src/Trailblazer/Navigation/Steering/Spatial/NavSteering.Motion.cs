@@ -21,7 +21,9 @@ public partial class NavSteering
     private bool _rejoining;
 
     /// <summary>Latest guide sample failure or bounded movement result. Null until either occurs.</summary>
-    /// <remarks>Success includes a safe straight retry. A failed check holds voluntary travel only.</remarks>
+    /// <remarks>Success includes a safe straight retry. A failed check holds voluntary travel only.
+    /// If the straight step needs local recovery on a direct leg, the next eligible sample
+    /// requests fresh guidance from the accepted foot.</remarks>
     public NavigationGuideStatus? LastMovementStatus { get; private set; }
 
     private void CaptureMotion(Vector3d foot)
@@ -65,7 +67,17 @@ public partial class NavSteering
 
         // Only a geometric refusal can spend the remaining allowance on the original leg.
         if (LastMovementStatus == NavigationGuideStatus.LocalRecoveryRequired)
+        {
             retry = _straightHeading;
+            if (retry == default && _hasLineOfSightPath)
+            {
+                // The direct leg itself failed. Keep this sample's refusal visible and
+                // reacquire from the next accepted foot, including direct-only orders.
+                _hasLineOfSightPath = false;
+                _shouldRequestPathThisFrame = true;
+                _pathCheckCooldown = 0;
+            }
+        }
         _straightHeading = default;
         _targetDirection = retry;
         return false;
@@ -81,11 +93,23 @@ public partial class NavSteering
         // A forward heading can still orbit a short leg. Compare the actual
         // rounded endpoints, as for top-down steering, before spending ray work.
         var target = ApproachTarget!.Value;
-        if (_straightHeading != default && Vector3d.CompareDistanceSquared(end, target, _sampleFoot, target) >= 0)
+        bool bend = _straightHeading != default && end != target;
+        if (bend && Vector3d.CompareDistanceSquared(end, target, _sampleFoot, target) >= 0)
             return NavigationGuideStatus.LocalRecoveryRequired;
 
         var query = _currentQuery!.Value;
-        return context.Guides.CheckMotion(query, _sampleFoot, end, FlowConstraint(query), ref meter);
+        var status = context.Guides.CheckMotion(query, _sampleFoot, end, FlowConstraint(query), ref meter);
+        // A dodge can clear a post yet leave the walker unable to turn back toward
+        // its A* waypoint. Flow already checks its passage. Direct legs can reacquire.
+        if (status == NavigationGuideStatus.Success && bend && _navigationGuideLease.HasValue
+            && query.Traversal.StartMedium == TraversalMedium.Solid)
+        {
+            // Check until the two footprints separate. A single slow stride can miss
+            // the corner, while a simplified waypoint can be many cells away.
+            var toward = SpatialMotion.LimitVelocity(target - end, query.Agent.Shape.Radius * 2);
+            return context.Guides.CheckMotion(query, end, end + toward, null, ref meter);
+        }
+        return status;
     }
 
     private NavigationFlowFieldLease? FlowConstraint(in PathQuery query) =>

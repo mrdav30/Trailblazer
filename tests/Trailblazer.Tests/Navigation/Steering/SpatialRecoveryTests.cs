@@ -13,6 +13,100 @@ namespace Trailblazer.Tests.Navigation.Steering;
 public sealed class SpatialRecoveryTests
 {
     [Theory]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, true)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled, true)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate, true)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled, true)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, true, true)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled, true, true)]
+    public void DodgeBesideAGatepostRecoversBeforeTheNextVisibilitySlot(
+        PathAlgorithm algorithm, NavigationAcquisitionMode mode, bool throughGate = false, bool defaultTolerance = false)
+    {
+        using var context = PathTestFactory.CreateContextWithGrid();
+        context.SetFrameRate(32);
+        context.Forces.GravityForce = Fixed64.Zero;
+        Assert.True(context.World.TryGetGrid(Vector3d.Zero, out var grid));
+        Assert.True(grid!.Configuration.TryNormalize(out var binding));
+        var map = new NavigationMapBuilder("gate", binding);
+        // The open cell on the left ends halfway along the direct leg.
+        for (int x = 3; x <= 5; x++)
+            for (int z = 3; z <= 5; z++)
+                if (x != 3 || z == 4)
+                    map.AddCell(new VoxelIndex(x, 4, z), GuidedPathTestScene.Cell(TraversalMedia.Solid));
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(context, map.Build(), 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        context.LateSimulate();
+
+        var radius = Fixed64.FromFraction(3, 8);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(radius, Fixed64.One, Fixed64.Half),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var center = GuidedPathTestScene.Anchor(binding, new VoxelIndex(4, 4, 4));
+        var start = throughGate ? center + Vector3d.Forward : center;
+        var goal = throughGate ? center - Vector3d.Right : center - Vector3d.Forward;
+        var parked = center + (throughGate
+            ? new Vector3d(radius * 2, default, -radius * 2)
+            : new Vector3d(radius, default, radius * 2));
+        var query = new PathQuery(new NavigationEndpoint(start, "gate"), new NavigationEndpoint(goal, "gate"),
+            profile, policy.Key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
+            new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 128, 1024, 0), allowTransitions: false);
+        var actor = new TestNavigator(context);
+        var peer = new TestNavigator(context);
+        try
+        {
+            Activate(actor, 1, start);
+            Activate(peer, 2, parked);
+            var steering = actor.Steering!;
+            steering.ConfigureAcquisitionMode(mode);
+            steering.ConfigurePathRechecks(64);
+            if (!defaultTolerance)
+                steering.WaypointTolerance = Fixed64.Zero;
+            steering.BrakingPower = (Fixed64)64;
+            steering.BehaviorWeights = new() { Avoidance = throughGate ? Fixed64.Two : Fixed64.One };
+            actor.ApplyGuidedTrekRequest(query, TrekSpeed.Fast);
+            int holds = 0;
+            for (int frame = 0; frame < 40 && !steering.IsAtDestination; frame++)
+            {
+                context.Simulate();
+                actor.Simulate();
+                peer.Simulate();
+                if (steering.LastMovementStatus == NavigationGuideStatus.LocalRecoveryRequired)
+                {
+                    Assert.Equal(actor.Position, actor.RequestedFramePosition);
+                    holds++;
+                }
+                actor.LateSimulate();
+                peer.LateSimulate();
+                context.LateSimulate();
+            }
+            Assert.InRange(holds, 0, 1);
+            Assert.True(steering.IsAtDestination);
+            Assert.Equal(goal, actor.FootPosition);
+        }
+        finally
+        {
+            actor.Reset();
+            peer.Reset();
+        }
+
+        void Activate(TestNavigator walker, int id, Vector3d foot)
+        {
+            walker.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, foot + Vector3d.Up * Fixed64.Half,
+                profile, FixedQuaternion.FromDirection(Vector3d.Right), globalId: new Guid(id, 0, 0, new byte[8]),
+                modules: NavigatorModules.Steering | NavigatorModules.Motor);
+            walker.ConstrainTestMotionToSurface(start.Y);
+            var move = walker.Motor!.Handler.Move;
+            move.MaxGroundAcceleration = (Fixed64)1024;
+            move.MaxSidewaysSpeed = move.MaxBackwardsSpeed = (Fixed64)(throughGate ? 12 : 4);
+            move.Speeds = TrekSpeeds.FromMaximum(move.MaxBackwardsSpeed);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK
     [InlineData(true)]
@@ -136,23 +230,34 @@ public sealed class SpatialRecoveryTests
         }
     }
 
-    [Fact]
-    public void AVisibleSpatialLegCannotBeReusedAfterAPushOffTheLane()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void APushOffTheLaneRetiresOnlyADirectLeg(bool canPathfind, bool guided)
     {
-        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var route, neutral: true);
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var route, neutral: !guided);
         var actor = new TestNavigator(context);
         actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, route.Start.Position, route.Agent,
             modules: NavigatorModules.Steering);
         try
         {
-            actor.Steering!.ConfigurePathRechecks(64);
+            actor.Steering!.CanPathfind = canPathfind;
+            actor.Steering.ConfigurePathRechecks(64, phase: 0);
             actor.ApplyGuidedTrekRequest(route);
             var start = actor.Position;
             var offLane = start + Vector3d.Forward;
             Assert.Equal(start + Vector3d.Right * Fixed64.Quarter, Step(offLane));
             Assert.Equal(NavigationStepOutcome.Deflected, actor.LastStepOutcome);
-            Assert.Equal(offLane, Step(offLane));
+            var corrected = start + Vector3d.Right;
+            Assert.Equal(offLane, Step(corrected));
             Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, actor.Steering.LastMovementStatus);
+            Assert.False(actor.Steering.HasLineOfSightPath);
+            var next = corrected + Vector3d.Right * Fixed64.Quarter;
+            Assert.Equal(next, Step(next));
+            Assert.Equal(!guided, actor.Steering.HasLineOfSightPath);
+            Assert.Equal(guided, actor.Steering.HasNavigationGuidance);
+            Assert.Equal(guided ? start : corrected, actor.Steering.CurrentQuery!.Value.Start.Position);
         }
         finally
         {

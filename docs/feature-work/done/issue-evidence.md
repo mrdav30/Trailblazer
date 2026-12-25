@@ -245,6 +245,112 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-180 - Spatial gatepost recovery
+
+Use the [G6 gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+on `a1e64336`, Windows x64 .NET 10 Release with the pinned source stack.
+Prepare all actors before accepting each proposal unchanged. The
+[regressions](../../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+translate the corner and rotate the second approach.
+
+- **Leaving the gate.** Use the [parked pair](../issue-tracker.md#trb-issue-178---a-top-down-dodge-strands-the-actor-beside-a-gatepost)
+  with spatial bodies of height 1 and foot offset ½. The third accepted
+  step reaches (10.84309, 4.68115). Both the next dodge and straight
+  step fail. A* and Flow in either mode used to hold for 13 frames, or
+  61 with `ConfigurePathRechecks(64)`. Zero weights avoided the hold.
+  Now one geometric refusal retires the direct leg. The next sample
+  reacquires from the accepted foot under the existing policy.
+- **Entering the gate.** Keep X 8–10 and Z 4–6, omitting X 10 except at
+  Z 5. Route one ungrouped walker from (9,4) to (10,5) past a stationary
+  peer at (8.25,5.75). Use speed 12 in every direction, only Avoidance 2,
+  zero waypoint tolerance and a 64-frame recheck interval. Immediate A*
+  reached (9.14351,4.65355) on frame 5 and held through frame 96 aiming
+  at (9.5,5). Scheduled reproduced two frames later. Flow already
+  protected its passage. Retrying acquisition alone left a walker
+  stranded in the 64-actor test. Checking the local turn toward the A*
+  waypoint restored arrival, including with default waypoint tolerance.
+- **Slow turn.** Repeat the second case with radius 15/32, speed 6,
+  avoidance 29/16, peer (8.125,6) and all seven sample allowances 8192.
+  Checking only one more stride let the walker reach (9.24863,4.89836)
+  before stalling on frame 9. Looking ahead up to one body diameter
+  restored arrival on frames 13/15. This covers the nearby corner even
+  at low speed and bounds the extra distance on a long simplified leg.
+  [The 40-cell test and interval boundary](../../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs)
+  exercise the shared step allowance. Checking the full 40-cell leg
+  exhausted the default budget before the first dodge. The bounded
+  check passed. The short open bend needs five trace intervals.
+  With four the walker reports `BudgetExceeded` and holds position.
+
+#### Crowd recovery and cost
+
+Repeat the 64-actor gate for 384 frames with group 7. All 16 replays
+arrived. No body swept through a post in 393,216 actor-frames. Standalone
+and Navigator agreed on pose, final heading, targets, acquisition and
+arrival. On Immediate A* frame 67, actor 24 (index 23) had zero final
+heading. The standalone host skipped checked propulsion and reported no
+movement status, while the controller reported a successful zero step.
+Zero-weight traces were unchanged. The table counts actor-frames with
+default forces once per controller run. Recovery and budget holds fell
+from 273 to 111 actor-frames. The longest streak of either status fell from 14 frames
+to two. No walker had consecutive local recovery holds after the fix.
+These totals exclude pending tickets. Scheduled A* ticket waits went
+from 1,195 to 1,191 actor-frames and Scheduled Flow from 2,008 to 2,007.
+
+| Route | Recovery holds | Budget holds | Median arrival | Last arrival | Total distance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate A* | 45 → 3 | 11 → 8 | 144 → 145 | 155 → 158 | 984.84 → 994.60 |
+| Scheduled A* | 29 → 4 | 10 → 16 | 163 → 161 | 187 → 185 | 1007.87 → 1001.30 |
+| Immediate Flow | 44 → 22 | 6 → 22 | 162 → 150 | 175 → 156 | 1080.36 → 1019.38 |
+| Scheduled Flow | 112 → 19 | 16 → 17 | 198.5 → 192.5 | 214 → 231 | 1107.97 → 1094.17 |
+
+By frame 211, Scheduled Flow had 63 of 64 arrivals, up from 61.
+Only the walker from (1,9) exceeded the old last arrival of 214 frames.
+On the baseline it walked straight along Z 5 through the gate. After
+the fix it reached (9.080,5.298), lost its direct leg on frame 159
+and waited on a ticket on frames 160–161. The field led it back toward
+the center of the opening. It went direct on frame 178 near X 10.086.
+The original walker had already cleared the gate at X 11.625.
+
+Time Navigator from submission through last arrival, excluding setup,
+with tiering off. Compare 12 paired trials across both assembly orders,
+verifying loaded dependencies and replay hashes. Medians by route follow.
+Setup and first 16 frame bytes matched. Occupancy allocations varied
+across runs even for unchanged controls.
+
+| Route | Paired cycles | Milliseconds per trip | Bytes per trip |
+| --- | ---: | ---: | ---: |
+| Immediate A* | +3.22% | 291.75 → 301.98 | 266,288 → 290,868 |
+| Scheduled A* | −1.84% | 306.53 → 298.98 | 342,628 → 344,200 |
+| Immediate Flow | −7.06% | 346.85 → 322.54 | 93,152 → 93,548 |
+| Scheduled Flow | −3.71% | 386.85 → 372.29 | 187,352 → 184,712 |
+
+Immediate A* took more cycles in 10/12 pairs. Its preparation after
+frame 16 used 54,768 → 78,952 B. Graph reacquisitions rose from 35 to
+50. Three followed a geometric refusal and 47 followed loss of direct
+travel on a heading sample. The other three workloads
+used fewer cycles in all pairs. Zero-weight controls measured +0.41%
+for Immediate A* (orders disagreed) and −1.16% for Immediate Flow.
+See [the next comparison](../benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition)
+for the open-floor detour and remaining costs.
+
+#### Open-floor detours
+
+On both `a1e64336` and the fix, fill the G6 floor, remove the group and
+set local weights to zero. Send one radius ⅜ walker at speed 4 from
+(11.375,4.25) to (16,5) with Flow. Its direct line crosses X 11.5
+less than ⅜ from the edge of the selected portal. Adjacent cells are
+open, but the direct test requires the whole width on that portal.
+The field leads back to (11,4) and then (11,5). Immediate and Scheduled
+finish on frames 54 and 63.
+
+In the original Immediate Flow crowd, actor index 2 had raw foot
+(49340258551, −2147483648, 18509955548) after frame 96 and a direct
+slot at (17,5). The common target (16,5) lost visibility on frame 97.
+The walker backed up on frame 98. A trial allowing neighboring cells
+to support the crossing shortened the solo trip to 39 and 41 frames,
+but changed zero-weight routes and pushed the last Scheduled Flow
+crowd arrival to frame 251. The fix keeps the existing portal rule.
+
 ### TRB-Issue-179 - Spatial direct starts across open faces
 
 **Fixed 2026-12-25.** G6 reproduced this on `5db552a6`. Repeat on
@@ -301,7 +407,7 @@ In the early shortcut trial, Immediate Flow actor 8 went direct on frame
 33 instead of 65, held on frames 36–48 and switched back to a guide.
 It took six direct legs instead of two. Retaining the guide until clear
 cut the last arrival by 52 frames. [TRB-Issue-180](../issue-tracker.md#trb-issue-180---a-spatial-dodge-can-wait-a-full-visibility-interval)
-tracks remaining holds and detours.
+compares recovery waits and changes in distance after the fix.
 
 #### Cost of rechecking a spatial direct leg
 

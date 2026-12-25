@@ -294,8 +294,9 @@ from the accepted velocity. An exhausted allowance stops the check immediately.
 A scheduled connector keeps its own validation turn and skips local shaping.
 
 Spatial movement uses one `context.Settings.GuideSampleBudget` for the step,
-shared by both attempts. This is separate from acquiring and sampling the
-guide. Large bodies can span several voxel columns even on a short step.
+including any continuation check and straight retry. This is separate from
+acquiring and sampling the guide. Large bodies can span several voxel columns
+even on a short step.
 The [generated sector example](VolumeTraversal.md#generated-grid-example)
 gives the controller the same larger allowance as the standalone Flow host.
 A top-down dodge must also leave a clear line from the proposed center to
@@ -304,11 +305,20 @@ end up on the wrong side of its corner. Allow up to three evaluated edges
 for the bend, its continuation and a straight retry. All three share the
 order's motion budget. Straight steps need just their own sweep.
 
-A spatial direct leg can span many cells. Steering checks actual travel
-each frame and rechecks the full leg on its visibility schedule. If a
-dodge leaves the next step blocked, `LocalRecoveryRequired` can persist
-until that recheck. Shorter intervals trade more validation work for an
-earlier response.
+For a spatial walker, the next check depends on the route.
+
+- **A\*.** After checking a dodge, steering looks back toward the sampled
+  waypoint for up to one body diameter. This catches a turn into a nearby
+  gatepost even when the walker moves slowly. A distant obstacle can still
+  block a later step.
+- **Flow.** The field checks that the proposed foot stays in the selected
+  passage. A displaced walker can return to an anchor before moving on.
+- **Direct travel.** The full leg can span many cells. If the straight step
+  fails geometrically, steering retires that leg. The next eligible sample
+  requests guidance from the accepted foot without waiting for the periodic
+  visibility slot. Scheduled actors still wait their turn. A collision veto
+  alone leaves the route intact.
+
 Read `NavSteering.LastMovementStatus` for a spatial refusal. `BudgetExceeded`
 means the proof ran out of work. `LocalRecoveryRequired` means the route
 could not support the step. A stale sample needs a fresh heading. A successful

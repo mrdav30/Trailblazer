@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-181`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-182`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,28 +22,21 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-180 - A spatial dodge can wait a full visibility interval
+### TRB-Issue-181 - An unused second map can stall a short spatial step
 
-**P2 investigation, reproduced on `5db552a6` and G6.** Repeat the
-[gatepost case](#trb-issue-178---a-top-down-dodge-strands-the-actor-beside-a-gatepost)
-with spatial walkers, height 1, root offset ½ and the same radius and
-speed. The third accepted step ends near (10.84309, 4.68115). Both the
-next adjustment and the straight sweep fail. A* and Flow in either mode
-hold at `LocalRecoveryRequired` for 13 frames, or 61 with
-`ConfigurePathRechecks(64)`. Both recover. Zero weights avoid the hold.
+**P2 investigation, reproduced on `a1e64336`, Windows x64 Release.**
+Repeat [entering the gate](done/issue-evidence.md#trb-issue-180---spatial-gatepost-recovery)
+with standalone steering and motor. Add a grid at (100,−1,−1), size
+(8,3,8), and publish a second map with one Solid cell at index (1,1,1).
+Immediate A* reaches (9,4.375) on frame 1. Frames 2–96 return
+`BudgetExceeded` for the step to (9,4.5). Scheduled also stalls.
+The extra map never touches the route.
 
-Compare [a failed straight retry](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Motion.cs)
-with the configured visibility schedule. Evaluate invalidating that direct
-leg for the next eligible validation turn. Preserve phased work limits,
-waiting semantics and host control after collision. Measure against
-[spatial clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
-before adding long continuation rays to every dodge.
-
-Also repeat the [64-walker gate](done/issue-evidence.md#keeping-a-working-guide)
-with local forces. Keeping direct legs across open faces increased
-Immediate A* recovery holds from 13 to 45 actor-frames. Immediate Flow
-median arrival moved from frame 148 to 162 with unchanged hold counts.
-Separate waits for visibility from detours after a switch.
+With the peer removed, the second step still fails at 128 and 143
+`MaxCurrentNodeLookupProbes` but passes at 144. Check the
+[interior shortcut](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.Motion.cs)
+and exact fallback. Determine whether a local proof can safely ignore
+distant maps. Preserve probes, seams and overlapping registrations.
 
 ### TRB-Issue-177 - Formation centers saturate far from the origin
 
@@ -62,6 +55,19 @@ clusters. Include destination-plus-offset saturation in live and restored
 groups. G4's local cohesion fix applies only to nearby bodies.
 
 ## Resolved Issues
+
+### TRB-Issue-180 - A spatial dodge can wait a full visibility interval
+
+**Fixed 2026-12-25.** [The parked pair and crowd replay](done/issue-evidence.md#trb-issue-180---spatial-gatepost-recovery)
+showed two causes. A blocked straight step now retires the direct leg
+after one refusal. A Solid A* dodge also checks up to one body diameter
+toward its waypoint. Across four 64-walker runs with default forces,
+recovery holds fell from 230 to 48 actor-frames and budget holds rose
+from 43 to 63. Every actor arrived.
+
+Reopen if the [gatepost cases](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+again wait for visibility or strand a guided walker. Track the remaining
+detours and acquisition costs in [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
 ### TRB-Issue-179 - A spatial direct leg can change after saving across a cell face
 
@@ -94,9 +100,8 @@ The [top-down check](../../src/Trailblazer/Pathing/Search/Planar/NavigationPlana
 now proves the continuation before committing to a bend. Both sweeps and
 the straight retry share the order budget. [Standalone and integrated actors](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Gate.cs)
 match through arrival. Reopen if an accepted dodge again strands a cart.
-The spatial control recovers on its configured visibility check. See
-[G6](done/2026-12-22-movement-groups-and-local-steering-plan.md#verify-collision-and-recovery)
-for the difference.
+[TRB-Issue-180](#trb-issue-180---a-spatial-dodge-can-wait-a-full-visibility-interval)
+covers the same corner for spatial walkers.
 
 ### TRB-Issue-176 - Exercise composite traversal declarations
 

@@ -36,6 +36,12 @@ no further record version change.
 `Navigator` and `Navigator2D` can now take a checked
 straight step when a dodge would clip a wall. Spatial guidance can hold
 propulsion if the body or the selected Flow passage cannot admit the step.
+Spatial walkers now recheck a failed direct leg on the next eligible sample.
+For Solid A* movement, allow enough `GuideSampleBudget` for a dodge, a
+check of up to one body diameter toward the waypoint and a straight retry.
+A tight allowance can produce `BudgetExceeded` even when the first step fits.
+These changes can alter crowd arrival order. No new settings or records
+are required.
 
 Standalone spatial hosts can opt into the same [bounded step](site/guides/NavSteering.md#check-the-next-step).
 After sampling an ordinary heading, replace the static distance helper with

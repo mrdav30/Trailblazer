@@ -1,10 +1,15 @@
 # Movement Groups and Local Steering Parity
 
 **In progress for top-down and spatial agents.** Send an RTS squad through a
-gate toward a common destination. Give the units distinct legal formation
-positions on open ground. Let them respond to nearby traffic without
-steering through the gateposts, skipping an action or losing their route.
-Run the same encounter with spatial walkers.
+gate toward a common destination. Let them respond to nearby traffic
+without steering through the gateposts, skipping an action or losing their
+route. Run the same encounter with spatial walkers. Compare an exact goal
+with an arrival radius when the first unit stays at the destination.
+
+A formation offset is a preferred target. Multiple actors may choose the
+same place. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+owns the separate question of when to assign distinct positions and how
+to handle a full formation. Ordinary movement groups remain usable alone.
 
 Side-view platformers stay out of scope. A ledge, ladder or jump has
 different constraints from free movement on a plane. Keep side-view
@@ -101,8 +106,8 @@ goal in both failure cases. Spatial steering used (17, 6) as a direct
 `ApproachTarget` even when missing. A* eventually reached the common
 goal. Flow still stalled near (10.985, 5.248) on open ground by frame 192.
 After #175 both walkers finish at the common goal in all three spatial
-cases. Keep this separate from gate clearance and from the distinct
-positions still to be decided in G6.
+cases. G6 checks what happens under contact. Distinct positions are a
+separate placement decision.
 
 Preserve these [replacement rules](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.GuidanceFailures.cs)
 when aligning the dimensions. An inadmissible slot can fall back before
@@ -532,8 +537,9 @@ Compare the raw heading hook only between standalone hosts.
 | Scheduled A* | 184 | 181 | 29 / 10 |
 | Scheduled Flow | 218 | 205 | 112 / 16 |
 
-These runs allow actors to share the destination. G6 still needs physical
-rejection, distinct positions and a full formation.
+These runs allow actors to share the destination. They establish clearance
+through the gate. G6 adds physical rejection and measures contention at
+the destination.
 
 On Windows x64 .NET 10 Release, use the pinned siblings, CPU 6, tiering
 and concurrent GC off. Compare complete Immediate A* frames 3–16 for 64
@@ -588,6 +594,38 @@ Pages check verified 561 rendered pages and 36 required files.
 
 ## G6 — Verify crowds, recovery and cost
 
+**In progress at `5db552a6`.** Finish the existing movement contracts before
+extending them. A rally can succeed within a radius. A horde following a
+moving target can succeed without settling. A squad assigned to guard
+specific stations needs a stronger guarantee. Keep that last case in
+[Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md).
+G6 supplies the baseline without adding an allocator or changing defaults.
+
+### Observe contention with existing orders
+
+- Send ten actors to one point. Leave the first arrival there and prevent
+  physical overlap. Repeat with room for ten bodies, then seven. Compare
+  exact requests, a positive `arrivalRadius` and grouped offsets. Include
+  a blocked center with a reachable approach. Run top-down and spatial
+  actors with stable submissions and reversed registration order.
+- Measure who actually arrives, how many distinct positions they occupy,
+  how often blocked agents push again and what happens when a place opens.
+  Separate waiting for a guide from waiting on another body. Keep a
+  stationary blocker and a temporary one as separate controls. Check the
+  [proved approach](../site/guides/Pathing.md#endpoints) after accepted
+  motion. A stopped or rejected step alone cannot complete the order.
+- Repeat the [gate](#gate-replay) with a host moving the target to the
+  other side and back. Compare progress through the opening, response to
+  the new order and persistent stragglers. Report contention separately
+  from pathfinding failures. The host chooses when to retarget, stop or
+  resume. Keep attack permission and collision policy outside steering.
+- Record the limit of current behavior even when fewer than ten settle.
+  [F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+  scales the comparison to hundreds and thousands. The placement plan
+  owns distinct assignments, capacity reporting and retry on release.
+
+### Verify collision and recovery
+
 - Drive manual and guided actors into a wall head-on, at a glancing
   angle and into a corner. Compare the requested direction, proposal,
   accepted pose, route progress and next step. With [Gravitas](../site/guides/Gravitas.md#collision-and-traversal-limits),
@@ -605,14 +643,22 @@ Pages check verified 561 rendered pages and 36 required files.
   threshold resets recovery. Repeat with the Navigator's threshold falling
   to zero after stationary commits. Verify that zero disables speed-based
   stopping even while the body remains blocked.
-- Send ten agents to one point and leave the first arrival there. Use
-  collision resolution that prevents overlap. With room for ten, verify
-  that the others settle at distinct reachable positions near the goal.
-  Then limit the area to fewer than ten legal positions. Decide how hosts
-  see that the formation is full and when a released position permits a
-  retry. Verify that overflow agents neither keep pushing toward the
-  occupied center nor report arrival outside the allowed area. Repeat in
-  top-down and spatial modes with different registration orders.
+
+### Preserve group intent through replacement and restore
+
+- Check spatial admission, sampling, prewarming and profile replacement
+  in foot coordinates. Keep body positions for neighbor discovery. With
+  a root offset of ½ and a late join one unit to the right, the baseline
+  aimed at X = 3 instead of 2.5 on level ground. Isolate regional members
+  from the formation center while preserving their local influence, as in
+  top-down steering. Test this separately from the
+  [large-coordinate issue](issue-tracker.md#trb-issue-177---formation-centers-saturate-far-from-the-origin).
+- Checkpoint after only one member moves. On the baseline the spatial pair
+  ended at X = 1.375 and 2.625 uninterrupted, but 1.5 and 2.5 after stable
+  prewarming on load. Preserve the chosen intent through a fresh route
+  proof. Reproduce the top-down case with a passing uninterrupted control
+  before attributing a difference to load. Keep transient slots, tickets
+  and guide evidence out of saved data.
 - Send a compact squad and a dispersed squad through the gate. Check
   slot changes, rejected and successful replacement, an unreachable offset,
   arrival, group switching, cancellation and rejoining. Keep live leases
@@ -622,13 +668,20 @@ Pages check verified 561 rendered pages and 36 required files.
   and neighbor evidence in stable order. Compare with uninterrupted
   accepted poses, slot ownership and completion order. Test one shared
   Gravitas resolve, then repeat with host resolution and standalone calls.
+
+### Compare cost and close the plan
+
 - Measure setup, acquisition, first scan, replacement and steady movement
   separately. Compare G1, each phase and the final build for one and 64
   actors. Count candidates, cells, sweeps and budget failures alongside
   complete frame time and bytes. Include disabled steering and side-view
   controls. Revisit [sparse slots](done/benchmark-signal-evidence.md#trb-benchmark-009---large-sparse-movement-groups-warrant-scan-attribution)
   and [membership allocations](done/benchmark-signal-evidence.md#trb-benchmark-008---movement-group-updates-allocate-membership-records).
-  Preserve existing warm allocation guarantees.
+  Preserve existing warm allocation guarantees. Separate the
+  [accepted clearance cost](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
+  from crowd density and collision work. Retain the
+  [registration follow-up](feature-work-overview.md#active-coordination)
+  for the GridForge comparison after G6.
 - Run [repository validation](../../AGENTS.md#testing-workflow) on Windows
   and Linux with pinned sources, both targets and profiles, raw coverage
   for both assemblies, JSON and standard MemoryPack replay, complexity and

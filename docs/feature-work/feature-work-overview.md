@@ -25,7 +25,12 @@ instead of burying it in notes.
 - [Movement Groups and Local Steering Parity](2026-12-22-movement-groups-and-local-steering-plan.md)
   - Prove standalone and guided local steering for top-down and spatial
     crowds. Preserve manual input, verify clearance after avoidance and
-    return control to the host when recovery ends.
+    return control to the host when recovery ends. Compare exact and ranged
+    orders under physical contention.
+- [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+  - Start with an arrival radius for rallies and a moving objective for
+    pursuit. Evaluate optional distinct assignments for limited places,
+    including how to report a full formation and reuse a released place.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.

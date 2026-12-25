@@ -463,11 +463,14 @@ shared goal. This matters if one walker moves while the other waits, or
 one arrives before the save. Both modes check the route again. A saved
 preference never grants clearance or reserves a place.
 
-A spatial body can straddle two walkable cells during travel. A fresh
-direct check currently requires the starting body to fit in one cell.
-If it fails, a graph route can take the walker to the common goal instead.
-Allow for reacquisition time and a different arrival order when replaying
-from such a checkpoint.
+If a walker straddles an open cell face, restore the accepted pose
+without snapping it to a cell center. The next [direct check](NavSteering.md#direct-travel)
+can prove the leg from that pose. A blocked offset can still send the
+walker to the shared goal.
+
+A graph guide is transient. A walker that kept following its guide at
+a doorway before the save may choose a direct leg on load because it
+now needs a new route. Scheduled work may take time to reacquire.
 
 To resume with the full group,
 [prewarm each member](NavSteering.md#keep-the-group-current) before the

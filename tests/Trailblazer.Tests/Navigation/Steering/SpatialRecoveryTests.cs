@@ -4,6 +4,7 @@ using FixedMathSharp;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
+using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -57,6 +58,48 @@ public sealed class SpatialRecoveryTests
             actor.Simulate(Fixed64.Quarter);
             actor.AcceptPosition(actor.RequestedFramePosition);
             context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+    public void DirectOrderRechecksEveryStepAcrossOpenFaces(PathAlgorithm algorithm, NavigationAcquisitionMode mode)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(algorithm, out var lane, neutral: true);
+        var start = lane.Start.Position + Vector3d.Right * Fixed64.FromFraction(3, 4);
+        var shape = new KinematicBodyShape(Fixed64.FromFraction(3, 8), Fixed64.One, Fixed64.Zero);
+        var profile = new NavigationAgentProfile(shape, default, default, TraversalMedia.Solid, TraversalCapability.None);
+        var actor = new TestNavigator(context);
+        actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, start, profile, modules: NavigatorModules.Steering);
+        try
+        {
+            var steering = actor.Steering!;
+            steering.ConfigureAcquisitionMode(mode);
+            steering.ConfigurePathRechecks(1);
+            steering.WaypointTolerance = Fixed64.Zero;
+            actor.ApplyGuidedTrekRequest(new PathQuery(new NavigationEndpoint(start, "acquisition"), lane.End,
+                profile, lane.AreaPolicy, lane.Traversal, algorithm, lane.Budget, allowTransitions: false));
+            for (int frame = 0; frame < 32 && !steering.IsAtDestination; frame++)
+            {
+                context.Simulate();
+                actor.Simulate(Fixed64.Eighth);
+                if (!steering.IsAwaitingGuidance && !steering.IsAtDestination)
+                {
+                    Assert.True(steering.HasLineOfSightPath);
+                    Assert.Equal(actor.Position + Vector3d.Right * Fixed64.Eighth, actor.RequestedFramePosition);
+                }
+                actor.AcceptPosition(actor.RequestedFramePosition);
+                context.LateSimulate();
+            }
+            Assert.True(steering.IsAtDestination);
+            Assert.Equal(lane.End.Position, actor.Position);
+        }
+        finally
+        {
+            actor.Reset();
         }
     }
 
@@ -180,6 +223,86 @@ public sealed class SpatialRecoveryTests
             actor.AcceptPosition(blocked ? actor.Position : actor.RequestedFramePosition);
             Assert.Equal(blocked ? NavigationStepOutcome.Blocked : NavigationStepOutcome.Accepted, actor.LastStepOutcome);
             context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RestoredFormationReprovesTheDirectLegFromAcrossAnOpenCellFace(bool memoryPack)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var lane, neutral: true);
+        context.SetFrameRate(32);
+        var shape = new KinematicBodyShape(Fixed64.FromFraction(3, 8), Fixed64.One, Fixed64.Zero);
+        var profile = new NavigationAgentProfile(shape, default, default, TraversalMedia.Solid, TraversalCapability.None);
+        var start = lane.Start.Position;
+        var goal = start + Vector3d.Right * Fixed64.Two;
+        var target = goal - Vector3d.Right * Fixed64.FromFraction(7, 16);
+        var actor = Join(1, start);
+        var peer = Join(2, start + Vector3d.Right * Fixed64.FromFraction(7, 8));
+        try
+        {
+            actor.PrewarmMovementGroup();
+            peer.PrewarmMovementGroup();
+            for (int frame = 1; frame <= 10; frame++)
+            {
+                context.Simulate();
+                actor.Simulate(Fixed64.Eighth);
+                peer.Simulate(Fixed64.Eighth);
+                actor.AcceptPosition(frame <= 4 ? actor.Position : actor.RequestedFramePosition);
+                peer.AcceptPosition(peer.RequestedFramePosition);
+                context.LateSimulate();
+            }
+
+            // At X 3/4 the foot is in cell 1 but the body still overlaps cell 0.
+            Assert.Equal(start + Vector3d.Right * Fixed64.FromFraction(3, 4), actor.Position);
+            Assert.Equal(target, actor.Steering!.ApproachTarget);
+            Assert.True(peer.Steering!.IsAtDestination);
+            var checkpoint = SerializationUtility.SerializeRecord(actor, memoryPack);
+            var uninterrupted = Finish();
+            Assert.Equal(8, uninterrupted.Count);
+            Assert.Equal(target, actor.Position);
+            SerializationUtility.PopulateRecord(actor, checkpoint, memoryPack);
+            actor.PrewarmMovementGroup();
+            Assert.False(actor.Steering.HasLineOfSightPath);
+            Assert.Equal(uninterrupted, Finish());
+        }
+        finally
+        {
+            actor.Reset();
+            peer.Reset();
+        }
+
+        TestNavigator Join(int id, Vector3d foot)
+        {
+            var member = new TestNavigator(context);
+            member.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, foot, profile,
+                globalId: new Guid(id, 0, 0, new byte[8]), modules: NavigatorModules.Steering);
+            member.Steering!.ConfigurePathRechecks(64);
+            member.Steering.WaypointTolerance = Fixed64.Zero;
+            member.Steering.BehaviorWeights = default;
+            var query = new PathQuery(new NavigationEndpoint(foot, "acquisition"),
+                new NavigationEndpoint(goal, "acquisition"), profile, lane.AreaPolicy,
+                lane.Traversal, PathAlgorithm.AStar, lane.Budget, allowTransitions: false);
+            member.ApplyGuidedTrekRequest(query, groupId: 9);
+            return member;
+        }
+
+        List<Vector3d> Finish()
+        {
+            var trace = new List<Vector3d>();
+            for (int i = 0; i < 16 && actor.Steering!.ShouldMove; i++)
+            {
+                context.Simulate();
+                actor.Simulate(Fixed64.Eighth);
+                actor.AcceptPosition(actor.RequestedFramePosition);
+                context.LateSimulate();
+                trace.Add(actor.Position);
+            }
+            Assert.True(actor.Steering!.IsAtDestination);
+            return trace;
         }
     }
 

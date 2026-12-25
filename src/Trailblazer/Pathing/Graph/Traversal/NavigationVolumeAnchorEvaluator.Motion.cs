@@ -59,7 +59,7 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         if (!_world.MayHaveOverlappingRegistrations && source.MapOrdinal == target.MapOrdinal)
         {
             _graph.TryGetNodeState(source, TraversalMedium.Solid, out _, out var prism);
-            if (CoversShoulders(source, prism, start, end, meter, dependencies))
+            if (CoversShoulders(source, prism, start, end, meter, dependencies, !source.Equals(target)))
                 return NavigationVolumeAnchorStatus.Success;
         }
         var result = EvaluateSegment(new NavigationMediumStateRef(source, TraversalMedium.Solid),
@@ -101,17 +101,27 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
     }
 
     private bool CoversShoulders(NavigationNodeRef source, in GridCellPrism prism, Vector3d start, Vector3d end,
-        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies, bool crossesPortal = false)
     {
         var radius = _profile.Shape.Radius;
         if (prism.TopologyKind != GridTopologyKind.RectangularPrism || radius > prism.PlanarInradius
-            || !prism.Contains(start) || !prism.Contains(end))
+            || !prism.Contains(start))
             return false;
 
         // GridForge orders rectangular vertices from the minimum corner. Each
         // shoulder extends at most one neighbor beyond the center's prism.
         var min = prism.GetFootprintVertex(0);
         var max = prism.GetFootprintVertex(2);
+        // An outward-rounded portal parameter may put the endpoint just inside
+        // the next cell. Keep the exact endpoint. Half a cell of overrun plus
+        // at most half a cell of radius still fits the same one-neighbor box.
+        if (!prism.Contains(end))
+        {
+            var overrun = FixedMath.Max(FixedMath.Max(min.X - end.X, end.X - max.X),
+                FixedMath.Max(min.Y - end.Z, end.Z - max.Y));
+            if (!crossesPortal || end.Y != start.Y || overrun > prism.PlanarInradius)
+                return false;
+        }
         var map = _graph.GetInstance(source.MapOrdinal);
         var cell = map.GetSlotIndex(source.CellSlot);
         int left = FixedMath.Min(start.X, end.X) < min.X + radius ? cell.x - 1 : cell.x;

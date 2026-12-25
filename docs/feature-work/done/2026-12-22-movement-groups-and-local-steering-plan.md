@@ -723,7 +723,7 @@ test below to compare both integrations with avoidance enabled.
 - [Migrate checkpoints](../../MIGRATION.md#recreate-group-checkpoints).
   Slots, guide leases, proof and tickets remain transient. Fresh evidence
   can change the route. [TRB-Issue-179](../issue-tracker.md#trb-issue-179---a-spatial-direct-leg-can-change-after-saving-across-a-cell-face)
-  owns spatial direct reproof across a cell face. [TRB-Issue-177](../issue-tracker.md#trb-issue-177---formation-centers-saturate-far-from-the-origin)
+  subsequently fixed spatial direct reproof across a cell face. [TRB-Issue-177](../issue-tracker.md#trb-issue-177---formation-centers-saturate-far-from-the-origin)
   covers large coordinates.
 
 ### Compare cost and close the plan

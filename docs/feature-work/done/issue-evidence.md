@@ -245,6 +245,109 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-179 - Spatial direct starts across open faces
+
+**Fixed 2026-12-25.** G6 reproduced this on `5db552a6`. Repeat on
+`1a22dcf3` with the [gate floor](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay).
+Set two walkers at X 11 and 11⅞, Z 5, goal X 13, group 9, zero weights,
+Immediate A* and `ConfigurePathRechecks(64)`. Hold the first walker
+through frame 4. After the peer arrives on frame 10, save the survivor
+at X 11¾. Stop, populate JSON and prewarm. The saved offset was intact,
+but the old direct ray required one cell to contain the starting body.
+A graph guide took the walker to X 13 on frame 21. Now it matches the
+uninterrupted X 12.5625 on frame 18. The [translated regression](../../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+compares the remaining steps in JSON and standard MemoryPack.
+
+**Recheck.** At Z 5, sample X 11 to 12½ inclusive in ⅛ steps for radii
+0, ¼ and ⅜. The original direct check failed 13 of 39 starts. A motion
+sweep passed all 39 but would change portal and destination admission
+along the route. Instead, [the direct ray](../../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.cs)
+seeds from the foot and proves the first leg with the body's real radius.
+A same-cell destination may retain an existing overlap. From X ¾ to
+1¼ with radius ⅜ it would start a new overlap on the opposite side.
+That stays blocked even if both neighbors are open. [Ray tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayTests.cs)
+also check obstacles, permissions, cost and a one-probe shortfall.
+
+Send each of the 39 to X 13 with a visibility interval of 1 using
+A* and Flow, Immediate and Scheduled. Run once through Navigator and
+once through standalone steering and motor. At 64 frames the original
+A* runs had stalled for both positive radii (104 of 312 runs).
+All 312 now take the first direct heading and arrive by frame 17
+Immediate or 19 Scheduled. Proposals, accepted positions and arrival
+frames match between integrations.
+
+#### Keeping a working guide
+
+A shortcut can be clear without helping a crowd move through the gate.
+When following a valid graph guide, keep the original requirement that
+the starting body fit one cell before switching to direct travel.
+Fresh admission, restoration and periodic checks on a direct leg still
+use the full first-leg proof. A live guide cannot survive a save. A fresh
+route after load may therefore take a shortcut earlier.
+
+Repeat the [G6 gate](2026-12-22-movement-groups-and-local-steering-plan.md#verify-collision-and-recovery)
+with 64 spatial actors over 384 frames. All 16 combinations arrived.
+Standalone and installed actors agreed throughout, zero-weight traces
+were unchanged and no swept body hit a post in 393,216 actor-frames.
+
+| Default forces | Original last | Early shortcut last | Retained last | Original → retained median | Recovery / budget holds before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate A* | 157 | 156 | 155 | 143.5 → 144 | 13 / 10 → 45 / 11 |
+| Scheduled A* | 184 | 183 | 187 | 163 → 163 | 29 / 10 → 29 / 10 |
+| Immediate Flow | 170 | 227 | 175 | 148 → 162 | 44 / 6 → 44 / 6 |
+| Scheduled Flow | 218 | 248 | 214 | 197.5 → 198.5 | 112 / 16 → 112 / 16 |
+
+In the early shortcut trial, Immediate Flow actor 8 went direct on frame
+33 instead of 65, held on frames 36–48 and switched back to a guide.
+It took six direct legs instead of two. Retaining the guide until clear
+cut the last arrival by 52 frames. [TRB-Issue-180](../issue-tracker.md#trb-issue-180---a-spatial-dodge-can-wait-a-full-visibility-interval)
+tracks remaining holds and detours.
+
+#### Cost of rechecking a spatial direct leg
+
+Compare `1a22dcf3` with the fix on Windows x64 .NET 10 Release using
+the same pinned sibling sources, tiering and concurrent GC off. Pin
+one thread and use the gate profile at 32 Hz, speed 4, zero local
+weights, steering and motor. Submit Immediate A* without groups.
+Start one or 64 at X 11¾ and Z 2 + (zero-based index modulo 8).
+This intentionally repeats lanes and allows cached graph reuse.
+Keep Z constant. Warm twice and alternate builds over ten pairs,
+then reverse load and case order for ten more. Compare paired thread
+cycles. Wall times varied with machine load.
+
+| 64 actors | X 13 | X 20 |
+| --- | ---: | ---: |
+| Frames through arrival at the default interval of 16 | 11 | 67 |
+| Change in cycles through arrival, including acquisition | −15.14% | +21.13% |
+| Median µs per trip per actor, baseline → fixed | 59.83 → 50.74 | 384.19 → 477.74 |
+| First frame allocated bytes, baseline → fixed | 23,960 → 120 | 30,680 → 120 |
+| Recheck every frame after veto, µs per actor, baseline → fixed | 14.67 → 24.55 | 35.24 → 94.35 |
+
+Setup and submission are outside timing. Accept all steps for the trip.
+The traces matched and later occupancy allocated 40,448 B per group in
+both builds. The short trip was faster and the long trip slower in all
+20 pairs. The longer trip added 81 µs per group frame using the median
+paired time difference. Solo trips used 21% and 2% fewer cycles. The
+latter split evenly by run. The centered controls from X 11 moved less
+than 0.5% at 64 actors.
+
+For the veto control, reject all proposals and zero velocity. Measure
+frames 2–25 at 64 actors or 2–129 solo. Warm allocations stayed at 0 B.
+Before tightening the switch from an active guide the 64-actor runs
+measured −14.91% and +17.19% through arrival, and 17.84 → 29.42 µs
+and 42.28 → 114.42 µs after a veto. Those ungrouped walkers never
+needed to switch off an active guide in either candidate.
+
+The first fix nearly doubled both 64-actor trip costs. At X 11¾ → 13
+the rounded portal exit exceeded X 12½ by two raw units. A full union
+trace raised covered intervals from 24 to 69. [The rectangular check](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.Motion.cs)
+now checks the exact endpoint within a bounded neighboring patch.
+The final trace uses 24 intervals and seven lookup probes. At equal
+portal count from X 12 it needs five probes. The longer X 20 check
+uses 21 versus 19 probes. In 16 pairs before tightening the guide
+switch it used 0.93% more cycles than this centered control at 64 actors. The larger difference from the baseline comes
+from proving the direct leg instead of reusing a graph guide.
+
 ### TRB-Issue-175 - Spatial steering aims at an unverified formation offset
 
 **Fixed 2026-12-24.** On `5df861eb` and `355d04bd`, Windows x64 Release with

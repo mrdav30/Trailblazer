@@ -21,6 +21,96 @@ namespace Trailblazer.Tests.Pathing.Graph;
 public sealed partial class NavigationDirectRayTests
 {
     [Theory]
+    [InlineData(12, 20, false)] // opposite faces of the same cell
+    [InlineData(16, 20, false)] // same destination after a recheck
+    [InlineData(8, 9, true)]   // leave the exact face toward the saved offset
+    [InlineData(12, 9, true)]  // same open face throughout
+    [InlineData(12, 12, true)] // stationary across the face
+    [InlineData(12, 16, true)] // finish inside the starting cell
+    public void DirectStartCanKeepAnExistingOverlapButCannotOpenAnotherFace(
+        int from, int to, bool clear)
+    {
+        using var scene = new Scene(endZ: 0);
+        var start = scene.Start + Vector3d.Right * Fixed64.FromFraction(from, 16);
+        var end = scene.Start + Vector3d.Right * Fixed64.FromFraction(to, 16);
+        var query = scene.Walker(start, end);
+        Assert.Equal(clear ? NavigationRayStatus.Success : NavigationRayStatus.Blocked,
+            scene.Context.Guides.TryGetDirectHeading(query, start, out var heading));
+        Assert.Equal(clear && from != to
+            ? (end - start).Normalized : Vector3d.Zero, heading);
+    }
+
+    [Theory]
+    [InlineData(0, 0, true)]
+    [InlineData(1, 0, false)] // physical obstruction behind the foot
+    [InlineData(2, 0, false)] // missing capability behind the foot
+    [InlineData(5, 2, false)] // non-neutral cell ahead
+    public void DirectStartStillRequiresShoulderClearanceAndNeutralTravel(
+        int wallKind, int wallX, bool clear)
+    {
+        using var scene = new Scene(wallKind: wallKind, wallX: wallX, endZ: 0);
+        var start = scene.Start + Vector3d.Right * Fixed64.FromFraction(3, 4);
+        var end = scene.Start + Vector3d.Right * Fixed64.Two;
+        Assert.Equal(clear ? NavigationRayStatus.Success : NavigationRayStatus.Blocked,
+            scene.Context.Guides.TryGetDirectHeading(scene.Walker(start, end), start, out var heading));
+        Assert.Equal(clear ? Vector3d.Right : Vector3d.Zero, heading);
+    }
+
+    [Fact]
+    public void DirectStartChargesTheTrailingShoulderBeforeAcceptingTheLeg()
+    {
+        using var scene = new Scene(endZ: 0);
+        var start = scene.Start + Vector3d.Right * Fixed64.FromFraction(3, 4);
+        var end = scene.Start + Vector3d.Right * Fixed64.Two;
+        var guides = scene.Context.Guides;
+        Assert.Equal(NavigationRayStatus.Success, guides.TryGetDirectHeading(scene.Walker(start, end), start, out _));
+        var meter = scene.Context.Pathing.ImmediateRayWorkspace.WorkMeter;
+        // The outward-rounded portal crossing ends two raw units into the next cell.
+        Assert.Equal(0, meter.VolumeUnionChecks);
+        int probes = meter.LookupProbes;
+        Assert.Equal(NavigationRayStatus.BudgetExceeded, guides.TryGetDirectHeading(
+            scene.Walker(start, end, probes - 1), start, out var heading));
+        Assert.Equal(Vector3d.Zero, heading);
+        Assert.Equal(NavigationRayStatus.Success, guides.TryGetDirectHeading(scene.Walker(start, end, probes), start, out _));
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void KeepTheCurrentGuideUntilTheWalkerClearsTheFace(PathAlgorithm algorithm)
+    {
+        // Crossing the costly cell needs a guide. Once past it, a direct
+        // shortcut is optional and can wait for the trailing shoulder.
+        using var scene = new Scene(wallKind: 5, wallX: 1, endZ: 0);
+        var query = scene.Walker(scene.Start, scene.End, algorithm: algorithm);
+        var actor = new MockSteerAgent(scene.Start) { NavigationProfile = query.Agent };
+        var steering = new NavSteering(scene.Context);
+        try
+        {
+            steering.ConfigurePathRechecks(1);
+            steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+            SampleAt(Fixed64.Zero);
+            Assert.True(steering.HasNavigationGuidance);
+            SampleAt(Fixed64.FromFraction(7, 4));
+            Assert.True(steering.HasNavigationGuidance);
+            SampleAt(Fixed64.Two);
+            Assert.True(steering.HasLineOfSightPath);
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+
+        void SampleAt(Fixed64 x)
+        {
+            scene.Context.Simulate();
+            actor.Position = scene.Start + Vector3d.Right * x;
+            steering.Simulate(actor, out _);
+            scene.Context.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(11, false)]
     [InlineData(20, false)]
     [InlineData(21, true)]
@@ -864,6 +954,14 @@ public sealed partial class NavigationDirectRayTests
             new NavigationEndpoint(reverse ? Start : End, "direct"), Profile, Policy.Key,
             new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm, Budget,
             allowTransitions: false);
+
+        internal PathQuery Walker(Vector3d start, Vector3d end, int probes = 65536,
+            PathAlgorithm algorithm = PathAlgorithm.AStar) => new(
+            new NavigationEndpoint(start, "direct"), new NavigationEndpoint(end, "direct"),
+            new NavigationAgentProfile(new KinematicBodyShape(Fixed64.FromFraction(3, 8), Fixed64.One, default),
+                default, default, TraversalMedia.Solid, TraversalCapability.None), Policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
+            new NavigationWorkBudget(probes, 4096, 4096, 65536, 4096, 0, 0, 0, 256, 256, 0), allowTransitions: false);
 
         internal void PublishWall(bool blocked = true)
         {

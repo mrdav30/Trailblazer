@@ -194,8 +194,10 @@ public partial class NavSteering
             ScheduleNextPeriodicPathRecheck();
             return;
         }
+        // A shortcut is optional while a guide is working. Wait for the body
+        // to clear the face before giving up its next waypoint in a crowd.
         NavigationRayStatus status = ResolveContext().Guides.TryGetDirectHeading(
-            query, position, preferredTarget, out _destination, out _);
+            query, position, preferredTarget, out _destination, out _, replacingGuide: HasNavigationGuidance);
         if (status == NavigationRayStatus.Success)
         {
             _currentQuery = query;

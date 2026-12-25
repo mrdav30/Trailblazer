@@ -79,7 +79,8 @@ public sealed partial class TrailblazerGuideService
         Vector3d actualFoot,
         Vector3d preferredTarget,
         out Vector3d target,
-        out Vector3d heading)
+        out Vector3d heading,
+        bool replacingGuide = false)
     {
         EnsureUsable();
         target = query.End.Position;
@@ -125,7 +126,9 @@ public sealed partial class TrailblazerGuideService
 
             NavigationRayStatus Trace(Vector3d end) => TraceDirect(immediate, new NavigationRayRequest(
                 _context.World, store, graph, query.Agent, areaPolicy, query.Traversal.StartMedium,
-                actualFoot, end, NavigationRayEndpointAllowance.None));
+                actualFoot, end, replacingGuide
+                    ? NavigationRayEndpointAllowance.None
+                    : NavigationRayEndpointAllowance.DirectStart));
         }
     }
 

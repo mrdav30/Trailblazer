@@ -797,16 +797,12 @@ internal sealed partial class NavigationRayWork
                 out terminalStatus);
         }
         _request.ExpectedGraph.TryGetSeamPrism(address, out GridCellPrism prism);
+        // The first segment (even a stationary one) must prove the whole footprint.
+        // Only the center needs to select the starting prism for direct travel.
+        var radius = _request.EndpointAllowance == NavigationRayEndpointAllowance.DirectStart
+            ? Fixed64.Zero : SurfaceTraceRadius;
         return TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter)
-            && GridCellGeometry.IsNavigationBodySegmentValid(
-                prism,
-                _request.Start,
-                _request.Start,
-                SurfaceTraceRadius,
-                _request.Profile.Shape.Height,
-                default,
-                default,
-                GridNavigationBodySegmentEndpointAllowance.None);
+            && GridCellGeometry.IsNavigationBodyAnchorValid(prism, _request.Start, radius, _request.Profile.Shape.Height, default);
     }
 
     private bool MatchesSeedConstraint(
@@ -1151,12 +1147,31 @@ internal sealed partial class NavigationRayWork
                 incoming, outgoing, allowance))
             return true;
 
-        // A short step can straddle open faces outside the two selected portals.
-        // Prove the directed centerline here and require the full union below.
-        sweep = _request.EndpointAllowance == NavigationRayEndpointAllowance.Motion && shape.Radius > Fixed64.Zero;
+        // Motion can straddle open faces throughout a step. Direct travel needs the
+        // same proof only for an overhanging origin, never to widen a destination.
+        sweep = shape.Radius > Fixed64.Zero
+            && (_request.EndpointAllowance == NavigationRayEndpointAllowance.Motion
+                || (_request.EndpointAllowance == NavigationRayEndpointAllowance.DirectStart
+                    && !incoming.IsValid && (outgoing.IsValid || KeepsStartFaces(prism, start, end, shape.Radius))));
         return sweep && TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter)
             && GridCellGeometry.IsNavigationBodySegmentValid(prism, start, end, Fixed64.Zero, shape.Height,
                 incoming, outgoing, allowance);
+    }
+
+    private static bool KeepsStartFaces(in GridCellPrism prism, Vector3d start, Vector3d end, Fixed64 radius)
+    {
+        // On a single-prism ray there is no selected portal. An existing overlap
+        // can persist, but a new one would disappear on recheck from the interior.
+        var from = new FixedSegment2d(start.ToVector2d(), start.ToVector2d());
+        var to = new FixedSegment2d(end.ToVector2d(), end.ToVector2d());
+        for (int i = 0; i < prism.FootprintVertexCount; i++)
+        {
+            var edge = new FixedSegment2d(prism.GetFootprintVertex(i),
+                prism.GetFootprintVertex((i + 1) % prism.FootprintVertexCount));
+            if (!to.IsDistanceAtLeast(edge, radius) && from.IsDistanceAtLeast(edge, radius))
+                return false;
+        }
+        return true;
     }
 
     // The provider certifies one local leg at a time. Both ordinary portals and authored

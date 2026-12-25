@@ -31,7 +31,7 @@ internal sealed partial class NavigationRayWork
             NavigationWorldGraph graph = _request.ExpectedGraph;
             int outputLimit = Math.Min(_workspace.TraceIntervalCapacity, meter.RemainingTraceIntervals);
             if (Medium != TraversalMedium.Solid
-                || _request.EndpointAllowance != NavigationRayEndpointAllowance.None
+                || _request.EndpointAllowance is not (NavigationRayEndpointAllowance.None or NavigationRayEndpointAllowance.DirectStart)
                 || _request.ChainConstraint.Kind != NavigationRayChainConstraintKind.Unrestricted
                 || _request.World.MayHaveOverlappingRegistrations
                 || graph.MapCount != 1

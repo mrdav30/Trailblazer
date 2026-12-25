@@ -74,6 +74,37 @@ public sealed class NavigationRayTests
     }
 
     [Fact]
+    public void PortalShouldersUseTheLocalBoxOnlyForBoundedLevelCrossings()
+    {
+        using var world = new GridWorld();
+        var next = new VoxelIndex(1, 0, 0);
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world,
+            NavigationAStarExitTestHarness.RectangularLine(2), new VoxelIndex[] { default, next }, "motion");
+        Assert.True(fixture.Graph.TryGetNodeRef(new NavigationCellAddress(fixture.MapId, default), out var source));
+        Assert.True(fixture.Graph.TryGetNodeRef(new NavigationCellAddress(fixture.MapId, next), out var target));
+        var start = NavigationAStarExitTestHarness.GetFoot(fixture.Binding, default);
+        var center = start + Vector3d.Right;
+        // The radius and the overrun beyond the face can each occupy half a cell.
+        var wide = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Half, Fixed64.One, default),
+            default, default, TraversalMedia.Solid, TraversalCapability.None);
+        var beyond = center + Vector3d.Right * Fixed64.MinIncrement;
+        Check(wide, center, NavigationVolumeAnchorStatus.Success, 0);
+        Check(wide, beyond, NavigationVolumeAnchorStatus.Unavailable, 1);
+        Check(MotionProfile(), beyond, NavigationVolumeAnchorStatus.Success, 1);
+        Check(MotionProfile(), center + Vector3d.Up * Fixed64.Eighth, NavigationVolumeAnchorStatus.Success, 1);
+
+        void Check(NavigationAgentProfile profile, Vector3d end, NavigationVolumeAnchorStatus status, int unions)
+        {
+            var workspace = new NavigationRayWorkspace(4, 32, 32, 64, 64);
+            var evaluator = new NavigationVolumeAnchorEvaluator(world, fixture.Graph, profile,
+                NavigationAStarExitTestHarness.Policy, workspace);
+            var meter = new NavigationWorkMeter(CreateRayBudget(64, 64));
+            Assert.Equal(status, evaluator.EvaluateMotion(source, target, start, end, meter, workspace.Dependencies));
+            Assert.Equal(unions, meter.VolumeUnionChecks);
+        }
+    }
+
+    [Fact]
     public void MotionRay_ShouldSweepAnOverhangingStartThatStillTouchesItsSource()
     {
         using var world = new GridWorld();

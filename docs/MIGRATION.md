@@ -25,6 +25,14 @@ straight retry. A tight budget can now hold a step with `BudgetExceeded`.
 ### Check guided travel after steering
 
 Upgrade lockstep peers together and regenerate movement replays.
+A spatial walker straddling an open cell face can now keep a direct leg
+where it previously switched to a graph guide. This also applies after
+restoring a group checkpoint. Walkers already following a valid graph
+guide still wait until their body clears the face to switch to a shortcut.
+The [direct check](site/guides/NavSteering.md#direct-travel) can spend
+additional lookup probes on the starting footprint. The fix requires
+no further record version change.
+
 `Navigator` and `Navigator2D` can now take a checked
 straight step when a dodge would clip a wall. Spatial guidance can hold
 propulsion if the body or the selected Flow passage cannot admit the step.

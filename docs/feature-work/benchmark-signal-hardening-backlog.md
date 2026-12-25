@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-049`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-050`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -33,6 +33,21 @@ passage checks separately. Test whether a proved prefix can cover an
 unchanged step under the same world, graph, body and leg. Reject reuse
 on a bend, push, stale publication or incomplete proof. Repeat the full
 gate with matching poses, budgets, arrivals and swept post clearance.
+
+### TRB-Benchmark-049 - Repeated spatial direct checks
+
+**P2.** [TRB-Issue-179 measurements](done/issue-evidence.md#cost-of-rechecking-a-spatial-direct-leg)
+compare 64 walkers in eight repeated lanes against `1a22dcf3`. The
+short trip used 15% fewer cycles. The 67-frame trip used 17–21% more
+when direct travel replaced a shared graph guide. On the final build
+the longer trip added 81 µs per group frame. Forced rechecks after
+each veto took 35 → 94 µs per actor with 0 B allocated per warm frame.
+
+Separate first admission from periodic checks. Compare distinct and
+shared lanes at intervals 1, 16 and 64. Measure unchanged starts and
+moving feet. Investigate repeated ray work only where the profile,
+world, graph, policy, body and actual segment still agree. Preserve
+work limits, stale outcomes and separate formation proofs.
 
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 

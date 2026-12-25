@@ -22,25 +22,6 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-179 - A spatial direct leg can change after saving across a cell face
-
-**P1, confirmed during G6 against the direct ray from `5db552a6`.** Use the
-[gate replay](done/2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
-with two spatial walkers at X 11 and 11⅞, Z 5, target X 13, group 9,
-zero weights, Immediate A* and `ConfigurePathRechecks(64)`. Hold the first
-walker through frame 4. Once its peer arrives on frame 10, save the survivor
-at X 11¾. Stop, populate JSON and prewarm. Uninterrupted it reaches the
-offset at 12.5625 on frame 18. After load it follows the graph to 13 on
-frame 21 despite retaining the same offset.
-
-[The ray seed](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.cs)
-requires one prism to contain the whole foot. In ⅛ steps from X 11 to 12½
-with radii 0, ¼ and ⅜, 13 of 39 starts failed. An isolated `Motion` sweep
-proved both legs in all 39. Compare fresh admission, scheduled validation,
-periodic rechecks and restoration before expanding the rule. Keep cost
-neutrality, actual body coverage, closed faces and shared work limits.
-Never treat a saved target as proof.
-
 ### TRB-Issue-180 - A spatial dodge can wait a full visibility interval
 
 **P2 investigation, reproduced on `5db552a6` and G6.** Repeat the
@@ -57,6 +38,12 @@ leg for the next eligible validation turn. Preserve phased work limits,
 waiting semantics and host control after collision. Measure against
 [spatial clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
 before adding long continuation rays to every dodge.
+
+Also repeat the [64-walker gate](done/issue-evidence.md#keeping-a-working-guide)
+with local forces. Keeping direct legs across open faces increased
+Immediate A* recovery holds from 13 to 45 actor-frames. Immediate Flow
+median arrival moved from frame 148 to 162 with unchanged hold counts.
+Separate waits for visibility from detours after a switch.
 
 ### TRB-Issue-177 - Formation centers saturate far from the origin
 
@@ -75,6 +62,19 @@ clusters. Include destination-plus-offset saturation in live and restored
 groups. G4's local cohesion fix applies only to nearby bodies.
 
 ## Resolved Issues
+
+### TRB-Issue-179 - A spatial direct leg can change after saving across a cell face
+
+**Fixed 2026-12-25.** [The checkpoint replay](done/issue-evidence.md#trb-issue-179---spatial-direct-starts-across-open-faces)
+now reaches the same formation offset at X 12.5625 on frame 18 with or
+without a reload. Spatial direct rays can begin across an open cell face
+after checking the complete body. All 312 standalone and Navigator runs
+arrived, including Scheduled orders and every-frame rechecks.
+
+Reopen if the [restored walker](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+again loses a clear leg solely because its starting footprint spans cells.
+[TRB-Benchmark-049](benchmark-signal-hardening-backlog.md#trb-benchmark-049---repeated-spatial-direct-checks)
+tracks the cost of longer direct routes.
 
 ### TRB-Issue-178 - A top-down dodge strands the actor beside a gatepost
 

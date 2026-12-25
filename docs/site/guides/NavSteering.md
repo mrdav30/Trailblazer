@@ -477,6 +477,25 @@ reaching the target requires a medium change or the request has a positive
 arrival radius. Those requests use a graph guide to preserve the required action
 or select a reachable approach.
 
+A walker can start a direct leg with one shoulder still in the previous
+cell. For example, if you save halfway through an open doorway, the first
+check after loading uses the accepted foot and checks the whole body
+against both sides. A closed door, a missing floor or a new obstacle
+can still block the leg. An existing overlap does not let a same-cell
+target push through a different face.
+
+The same rule applies when starting, restoring or continuing a direct
+leg in Immediate or Scheduled mode. A walker already following an A*
+or Flow guide has another option. It keeps that guide while straddling
+a face and can take a shortcut on a later visibility check once its
+footprint fits in one cell. This helps a crowd follow its waypoints
+through a narrow gate.
+
+Allow enough work for neighboring cells and for both legs if you request
+a [formation offset](#check-what-the-route-guarantees). A long direct check
+can cost more than following a shared guide. Choose a recheck interval
+that suits how often the world changes.
+
 A direct check can stop once a complete, current obstruction proof rules out the
 route. It need not inspect the remaining segment after that proof, but a clear
 result always requires the full route check. This does not skip freshness checks

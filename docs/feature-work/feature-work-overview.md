@@ -22,6 +22,10 @@ instead of burying it in notes.
 
 ## Active Coordination
 
+- [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
+  - Measure whether a shortcut helps a crowd, keep a useful guide available
+    and rejoin it from accepted motion. When a published blocker changes a
+    popular route, compare repairing the affected section with a fresh search.
 - [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
   - Start with an arrival radius for rallies and a moving objective for
     pursuit. Evaluate optional distinct assignments for limited places,

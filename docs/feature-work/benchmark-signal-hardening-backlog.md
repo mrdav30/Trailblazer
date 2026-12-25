@@ -49,20 +49,6 @@ moving feet. Investigate repeated ray work only where the profile,
 world, graph, policy, body and actual segment still agree. Preserve
 work limits, stale outcomes and separate formation proofs.
 
-### TRB-Benchmark-050 - Spatial crowd reacquisition
-
-**P2.** Repeat [the 64-walker comparison](done/issue-evidence.md#crowd-recovery-and-cost)
-against `a1e64336`. Recovering promptly raised Immediate A* guide
-acquisitions after frame 16 from 35 to 50, adding 24,184 B in preparation
-and 3.22% more cycles per trip. Immediate Flow budget holds rose from
-6 to 22. Scheduled Flow's median improved by six frames but its last
-walker took 17 extra frames.
-
-Separate repeated guide acquisition from [open-floor detours](done/issue-evidence.md#open-floor-detours)
-and ticket waits. Compare per-actor switches, path length, median and
-last arrival with and without local forces. Preserve bounded recovery,
-directional and cost rules, full body clearance and replay after restore.
-
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 
 **P2.** Repeat the [G6 paired runs](done/2026-12-22-movement-groups-and-local-steering-plan.md#isolate-the-top-down-continuation)
@@ -81,6 +67,15 @@ snapshot failures, exact accepted traces and
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-050 - Spatial crowd reacquisition
+
+**Promoted 2026-12-25 (P2).** [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
+owns the next comparison. The [accepted recovery fix](done/issue-evidence.md#crowd-recovery-and-cost)
+raised later Immediate A* acquisitions from 35 to 50 and trip cycles
+by 3.22%. R1 separates lost shortcuts, cache hits and new searches.
+Reopen if the plan closes without accounting for the extra acquisitions,
+Flow waits or [open-floor detours](done/issue-evidence.md#open-floor-detours).
 
 ### TRB-Benchmark-046 - Separate spatial crowd density from steering cost
 

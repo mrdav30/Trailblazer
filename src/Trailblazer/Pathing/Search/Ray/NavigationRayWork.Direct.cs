@@ -111,13 +111,15 @@ internal sealed partial class NavigationRayWork
     {
         immediate.UsedOrdinalCount = slab.IntervalStart + slab.IntervalCount;
         bool admitted = false;
+        // AdvanceDirect admits only a single map. MapOne still checks its live registration.
+        int mapOrdinal = 0;
         GuideSampleWorkMeter unused = default;
         for (int ordinal = slab.IntervalStart;
             ordinal < immediate.UsedOrdinalCount && immediate.DeferredStatus == NavigationRayStatus.Pending;
             ordinal++)
         {
             immediate.DeferredStatus = MapOne(ordinal, _workspace.TraceIntervals[ordinal],
-                immediate.WorkMeter, ref unused, useGuideMeter: false);
+                immediate.WorkMeter, ref unused, useGuideMeter: false, ref mapOrdinal);
             admitted |= _workspace.ChainRecords[ordinal].State == NavigationRayChainRecordState.Unreached;
         }
 

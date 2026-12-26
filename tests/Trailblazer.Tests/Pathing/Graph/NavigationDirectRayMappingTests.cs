@@ -212,6 +212,34 @@ public sealed partial class NavigationDirectRayTests
     }
 
     [Fact]
+    public void Mapping_ShouldCheckTheChangeSequenceEvenWhenTheNextIntervalUsesTheSameGrid()
+    {
+        using var scene = new Scene(endZ: 5);
+        var workspace = new NavigationRayWorkspace(1, 32, 32, 256, 256);
+        var ray = new NavigationRayWork(workspace);
+        ray.Begin(scene.Request());
+        var meter = new NavigationWorkMeter(Scene.Budget);
+        GuideSampleWorkMeter unused = default;
+        int mapOrdinal = -1;
+
+        void Capture() => GridTracer.TraceIntervalsInto(scene.Context.World, scene.Start, scene.End,
+            workspace.TraceIntervals, workspace.TraceScratch, 1, 256, 256, 65536)
+            .IntervalCount.Should().BeGreaterThan(1);
+
+        Capture();
+        ray.MapOne(0, workspace.TraceIntervals[0], meter, ref unused, false, ref mapOrdinal)
+            .Should().Be(NavigationRayStatus.Pending);
+        mapOrdinal.Should().Be(0);
+
+        // Capture the newer physical sequence while the graph still holds the old one.
+        MutateDistantObstacle(scene);
+        Capture();
+        ray.MapOne(1, workspace.TraceIntervals[1], meter, ref unused, false, ref mapOrdinal)
+            .Should().Be(NavigationRayStatus.Stale);
+        meter.LookupProbes.Should().Be(2);
+    }
+
+    [Fact]
     public void Mapping_ShouldSkipDormantBindingsAndRejectAnIntervalWhoseGridHasSinceRetired()
     {
         using var scene = new Scene(endZ: 5);
@@ -231,10 +259,11 @@ public sealed partial class NavigationDirectRayTests
         ray.Begin(scene.Request());
         var meter = new NavigationWorkMeter(Scene.Budget);
         GuideSampleWorkMeter unused = default;
-        ray.MapOne(0, interval, meter, ref unused, false).Should().Be(NavigationRayStatus.Pending);
+        int mapOrdinal = -1;
+        ray.MapOne(0, interval, meter, ref unused, false, ref mapOrdinal).Should().Be(NavigationRayStatus.Pending);
 
         world.TryRemoveGrid(replacement).Should().BeTrue();
-        ray.MapOne(0, interval, meter, ref unused, false).Should().Be(NavigationRayStatus.Stale);
+        ray.MapOne(0, interval, meter, ref unused, false, ref mapOrdinal).Should().Be(NavigationRayStatus.Stale);
     }
 
     [Fact]

@@ -190,7 +190,8 @@ public sealed partial class NavigationAutomaticSeamTests
         }
         var meter = new NavigationWorkMeter(new NavigationWorkBudget(replace ? 32 : 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0));
         GuideSampleWorkMeter unused = default;
-        ray.MapOne(0, interval, meter, ref unused, false).Should().Be(replace ? NavigationRayStatus.Stale : NavigationRayStatus.BudgetExceeded);
+        int mapOrdinal = -1;
+        ray.MapOne(0, interval, meter, ref unused, false, ref mapOrdinal).Should().Be(replace ? NavigationRayStatus.Stale : NavigationRayStatus.BudgetExceeded);
         endpoint.ConsiderCandidate(addresses[0]).Should().BeFalse();
         endpoint.Status.Should().Be(replace ? NavigationEndpointResolutionStatus.Stale : NavigationEndpointResolutionStatus.BudgetExceeded);
     }
@@ -230,8 +231,9 @@ public sealed partial class NavigationAutomaticSeamTests
         report.IntervalCount.Should().Be(cells.Length);
         var meter = new NavigationWorkMeter(new NavigationWorkBudget(4096, 0, 0, 512, 512, 0, 0, 0, 256, 256, 0));
         GuideSampleWorkMeter unused = default;
+        int mapOrdinal = -1;
         for (int i = 0; i < report.IntervalCount; i++)
-            work.MapOne(i, scratch.TraceIntervals[i], meter, ref unused, false).Should().Be(NavigationRayStatus.Pending);
+            work.MapOne(i, scratch.TraceIntervals[i], meter, ref unused, false, ref mapOrdinal).Should().Be(NavigationRayStatus.Pending);
 
         var maskedCenter = crossesWitness ? Vector3d.Right : Vector3d.Zero;
         var mask = new GridConfiguration(maskedCenter, maskedCenter, topologyMetrics: floor.TopologyMetrics, storageKind: GridStorageKind.Sparse);

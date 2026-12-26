@@ -641,6 +641,12 @@ guide. A portal can emit several points, even if some share a position.
 The [node breakdown](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd)
 shows why a high count alone is a poor predictor of CPU cost.
 
+If many shortcut rays leave the guide unchanged, check
+`acquisitionCounters.coveredVoxelIntervals` alongside `simplificationRays`.
+The [wall detour](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
+spent its covered-address budget on every request. Raising the ray limit
+alone would leave those requests unchanged.
+
 Build and run semantic/replay smoke (two episodes per case; not timing
 evidence):
 

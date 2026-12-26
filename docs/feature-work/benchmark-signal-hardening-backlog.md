@@ -22,21 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-054 - Measure unsuccessful A* simplification rays
-
-**P2.** In the [#053 cold wall detour](done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd),
-7,355 rays were blocked and 100 ran out of budget. Testing shortcuts took
-18% of A* `Advance` cycles and all 100 guides kept the raw path.
-Repeat that capture at 256 nodes and 1,024 edges per frame.
-Separate ray traversal from dependency merging and identify the budget
-that ends each search for a shortcut.
-
-Measure the cost with simplification disabled as a diagnostic control.
-Include an open route where shortcuts succeed. Check whether an earlier
-obstruction proof can safely rule out later candidates. Preserve candidate
-order, costs, transition barriers, dependencies and deterministic replay.
-Compare complete frame tails and readiness before changing policy.
-
 ### TRB-Benchmark-055 - Isolate and reduce selected-edge replay costs
 
 **P2.** In the [#053 cold A* capture](done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd),
@@ -72,6 +57,14 @@ snapshot failures, exact accepted traces and
 
 <a id="closed-signals"></a>
 
+### TRB-Benchmark-054 - Measure unsuccessful A* simplification rays
+
+**Resolved locally (P2).** All 100 [wall detours](done/benchmark-signal-evidence.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
+exhausted the covered-address budget. Reuse the map ordinal within each
+trace. Keep checking nearer candidates because a blocked ray can be
+followed by a successful shortcut. Reopen if a cheaper proof can rule out
+multiple candidates while preserving their work charges and dependencies.
+
 ### TRB-Benchmark-053 - Isolate Scheduled A* node work in a cold crowd
 
 **Resolved locally (P2).** The [phase counts and node sweep](done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd)
@@ -79,7 +72,7 @@ account for all 208,374 credits beyond search expansions. At 320 nodes,
 edges limited most frames. Keep existing charges and defaults. Reopen
 if guide construction dominates a representative workload or its credits
 no longer reconcile. [#054](#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
-tracks the separate cost of testing shortcuts.
+isolated the cost of testing shortcuts.
 
 ### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
 

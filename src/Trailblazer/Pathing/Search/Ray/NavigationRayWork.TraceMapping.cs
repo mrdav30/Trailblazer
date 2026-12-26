@@ -120,10 +120,11 @@ internal sealed partial class NavigationRayWork
         bool useGuideMeter)
     {
         ReadOnlySpan<GridTraceInterval> intervals = _workspace.TraceIntervals.AsReadOnlySpan();
+        int mapOrdinal = -1;
         for (int ordinal = 0; ordinal < intervals.Length; ordinal++)
         {
             NavigationRayStatus status = MapOne(ordinal, intervals[ordinal],
-                queryMeter, ref guideMeter, useGuideMeter);
+                queryMeter, ref guideMeter, useGuideMeter, ref mapOrdinal);
             if (status != NavigationRayStatus.Pending)
                 return status;
         }
@@ -135,7 +136,8 @@ internal sealed partial class NavigationRayWork
         in GridTraceInterval interval,
         NavigationWorkMeter? queryMeter,
         ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter)
+        bool useGuideMeter,
+        ref int mapOrdinal)
     {
         NavigationWorldGraph graph = _request.ExpectedGraph;
         ref NavigationRayChainRecord record = ref _workspace.ChainRecords[ordinal];
@@ -180,14 +182,19 @@ internal sealed partial class NavigationRayWork
         // the ray, while a replacement of an existing binding makes the graph stale.
         if (!_request.World.TryGetGrid(interval.Cell, out VoxelGrid? grid))
             return NavigationRayStatus.Stale;
-        if (!graph.TryGetMapId(grid!, out string mapId))
-            return NavigationRayStatus.Pending;
-        bool hasInstance = graph.TryGetMap(
-            mapId,
-            out NavigationMapInstance instance);
-        System.Diagnostics.Debug.Assert(
-            hasInstance,
-            "the immutable configuration index and map directory are built and replaced together");
+        // The ordinal belongs only to this trace's immutable graph. A seam or
+        // replacement must resolve its own binding, even for identical geometry.
+        NavigationMapInstance? instance = mapOrdinal < 0 ? null : graph.GetInstance(mapOrdinal);
+        if (instance == null || !instance.GridIdentity.Matches(
+                interval.Cell.WorldSpawnToken, interval.Cell.GridIndex, interval.Cell.GridSpawnToken))
+        {
+            if (!graph.TryGetMapId(grid!, out string resolved))
+                return NavigationRayStatus.Pending;
+            mapOrdinal = graph.FindMapOrdinal(resolved);
+            System.Diagnostics.Debug.Assert(mapOrdinal >= 0,
+                "the immutable configuration index and map directory are built and replaced together");
+            instance = graph.GetInstance(mapOrdinal);
+        }
         if (!instance.Map.IsSpatial || !instance.IsMaterialized)
             return NavigationRayStatus.Pending;
         if (!IsTraceIntervalCurrent(
@@ -203,6 +210,7 @@ internal sealed partial class NavigationRayWork
         if (!interval.IsPhysicallyPresent)
             return NavigationRayStatus.Pending;
 
+        string mapId = instance.MapId;
         NavigationRayMappingSnapshot snapshot = default;
         bool cached = _activeMappingMemo != null
             && _activeMappingMemo.TryGet(interval.Cell.VoxelIndex, out snapshot);
@@ -211,7 +219,7 @@ internal sealed partial class NavigationRayWork
         if (!cached)
         {
             address = new NavigationCellAddress(mapId, interval.Cell.VoxelIndex);
-            if (!graph.TryGetNodeRef(address, out node))
+            if (!graph.TryGetNodeRef(mapOrdinal, interval.Cell.VoxelIndex, out node))
                 return NavigationRayStatus.Pending;
         }
         if (!_workspace.Dependencies.TryRecordPage(

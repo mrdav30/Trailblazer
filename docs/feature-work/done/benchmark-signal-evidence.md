@@ -4,6 +4,107 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-054 - Measure unsuccessful A* simplification rays
+
+**Keep testing nearer candidates.** A failed shortcut says little about a
+different line through the same obstacle field. In the [four-cell test](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs)
+the ray from `(0, 0)` to `(2, 1)` fails. The second ray to `(2, 0)`
+shortens the path at the same cost. The [direct slab check](../../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.Direct.cs)
+can reject one unrestricted segment. It cannot reject the remaining
+candidates or replace the [A* check](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
+that starts at a specific address and merges dependencies even on a blocked ray.
+
+**What stopped the wall requests?** Repeat the [#053 cold capture](#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd)
+on Windows x64 .NET 10.0.16 Release with `c73f5bde` and its pinned siblings.
+Run `recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100`.
+Of 7,455 attempts, 7,355 were blocked and merged dependencies. Each
+request's final attempt returned `AddressCandidateLimitExceeded` from
+GridForge and `BudgetExceeded` from Trailblazer. All 100 spent their
+320,000 covered addresses before reaching the 1,024-ray limit. GridForge
+charges candidates in the bounding box, including geometric misses.
+That explains the 32 million charges for 957,182 trace intervals.
+
+**Diagnostic control.** In a disposable [recovery scenario](../../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+set only the last `NavigationWorkBudget` argument to zero. Both runs
+expanded 727,024 nodes and all 100 actors became ready. With shortcuts
+enabled, first / median / last readiness was 41 / 1,909 / 3,773 frames.
+Without them it was 38 / 1,751.5 / 3,458. All guides kept the raw route
+in this scene. On the [open 64-cell route](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationRayBenchmarks.cs),
+`BoundedSimplification` used one ray to produce two points and allocated
+1,080 B per warm query. `WorstGuidePoints` used zero rays, retained 127
+points and allocated 8,080 B. Keep the existing host choice.
+
+**Reuse one lookup within a trace.** [Interval mapping](../../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.TraceMapping.cs)
+now resolves the map ordinal again only when the physical registration
+changes. Every interval still pays for a lookup and checks visibility,
+generation, change sequence, physical state and policy. The ordinal stays
+local to the trace. The existing direct-ray caches are unchanged.
+
+Use a disposable `QueryThreadCycleTime` probe from just before
+`_rayWork.Advance` through the return from `AdvanceCurrentSimplification`.
+Split at `MapIntervals`, `EvaluateChain`, the ray return and either side
+of the dependency merge. Run changed / baseline / baseline / changed,
+each process with one warmup and two measured cold episodes. These are
+medians in millions of thread cycles. The total includes status checks
+and bookkeeping. An empty interval cost about 1,900 cycles, left in both builds.
+
+| Stage | Baseline | Reuse |
+| --- | ---: | ---: |
+| Trace and charge candidates | 1,318 | 1,336 |
+| Map intervals | 1,140 | 981 |
+| Evaluate chains | 398 | 391 |
+| Merge dependencies | 93 | 93 |
+| Whole measured shortcut step | 2,984 | 2,837 |
+
+Mapping fell 14% (1,117–1,164 to 940–994 million cycles), saving
+about 5% across the measured step. Candidate order, transition barriers,
+work charges and fallback rules are unchanged.
+
+**Complete frames.** Both single-launch captures passed the recovery
+analyzer. All 20 records matched on frame hashes, readiness, scheduler
+work and acquisition counters across cold, warm, rebake, replacement
+and restore. For timing, use the [#053 driver](#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd)
+without the stage probes. Count thread cycles around `RecoverUntilUsable`
+and compute frame percentiles from the exported ticks. Each launch
+warms once, measures one cold episode with shortcuts and one without.
+The first series also ends with a second enabled episode. Alternate
+four-launch blocks in both orders, eight processes per series.
+
+| Median per cold episode | Episodes | Billion thread cycles | Frame p95 / p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Baseline | 12 | 24.65 | 2.63 / 7.12 |
+| Reuse | 12 | 24.58 | 2.64 / 6.70 |
+| Baseline, zero rays | 8 | 21.12 | 2.43 / 2.75 |
+| Reuse, zero rays | 8 | 21.19 | 2.46 / 2.97 |
+
+All four medians were 3,538,736 B. With shortcuts enabled, p99 fell
+in both series. The 100 frames with 57 or more scheduler operations
+fell from a median 6.95 to 6.54 ms. No disabled run had such a frame.
+The first series' p95 rose from 2.63 to 2.83 ms, then 2.52 to 2.53 ms
+in the second. Even the disabled control varied. An earlier run under
+heavy load gave p99 of 8.80 and 12.70 ms. The improvement is clearest in
+mapping and the busy frames of this fixture. Total CPU and p95 remain
+inconclusive.
+
+**Shared callers.** Run each `NavigationRayBenchmarks` case in its own
+Release process. Alternate baseline / change / change / baseline and
+the reverse. After 1.4 seconds of warmup take three batches per launch.
+Median thread cycles per call fell 4.3% on `SparseBlocked` (2,400 calls)
+and 2.0% on `Medium` (500). The open shortcut (250) and mixed seam (6,500)
+both moved by less than 1%. Warm allocations matched. Compare the last
+two batches for bytes because the first included 96 B in every process.
+`FlowRejoin` (24,000) used 1.2% more cycles. In 16 further launches the
+median rose 1.4% but only four of eight pairs slowed down. The first
+and second sets of four pairs disagreed on direction. Treat this as
+inconclusive and repeat in a dedicated Flow workload if it recurs.
+
+An earlier disposable driver ran Short and Medium in the same process.
+Medium's setup reported 3,944 and 4,984 B on baseline and 8,056 B on
+the change in three of eight launches under load. The cause is unproven.
+All 24 separate launches of six cases passed, as did all 40 longer-warmup
+launches. Medium's warm batches measured 0 B. Investigate further if
+the failure recurs with an isolated benchmark case.
+
 ### TRB-Benchmark-053 - Isolate Scheduled A* node work in a cold crowd
 
 **All 208,374 extra credits went into building the guides.** In the
@@ -61,8 +162,8 @@ scans combined used just 0.034% of `Advance` cycles.
 After the barrier scan, [simplification](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
 used 2.59 billion cycles (18%), including
 dependency work. Of 7,455 rays, 7,355 were blocked and 100 returned
-`BudgetExceeded`. None shortened a path. Investigate this separately in
-[#054](../benchmark-signal-hardening-backlog.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays).
+`BudgetExceeded`. None shortened a path. [#054](#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
+identified the limiting budget and measured the cost of each stage.
 
 **Reproduction.** Use Windows x64 .NET 10.0.16 Release, `21b69b4d` and
 its pinned siblings. The [recovery host](../../benchmarking.md#navigator-acquisition-and-recovery-episodes)

@@ -771,6 +771,13 @@ result and resolve physical contact independently.
 
 ### Check what the route guarantees
 
+Moving a squad far from the world origin should leave its spacing intact.
+For example, two walkers two units apart can aim one unit to either side
+of their shared goal. The coordinator averages eligible positions before
+rounding each coordinate to the nearest fixed-point value, with ties to
+even. If a slot falls outside the coordinate range, that actor aims at
+the shared goal instead of a point clamped to the edge of the world.
+
 A compact group can still try its offsets when the shared goal lies
 exactly at the edge of its current spread. This lets two walkers that
 converged in a gate separate again. When the goal lies strictly inside

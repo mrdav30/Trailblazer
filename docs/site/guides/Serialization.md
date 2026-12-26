@@ -465,8 +465,8 @@ preference never grants clearance or reserves a place.
 
 If a walker straddles an open cell face, restore the accepted pose
 without snapping it to a cell center. The next [direct check](NavSteering.md#direct-travel)
-can prove the leg from that pose. A blocked offset can still send the
-walker to the shared goal.
+can prove the leg from that pose. A blocked offset or one that would put
+the walker outside the fixed-point range sends it to the shared goal.
 
 A graph guide is transient. A walker that kept following its guide at
 a doorway before the save may choose a direct leg on load because it

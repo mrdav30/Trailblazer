@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-182`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-183`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,23 +22,31 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-177 - Formation centers saturate far from the origin
+### TRB-Issue-182 - Large squared spacing limits can hide a dispersed group
 
-**P2, confirmed on `5e60f9b3`, Windows x64 Release.** In
-[the coordinator fixture](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs),
-call `UpdateTarget` in order for two new group-5 sessions. Use radius 1,
-positions (X, 0, 0) and (X + 2, 0, 0), and destination (X + 10, 0, 0).
-At X = 0 the second target is `Formation` at X + 11. At X = 1,200,000,000
-the same pair gets `GroupIndividual` instead. Adding the two absolute
-positions saturates before division, inflating the apparent spread.
+**P2, confirmed on `47a5e6d5`, Windows x64 Release.** In the
+[coordinator fixture](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs),
+join two sessions at X −100,000 and +100,000, Y and Z zero. Give both
+radius 30,000, default padding ½ and goal (0,0,300000). Preview and
+admission allow `Formation` even though the spread is 100,000 and the
+limit is 60,001. Both squares saturate. This also happens at the origin
+with a correct center.
 
-Check [TryGetFormationMetrics](../../src/Trailblazer/Navigation/MovementGroups/MovementGroupCoordinatorState.cs)
-for both preview and admission. Preserve rounding, frozen slots and
-insertion order. Cover widely separated peers as well as translated
-clusters. Include destination-plus-offset saturation in live and restored
-groups. G4's local cohesion fix applies only to nearby bodies.
+Compare squared magnitude against the padded radius squared times
+twice the member count in FixedMathSharp without narrowing either side.
+Preserve the [three-axis equality case](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs).
+Rounding a square root upward rejects that valid boundary.
 
 ## Resolved Issues
+
+### TRB-Issue-177 - Formation centers saturate far from the origin
+
+**Fixed 2026-12-25.** [Translated groups](done/issue-evidence.md#trb-issue-177---formation-centers-far-from-the-origin)
+now keep the same slots in top-down and spatial travel. Preview and
+admission average the complete totals before rounding. A slot beyond
+the coordinate range falls back to the shared goal, including on restore.
+Reopen if translating a compact group changes its targets, or a frozen
+offset or restored target clips at either coordinate limit.
 
 ### TRB-Issue-181 - An unused second map can stall a short spatial step
 

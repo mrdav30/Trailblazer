@@ -14,6 +14,12 @@ exporting host state, or resubmit orders from accepted poses in the new
 build and save fresh checkpoints. A resubmitted squad can choose new places.
 Prewarm all members in stable order before anyone moves.
 
+Recheck formations far from the origin. An overflowing sum could send
+compact groups to the shared goal or freeze the wrong slots. The fix
+adds no record version. Existing slots remain frozen. To calculate fresh
+slots, cancel the affected group's orders together, then reissue them in
+the original actor order. Upgrade lockstep peers together.
+
 Spatial groups now use feet consistently across late joins and profile
 changes. Ranged actors in either mode stay out of the formation center.
 A compact group can still try its offsets at the exact edge of its spread.

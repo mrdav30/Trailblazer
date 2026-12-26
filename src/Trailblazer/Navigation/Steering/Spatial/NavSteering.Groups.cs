@@ -168,7 +168,9 @@ public partial class NavSteering
                 radius, resetOffset, query.End.MapId, localOnly: query.ArrivalRadius.HasValue).Destination;
             var member = _movementGroupSession.Member!;
             if (member.ResumeDirect)
-                preferred = member.UseOffset ? _requestedDestination + member.FormationOffset : _requestedDestination;
+                preferred = member.UseOffset
+                    ? MovementGroupTarget.FromOffset(_requestedDestination, member.FormationOffset).Destination
+                    : _requestedDestination;
         }
 
         // Keep an active direct leg bound to the endpoint its last visibility check proved.

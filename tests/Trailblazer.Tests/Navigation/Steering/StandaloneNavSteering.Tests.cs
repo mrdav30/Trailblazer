@@ -542,6 +542,49 @@ public sealed class StandaloneNavSteeringTests
         }
     }
 
+    private sealed class FormationObserver(TrailblazerWorldContext context) : NavSteering(context)
+    {
+        public Vector3d? Preferred { get; private set; }
+
+        protected override bool ValidateMovementPath(Vector3d origin)
+        {
+            // A failed visibility proof can hide an already clamped preference.
+            Preferred = Destination;
+            return base.ValidateMovementPath(origin);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(true)]
+#endif
+    public void RestoredFormationFallsBackBeforeCheckingAnOverflowingSlot(bool memoryPack)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var route, neutral: true);
+        var actor = new Vehicle(route);
+        var steering = new FormationObserver(context);
+        try
+        {
+            steering.ApplyGuidedTrekRequest(route, actor, TraversalMedium.Solid, groupId: 5);
+            var snapshot = SerializationUtility.SerializeRecord(steering, memoryPack);
+            snapshot = SerializationUtility.SetPayloadValue<Vector3d?>(snapshot, memoryPack,
+                new Vector3d(Fixed64.MaxValue, default, Fixed64.One), "FormationOffset");
+            snapshot = SerializationUtility.SetPayloadValue<bool?>(snapshot, memoryPack, true, "UseFormationOffset");
+            SerializationUtility.PopulateRecord(steering, snapshot, memoryPack);
+
+            context.Simulate();
+            Assert.Equal(Vector3d.Right, steering.Simulate(actor, out _));
+            Assert.Equal(route.End.Position, steering.Preferred);
+            Assert.Equal(route.End.Position, steering.ApproachTarget);
+            context.LateSimulate();
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+    }
+
     [Theory]
     [InlineData(NavigationAcquisitionMode.Immediate, false)]
     [InlineData(NavigationAcquisitionMode.Scheduled, false)]

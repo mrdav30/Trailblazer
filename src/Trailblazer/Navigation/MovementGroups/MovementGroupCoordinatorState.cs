@@ -130,16 +130,17 @@ internal sealed class MovementGroupCoordinatorState
             ref center, ref averageRadius, ref count))
             return new(MovementGroupTravelMode.Individual, destination);
 
-        var maxSpreadSq = UpdateFormationOffsets(group, destination, destinationMapId, minFrame, center, previous, preview);
-        if (preview)
-            maxSpreadSq = FixedMath.Max(maxSpreadSq, (position - center).MagnitudeSquared);
-        var allowedSpreadSq = averageRadius * averageRadius * (Fixed64)(count * 2);
-        // At the boundary the leading foot can already be on the shared goal. Keep
-        // the frozen slots eligible there so a compact group can still fan out.
-        if (maxSpreadSq > allowedSpreadSq || (destination - center).MagnitudeSquared < maxSpreadSq)
+        var limit = FixedMath.Min(averageRadius * averageRadius * count * 2, (destination - center).MagnitudeSquared);
+        var spread = new FormationSpread(center, destination, limit);
+        Vector3d proposed = default;
+        // No membership changes between scans. A preview contributes one
+        // extra sample and can exclude a slot that is still in the group.
+        bool allEligible = count - (preview ? 1 : 0) == group.Members.Count;
+        if ((preview && (!Vector3d.TrySubtract(position, center, out proposed) || !spread.Contains(proposed)))
+            || !UpdateFormationOffsets(group, destination, destinationMapId, minFrame, previous, preview, allEligible, in spread))
             return new(MovementGroupTravelMode.GroupIndividual, destination);
 
-        return new(MovementGroupTravelMode.Formation, destination + (self?.FormationOffset ?? position - center));
+        return MovementGroupTarget.FromOffset(destination, self?.FormationOffset ?? proposed);
     }
 
     internal void Remove(MovementGroupSession session)
@@ -239,53 +240,134 @@ internal sealed class MovementGroupCoordinatorState
         ref Fixed64 averageRadius,
         ref int groupCount)
     {
+        var x = new FormationSum(groupCenter.X);
+        var y = new FormationSum(groupCenter.Y);
+        var z = new FormationSum(groupCenter.Z);
+        var radii = new FormationSum(averageRadius);
         foreach (MovementGroupMember member in group.Members)
         {
             if (member == previous || member.LocalOnly || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
                 continue;
 
-            groupCenter += member.Position;
-            averageRadius += member.Radius;
+            x.Add(member.Position.X);
+            y.Add(member.Position.Y);
+            z.Add(member.Position.Z);
+            radii.Add(member.Radius);
             groupCount++;
         }
 
         if (groupCount < MinMovementGroupSize)
             return false;
 
-        groupCenter /= groupCount;
-        averageRadius = (averageRadius / groupCount) + _context.Settings.MovementGroupPadding;
+        groupCenter = new Vector3d(x.Mean(groupCount), y.Mean(groupCount), z.Mean(groupCount));
+        averageRadius = radii.Mean(groupCount) + _context.Settings.MovementGroupPadding;
         return true;
     }
 
-    private static Fixed64 UpdateFormationOffsets(
+    // A group has at most int.MaxValue samples. Signed whole parts and
+    // unsigned fractional parts each fit a long even when the sum cannot
+    // fit a Fixed64. Accumulate both during the existing membership scan.
+    private struct FormationSum
+    {
+        private long _whole;
+        private long _fraction;
+
+        internal FormationSum(Fixed64 initial)
+        {
+            this = default;
+            Add(initial);
+        }
+
+        internal void Add(Fixed64 value)
+        {
+            _whole += value.m_rawValue >> FixedMath.SHIFT_AMOUNT_I;
+            _fraction += value.m_rawValue & FixedMath.MAX_SHIFTED_AMOUNT_UI;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal readonly Fixed64 Mean(int count)
+        {
+            long whole = _whole + (_fraction >> FixedMath.SHIFT_AMOUNT_I);
+            long fraction = _fraction & FixedMath.MAX_SHIFTED_AMOUNT_UI;
+            if (whole is >= int.MinValue and <= int.MaxValue)
+            {
+                var total = Fixed64.FromRaw((whole << FixedMath.SHIFT_AMOUNT_I) | fraction);
+                return count == 2 ? FixedMath.Midpoint(total, Fixed64.Zero) : total / count;
+            }
+
+            return WideMean(whole, fraction, count);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Fixed64 WideMean(long whole, long fraction, int count)
+        {
+            // Remove whole units of the mean. The remainder fits Fixed64
+            // and the removed units cannot change a nearest-even raw tie.
+            long units = Math.DivRem(whole, count, out long remainder);
+            return (Fixed64)(int)units + Fixed64.FromRaw((remainder << FixedMath.SHIFT_AMOUNT_I) | fraction) / count;
+        }
+    }
+
+    private static bool UpdateFormationOffsets(
         MovementGroupState group,
         Vector3d requestedDestination,
         string? destinationMapId,
         long minFrame,
-        Vector3d groupCenter,
         MovementGroupMember? previous,
-        bool preview)
+        bool preview,
+        bool allEligible,
+        in FormationSpread spread)
     {
-        Fixed64 maxSpreadSq = Fixed64.Zero;
-
+        bool fits = true;
         foreach (MovementGroupMember member in group.Members)
         {
-            if (member == previous || member.LocalOnly || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame))
+            if (!allEligible && (member == previous || member.LocalOnly
+                || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame)))
                 continue;
 
-            Vector3d formationOffset = member.Position - groupCenter;
+            // Freeze every representable slot on first contact, even if the
+            // group is too dispersed to use it during this frame.
+            if (!Vector3d.TrySubtract(member.Position, spread.Center, out var offset))
+            {
+                fits = false;
+                continue;
+            }
             if (!member.HasFormationOffset && !preview)
             {
-                member.FormationOffset = formationOffset;
+                member.FormationOffset = offset;
                 member.HasFormationOffset = true;
             }
+            fits = fits && spread.Contains(offset);
+        }
+        return fits;
+    }
 
-            Fixed64 spreadSq = formationOffset.MagnitudeSquared;
-            if (spreadSq > maxSpreadSq)
-                maxSpreadSq = spreadSq;
+    private readonly struct FormationSpread
+    {
+        internal readonly Vector3d Center;
+        private readonly Vector3d _goal;
+        private readonly Fixed64 _limit;
+
+        internal FormationSpread(Vector3d center, Vector3d goal, Fixed64 limit)
+        {
+            Center = center;
+            _goal = goal;
+            _limit = limit;
         }
 
-        return maxSpreadSq;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool Contains(Vector3d offset)
+        {
+            var squared = offset.MagnitudeSquared;
+            // Keep the inclusive goal boundary. Two saturated squares alone
+            // cannot show that the leading foot has reached the shared goal.
+            return squared != Fixed64.MaxValue ? squared <= _limit : FitsWide(offset);
+        }
+
+        // Keep wide arithmetic and its scratch space out of the ordinary member scan.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool FitsWide(Vector3d offset) =>
+            _limit == Fixed64.MaxValue && Vector3d.CompareDistanceSquared(Center, _goal, Vector3d.Zero, offset) >= 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

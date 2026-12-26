@@ -198,6 +198,154 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
         target.Destination.Should().NotBe(destination);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1200000000)]
+    [InlineData(-1200000000)]
+    public void PreviewAndAdmissionKeepTranslatedSlots(int origin)
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var left = new MovementGroupSession { GroupId = 5 };
+        var right = new MovementGroupSession { GroupId = 5 };
+        var start = new Vector3d(origin, -origin, origin);
+        var goal = start + Vector3d.Right * 10;
+        var peer = start + Vector3d.Right * 2;
+        groups.UpdateTarget(left, goal, start, Fixed64.One);
+        var preview = groups.PreviewTarget(5, -1, goal, peer, Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.Formation, preview.TravelMode);
+        Assert.Equal(goal + Vector3d.Right, preview.Destination);
+        Assert.False(left.Member!.HasFormationOffset);
+        var admitted = groups.UpdateTarget(right, goal, peer, Fixed64.One);
+        Assert.Equal(preview, admitted);
+        Assert.Equal(goal - Vector3d.Right, groups.UpdateTarget(left, goal, start, Fixed64.One).Destination);
+
+        // Preview a replacement once, leaving the two existing slots untouched.
+        var replacement = groups.PreviewTarget(5, right.GroupIndex, goal, start + Vector3d.Right, Fixed64.One);
+        Assert.Equal(goal + Vector3d.Right * Fixed64.Half, replacement.Destination);
+        Assert.Equal(admitted, groups.UpdateTarget(right, goal, start + Vector3d.Right, Fixed64.One));
+    }
+
+    [Theory]
+    [InlineData(1, 2, 2)]
+    [InlineData(2, 3, 2)]
+    [InlineData(-2, -1, -2)]
+    [InlineData(-3, -2, -2)]
+    public void CenterRoundsTheAbsoluteMeanOnceToEven(int a, int b, int rounded)
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var first = new MovementGroupSession { GroupId = 5 };
+        var second = new MovementGroupSession { GroupId = 5 };
+        var origin = new Vector3d(1200000000, -1200000000, 0);
+        var goal = origin + Vector3d.Forward * 10;
+        var axis = new Vector3d(1, 1, 1);
+        groups.UpdateTarget(first, goal, origin + axis * Fixed64.FromRaw(a), Fixed64.One);
+        var target = groups.UpdateTarget(second, goal, origin + axis * Fixed64.FromRaw(b), Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.Formation, target.TravelMode);
+        Assert.Equal(goal + axis * Fixed64.FromRaw(b - rounded), target.Destination);
+        Assert.Equal(axis * Fixed64.FromRaw(a - rounded), first.Member!.FormationOffset);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void UnrepresentableSlotKeepsTheWholeSharedGoal(int direction)
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var first = new MovementGroupSession { GroupId = 5 };
+        var second = new MovementGroupSession { GroupId = 5 };
+        var step = new Vector3d(direction, 0, 1);
+        var limit = direction > 0 ? Fixed64.MaxValue : Fixed64.MinValue;
+        var edge = new Vector3d(limit, default, (Fixed64)10) - step;
+        var goal = edge + Vector3d.Right * Fixed64.FromRaw(direction);
+        groups.UpdateTarget(first, goal, -step, Fixed64.One);
+        var preview = groups.PreviewTarget(5, -1, goal, step, Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.GroupIndividual, preview.TravelMode);
+        Assert.Equal(goal, preview.Destination);
+        Assert.Equal(preview, groups.UpdateTarget(second, goal, step, Fixed64.One));
+
+        groups.UpdateTarget(first, edge, -step, Fixed64.One);
+        var fits = groups.UpdateTarget(second, edge, step, Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.Formation, fits.TravelMode);
+        Assert.Equal(edge + step, fits.Destination);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MixedSignsCancelBeforeTheJoiningSlotIsFrozen(bool reversed)
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var first = new MovementGroupSession { GroupId = 5 };
+        var second = new MovementGroupSession { GroupId = 5 };
+        var third = new MovementGroupSession { GroupId = 5 };
+        var goal = Vector3d.Forward * 10;
+        var far = new Vector3d(1800000000, 0, 0);
+        groups.UpdateTarget(first, goal, reversed ? -far : far, Fixed64.One);
+        groups.UpdateTarget(second, goal, far, Fixed64.One);
+        var target = groups.UpdateTarget(third, goal, reversed ? far : -far, Fixed64.One);
+        Assert.Equal(MovementGroupTravelMode.GroupIndividual, target.TravelMode);
+        // The last offset in the forward order cannot fit. Reordering the
+        // peers must still yield the same center for the fourth actor.
+        var last = new MovementGroupSession { GroupId = 5 };
+        groups.UpdateTarget(last, goal, Vector3d.Zero, Fixed64.One);
+        Assert.Equal(new Vector3d(-450000000, 0, 0), last.Member!.FormationOffset);
+    }
+
+    [Fact]
+    public void AThreeAxisOffsetExactlyAtTheSpacingLimitStillFits()
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var goal = Vector3d.Forward * 300000;
+        var offset = new Vector3d(200000, 100000, 100000);
+        // Each of the three radii is 100000 after padding. Squared distance
+        // equals six times the padded radius squared, even though neither
+        // value fits in Fixed64 and the length itself is irrational.
+        var radius = (Fixed64)100000 - Fixed64.Half;
+        groups.UpdateTarget(new MovementGroupSession { GroupId = 5 }, goal, -offset, radius);
+        groups.UpdateTarget(new MovementGroupSession { GroupId = 5 }, goal, Vector3d.Zero, radius);
+        var third = new MovementGroupSession { GroupId = 5 };
+        var preview = groups.PreviewTarget(5, -1, goal, offset, radius);
+        Assert.Equal(MovementGroupTravelMode.Formation, preview.TravelMode);
+        Assert.Equal(goal + offset, preview.Destination);
+        Assert.Equal(preview, groups.UpdateTarget(third, goal, offset, radius));
+    }
+
+    [Fact]
+    public void AGoalInsideALargeGroupDoesNotBecomeAnEdgeWhenDistancesSaturate()
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var left = new MovementGroupSession { GroupId = 5 };
+        var right = new MovementGroupSession { GroupId = 5 };
+        var offset = Vector3d.Right * 100000;
+        var goal = Vector3d.Forward * 80000;
+        var radius = (Fixed64)60000;
+        groups.UpdateTarget(left, goal, -offset, radius);
+        var preview = groups.PreviewTarget(5, -1, goal, offset, radius);
+        Assert.Equal(MovementGroupTravelMode.GroupIndividual, preview.TravelMode);
+        Assert.Equal(goal, preview.Destination);
+        Assert.Equal(preview, groups.UpdateTarget(right, goal, offset, radius));
+    }
+
+    [Fact]
+    public void OppositeExtremesCannotFreezeAClippedOffset()
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var first = new MovementGroupSession { GroupId = 5 };
+        var second = new MovementGroupSession { GroupId = 5 };
+        var far = new MovementGroupSession { GroupId = 5 };
+        var left = new Vector3d(Fixed64.MinValue, default, default);
+        var right = new Vector3d(Fixed64.MaxValue, default, default);
+        var goal = left + Vector3d.Forward * 10;
+        groups.UpdateTarget(first, goal, left, Fixed64.One);
+        groups.UpdateTarget(second, goal, left, Fixed64.One);
+        var preview = groups.PreviewTarget(5, -1, goal, right, Fixed64.One);
+        var target = groups.UpdateTarget(far, goal, right, Fixed64.One);
+        Assert.Equal(preview, target);
+        Assert.Equal(MovementGroupTravelMode.GroupIndividual, target.TravelMode);
+        Assert.False(far.Member!.HasFormationOffset);
+        Assert.Equal(goal, groups.UpdateTarget(far, goal, left, Fixed64.One).Destination);
+    }
+
     [Fact]
     public void FrozenOffsetsRemainEligibleAtTheEdgeOfACompactGroup()
     {

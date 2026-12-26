@@ -246,13 +246,14 @@ public sealed partial class Navigator2DTests
     [Theory]
     [InlineData(8)]
     [InlineData(9)]
-    public void ReplacementAcquiresTheFormationSlotBeforeTheFirstStep(int previousGroup)
+    [InlineData(9, 1200000000)]
+    public void ReplacementAcquiresTheFormationSlotBeforeTheFirstStep(int previousGroup, int origin = 0)
     {
-        using var context = CreateScene(portal: false);
-        using var left = new Host(context, new Vector2d(0, 1), Fixed64.Quarter);
+        using var context = CreateScene(portal: false, origin: origin);
+        using var left = new Host(context, new Vector2d(origin, 1), Fixed64.Quarter);
         // With two members the offset is 5/8. Counting the old slot a second
         // time gives 5/12 and would round the actor back onto the common goal.
-        var peer = new Vector2d(Fixed64.FromFraction(5, 4), Fixed64.One);
+        var peer = new Vector2d(origin + Fixed64.FromFraction(5, 4), Fixed64.One);
         using var right = new Host(context, peer, Fixed64.Quarter, alternateId: true);
         Join(left, previousGroup);
         Join(right, previousGroup);

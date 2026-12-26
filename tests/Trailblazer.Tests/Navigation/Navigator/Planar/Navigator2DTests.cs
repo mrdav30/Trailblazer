@@ -713,12 +713,13 @@ public sealed partial class Navigator2DTests
     }
 
     private static TrailblazerWorldContext CreateScene(bool portal, Fixed64? width = null,
-        TrailblazerWorldContextSettings? settings = null)
+        TrailblazerWorldContextSettings? settings = null, int origin = 0)
     {
         var context = TrailblazerWorldContext.CreateOwned(settings: settings);
         context.SetFrameRate(16);
         Fixed64 cellWidth = width ?? Fixed64.One;
-        var grid = new GridConfiguration(new Vector3d(-cellWidth, Fixed64.Zero, -Fixed64.One), new Vector3d(5 * cellWidth, Fixed64.One, Fixed64.Two),
+        var grid = new GridConfiguration(new Vector3d(origin - cellWidth, Fixed64.Zero, -Fixed64.One),
+            new Vector3d(origin + 5 * cellWidth, Fixed64.One, Fixed64.Two),
             topologyMetrics: GridForge.Grids.Topology.GridTopologyMetrics.Rectangular(cellWidth, Fixed64.One, Fixed64.One));
         context.World.TryAddGrid(grid, out _).Should().BeTrue();
         var builder = new NavigationMapBuilder("plane", grid).SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One);

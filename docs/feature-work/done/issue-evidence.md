@@ -245,6 +245,64 @@ alone do not justify renewed open-ended investigation.
 
 ## Resolved Issues
 
+### TRB-Issue-177 - Formation centers far from the origin
+
+Reproduced on `47a5e6d5` with the pinned siblings, Windows x64 .NET 10
+Release. The original report used `5e60f9b3`. In the
+[coordinator fixture](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs)
+join two group-5 sessions of radius 1 in order at X and X + 2. Request
+X + 10. At X = 0 the second actor targeted X + 11. At X = 1,200,000,000
+the sum saturated before division. The same compact pair looked too
+dispersed and the second actor got `GroupIndividual`.
+
+- The [top-down replacement](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Integration.cs)
+  acquired a route of cost 3 instead of 2. Preview now counts the
+  incoming pose once and agrees with admission.
+- Translate the [two-walker gate](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Formation.Tests.cs)
+  by +1.2 billion for Immediate A* and −1.2 billion for Scheduled Flow.
+  Both runs put the first walker at Z 5 instead of 4. Both now finish at
+  Z 4 and 6 with clearance checked after every accepted step.
+- Add X positions +1.8 billion, +1.8 billion, −1.8 billion and zero.
+  The last slot froze at −86,870,912 instead of −450,000,000. Reversing
+  the first three made the error disappear. Both orders now agree.
+- The [restore check](../../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs)
+  uses the public validation hook to observe a spatial preference before
+  route checks. A saved offset of (`Fixed64.MaxValue`, 0, 1) used to
+  clamp X and shift Z. JSON and MemoryPack now keep the entire shared
+  destination (3, −0.5, 0).
+
+**Independent check.** For 1,024 compact groups, set size to
+`2 + i % 63` and cycle X through 0, 5, −5, ±1.2 billion, ±2.1 billion
+and 536,870,912. Use (X, −X, X) plus independent raw offsets in
+[−2³⁰, 2³⁰) per coordinate with .NET 10 seed 177. Aim at (100, −20, −5)
+relative to the group origin. After each join beyond the first, compare
+`NavSteering.Destination` against integer sums divided once with ties
+to even. Mismatches fell from 19,985 to zero among 20,260 far samples.
+All 12,132 ordinary samples matched both builds.
+
+**Cost.** Use 24 paired samples across two launches in opposite orders,
+tiering disabled. Reapply the same spatial orders or prewarm group 5
+with 2 and 64 members of radius 1. Place actors eight per row, spacing
+2 or 10, aiming at (100,0,0). After 16 warm batches measure 16,384
+pairs or 128 groups of 64. The following medians are per actor.
+
+| Standalone check | Before | After | Paired cycles |
+| --- | ---: | ---: | ---: |
+| Compact pair, reapply | 245 ns | 235 ns | −3.9% |
+| Compact 64, reapply | 1,550 ns | 1,561 ns | +0.1% |
+| Compact 64, alternating Y 0 and 1 | 1,552 ns | 1,555 ns | +0.2% |
+| Compact 64, prewarm | 1,494 ns | 1,478 ns | −0.6% |
+| Dispersed 64, reapply | 1,525 ns | 870 ns | −43.0% |
+
+The second scan can stop testing spread after one miss while still
+freezing the remaining slots. Standalone calls allocated 0 B warm.
+With 64 actors, the [G6 gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+using Immediate A* and zero forces took 551 → 545 µs per frame
+(40,448 B per 16-frame block). A burst of 64 pending top-down Scheduled
+A* replacements took 1,164 → 1,172 µs (34,304 B per burst). Both used
+four warm and 16 measured iterations. The small differences overlap
+control variation. Frame and destination checksums matched.
+
 ### TRB-Issue-181 - A second grid at the gate
 
 Repeat [entering the gate](#trb-issue-180---spatial-gatepost-recovery) at

@@ -19,14 +19,16 @@ public partial class NavigatorTests
     [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled, false)]
     [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, true)]
     [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled, true)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, true, 1200000000)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled, true, -1200000000)]
     public void FormationKeepsBothBodiesClearAndReachesTheProvenTargets(
-        PathAlgorithm algorithm, NavigationAcquisitionMode acquisition, bool gate)
+        PathAlgorithm algorithm, NavigationAcquisitionMode acquisition, bool gate, int origin = 0)
     {
         TestWorld.Setup();
         var context = TestWorld.Context;
         context.SetFrameRate(32);
         context.Forces.GravityForce = Fixed64.Zero;
-        var grid = new GridConfiguration(new Vector3d(-1, -1, -1), new Vector3d(22, 3, 12));
+        var grid = new GridConfiguration(new Vector3d(origin - 1, -1, -1), new Vector3d(origin + 22, 3, 12));
         Assert.True(context.World.TryAddGrid(grid, out _));
         Assert.True(grid.TryNormalize(out var binding));
         var map = new NavigationMapBuilder("route", grid);
@@ -105,7 +107,7 @@ public partial class NavigatorTests
         void AssertClear(Vector3d foot)
         {
             // Distance to the nearer gatepost, including its corner. The opening spans Z 4.5 to 5.5.
-            Fixed64 dx = FixedMath.Max(Fixed64.Zero, FixedMath.Abs(foot.X - (Fixed64)10) - Fixed64.Half);
+            Fixed64 dx = FixedMath.Max(Fixed64.Zero, FixedMath.Abs(foot.X - (Fixed64)(origin + 10)) - Fixed64.Half);
             Fixed64 dz = FixedMath.Max(Fixed64.Zero, Fixed64.Half - FixedMath.Abs(foot.Z - (Fixed64)5));
             Assert.True(dx * dx + dz * dz >= radius * radius, $"Body at {foot} overlaps the gatepost.");
         }

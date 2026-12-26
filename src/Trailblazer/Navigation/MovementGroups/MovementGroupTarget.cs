@@ -18,6 +18,13 @@ internal readonly struct MovementGroupTarget
         Destination = destination;
     }
 
+    // A clamped slot can point at a different cell. Use the complete
+    // shared goal on both fresh orders and restored direct legs.
+    internal static MovementGroupTarget FromOffset(Vector3d goal, Vector3d offset) =>
+        Vector3d.TryAdd(goal, offset, out var slot)
+            ? new(MovementGroupTravelMode.Formation, slot)
+            : new(MovementGroupTravelMode.GroupIndividual, goal);
+
     public MovementGroupTravelMode TravelMode { get; }
 
     public Vector3d Destination { get; }

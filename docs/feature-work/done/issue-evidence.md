@@ -4,6 +4,55 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-184 - Spatial neighbor scan interrupted a recovery capture
+
+**Original failure, 2026-12-26.** On Windows x64 .NET 10.0.16 Release,
+run the [recovery host](../../benchmarking.md#navigator-acquisition-and-recovery-episodes)
+with the [#051 counters](benchmark-signal-evidence.md#trb-benchmark-051---scheduled-a-leaves-18-cold-requests-pending)
+on `6ef07528` and its pinned siblings.
+
+```powershell
+$hostDll = 'tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll'
+dotnet $hostDll recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100
+```
+
+PID 8360 exported the cold warmup and first actual record, then exited
+`0xC0000005` during the third cold episode. Windows .NET Runtime event
+1026 and stderr agree on an unhandled `NullReferenceException` in
+GridForge `4173835e`, `ScanCell.AddTypedOccupantsWithinRadiusTo` line 253
+from `NavSteering.UpdateTargetDirection` line 416. Both completed records
+matched the successful repeat. Exclude this launch from timing comparisons.
+The original fault has no dump, actor index or frame number.
+
+**What the stack tells us.** The reported line starts enumeration just
+after a null check. The [spatial scan](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Groups.cs)
+rents its own scratch and reads resident occupants. Only cell reset clears
+the dictionary reference. The fixture processes actors serially and
+tears down the context after the episode. Optimized line numbers cannot
+identify which object was null. Skipping a bucket could silently change
+avoidance and replay.
+
+**Provenance.** The preserved host DLL SHA-256 is
+`173AB7C895472F89BADAC8A33543D4420EE49C909DF7FB00A98ADA08D77A6CA6`.
+Only the benchmark DLL and PDB differed from the 69-file uninstrumented
+baseline, which also completed all 20 records. Local `artifacts/i184`
+holds the host, manifest, original output and separate replay logs.
+
+**Closed as unreproduced on 2026-12-26.** Two plain launches and one
+under x64 CDB ran the frozen host above in fresh processes. Each passed
+the single-launch recovery analyzer for all five scenarios. All 62,376
+frame hashes per launch matched the previous successful repeat, as did
+readiness, waiting counts, operations, acquisition and scheduler counters.
+In a separate control, CDB wrote a dump before .NET caught a null
+reference. During the benchmark, CDB observed no first-chance access
+violation (`0xC0000005`) or CLR exception (`0xE0434352`). No runtime change.
+
+**Reopen on one matching failure.** Save the exact host and raw logs.
+Use the [first-chance capture procedure](#reopening-and-recurrence-capture)
+on the direct `dotnet` process. Record the actor, frame, cell, dictionary
+and bucket state before deciding whether the fault belongs to the caller,
+collection or runtime.
+
 ### TRB-Issue-119 - Guided A\* setup reported an exception in wide geometry
 
 - **Discovered:** 2026-09-10 during guided-host performance measurement.

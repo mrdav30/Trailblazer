@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-053`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-054`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,6 +21,22 @@ correctness defects.
 
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
+
+### TRB-Benchmark-053 - Isolate Scheduled A* node work in a cold crowd
+
+**P2.** In the [#051 edge sweep](done/benchmark-signal-evidence.md#trb-benchmark-051---scheduled-a-leaves-18-cold-requests-pending),
+100 walkers needed 3,773 frames at both 1,024 and 2,048 edges per frame.
+At 1,024 edges, 3,570 frames spent all 256 node credits. The scheduler
+charged 935,398 nodes across 100 builds. Query meters counted 727,024
+expansions. Identify which phases spent the other 208,374 credits and
+measure their CPU cost before treating them as avoidable work.
+
+Repeat the [recovery capture](../benchmarking.md#navigator-acquisition-and-recovery-episodes)
+on Windows x64 .NET 10 Release with #051's pinned siblings. Start with
+`recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100`.
+Vary only the third value. Compare cold first, median and last readiness,
+complete frame tails, allocations and the next binding limit. Keep FIFO,
+total query budgets and the failure cap. Check replay at each setting.
 
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 

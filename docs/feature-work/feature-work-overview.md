@@ -22,10 +22,23 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-- [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
-  - Measure whether a shortcut helps a crowd, keep a useful guide available
-    and rejoin it from accepted motion. When a published blocker changes a
-    popular route, compare repairing the affected section with a fresh search.
+Work through the next four items in this order.
+
+1. [TRB-Benchmark-055 — Selected-edge replay](benchmark-signal-hardening-backlog.md#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs).
+   Identify what replay costs and which crossing evidence the guide builder
+   can reuse while preserving the current route and work charges.
+2. [TRB-Benchmark-048 — Top-down dodge clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge).
+   Finish the return-sweep investigation before comparing movement costs.
+3. [Deterministic Path Simplification and Corridor Optimization](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md).
+   Use the selected route to avoid wasted shortcut tests during guide
+   construction. Compare algorithms from the order through arrival.
+4. [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md).
+   With guide construction settled, measure when leaving a guide helps,
+   how to rejoin it after a detour and when to repair a popular route
+   after a published change.
+
+### Other planned work
+
 - [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
   - Start with an arrival radius for rallies and a moving objective for
     pursuit. Evaluate optional distinct assignments for limited places,

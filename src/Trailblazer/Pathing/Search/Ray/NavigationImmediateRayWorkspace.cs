@@ -94,7 +94,7 @@ internal sealed class NavigationImmediateRayWorkspace
                 ulong sequence = world.ChangeSequence;
                 if (endpointAllowance == NavigationRayEndpointAllowance.Motion && medium == TraversalMedium.Solid
                     && constraint.Kind == NavigationRayChainConstraintKind.Unrestricted
-                    && ray.CoversInterior(rayMeter, preferredMapId, MappingMemo))
+                    && ray.CoversInterior(rayMeter, preferredMapId, MappingMemo, sequence))
                     status = NavigationWorldGraphStore.IsSampleEpochCurrent(
                         ReferenceEquals(graph, store.Current), world.ChangeSequence, sequence)
                         ? NavigationRayStatus.Success : NavigationRayStatus.Stale;

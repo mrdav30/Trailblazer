@@ -15,7 +15,7 @@ namespace Trailblazer.Pathing;
 internal readonly partial struct NavigationVolumeAnchorEvaluator
 {
     internal bool CoversInterior(Vector3d start, Vector3d end, NavigationWorkMeter meter, string? preferredMapId,
-        NavigationRayMappingMemo? memo)
+        NavigationRayMappingMemo? memo, ulong worldSequence)
     {
         // A route may have crossed a seam since admission. The start map is
         // only a hint. Never scan every published map to prove a short step.
@@ -38,29 +38,52 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         var hint = Vector3d.Max(grid!.BoundsMin, Vector3d.Min(middle, grid.BoundsMax - half) + half);
         bool indexed = grid.TryGetVoxelIndex(hint, out var index);
         System.Diagnostics.Debug.Assert(indexed, "The hint lies within the active grid bounds.");
-        if (!TryGetFloor(map, ordinal, index, memo, out var source, out var prism)
+        if (!TryGetFloor(map, ordinal, index, memo, out var source, out var prism, out int visibilityProbes)
             || start.Y != prism.VerticalMin || end.Y != prism.VerticalMin || _profile.Shape.Height > size.LayerHeight)
             return false;
         // After a seam the clamped index can be far behind the actor. Do not
         // spend visibility probes there unless the prism actually fits.
         return meter.TryConsumeGuidePrismChecks(1)
             && CanBoundShoulders(prism, start, end, crossesPortal: false)
-            && EvaluateSurfaceVisibility(map, index, meter) == NavigationVolumeAnchorStatus.Success
+            && IsFloorVisible(map, index, meter, memo, worldSequence, visibilityProbes)
             && CoversShoulders(source, prism, start, end, meter, _workspace.Dependencies)
             && meter.TryConsumeTraceIntervals(1);
     }
 
-    private bool TryGetFloor(NavigationMapInstance map, int ordinal, VoxelIndex index, NavigationRayMappingMemo? memo,
-        out NavigationNodeRef source, out GridCellPrism prism)
+    private bool IsFloorVisible(NavigationMapInstance map, VoxelIndex index, NavigationWorkMeter meter,
+        NavigationRayMappingMemo? memo, ulong worldSequence, int probes)
     {
-        // A direct ray may have mapped a blocked cell. Only the open component
-        // and node lookup carry over. Recheck this actor and sweep on every hit.
+        // The mapping version fixes this grid's stamp. Only reuse when it also dates
+        // the whole world: another registration can mask a cell without editing this grid.
+        // RunRay rechecks the captured sequence and publication after the body sweep.
+        if (memo == null || worldSequence != map.GridLastChangeSequence
+            || _world.SpawnToken != map.GridIdentity.WorldSpawnToken)
+            return EvaluateSurfaceVisibility(map, index, meter) == NavigationVolumeAnchorStatus.Success;
+
+        // On a short budget GridForge must still charge its partial work before fallback.
+        if (probes != 0 && meter.TryConsumeLookupProbes(probes))
+            return true;
+
+        int before = meter.LookupProbes;
+        if (EvaluateSurfaceVisibility(map, index, meter) != NavigationVolumeAnchorStatus.Success)
+            return false;
+        memo.RememberVisibility(index, meter.LookupProbes - before);
+        return true;
+    }
+
+    private bool TryGetFloor(NavigationMapInstance map, int ordinal, VoxelIndex index, NavigationRayMappingMemo? memo,
+        out NavigationNodeRef source, out GridCellPrism prism, out int visibilityProbes)
+    {
+        // A direct ray may have mapped a blocked cell. Always recheck this actor.
+        // Only IsFloorVisible can spend a saved visibility charge.
         if (memo != null && memo.TryGet(index, out var snapshot))
         {
+            visibilityProbes = snapshot.VisibilityProbes;
             source = snapshot.Node;
             return IsPassable(source, TraversalMedium.Solid, out prism);
         }
 
+        visibilityProbes = 0;
         var address = new NavigationCellAddress(map.MapId, index);
         if (!_graph.TryGetSurfaceComponent(address, TraversalMedium.Solid, out var component, out _)
             || _graph.IsSurfaceComponentClosed(component))

@@ -18,5 +18,6 @@ internal struct NavigationRayMappingSnapshot
     internal int EncodedCellSlot;
     internal VoxelIndex Representative;
     internal byte ObstacleCount;
+    internal ushort VisibilityProbes;
     internal readonly NavigationNodeRef Node => new(0, EncodedCellSlot - 1);
 }

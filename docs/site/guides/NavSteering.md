@@ -300,9 +300,16 @@ even on a short step.
 The [generated sector example](VolumeTraversal.md#generated-grid-example)
 gives the controller the same larger allowance as the standalone Flow host.
 
-On open rectangular ground, a short step can usually be checked against
-the floor and the cells under the actor's shoulders. If the start map is
-known, steering tries it first. A seam or a turn near a wall can require
+Two walkers can share a route through a doorway. If one gets pushed
+sideways, its next step might clip the frame even while the other walks
+straight through. Each walker keeps its own progress and checks the
+step from its last accepted foot.
+
+On open rectangular ground, walkers on a single map can reuse a current
+check that no other grid hides the floor cell. The check costs the same
+number of probes. Each walker still checks its own body and the cells
+under its shoulders. If the start map is known, steering tries it first.
+A seam or a turn near a wall can require
 a full trace with the remaining allowance. If a walker repeatedly reports
 `BudgetExceeded`, check [grid bounds and priority](NavigationMaps.md#binding-named-registrations)
 before raising `MaxCurrentNodeLookupProbes`.

@@ -85,13 +85,14 @@ internal sealed partial class NavigationRayWork
         _activeMappingMemo = null;
     }
 
-    internal bool CoversInterior(NavigationWorkMeter meter, string? preferredMapId, NavigationRayMappingMemo memo)
+    internal bool CoversInterior(NavigationWorkMeter meter, string? preferredMapId, NavigationRayMappingMemo memo,
+        ulong worldSequence)
     {
         var evaluator = new NavigationVolumeAnchorEvaluator(_request.World, _request.ExpectedGraph, _request.Profile,
             _request.AreaPolicy, _workspace);
         var graph = _request.ExpectedGraph;
         bool reuse = graph.MapCount == 1 && ReferenceEquals(graph, _request.Store.Current) && memo.TryPrepare(_request);
-        if (evaluator.CoversInterior(_request.Start, _request.End, meter, preferredMapId, reuse ? memo : null))
+        if (evaluator.CoversInterior(_request.Start, _request.End, meter, preferredMapId, reuse ? memo : null, worldSequence))
             return true;
 
         // This attempt precedes all ray work. Keep its charges, but leave the

@@ -22,28 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-052 - Reuse guide clearance during movement
-
-**P2.** Follow [#049](#trb-benchmark-049---repeated-spatial-direct-checks)
-with the [64-walker gate](done/benchmark-signal-evidence.md#trb-benchmark-047---spatial-step-clearance)
-on Windows x64, .NET 10 Release with pinned siblings. Against `d5d89e92`,
-`cf4d8830` saved 1.2–2.0% of trip cycles. Of 6,730 proposals, none fit
-the preceding frame's strides and only 35 fit a continuation geometrically.
-That comparison left open how much clearance an existing guide already proves.
-
-Trace A* construction and simplification, Flow passages and direct rays
-through acquisition and cache hits. Count repeated sweeps where the proof
-covers the actual step from the accepted foot. Separate shared route facts
-from each lease's progress and actor-specific checks. Compare independent
-actors sharing a payload with distinct routes. Check top-down and side-view
-where their geometry and support rules permit reuse.
-
-Measure complete frame time, allocations and retained bytes against fresh
-checks. Validate every step, including bends, pushes and stale dependencies.
-Preserve budgets, Flow passage and physics resolution. Consider new lookahead
-only if existing evidence leaves substantial repeated work. Feed results into
-R2 and R5 of [guide retention and route recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md).
-
 ### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
 
 **P2.** Run `recovery-smoke AStar100 Scheduled Default` with the
@@ -78,6 +56,16 @@ snapshot failures, exact accepted traces and
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-052 - Reuse guide clearance during movement
+
+**Resolved locally (P2).** [Gate counts, controls and timing](done/benchmark-signal-evidence.md#trb-benchmark-052---reuse-guide-clearance-during-movement).
+Reuse current floor visibility for short spatial Solid steps. Immediate
+A* needed 89 fresh visibility queries instead of 10,592, with identical
+charges and no added storage. Whole-trip gains with default forces
+were inconclusive. Keep body sweeps and Flow passage checks. Reopen if
+repeated full sweeps dominate [route recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost).
+The simplified gate hold is tracked in [#183](issue-tracker.md#trb-issue-183---a-walker-keeps-aiming-through-a-gatepost-after-a-simplification).
 
 ### TRB-Benchmark-049 - Repeated spatial direct checks
 

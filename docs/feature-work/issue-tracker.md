@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-183`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-184`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,24 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-No open issues.
+### TRB-Issue-183 - A walker keeps aiming through a gatepost after A* simplification
+
+**P1 · Open investigation.** On `c4cc1367`, repeat the [64-walker gate](done/2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+in spatial Navigator, group 7, default weights. Set only
+`MaxSimplificationRays` to 64 and run 1,024 frames. With zero rays all
+64 arrive. With 64 rays, 63 arrive in each acquisition mode.
+
+Immediate actor 26 stays at raw XZ (39834423177, 20616626200) from frame
+60. Scheduled actor 27 stays at (38893721965, 26181113192) from frame 69
+(zero-based indices). Every later step returns `LocalRecoveryRequired`
+with the order active. [The same holds](done/benchmark-signal-evidence.md#trb-benchmark-052---reuse-guide-clearance-during-movement)
+occur with fresh visibility checks. The Immediate walker is off the
+proved line from (5, 5) to (16, 5). Its straight proposal is blocked.
+
+Trace the last accepted bend and the next continuation toward the long
+waypoint. Compare a checked rejoin with the existing host-visible hold.
+Preserve post clearance and the [zero-threshold stop policy](../site/guides/NavSteering.md#when-a-clear-route-is-physically-blocked).
+Keep physical vetoes separate from an unusable steering leg.
 
 ## Resolved Issues
 

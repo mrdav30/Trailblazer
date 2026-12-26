@@ -51,6 +51,15 @@ internal sealed class NavigationRayMappingMemo
         return snapshot.EncodedCellSlot != 0 && snapshot.GraphVersion == _graphVersion && snapshot.Index == index;
     }
 
+    // TryGetFloor has already installed this exact slot under the workspace lock.
+    // Zero means unproved. Leave unusually expensive masks to GridForge.
+    internal void RememberVisibility(VoxelIndex index, int probes)
+    {
+        System.Diagnostics.Debug.Assert(TryGet(index, out _) && probes > 0);
+        if (probes <= ushort.MaxValue)
+            GetSlot(index).VisibilityProbes = (ushort)probes;
+    }
+
     internal void Clear()
     {
         Array.Clear(_entries, 0, _entries.Length);

@@ -87,6 +87,70 @@ public sealed class NavigationInteriorMotionTests
     }
 
     [Fact]
+    public void RepeatedFloorChecksChargeTheOriginalWorkAndRecheckTheNewShoulder()
+    {
+        using var world = new GridWorld();
+        var fixture = Harness.CreateSingleMap(world, Ground, new[] { Center }, "floor");
+        using var store = Harness.CreateStore(fixture.Graph);
+        var foot = Harness.GetFoot(fixture.Binding, Center);
+        var near = foot + Vector3d.Right * Fixed64.Eighth;
+        var warm = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, foot, near, workspace: warm));
+        int required = warm.WorkMeter.LookupProbes;
+        Assert.True(warm.MappingMemo.TryGet(Center, out var slot));
+        Assert.Equal(required - 1, slot.VisibilityProbes);
+
+        // Leave room for only part of the visibility query, then for the exact cost.
+        for (int probes = required - 1; probes <= required; probes++)
+        {
+            var fresh = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+            var expected = Move(world, store, fixture.Graph, near, foot, probes: probes, workspace: fresh);
+            Assert.Equal(probes == required ? NavigationGuideStatus.Success : NavigationGuideStatus.BudgetExceeded, expected);
+            Assert.Equal(expected, Move(world, store, fixture.Graph, near, foot, probes: probes, workspace: warm));
+            Assert.Equal(probes, warm.WorkMeter.LookupProbes);
+            Assert.Equal(fresh.WorkMeter.TraceIntervals, warm.WorkMeter.TraceIntervals);
+        }
+
+        var overhang = near + Vector3d.Right * Fixed64.MinIncrement;
+        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired,
+            Move(world, store, fixture.Graph, foot, overhang, workspace: warm));
+    }
+
+    [Fact]
+    public void AWorldAtTheSameSequenceCannotBorrowFloorVisibility()
+    {
+        using var world = new GridWorld();
+        using var other = new GridWorld();
+        var fixture = Harness.CreateSingleMap(world, Ground, new[] { Center }, "floor");
+        using var store = Harness.CreateStore(fixture.Graph);
+        var foot = Harness.GetFoot(fixture.Binding, Center);
+        var warm = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, foot, foot, workspace: warm));
+        Assert.True(other.TryAddGrid(Ground, out _));
+        Assert.Equal(world.ChangeSequence, other.ChangeSequence);
+        Assert.Equal(NavigationGuideStatus.Stale, Move(other, store, fixture.Graph, foot, foot, workspace: warm));
+    }
+
+    [Theory]
+    [InlineData(65535, 65535)]
+    [InlineData(65536, 0)]
+    [InlineData(65537, 0)]
+    public void VisibilityChargesNeverTruncateToAFittingBudget(int probes, int stored)
+    {
+        using var world = new GridWorld();
+        var fixture = Harness.CreateSingleMap(world, Ground, new[] { Center }, "floor");
+        var memo = new NavigationRayMappingMemo();
+        var graph = fixture.Graph;
+        Assert.True(graph.TryGetNodeRef(0, Center, out var node));
+        Assert.True(graph.TryGetSurfaceComponent(new NavigationCellAddress("floor", Center),
+            TraversalMedium.Solid, out var component, out _));
+        memo.Remember(Center, node, component, 0);
+        memo.RememberVisibility(Center, probes);
+        Assert.True(memo.TryGet(Center, out var slot));
+        Assert.Equal(stored, slot.VisibilityProbes);
+    }
+
+    [Fact]
     public void NeitherEndpointCanHideAVerticalClearanceFailure()
     {
         using var world = new GridWorld();
@@ -140,14 +204,15 @@ public sealed class NavigationInteriorMotionTests
         var graph = fixture.Graph;
         using var store = Harness.CreateStore(graph);
         var foot = Harness.GetFoot(fixture.Binding, Center);
-        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, graph, foot, foot));
+        var warm = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, graph, foot, foot, workspace: warm));
         Assert.True(graph.TryGetSurfaceComponent(new NavigationCellAddress("lane", Center),
             TraversalMedium.Solid, out var key, out _));
         var closed = graph.WithClosedStructuralComponents(NavigationSurfaceComponentKeySet.Empty.Add(key),
             false, graph.GraphVersion + 1);
         Assert.Equal(NavigationCandidatePublication.Published, store.TryPublish(closed));
-        Assert.Equal(NavigationGuideStatus.Stale, Move(world, store, graph, foot, foot));
-        Assert.Equal(NavigationGuideStatus.Stale, Move(world, store, closed, foot, foot));
+        Assert.Equal(NavigationGuideStatus.Stale, Move(world, store, graph, foot, foot, workspace: warm));
+        Assert.Equal(NavigationGuideStatus.Stale, Move(world, store, closed, foot, foot, workspace: warm));
     }
 
     [Fact]
@@ -158,9 +223,11 @@ public sealed class NavigationInteriorMotionTests
         using var store = Harness.CreateStore(fixture.Graph);
         var foot = Harness.GetFoot(fixture.Binding, Center);
         var grid = world.ActiveGrids[0];
+        var warm = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, foot, foot, workspace: warm));
         Assert.True(grid.TryGetVoxel(Center, out var voxel));
         Assert.True(grid.TryAddObstacle(voxel!, world.AllocateObstacleToken()));
-        Assert.Equal(NavigationGuideStatus.Stale, Move(world, store, fixture.Graph, foot, foot));
+        Assert.Equal(NavigationGuideStatus.Stale, Move(world, store, fixture.Graph, foot, foot, workspace: warm));
         Assert.True(world.TryRemoveGrid(0));
         Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(world, store, fixture.Graph, foot, foot));
     }
@@ -189,12 +256,13 @@ public sealed class NavigationInteriorMotionTests
         var fixture = Harness.CreateSingleMap(world, Ground, new[] { Center }, "lane");
         using var store = Harness.CreateStore(fixture.Graph);
         var foot = Harness.GetFoot(fixture.Binding, Center);
-        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, foot, foot));
+        var warm = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, foot, foot, workspace: warm));
         var center = foot + Vector3d.Up * Fixed64.Half;
         var mask = new GridRegistrationDefinition(new GridConfiguration(center, center), "mask", 1);
         Assert.True(world.TryRegisterGrid(mask, out _));
         Assert.True(world.MayHaveOverlappingRegistrations);
-        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(world, store, fixture.Graph, foot, foot));
+        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(world, store, fixture.Graph, foot, foot, workspace: warm));
     }
 
     [Fact]

@@ -4,6 +4,112 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-052 - Reuse guide clearance during movement
+
+**What can walkers share?** On `c4cc1367`, [#047](#trb-benchmark-047---spatial-step-clearance)
+had already ruled out reusing the previous stride in 6,730 proposals.
+Only 35 fit an earlier continuation geometrically. [#049](#trb-benchmark-049---repeated-spatial-direct-checks)
+covers identical direct goals. Here the repeated work was checking
+whether a higher-priority registration hides the same floor cell.
+
+Repeat the [gate replay](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+in Release on Windows x64 .NET 10 with that commit's pinned siblings
+and `UseLocalLsfStack=true`. Use spatial Navigator, group 7, default
+weights and 256 frames. Count nonzero proposals reaching
+[`CheckMotion`](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Motion.cs),
+including retries. For a geometric fit, place both endpoints on the
+directed leg in order using exact raw XZ cross and dot products.
+The floor is flat. Count the extra return rays separately.
+
+| Immediate order | Guided proposals fitting the leg | Direct proposals fitting the leg | Fresh floor visibility calls before → after |
+| --- | ---: | ---: | ---: |
+| A*, zero simplification rays | 3,200 / 6,836 | 756 / 2,092 | 10,592 → 89 |
+| A*, 64 simplification rays | 2,690 / 7,892 | 355 / 1,361 | 9,107 → 111 |
+| Flow | 1,500 / 5,443 | 1,702 / 3,846 | 8,663 → 89 |
+
+- **A*.** Compare the previous and current guide points. With 64 rays
+  allowed per query, [simplification](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
+  accepted 228 of 1,200 attempts. Dependencies can include rejected
+  candidates. No guided proposal matched the entire directed leg in
+  either A* run. Only two fitting proposals in the simplified run
+  charged covered voxel intervals beyond the short check.
+- **Flow.** Compare the selected native edge's foot anchors. The step
+  check reused node states in 5,085 of 5,534 edge visits. Only three
+  fitting proposals charged covered intervals. Preserve the independent
+  [passage check](../../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Motion.cs)
+  on the proposed foot, even after a successful sweep.
+- **Direct.** Compare the last successful foot-to-goal ray. Across
+  the three runs only 7, 4 and 2 proposals respectively repeated
+  the entire segment. Its start allowance differs from motion.
+  None of these guide or goal records supplies the exact work charge
+  for a shorter, rounded step. Extending lookahead has little support here.
+- **Planar.** [Side-view Solid stages](../../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.SideViewGuidance.cs)
+  already admit exact subsegments with their support checks. Rounded slopes
+  and moved origins need fresh evidence. Top-down still needs the accepted
+  center's layer and the [bend and retry budget](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Clearance.cs).
+  Keep the second sweep in [#048](../benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge).
+
+#### Shared payload control
+
+Log payload identities at checkout and keep each lease's own cursor.
+On the grid of 64 distinct starts, the first 56 Immediate A* leases
+used 56 payloads. Repeat from (1, 2) with zero local weights. All 64
+shared one payload per run. A* used 2,784 B for 37 points or 936 B for
+four points with simplification. Flow used 18,728 B for 237 nodes.
+Each run made 9,216 floor checks on 19 cells. All arrived on frame 145.
+
+Repeat with two walkers sharing that start. Hold the second for five
+frames, then accept +⅛ Z instead of its sixth proposal. A* cursors
+were 2 and 1 on frame six. Flow sampled different source cells on
+frame ten. Repeat replacing the map on frame 22 without cell (6, 2).
+Both walkers acquired fresh guidance after publication. Last arrivals
+with and without replacement were frame 153 for A* and 150 for Flow.
+
+Compare against the baseline with fresh visibility on every call.
+Include the two controls above, the default and zero-weight runs,
+Scheduled defaults, Immediate A* with 64 simplification rays at both
+weights and 16 frames of forced +⅛ X acceptance at zero weights.
+Across 184,320 actor frames the 104,481 motion rays and 673,544 lookup
+and covered-interval charges matched. Of 99,425 floor queries, 980
+needed GridForge. Separately, all 393,216 standard gate replay rows
+matched the baseline after normalizing line endings on Windows and
+Linux in Release and ReleaseLean. No walker clipped a post. The existing
+[zero-step status difference](issue-evidence.md#crowd-recovery-and-cost)
+was unchanged.
+
+**Recovery follow-up.** Enabling 64 simplification rays with default
+weights left one walker at a gatepost through frame 1,024 on both
+builds. [#183](../issue-tracker.md#trb-issue-183---a-walker-keeps-aiming-through-a-gatepost-after-a-simplification)
+records the exact poses and holds. The zero-ray control arrived in full.
+
+#### Cost of checking the floor
+
+The [single-map Solid check](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.Motion.cs)
+reuses a positive visibility charge only for the same cell and graph
+when the source grid stamp matches the captured world sequence.
+Recheck the world and graph after the sweep. A short allowance still
+goes to GridForge for its partial charge. [Boundary tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationInteriorMotionTests.cs)
+cover masks, obstacles, publication, budgets and differing world identities.
+The charge fits in the existing 48-byte mapping slot. Workspace, actor
+and payload storage are unchanged.
+
+Keep tracing out of timing. Pin CPU 6, disable tiering and concurrent GC,
+verify loaded hashes, warm twice, alternate builds and reverse load and
+case order. Over 12 pairs, median thread cycles through last arrival
+changed by −0.55% / +0.37% for Immediate / Scheduled A* and +0.20% /
+−0.34% for Flow with default forces. Zero-weight Immediate A* and Flow
+saved 1.1% and 2.3%. Treat small differences as inconclusive. Identical
+builds varied by up to 2.9% and reproduced an occasional 88 B difference
+in the first 16 frames or setup. Frames 3–16 allocated 40,448 B in
+both builds. Default Flow in those frames shifted from +0.7% to −1.8%
+when the control order changed.
+
+Repeat the [direct checks](#repeat-the-direct-checks) over ten pairs.
+At interval 16, trips saved 1.9% in eight lanes and 1.3% in 64. With
+every proposal vetoed and interval 1, warm frames saved 5.1% and 5.5%
+respectively and allocated 0 B. Retain the bounded floor check. Revisit
+route-wide evidence only if repeated full sweeps become a material cost.
+
 ### TRB-Benchmark-049 - Repeated spatial direct checks
 
 [Restoring a direct leg](issue-evidence.md#cost-of-rechecking-a-spatial-direct-leg)

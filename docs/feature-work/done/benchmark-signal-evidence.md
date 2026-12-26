@@ -4,6 +4,83 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
+
+**The queue was making progress.** The [original failure](navigationRecoveryPlan.md#final-recovery-measurements)
+repeated on `76320e93` and after #181 with identical checksums for all
+10,000 frames. Immediate A* and both Flow100 controls passed. On
+`6ef07528`, adding the counters again preserved every default frame hash,
+operation count and readiness frame. The 82nd walker was ready on frame 9,924.
+At the cap one search was active and 17 had yet to start. No request
+failed, and the host correctly exported the record and exited nonzero.
+The default trace and all six scheduler counts matched across Windows
+and Linux in Release and ReleaseLean.
+
+Run the [recovery host](../../benchmarking.md#navigator-acquisition-and-recovery-episodes)
+on Windows x64 .NET 10.0.16 Release with that commit's pinned siblings.
+Use `recovery-smoke AStar100 Scheduled Default`, then substitute
+`8192,1,256,E,64,64` for `Default`, replacing E with the edge allowance.
+Keep the 100 retained requests, single query workspace, FIFO order,
+per-query budgets and 10,000-frame cap. The table covers only
+`ColdInitial`. Readiness means usable movement or arrival, counted from
+frame one at 32 Hz.
+
+| Edges/frame | Ready | First | 50th | Last ready | Frames full on edges | Frames full on nodes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256 | 82 | 125 | 6,053 | 9,924 | 9,349 | 504 |
+| 300 | 95 | 108 | 5,224 | 9,921 | 9,096 | 713 |
+| 320 | 100 | 102 | 4,928 | 9,846 | 8,892 | 751 |
+| 512 | 100 | 69 | 3,256 | 6,499 | 5,576 | 721 |
+| 1,024 | 100 | 41 | 1,890 | 3,773 | 51 | 3,570 |
+| 2,048 | 100 | 41 | 1,890 | 3,773 | 0 | 3,570 |
+
+**Why only two operations?** One continuation can spend a whole
+allowance. When the next attempt advances neither phase nor counts, the
+[scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+yields. A disposable trace of `LastFrameRemaining` after each frame
+classified all 9,669 two-operation frames at defaults. Edges alone ran
+out in 9,247, nodes alone in 403 and both in 19. Across all frames the
+64-operation limit filled only 33 times. Lookups filled 58 times,
+endpoint candidates 166 and connections never. These counts overlap.
+
+The distinct starts required 100 A* builds. They spent 2,939,928 scheduler
+edge credits, at least 11,485 frames of work at 256 per frame. Use
+`schedulerWork.edges.Total` for this calculation. The 2,971,944 edges
+in completed query meters include work inside indivisible simplification
+rays. At the cap those meters also omit the unfinished search. At 1,024
+and 2,048 the full frame hashes and readiness matched. Even then the
+last actor waited nearly 118 simulated seconds. With default slices,
+Flow100 used one build and 99 shared checkouts. Its first walker waited
+until frame 1,084, but all were ready by 1,281. Compare both ends of the
+queue when choosing an algorithm for a shared destination.
+
+**Cost of a full frame.** A disposable driver ran the existing
+`Prepare`, `RecoverUntilUsable`, `ValidateAndExport` and `Cleanup`
+sequence for each cold episode with a fresh context. Three fresh
+processes each discarded a 1,024-edge warmup, varied the order of the
+four completing settings and ran 256 last so the failure still ended
+the process. All three reproduced every checksum and readiness frame
+for each setting. The six scheduler totals and saturation counts matched
+the independent per-frame trace. The 300-edge probe measured counts only.
+
+| Edges/frame | Frame p50 / p95 / p99 (ms) | Sum of frames (s) | Bytes across frames |
+| ---: | ---: | ---: | ---: |
+| 256 (capped) | 1.27 / 2.14 / 6.50 | 13.96 | 2,924,960 |
+| 320 | 1.51 / 2.47 / 6.35 | 15.27 | 3,542,552 |
+| 512 | 1.23 / 1.83 / 6.71 | 8.38 | 3,540,792 |
+| 1,024 | 1.71 / 2.54 / 7.05 | 6.72 | 3,538,736 |
+| 2,048 | 1.70 / 2.50 / 6.94 | 6.69 | 3,538,736 |
+
+Medians across launches use the nested timer for the context and all
+100 controllers through commit. Counters and validation run afterwards.
+Episode lengths and work completed differ. Treat these as local sizing
+observations. Other machine activity and GC overlapped some samples,
+with a worst observed frame of 161 ms. The 512-edge case kept p95 lower
+than 1,024 but made the last walker wait 2,726 more frames. Keep the
+runtime defaults and choose limits against the host's frame budget.
+The separate [interrupted capture](../issue-tracker.md#trb-issue-184---spatial-neighbor-scan-interrupted-a-recovery-capture)
+contributed no timings.
+
 ### TRB-Benchmark-052 - Reuse guide clearance during movement
 
 **What can walkers share?** On `c4cc1367`, [#047](#trb-benchmark-047---spatial-step-clearance)

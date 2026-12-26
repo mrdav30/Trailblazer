@@ -449,6 +449,14 @@ operations, including cache-hit completion. Scanning retains its place across
 frames; completed, unclaimed tickets cannot force an endless prefix rescan. A
 pending operation with no counted or phase progress yields until the next frame.
 
+For example, one A* search can spend the entire edge allowance in one
+operation. A second attempt finds no edges left and yields. Raising the
+operation limit won't help that queue. Try increasing `EdgeStepLimit` alone
+and measure both the last actor's wait and the cost of the busiest frames.
+Once node work fills the frame, more edges may buy no time. For crowds
+heading to one destination, also compare Flow when the origins can share
+a field.
+
 An active scheduled request holds the existing algorithm gate and graph lease.
 Synchronous acquisition of that algorithm can therefore return
 `CapacityExceeded`. Graph snapshot retention limits still apply. The scheduler

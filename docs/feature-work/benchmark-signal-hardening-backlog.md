@@ -22,22 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
-
-**P2.** Run `recovery-smoke AStar100 Scheduled Default` with the
-[benchmark host](../benchmarking.md#navigator-acquisition-and-recovery-episodes).
-On Windows x64 .NET 10 Release with pinned siblings, `76320e93` and the
-#181 fix matched all 10,000 frame checksums. With 100 retained requests,
-82 agents were ready by frame 9,924 and 18 were still pending at the cap.
-There were 83 builds started, 82 completed and no terminal failures.
-This reproduces the [original latency failure](done/navigationRecoveryPlan.md#final-recovery-measurements).
-Immediate A* and both Flow100 controls passed.
-
-Only two operations ran in 9,669 frames despite a limit of 64. Identify
-which work limit ends each slice. Vary that allowance alone and compare
-readiness with complete frame cost. Preserve FIFO, total budgets, the
-10,000-frame cap and the failing exit for unfinished runs.
-
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 
 **P2.** Repeat the [G6 paired runs](done/2026-12-22-movement-groups-and-local-steering-plan.md#isolate-the-top-down-continuation)
@@ -56,6 +40,15 @@ snapshot failures, exact accepted traces and
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
+
+**Resolved locally (P2).** The [edge allowance sweep](done/benchmark-signal-evidence.md#trb-benchmark-051---scheduled-a-leaves-18-cold-requests-pending)
+explains the backlog. At 256 edges per frame, 82 of 100 walkers were
+ready at the cap. At 1,024 all were ready by frame 3,773 and node work
+limited further gains. Recovery records now show each allowance's use.
+Keep conservative defaults and fail unfinished runs. Reopen if the same
+burst stalls with the required credits available.
 
 ### TRB-Benchmark-052 - Reuse guide clearance during movement
 

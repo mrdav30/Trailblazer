@@ -581,9 +581,9 @@ The ordinary 15-case arms preconfigure scheduler retention for the population:
 100/500 requests and `max(65536, agents * 512)` descriptor bytes (65536/256000),
 compared with the runtime default of eight requests. Existing default counted
 slices are unchanged: 8192 lookups, 1 endpoint candidate, 256 nodes, 256 edges,
-64 connection legs. The record contains concrete scheduler settings, query
-limits and query budgets. No changed candidate slice configuration can be
-silently treated as this baseline.
+64 connection legs and 64 operations. The record contains concrete scheduler
+settings, query limits and query budgets. Keep explicit work limits separate
+from this baseline.
 
 The `NAVIGATION_RECOVERY_SAMPLES` JSON records contain one whole episode: raw
 frame ticks, allocations, process-wide GC overlap masks, replay hashes,
@@ -609,6 +609,29 @@ frozen synchronous baseline there was no in-flight cohort, and
 is neither the number of cold searches eliminated nor proof of cold-build
 sharing by itself. Read it alongside builds, ordinary hits, coverage misses, and
 promotions.
+
+Use `schedulerWork` to see how many credits the scheduler charged. Each
+allowance reports `Total` across measured frames, including unfinished
+searches, and `FramesAtLimit`. Lookup charges stop at the frame limit
+even when an indivisible ray does more work. Several limits may fill
+in one frame. A full allowance alone doesn't prove what stopped the search.
+Vary one limit and compare readiness with full frame times. Older logs
+omit this object.
+
+For example, run these commands separately after building the host. The
+first deliberately reproduces the nonzero exit at 10,000 frames. The second
+changes only the fourth value, the edge allowance.
+
+```powershell
+$hostDll = 'tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll'
+dotnet $hostDll recovery-smoke AStar100 Scheduled Default
+dotnet $hostDll recovery-smoke AStar100 Scheduled '8192,1,256,1024,64,64'
+```
+
+In the [cold A* comparison](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-051---scheduled-a-leaves-18-cold-requests-pending),
+the first run had operation slots left on nearly every frame. Edge work
+limited progress first, then node work. Keep the two configurations
+separate when comparing captures.
 
 Build and run semantic/replay smoke (two episodes per case; not timing
 evidence):

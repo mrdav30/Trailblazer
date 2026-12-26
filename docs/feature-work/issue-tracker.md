@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-184`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-185`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -19,8 +19,25 @@ design work.
 
 ## Active Issues
 
-No open issues. Order new entries by priority, with simulation behavior
-and host contracts ahead of local tooling for ties.
+Highest priority first. For ties, put simulation behavior and host contracts
+ahead of local tooling.
+
+### TRB-Issue-184 - Spatial neighbor scan interrupted a recovery capture
+
+**P2, cause unconfirmed.** On Windows x64 .NET 10.0.16 Release, run
+`recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100` with
+the [#051 counters](done/benchmark-signal-evidence.md#trb-benchmark-051---scheduled-a-leaves-18-cold-requests-pending)
+on `6ef07528` and pinned siblings. Expect 20 records. One launch
+exited `0xC0000005` during the third cold episode after two successful
+records. It reported `NullReferenceException` in GridForge `4173835e`,
+`ScanCell.AddTypedOccupantsWithinRadiusTo` line 253 from
+`NavSteering.UpdateTargetDirection` line 416. The baseline and a repeat
+with the same instrumented binary completed all 20 records with identical
+frame hashes. Both records before the fault matched the repeat.
+
+Keep the partial launch out of timing comparisons. On recurrence capture the
+first-chance native fault, actor, frame and scan contents before assigning
+ownership. The source line enumerates a dictionary just after a null check.
 
 ## Resolved Issues
 

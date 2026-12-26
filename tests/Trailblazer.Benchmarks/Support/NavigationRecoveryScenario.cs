@@ -31,6 +31,12 @@ internal sealed class NavigationRecoveryScenario : IDisposable
     private readonly int[] _readyCounts = new int[MaximumFrames];
     private readonly int[] _waitingCounts = new int[MaximumFrames];
     private readonly int[] _operationCounts = new int[MaximumFrames];
+    private LimitUsage _lookups;
+    private LimitUsage _candidates;
+    private LimitUsage _nodes;
+    private LimitUsage _edges;
+    private LimitUsage _connections;
+    private LimitUsage _operations;
     private readonly int[] _retainedRequestCounts;
     private readonly int[] _capacityStatusCounts;
     private readonly bool[] _everCapacityStatus;
@@ -389,7 +395,7 @@ internal sealed class NavigationRecoveryScenario : IDisposable
             }
             _hashes[frame] = hash;
             _readyCounts[frame] = _ready;
-            _operationCounts[frame] = _fixture.Context.Guides.Scheduler.LastFrameOperationCount;
+            RecordSchedulerWork(frame);
             if (_retainedRequestCounts != null)
                 _retainedRequestCounts[frame] = _fixture.Context.Guides.Scheduler.RetainedRequestCount;
             for (int i = 0; i < _agents.Length; i++)
@@ -417,6 +423,37 @@ internal sealed class NavigationRecoveryScenario : IDisposable
         foreach (string key in _countersBefore.Keys)
             _counters[key] -= _countersBefore[key];
         return hash;
+    }
+
+    // Sample after the timed frame. Finalized query meters omit the unfinished
+    // build at the frame cap and include work inside indivisible rays.
+    private void RecordSchedulerWork(int frame)
+    {
+        var scheduler = _fixture.Context.Guides.Scheduler;
+        var limits = _fixture.Context.Settings.Scheduling;
+        var spent = scheduler.LastFrameCountedWork;
+        _operationCounts[frame] = scheduler.LastFrameOperationCount;
+        _lookups.Record(spent.LookupRemaining, limits.LookupStepLimit);
+        _candidates.Record(spent.EndpointCandidateRemaining, limits.EndpointCandidateStepLimit);
+        _nodes.Record(spent.NodeRemaining, limits.NodeStepLimit);
+        _edges.Record(spent.EdgeRemaining, limits.EdgeStepLimit);
+        _connections.Record(spent.ConnectionRemaining, limits.ConnectionStepLimit);
+        _operations.Record(_operationCounts[frame], limits.OperationStepLimit);
+    }
+
+    // Several limits can be reached together. A full allowance alone doesn't
+    // identify which resource the next suspended operation needs.
+    private struct LimitUsage
+    {
+        public long Total { get; private set; }
+        public int FramesAtLimit { get; private set; }
+
+        public void Record(int spent, int limit)
+        {
+            Total += spent;
+            if (spent == limit)
+                FramesAtLimit++;
+        }
     }
 
     private void SimulateFrame()
@@ -577,6 +614,15 @@ internal sealed class NavigationRecoveryScenario : IDisposable
         readyFrames = ReadyFrames,
         waitingCounts = _waitingCounts.AsSpan(0, _frames).ToArray(),
         frameOperationCounts = _operationCounts.AsSpan(0, _frames).ToArray(),
+        schedulerWork = new
+        {
+            lookups = _lookups,
+            endpointCandidates = _candidates,
+            nodes = _nodes,
+            edges = _edges,
+            connections = _connections,
+            operations = _operations
+        },
         retainedRequestCounts = _retainedRequestCounts?.AsSpan(0, _frames).ToArray(),
         capacityStatusCounts = _capacityStatusCounts?.AsSpan(0, _frames).ToArray(),
         distinctCapacityStatusAgents = _retainedRequestCounts == null ? (int?)null : _distinctCapacityStatusAgents,

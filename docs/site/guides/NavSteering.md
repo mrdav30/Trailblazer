@@ -514,11 +514,13 @@ a [formation offset](#check-what-the-route-guarantees). A long direct check
 can cost more than following a shared guide. Choose a recheck interval
 that suits how often the world changes.
 
-A direct check can stop once a complete, current obstruction proof rules out the
-route. It need not inspect the remaining segment after that proof, but a clear
-result always requires the full route check. This does not skip freshness checks
-on an active guide: keeping guidance still requires that guide to be
-independently current.
+A direct check can stop as soon as it proves the route is blocked. A clear
+result must cover the entire leg. For example, if physics holds a walker
+in place, its next check can reuse a clear result for the exact same start
+and goal while the world, graph and query rules still match. Moving the
+foot changes the leg. Reuse costs the same work budget, and each formation
+offset still needs its own check. An active guide must remain independently
+current.
 
 In Immediate mode, a blocked or non-neutral initial direct route falls back to
 ordinary guide acquisition in the same call. During a periodic check, a blocked

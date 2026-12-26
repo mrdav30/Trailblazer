@@ -4,6 +4,80 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-049 - Repeated spatial direct checks
+
+[Restoring a direct leg](issue-evidence.md#cost-of-rechecking-a-spatial-direct-leg)
+let walkers cross open cell faces. The short trip used 15% fewer cycles
+against `1a22dcf3`, but the long trip used 17–21% more when each actor
+traced a route previously covered by a shared guide. Forcing a recheck
+after every veto cost 35 → 94 µs per walker.
+
+On `2c0823d1`, count successful goal rays by exact directed foot and goal
+under the same publication, world sequence, profile, policy, endpoint
+rule and budget. With 64 walkers at interval 16, frames 1, 17, 33, 49
+and 65 produced 320 checks. Eight repeated lanes gave 40 unique legs.
+Separate lanes gave 320. Holding the walkers in eight lanes for 25 frames
+at interval 1 gave just eight unique legs in 1,600 checks.
+
+The [immediate workspace](../../../src/Trailblazer/Pathing/Search/Ray/NavigationDirectRayMemo.cs)
+keeps the last 64 successful, cost-neutral Solid goal traces for one set
+of matching rules. A hit still takes a graph lease and spends the original
+work before any formation trace. A different foot, a changed publication
+or an evicted entry requires a fresh trace. A working guide uses a stricter
+start rule. Neither a formation offset nor the proposed step inherits
+clearance. [Regression tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayReuseTests.cs)
+exercise those lookup boundaries.
+
+#### Repeat the direct checks
+
+Compare `2c0823d1` and this change in Windows x64 .NET 10 Release with
+`UseLocalLsfStack=true` and that commit's sibling pins. Use the
+[original gate profile](issue-evidence.md#cost-of-rechecking-a-spatial-direct-leg)
+with radius ⅜, speed 4, 32 Hz and zero gravity. Submit ungrouped
+Immediate A* orders to spatial Navigators with steering and motor, local
+weights zero. Start at X 11¾, Z 2 + (actor index modulo lane count).
+Keep Z constant to X 20. Set `ConfigurePathRechecks` to 1, 16 or 64.
+Accept every step through arrival on frame 67, or veto every proposal
+for 25 frames at interval 1 and 67 frames otherwise. Compare eight
+and 64 lanes on the same 68-row map after 96 publication frames.
+
+Pin the timing thread to CPU 6, disable tiering and concurrent GC, and
+verify the loaded assembly hashes. Exclude setup and order submission.
+Warm twice, alternate builds for five pairs, then reverse build and
+case order for five more. Compare median paired thread cycles for the
+whole trip or veto block, including first admission. Negative saves work.
+
+| 64 walkers on 68 rows | Every frame | Every 16 | Every 64 |
+| --- | ---: | ---: | ---: |
+| Moving, eight lanes | −81.3% | −48.6% | −29.5% |
+| Moving, 64 lanes | −0.5% | −1.0% | −1.2% |
+| Veto, eight lanes | −96.2% | −69.0% | −45.8% |
+| Veto, 64 lanes | −92.7% | −57.2% | −26.8% |
+
+On the original 12-row map with eight lanes and 16 publication frames,
+the interval-16 trip saved 49.4% overall, 83.6% on first admission and
+79.9% on subsequent recheck frames. The 11-frame trip to X 13 saved
+32.8%. With a veto every frame, frames 2–25 saved 96.3%. A single
+held walker saved 93.9% on frames 2–129. Solo moving trips varied
+by launch (−1.1% and +2.0% to X 20). Wall times varied with load.
+Treat small differences on moving misses as inconclusive. A separate
+trial extending cell lookup reuse to axis-aligned traces gave mixed
+results and was dropped.
+
+Pose and proposal hashes, direct frame counts and arrivals matched.
+The [64-walker gate](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost)
+also matched byte for byte over 393,216 actor frames. Replay 384 frames
+with standalone steering and Navigator, A* and Flow, Immediate and
+Scheduled, default and zero local weights. All 64 arrived in every case
+with no gatepost clips.
+
+Both builds allocated 120 B on frame one, then 40,448 B for occupancy
+over a moving group trip or 0 B across warm veto frames. Single-map
+slots now omit the constant map ordinal, saving 8 B × 1,024. The new
+table costs 5,312 B plus an 8 B workspace reference, saving **2,872 B**
+per world overall. Alternating profiles or more than 64 distinct legs
+can evict useful work. Reopen if that pattern dominates a real crowd.
+
 ### TRB-Benchmark-047 - Spatial step clearance
 
 In [G5](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost)

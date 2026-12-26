@@ -234,7 +234,10 @@ public sealed partial class TrailblazerPathingService
         _navigationAStarAdmissionGate.CancelActive();
         _navigationFlowAdmissionGate.CancelActive();
         lock (_immediateRayWorkspace.SyncRoot)
+        {
             _immediateRayWorkspace.MappingMemo.Clear();
+            _immediateRayWorkspace.DirectMemo.Clear();
+        }
         _navigationGraph.Reset();
     }
 
@@ -244,7 +247,10 @@ public sealed partial class TrailblazerPathingService
         _navigationAStarAdmissionGate.Dispose();
         _navigationFlowAdmissionGate.Dispose();
         lock (_immediateRayWorkspace.SyncRoot)
+        {
             _immediateRayWorkspace.MappingMemo.Dispose();
+            _immediateRayWorkspace.DirectMemo.Clear();
+        }
         _navigationGraph.Dispose();
         _disposed = true;
     }

@@ -14,7 +14,9 @@ internal struct NavigationRayMappingSnapshot
 {
     internal long GraphVersion;
     internal VoxelIndex Index;
-    internal NavigationNodeRef Node;
+    // Single-map rays always use ordinal zero. Keep the node's zero sentinel for empty slots.
+    internal int EncodedCellSlot;
     internal VoxelIndex Representative;
     internal byte ObstacleCount;
+    internal readonly NavigationNodeRef Node => new(0, EncodedCellSlot - 1);
 }

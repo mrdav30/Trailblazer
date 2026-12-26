@@ -251,6 +251,18 @@ internal sealed class NavigationWorkMeter
         _guidePrismLimit = prismLimit;
     }
 
+    // A hit starts from a reset meter with the identical budget. Preserve every debit
+    // so a subsequent formation ray sees precisely its original remaining allowance.
+    internal void RestoreDirectCost(in NavigationDirectRayCost cost)
+    {
+        LookupProbes = cost.Lookups;
+        EvaluatedEdges = cost.Edges;
+        ConnectionLegs = cost.Legs;
+        TraceIntervals = cost.Intervals;
+        CoveredVoxelIntervals = cost.Covered;
+        VolumeUnionChecks = cost.Unions;
+    }
+
     internal void Reset(NavigationWorkBudget budget)
     {
         _budget = budget;

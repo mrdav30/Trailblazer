@@ -219,6 +219,7 @@ public sealed class TrailblazerGuideServiceTests
     {
         using TrailblazerWorldContext context = CreateThreeCellContext(out PathQuery query);
         query = ResolveDirectRoute(context, query);
+        Assert.Equal(NavigationRayStatus.Success, context.Guides.TryGetDirectHeading(query, query.Start.Position, out _));
         NavigationWorldGraphStore store = context.Pathing.NavigationGraphStore;
         var leases = new NavigationWorldGraphLease?[context.Settings.MaxConcurrentSnapshotLeases];
         try

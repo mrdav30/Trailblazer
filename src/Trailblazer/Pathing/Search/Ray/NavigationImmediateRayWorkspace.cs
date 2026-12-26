@@ -45,6 +45,8 @@ internal sealed class NavigationImmediateRayWorkspace
 
     internal NavigationRayMappingMemo MappingMemo { get; }
 
+    internal NavigationDirectRayMemo DirectMemo { get; } = new();
+
     internal Func<GridTraceSlab, bool> ObserveSlab { get; }
 
     internal int UsedOrdinalCount;

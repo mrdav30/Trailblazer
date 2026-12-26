@@ -22,24 +22,10 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-049 - Repeated spatial direct checks
-
-**P2.** [TRB-Issue-179 measurements](done/issue-evidence.md#cost-of-rechecking-a-spatial-direct-leg)
-compare 64 walkers in eight repeated lanes against `1a22dcf3`. The
-short trip used 15% fewer cycles. The 67-frame trip used 17–21% more
-when direct travel replaced a shared graph guide. On the final build
-the longer trip added 81 µs per group frame. Forced rechecks after
-each veto took 35 → 94 µs per actor with 0 B allocated per warm frame.
-
-Separate first admission from periodic checks. Compare distinct and
-shared lanes at intervals 1, 16 and 64. Measure unchanged starts and
-moving feet. Investigate repeated ray work only where the profile,
-world, graph, policy, body and actual segment still agree. Preserve
-work limits, stale outcomes and separate formation proofs.
-
 ### TRB-Benchmark-052 - Reuse guide clearance during movement
 
-**P2.** Follow #049 with the [64-walker gate](done/benchmark-signal-evidence.md#trb-benchmark-047---spatial-step-clearance)
+**P2.** Follow [#049](#trb-benchmark-049---repeated-spatial-direct-checks)
+with the [64-walker gate](done/benchmark-signal-evidence.md#trb-benchmark-047---spatial-step-clearance)
 on Windows x64, .NET 10 Release with pinned siblings. Against `d5d89e92`,
 `cf4d8830` saved 1.2–2.0% of trip cycles. Of 6,730 proposals, none fit
 the preceding frame's strides and only 35 fit a continuation geometrically.
@@ -92,6 +78,16 @@ snapshot failures, exact accepted traces and
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-049 - Repeated spatial direct checks
+
+**Resolved locally (P2).** [Matched runs and limits](done/benchmark-signal-evidence.md#trb-benchmark-049---repeated-spatial-direct-checks).
+Reuse an exact, current Solid goal check and charge the same work before
+testing a formation offset. At 64 walkers the original 67-frame trip used
+49% fewer cycles. Rechecking every frame after a veto used 96% fewer
+warm cycles. Moving walkers in distinct lanes saw no clear change.
+Reopen if misses or evictions dominate a representative crowd frame.
+Actual step clearance remains with [#052](#trb-benchmark-052---reuse-guide-clearance-during-movement).
 
 ### TRB-Benchmark-047 - Reuse spatial step clearance
 

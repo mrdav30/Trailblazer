@@ -258,11 +258,11 @@ public sealed partial class NavigationDirectRayTests
     [Fact]
     public void MappingReuse_ShouldHaveExactBoundedConstructionStorage()
     {
-        Unsafe.SizeOf<NavigationRayMappingSnapshot>().Should().Be(56);
+        Unsafe.SizeOf<NavigationRayMappingSnapshot>().Should().Be(48);
         GC.KeepAlive(new NavigationRayMappingMemo());
         long bytes = AllocationTestUtility.MeasureAllocatedBytes(
             () => GC.KeepAlive(new NavigationRayMappingMemo()));
-        bytes.Should().Be(40 + 24 + 56L * NavigationRayMappingMemo.Capacity,
+        bytes.Should().Be(40 + 24 + 48L * NavigationRayMappingMemo.Capacity,
             "one memo object and one fixed snapshot array are construction storage, not leased payload bytes");
     }
 

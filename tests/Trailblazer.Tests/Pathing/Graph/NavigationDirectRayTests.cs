@@ -122,6 +122,7 @@ public sealed partial class NavigationDirectRayTests
         var query = new PathQuery(request.Start, request.End, request.Agent, request.AreaPolicy,
             request.Traversal, request.Algorithm, budget, allowTransitions: false);
         // Eleven cells to the common goal, ten more to prove the preferred leg.
+        Assert.Equal(NavigationRayStatus.Success, scene.Context.Guides.TryGetDirectHeading(query, scene.Start, out _));
         var preferred = scene.End - Vector3d.Right;
         var status = scene.Context.Guides.TryGetDirectHeading(query, scene.Start, preferred,
             out var target, out var heading);

@@ -108,12 +108,12 @@ public sealed partial class TrailblazerGuideService
             // Prove the goal first, then spend only the remaining allowance on the offset.
             immediate.WorkMeter.Reset(query.Budget);
             ulong sequence = _context.World.ChangeSequence;
-            NavigationRayStatus status = Trace(target);
+            NavigationRayStatus status = TraceDirectGoal(immediate, Request(target), sequence, query.Budget);
             if (status != NavigationRayStatus.Success)
                 return status;
             if (preferredTarget != target)
             {
-                status = Trace(preferredTarget);
+                status = TraceDirect(immediate, Request(preferredTarget));
                 // A fallback is safe only while the snapshot that proved it is current.
                 if (_context.World.ChangeSequence != sequence || !ReferenceEquals(graph, store.Current))
                     status = NavigationRayStatus.Stale;
@@ -124,12 +124,28 @@ public sealed partial class TrailblazerGuideService
             }
             return ResolveDirectHeading(target, actualFoot, out heading);
 
-            NavigationRayStatus Trace(Vector3d end) => TraceDirect(immediate, new NavigationRayRequest(
+            NavigationRayRequest Request(Vector3d end) => new(
                 _context.World, store, graph, query.Agent, areaPolicy, query.Traversal.StartMedium,
                 actualFoot, end, replacingGuide
                     ? NavigationRayEndpointAllowance.None
-                    : NavigationRayEndpointAllowance.DirectStart));
+                    : NavigationRayEndpointAllowance.DirectStart);
         }
+    }
+
+    private static NavigationRayStatus TraceDirectGoal(NavigationImmediateRayWorkspace immediate,
+        in NavigationRayRequest request, ulong sequence, in NavigationWorkBudget budget)
+    {
+        if (request.Medium != TraversalMedium.Solid)
+            return TraceDirect(immediate, request);
+
+        var memo = immediate.DirectMemo;
+        if (memo.TryReuse(request, sequence, budget, immediate.WorkMeter))
+            return NavigationRayStatus.Success;
+
+        var status = TraceDirect(immediate, request);
+        if (status == NavigationRayStatus.Success)
+            memo.Remember(request, immediate.WorkMeter);
+        return status;
     }
 
     private static NavigationRayStatus TraceDirect(NavigationImmediateRayWorkspace immediate, in NavigationRayRequest request)

@@ -40,7 +40,7 @@ internal sealed class NavigationRayMappingMemo
         {
             GraphVersion = _graphVersion,
             Index = index,
-            Node = node,
+            EncodedCellSlot = node.CellSlot + 1,
             Representative = component.Representative.Index,
             ObstacleCount = obstacleCount
         };
@@ -48,7 +48,7 @@ internal sealed class NavigationRayMappingMemo
     internal bool TryGet(VoxelIndex index, out NavigationRayMappingSnapshot snapshot)
     {
         snapshot = GetSlot(index);
-        return snapshot.Node.IsValid && snapshot.GraphVersion == _graphVersion && snapshot.Index == index;
+        return snapshot.EncodedCellSlot != 0 && snapshot.GraphVersion == _graphVersion && snapshot.Index == index;
     }
 
     internal void Clear()

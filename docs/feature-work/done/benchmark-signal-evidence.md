@@ -4,6 +4,103 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-053 - Isolate Scheduled A* node work in a cold crowd
+
+**All 208,374 extra credits went into building the guides.** In the
+[#051 wall detour](#trb-benchmark-051---scheduled-a-leaves-18-cold-requests-pending)
+the scheduler charged 935,398 nodes. A* expanded 727,024 search states.
+The other credits bounded work after the search reached each goal.
+
+**Check the count from the map.** The 100 paths cross 21,900 edges.
+From each start `(x, z)`, the shortest cardinal detour past the wall
+uses `(98 - x) + (95 - z) + (95 - 50)` edges. Add one start per path
+for 22,000 nodes. Each [surface crossing](../../../src/Trailblazer/Pathing/Graph/Surface/NavigationSurfaceEdgeRouteWork.cs)
+emits two portal anchors and the destination foot. Both portal anchors
+coincide on this flat map. The [guide builder](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+charges all three emissions and keeps two points per edge. Including
+the starts leaves 43,900 points for publication.
+
+**Where the time goes.** In a disposable build, count each
+`nodeRemaining--` in `NavigationSurfaceAStarWork` and its
+[finalization code](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs).
+Use `QueryThreadCycleTime` around contiguous stages of `Advance`, stopping
+at each yield. Split out creation of the first anchor after reversal and
+the transition scan before ray testing. These are inclusive stage costs.
+In particular, replay evaluates the selected edges as well as emitting
+points. The CPU cost of a node credit varies by stage.
+
+| Work after reaching the goal | Node credits | Million thread cycles |
+| --- | ---: | ---: |
+| Follow parent links | 22,000 | 6.2 |
+| Swap pairs to reverse the paths | 10,974 | 0.5 |
+| Write the starting anchors | 100 | 1.0 |
+| Replay selected edges and emit surface points | 65,700 | 164.0 |
+| Scan for transition barriers | 21,900 | 2.0 |
+| Copy the raw suffix | 43,800 | 3.0 |
+| Copy points into immutable payloads | 43,900 | 3.8 |
+
+These are medians over six cold episodes after one warmup in a separate
+process at 256 nodes and 1,024 edges per frame. No timer overhead was
+subtracted. An empty interval cost about 1,900 cycles, significant for
+short stages such as reversal (120 intervals). The probe matched the
+unmodified frame hashes and counters at 256, 512 and 4,096 nodes.
+
+All 100 guides fell back to their raw suffix. Every raw copy had identical
+source and destination indices. The final payload copy has a different
+purpose. It lets the immutable guide survive reuse of the search workspace.
+Although transitions were disabled, simplification still inspected each
+selected edge for a transition barrier.
+
+**Decision.** Keep the charges. Together the seven stages used about
+180 million cycles, 1.25% of the cycles inside A* `Advance`. Selected-edge
+replay accounted for 91% of those 180 million cycles.
+[#055](../benchmark-signal-hardening-backlog.md#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs)
+tracks how much of that work can be reused. The raw copies and barrier
+scans combined used just 0.034% of `Advance` cycles.
+
+After the barrier scan, [simplification](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
+used 2.59 billion cycles (18%), including
+dependency work. Of 7,455 rays, 7,355 were blocked and 100 returned
+`BudgetExceeded`. None shortened a path. Investigate this separately in
+[#054](../benchmark-signal-hardening-backlog.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays).
+
+**Reproduction.** Use Windows x64 .NET 10.0.16 Release, `21b69b4d` and
+its pinned siblings. The [recovery host](../../benchmarking.md#navigator-acquisition-and-recovery-episodes)
+is the same binary preserved for [#184](issue-evidence.md#trb-issue-184---spatial-neighbor-scan-interrupted-a-recovery-capture).
+Run `recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100`.
+The single-launch analyzer accepted all 20 records. For the cold comparison,
+vary only the third value. Keep 100 retained requests, one query workspace,
+FIFO, total budgets, the 10,000-frame cap and the failure guard.
+
+**Readiness and frame cost.** A separate disposable driver called
+`Prepare`, `RecoverUntilUsable`, `ValidateAndExport` and `Cleanup` on the
+unmodified host for `ColdInitial`. Each of four fresh processes discarded
+one 256-node warmup and measured all six settings with fresh contexts.
+Run in ascending order, descending order, then 512, 4,096, 320, 1,024,
+256, 384 and the reverse. Readiness is first / median / last, using
+the midpoint of actors 50 and 51 in sorted order. Node and edge columns
+count frames at each limit and can overlap.
+
+| Nodes/frame | Ready frames | Nodes full | Edges full | Frame p95 / p99 (ms) | p95 range (ms) | Episode bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256 | 41 / 1,909 / 3,773 | 3,570 | 51 | 2.61 / 7.17 | 2.48–4.65 | 3,538,736 |
+| 320 | 39 / 1,783 / 3,519 | 540 | 2,776 | 2.59 / 7.18 | 2.45–3.04 | 3,538,736 |
+| 384 | 38 / 1,758.5 / 3,479 | 500 | 2,776 | 2.85 / 7.27 | 2.54–6.96 | 3,538,736 |
+| 512 | 36 / 1,657.5 / 3,279 | 300 | 2,776 | 2.60 / 7.15 | 2.58–4.78 | 3,538,104 |
+| 1,024 | 34 / 1,556.5 / 3,079 | 76 | 2,800 | 2.95 / 7.29 | 2.66–3.43 | 3,538,324 |
+| 4,096 | 33 / 1,518 / 3,003 | 0 | 2,800 | 2.74 / 7.81 | 2.60–2.85 | 3,538,104 |
+
+Frame percentiles and summed frame allocations are medians across launches
+for the context plus all controllers through commit. Timing varied with
+other machine activity. Six frames overlapped GC and the worst observed
+frame took 110 ms. All 24 episodes matched their setting's frame hashes,
+readiness and scheduler totals. Every setting completed the same 100
+queries with identical query counters and 2,939,928 scheduler edge credits.
+
+At 320 nodes, edges filled most frames. More node credits still helped
+finish guides, but going from 1,024 to 4,096 saved only 76 frames.
+Tune both limits together against the host's frame budget.
+
 ### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
 
 **The queue was making progress.** The [original failure](navigationRecoveryPlan.md#final-recovery-measurements)

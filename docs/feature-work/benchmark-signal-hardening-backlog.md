@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-054`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-056`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,21 +22,36 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-053 - Isolate Scheduled A* node work in a cold crowd
+### TRB-Benchmark-054 - Measure unsuccessful A* simplification rays
 
-**P2.** In the [#051 edge sweep](done/benchmark-signal-evidence.md#trb-benchmark-051---scheduled-a-leaves-18-cold-requests-pending),
-100 walkers needed 3,773 frames at both 1,024 and 2,048 edges per frame.
-At 1,024 edges, 3,570 frames spent all 256 node credits. The scheduler
-charged 935,398 nodes across 100 builds. Query meters counted 727,024
-expansions. Identify which phases spent the other 208,374 credits and
-measure their CPU cost before treating them as avoidable work.
+**P2.** In the [#053 cold wall detour](done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd),
+7,355 rays were blocked and 100 ran out of budget. Testing shortcuts took
+18% of A* `Advance` cycles and all 100 guides kept the raw path.
+Repeat that capture at 256 nodes and 1,024 edges per frame.
+Separate ray traversal from dependency merging and identify the budget
+that ends each search for a shortcut.
 
-Repeat the [recovery capture](../benchmarking.md#navigator-acquisition-and-recovery-episodes)
-on Windows x64 .NET 10 Release with #051's pinned siblings. Start with
-`recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100`.
-Vary only the third value. Compare cold first, median and last readiness,
-complete frame tails, allocations and the next binding limit. Keep FIFO,
-total query budgets and the failure cap. Check replay at each setting.
+Measure the cost with simplification disabled as a diagnostic control.
+Include an open route where shortcuts succeed. Check whether an earlier
+obstruction proof can safely rule out later candidates. Preserve candidate
+order, costs, transition barriers, dependencies and deterministic replay.
+Compare complete frame tails and readiness before changing policy.
+
+### TRB-Benchmark-055 - Isolate and reduce selected-edge replay costs
+
+**P2.** In the [#053 cold A* capture](done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd),
+[replaying 21,900 selected edges](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+and emitting surface points took 164 million thread cycles. That was
+91% of the seven measured guide construction stages and about 1.1% of
+all A* `Advance` cycles. Repeat the 256-node, 1,024-edge capture and
+include a shorter route with fewer search expansions.
+
+Separate time spent enumerating earlier edges, validating the chosen
+crossing and emitting points. Compare direct lookup with reusing compact
+traversal evidence or immutable portal geometry. Check how planar A* and
+Flow recover selected edges. Measure workspace bytes, allocations, frame
+tails and readiness. Preserve edge identity, guide points, transitions,
+dependencies, work charges and deterministic replay.
 
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 
@@ -56,6 +71,15 @@ snapshot failures, exact accepted traces and
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-053 - Isolate Scheduled A* node work in a cold crowd
+
+**Resolved locally (P2).** The [phase counts and node sweep](done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd)
+account for all 208,374 credits beyond search expansions. At 320 nodes,
+edges limited most frames. Keep existing charges and defaults. Reopen
+if guide construction dominates a representative workload or its credits
+no longer reconcile. [#054](#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
+tracks the separate cost of testing shortcuts.
 
 ### TRB-Benchmark-051 - Scheduled A* leaves 18 cold requests pending
 

@@ -633,6 +633,14 @@ the first run had operation slots left on nearly every frame. Edge work
 limited progress first, then node work. Keep the two configurations
 separate when comparing captures.
 
+If node credits run out, compare `schedulerWork.nodes.Total` with
+`acquisitionCounters.expandedNodes` on a **completed** cold Scheduled A*
+episode. Immediate searches spend no scheduler credits.
+The scheduler also charges for reconstructing the path and building the
+guide. A portal can emit several points, even if some share a position.
+The [node breakdown](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd)
+shows why a high count alone is a poor predictor of CPU cost.
+
 Build and run semantic/replay smoke (two episodes per case; not timing
 evidence):
 

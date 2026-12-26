@@ -102,6 +102,11 @@ a narrow gate, a moving crowd, a persistent wall and repeated vetoes.
 Measure accepted progress, reversals, extra distance, switches, stalls
 and time to arrival. Visibility alone says nothing about future traffic.
 
+Use [TRB-Benchmark-052](benchmark-signal-hardening-backlog.md#trb-benchmark-052---reuse-guide-clearance-during-movement)
+to distinguish clearance already proved by the guide from work a shortcut
+requires. Check what survives acquisition and sharing. A retained route
+can still leave the actor's next stride unproved after a dodge or push.
+
 Use only information available on that fixed frame. Compare a minimum
 proved saving or a delay before switching again against the simpler
 stay-on-guide control. Preserve the common goal proof before preferring
@@ -168,6 +173,12 @@ allocations and complete frame times. Keep timing separate from tracing.
 Repeat the [step clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
 and [direct check](benchmark-signal-hardening-backlog.md#trb-benchmark-049---repeated-spatial-direct-checks)
 controls to identify where work moved.
+
+For [TRB-Benchmark-052](benchmark-signal-hardening-backlog.md#trb-benchmark-052---reuse-guide-clearance-during-movement),
+compare two actors at different cursors on the same payload. Deflect one
+and leave the other on course. Compare both with fresh per-step checks
+for accepted poses, passage choice, budget outcomes and arrival. Repeat
+after a relevant publication and account for any extra retained proof bytes.
 
 Exercise full lease pools, evictions, cancellation, rejected and accepted
 replacement, mode changes, arrival, stop, reset and disposal. Verify

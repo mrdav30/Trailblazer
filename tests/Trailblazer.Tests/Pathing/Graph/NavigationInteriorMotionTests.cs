@@ -50,9 +50,14 @@ public sealed class NavigationInteriorMotionTests
         var direction = new Vector3d(dx, 0, dz);
         var tangent = start + direction * Fixed64.Eighth;
         var overhang = tangent + direction * Fixed64.MinIncrement;
-        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, start, tangent));
-        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(world, store, fixture.Graph, tangent, overhang));
-        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(world, store, fixture.Graph, overhang, tangent));
+        var workspace = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
+        Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, start, tangent, workspace: workspace));
+        Assert.Equal(NavigationGuideStatus.Success,
+            Move(world, store, fixture.Graph, tangent, overhang, height: Fixed64.Half, workspace: workspace));
+        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired,
+            Move(world, store, fixture.Graph, tangent, overhang, workspace: workspace));
+        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired,
+            Move(world, store, fixture.Graph, overhang, tangent, workspace: workspace));
         var lowFoot = Harness.GetFoot(fixture.Binding, neighbor);
         Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, Move(world, store, fixture.Graph, lowFoot, lowFoot));
     }
@@ -72,8 +77,9 @@ public sealed class NavigationInteriorMotionTests
         Assert.True(probes > 1);
         Assert.Equal(0, workspace.WorkMeter.CoveredVoxelIntervals);
         Assert.Equal(NavigationGuideStatus.Success,
-            Move(world, store, graph, start, end, probes: probes, prisms: 1, intervals: 1));
-        Assert.Equal(NavigationGuideStatus.BudgetExceeded, Move(world, store, graph, start, end, probes: probes - 1));
+            Move(world, store, graph, start, end, probes: probes, prisms: 1, intervals: 1, workspace: workspace));
+        Assert.Equal(NavigationGuideStatus.BudgetExceeded,
+            Move(world, store, graph, start, end, probes: probes - 1, workspace: workspace));
         Assert.Equal(NavigationGuideStatus.BudgetExceeded, Move(world, store, graph, start, end, probes: 0));
         Assert.Equal(NavigationGuideStatus.BudgetExceeded, Move(world, store, graph, start, end, prisms: 0));
         Assert.Equal(NavigationGuideStatus.BudgetExceeded, Move(world, store, graph, start, end, intervals: 0));

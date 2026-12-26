@@ -22,23 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-047 - Reuse spatial step clearance
-
-**P1.** [G5 gate and reproduction](done/2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost).
-Against `d5a230a3`, checking actual travel added 0.17–0.22 ms per 64 default
-walkers per frame. Forcing identical accepted steps cost 25–28% more cycles
-with defaults and 77% more with zero weights. Frame bytes stayed flat.
-Keep the checks. Isolate same-cell steps, portal crossings and Flow
-passage checks separately. Test whether a proved prefix can cover an
-unchanged step under the same world, graph, body and leg. Reject reuse
-on a bend, push, stale publication or incomplete proof. Repeat the full
-gate with matching poses, budgets, arrivals and swept post clearance.
-
-Include the [second-grid gate](done/issue-evidence.md#trb-issue-181---a-second-grid-at-the-gate).
-The permanent stall is fixed. With the parked peer both algorithms still
-hold for one frame at 128 probes. Separate the A* continuation from the
-Flow passage check and count repeated probes before trying to reuse them.
-
 ### TRB-Benchmark-049 - Repeated spatial direct checks
 
 **P2.** [TRB-Issue-179 measurements](done/issue-evidence.md#cost-of-rechecking-a-spatial-direct-leg)
@@ -88,6 +71,16 @@ snapshot failures, exact accepted traces and
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-047 - Reuse spatial step clearance
+
+**Resolved locally (P1).** [Step counts, replay and cost](done/benchmark-signal-evidence.md#trb-benchmark-047---spatial-step-clearance).
+Share published cell lookups across direct rays and short Solid steps.
+Keep a fresh sweep and Flow passage check. The table saves 8 KiB per
+world and all 393,216 gate samples matched. On overlapping grids the
+initial dodge alone needs 166 probes, so the one-frame hold at 128
+remains. Reopen if repeated continuations or the initial dodge dominate
+a representative crowd frame. Track repeated direct checks under #049.
 
 ### TRB-Benchmark-050 - Spatial crowd reacquisition
 

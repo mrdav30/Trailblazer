@@ -158,7 +158,13 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
     internal NavigationVolumeAnchorStatus EvaluateSurfaceVisibility(NavigationCellAddress address, NavigationWorkMeter meter)
     {
         _graph.TryGetMap(address.MapId, out var map);
-        var visibility = _world.GetCellVisibility(NavigationPlanarWork.Pin(map, address.Index), meter.RemainingLookupProbes,
+        return EvaluateSurfaceVisibility(map, address.Index, meter);
+    }
+
+    private NavigationVolumeAnchorStatus EvaluateSurfaceVisibility(NavigationMapInstance map, VoxelIndex index,
+        NavigationWorkMeter meter)
+    {
+        var visibility = _world.GetCellVisibility(NavigationPlanarWork.Pin(map, index), meter.RemainingLookupProbes,
             out int probes, out ulong gridStamp);
         bool charged = meter.TryConsumeLookupProbes(probes);
         System.Diagnostics.Debug.Assert(charged, "GridForge obeys the supplied lookup ceiling.");
@@ -419,8 +425,10 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
     {
         TraversalMedia flag = NavigationCell.ToMedia(medium);
         return _graph.TryGetNodeState(node, medium, out NavigationNodeState state, out prism)
-            && state.IsPresent && !state.IsBlocked
-            && (_profile.AllowedMedia & flag) != 0 && _profile.Shape.Height <= state.Cell.HeightClearance
-            && TraversalEvaluator.IsCellPassable(state.Cell, flag, _profile.Capabilities, _profile.Shape.Radius, _areaPolicy, out _);
+            && state.IsPresent && !state.IsBlocked && IsPassable(state.Cell, flag);
     }
+
+    private bool IsPassable(in NavigationCell cell, TraversalMedia flag) =>
+        (_profile.AllowedMedia & flag) != 0 && _profile.Shape.Height <= cell.HeightClearance
+        && TraversalEvaluator.IsCellPassable(cell, flag, _profile.Capabilities, _profile.Shape.Radius, _areaPolicy, out _);
 }

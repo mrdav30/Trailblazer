@@ -220,8 +220,14 @@ internal sealed partial class NavigationRayWork
         {
             return NavigationRayStatus.CapacityExceeded;
         }
-        NavigationSurfaceComponentKey component = snapshot.Component;
-        if (!cached && !graph.TryGetSurfaceComponent(
+        NavigationSurfaceComponentKey component;
+        if (cached)
+        {
+            // Every member of this single-map Solid component shares the mapped address's map ID.
+            component = new NavigationSurfaceComponentKey(
+                new NavigationCellAddress(mapId, snapshot.Representative), TraversalMedium.Solid);
+        }
+        else if (!graph.TryGetSurfaceComponent(
                 address,
                 Medium,
                 out component,
@@ -245,17 +251,7 @@ internal sealed partial class NavigationRayWork
                 node.CellSlot, out bool isPresent, out obstacleCount);
             System.Diagnostics.Debug.Assert(hasPhysicalState && isPresent,
                 "a present trace interval with the exact captured grid identity and sequence has published physical state");
-            if (_activeMappingMemo != null)
-            {
-                _activeMappingMemo.GetSlot(interval.Cell.VoxelIndex) = new NavigationRayMappingSnapshot
-                {
-                    Index = interval.Cell.VoxelIndex,
-                    Node = node,
-                    Component = component,
-                    ObstacleCount = obstacleCount,
-                    IsValid = true
-                };
-            }
+            _activeMappingMemo?.Remember(interval.Cell.VoxelIndex, node, component, obstacleCount);
         }
         // Positive immutable facts never cache this request's passability decision.
         if (obstacleCount != 0 || !_evaluator.IsCellPassable(cell, out _))

@@ -18,7 +18,7 @@ internal sealed class NavigationRayMappingMemo
     private NavigationWorldGraphStore? _store;
     private long _graphVersion;
 
-    // Called only after the original single-map Solid direct-ray qualifications. The store
+    // Only for single-map Solid rays against the current publication. The store
     // publishes strictly increasing versions, including reset; entries retain no graph or map root.
     internal bool TryPrepare(in NavigationRayRequest request)
     {
@@ -26,25 +26,31 @@ internal sealed class NavigationRayMappingMemo
             _store = request.Store;
         if (!ReferenceEquals(_store, request.Store))
             return false;
-        if (_graphVersion != request.ExpectedGraph.GraphVersion)
-        {
-            Clear();
-            _graphVersion = request.ExpectedGraph.GraphVersion;
-        }
+        // Version each slot so the first step after publication needn't clear the entire table.
+        _graphVersion = request.ExpectedGraph.GraphVersion;
         return true;
     }
 
-    internal ref NavigationRayMappingSnapshot GetSlot(VoxelIndex index) =>
+    private ref NavigationRayMappingSnapshot GetSlot(VoxelIndex index) =>
         ref _entries[index.GetHashCode() & (Capacity - 1)];
+
+    internal void Remember(VoxelIndex index, NavigationNodeRef node, NavigationSurfaceComponentKey component,
+        byte obstacleCount) =>
+        GetSlot(index) = new NavigationRayMappingSnapshot
+        {
+            GraphVersion = _graphVersion,
+            Index = index,
+            Node = node,
+            Representative = component.Representative.Index,
+            ObstacleCount = obstacleCount
+        };
 
     internal bool TryGet(VoxelIndex index, out NavigationRayMappingSnapshot snapshot)
     {
         snapshot = GetSlot(index);
-        return snapshot.IsValid && snapshot.Index == index;
+        return snapshot.Node.IsValid && snapshot.GraphVersion == _graphVersion && snapshot.Index == index;
     }
 
-    // A completed ray keeps its facts. Context reset/disposal and the next observed graph
-    // version drop all entries, including their bounded map-name references.
     internal void Clear()
     {
         Array.Clear(_entries, 0, _entries.Length);

@@ -13,6 +13,37 @@ namespace Trailblazer.Tests.Pathing.Graph;
 public sealed partial class NavigationDirectRayTests
 {
     [Theory]
+    [InlineData(0, NavigationGuideStatus.Success)]
+    [InlineData(1, NavigationGuideStatus.LocalRecoveryRequired)]
+    [InlineData(3, NavigationGuideStatus.LocalRecoveryRequired)]
+    public void ADirectMappingCannotAuthorizeTheNextShoulder(int wallKind, NavigationGuideStatus expected)
+    {
+        using var scene = new Scene(sparse: true, wallKind: wallKind, endZ: 5);
+        var workspace = scene.Context.Pathing.ImmediateRayWorkspace;
+        var start = scene.Start + new Vector3d(2, 0, 1);
+        var tangent = start + Vector3d.Right * Fixed64.Eighth;
+        var overhang = tangent + Vector3d.Right * Fixed64.MinIncrement;
+        var query = scene.Walker(start, overhang);
+        NavigationGuideStatus Step(Vector3d end)
+        {
+            var meter = new GuideSampleWorkMeter(new GuideSampleWorkBudget(1024, 128, 0, 128, 128, 128, 0));
+            return scene.Context.Guides.CheckMotion(query, start, end, null, ref meter);
+        }
+
+        Step(tangent).Should().Be(NavigationGuideStatus.Success);
+        workspace.MappingMemo.TryGet(new VoxelIndex(2, 0, 1), out _).Should().BeTrue();
+        CompareMappingAttempt(workspace, scene.Request(), Scene.Budget).Should().Be(
+            wallKind == 0 ? NavigationRayStatus.Success : NavigationRayStatus.CertifiedObstruction);
+        Step(overhang).Should().Be(expected);
+        if (wallKind == 0)
+        {
+            scene.PublishWall();
+            Step(tangent).Should().Be(NavigationGuideStatus.Success);
+            Step(overhang).Should().Be(NavigationGuideStatus.LocalRecoveryRequired);
+        }
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -227,11 +258,11 @@ public sealed partial class NavigationDirectRayTests
     [Fact]
     public void MappingReuse_ShouldHaveExactBoundedConstructionStorage()
     {
-        Unsafe.SizeOf<NavigationRayMappingSnapshot>().Should().Be(64);
+        Unsafe.SizeOf<NavigationRayMappingSnapshot>().Should().Be(56);
         GC.KeepAlive(new NavigationRayMappingMemo());
         long bytes = AllocationTestUtility.MeasureAllocatedBytes(
             () => GC.KeepAlive(new NavigationRayMappingMemo()));
-        bytes.Should().Be(40 + 24 + 64L * NavigationRayMappingMemo.Capacity,
+        bytes.Should().Be(40 + 24 + 56L * NavigationRayMappingMemo.Capacity,
             "one memo object and one fixed snapshot array are construction storage, not leased payload bytes");
     }
 

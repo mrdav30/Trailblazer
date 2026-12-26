@@ -9,12 +9,12 @@ using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
 
-/// <summary>Caches the node, component, and obstacle count resolved for one ray voxel.</summary>
+/// <summary>Stores one publication's Solid mapping without retaining a map name or graph.</summary>
 internal struct NavigationRayMappingSnapshot
 {
+    internal long GraphVersion;
     internal VoxelIndex Index;
     internal NavigationNodeRef Node;
-    internal NavigationSurfaceComponentKey Component;
+    internal VoxelIndex Representative;
     internal byte ObstacleCount;
-    internal bool IsValid;
 }

@@ -4,6 +4,145 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-047 - Spatial step clearance
+
+In [G5](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost)
+checking actual travel added 0.17–0.22 ms per frame for 64 default walkers
+against `d5a230a3`. Forcing identical accepted steps cost 25–28% more cycles
+with defaults and 77% more with zero weights. Frame bytes stayed flat.
+
+**What can carry over?** An accepted stride normally ends where the next
+one starts. Its sweep proves no distance ahead. Even a heading straight
+at a waypoint doesn't prove a sweep from the current foot. A dodge, push
+or clipped stride can change the line. Flow also has to keep the proposed
+foot in the selected passage. Keep those checks and the same budgets.
+
+Single-map Solid steps now share the direct ray's lookup of the open
+surface component and node. Each hit requires the same store, published
+version and exact voxel. Test the current body, policy, visibility,
+shoulders and publication even on a hit. Never use an earlier movement
+or passage result to authorize travel. Multi-map worlds still use a fresh lookup.
+On rectangular ground the map builder already validates the extreme
+prisms. Read each shoulder's physical and semantic state without building
+its unused anchors.
+
+The 1,024 entries store the representative index and version. A direct
+ray reconstructs the component from the only map and medium. No slot
+holds a map reference or needs clearing on publication. The
+[construction test](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayMappingTests.cs)
+measured 64 → 56 bytes per entry and 65,600 → 57,408 bytes per workspace
+on .NET 10 x64. Reset and disposal still clear the table.
+
+#### Cost by step
+
+Repeat the [gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+with 64 Immediate Navigators. For counters use all modules and group 5.
+In frames 3–16 count each checked proposal, including retries. Count
+lookup probes plus covered intervals in the movement ray. Separate the
+A* continuation and Flow's additional passage probes from guide sampling.
+In a separate run force the accepted step to +⅛ X.
+
+| Ordinary acceptance | Interior steps / probes | Portal steps / probes | A* continuation probes | Flow passage probes | Straight prefixes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A* defaults | 871 / 3,520 | 26 / 845 | 1,251 | — | 232 |
+| A* zero weights | 896 / 3,392 | 0 / 0 | 0 | — | 672 |
+| Flow defaults | 884 / 3,433 | 28 / 1,003 | — | 6,189 | 585 |
+| Flow zero weights | 896 / 3,392 | 0 / 0 | — | 6,172 | 784 |
+
+Count a strict prefix only when there is no bend, the raw XZ cross
+product is zero and the dot product lies strictly between zero and
+the squared target distance. Every such step in the table already used
+the short proof. This is an upper bound on possible reuse. Forcing the
+accepted position put 14 zero-weight A* prefixes across portals and
+14 more outside the short proof. Collinearity alone would be unsafe.
+
+Compare both proposal endpoints with every successful movement ray
+from the preceding frame within frames 3–16, even across actors. Require
+exact collinearity, containment and forward travel. Of 6,730 proposals
+(ordinary and forced) none fit a previous stride. Only 35 proposals
+fit a previous continuation, all A* with ordinary acceptance and default
+weights. Recheck ownership, accepted pose and leg before considering
+those as candidates. Both builds matched on all 8,192 actor samples,
+8,019 crowd rays and 46,733 individual charges.
+
+#### Two grids and a parked peer
+
+Repeat the [second-grid gate](issue-evidence.md#trb-issue-181---a-second-grid-at-the-gate)
+at 32 Hz, speed 12, recheck interval 64 and avoidance weight 2. On the
+overlap both algorithms exhaust 128 probes during the first dodge
+(34 lookups and 94 covered intervals). With 8,192 probes that sweep
+finishes for 166. A* checks the turn back toward the waypoint for 285,
+then retries straight for 8. Flow spends 1 rejecting the passage, 8 on
+the straight retry and 1 admitting it. The totals remain 459 and 176.
+Reusing the continuation cannot prevent this first hold.
+
+Without the peer, the second A* step costs 4 on a single map and 8 on
+the overlap. The Flow crossing costs 30 and 91 respectively, plus 3
+passage probes in either case. All 224 disjoint and 64 overlapping
+replays matched the baseline, including arrival and holds. In the
+instrumented subset, all 123 ray results and 279 charges matched.
+
+#### Matched timing
+
+Compare `d5d89e92` with the same pinned siblings in source mode on
+Windows x64, .NET 10 Release. Pin to CPU 6, disable tiering and concurrent
+GC, alternate builds and reverse launch order. Check loaded DLL hashes
+and pose checksums. Report median paired thread cycles separately from
+wall time. For the [G5 comparison](2026-12-22-movement-groups-and-local-steering-plan.md#g5-replay-and-cost)
+use group 7, steering and motor, frames 3–16 and two warmups per launch.
+
+| Immediate, 64 actors | Cycles, 16 pairs | Repeat, 12 pairs | Identical baseline copies, 12 pairs |
+| --- | ---: | ---: | ---: |
+| A* defaults | −0.71% | −2.32% | +0.29% |
+| A* zero weights | −2.89% | −1.63% | +1.31% |
+| A* fixed +⅛ X, defaults | −1.67% | −2.30% | +0.24% |
+| A* fixed +⅛ X, zero weights | −4.10% | −1.66% | +1.19% |
+| A* ungrouped | −4.96% | −4.68% | +3.15% |
+| Flow defaults | −1.92% | −0.96% | +0.08% |
+| Flow zero weights | −4.24% | −5.10% | +1.55% |
+
+All these blocks allocated 40,448 B, including occupancy crossings.
+Wall time and the smallest cycle differences varied with launch order.
+For a direct-ray control remove the wall, send each walker to X 16
+in its own row, disable local forces and groups, reject every proposal
+and recheck every frame. The first comparisons gave +0.36% and +1.76%
+with opposite signs across launches. In 36 more pairs the difference
+was −0.63% with 0 B allocated. No repeatable change. Keep
+[repeated direct checks](../benchmark-signal-hardening-backlog.md#trb-benchmark-049---repeated-spatial-direct-checks)
+separate.
+
+Time all frames through the last arrival in ten pairs across two
+launches. Both launch orders favored the change in every row.
+
+| 64 walkers | Last frame | Baseline ms | Candidate ms | Cycles |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate A* defaults | 158 | 358.19 | 349.56 | −1.73% |
+| Scheduled A* defaults | 185 | 353.16 | 349.15 | −1.20% |
+| Immediate Flow defaults | 156 | 380.50 | 375.42 | −1.49% |
+| Scheduled Flow defaults | 231 | 441.96 | 433.16 | −1.24% |
+| Immediate A* zero weights | 153 | 82.25 | 81.19 | −1.75% |
+| Immediate Flow zero weights | 153 | 95.64 | 94.31 | −1.99% |
+
+One zero-weight Flow sample allocated 88 B more in the first 16 frames.
+Repeat that trip 12 times with two baseline copies. All three recorded
+91,592 B through frame 16 on every run. Full-trip bytes varied between
+runs but matched within each trio. The extra 88 B did not recur.
+
+For the second-grid control, veto motion before the first or second
+proposal without a peer. Use 128 probes on disjoint grids and 8,192
+on the overlap. After 24 warm frames measure 14 pairs of 1,024 frames.
+Each block allocated 0 B. On one map the A* step to the face used 4.8%
+fewer cycles and the Flow crossing used 1.5% fewer. Flow crossings with
+a disjoint or overlapping second map used 1.6% and 2.1% fewer cycles.
+Wall times varied. Several two-map interior comparisons changed sign
+with launch order. Keep the fresh multi-map lookup.
+
+The 16 full replays cover both hosts, algorithms, acquisition modes and
+weight sets. All 393,216 actor-frames matched the baseline after normalizing
+line endings on Windows and Linux in Release and ReleaseLean, including
+the [zero-step reporting difference](issue-evidence.md#crowd-recovery-and-cost).
+All 64 walkers arrived in each run. No swept disc clipped a gatepost.
+
 ### TRB-Benchmark-041 - Verify a second formation leg
 
 [TRB-Issue-175](../issue-tracker.md#trb-issue-175) needs separate proof

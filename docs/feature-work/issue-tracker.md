@@ -22,22 +22,17 @@ design work.
 Highest priority first. For ties, address simulation behavior and host
 contracts before local tooling.
 
-### TRB-Issue-182 - Large squared spacing limits can hide a dispersed group
-
-**P2, confirmed on `47a5e6d5`, Windows x64 Release.** In the
-[coordinator fixture](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs),
-join two sessions at X −100,000 and +100,000, Y and Z zero. Give both
-radius 30,000, default padding ½ and goal (0,0,300000). Preview and
-admission allow `Formation` even though the spread is 100,000 and the
-limit is 60,001. Both squares saturate. This also happens at the origin
-with a correct center.
-
-Compare squared magnitude against the padded radius squared times
-twice the member count in FixedMathSharp without narrowing either side.
-Preserve the [three-axis equality case](../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs).
-Rounding a square root upward rejects that valid boundary.
+No open issues.
 
 ## Resolved Issues
+
+### TRB-Issue-182 - Large squared spacing limits can hide a dispersed group
+
+**Fixed 2026-12-25.** Top-down and spatial groups compare
+[spacing and goal limits](done/issue-evidence.md#trb-issue-182---exact-formation-spacing)
+without rounding or saturating either square. A dispersed group keeps
+the shared goal. Reopen if preview and admission disagree, an exact
+boundary fails or a member beyond either limit gets a formation target.
 
 ### TRB-Issue-177 - Formation centers saturate far from the origin
 

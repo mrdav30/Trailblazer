@@ -20,6 +20,12 @@ adds no record version. Existing slots remain frozen. To calculate fresh
 slots, cancel the affected group's orders together, then reissue them in
 the original actor order. Upgrade lockstep peers together.
 
+Rebuild with a FixedMathSharp version that provides the three-argument
+`Vector3d.CompareMagnitudeSquared` overload. Formation checks now compare the
+spacing and goal limits before rounding squared distances. Groups at a rounding
+boundary or beyond the squared range of `Fixed64` can choose different targets.
+The same reissue procedure applies.
+
 Spatial groups now use feet consistently across late joins and profile
 changes. Ranged actors in either mode stay out of the formation center.
 A compact group can still try its offsets at the exact edge of its spread.

@@ -785,6 +785,13 @@ that spread or the group is too dispersed, the coordinator suggests
 the common goal. A top-down actor keeps its chosen cell until it needs
 a fallback or receives a new order.
 
+To check spacing, add `MovementGroupPadding` to the average member radius. Each
+member's squared distance from the center must be at most twice the member count
+times that padded radius squared. For example, two walkers of radius 1 with the
+default padding of ½ can each stand up to 3 units from the center. The
+comparison includes the exact edge even when the squared distances exceed the
+range of `Fixed64`.
+
 When two walkers approach a narrow gate, a clear line to the shared goal
 can still put a walker’s shoulder through a post if it aims off to one side.
 Spatial steering checks the shared goal first. If that direct route is clear

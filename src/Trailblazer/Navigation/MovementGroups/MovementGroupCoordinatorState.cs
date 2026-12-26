@@ -130,8 +130,7 @@ internal sealed class MovementGroupCoordinatorState
             ref center, ref averageRadius, ref count))
             return new(MovementGroupTravelMode.Individual, destination);
 
-        var limit = FixedMath.Min(averageRadius * averageRadius * count * 2, (destination - center).MagnitudeSquared);
-        var spread = new FormationSpread(center, destination, limit);
+        var spread = new FormationSpread(center, destination, averageRadius, count);
         Vector3d proposed = default;
         // No membership changes between scans. A preview contributes one
         // extra sample and can exclude a slot that is still in the group.
@@ -321,6 +320,16 @@ internal sealed class MovementGroupCoordinatorState
         bool fits = true;
         foreach (MovementGroupMember member in group.Members)
         {
+            // A failed preview has nothing to freeze. Admission still needs
+            // each new slot, but an existing offset must stay unchanged.
+            if (!fits)
+            {
+                if (preview)
+                    return false;
+                if (member.HasFormationOffset)
+                    continue;
+            }
+
             if (!allEligible && (member == previous || member.LocalOnly
                 || !IsEligibleGroupMember(member, requestedDestination, destinationMapId, minFrame)))
                 continue;
@@ -344,30 +353,40 @@ internal sealed class MovementGroupCoordinatorState
 
     private readonly struct FormationSpread
     {
-        internal readonly Vector3d Center;
-        private readonly Vector3d _goal;
-        private readonly Fixed64 _limit;
+        private enum Boundary { Spacing, GoalOffset, Both }
 
-        internal FormationSpread(Vector3d center, Vector3d goal, Fixed64 limit)
+        internal readonly Vector3d Center;
+        private readonly Vector3d _goalOrOffset;
+        private readonly Fixed64 _radius;
+        private readonly uint _scale;
+        private readonly Boundary _boundary;
+
+        internal FormationSpread(Vector3d center, Vector3d goal, Fixed64 radius, int count)
         {
             Center = center;
-            _goal = goal;
-            _limit = limit;
+            _radius = radius;
+            _scale = (uint)count * 2;
+
+            // Choose the tighter limit once. If the goal offset cannot fit,
+            // keep the original point and check both limits without clipping.
+            if (Vector3d.TrySubtract(goal, center, out _goalOrOffset))
+                _boundary = Vector3d.CompareMagnitudeSquared(_goalOrOffset, radius, _scale) < 0
+                    ? Boundary.GoalOffset : Boundary.Spacing;
+            else
+            {
+                _goalOrOffset = goal;
+                _boundary = Boundary.Both;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool Contains(Vector3d offset)
         {
-            var squared = offset.MagnitudeSquared;
-            // Keep the inclusive goal boundary. Two saturated squares alone
-            // cannot show that the leading foot has reached the shared goal.
-            return squared != Fixed64.MaxValue ? squared <= _limit : FitsWide(offset);
+            if (_boundary == Boundary.GoalOffset)
+                return Vector3d.CompareMagnitudeSquared(offset, _goalOrOffset) <= 0;
+            return Vector3d.CompareMagnitudeSquared(offset, _radius, _scale) <= 0
+                && (_boundary != Boundary.Both || Vector3d.CompareDistanceSquared(Center, _goalOrOffset, Vector3d.Zero, offset) >= 0);
         }
-
-        // Keep wide arithmetic and its scratch space out of the ordinary member scan.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private bool FitsWide(Vector3d offset) =>
-            _limit == Fixed64.MaxValue && Vector3d.CompareDistanceSquared(Center, _goal, Vector3d.Zero, offset) >= 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -303,6 +303,42 @@ A* replacements took 1,164 → 1,172 µs (34,304 B per burst). Both used
 four warm and 16 measured iterations. The small differences overlap
 control variation. Frame and destination checksums matched.
 
+### TRB-Issue-182 - Exact formation spacing
+
+First seen on `47a5e6d5`, reproduced on `e4a5bdb5` with FixedMathSharp
+`2290269`. In the [coordinator fixture](../../../tests/Trailblazer.Tests/Navigation/MovementGroups/MovementGroupCoordinator.Tests.cs),
+place two actors of radius 30,000 at X ±100,000, Y and Z zero. Request
+(0,0,300000). The center was correct, but the squared spread and squared
+limit both saturated. Preview and admission allowed formation beyond
+the 60,001-unit limit. Both now return the shared goal.
+
+- With radius 1 and default padding, (3,0,0) fits. One extra raw unit
+  on Z exceeds the limit. Rounding the components used to hide it.
+- For three actors at zero and ±(2r,r,r), the boundary is exactly
+  6r². Use padded radius r = 100,000 or 1 + 2⁻¹⁷. The latter used to
+  fail by one raw unit. FixedMathSharp compares the scaled square
+  directly, without rounding an irrational length.
+- When the goal is 2.2 billion units from the center, preserve both
+  points. Clipping the difference rejects a valid diagonal spread.
+  Ignoring the goal admits one that extends past it.
+
+**Cost.** Repeat the [formation center workload](#trb-issue-177---formation-centers-far-from-the-origin)
+on Windows x64 .NET 10 Release with 24 paired samples across opposite
+launch orders. The first exact check cost 1.8% more cycles for dispersed
+groups of 64. A failed preview can stop immediately. Admission can skip
+frozen peers after a miss while still recording new slots.
+
+| 64 actors | Before | After | Paired cycles |
+| --- | ---: | ---: | ---: |
+| Compact reapply per actor | 1,515 ns | 1,266 ns | −16.6% |
+| Dispersed reapply per actor | 851 ns | 773 ns | −9.2% |
+| Spatial gate per frame | 542 µs | 522 µs | −3.2% |
+| Top-down replacement burst | 1,130 µs | 1,100 µs | −2.5% |
+
+Warm standalone calls allocated 0 B. Median allocations stayed at
+40,448 B per 16 spatial frames and 34,304 B per top-down burst.
+The ordinary destination and frame checksums matched.
+
 ### TRB-Issue-181 - A second grid at the gate
 
 Repeat [entering the gate](#trb-issue-180---spatial-gatepost-recovery) at

@@ -291,16 +291,70 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
         Assert.Equal(new Vector3d(-450000000, 0, 0), last.Member!.FormationOffset);
     }
 
-    [Fact]
-    public void AThreeAxisOffsetExactlyAtTheSpacingLimitStillFits()
+    [Theory]
+    [InlineData(30000, 100000, 0, false)]
+    [InlineData(30000, 60001, 0, true)]
+    [InlineData(30000, 60001, 1, false)]
+    [InlineData(1, 3, 1, false)]
+    public void SpacingIncludesTheBoundaryButRejectsEvenOneExtraSquaredRawUnit(
+        int wholeRadius, int x, int rawZ, bool fits)
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var first = new MovementGroupSession { GroupId = 5 };
+        var second = new MovementGroupSession { GroupId = 5 };
+        var goal = Vector3d.Forward * 300000;
+        var radius = (Fixed64)wholeRadius;
+        var offset = new Vector3d((Fixed64)x, Fixed64.Zero, Fixed64.FromRaw(rawZ));
+        groups.UpdateTarget(first, goal, -offset, radius);
+        var preview = groups.PreviewTarget(5, -1, goal, offset, radius);
+        Assert.False(first.Member!.HasFormationOffset);
+        var admitted = groups.UpdateTarget(second, goal, offset, radius);
+
+        Assert.Equal(preview, admitted);
+        Assert.Equal(fits ? MovementGroupTravelMode.Formation : MovementGroupTravelMode.GroupIndividual, admitted.TravelMode);
+        Assert.Equal(fits ? goal + offset : goal, admitted.Destination);
+        Assert.Equal(-offset, first.Member.FormationOffset);
+        Assert.Equal(offset, second.Member!.FormationOffset);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DispersedPeersKeepTheirSlotsAndFreezeTheNewcomerOnlyOnAdmission(bool topDown)
+    {
+        var context = TestWorld.Context;
+        var groups = topDown ? context.Navigation.GetPlanarMovementGroups(context, "map")
+            : context.Navigation.MovementGroups;
+        var left = new MovementGroupSession { GroupId = 5 };
+        var right = new MovementGroupSession { GroupId = 5 };
+        var newcomer = new MovementGroupSession { GroupId = 5 };
+        var goal = Vector3d.Forward * 300000;
+        var offset = Vector3d.Right * 100000;
+        var radius = (Fixed64)30000;
+        groups.UpdateTarget(left, goal, -offset, radius);
+        groups.UpdateTarget(right, goal, offset, radius);
+
+        // The newcomer fits, but the first peer disqualifies the group.
+        var preview = groups.PreviewTarget(5, -1, goal, Vector3d.Right * 3, radius);
+        Assert.Equal(MovementGroupTravelMode.GroupIndividual, preview.TravelMode);
+        Assert.Equal(preview, groups.UpdateTarget(newcomer, goal, Vector3d.Right * 3, radius));
+        Assert.Equal(-offset, left.Member!.FormationOffset);
+        Assert.Equal(offset, right.Member!.FormationOffset);
+        Assert.Equal(Vector3d.Right * 2, newcomer.Member!.FormationOffset);
+    }
+
+    [Theory]
+    [InlineData(100000, 0)]
+    [InlineData(1, 32768)]
+    public void AThreeAxisOffsetExactlyAtTheSpacingLimitStillFits(int whole, int rawFraction)
     {
         var groups = TestWorld.Context.Navigation.MovementGroups;
         var goal = Vector3d.Forward * 300000;
-        var offset = new Vector3d(200000, 100000, 100000);
-        // Each of the three radii is 100000 after padding. Squared distance
-        // equals six times the padded radius squared, even though neither
-        // value fits in Fixed64 and the length itself is irrational.
-        var radius = (Fixed64)100000 - Fixed64.Half;
+        var padded = (Fixed64)whole + Fixed64.FromRaw(rawFraction);
+        var offset = new Vector3d(padded * 2, padded, padded);
+        // The squared distance is exactly six times the padded radius squared.
+        // One case overflows Fixed64, the other loses a raw unit if rounded early.
+        var radius = padded - Fixed64.Half;
         groups.UpdateTarget(new MovementGroupSession { GroupId = 5 }, goal, -offset, radius);
         groups.UpdateTarget(new MovementGroupSession { GroupId = 5 }, goal, Vector3d.Zero, radius);
         var third = new MovementGroupSession { GroupId = 5 };
@@ -324,6 +378,25 @@ public sealed class MovementGroupCoordinatorTests : IDisposable
         Assert.Equal(MovementGroupTravelMode.GroupIndividual, preview.TravelMode);
         Assert.Equal(goal, preview.Destination);
         Assert.Equal(preview, groups.UpdateTarget(right, goal, offset, radius));
+    }
+
+    [Theory]
+    [InlineData(1540000000, true)]
+    [InlineData(1600000000, false)]
+    public void GoalDistanceStillBoundsSpreadWhenTheDifferenceCannotFit(int component, bool fits)
+    {
+        var groups = TestWorld.Context.Navigation.MovementGroups;
+        var center = new Vector3d(-1000000000, 0, 0);
+        var goal = new Vector3d(1200000000, 0, 0);
+        var offset = new Vector3d(0, component, component);
+        var radius = (Fixed64)1200000000;
+        // Both spreads exceed Fixed64.MaxValue and fit the spacing allowance.
+        // Only the first fits the actual 2.2 billion units to the goal.
+        groups.UpdateTarget(new MovementGroupSession { GroupId = 5 }, goal, center - offset, radius);
+        var preview = groups.PreviewTarget(5, -1, goal, center + offset, radius);
+        var target = groups.UpdateTarget(new MovementGroupSession { GroupId = 5 }, goal, center + offset, radius);
+        Assert.Equal(preview, target);
+        Assert.Equal(fits ? goal + offset : goal, target.Destination);
     }
 
     [Fact]

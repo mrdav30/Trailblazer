@@ -224,7 +224,7 @@ internal sealed class NavigationAStarGuideLease
         }
     }
 
-    internal NavigationAStarQueryStatus GetSideViewStage(long generation, out NavigationAStarGuidePoint source,
+    internal NavigationAStarQueryStatus GetCurrentStage(long generation, out NavigationAStarGuidePoint source,
         out NavigationAStarGuidePoint target)
     {
         source = target = default;

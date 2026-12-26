@@ -6,6 +6,7 @@
 //=======================================================================
 
 using FixedMathSharp;
+using FixedMathSharp.Geometry;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Steering;
@@ -19,11 +20,13 @@ public partial class NavSteering
     private long _sampleGraph;
     private ulong _sampleSequence;
     private bool _rejoining;
+    private bool _returnToLeg;
 
     /// <summary>Latest guide sample failure or bounded movement result. Null until either occurs.</summary>
     /// <remarks>Success includes a safe straight retry. A failed check holds voluntary travel only.
     /// If the straight step needs local recovery on a direct leg, the next eligible sample
-    /// requests fresh guidance from the accepted foot.</remarks>
+    /// requests fresh guidance from the accepted foot. A walker blocked on an ordinary
+    /// A* leg can instead aim back at that segment on the next sample.</remarks>
     public NavigationGuideStatus? LastMovementStatus { get; private set; }
 
     private void CaptureMotion(Vector3d foot)
@@ -77,10 +80,37 @@ public partial class NavSteering
                 _shouldRequestPathThisFrame = true;
                 _pathCheckCooldown = 0;
             }
+            else if (retry == default)
+            {
+                // If the return itself failed, let the next sample try the waypoint again.
+                _returnToLeg = _sampledLeg != AStarLeg.None;
+            }
         }
         _straightHeading = default;
         _targetDirection = retry;
         return false;
+    }
+
+    /// <summary>Finds a temporary horizontal target on the current ordinary A* leg.</summary>
+    internal static bool TryReturnToLeg(Vector3d foot, in NavigationAStarGuidePoint from,
+        in NavigationAStarGuidePoint to, out Vector3d target)
+    {
+        // A transition landing has no ordinary segment back to its takeoff.
+        target = default;
+        if (from.HasTransition || to.Medium != TraversalMedium.Solid)
+            return false;
+
+        // Walking steers in XZ. Preserve the along-leg coordinate exactly on
+        // axial legs, even when a rounded segment parameter would drift into a post.
+        var start = from.Position.ToVector2d();
+        var end = to.Position.ToVector2d();
+        var current = foot.ToVector2d();
+        var closest = start.X == end.X || start.Y == end.Y
+            ? FixedBoundArea.FromMinMax(start, end).ClampPoint(current)
+            : Vector2d.ClosestPointOnLineSegment(current, start, end);
+        target = closest.ToVector3d(foot.Y);
+        // Even a sub-epsilon correction can decide clearance at a tight gate.
+        return closest != end && closest != current;
     }
 
     private NavigationGuideStatus CheckProposal(TrailblazerWorldContext context, Vector3d step, ref GuideSampleWorkMeter meter)

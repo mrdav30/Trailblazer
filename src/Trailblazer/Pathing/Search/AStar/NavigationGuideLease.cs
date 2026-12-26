@@ -49,12 +49,12 @@ public readonly struct NavigationGuideLease : IDisposable
     internal bool IsPlanarArrivalInRange(Vector2d accepted, string mapId, Fixed64 radius) =>
         _inner?.IsPlanarArrivalInRange(_generation, accepted, mapId, radius) ?? false;
 
-    internal NavigationGuideStatus GetSideViewStage(out NavigationAStarGuidePoint source,
+    internal NavigationGuideStatus GetCurrentStage(out NavigationAStarGuidePoint source,
         out NavigationAStarGuidePoint target)
     {
         source = target = default;
         return NavigationGuideStatusMapper.ToPublic(
-            _inner?.GetSideViewStage(_generation, out source, out target) ?? NavigationAStarQueryStatus.Stale);
+            _inner?.GetCurrentStage(_generation, out source, out target) ?? NavigationAStarQueryStatus.Stale);
     }
 
     internal bool TryGetNextOrdinaryPoint(out NavigationAStarGuidePoint point)

@@ -129,6 +129,12 @@ hosts observe when a guide is retained but direct travel is active.
 
 ## R3 — Rejoin a current A* route ahead
 
+[The simplified gate fix](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
+already lets a spatial walker return to its current ordinary leg after
+a blocked straight step. Preserve that local option and its cursor.
+Measure when looking farther ahead helps, including when the nearest
+return is blocked.
+
 Start with the [scheduled connector](../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Connector.cs).
 Keep moved-origin adoption tied to its exact index-zero anchor. Reuse
 its proof machinery where applicable for an already adopted route.

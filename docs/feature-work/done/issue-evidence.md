@@ -303,6 +303,56 @@ A* replacements took 1,164 → 1,172 µs (34,304 B per burst). Both used
 four warm and 16 measured iterations. The small differences overlap
 control variation. Frame and destination checksums matched.
 
+### TRB-Issue-183 - Rejoining a simplified leg
+
+Run the [64-walker gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+with A*, group 7, default forces and 64 simplification rays for 1,024
+frames. Both `c4cc1367` and `42c661e5` left one walker at a post.
+[Floor visibility reuse](benchmark-signal-evidence.md#trb-benchmark-052---reuse-guide-clearance-during-movement)
+made no difference. The zero-ray control finished in both modes.
+
+- Immediate actor 26 stopped after frame 60 at raw XZ
+  (39834423177, 20616626200), off the (5, 5) to (16, 5) segment.
+- Scheduled actor 27 stopped after frame 69 at
+  (38893721965, 26181113192). The walker had been heading straight
+  since frame 56. Actor indices start at zero.
+
+The earlier dodge cleared its one-diameter continuation check. By the
+time the walker reached the gate, the straight step toward the distant
+waypoint clipped the post. Every later sample requested that same step.
+The stationary actor's [zero threshold](../../site/guides/NavSteering.md#when-a-clear-route-is-physically-blocked)
+left the order active.
+
+The [regression](../../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+isolates the displacement with one walker. After the straight sweep
+fails, steering projects the accepted foot onto the current ordinary
+Solid leg in XZ. A temporary approach cap suppresses local shaping and
+waypoint advancement. Each return step spends the usual movement budget.
+Keep axial coordinates exact. Rounding the projection parameter on an
+11-cell leg shifted X by three raw units at X 9.0625. A second case
+leaves just 32 raw units on either side of the body. Treating a lateral
+offset of `Fixed64.Epsilon` as zero kept the shoulder outside the gate.
+The walker now takes that exact correction before moving forward.
+
+| Mode | Arrivals | Frames reporting local recovery across the crowd | Formerly held actor arrived | Last arrival |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate | 63 → 64 | 966 → 3 | 141 | 154 |
+| Scheduled | 63 → 64 | 957 → 2 | 156 | 186 |
+
+Standalone and Navigator movement agreed. No swept body intersected
+either post. With simplification disabled, all 393,216 samples across
+both hosts, A* and Flow, both acquisition modes and default or zero
+forces matched the baseline. Windows and Linux, Release and ReleaseLean,
+also matched across the 524,288 samples with simplification enabled.
+
+For cost, compare the unchanged 64-walker trips with zero simplification
+rays on Windows x64 .NET 10 Release, pinned sibling sources, tiering
+disabled. In ten paired runs split evenly by launch order, default-force
+A* used 0.72% more cycles in Immediate and 0.26% fewer in Scheduled.
+Both differences reversed sign between launch orders. Setup and trip
+allocations matched in each pair. The simplified trips do different work
+once a stranded actor resumes, so compare arrivals and holds there.
+
 ### TRB-Issue-182 - Exact formation spacing
 
 First seen on `47a5e6d5`, reproduced on `e4a5bdb5` with FixedMathSharp

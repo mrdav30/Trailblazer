@@ -216,6 +216,7 @@ public partial class NavSteering
     private void ReleaseNavigationGuidance()
     {
         ApproachTarget = null;
+        _returnToLeg = false;
         LastMovementStatus = null;
         // Repeated manual input also comes through here with no instruction to clear.
         if (PendingTransition.HasValue)

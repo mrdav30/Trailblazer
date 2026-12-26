@@ -801,12 +801,12 @@ public sealed partial class Navigator2DSupportTests
             PathAlgorithm.AStar, SideViewBudget, out var acquired).Should().Be(NavigationGuideStatus.Success);
         using var guide = acquired;
         var route = guide.RouteLease;
-        route.GetSideViewStage(out _, out _).Should().Be(NavigationGuideStatus.Success);
+        route.GetCurrentStage(out _, out _).Should().Be(NavigationGuideStatus.Success);
         guide.Dispose();
-        route.GetSideViewStage(out var source, out var target).Should().Be(NavigationGuideStatus.Stale);
+        route.GetCurrentStage(out var source, out var target).Should().Be(NavigationGuideStatus.Stale);
         source.Address.Should().Be(default(NavigationCellAddress));
         target.Address.Should().Be(default(NavigationCellAddress));
-        default(NavigationGuideLease).GetSideViewStage(out _, out _).Should().Be(NavigationGuideStatus.Stale);
+        default(NavigationGuideLease).GetCurrentStage(out _, out _).Should().Be(NavigationGuideStatus.Stale);
     }
 
     private static NavigationGuideStatus ApplySideView(Host host, bool descending = false,

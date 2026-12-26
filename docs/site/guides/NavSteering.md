@@ -324,8 +324,14 @@ For a spatial walker, the next check depends on the route.
 
 - **A\*.** After checking a dodge, steering looks back toward the sampled
   waypoint for up to one body diameter. This catches a turn into a nearby
-  gatepost even when the walker moves slowly. A distant obstacle can still
-  block a later step.
+  gatepost even when the walker moves slowly. On a long simplified leg,
+  the walker can still reach a post several steps later. If the straight
+  step is blocked, the next sample can aim back at the current segment.
+  Watch `ApproachTarget` move to a point beside the walker and then back
+  to the original waypoint. Steering checks each return step from the
+  accepted foot, without advancing the guide or adding another dodge.
+  If the return is also blocked, the next sample tries the waypoint again.
+  A physical veto alone doesn't trigger a return.
 - **Flow.** The field checks that the proposed foot stays in the selected
   passage. A displaced walker can return to an anchor before moving on.
 - **Direct travel.** The full leg can span many cells. If the straight step

@@ -17,8 +17,13 @@ namespace Trailblazer.Navigation.Steering;
 public partial class NavSteering
 {
     /// <summary>Exact foot target of the leg sampled by the latest heading, including ordinary waypoints.</summary>
-    /// <remarks>This limits approach distance. Clearance depends on the actual step. An action needs separate completion.</remarks>
+    /// <remarks>This can be a temporary return to the guide. It limits approach distance.
+    /// Clearance depends on the actual step. An action needs separate completion.</remarks>
     public Vector3d? ApproachTarget { get; private set; }
+
+    // Only an ordinary step still under the cursor can request a return.
+    private enum AStarLeg : byte { None, Waypoint, Goal }
+    private AStarLeg _sampledLeg;
 
     #region Simulation Lifecycle
 
@@ -29,6 +34,7 @@ public partial class NavSteering
     {
         ApproachTarget = null;
         LastMovementStatus = null;
+        _returnToLeg = false;
         ReleaseGroup();
 
         _stoppedFrameCount = 0;
@@ -307,11 +313,25 @@ public partial class NavSteering
                     Arrive();
                     return Vector3d.Zero;
                 }
+                if (_returnToLeg)
+                {
+                    // The ordinary step above remains authoritative. A stale pair
+                    // has no Solid target and cannot supply a replacement heading.
+                    _ = guide.GetCurrentStage(out var from, out var to);
+                    _returnToLeg = TryReturnToLeg(position, from, to, out var rejoin);
+                    if (_returnToLeg)
+                    {
+                        _rejoining = true;
+                        ApproachTarget = rejoin;
+                        targetDirection = rejoin - position;
+                        break;
+                    }
+                }
                 // Never expose an occupied anchor as a cap for the next leg or action.
                 if (targetDirection != Vector3d.Zero || attempt == 1)
                 {
                     ApproachTarget = step.Position;
-                    _ordinaryWaypoint = !IsAtFinalWaypoint(guide);
+                    _sampledLeg = IsAtFinalWaypoint(guide) ? AStarLeg.Goal : AStarLeg.Waypoint;
                     break;
                 }
                 guide.TryAdvanceStep();
@@ -385,9 +405,6 @@ public partial class NavSteering
         StopMove();
     }
 
-    // Capture the sampled step kind instead of polling the lease a second time.
-    private bool _ordinaryWaypoint;
-
     private void UpdateTargetDirection(
         ISteer vessel,
         Vector3d pathPosition,
@@ -396,7 +413,7 @@ public partial class NavSteering
         Fixed64 speed,
         out NavigationTransitionInstruction? pendingTransition)
     {
-        _ordinaryWaypoint = false;
+        _sampledLeg = AStarLeg.None;
         _lastTargetDirection = _targetDirection;
         _targetDirection = FindTargetDirection(
             pathPosition,
@@ -431,8 +448,11 @@ public partial class NavSteering
         if (TargetDirection == Vector3d.Zero)
             return;
 
-        if (_ordinaryWaypoint && ShouldAdvanceToNextWaypoint())
+        if (_sampledLeg == AStarLeg.Waypoint && ShouldAdvanceToNextWaypoint())
+        {
             _navigationGuideLease!.Value.TryAdvanceStep();
+            _sampledLeg = AStarLeg.None;
+        }
 
         if (HasNavigationGuidance)
             SetDeceleration(acceleration, speed);

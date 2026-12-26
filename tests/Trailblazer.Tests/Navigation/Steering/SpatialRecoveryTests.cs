@@ -14,6 +14,121 @@ namespace Trailblazer.Tests.Navigation.Steering;
 public sealed class SpatialRecoveryTests
 {
     [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, 1)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, -1)]
+    [InlineData(NavigationAcquisitionMode.Immediate, 1, true)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, 1, false, true)]
+    public void DisplacedWalkerRejoinsTheSameSimplifiedLegBesideAGatepost(
+        NavigationAcquisitionMode mode, int side, bool blockReturn = false, bool tight = false)
+    {
+        using var context = PathTestFactory.CreateContextWithGrid(new Vector3d(-1, -1, -1), new Vector3d(22, 3, 12));
+        context.SetFrameRate(32);
+        Assert.True(context.World.TryGetGrid(Vector3d.Zero, out var grid));
+        var map = new NavigationMapBuilder("gate", grid!.Configuration);
+        var floor = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        for (int x = 5; x <= 16; x++)
+            for (int z = 4; z <= 6; z++)
+                if (x != 10 || z == 5)
+                    map.AddCell(new VoxelIndex(x + 1, 1, z + 1), floor);
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(context, map.Build(), 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        context.LateSimulate();
+
+        var radius = tight ? Fixed64.Half - Fixed64.FromRaw(32) : Fixed64.FromFraction(3, 8);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(radius, Fixed64.One, Fixed64.Half),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var root = new Vector3d(5, 0, 5);
+        var start = root - Vector3d.Up * Fixed64.Half;
+        var goal = start + Vector3d.Right * 11;
+        // Keep the guide even when a direct shortcut would be available.
+        var query = new PathQuery(new NavigationEndpoint(start, "gate"), new NavigationEndpoint(goal, "gate"),
+            profile, policy.Key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.AStar,
+            new NavigationWorkBudget(65536, 256, 256, 4096, 4096, 0, 0, 0, 1024, 4096, 64),
+            allowTransitions: false, arrivalRadius: Fixed64.Eighth);
+        var actor = new TestNavigator(context);
+        try
+        {
+            actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, root, profile,
+                modules: NavigatorModules.Steering);
+            var steering = actor.Steering!;
+            steering.BrakingPower = (Fixed64)64;
+            steering.ConfigureAcquisitionMode(mode);
+            actor.ApplyGuidedTrekRequest(query);
+            for (int i = 0; i < 32 && !steering.HasNavigationGuidance; i++)
+                Step(root);
+            Assert.Equal(goal, steering.ApproachTarget);
+
+            // The host can displace the walker. Only a failed sweep triggers the return.
+            // In the tight case only 32 raw units fit on each side. Even a
+            // correction as small as Epsilon matters when the shoulder enters.
+            var center = root + Vector3d.Right * (tight ? Fixed64.FromFraction(4607, 1024) : Fixed64.FromFraction(65, 16));
+            var pushed = center + Vector3d.Forward * (tight ? Fixed64.Epsilon : Fixed64.Half) * side;
+            Step(pushed);
+            Assert.Equal(goal, steering.ApproachTarget);
+            Step();
+            Assert.Equal(pushed, actor.Position);
+            Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, steering.LastMovementStatus);
+
+            if (blockReturn)
+            {
+                // A second push puts the walker outside the floor. A failed return
+                // must not replace the waypoint when the host restores valid support.
+                var outside = pushed + Vector3d.Forward;
+                Step(outside);
+                Assert.Equal(center - Vector3d.Up * Fixed64.Half, steering.ApproachTarget);
+                Step(pushed);
+                Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, steering.LastMovementStatus);
+                Step();
+                Assert.Equal(goal, steering.ApproachTarget);
+                Assert.Equal(pushed, actor.Position);
+            }
+            for (int i = 0; i < 12 && actor.Position != center; i++)
+            {
+                Step();
+                Assert.Equal(NavigationGuideStatus.Success, steering.LastMovementStatus);
+                Assert.Equal(center - Vector3d.Up * Fixed64.Half, steering.ApproachTarget);
+                Assert.Equal(center.X, actor.Position.X);
+            }
+            Assert.Equal(center, actor.Position);
+            Step();
+            Assert.Equal(goal, steering.ApproachTarget);
+            Assert.Equal(start, steering.CurrentQuery!.Value.Start.Position);
+            for (int i = 0; i < 64 && !steering.IsAtDestination; i++)
+                Step();
+            Assert.True(steering.IsAtDestination);
+        }
+        finally
+        {
+            actor.Reset();
+        }
+
+        void Step(Vector3d? accepted = null)
+        {
+            context.Simulate();
+            actor.Simulate(Fixed64.Eighth);
+            actor.AcceptPosition(accepted ?? actor.RequestedFramePosition);
+            context.LateSimulate();
+        }
+    }
+
+    [Fact]
+    public void WalkingReturnUsesTheAcceptedHeightAndStopsAtTheCurrentOrdinaryLeg()
+    {
+        var start = new NavigationAStarGuidePoint(default, Vector3d.Zero, TraversalMedium.Solid);
+        var end = new NavigationAStarGuidePoint(default, new Vector3d(2, 0, 2), TraversalMedium.Solid);
+        var foot = new Vector3d(2, 1, 0);
+        Assert.True(NavSteering.TryReturnToLeg(foot, start, end, out var target));
+        Assert.Equal(new Vector3d(1, 1, 1), target);
+        Assert.False(NavSteering.TryReturnToLeg(target, start, end, out _));
+        Assert.False(NavSteering.TryReturnToLeg(foot, start, start, out _));
+        var takeoff = new NavigationAStarGuidePoint(default, Vector3d.Zero, TraversalMedium.Solid, 0);
+        Assert.False(NavSteering.TryReturnToLeg(foot, takeoff, end, out _));
+        var flight = new NavigationAStarGuidePoint(default, end.Position, TraversalMedium.Gas);
+        Assert.False(NavSteering.TryReturnToLeg(foot, start, flight, out _));
+    }
+
+    [Theory]
     [InlineData(NavigationAcquisitionMode.Immediate, null, false)]
     [InlineData(NavigationAcquisitionMode.Immediate, "annex", false)]
     [InlineData(NavigationAcquisitionMode.Scheduled, "unused", false)]

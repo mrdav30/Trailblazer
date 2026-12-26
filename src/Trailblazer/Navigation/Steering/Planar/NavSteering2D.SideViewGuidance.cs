@@ -110,7 +110,7 @@ public sealed partial class NavSteering2D
         where T : struct, IPlanarTravel
     {
         center = Pose.Center;
-        var status = guide.GetSideViewStage(out var source, out var target);
+        var status = guide.GetCurrentStage(out var source, out var target);
         if (status != NavigationGuideStatus.Success)
         {
             ApplyGuideStatus(status);

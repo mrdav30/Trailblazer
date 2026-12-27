@@ -45,7 +45,10 @@ public readonly struct NavigationWorkBudget : IEquatable<NavigationWorkBudget>
     /// <summary>Gets the maximum number of covered-voxel intervals visited.</summary>
     public int MaxCoveredVoxelIntervals { get; }
 
-    /// <summary>Gets the maximum number of path-simplification rays evaluated.</summary>
+    /// <summary>
+    /// Gets the maximum shortcut rays for spatial A* guide construction.
+    /// Zero keeps the selected steps. This does not disable steering visibility checks.
+    /// </summary>
     public int MaxSimplificationRays { get; }
 
     /// <summary>

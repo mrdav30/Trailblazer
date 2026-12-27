@@ -242,9 +242,11 @@ nodes, evaluated edges, connection legs, transition candidates and pairs, trace
 intervals, covered-volume intervals, and simplification rays. Zero disables a
 category.
 
-Budget exhaustion returns `BudgetExceeded`; fixed retained-capacity exhaustion
-returns `CapacityExceeded`. Neither silently expands storage or falls back to an
-unbounded algorithm.
+Exhausting required query work returns `BudgetExceeded`. Running out of
+fixed storage returns `CapacityExceeded`. Spatial A* can stop its optional
+[shortcut search](PathGuides.md#going-around-a-wall) and keep the rest
+of the selected route. Pass `maxSimplificationRays: 0` to the constructor
+to skip that search. Steering still checks the proposed movement.
 
 ### Sizing concurrent acquisitions
 
@@ -438,7 +440,10 @@ requests can complete in one frame when the remaining allowances permit.
 
 Spatial A* can finish a guide in the same frame that it spends its last
 simplification ray. It skips the action scan when the selected route
-has no transitions. If the remaining points are already in place, it
+has no transitions. When a straight ray hits a wall, finding a useful
+bend can take several frames. Each probe of the selected route costs
+one node credit and resumes where it left off. A candidate still costs
+a ray to verify. If the remaining points are already in place, A*
 can start collecting dependencies immediately. Moving points after a
 shortcut and copying them into the published guide still cost node
 credits. Poll after each fixed step, even with a small ray allowance.

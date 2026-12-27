@@ -5,13 +5,23 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using FixedMathSharp;
+using GridForge.Grids.Topology;
+using GridForge.Spatial;
 
 namespace Trailblazer.Pathing;
 
 /// <content>Simplifies the selected route, captures dependencies and completes the guide payload.</content>
 internal sealed partial class NavigationSurfaceAStarWork
 {
+    private enum CandidateScan : byte
+    {
+        None,
+        Detour,
+        StraightRun
+    }
+
     private void BeginSimplification()
     {
         _simplificationSourcePathOrdinal = 0;
@@ -31,6 +41,7 @@ internal sealed partial class NavigationSurfaceAStarWork
         }
         else
         {
+            _canSeekDetour = IsCardinalRoute();
             _stage = Stage.Simplify;
         }
     }
@@ -105,6 +116,8 @@ internal sealed partial class NavigationSurfaceAStarWork
             BeginRawCopy(copySuffix: true);
             return Status;
         }
+        if (_candidateScan != CandidateScan.None && !AdvanceCandidateScan(ref nodeRemaining))
+            return Status;
         if (_simplificationCandidatePathOrdinal <= _simplificationSourcePathOrdinal)
         {
             BeginRawCopy(copySuffix: false);
@@ -209,9 +222,13 @@ internal sealed partial class NavigationSurfaceAStarWork
         if (simplificationStatus != NavigationSurfaceAStarStatus.Pending)
             return Finish(simplificationStatus);
 
+        var scan = _candidateScan;
+        _candidateScan = CandidateScan.None;
         if (!accepted)
         {
             _simplificationCandidatePathOrdinal--;
+            if (rayStatus == NavigationRayStatus.Blocked && candidatePathOrdinal == _workspace.PathNodeCount - 1)
+                ConsiderDetour();
             return Status;
         }
         _workspace.GuidePoints[_simplificationWriteOrdinal++] = candidate;
@@ -219,7 +236,79 @@ internal sealed partial class NavigationSurfaceAStarWork
         _simplificationCandidatePathOrdinal = _workspace.PathNodeCount - 1;
         if (_simplificationSourcePathOrdinal + 1 >= _workspace.PathNodeCount)
             PrepareDependencyFinalization();
+        else if (scan == CandidateScan.Detour && _meter.RemainingSimplificationRays > 0)
+        {
+            // A walker within waypoint tolerance can still be beside the post.
+            // Retain the next portal and foot before attempting a longer leg.
+            BeginRawCopy(copySuffix: false);
+            _candidateScan = CandidateScan.StraightRun;
+            _candidateLowerBound = candidatePathOrdinal + 2;
+        }
         return Status;
+    }
+
+    private bool IsCardinalRoute()
+    {
+        if (_transitionPayloadWrite != 0 || _crossesMaps
+            || _workspace.PathNodes[0].Medium != TraversalMedium.Solid)
+            return false;
+
+        // A seam would change maps. An authored connection can skip cells
+        // on this same map. Neither belongs in a count of unit grid edges.
+        var map = _graph!.GetInstance(_workspace.PathNodes[0].Node.MapOrdinal).Map;
+        return map.GridBinding.Configuration.TopologyKind == GridTopologyKind.RectangularPrism
+            && _graph.ExplicitConnections.GetSourceOwnerCount(map.MapId) == 0;
+    }
+
+    private void ConsiderDetour()
+    {
+        if (_canSeekDetour && _meter.RemainingSimplificationRays > 0
+            && !IsMonotone(_simplificationSourcePathOrdinal, _workspace.PathNodeCount - 1))
+        {
+            _candidateScan = CandidateScan.Detour;
+            _candidateLowerBound = _simplificationSourcePathOrdinal + 1;
+        }
+    }
+
+    // With only cardinal edges, a suffix stops backtracking exactly when its
+    // edge count equals its Manhattan distance. Straight prefixes also form
+    // one contiguous range. Visibility is not monotone: always prove the ray.
+    private bool AdvanceCandidateScan(ref int nodes)
+    {
+        ref int low = ref _candidateLowerBound;
+        ref int high = ref _simplificationCandidatePathOrdinal;
+        while (low < high)
+        {
+            if (nodes == 0)
+                return false;
+            nodes--;
+            int mid = low + (high - low) / 2;
+            bool atOrBeyondTurn = _candidateScan == CandidateScan.Detour
+                ? IsMonotone(mid, _workspace.PathNodeCount - 1)
+                : !IsStraight(_simplificationSourcePathOrdinal, mid + 1);
+            if (atOrBeyondTurn)
+                high = mid;
+            else
+                low = mid + 1;
+        }
+        return true;
+    }
+
+    private VoxelIndex PathIndex(int ordinal) =>
+        _workspace.GuidePoints[_workspace.PathNodeGuidePointOrdinals[ordinal]].Address.Index;
+
+    private bool IsMonotone(int from, int to)
+    {
+        var a = PathIndex(from);
+        var b = PathIndex(to);
+        return Math.Abs((long)a.x - b.x) + Math.Abs((long)a.z - b.z) == to - from;
+    }
+
+    private bool IsStraight(int from, int to)
+    {
+        var a = PathIndex(from);
+        var b = PathIndex(to);
+        return a.x == b.x || a.z == b.z;
     }
 
     private bool TryMergeRayDependencies()
@@ -247,6 +336,7 @@ internal sealed partial class NavigationSurfaceAStarWork
 
     private void BeginRawCopy(bool copySuffix)
     {
+        _candidateScan = CandidateScan.None;
         _rawCopyOrdinal = _workspace.PathNodeGuidePointOrdinals[
             _simplificationSourcePathOrdinal] + 1;
         // An untouched suffix is already in place. A single raw leg must still

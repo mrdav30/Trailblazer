@@ -232,6 +232,31 @@ medium, bounded workspaces/meters, dependency ownership, endpoint allowances,
 and consumer-specific chain constraints. Public callers should use a query or
 guide so those invariants remain hidden.
 
+### Going around a wall
+
+Suppose a walker needs to pass through a gate and then turn back toward
+the destination. A straight shot hits the wall. Trying every point just
+short of the goal could use the whole shortcut allowance on the wrong
+side of that wall.
+
+On a rectangular Solid route with native steps, spatial A* can instead
+try the bend where the route starts making progress toward the goal
+without doubling back. If the shortcut works, the guide keeps the next
+crossing and the foothold beyond it. That gives a walker room to clear
+the post before taking a longer straight leg. Every shortcut still needs
+clearance for the whole body, the correct end cell and a cost no higher
+than the steps it replaces. The guide reports the original search cost.
+
+Pass `maxSimplificationRays: 0` when creating the [work budget](Pathing.md#work-budget)
+to keep the selected steps. A small positive value can shorten part of the guide.
+Any remaining steps stay usable when the shortcut allowance runs out.
+A guide can have more steps than you have rays.
+
+This bend search stays within one map and skips maps with authored
+connections and routes with actions. Flow follows a field. Top-down
+steering checks a possible next leg from the accepted pose, and side-view
+guides preserve the ordered lift, crossing and descent.
+
 ### Crossing a corner on an open floor
 
 On a level rectangular map, a walker can move diagonally through the

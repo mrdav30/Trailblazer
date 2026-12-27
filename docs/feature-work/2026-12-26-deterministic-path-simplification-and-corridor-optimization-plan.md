@@ -1,13 +1,11 @@
 # Deterministic Path Simplification and Corridor Optimization
 
-**S1–S5 measured. Finalization integrated separately.** The
-[scheduling fix](#finalization-integration) keeps the existing candidate
-order. Review the remaining corridor choices before S6.
-The [combined candidate](#how-to-reproduce-the-combined-candidate)
-cut 100 wall guides from 43,900 to 9,400 points. Check
-[open diagonals](issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
-before committing to a corridor algorithm. The candidate and corridor
-experiments remain disposable.
+**S6 integrated. Next is [S7](#s7--verify-the-whole-trip-and-hand-off).**
+[Spatial A* now targets a bend](#s6--integrate-the-winner-and-check-dimensional-parity)
+when the direct leg is blocked and the selected route doubles back.
+On the 100-walker wall, four rays per guide reduced 43,900 points to
+600 and kept all 100 search costs. Keep the [earlier experiments](#how-to-reproduce-the-combined-candidate)
+as controls for the larger crowd review.
 
 Use the [top-down dodge comparison](done/benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
 when measuring the cost of following a changed route.
@@ -856,24 +854,82 @@ builder wins the full trip.
 
 ## S6 — Integrate the winner and check dimensional parity
 
-- Start with spatial A* through public queries and guide leases. Keep
-  [shared ray callers](../site/guides/PathGuides.md#internal-direct-path-simplification)
-  working independently. Spatial Flow selects exits from a field. Verify
-  its sampling and rejoin behavior separately.
-- Review [top-down routes](../site/guides/Pathing.md#retained-top-down-guides)
-  and [side-view stages](../site/guides/Pathing.md#immediate-side-view-guides)
-  for both algorithms. Compare top-down lookahead with spatial shortcuts.
-  Preserve addressed centers, circle sweeps, capsule support, ordered lift,
-  crossing and descent, and native Gas and Liquid checks. Share policy
-  where contracts match. Document deliberate differences.
-- Keep zero rays meaningful. Prefer the existing [work budget](../site/guides/Pathing.md#work-budget).
-  Add a host choice only if measured use cases need one. Check defaults,
-  validation, cache keys, compatible followers, query records and restore.
-- Bound scans, scratch and atomic work. Preserve [scheduler fairness](../site/guides/Pathing.md#spreading-acquisition-across-fixed-frames),
-  cancellation, capacity and independent cursors. Test exact and one-below
-  limits, yielding mid-build, changing a blocker or policy before publication,
-  stale results, reset and disposal. Invalidate every decision that depends
-  on changed evidence, including rejections that affected route selection.
+### Choosing a bend
+
+Keep the first attempt at the goal. After a blocked ray, find the
+earliest foot from which the remaining route never doubles back.
+For native rectangular Solid steps, that suffix has exactly as many
+edges as the Manhattan distance between its end cells. Once true, the
+equality holds for every shorter suffix. Search that boundary by
+bisection. This says nothing about visibility.
+
+Prove the approach with the existing ray. Keep the next raw crossing
+and foot, then find the end of the following straight run. Its axis
+test works because the suffix cannot reverse. Try that leg and then
+the goal. An unsuccessful proposal can still try nearer feet.
+Each probe costs one scheduler node, can pause before reading the
+route and needs no additional buffer. Keep every completed ray's
+evidence, including a miss. Retain exact endpoint and cost checks,
+transition barriers, dependency reservations and the raw fallback.
+
+An early version only tried bends if the first miss suggested that
+testing all nearer feet would exceed the remaining address budget.
+On the small wall, raising that limit from 1,539 to 1,540 with four
+rays changed six points back to 41. Choosing by route shape removed
+that threshold and kept the gate replays identical.
+
+### Why retain a crossing
+
+Repeat the [swept wall trip](#wall-clearance-for-s6) from `4f66a67b`
+with the earlier builders on the same finalizer and corner rules.
+Use 100 cold Scheduled orders and 64 rays per order. Count holds
+outside the acquisition wait. All 100 arrived in each row.
+
+| Builder | Points | Rays | Covered addresses | Last ready | Last arrival | Holds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Farthest first | 43,900 | 6,376 | 28,149,984 | 3,662 | 5,511 | 0 |
+| Successive runs | 12,400 | 6,400 | 531,000 | 3,393 | 5,179 | 64 |
+| Runs with midpoint folding | 9,400 | 400 | 459,000 | 3,402 | 5,094 | 63 |
+| Snapped funnel | 600 | 600 | 685,800 | 3,377 | 5,075 | 59 |
+| Bend without a raw crossing | 400 | 400 | 1,003,500 | 3,289 | 4,758 | 56 |
+| Bend with one raw crossing | 600 | 400 | 1,003,200 | 3,290 | 4,749 | 0 |
+
+Only the bend variants in this table selected the full (53, 95) to
+(98, 50) diagonal on all 100 routes. Folding after the final ray
+reproduced the folded trip at four rays. The simpler bend search
+avoids a separate proof for deleting individual midpoints.
+
+A walker at about (49.20, 94.60) could enter waypoint tolerance
+beside the post. Aiming straight across from there cut into the wall.
+Keeping the portal and foot gave it room to turn. Keeping **two**
+raw crossings finished two frames earlier but spent another 252,600
+addresses and added 100 points. One crossing also had fewer total
+waiting frames. Against the original builder the first, median and
+last arrivals moved from 2,256 / 3,887.5 / 5,511 to 1,560 / 3,096 /
+4,749. The scheduler spent 827,981 node credits instead of 869,698.
+
+### Scope and controls
+
+- [Public leases](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayDetourTests.cs)
+  agree across Immediate and Scheduled, dense and sparse walls and
+  a disconnected second map. The two scheduled leases advance
+  independently. Closing the opening invalidates both.
+- [Slice checks](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.Detours.cs)
+  pause both searches, rotate the wall, block the approach and close
+  the opening mid-scan. With four rays, 185 address credits finish
+  the guide and 184 keep the unproved suffix. Zero rays keep all raw
+  steps. No change to query keys, defaults, records or host choices.
+- Keep the ordinary shortcut order across seams, on maps with authored
+  connections, on hex grids, for Gas and Liquid, and on routes with
+  actions. Retain the [corner and authored-entry controls](#decision-before-s6).
+  The route's own map changes matter. An unused second map does not.
+- Spatial Flow samples and rejoins selected exits independently.
+  Both planar algorithms keep addressed steps. Top-down steering
+  checks lookahead from accepted progress with a circle sweep.
+  Side-view retains supported lift, crossing and descent. None of
+  those contracts allows discarding steps using a spatial guide's
+  bend search. Keep the shared clearance rules with their existing
+  owners.
 
 ## S7 — Verify the whole trip and hand off
 

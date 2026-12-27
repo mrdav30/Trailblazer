@@ -48,15 +48,17 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
     private NavigationTransitionInstruction[]? _payloadTransitionInstructions;
     private NavigationSurfaceAStarStatus _resultStatus;
     private Stage _stage;
-    private int _pathWrite;
     private int _goalSeedOrdinal;
-    private int _reverseLeft;
-    private int _reverseRight;
+    private int _pathOrdinal;
     private int _pathEdgeOrdinal;
     private int _payloadWrite;
     private int _transitionPayloadWrite;
     private int _simplificationSourcePathOrdinal;
     private int _simplificationCandidatePathOrdinal;
+    private int _candidateLowerBound;
+    private CandidateScan _candidateScan;
+    private bool _crossesMaps;
+    private bool _canSeekDetour;
     private int _simplificationWriteOrdinal;
     private int _transitionBarrierScanOrdinal;
     private int _nextTransitionPathOrdinal;
@@ -286,14 +288,13 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
                 if (nodeRemaining == 0)
                     return Status;
                 nodeRemaining--;
-                _workspace.PathNodes[_pathWrite++] = _pathCursor;
+                _workspace.PathNodes[_pathOrdinal++] = _pathCursor;
                 if (_pathCursor.Equals(new NavigationMediumStateRef(
                         _query!.Start.Node,
                         _query.StartMedium)))
                 {
-                    _workspace.PathNodeCount = _pathWrite;
-                    _reverseLeft = 0;
-                    _reverseRight = _pathWrite - 1;
+                    _workspace.PathNodeCount = _pathOrdinal;
+                    _pathOrdinal = 0;
                     _stage = Stage.ReversePath;
                     continue;
                 }
@@ -302,21 +303,22 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
                     _workspace.NodeTable.GetRecord(pathSlot);
                 if (pathRecord.ParentEdgeKind == NavigationTraversalEdgeKind.Transition)
                     _transitionPayloadWrite = checked(_transitionPayloadWrite + 1);
+                _crossesMaps |= _pathCursor.Node.MapOrdinal != pathRecord.Parent.Node.MapOrdinal;
                 _pathCursor = pathRecord.Parent;
                 continue;
             }
 
             if (_stage == Stage.ReversePath)
             {
-                if (_reverseLeft < _reverseRight)
+                int right = _workspace.PathNodeCount - 1 - _pathOrdinal;
+                if (_pathOrdinal < right)
                 {
                     if (nodeRemaining == 0)
                         return Status;
                     nodeRemaining--;
-                    (_workspace.PathNodes[_reverseLeft], _workspace.PathNodes[_reverseRight]) =
-                        (_workspace.PathNodes[_reverseRight], _workspace.PathNodes[_reverseLeft]);
-                    _reverseLeft++;
-                    _reverseRight--;
+                    (_workspace.PathNodes[_pathOrdinal], _workspace.PathNodes[right]) =
+                        (_workspace.PathNodes[right], _workspace.PathNodes[_pathOrdinal]);
+                    _pathOrdinal++;
                     continue;
                 }
                 if (planar != null)

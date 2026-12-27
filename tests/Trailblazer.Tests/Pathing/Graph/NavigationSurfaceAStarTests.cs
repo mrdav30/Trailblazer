@@ -13,7 +13,7 @@ using Xunit;
 namespace Trailblazer.Tests.Pathing.Graph;
 
 [Collection("PathingCollection")]
-public sealed class NavigationSurfaceAStarTests
+public sealed partial class NavigationSurfaceAStarTests
 {
     private static readonly NavigationCell Cell = new(
         TraversalMedia.Solid,
@@ -2453,8 +2453,10 @@ public sealed class NavigationSurfaceAStarTests
         workspace.EndpointWorkspace.Dependencies.PageCount.Should().Be(pageCapacity);
     }
 
-    [Fact]
-    public void Payload_ShouldReplayAZeroWitnessExplicitPortalWithoutWitnessFeet()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public void Payload_ShouldReplayAZeroWitnessExplicitPortalWithoutWitnessFeet(int rays)
     {
         using var world = new GridWorld();
         VoxelIndex source = default;
@@ -2478,7 +2480,7 @@ public sealed class NavigationSurfaceAStarTests
             NavigationAStarExitTestHarness.RunAStar(
                 world,
                 fixture.Graph,
-                fixture.CreateQuery(source, destination, fixture.DefaultProfile));
+                CreateSimplificationQuery(fixture, source, destination, rays));
         GridCellPrism sourcePrism = GetPrism(fixture.Binding, source);
         GridCellPrism targetPrism = GetPrism(fixture.Binding, destination);
         GridCellGeometry.TryCreateNavigationPortal(

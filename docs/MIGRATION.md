@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Replay spatial A* detours
+
+Walkers can now take [shorter guides around walls](site/guides/PathGuides.md#going-around-a-wall).
+Waypoint counts, heading changes and Scheduled readiness can change.
+Upgrade lockstep peers together and replay orders that rely on specific
+waypoints or arrival frames. To keep the selected steps, pass
+`maxSimplificationRays: 0` when constructing `NavigationWorkBudget`.
+No API or saved-data changes are required.
+
 ### Replay spatial routes with authored connections
 
 A straight route can now use an [aligned connection](site/guides/NavigationMaps.md)

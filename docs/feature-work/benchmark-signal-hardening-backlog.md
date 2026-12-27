@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-056`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-057`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -19,9 +19,23 @@ correctness defects.
 
 ## Active Signals
 
-No open signals. List new signals in priority order. Break ties by likely
-savings on representative workloads, relevance to upcoming work and
-confidence in the signal.
+Highest priority first. Break ties by likely savings on representative
+workloads, relevance to upcoming work and confidence in the signal.
+
+### TRB-Benchmark-056 - Scheduled A* yields when the ray limit runs out
+
+**P1.** At `eceafde2`, the [100-agent wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#cold-wall)
+finished on frame 3,859 at 64 rays and 3,773 at 1,024. All guides stayed
+raw. At 64 rays, 86 switches to `CopyRaw` ended the frame with credits
+left. At the [gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#gate-trips),
+one ray delayed the last start to frame 61 versus 34 with zero.
+
+In [S3](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#s3--spend-rays-where-they-can-help),
+isolate the stage change with candidate order fixed. Compare spending the
+next available credit in A* with leaving the frame early. Keep the
+[scheduler's progress guard](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs),
+FIFO order and all limits. Measure readiness, worst-frame work and arrivals
+before choosing a change.
 
 ## Resolved Signals
 

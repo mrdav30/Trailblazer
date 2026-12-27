@@ -69,8 +69,8 @@ public partial class NavigatorTests
             }
             Assert.True(first.Steering!.IsAtDestination);
             Assert.True(second.Steering!.IsAtDestination);
-            // The gate pair can split after the opening. On the wider approach the
-            // diagonal offsets fail the corridor proof, so both keep the common leg.
+            // The gate pair already covers its slots at the last recheck. On the
+            // wider approach the goal enters the group spread sooner, outside that radius.
             Assert.Equal(gate ? Foot(16, 4) : goal, first.FootPosition);
             Assert.Equal(gate ? Foot(16, 6) : goal, second.FootPosition);
         }

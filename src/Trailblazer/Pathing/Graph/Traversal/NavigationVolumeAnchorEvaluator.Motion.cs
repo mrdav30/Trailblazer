@@ -5,7 +5,9 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using FixedMathSharp;
+using FixedMathSharp.Geometry;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 
@@ -46,7 +48,7 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         return meter.TryConsumeGuidePrismChecks(1)
             && CanBoundShoulders(prism, start, end, crossesPortal: false)
             && IsFloorVisible(map, index, meter, memo, worldSequence, visibilityProbes)
-            && CoversShoulders(source, prism, start, end, meter, _workspace.Dependencies)
+            && CheckShoulders(source, prism, start, end, meter, _workspace.Dependencies) == NavigationVolumeAnchorStatus.Success
             && meter.TryConsumeTraceIntervals(1);
     }
 
@@ -105,10 +107,9 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         Vector3d start, Vector3d end, NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
     {
         // The directed ray has already checked this centerline and the live grid generation.
-        // An open rectangular patch can also prove the whole shoulder sweep. A missing
-        // corner of the box alone says nothing about a round body, so retain the exact trace.
-        if (!_world.MayHaveOverlappingRegistrations && CoversMappedLeg(source, target, start, end, meter, dependencies))
-            return NavigationVolumeAnchorStatus.Success;
+        if (!_world.MayHaveOverlappingRegistrations
+            && CheckMappedLeg(source, target, start, end, meter, dependencies) is { } status)
+            return status;
         var result = EvaluateSegment(new NavigationMediumStateRef(source, TraversalMedium.Solid),
             new NavigationMediumStateRef(target, TraversalMedium.Solid), start, end, meter, dependencies, motion: true);
         return result == NavigationVolumeAnchorStatus.Unavailable && source.Equals(target)
@@ -116,14 +117,40 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
             : result;
     }
 
-    internal bool CoversMappedLeg(NavigationNodeRef source, NavigationNodeRef target, Vector3d start, Vector3d end,
+    internal NavigationVolumeAnchorStatus EvaluateOpening(NavigationNodeRef source, NavigationNodeRef target,
+        Vector3d start, Vector3d end, Vector3d firstVertex, Vector3d lastVertex,
+        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+    {
+        // The directed crossing already established a common rectangular lattice.
+        // Widen the shoulder box to include every required vertex. One pass
+        // through open neighbors can certify both the contact and the leg.
+        _graph.TryGetNodeState(source, TraversalMedium.Solid, out _, out var prism);
+        if (!_world.MayHaveOverlappingRegistrations && CanBoundShoulders(prism, start, end, crossesPortal: true))
+        {
+            var min = Vector3d.Min(Vector3d.Min(start, end), Vector3d.Min(firstVertex, lastVertex));
+            var max = Vector3d.Max(Vector3d.Max(start, end), Vector3d.Max(firstVertex, lastVertex));
+            if (CheckShoulders(source, prism, min, max, meter, dependencies) == NavigationVolumeAnchorStatus.Success)
+                return NavigationVolumeAnchorStatus.Success;
+        }
+
+        // A box can include untouched cells. Check both witnesses separately
+        // when it fails or a higher priority registration could mask either.
+        var status = EvaluateMotion(source, target, firstVertex, lastVertex, meter, dependencies);
+        return status == NavigationVolumeAnchorStatus.Success
+            ? EvaluateMotion(source, target, start, end, meter, dependencies)
+            : status;
+    }
+
+    // Null leaves the decision to the full GridForge body trace.
+    internal NavigationVolumeAnchorStatus? CheckMappedLeg(NavigationNodeRef source, NavigationNodeRef target, Vector3d start, Vector3d end,
         NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
     {
         if (source.MapOrdinal != target.MapOrdinal)
-            return false;
+            return null;
         _graph.TryGetNodeState(source, TraversalMedium.Solid, out _, out var prism);
         return CanBoundShoulders(prism, start, end, !source.Equals(target))
-            && CoversShoulders(source, prism, start, end, meter, dependencies);
+            ? CheckShoulders(source, prism, start, end, meter, dependencies, actualLeg: true)
+            : null;
     }
 
     private NavigationVolumeAnchorStatus CheckSeamShoulder(NavigationNodeRef source, Vector3d start, Vector3d end,
@@ -176,8 +203,9 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         return crossesPortal && end.Y == start.Y && overrun <= prism.PlanarInradius;
     }
 
-    private bool CoversShoulders(NavigationNodeRef source, in GridCellPrism prism, Vector3d start, Vector3d end,
-        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies)
+    private NavigationVolumeAnchorStatus? CheckShoulders(NavigationNodeRef source, in GridCellPrism prism,
+        Vector3d start, Vector3d end, NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies,
+        bool actualLeg = false)
     {
         // GridForge orders rectangular vertices from the minimum corner.
         var min = prism.GetFootprintVertex(0);
@@ -196,17 +224,46 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
                 if (x == cell.x && z == cell.z)
                     continue;
                 var index = new VoxelIndex(x, cell.y, z);
-                if (!meter.TryConsumeLookupProbes(1)
-                    || !_graph.TryGetNodeRef(source.MapOrdinal, index, out var node)
-                    || !IsShoulderPassable(map, index, node.CellSlot)
+                if (!meter.TryConsumeLookupProbes(1))
+                    return null;
+                if (!_graph.TryGetNodeRef(source.MapOrdinal, index, out var node))
+                {
+                    // The widened opening box has no single segment to test.
+                    if (!actualLeg)
+                        return null;
+                    var gap = CheckUnauthoredCell(map, index, start, end, meter);
+                    if (gap != NavigationVolumeAnchorStatus.Success)
+                        return gap;
+                    continue;
+                }
+                if (!IsShoulderPassable(map, index, node.CellSlot)
                     || !dependencies.TryRecordPage(map.MapId, node.CellSlot / NavigationSemanticPage.SlotCount))
-                    return false;
+                    return null;
                 // A higher priority grid can mask just the shoulder, even at a sparse hole.
                 if (checkVisibility && EvaluateSurfaceVisibility(map, index, meter)
                     != NavigationVolumeAnchorStatus.Success)
-                    return false;
+                    return null;
             }
-        return true;
+        return NavigationVolumeAnchorStatus.Success;
+    }
+
+    private NavigationVolumeAnchorStatus? CheckUnauthoredCell(NavigationMapInstance map, VoxelIndex index,
+        Vector3d start, Vector3d end, NavigationWorkMeter meter)
+    {
+        // A second grid may supply the missing floor. A physical hole needs
+        // GridForge's coverage evidence. Check the live generation here since
+        // authoring and live grids can share a geometry key but differ in storage.
+        if (_world.ActiveGrids.Count != 1 || !map.Map.GridBinding.TryGetCellPrism(index, out var cell)
+            || !meter.TryConsumeLookupProbes(1) || !_world.TryGetVoxel(NavigationPlanarWork.Pin(map, index), out _))
+            return null;
+
+        // The real leg already fits this rectangular layer vertically. Only
+        // strict XZ overlap with the unauthored floor can obstruct its disc.
+        Span<Vector2d> corners = stackalloc Vector2d[4];
+        cell.CopyFootprintTo(corners);
+        return FixedConvex2dRelations.IntersectsSweptUprightCapsuleStrict(
+            start.ToVector2d(), end.ToVector2d(), Fixed64.Zero, _profile.Shape.Radius, Vector2d.Zero, corners)
+            ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Success;
     }
 
     private bool IsShoulderPassable(NavigationMapInstance map, VoxelIndex index, int slot)

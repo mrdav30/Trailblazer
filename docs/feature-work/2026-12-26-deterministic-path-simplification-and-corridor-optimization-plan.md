@@ -743,10 +743,92 @@ to 1,279 million before and 1,300 to 1,329 million after. The other
 ranges overlap. Isolate changed crowd motion and guide acquisition
 under [#058](benchmark-signal-hardening-backlog.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption).
 
+### Beside a vertex
+
+With [#186](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
+the open span (53, 95) → (98, 51) takes two points instead of 179,
+still at cost 89. The center crosses two different faces near each
+corner. Count each entered cell even when the leg between faces is short.
+
+Repeat the [open corner control](#open-corner-control) against `121d7755`.
+On the 100-walker Scheduled wall at 64 rays, all arrived with no
+non-wait holds. First / median / last arrival improved from
+2,558 / 4,105 / 5,649 to 2,256 / 3,887.5 / 5,511. Last readiness
+slipped from 3,485 to 3,662. Waiting increased from 176,275 to 185,496
+actor-frames. Both runs spent 6,376 simplification rays and expanded
+727,024 nodes. More rays now continue past the first face. Scheduler
+lookups rose from 1,106,422 to 2,708,603 and frames at the limit
+from 95 to 277. Checking the vertex and leg separately had required
+3,455,251 lookups and delayed readiness to frame 3,750.
+Across the two different trips the recorder counted 3,570,960 →
+3,573,480 B in frames, including acquisition. After last readiness
+it counted 8,456 → 5,824 B. Use the [matched warm probes](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
+to isolate the cost of an individual step.
+
+For the 64-walker gate use the same eight-trip medians as #185.
+Run the two builds in baseline, candidate, candidate, baseline
+order with four trips after warmup per launch. Compare full steps
+through the last arrival. Keep instrumentation and the independent
+swept-disc check against both posts in separate replays.
+
+| Gate | Rays | First / median / last arrival | Million thread cycles | Trip ms | Frame p99 ms | Trip bytes |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Immediate A* | 1 | 78 / 143 / 157 → 79 / 137.5 / 156 | 1,010 → 924 | 281.6 → 257.7 | 3.82 → 6.33 | 269,392 → 234,512 |
+| Scheduled A* | 1 | 94 / 159 / 183 → 85 / 148 / 184 | 1,055 → 925 | 293.7 → 257.7 | 2.74 → 2.52 | 321,736 → 268,220 |
+| Immediate A* | 64 | 81 / 138 / 161 → 74 / 121 / 147 | 1,235 → 1,072 | 343.5 → 298.5 | 4.85 → 4.57 | 181,804 → 157,652 |
+| Scheduled A* | 64 | 111 / 151 / 202 → 110 / 145.5 / 175 | 1,271 → 1,112 | 354.1 → 309.9 | 3.66 → 3.48 | 233,316 → 192,696 |
+| Immediate Flow | 64 | 79 / 150 / 156 → 78 / 154.5 / 172 | 1,094 → 1,011 | 305.2 → 282.0 | 6.37 → 7.77 | 111,108 → 109,908 |
+| Scheduled Flow | 64 | 107 / 192.5 / 231 → 93 / 180 / 213 | 1,257 → 1,091 | 350.4 → 304.1 | 3.10 → 3.41 | 203,232 → 182,984 |
+
+All 64 walkers arrived in every case. At 64 rays Scheduled A*,
+waiting fell from 1,247 to 1,149 actor-frames and other holds from 49
+to 5. Immediate Flow still took 16 frames longer despite fewer holds
+(131 → 88). See [the Flow controls in R2](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
+for the effects of leaving a field near a bottleneck.
+
+In Immediate A*, frame 81 set the one-ray p99 in all eight candidate
+runs. The count traveling directly rose from 18 to 40 in that frame
+without new completed queries or allocations. The baseline rose from
+13 to 19. With 64 rays both builds finished 56 queries on frame one,
+evaluating 14,962 → 21,184 edges in 35.49 → 45.26 ms.
+
+As a control set `ConfigurePathRechecks(16, i % 16)` before submission
+in the same actor order. Immediate one-ray p99 was 3.44 → 2.74 ms.
+This changes the route and leaves initial acquisition together. At 64
+rays Immediate the first frame still took 47.61 ms. Scheduled p99 at
+64 rays went from 3.70 to 3.97 ms. Keep pacing host-controlled.
+
+#### Resolving gaps in the same grid
+
+The first version fell back to GridForge's full body trace whenever
+the shoulder box couldn't prove clearance. One-ray Immediate p99
+rose from 3.77 to 9.27 ms. At 64 rays Immediate frame one took
+62.04 ms. Scheduled spent 4.8% more trip cycles and had 85 non-wait
+holds including 77 samples that reported `BudgetExceeded`.
+
+Count calls to the body trace separately from timings. Immediate frame
+one at 64 rays needed 175 full traces. Frame 81 at one ray needed 26
+alongside 95 direct rays, including formation checks. In this gate the
+blocked cells exist in GridForge but have no navigation data. Once the
+center is proven and the shoulders fit the local rectangle, the only
+remaining question at such a cell is whether the swept disc overlaps it.
+
+Test three alternatives in the same gate. Rejecting an unavailable
+vertex early left 12 traces on frame one and 12 on frame 81. Checking
+the actual segment against the unauthored prism eliminated all of
+them. Keeping single-face clearance for optional guide replacements
+as well reduced the one-ray Immediate p99 from 6.47 to 5.73 ms across
+six trips per build. It left the 64-ray first frame above 46 ms and
+introduced a second rule for legal crossings. Skipping backward faces
+after charging each portal saved about 2 ms on that frame. Keep one
+geometry rule and revisit repeated portal work under
+[#059](benchmark-signal-hardening-backlog.md#trb-benchmark-059---repeated-work-at-open-spatial-corners).
+
 ### Decision before S6
 
-Investigate the [near-vertex failure](issue-tracker.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
-before judging non-diagonal shortcuts.
+Check [distinct crossings at the precision limit](issue-tracker.md#trb-issue-188---distinct-crossings-can-lose-the-interval-between-faces)
+before judging shortcuts near an exact diagonal. Keep both the 45 by 44
+and exact 45 by 45 spans as open controls.
 
 Repeat the control, snapped funnel and successive runs with the same
 integrated finalizer, [swept wall check](#wall-clearance-for-s6) and

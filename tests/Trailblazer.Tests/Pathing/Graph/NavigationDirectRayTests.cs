@@ -903,27 +903,35 @@ public sealed partial class NavigationDirectRayTests
             new NavigationAreaPolicyKey("direct", 1),
             new[] { new NavigationAreaRule(true, Fixed64.Zero) });
 
-        internal Scene(bool sparse = false, int wallKind = 0, int wallX = 3, int endZ = 10, int maxX = 11)
+        internal Scene(bool sparse = false, int wallKind = 0, int wallX = 3, int endZ = 10, int maxX = 11,
+            int maxZ = 11, Fixed64? cellWidth = null, VoxelIndex? unauthored = null)
         {
             var world = new GridWorld();
             Context = TrailblazerWorldContext.Attach(world, takeOwnership: true);
-            var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(maxX, 0, 11),
+            var width = cellWidth ?? Fixed64.One;
+            var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(width * (Fixed64)maxX, Fixed64.Zero, (Fixed64)maxZ),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
+                topologyMetrics: GridTopologyMetrics.Rectangular(width, Fixed64.One, Fixed64.One),
                 storageKind: sparse ? GridStorageKind.Sparse : GridStorageKind.Dense);
             var indexes = new List<VoxelIndex>();
             for (int x = 0; x <= maxX; x++)
-                for (int z = 0; z < 12; z++)
-                    if (wallKind != 3 || x != wallX || z == 11)
+                for (int z = 0; z <= maxZ; z++)
+                    if ((wallKind != 3 || x != wallX || z == 11) && (!sparse || new VoxelIndex(x, 0, z) != unauthored))
                         indexes.Add(new VoxelIndex(x, 0, z));
             world.TryAddGrid(configuration, indexes.ToArray(), out ushort gridIndex).Should().BeTrue();
             Grid = world.ActiveGrids[gridIndex];
+            // Equal geometry can bind a dense authoring descriptor to a live sparse grid.
+            if (sparse && unauthored.HasValue)
+                configuration = new GridConfiguration(configuration.BoundsMin, configuration.BoundsMax,
+                    configuration.ScanCellSize, configuration.TopologyKind, configuration.TopologyMetrics);
             configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
             var builder = new NavigationMapBuilder("direct", binding);
             for (int x = 0; x <= maxX; x++)
-                for (int z = 0; z < 12; z++)
+                for (int z = 0; z <= maxZ; z++)
                 {
                     var index = new VoxelIndex(x, 0, z);
+                    if (index == unauthored)
+                        continue;
                     bool wall = x == wallX && (z < 11 || wallKind == 7);
                     builder.AddCell(index, new NavigationCell(
                         wallKind == 6 || wall && wallKind is 4 or 7 ? TraversalMedia.Gas : TraversalMedia.Solid,

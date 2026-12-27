@@ -194,6 +194,15 @@ public partial class NavSteering
             ScheduleNextPeriodicPathRecheck();
             return;
         }
+        // A guide leads to the common goal. A direct leg can lead to an offset.
+        // Within one body radius, prefer finishing either leg over reversing
+        // for a new formation target. Reprove it under the usual budget.
+        var active = wasDirect ? _destination : _requestedDestination;
+        if (preferredTarget != active && (wasDirect || HasNavigationGuidance)
+            && Vector3d.CompareDistanceSquared(position, active, Vector3d.Zero,
+                new Vector3d(query.Agent.Shape.Radius, Fixed64.Zero, Fixed64.Zero)) <= 0)
+            preferredTarget = active;
+
         // A shortcut is optional while a guide is working. Wait for the body
         // to clear the face before giving up its next waypoint in a crowd.
         NavigationRayStatus status = ResolveContext().Guides.TryGetDirectHeading(

@@ -4,6 +4,77 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-186 - An open ray past a rectangular vertex still fails
+
+**Reproduction (Windows x64 Release, GridForge `4173835e`).** On the
+[open floor from #185](#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner),
+use (53, 95) → (98, 51). At X = 53½ the center is only 1/90 unit
+from the next face. The quarter-radius disc fits the floor, but a
+single portal treats the adjoining face as a wall. On `8ceae464`
+and `121d7755`, direct visibility returned `Blocked` and one-ray A*
+kept 179 points at cost 89. The first four evaluated edges ended
+the attempt after 91 lookups.
+
+**Correction.** Keep the two directed face crossings and the short
+intermediate leg. Check each end of the face against the original
+segment with FixedMathSharp. Strict overlap needs all four cells
+around that vertex. Combine their clearance with the actual leg in
+one bounded rectangle when possible. A conservative box miss or
+overlapping registration still requires the separate proofs. Keep
+ordinary sweeps for bodies wider than the narrow dimension of a cell.
+Only the center's route accrues entry costs.
+
+**Regression checks.** Run the [ray tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayCornerTests.cs)
+with `--filter FullyQualifiedName~NavigationDirectRayTests`. The
+45 by 44 route now succeeds both ways and simplifies to two points at
+cost 89. The original movement check also accepted a one-raw-unit intrusion
+in the grazing test. The new check accepts tangency and rejects the
+intrusion in both directions. Check clearance at both ends of a face,
+a masked shoulder, the incoming face at the goal, directed entry costs
+and the last lookup credit.
+
+**Avoiding a second trace.** A box around a swept disc may include
+an unauthored cell outside the actual path. For a bounded leg on
+one grid, check the live voxel after the map lookup. A present voxel
+without navigation data blocks only on strict overlap with the disc.
+Use FixedMathSharp's swept capsule with zero axis length. Keep
+physical holes, map edges, multiple registrations and the widened
+box on the original fallback. A map descriptor alone cannot prove
+that an unauthored voxel physically exists.
+
+**Formation recheck.** Earlier shortcuts changed the approach to the
+[#175 gate](../../../tests/Trailblazer.Tests/Navigation/Navigator/Navigator.Formation.Tests.cs).
+On frame 82 the walkers were 0.083 units from their offsets. The group
+now surrounded the common goal and redirected both walkers to it.
+Preserve an active offset within one body radius as a candidate for
+fresh proof. The original gate and wider approach keep their respective
+endpoints. In [standalone steering](../../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs),
+add or remove the peer and recheck at radius ⅛ and one raw unit
+farther out. At the boundary keep the current endpoint. Outside it
+consider the new target. Neither case grants arrival. The reverse
+case caught a walker turning away from the shared goal to pick up
+a newly eligible offset. Test it from both direct and guided travel.
+
+**Warm probes.** Repeat the [#185 batches](#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+against `121d7755`. Per-call medians on Windows Release, CPU 6, again
+gave 0 B allocated and a 48 B chain record. The 45 by 44 ray now
+completes 90 intervals, 356 edge evaluations and 414 lookups. Its
+baseline stopped on the first crossing. Compare successful controls
+and [full trips](../2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+before attributing the difference to the geometry check.
+
+| Probe | Median thread cycles | Median µs |
+| --- | ---: | ---: |
+| Interior step | 1,968 → 2,006 | 0.55 → 0.56 |
+| Single face | 44,148 → 44,996 | 12.30 → 12.55 |
+| Corner step, end Z −1 raw unit | 63,970 → 62,917 | 17.84 → 17.52 |
+| Exact corner step | 90,962 → 90,731 | 25.43 → 25.39 |
+| Corner step, end Z +1 raw unit | 62,376 → 62,629 | 17.37 → 17.48 |
+| Short diagonal | 87,298 → 88,612 | 24.35 → 24.69 |
+| Long diagonal | 4,443,942 → 4,543,002 | 1,238.30 → 1,265.33 |
+| Axis control | 1,338,393 → 1,350,465 | 372.57 → 375.76 |
+| End (98, 51), blocked → clear | 253,332 → 2,849,607 | 70.61 → 793.47 |
+
 ### TRB-Issue-185 - Spatial movement rejects an open four-cell corner
 
 **Originally reproduced on `eceafde2` (Windows x64 Release, GridForge `4173835e`).**

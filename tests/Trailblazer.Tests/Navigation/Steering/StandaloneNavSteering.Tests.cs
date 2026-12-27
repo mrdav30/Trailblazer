@@ -542,6 +542,70 @@ public sealed class StandaloneNavSteeringTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    [InlineData(false, 1)]
+    [InlineData(false, 0, true)]
+    public void FormationRecheckPrefersTheActiveEndpointWithinOneRadius(bool leaving, int extraRaw, bool guided = false)
+    {
+        using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var lane, neutral: !guided);
+        var offset = Vector3d.Right * Fixed64.Quarter;
+        var shape = new KinematicBodyShape(Fixed64.One / 8, Fixed64.One, Fixed64.Half);
+        var profile = new NavigationAgentProfile(shape, default, default, TraversalMedia.Solid, TraversalCapability.None);
+        var route = lane.WithAgentAndStartState(profile, lane.Start.Position, TraversalMedium.Solid, "acquisition");
+        var peerRoute = route.WithStartState(route.Start.Position + offset * 2, TraversalMedium.Solid);
+        var owner = new Vehicle(route);
+        var other = new Vehicle(peerRoute) { GlobalId = new Guid(2, 0, 0, new byte[8]) };
+        var steering = new NavSteering(context) { WaypointTolerance = Fixed64.Zero, CanPathfind = !leaving };
+        var peer = new NavSteering(context);
+        try
+        {
+            steering.ConfigurePathRechecks(1);
+            steering.ApplyGuidedTrekRequest(route, owner, TraversalMedium.Solid, groupId: 9);
+            if (leaving)
+                peer.ApplyGuidedTrekRequest(peerRoute, other, TraversalMedium.Solid, groupId: 9);
+            context.Simulate();
+            if (leaving)
+                peer.PrewarmMovementGroup(other);
+            steering.Simulate(owner, out _);
+            context.LateSimulate();
+            var slot = route.End.Position - offset;
+            var active = leaving ? slot : route.End.Position;
+            if (guided)
+                Assert.True(steering.HasNavigationGuidance);
+            else
+                Assert.Equal(active, steering.ApproachTarget);
+
+            // Joining freezes a slot behind the approaching actor. Leaving
+            // requests the common goal again. Neither change grants arrival.
+            if (leaving)
+                peer.StopMove();
+            else
+                peer.ApplyGuidedTrekRequest(peerRoute, other, TraversalMedium.Solid, groupId: 9);
+            owner.Position = active + Vector3d.Up * shape.RootToFootOffsetY
+                - Vector3d.Right * (shape.Radius + Fixed64.FromRaw(extraRaw));
+            context.Simulate();
+            if (!leaving)
+            {
+                other.Position = route.End.Position - offset / 4 + Vector3d.Up * shape.RootToFootOffsetY;
+                peer.PrewarmMovementGroup(other);
+            }
+            steering.Simulate(owner, out _);
+            context.LateSimulate();
+            Assert.True(steering.HasLineOfSightPath);
+            Assert.False(steering.IsAtDestination);
+            var changed = leaving ? route.End.Position : slot;
+            Assert.Equal(extraRaw == 0 ? active : changed, steering.ApproachTarget);
+        }
+        finally
+        {
+            steering.StopMove();
+            peer.StopMove();
+        }
+    }
+
     private sealed class FormationObserver(TrailblazerWorldContext context) : NavSteering(context)
     {
         public Vector3d? Preferred { get; private set; }

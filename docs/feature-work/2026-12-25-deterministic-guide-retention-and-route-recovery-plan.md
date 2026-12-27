@@ -102,6 +102,46 @@ a narrow gate, a moving crowd, a persistent wall and repeated vetoes.
 Measure accepted progress, reversals, extra distance, switches, stalls
 and time to arrival. Visibility alone says nothing about future traffic.
 
+### Flow at the gate after #186
+
+Repeat the [64-walker gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+using Flow and the default spatial weights. Compare `121d7755` with
+#186. For the last column, skip the periodic visibility switch only
+while steering has guidance. Keep initial direct travel, reacquisition
+and every step check. This diagnostic also removes opportunities to
+adopt a formation slot. Record those separately in R2.
+
+| Immediate Flow | Last arrival before | After | Staying on the guide |
+| --- | ---: | ---: | ---: |
+| Gate at Z = 5 | 156 | 172 | 155 |
+| Shift only the opening to Z = 6 | 163 | 181 | 162 |
+| Assign starts in reverse order | 171 | 189 | 155 |
+| Both changes | 195 | 159 | 164 |
+
+On the first layout, walker 22 (zero-based) is heading directly for
+(16, 5) but reaches (9.122, 3.848) beside the lower post. Both builds
+hold on frame 30. The new check recognizes the obstruction immediately
+and heads back toward (9, 4) on frame 31. The old check exhausts its
+budget and starts back on frame 32. Forcing a full trace for movement
+restores the original last arrival but also restores 11 budget holds.
+
+Across all walkers the sum of first frames reaching X ≥ 10 rises from
+4,769 to 5,242. They recover 193 actor-frames after crossing. Before
+X = 10, walkers lose direct legs 72 times, up from 53. Guided steps
+toward decreasing X rise from 222 to 370.
+Keeping the field reduces those counts to 6 and 34, and cuts travel
+from 1,075 to 916 units. Scheduled last arrival goes from 231 to 213
+with #186 and to 211 with the field kept.
+
+With all weights zero both builds reach X ≥ 10 on identical frames
+and finish on 153. Removing formation offsets alone finishes on 170.
+Checking a body diameter back toward the direct target after each
+dodge finishes on 158 but slips to 214 with reversed starts. Limiting
+the combined local force to the path direction's magnitude takes 304
+frames. Don't tune weights or suppress all shortcuts for one gate.
+
+### Compare shortcut policies
+
 [TRB-Benchmark-052](done/benchmark-signal-evidence.md#trb-benchmark-052---reuse-guide-clearance-during-movement)
 found that steps on guided and direct legs can share a current floor
 visibility check. Both still need the actual stride from the accepted

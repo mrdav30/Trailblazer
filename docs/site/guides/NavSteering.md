@@ -522,9 +522,9 @@ a face and can take a shortcut on a later visibility check once its
 footprint fits in one cell. This helps a crowd follow its waypoints
 through a narrow gate.
 
-A straight leg can cross an [open four-cell corner](PathGuides.md#crossing-a-corner-on-an-open-floor).
-Both side cells must be usable. A blocked side still prevents cutting
-the corner, even if the cell beyond it is clear.
+A straight leg can pass near or through an [open four-cell corner](PathGuides.md#crossing-a-corner-on-an-open-floor).
+The whole body must fit. A narrow walker can sometimes pass a blocked
+side cell where a wider walker needs a detour.
 
 Allow enough work for neighboring cells and for both legs if you request
 a [formation offset](#check-what-the-route-guarantees). A long direct check
@@ -817,6 +817,14 @@ Spatial steering checks the shared goal first. If that direct route is clear
 and cost-neutral, it spends the remaining ray budget checking the walker’s
 formation position from the same foot. A blocked, costly or unaffordable
 offset keeps the shared goal. Stale evidence invalidates both checks.
+
+Within one body radius of the current endpoint, spatial steering
+prefers to finish the leg. This works in both directions. A walker
+approaching its slot won't turn back just because the group now
+suggests the shared goal. A walker about to reach the shared goal
+won't turn back for a newly available slot either. The next check
+still has to prove the goal and any preferred offset. The radius
+doesn't count as arrival.
 
 Read `ApproachTarget` for the current leg. `CurrentQuery` keeps the original
 order. A new offset waits for the next visibility check. Leaving a group

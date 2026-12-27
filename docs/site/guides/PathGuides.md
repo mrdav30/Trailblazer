@@ -245,6 +245,12 @@ cost counts even though the walker spends no distance there. Direct
 steering requires a cost-neutral route. A* keeps the original route if
 the shortcut would cost more.
 
+If the walker passes **beside** that point, the center crosses one
+face before the other. A cell the center enters for even a short
+distance counts toward travel cost. A cell touched only by the
+walker’s shoulder must allow passage, but adds no entry cost.
+The walker can graze a blocked corner as long as the body stays outside.
+
 ## Related guides
 
 - [Pathing](Pathing.md)

@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-188`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-189`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,20 +22,20 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-186 - An open ray past a rectangular vertex still fails
+### TRB-Issue-188 - Distinct crossings can lose the interval between faces
 
-**P1, reproduced on `8ceae464` (Windows x64 Release, GridForge `4173835e`).**
-Use the [open floor from #185](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner).
-From (53, 95) change the end from (98, 50) to (98, 51). The disc still
-fits along the entire straight line. Both before and after #185,
-`TryGetDirectHeading` reports `Blocked` and one-ray A* retains 179 points
-at cost 89. The 45 by 44 span crosses separate faces, so no exact
-vertex qualifies.
+**P1, reproduced on `121d7755` (Windows x64 Release).** On the
+[#185 floor](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner),
+trace from (1, 1) to (2, 2) with radius ¼. Shift only the end Z by ±1
+or ±2 raw units. Before and after #186, direct visibility is `Blocked`
+and motion returns `LocalRecoveryRequired`. With no shift both succeed.
+At ±4 and ±8, both succeed after #186. A shorter step with the same
+±1 perturbation also succeeds.
 
-Trace the first rejected portal. Test a full sweep across successive
-open faces with a positive-length side leg. Preserve directed costs,
-masked and missing neighbors, and destination fit. Keep exact vertex
-tests free of tolerances.
+Compare the outward portal bounds with the intermediate trace interval.
+Prove which face came first before materializing the contact. Test
+reversal, paid sides, blocked shoulders and one-credit-short budgets.
+Never collapse distinct crossings into the exact vertex tie.
 
 ### TRB-Issue-187 - Rounding rejects an aligned authored entry
 
@@ -54,6 +54,15 @@ impact, and test ordering anchors on the original ray against exact
 face bounds. Keep off-line, reversed and clipped entries blocked.
 
 ## Resolved Issues
+
+### TRB-Issue-186 - An open ray past a rectangular vertex still fails
+
+**Fixed 2026-12-27.** [Two adjacent faces](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
+can share clearance while retaining both directed crossings. The 45 by
+44 span now clears both ways and one-ray A* reduces 179 points to two
+at cost 89. Reopen if a positive-length intermediate leg loses a charge,
+admits a blocked shoulder or rejects a clear crossing. Track intervals
+lost to rounding separately in [#188](#trb-issue-188---distinct-crossings-can-lose-the-interval-between-faces).
 
 ### TRB-Issue-185 - Spatial movement rejects an open four-cell corner
 

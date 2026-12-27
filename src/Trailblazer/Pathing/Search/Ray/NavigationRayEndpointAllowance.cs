@@ -15,6 +15,6 @@ internal enum NavigationRayEndpointAllowance : byte
     DestinationSuffix,
     // Both feet must be covered. The moving body may straddle several open cells.
     Motion,
-    // Direct visibility may start astride an open face. Portals still require the full radius.
+    // Direct visibility may start astride an open face. The full body must clear the route.
     DirectStart
 }

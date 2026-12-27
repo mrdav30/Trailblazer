@@ -41,6 +41,14 @@ improved by six frames while the last arrival slipped by 16. Separate
 the extra 4.6% trip cycles and 7,132 B from the cost of individual
 rays. Check Immediate frame p99 as well.
 
+After [#186](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex),
+isolate frame 81 of Immediate A* at one ray. Frame p99 rose from 3.82
+to 6.33 ms as the direct count climbed from 18 to 40. Staggered
+rechecks brought it to 2.74 ms. At 64 rays Scheduled A* now uses
+12.5% fewer trip cycles. Flow p99 rose in both modes despite lower
+trip cycles. Compare the work on Immediate frame 17 against
+[keeping the field through the gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186).
+
 ### TRB-Benchmark-059 - Repeated work at open spatial corners
 
 **P2.** After [#185](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
@@ -57,6 +65,16 @@ portal endpoint in the existing marker and sharing identical work
 within one crossing. Preserve exact ordering, metering, dependencies
 and the 48-byte record. Compare matched successful steps, failed rays
 and complete gate and wall trips.
+
+Use [#186](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+to separate rays that now continue from repeated checks along one
+ray. Even after combining the vertex and leg checks, the wall took
+177 more frames to finish acquisition. Immediate gate frame one at
+64 rays rose from 35.49 to 45.26 ms for the same 56 completed queries.
+Count repeated probes of the same incident cells before retaining any
+evidence. Keep the
+[axis control](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
+in the comparison.
 
 ## Resolved Signals
 

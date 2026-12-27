@@ -22,23 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-057 - Wall guard rejects clear corner passes
-
-**P2, fixture reliability.** In the [extended wall trip](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#check-the-actual-trips)
-at `cff22c47` with runs plus folding and 64 rays, the
-[guard](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
-stopped at frame 1,339 for actor 0. It treats the expanded corner square
-as solid. Replay the XZ step from (211004594783, 406709270676)
-to (211539800824, 406751518395) in raw units against the wall at
-X 49½–50½ through Z 94½. Radius ¼.
-
-Across 197 candidate segments, 137 endpoints triggered the square test.
-The minimum swept center distance was 0.250243. Split each segment
-where it crosses a face coordinate and minimize squared distance on
-each interval, including endpoints. Before S6 wall comparisons, use a
-body-aware check outside timed frames. Cover tangency, a one-raw-unit
-intrusion and a sweep with clear endpoints. Keep all occupancy checks.
-
 ### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
 
 **P2.** Against `29cb4493`, the [one-ray Scheduled gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#why-the-one-ray-gate-costs-more)
@@ -57,6 +40,16 @@ total cycles before changing any defaults.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-057 - Wall guard rejects clear corner passes
+
+**Resolved locally (P2, fixture reliability).** The [guard](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+now sweeps the disc over the full committed step. At `cff22c47` with
+runs plus folding and 64 rays, actor 0 stopped the old check at frame
+1,339. Its raw XZ step from (211004594783, 406709270676) to
+(211539800824, 406751518395) cleared the wall at X 49½–50½ through
+Z 94½ with radius ¼. [All 100 arrived by frame 5,434](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#wall-clearance-for-s6).
+Reopen if tangency fails or an interior crossing passes.
 
 ### TRB-Benchmark-056 - Scheduled A* yields when the ray limit runs out
 

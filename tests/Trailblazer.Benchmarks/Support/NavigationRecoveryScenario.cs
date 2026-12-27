@@ -4,6 +4,7 @@ using System.Diagnostics;
 using Chronicler.Diagnostics;
 using Chronicler.Serialization;
 using FixedMathSharp;
+using FixedMathSharp.Geometry;
 using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
@@ -19,6 +20,8 @@ internal sealed class NavigationRecoveryScenario : IDisposable
 {
     private const string MapId = "guided-frame";
     private const int MaximumFrames = 10_000;
+    private const int WallColumn = 50;
+    private const int FirstOpenRow = 95;
     private readonly BenchmarkPathFixture _fixture = new();
     private readonly BenchmarkNavigator[] _agents;
     private readonly PathQuery[] _queries;
@@ -216,7 +219,7 @@ internal sealed class NavigationRecoveryScenario : IDisposable
         var builder = new NavigationMapBuilder(MapId, binding);
         for (int x = 0; x < 100; x++)
             for (int z = 0; z < 100; z++)
-                if (x != 50 || z >= 95)
+                if (x != WallColumn || z >= FirstOpenRow)
                     builder.AddCell(new VoxelIndex(x, 0, z), cell);
         NavigationMap map = builder.Build();
         var publication = new NavigationMapCommitOperation(new PreparedNavigationMap(map, 1),
@@ -466,6 +469,27 @@ internal sealed class NavigationRecoveryScenario : IDisposable
         }
     }
 
+    private static bool OverlapsWall(Vector3d from, Vector3d to, Fixed64 radius)
+    {
+        Fixed64 left = (Fixed64)WallColumn - Fixed64.Half;
+        Fixed64 right = (Fixed64)WallColumn + Fixed64.Half;
+        Fixed64 top = (Fixed64)FirstOpenRow - Fixed64.Half;
+        // An expanded rectangle can rule out a whole step, but its square corners
+        // cannot prove that a circular footprint actually entered the wall.
+        if (FixedMath.Max(from.X, to.X) + radius <= left
+            || FixedMath.Min(from.X, to.X) - radius >= right
+            || FixedMath.Min(from.Z, to.Z) - radius >= top)
+            return false;
+
+        ReadOnlySpan<Vector2d> wall = stackalloc Vector2d[]
+        {
+            new(left, -Fixed64.Half), new(right, -Fixed64.Half), new(right, top), new(left, top)
+        };
+        // A zero-length capsule axis gives the walker's XZ disc. Tangency is legal.
+        return FixedConvex2dRelations.IntersectsSweptUprightCapsuleStrict(
+            from.ToVector2d(), to.ToVector2d(), Fixed64.Zero, radius, Vector2d.Zero, wall);
+    }
+
     private void ValidateFrame(int frame, bool recordReadiness)
     {
         _ready = 0;
@@ -486,9 +510,7 @@ internal sealed class NavigationRecoveryScenario : IDisposable
                 || agent.FootPosition.X + agent.Radius >= (Fixed64)99 + Fixed64.Half
                 || agent.FootPosition.Z - agent.Radius <= -Fixed64.Half
                 || agent.FootPosition.Z + agent.Radius >= (Fixed64)99 + Fixed64.Half
-                || agent.FootPosition.Z - agent.Radius < (Fixed64)94 + Fixed64.Half
-                    && agent.FootPosition.X + agent.Radius > (Fixed64)49 + Fixed64.Half
-                    && agent.FootPosition.X - agent.Radius < (Fixed64)50 + Fixed64.Half,
+                || OverlapsWall(agent.LastPosition, agent.FootPosition, agent.Radius),
                 $"Recovery committed cell/body invalid at frame {frame}, agent {i}.");
             int occupancy = 0;
             foreach (WorldVoxelIndex index in GridOccupantManager.GetOccupiedIndices(_fixture.World, agent))

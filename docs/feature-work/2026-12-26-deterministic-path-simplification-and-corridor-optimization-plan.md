@@ -622,13 +622,34 @@ arrival but moved Immediate gate arrival from 154 to 162 and repaths
 from two to eight. Check both populations. A smaller guide alone cannot
 predict when the last walker will arrive.
 
-The original wall guard rejected some approaches inside the expanded
-corner square. In a separate disposable replay, keep the committed-cell,
-occupancy and world checks. Verify the swept disc against the actual
-rectangle with exact rational arithmetic for each potential contact.
+### Wall clearance for S6
+
 [TRB-Benchmark-057](benchmark-signal-hardening-backlog.md#trb-benchmark-057---wall-guard-rejects-clear-corner-passes)
-records the false positives. The tracked benchmark still measures
-readiness.
+replaced the square corner test with FixedMathSharp's strict sweep of
+the current disc against the wall. The [recovery benchmark](../benchmarking.md#navigator-acquisition-and-recovery-episodes)
+checks every committed step outside the frame timer and still stops at
+readiness. Extend it to arrival only for the trip comparison above.
+
+In the 64-ray runs-plus-folding replay, the old guard would reject 137
+of 197 nearby segments. The closest center stayed 0.250243 units from the
+wall with a radius of 0.25. To check independently, split the segment
+at each wall face coordinate. Minimize squared distance to the rectangle
+on each interval using exact fractions, including both endpoints.
+The sweep agreed on all 581 nearby segments from the original, halving,
+successive runs and combined trips. All four replays matched their
+previous frame hashes and arrival records.
+
+For a boundary check, start at (−r, r/2) and finish at (0, 5r/4)
+relative to the upper left corner in XZ, with r = ¼. This grazes the
+corner two fifths of the way through the step. Lowering both Z values
+by one raw unit must fail even though both endpoints remain clear.
+Both profiles matched the independent calculation on 36 boundary cases
+and 8,000 generated sweeps in addition to the recorded segments.
+
+With the integrated finalizer at `aab470f5` and 64 rays, the first
+walker arrived on frame 2,558, the median was 4,105 and the last of
+100 arrived on frame 5,649. The group accumulated 176,275 waiting
+frames and zero other holds.
 
 ### CPU and frame cost
 
@@ -675,8 +696,8 @@ creation, movement and recovery.
 
 ### Decision before S6
 
-Use the integrated finalizer as the control. Fix the wall guard for
-comparisons and reproduce the open-corner defect with both clear and
+Use the integrated finalizer and [swept wall check](#wall-clearance-for-s6)
+as the control. Reproduce the open-corner defect with both clear and
 blocked neighbors.
 If exact shared crossings become provable, repeat the snapped funnel and
 successive runs on that same foundation. The wall route ends in a

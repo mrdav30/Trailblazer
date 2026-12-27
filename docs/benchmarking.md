@@ -577,6 +577,12 @@ movement, and complete position/velocity/readiness replay are validated outside
 the nested timer. Failure/censor records are exported before failing acceptance.
 No cancellations are issued by these five immediate-mode workloads.
 
+The wall check sweeps the walker's current circular footprint along the
+entire committed XZ step, including stationary frames. A walker may graze
+the wall or round its corner. A step that cuts through the wall fails
+even if both ends are clear. This check runs after the frame timer, along
+with the committed-cell and occupancy checks.
+
 The ordinary 15-case arms preconfigure scheduler retention for the population:
 100/500 requests and `max(65536, agents * 512)` descriptor bytes (65536/256000),
 compared with the runtime default of eight requests. Existing default counted

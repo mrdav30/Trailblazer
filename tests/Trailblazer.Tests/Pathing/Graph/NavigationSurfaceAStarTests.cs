@@ -219,11 +219,11 @@ public sealed class NavigationSurfaceAStarTests
         AssertStaleEpochTransition(search =>
         {
             int nodeRemaining = 7;
+            int lookupRemaining = 5;
             search.AdvanceSimplification(
-                    NavigationSurfaceAStarStatus.Stale,
-                    ref nodeRemaining)
-                .Should().Be(NavigationSurfaceAStarStatus.Stale);
+                NavigationSurfaceAStarStatus.Stale, ref nodeRemaining, ref lookupRemaining);
             nodeRemaining.Should().Be(7);
+            lookupRemaining.Should().Be(5);
         });
         AssertStaleEpochTransition(search =>
             search.PrepareDependencyFinalization(NavigationSurfaceAStarStatus.Stale));
@@ -1248,6 +1248,9 @@ public sealed class NavigationSurfaceAStarTests
         workspace.GuidePointCount.Should().Be(raw.Payload!.GuidePoints.Length);
         admission.Meter.SimplificationRays.Should().Be(0,
             "the world change must occur after replay but before the optional proof begins");
+        search.Advance(64, 0, 64, 64).Should().Be(NavigationSurfaceAStarStatus.Pending);
+        admission.Meter.SimplificationRays.Should().Be(0,
+            "a scheduler retry in the same frame still has no node credit after replay");
         search.Advance(0, 64, 64, 64).Should().Be(NavigationSurfaceAStarStatus.Pending);
         admission.Meter.SimplificationRays.Should().Be(0,
             "copy-only progress must not begin an atomic proof without lookup credit");

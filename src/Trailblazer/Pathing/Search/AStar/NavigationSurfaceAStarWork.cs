@@ -444,7 +444,11 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
             }
 
             if (_stage == Stage.Simplify)
-                return AdvanceSimplification(ref nodeRemaining, ref lookupRemaining);
+            {
+                if (!AdvanceSimplification(ref nodeRemaining, ref lookupRemaining))
+                    return Status;
+                continue;
+            }
 
             if (_stage == Stage.CopyRaw)
             {

@@ -436,6 +436,21 @@ phase change or cache hit. Node credits include reused Flow-record clearing,
 reconstruction, replay and payload copying, not just search expansions. Several
 requests can complete in one frame when the remaining allowances permit.
 
+Spatial A* can finish a guide in the same frame that it spends its last
+simplification ray. It skips the action scan when the selected route
+has no transitions. If the remaining points are already in place, it
+can start collecting dependencies immediately. Moving points after a
+shortcut and copying them into the published guide still cost node
+credits. Poll after each fixed step, even with a small ray allowance.
+
+If a crowd starts together and spends more time avoiding neighbors,
+try lowering `edgeStepLimit` in `NavigationSchedulingSettings`. For
+example, compare 128 with the default 256 on the same orders. This
+spreads search work across frames and can delay other requests in the
+shared queue. It does not cap the number of walkers that start together.
+Measure the last arrival and the busiest frames as well as total CPU
+time. A lower limit can improve one and worsen another.
+
 Tune these allowances for both response latency and containing-frame cost, not
 just successful completion. Each request still needs endpoint admission, so a
 small endpoint-candidate allowance can delay a large burst even when guides are

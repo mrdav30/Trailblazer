@@ -41,33 +41,31 @@ internal sealed partial class NavigationSurfaceAStarWork
         PrepareDependencyFinalization();
     }
 
-    private NavigationSurfaceAStarStatus AdvanceSimplification(
+    private bool AdvanceSimplification(
         ref int nodeRemaining,
         ref int lookupRemaining)
     {
+        int nodesBefore = nodeRemaining;
+        int lookupsBefore = lookupRemaining;
         NavigationSurfaceAStarStatus result =
             NavigationSearchFinalizationRules.ResolveAStarEpochStatus(
                 NavigationSurfaceAStarStatus.Pending,
                 IsWorldCurrent());
-        return AdvanceSimplification(result, ref nodeRemaining, ref lookupRemaining);
+        AdvanceSimplification(result, ref nodeRemaining, ref lookupRemaining);
+        // The scheduler cannot see internal stages. Continue through a free switch
+        // to copying or sorting so it does not mistake that switch for a stall.
+        return _stage != Stage.Simplify
+            && nodeRemaining == nodesBefore
+            && lookupRemaining == lookupsBefore;
     }
 
-    internal NavigationSurfaceAStarStatus AdvanceSimplification(
-        NavigationSurfaceAStarStatus result,
-        ref int nodeRemaining)
-    {
-        int lookupRemaining = int.MaxValue;
-        return AdvanceSimplification(result, ref nodeRemaining, ref lookupRemaining);
-    }
-
-    private NavigationSurfaceAStarStatus AdvanceSimplification(
+    internal void AdvanceSimplification(
         NavigationSurfaceAStarStatus result, ref int nodeRemaining, ref int lookupRemaining)
     {
         if (result == NavigationSurfaceAStarStatus.Pending)
             result = AdvanceCurrentSimplification(ref nodeRemaining, ref lookupRemaining);
         if (Status == NavigationSurfaceAStarStatus.Pending)
             ApplyTerminalStatus(result);
-        return Status;
     }
 
     private NavigationSurfaceAStarStatus AdvanceCurrentSimplification(
@@ -79,6 +77,10 @@ internal sealed partial class NavigationSurfaceAStarWork
         {
             if (nodeRemaining == 0)
                 return Status;
+            // Keep the last-node boundary before the first proof. Once admitted,
+            // replay already tells us whether there is an action to find.
+            if (_transitionPayloadWrite == 0)
+                break;
             nodeRemaining--;
             NavigationMediumStateRef scanned =
                 _workspace.PathNodes[_transitionBarrierScanOrdinal];
@@ -247,6 +249,13 @@ internal sealed partial class NavigationSurfaceAStarWork
     {
         _rawCopyOrdinal = _workspace.PathNodeGuidePointOrdinals[
             _simplificationSourcePathOrdinal] + 1;
+        // An untouched suffix is already in place. A single raw leg must still
+        // advance the anchor so the next leg can try its own shortcuts.
+        if (copySuffix && _simplificationWriteOrdinal == _rawCopyOrdinal)
+        {
+            FinalizeWithoutSimplification();
+            return;
+        }
         _rawCopyEndOrdinal = copySuffix
             ? _workspace.GuidePointCount - 1
             : _workspace.PathNodeGuidePointOrdinals[_simplificationSourcePathOrdinal + 1];

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Replay scheduled routes on matching builds
+
+Spatial A* now skips redundant work when finishing a guide. A scheduled
+request can become ready earlier, leaving more frame credits for other
+requests in the shared queue. That can change movement and crowd
+interactions. Upgrade lockstep peers together and replay old inputs on
+the original build. Keep polling after each fixed step. This scheduling
+change requires no API or saved-data conversion.
+
 ### Recreate group checkpoints
 
 Rebuild hosts and adapters together. Recreate spatial `Navigator` records

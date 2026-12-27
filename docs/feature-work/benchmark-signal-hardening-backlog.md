@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-058`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-059`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,22 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
-
-### TRB-Benchmark-056 - Scheduled A* yields when the ray limit runs out
-
-**P1.** At `eceafde2`, the [100-agent wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#cold-wall)
-finished on frame 3,859 at 64 rays and 3,773 at 1,024. All guides stayed
-raw. At 64 rays, 86 switches to `CopyRaw` ended the frame with credits
-left. At the [gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#gate-trips),
-one ray delayed the last start to frame 61 versus 34 with zero.
-
-[S3 isolated the pause](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#isolate-finalization-first).
-Continuing inside A* cut the 64-ray wall to frame 3,773 and the one-ray
-gate's last start to 39. Skipping empty scans and self-copies as well
-brought those to 3,485 and 34. Keep open for S6. Preserve the
-[scheduler guard](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs),
-the last-credit mutation boundary and displaced suffix copies. Verify
-both copy and sort pauses, frame ceilings and arrival before closing.
 
 ### TRB-Benchmark-057 - Wall guard rejects clear corner passes
 
@@ -55,9 +39,34 @@ each interval, including endpoints. Before S6 wall comparisons, use a
 body-aware check outside timed frames. Cover tangency, a one-raw-unit
 intrusion and a sweep with clear endpoints. Keep all occupancy checks.
 
+### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
+
+**P2.** Against `29cb4493`, the [one-ray Scheduled gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#why-the-one-ray-gate-costs-more)
+finished on frame 185 instead of 217 but used 5–7% more median trip
+cycles. Matching all adoption frames restored the original trajectory
+and brought CPU within 0.3%. Earlier motion added 13,640 neighbor
+visits and 354 return checks. Zeroing local weights reversed the cost.
+
+Hold the faster release schedule fixed. Isolate [neighbor discovery](feature-work-overview.md#other-planned-work)
+from [return clearance](done/benchmark-signal-evidence.md#trb-benchmark-047---spatial-step-clearance)
+before and after changing the guide builder. Compare full trips with
+the opening shifted one cell and starts reversed. Preserve registration
+identity, swept clearance and recovery. Check frame tails as well as
+total cycles before changing any defaults.
+
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-056 - Scheduled A* yields when the ray limit runs out
+
+**Resolved locally (P1).** Spatial A* continues through uncharged stage
+changes, skips empty action scans and leaves an untouched suffix in place.
+The [one-ray gate replay](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#finalization-integration)
+eliminated 75 spare-credit pauses. The last walker started on frame 34
+instead of 61 and arrived by 185 instead of 217. Reopen if a switch to
+copying or sorting ends a frame with usable credits, or if an untouched
+suffix again costs node credits before payload creation.
 
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 

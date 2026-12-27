@@ -522,6 +522,42 @@ public sealed class NavigationGuideSchedulingTests
         context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(0, 27, 7, false)]
+    [InlineData(1, 27, 7, false)]
+    [InlineData(1, 26, 7, true)]
+    [InlineData(2, 26, 4, false)]
+    [InlineData(2, 25, 4, true)]
+    public void ScheduledBend_ShouldUseRemainingFrameCreditsAfterLastRay(
+        int rays, int nodeLimit, int expectedPoints, bool needsLastCopy)
+    {
+        // Four cells cost 4 expansions, 4 reconstruction steps, 2 swaps, 1 start and
+        // 9 replay points. The first ray misses. The second reaches the bend, so
+        // only that case needs two displaced suffix copies before payload creation.
+        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 16, nodeStepLimit: nodeLimit),
+            turnAtEnd: true);
+        query = new PathQuery(query.Start, query.End, query.Agent, query.AreaPolicy, query.Traversal,
+            query.Algorithm, new NavigationWorkBudget(4096, 32, 128, 1024, 1024, 32, 32, 32, 128, 128, rays),
+            allowTransitions: true);
+        using NavigationGuideRequest request = Schedule(context, query);
+
+        context.Simulate();
+        context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(nodeLimit);
+        if (needsLastCopy)
+        {
+            request.Status.Should().Be(NavigationGuideStatus.Pending);
+            context.Simulate();
+            context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(1);
+        }
+
+        request.TryTakeGuide(out NavigationGuideLease? result).Should().BeTrue();
+        using NavigationGuideLease lease = result!.Value;
+        lease.TotalCost.Should().Be((Fixed64)3);
+        lease.StepCount.Should().Be(expectedPoints);
+        Diagnostics(context, PathAlgorithm.AStar).SimplificationRays.Should().Be(rays);
+    }
+
     [Fact]
     public void ReusedFlowWorkspace_OneBelowClearSearchAndCopyAllowance_ShouldYieldWithoutRefilling()
     {
@@ -1300,7 +1336,8 @@ public sealed class NavigationGuideSchedulingTests
     }
 
     private static TrailblazerWorldContext CreateContext(PathAlgorithm algorithm, out PathQuery query,
-        NavigationSchedulingSettings? scheduling = null, int cells = 3, NavigationQueryLimits? limits = null)
+        NavigationSchedulingSettings? scheduling = null, int cells = 3, NavigationQueryLimits? limits = null,
+        bool turnAtEnd = false)
     {
         var configuration = new GridConfiguration(new Vector3d(0, 0, 0), new Vector3d(cells, 1, 1));
         var world = new GridWorld();
@@ -1318,6 +1355,9 @@ public sealed class NavigationGuideSchedulingTests
         var builder = new NavigationMapBuilder("scheduled", binding);
         for (int i = 0; i < cells; i++)
             builder.AddCell(new VoxelIndex(i, 0, 0), GuidedPathTestScene.Cell(TraversalMedia.Solid));
+        var end = new VoxelIndex(cells - 1, 0, turnAtEnd ? 1 : 0);
+        if (turnAtEnd)
+            builder.AddCell(end, GuidedPathTestScene.Cell(TraversalMedia.Solid));
         var key = new NavigationAreaPolicyKey("scheduled", 1);
         GuidedPathTestScene.PublishMapAndPolicy(context, builder.Build(), 1,
             OverlayReplacementPolicy.Clear, 1,
@@ -1327,7 +1367,7 @@ public sealed class NavigationGuideSchedulingTests
             Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
         query = new PathQuery(
             new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, new VoxelIndex(0, 0, 0)), "scheduled"),
-            new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, new VoxelIndex(cells - 1, 0, 0)), "scheduled"),
+            new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, end), "scheduled"),
             profile, key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
             new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 0, 0, 0), false);
         return context;

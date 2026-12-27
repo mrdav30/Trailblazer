@@ -1,12 +1,13 @@
 # Deterministic Path Simplification and Corridor Optimization
 
-**S1–S5 measured. Review before S6.** Take the
-[finalization changes](#isolate-finalization-first) forward separately.
+**S1–S5 measured. Finalization integrated separately.** The
+[scheduling fix](#finalization-integration) keeps the existing candidate
+order. Review the remaining corridor choices before S6.
 The [combined candidate](#how-to-reproduce-the-combined-candidate)
 cut 100 wall guides from 43,900 to 9,400 points. Check
 [open diagonals](issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
-before committing to a corridor algorithm. All experiments used
-disposable builds. The current runtime still follows the original order.
+before committing to a corridor algorithm. The candidate and corridor
+experiments remain disposable.
 
 Use the [top-down dodge comparison](done/benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
 when measuring the cost of following a changed route.
@@ -288,8 +289,8 @@ found.** On the wall, three more long, straight legs per walker did
 most of the useful work. Repeatedly aiming at the destination after
 every turn made the same guide much more expensive.
 
-These are disposable .NET 10 Release experiments at `cff22c47` with
-the [S1 sources and limits](#cold-wall). No runtime changes have shipped.
+These were disposable .NET 10 Release experiments at `cff22c47` with
+the [S1 sources and limits](#cold-wall).
 Run the same 100 queries individually to count points and compare raw
 A* costs, then through the scheduler to measure work and readiness.
 Use the [gate](#gate-trips) to catch costs transferred to steering.
@@ -334,6 +335,104 @@ This removed 65,700 wall node charges. Peak operations per frame stayed
 to 1,213 actor-frames, other holds rose from 33 to 43 and straight
 retries from 778 to 845. Scheduling changes can alter the crowd even
 with the same guide builder.
+
+### Finalization integration
+
+Against `29cb4493`, keep the no-node check **before** skipping the
+transition scan. The scheduler can call the same search again with
+spare lookups after replay has exhausted its node allowance. Both
+calls must stop before the first proof. Once a proof has started,
+continue to respect atomic ray accounting and the usual stale checks.
+
+The [scheduled bend regression](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+allows transitions but selects none. A miss at one ray publishes seven
+points using 27 nodes, the same as disabling rays. Two rays compact
+the prefix, move two suffix points and publish four points using 26
+nodes. With one fewer credit, exactly one payload copy remains for
+the next frame in each case. The old build stopped at 23 nodes with
+both positive limits.
+
+Repeat the [gate trips](#gate-trips) with the same seven limits. All
+896 orders arrived on each build. At 1, 4, 8 and 16 rays, spare-credit
+copy pauses fell from 75, 76, 57 and 57 to zero. None moved to sorting.
+Movement and status hashes matched across builds for Immediate at every
+limit and Scheduled at 0, 64 and 1,024. The other Scheduled runs started
+earlier and changed the crowd. Last arrivals were 185, 189, 184 and 183
+respectively. Each build matched its own diagnostic replay.
+
+For the [cold wall](#cold-wall), repeat both builds in reverse order
+on CPU 6 at 64 rays with a warmup and a measured run per launch.
+Readiness moved from 41 / 1,947 / 3,859 to 38 / 1,762.5 / 3,485.
+Both used 6,376 rays, 28,149,984 address credits and 3,538,736 B
+through readiness. Node charges fell from 935,398 to 869,698. Peak
+operations stayed at 64. Timed frames totaled 11.33 / 11.58 seconds
+before and 10.88 / 10.72 after. Frame p99 stayed near 10 ms.
+The worst observed frame fell from 27.07 to 13.22 ms across these
+two launches. Atomic rays can still dominate individual frames.
+With one ray, a single paired launch moved readiness from
+41 / 1,909 / 3,773 to 38 / 1,751.5 / 3,458 with the same 417,600
+address credits and ten peak operations. Frame p99 rose from 5.99 to
+6.29 ms and the observed maximum from 7.13 to 14.47 ms.
+
+For the gate, time submission through last arrival on CPU 6. Run two
+forward and reverse pairs, each with one warmup and four measured trips
+per case. Alternate the ray limits. The first baseline warmup and some
+samples overlapped another suite finishing. The fully isolated second
+pair reproduced the one-ray Scheduled increase (+5.4% cycles).
+
+| Gate | Median million thread cycles | Median frame p99 (ms) | Worst frame (ms) | Median trip bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Scheduled 1 | 1,109 → 1,166 | 4.86 → 5.96 | 17.57 → 14.61 | 326,932 → 322,036 |
+| Immediate 1 | 1,086 → 1,103 | 6.47 → 6.34 | 25.40 → 24.79 | 269,176 → 271,156 |
+| Scheduled 64 | 1,346 → 1,354 | 5.93 → 6.38 | 14.10 → 25.78 | 224,396 → 226,184 |
+| Immediate 64 | 1,384 → 1,397 | 7.04 → 6.78 | 51.21 → 50.20 | 185,652 → 184,680 |
+
+Only the one-ray Scheduled case changed movement in this timing set.
+It finished 32 simulation frames earlier with 67 more straight retries
+and 5.1% more median cycles. The other three cases shifted by 0.6–1.5%
+with overlapping ranges. These totals include guide creation and
+recovery. They cannot isolate the cost of the finalizer itself.
+
+### Why the one-ray gate costs more
+
+**Earlier guidance changes how many walkers meet at the gate.** In a
+disposable build, switch the three changes together within one process.
+Time the fixed step in four parts using thread cycles, reversing the
+variant order each trial. With default forces, eight trips per variant
+put the context step at 71 → 70 million median cycles, preparing motion
+at 956 → 1,005 million and committing it at 58 → 54 million. The late
+context step stayed below one million. Enabling only the stage change
+also raised trip cost. Skipping fewer operations did not remove it.
+
+In separate instrumented runs, neighbor scans visited 405,285 → 418,925
+entries. Step checks rose from 9,329 to 9,541, including 1,573 → 1,927
+checks that a dodge still allows a return toward the A* waypoint.
+Moving the opening one cell either way and reversing the assignment of
+starts to actors also produced earlier arrivals with higher median cycles.
+With zero local weights the trip instead took fewer cycles and ended
+on frame 181 versus 205.
+
+For a timing control, record each actor's guide adoption frames on the
+old algorithm. In a diagnostic replay with the new one, defer validation
+registration until the frame before the corresponding adoption. Matching
+only the initial 64 starts left a different trajectory. Matching all 106
+adoptions, including later reacquisitions, reproduced the XZ position
+hash through arrival on frame 217. Median trip cycles were 1,074 versus
+1,077 million over eight trials each. The normal new run took 1,119
+million and ended on frame 185. This control introduces no runtime delay
+or per-actor history in the library.
+
+Hosts can trade some of this earlier movement for lower total CPU use.
+Repeat with the two uninstrumented builds, six trips per launch in both
+orders. With one ray and the default 256 edge credits the old build
+took 1,073 million median cycles and the new one 1,144 million.
+At 128 edge credits the new build took 1,074 million and finished on
+frame 208. At that same limit the old build took 1,063 million and
+finished on frame 267. This setting changes the whole queue and does
+not guarantee lower frame tails. Measure the host's actual population.
+Keep the existing defaults and the faster finalizer. Track the cost of
+the additional movement in
+[TRB-Benchmark-058](benchmark-signal-hardening-backlog.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption).
 
 ### Choose candidates
 
@@ -576,8 +675,9 @@ creation, movement and recovery.
 
 ### Decision before S6
 
-Start with finalization in isolation. Fix the wall guard for comparisons
-and reproduce the open-corner defect with both clear and blocked neighbors.
+Use the integrated finalizer as the control. Fix the wall guard for
+comparisons and reproduce the open-corner defect with both clear and
+blocked neighbors.
 If exact shared crossings become provable, repeat the snapped funnel and
 successive runs on that same foundation. The wall route ends in a
 staircase of 45 X/Z pairs, so a safe diagonal could save 89 more

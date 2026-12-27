@@ -61,6 +61,12 @@ portal for the same body proof. Both endpoints and every interior witness must
 belong to a visible registration. An action transition likewise requires visible
 endpoints.
 
+For a straight shortcut through an authored connection, put both anchors
+on the line of travel. Trailblazer checks their exact positions on the
+original segment. When you chain connections, the next entry can coincide
+with the previous exit or lie farther along the line, including on a
+vertical route. An entry behind that exit rules out the straight shortcut.
+
 A lateral portal can join rectangular cells of unequal height or width. When the
 capsule fits inside both cells through their shared opening, the two visible
 cell generations and their exact wall and ceiling clearances certify the

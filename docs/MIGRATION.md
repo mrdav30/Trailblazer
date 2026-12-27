@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Replay spatial routes with authored connections
+
+A straight route can now use an [aligned connection](site/guides/NavigationMaps.md)
+even when a rounded portal point falls off the line. On stacked cells,
+check that the next entry never sends the walker back past the previous
+exit. Replay affected orders and upgrade lockstep peers together.
+No API or saved-data changes are required.
+
 ### Recheck diagonal routes on rectangular floors
 
 Spatial walkers can now cross an [open four-cell corner](site/guides/PathGuides.md#crossing-a-corner-on-an-open-floor)

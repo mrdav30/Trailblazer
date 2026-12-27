@@ -114,21 +114,16 @@ internal sealed partial class NavigationRayWork
                 _request.Start,
                 _request.End,
                 sourceParameter);
-            if (portalOrdinal == 0)
+            // Publication places the entry and any prior exit in this convex
+            // prism. Both are on the original ray, so the directed faces bound
+            // them already. Rounded portal points can tilt the line off either
+            // anchor. Only their order within the shared cell remains to prove.
+            if (portalOrdinal == 0
+                && _workspace.ChainRecords[sourceOrdinal].IncomingExplicitConnection is { } prior
+                && CompareAlongRay(prior.Definition.ExitAnchor, connection.EntryAnchor) > 0)
             {
-                var firstLeg = new FixedSegment(currentPoint, outgoingPoint);
-                NavigationExplicitConnectionRecord prior =
-                    _workspace.ChainRecords[sourceOrdinal].IncomingExplicitConnection;
-                if (!IsExplicitFirstLegValid(
-                        firstLeg,
-                        connection.EntryAnchor,
-                        prior,
-                        _request.Start,
-                        _request.End))
-                {
-                    geometryPassable = false;
-                    continue;
-                }
+                geometryPassable = false;
+                continue;
             }
             var allowance = portalOrdinal == 0
                 ? GetEndpointAllowance(sourceOrdinal, _workspace.ChainRecords[sourceOrdinal], isFinalSegment: false)
@@ -170,22 +165,6 @@ internal sealed partial class NavigationRayWork
         status == TraversalExplicitEdgeStatus.CostOverflow
             ? NavigationRayStatus.CostOverflow
             : NavigationRayStatus.Blocked;
-
-    internal static bool IsExplicitFirstLegValid(
-        in FixedSegment firstLeg,
-        Vector3d entryAnchor,
-        NavigationExplicitConnectionRecord prior,
-        Vector3d rayStart,
-        Vector3d rayEnd)
-    {
-        if (!firstLeg.Contains(entryAnchor))
-            return false;
-        if (prior == null)
-            return true;
-        Vector3d priorExit = prior.Definition.ExitAnchor;
-        return firstLeg.Contains(priorExit)
-            && CompareAlongRay(rayStart, rayEnd, priorExit, entryAnchor) <= 0;
-    }
 
     internal static bool IsExplicitPortalProgressValid(
         bool hasPortalParameters,

@@ -22,23 +22,16 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-187 - Rounding rejects an aligned authored entry
-
-**P2, reproduced on `8ceae464` (Windows x64 Release).** On the
-[#185 floor](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
-use radius ⅛. Connect (2, 2) to (3, 2) with anchors (2, 1¾)
-and (3, 2¼), clearance ¼ and height 1. Trace from (13/8, 25/16)
-to the exit anchor with connection work enabled. Both anchors lie
-on the ray. The [first leg](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.ExplicitEdges.cs)
-ends at X = 2½ minus one raw unit, Z = 2. It rejects the entry.
-Starting at (27/16, 51/32) on the same line succeeds.
-
-This happens before and after #185 without crossing a vertex. The
-native route masks the failure. Isolate the authored edge, check host
-impact, and test ordering anchors on the original ray against exact
-face bounds. Keep off-line, reversed and clipped entries blocked.
+No open issues.
 
 ## Resolved Issues
+
+### TRB-Issue-187 - Rounding rejects an aligned authored entry
+
+**Fixed 2026-12-27.** [Spatial rays](done/issue-evidence.md#trb-issue-187---rounding-rejects-an-aligned-authored-entry)
+check anchors on the original segment and order consecutive connections
+on all three axes. Reopen if a rounded contact rejects an aligned entry,
+or if a backward, off-line or clipped leg passes.
 
 ### TRB-Issue-188 - Distinct crossings can lose the interval between faces
 

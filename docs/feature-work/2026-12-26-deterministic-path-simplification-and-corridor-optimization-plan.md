@@ -831,6 +831,10 @@ beside the 45 by 44 and exact 45 by 45 open controls. A candidate
 must charge the actual side cell even when crossing times coincide
 after rounding.
 
+For [authored connections](done/issue-evidence.md#trb-issue-187---rounding-rejects-an-aligned-authored-entry),
+check the selected edge in isolation. A parallel native route can hide
+a rejected entry. Preserve anchor order on vertical chains too.
+
 Repeat the control, snapped funnel and successive runs with the same
 integrated finalizer, [swept wall check](#wall-clearance-for-s6) and
 [open-corner proof](../site/guides/PathGuides.md#crossing-a-corner-on-an-open-floor).

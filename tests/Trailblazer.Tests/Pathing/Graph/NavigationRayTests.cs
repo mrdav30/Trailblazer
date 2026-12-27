@@ -1,6 +1,5 @@
 using System.Linq;
 using FixedMathSharp;
-using FixedMathSharp.Geometry;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
@@ -942,56 +941,6 @@ public sealed class NavigationRayTests
         NavigationRayWork.FindMapped(workspace, endNode, -Fixed64.One)
             .Should().Be(-1,
                 "normalized ray intervals begin at zero and the ordered scan can stop immediately");
-    }
-
-    [Fact]
-    public void ExplicitFirstLeg_ShouldRequireEntryAndPriorExitInRayOrder()
-    {
-        var leg = new FixedSegment(Vector3d.Zero, Vector3d.Right * (Fixed64)4);
-        Vector3d entry = Vector3d.Right * (Fixed64)2;
-        NavigationExplicitConnectionRecord orderedPrior =
-            CreateExplicitRecord(Vector3d.Right);
-        NavigationExplicitConnectionRecord laterPrior =
-            CreateExplicitRecord(Vector3d.Right * (Fixed64)3);
-        NavigationExplicitConnectionRecord offLegPrior =
-            CreateExplicitRecord(Vector3d.Right * (Fixed64)5);
-        Vector3d rayEnd = Vector3d.Right * (Fixed64)6;
-
-        NavigationRayWork.IsExplicitFirstLegValid(
-                leg,
-                Vector3d.Right * (Fixed64)5,
-                null!,
-                Vector3d.Zero,
-                rayEnd)
-            .Should().BeFalse("the current connection entry must lie on its first leg");
-        NavigationRayWork.IsExplicitFirstLegValid(
-                leg,
-                entry,
-                null!,
-                Vector3d.Zero,
-                rayEnd)
-            .Should().BeTrue("an initial explicit connection has no prior exit to order");
-        NavigationRayWork.IsExplicitFirstLegValid(
-                leg,
-                entry,
-                offLegPrior,
-                Vector3d.Zero,
-                rayEnd)
-            .Should().BeFalse("a prior exit outside the first leg cannot be skipped");
-        NavigationRayWork.IsExplicitFirstLegValid(
-                leg,
-                entry,
-                laterPrior,
-                Vector3d.Zero,
-                rayEnd)
-            .Should().BeFalse("a chained connection may not move backward along the ray");
-        NavigationRayWork.IsExplicitFirstLegValid(
-                leg,
-                entry,
-                orderedPrior,
-                Vector3d.Zero,
-                rayEnd)
-            .Should().BeTrue();
     }
 
     [Fact]
@@ -3505,6 +3454,11 @@ public sealed class NavigationRayTests
     [InlineData(2, -1, false, false, (int)NavigationRayStatus.Success)]
     [InlineData(0, 1, true, false, (int)NavigationRayStatus.Blocked)]
     [InlineData(0, 1, true, true, (int)NavigationRayStatus.Success)]
+    [InlineData(1, 1, false, false, (int)NavigationRayStatus.Success)]
+    [InlineData(1, -1, false, false, (int)NavigationRayStatus.Success)]
+    [InlineData(1, 1, true, false, (int)NavigationRayStatus.Blocked)]
+    [InlineData(1, -1, true, false, (int)NavigationRayStatus.Blocked)]
+    [InlineData(1, -1, true, true, (int)NavigationRayStatus.Success)]
     public void OrderedRay_ShouldOrderConsecutiveExplicitEdgesAndKeepThemDirected(
         int axis,
         int direction,
@@ -3552,6 +3506,15 @@ public sealed class NavigationRayTests
             (Fixed64)direction / (Fixed64)4);
         NavigationCell cell = NavigationAStarExitTestHarness.Cell;
         NavigationAgentProfile profile = NavigationAStarExitTestHarness.Profile();
+        if (axis == 1)
+        {
+            // Center the body vertically so both shifted anchors fit the middle cell.
+            startFoot.Y += Fixed64.Half;
+            middleFoot.Y += Fixed64.Half;
+            endFoot.Y += Fixed64.Half;
+            profile = new NavigationAgentProfile(profile.Shape, Fixed64.Two, Fixed64.Two,
+                TraversalMedia.Solid, TraversalCapability.None);
+        }
         var first = new NavigationConnection(
             includeEarlierAlternative ? "a-late" : "first",
             default,
@@ -3919,25 +3882,6 @@ public sealed class NavigationRayTests
             NavigationAStarExitTestHarness.Profile(),
             startState.FootAnchor,
             endState.FootAnchor);
-    }
-
-    private static NavigationExplicitConnectionRecord CreateExplicitRecord(
-        Vector3d exitAnchor)
-    {
-        var definition = new NavigationConnection(
-            "ray-policy",
-            default,
-            new NavigationCellAddress("ray-policy", default),
-            Vector3d.Zero,
-            exitAnchor,
-            Fixed64.Zero,
-            Fixed64.One);
-        return new NavigationExplicitConnectionRecord(
-            new NavigationConnectionOwnerKey("ray-policy", definition.Id),
-            definition,
-            isActive: true,
-            Fixed64.Zero,
-            NavigationPagedSequence<GridNavigationPortal>.Empty);
     }
 
     private static NavigationRayRequest CreateRequest(

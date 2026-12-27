@@ -56,6 +56,80 @@ public sealed partial class NavigationDirectRayTests
         Assert.Equal(clear ? Vector3d.Right : Vector3d.Zero, heading);
     }
 
+    [Theory]
+    [InlineData(52, 0, true)] // Rounded portal point is one raw X unit off the face.
+    [InlineData(54, 0, true)]
+    [InlineData(52, 1, false)]
+    [InlineData(52, -1, false)]
+    [InlineData(66, 0, false)] // Still collinear, but the entry is behind the start.
+    public void AuthoredEntry_ShouldUseTheOriginalRay(int startXNumerator, int zOffsetRaw, bool aligned)
+    {
+        var source = new NavigationCellAddress("direct", new VoxelIndex(2, 0, 2));
+        var target = new NavigationCellAddress("direct", new VoxelIndex(3, 0, 2));
+        var entry = new Vector3d(8, -2, 7) / 4;
+        var exit = new Vector3d(12, -2, 9) / 4;
+        var connection = new NavigationConnection("slant", source.Index, target, entry, exit, Fixed64.Quarter, Fixed64.One);
+        using var scene = new Scene(connection: connection);
+        var x = Fixed64.FromFraction(startXNumerator, 32);
+        var start = new Vector3d(x, entry.Y, x / 2 + Fixed64.FromFraction(3, 4) + Fixed64.FromRaw(zOffsetRaw));
+        var query = CornerQuery(start, exit, Fixed64.FromFraction(1, 8));
+
+        // The parallel native edge would conceal a rejected authored entry.
+        scene.Graph.TryGetNodeRef(source, out var node).Should().BeTrue();
+        var edges = scene.Graph.EnumerateStructuralSurfaceEdges(node);
+        int ordinal = -1;
+        while (edges.MoveNext())
+        {
+            if (edges.Current.Kind == NavigationGraphEdgeKind.Explicit)
+                ordinal = edges.CurrentOrdinal;
+        }
+        ordinal.Should().BeGreaterThanOrEqualTo(0);
+        var ray = new NavigationRayWork(new NavigationRayWorkspace(1, 32, 32, 256, 256));
+        ray.Begin(new NavigationRayRequest(scene.Context.World, scene.Context.Pathing.NavigationGraphStore,
+            scene.Graph, query.Agent, Scene.Policy, TraversalMedium.Solid, start, exit,
+            NavigationRayEndpointAllowance.DirectStart, NavigationRayChainConstraint.SelectedEdge(source, target, ordinal)));
+        ray.Advance(new NavigationWorkMeter(query.Budget)).Should().Be(
+            aligned ? NavigationRayStatus.Success : NavigationRayStatus.Blocked);
+    }
+
+    [Theory]
+    [InlineData(0, 0, true)]
+    [InlineData(1, 0, false)]
+    [InlineData(0, 1, false)]
+    public void Steering_ShouldTakeOnlyAnAlignedCostNeutralConnection(int zOffsetRaw, int surchargeRaw, bool direct)
+    {
+        // Native travel pays to enter (3,2). The authored connection uses it
+        // as a clearance witness and exits at the face of the destination.
+        var source = new VoxelIndex(2, 0, 2);
+        var target = new NavigationCellAddress("direct", new VoxelIndex(4, 0, 2));
+        var witness = new NavigationCellAddress("direct", new VoxelIndex(3, 0, 2));
+        var entry = new Vector3d(8, -2, 7) / 4;
+        var exit = new Vector3d(28, -4, 17) / 8;
+        var connection = new NavigationConnection("slant", source, target, entry, exit,
+            Fixed64.Zero, Fixed64.One, new[] { witness }, Fixed64.FromRaw(surchargeRaw));
+        using var scene = new Scene(wallKind: 5, wallX: 3, connection: connection);
+        var start = new Vector3d(52, -16, 53) / 32;
+        start.Z += Fixed64.FromRaw(zOffsetRaw);
+        var end = new Vector3d(16, -2, 9) / 4;
+        var query = CornerQuery(start, end, Fixed64.Zero);
+        var actor = new MockSteerAgent(start) { NavigationProfile = query.Agent };
+        var steering = new NavSteering(scene.Context);
+        try
+        {
+            steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+            scene.Context.Simulate();
+            steering.Simulate(actor, out _);
+            steering.HasLineOfSightPath.Should().Be(direct);
+            if (direct)
+                steering.SuggestDisplacement((Fixed64)3).Should().Be(end - start);
+            scene.Context.LateSimulate();
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+    }
+
     [Fact]
     public void DirectStartChargesTheTrailingShoulderBeforeAcceptingTheLeg()
     {
@@ -904,7 +978,8 @@ public sealed partial class NavigationDirectRayTests
             new[] { new NavigationAreaRule(true, Fixed64.Zero) });
 
         internal Scene(bool sparse = false, int wallKind = 0, int wallX = 3, int endZ = 10, int maxX = 11,
-            int maxZ = 11, Fixed64? cellWidth = null, VoxelIndex? unauthored = null)
+            int maxZ = 11, Fixed64? cellWidth = null, VoxelIndex? unauthored = null,
+            NavigationConnection? connection = null)
         {
             var world = new GridWorld();
             Context = TrailblazerWorldContext.Attach(world, takeOwnership: true);
@@ -943,6 +1018,8 @@ public sealed partial class NavigationDirectRayTests
                         Grid.TryAddObstacle(voxel!, world.AllocateObstacleToken()).Should().BeTrue();
                     }
                 }
+            if (connection != null)
+                builder.AddConnection(connection);
             GuidedPathTestScene.PublishMapAndPolicy(Context, builder.Build(), 1,
                 OverlayReplacementPolicy.Clear, 1, Policy, 2);
             Start = GuidedPathTestScene.Anchor(binding, default);

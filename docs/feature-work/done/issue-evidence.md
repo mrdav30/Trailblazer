@@ -4,6 +4,48 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-187 - Rounding rejects an aligned authored entry
+
+**Reproduction.** On the [#185 floor](#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner),
+connect (2, 2) to (3, 2) with anchors (2, 1¾) and (3, 2¼), clearance ¼
+and height 1. With radius ⅛, trace from (13/8, 25/16) to the exit.
+Allow connection work and select the authored edge to isolate it from
+the native neighbor. On `8ceae464` and `9eb487a4` the first leg ended at
+X = 2½ minus one raw unit, Z = 2. The reconstructed segment missed
+the entry. Starting at (27/16, 51/32) on the same line succeeded.
+
+**Correction.** FixedMathSharp's `FixedSegment.Contains` checks both
+anchors on the original finite ray using wide arithmetic. GridForge
+certifies the anchors inside their convex cells at publication. The
+directed crossings bound the leg. [Explicit replay](../../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.ExplicitEdges.cs)
+keeps the body, clipping and witness checks and compares the previous
+exit with the next entry before crossing. A separate X/Z comparison
+treated all vertical positions as equal. The same ordering now checks Y
+on vertical rays, including when choosing between competing exits.
+
+**Host impact.** In the [steering regression](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayTests.cs),
+the native route pays to enter (3, 2). The authored route uses that cell
+as a clearance witness and exits at (3½, 2⅛) on the destination face.
+A point walker from (13/8, 53/32) to (4, 2¼) can now go directly.
+Moving its start Z or increasing the connection surcharge by one raw
+unit prevents that shortcut. The exit on the shared face lets this test
+distinguish the two routes. A direct ray need not select the cheapest edge.
+
+**Verification.** Run the tests matching `AuthoredEntry_Should`,
+`Steering_ShouldTakeOnlyAnAligned` and
+[`OrderedRay_ShouldOrderConsecutive`](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationRayTests.cs).
+Four of 19 failed on `9eb487a4` in Windows x64 Release. The selected
+edge and steering missed the aligned entry, and both ascending and
+descending chains accepted reversed anchors. All 19 passed after the fix.
+
+**Warm cost.** Compare against `9eb487a4` on Windows x64 Release with
+tiering off, one pinned core, four launches per build in ABBA order
+and five batches of 1,500 selected rays per launch. The repaired ray
+finishes six lookups instead of stopping after three (median 6.11 →
+7.52 µs). Both builds evaluate five edges and one connection leg.
+The nearby successful control took 7.68 → 7.45 µs. A one-raw-unit
+off-line start stayed blocked. Every warm batch allocated 0 B.
+
 ### TRB-Issue-188 - Distinct crossings can lose the interval between faces
 
 **Reproduction.** On the [#185 floor](#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner),

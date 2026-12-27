@@ -413,9 +413,8 @@ internal sealed partial class NavigationRayWork
                 Vector3d portalPoint = SurfacePoint(sourceParameter, evidence.Portal, opening);
                 System.Diagnostics.Debug.Assert(
                     sourceRecord.IncomingExplicitConnection == null
-                    || new FixedSegment(sourcePoint, portalPoint).Contains(
-                        sourceRecord.IncomingExplicitConnection.Definition.ExitAnchor),
-                    "a successful explicit exit lies on the traced ray inside the convex source prism and therefore on its following ordinary portal leg");
+                    || evidence.SourcePrism.Contains(sourceRecord.IncomingExplicitConnection.Definition.ExitAnchor),
+                    "the preceding authored exit belongs to this prism on the original ray");
                 var allowance = GetEndpointAllowance(sourceOrdinal, sourceRecord, isFinalSegment: false);
                 var legOpening = opening == NavigationRayOpening.SingleFace ? sourceRecord.Opening : opening;
                 if (!CheckSurfacePrism(evidence.SourcePrism, sourcePoint, portalPoint, incomingPortal, evidence.Portal,
@@ -651,23 +650,14 @@ internal sealed partial class NavigationRayWork
     }
 
     private int CompareAlongRay(Vector3d first, Vector3d second)
-        => CompareAlongRay(_request.Start, _request.End, first, second);
-
-    private static int CompareAlongRay(
-        Vector3d rayStart,
-        Vector3d rayEnd,
-        Vector3d first,
-        Vector3d second)
     {
-        if (rayEnd.X != rayStart.X)
-        {
-            return rayEnd.X > rayStart.X
-                ? first.X.CompareTo(second.X)
-                : second.X.CompareTo(first.X);
-        }
-        return rayEnd.Z > rayStart.Z
-            ? first.Z.CompareTo(second.Z)
-            : second.Z.CompareTo(first.Z);
+        var start = _request.Start;
+        var end = _request.End;
+        if (end.X != start.X)
+            return end.X > start.X ? first.X.CompareTo(second.X) : second.X.CompareTo(first.X);
+        if (end.Z != start.Z)
+            return end.Z > start.Z ? first.Z.CompareTo(second.Z) : second.Z.CompareTo(first.Z);
+        return end.Y > start.Y ? first.Y.CompareTo(second.Y) : second.Y.CompareTo(first.Y);
     }
 
     internal static int FindMapped(
@@ -870,8 +860,6 @@ internal sealed partial class NavigationRayWork
         {
             return false;
         }
-        // EvaluateExplicitEdge certifies this exact arrival-to-end suffix before
-        // publishing an incoming explicit continuation into a chain record.
         if (!useGuideMeter
             && Medium is TraversalMedium.Gas or TraversalMedium.Liquid)
         {

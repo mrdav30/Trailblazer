@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-057`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-058`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -30,12 +30,30 @@ raw. At 64 rays, 86 switches to `CopyRaw` ended the frame with credits
 left. At the [gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#gate-trips),
 one ray delayed the last start to frame 61 versus 34 with zero.
 
-In [S3](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#s3--spend-rays-where-they-can-help),
-isolate the stage change with candidate order fixed. Compare spending the
-next available credit in A* with leaving the frame early. Keep the
-[scheduler's progress guard](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs),
-FIFO order and all limits. Measure readiness, worst-frame work and arrivals
-before choosing a change.
+[S3 isolated the pause](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#isolate-finalization-first).
+Continuing inside A* cut the 64-ray wall to frame 3,773 and the one-ray
+gate's last start to 39. Skipping empty scans and self-copies as well
+brought those to 3,485 and 34. Keep open for S6. Preserve the
+[scheduler guard](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs),
+the last-credit mutation boundary and displaced suffix copies. Verify
+both copy and sort pauses, frame ceilings and arrival before closing.
+
+### TRB-Benchmark-057 - Wall guard rejects clear corner passes
+
+**P2, fixture reliability.** In the [extended wall trip](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#check-the-actual-trips)
+at `cff22c47` with runs plus folding and 64 rays, the
+[guard](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+stopped at frame 1,339 for actor 0. It treats the expanded corner square
+as solid. Replay the XZ step from (211004594783, 406709270676)
+to (211539800824, 406751518395) in raw units against the wall at
+X 49½–50½ through Z 94½. Radius ¼.
+
+Across 197 candidate segments, 137 endpoints triggered the square test.
+The minimum swept center distance was 0.250243. Split each segment
+where it crosses a face coordinate and minimize squared distance on
+each interval, including endpoints. Before S6 wall comparisons, use a
+body-aware check outside timed frames. Cover tangency, a one-raw-unit
+intrusion and a sweep with clear endpoints. Keep all occupancy checks.
 
 ## Resolved Signals
 

@@ -1,9 +1,13 @@
 # Deterministic Path Simplification and Corridor Optimization
 
-**S1 and S2 complete. Ready for S3–S5.** Start with finalization and
-[TRB-Benchmark-056](benchmark-signal-hardening-backlog.md#trb-benchmark-056---scheduled-a-yields-when-the-ray-limit-runs-out).
-Then compare candidate selection, obstruction reuse and corridor
-construction in one batch. Review the results before S6 integration.
+**S1–S5 measured. Review before S6.** Take the
+[finalization changes](#isolate-finalization-first) forward separately.
+The [combined candidate](#how-to-reproduce-the-combined-candidate)
+cut 100 wall guides from 43,900 to 9,400 points. Check
+[open diagonals](issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+before committing to a corridor algorithm. All experiments used
+disposable builds. The current runtime still follows the original order.
+
 Use the [top-down dodge comparison](done/benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
 when measuring the cost of following a changed route.
 
@@ -279,87 +283,316 @@ Do not introduce a shared cache of intermediate crossings or blocked rays.
 
 ## S3 — Spend rays where they can help
 
+**Take the direct shot once. If it misses, use the bends A* already
+found.** On the wall, three more long, straight legs per walker did
+most of the useful work. Repeatedly aiming at the destination after
+every turn made the same guide much more expensive.
+
+These are disposable .NET 10 Release experiments at `cff22c47` with
+the [S1 sources and limits](#cold-wall). No runtime changes have shipped.
+Run the same 100 queries individually to count points and compare raw
+A* costs, then through the scheduler to measure work and readiness.
+Use the [gate](#gate-trips) to catch costs transferred to steering.
+Keep the original builder as a control throughout.
+
 ### Isolate finalization first
 
-Hold candidate order fixed. Measure these changes independently and
-then together so any scheduling gain can be attributed to its cause.
+[TRB-Benchmark-056](benchmark-signal-hardening-backlog.md#trb-benchmark-056---scheduled-a-yields-when-the-ray-limit-runs-out)
+reproduced with candidate order fixed. The table shows the last frame
+with newly usable guidance. Each wall run still emitted 43,900 points.
 
-1. For [#056](benchmark-signal-hardening-backlog.md#trb-benchmark-056---scheduled-a-yields-when-the-ray-limit-runs-out),
-   test whether A* can spend the next available credit when it enters
-   raw copying. Preserve the scheduler's progress guard, FIFO order and
-   slice limits. Check zero remaining credits and an exact last credit.
-2. Skip the transition scan when the request prohibits transitions.
-   Verify a route with a required action still stops at that action.
-3. Leave an unchanged suffix in place when read and write positions
-   coincide. Test the opposite case where an accepted shortcut has
-   moved the write position and the suffix still needs copying.
+| Change | Wall, 1 ray | Wall, 64 rays | Gate, 1 ray Scheduled | Last gate arrival |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 3,773 | 3,859 | 61 | 217 |
+| Skip operations but keep their charges | 3,773 | 3,859 | 61 | 217 |
+| Continue through an uncharged stage change | 3,700 | 3,773 | 39 | 197 |
+| Skip empty transition scan | 3,685 | 3,771 | 61 | 217 |
+| Skip self-copy | 3,573 | 3,659 | 61 | 217 |
+| Skip both | 3,485 | 3,571 | 61 | 217 |
+| Both skips plus continuation | 3,458 | 3,485 | 34 | 185 |
 
-Keep a control with the original charges. Compare charging only the
-work performed as a separate scheduling change. Record spare-credit
-yields, readiness, worst-frame work and arrivals before selecting the
-strongest finalization control for the next experiment.
+Keep these three changes together as the **finalization control**.
+
+1. Within one [A* advance](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs),
+   continue only if simplification changed stage while pending and spent
+   neither a node nor a lookup. End on charged work. Keep the outer
+   scheduler guard, FIFO order and slice limits. Skipping the copy alone
+   moved all 75 spare-credit gate pauses from copying to dependency sorting.
+2. Reuse the selected transition count from reconstruction. Zero means
+   no barrier to find even if the query allowed actions. Preserve the
+   yield before the first ray if replay spent the final node credit.
+   Without it, two existing tests missed the window to change the world
+   or policy and observe a stale result.
+3. Leave a whole remaining suffix in place only when read and write
+   cursors coincide. After compaction, still copy the displaced suffix.
+   On a local miss keep the adjacent raw leg and resume at the next
+   anchor. Abandoning the whole suffix lost a later shortcut in the
+   [first-source regression](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs).
+
+This removed 65,700 wall node charges. Peak operations per frame stayed
+10 at one ray and 64 at 64 rays. At one ray, gate waits fell from 2,145
+to 1,213 actor-frames, other holds rose from 33 to 43 and straight
+retries from 778 to 845. Scheduling changes can alter the crowd even
+with the same guide builder.
 
 ### Choose candidates
 
-Compare the current order with checking the destination once, then
-prioritizing bends, portal changes and endpoints of straight runs. Try
-exponentially increasing the distance skipped after misses, then refining
-promising spans within budget. Include a useful shortcut between bends.
+Wall totals at 1,024 rays per request, including unsuccessful attempts.
+Every variant below preserved the 100 authoritative A* costs. Several
+were unsuitable for other reasons. Early prototypes predate the
+last-credit guard and local fallback correction above.
 
-Visibility can fail, succeed and fail again along one route. A failed test
-cannot justify discarding an entire interval by binary search. Distinguish
-a candidate omitted by a bounded policy from one proved unreachable.
-Specify deterministic ties, progress after rejection, and what happens
-when the last allowed test fails. Compare rays saved against useful
-shortcuts lost, guide size, travel cost and arrival.
+| Policy after a miss | Rays | Address credits | Points | Last ready |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 7,455 | 32,000,000 | 43,900 | 3,773 |
+| Finalization control | 7,455 | 32,000,000 | 43,900 | 3,485 |
+| Back up by 1, 2, 4, 8, … | 9,756 | 32,000,000 | 42,863 | 3,686 |
+| Also refine a hit up to three times | 29,226 | 32,000,000 | 17,018 | 3,795 |
+| Largest deviation from chord | 1,292 | 2,090,904 | 18,154 | 3,768 |
+| Scan to next bend, retry goal | 18,500 | 8,550,000 | 9,400 | 3,591 |
+| Halve span to estimate axis run, retry goal | 700 | 1,188,600 | 18,400 | 3,423 |
+| Follow successive runs | 9,400 | 567,000 | 9,400 | 3,398 |
+| Also fold exact midpoints | 400 | 459,000 | 9,400 | 3,402 |
+
+The deviation scan ranked the absolute XZ cross product on eighth-unit
+coordinates, earliest tie first, with at most four visits per path node
+on average. It spent 949,460 scheduler node credits. Repeated midpoint
+refinement sampled between a miss and a success. Visibility along the
+path can change repeatedly, so neither a miss nor a hit certifies a range.
+The halving variant stopped at a single-edge run after the first anchor.
+It left most of the staircase after the wall raw.
+
+### How to reproduce the combined candidate
+
+- Preserve zero rays and the first eligible destination test. After a
+  miss, try runs only on one rectangular Solid map without overlaps,
+  explicit connections, seams or selected actions. Else keep the
+  ordinary candidate order. Do not store openings or share scratch.
+- Start one node ahead. Probe offsets 2, 4, 8, … clamped to the end,
+  then halve the bracket between the last match and first mismatch.
+  Match equal Y and a common X or Z index with absolute index distance
+  equal to the offset. Widen differences before subtracting. Charge one
+  scheduler node per probe and save the bracket across yields.
+  This selects a candidate. It proves nothing about traversability.
+- Test that endpoint with the existing ray, body, cost and dependency
+  rules. On success look for the next run from there. On a failed
+  run keep one raw leg and resume ordinary selection. Respect the
+  remaining finalization allowance. When rays run out, keep the suffix.
+- After reaching an interior anchor, a one-edge run can contain exactly
+  three raw points at one height on the same X or Z line. If the middle
+  coordinate is strictly between the others, keep the endpoint and the
+  replayed edge evidence. Charge a node instead of recasting that same
+  segment. Keep this optional fold behind the positive ray allowance.
+  Limits of 2, 3, 4 and 5 produced 37,000, 19,100, 18,400 and 9,400
+  wall points respectively. The fifth ray lets folding continue even
+  though none of those edges needs it. Preserve this as a control.
+  Test a separate node charge for compaction after ray exhaustion.
+
+The last change removed 9,000 rays for 9,000 more node charges and
+four later readiness frames versus runs alone. The combined build
+used 855,926 nodes and emitted 26,260 trace intervals. Frame allocations
+through readiness fell from 3,542,360 to 1,611,960 B. The 64-cell
+open lane still took one ray, 64 addresses and two points, but allocated
+1,096 instead of 1,080 B. Even zero rays paid the extra 16 B per search.
+Try packing the two cursors into existing stage-specific storage in S6
+only if ownership stays obvious.
 
 ## S4 — Prove when one obstruction rules out several candidates
 
-Start with a flat rectangular surface and one fixed source. Can a known
-impassable region prove that several candidate segments must cross it?
-Try a conservative range of blocked directions **and distances**. A
-candidate in front of the wall or through a gap must remain eligible.
+**Retire the obstruction cache.** It saved work on a fixed list of rays.
+In a real search the original order spent the freed budget on more
+unsuccessful candidates. Better candidate selection largely removed the
+opportunity.
 
-Test tangency, one fixed-point increment of clearance, different radii,
-overlapping floors, seams and a grid replacement. A failed cost check,
-budget stop or generic blocked status supplies no geometric proof.
-Scope evidence to its source, body, policy, medium and valid snapshot.
-Track dependencies for the decision and fall back to ordinary validation
-when uncertain. Keep the proof only if it beats S3 after construction,
-invalidation and storage costs.
+For a fixed source on one flat rectangular Solid map, keep the last
+absent cell from a completed blocked trace with positive crossing
+length. Exclude overlap, seams, explicit links and transitions. For
+centered endpoints, first require the cell center inside the segment's
+inclusive index bounds. With displacement `(dx,dz)` and cell offset
+`(x,z)` from the source, require
+`2 × abs(dx × z − dz × x) < abs(dx) + abs(dz)`. This excludes tangency.
+Spend a lookup per check. Only a proven interior crossing skips a ray.
+Keep the graph version and world stamp for decisions using that cell.
+Never infer a blocker from cost, budget or a generic refusal.
+
+- Independent rational clipping agreed on 128,520 tuples, including
+  9,528 strict crossings. Across 94 paired cases, costs and addressed
+  points matched. Include widths ½, 1 and 2, offsets, radii ⅛ through ½,
+  raw neighbors of ¼, tangency, openings, stacked floors, explicit links,
+  seams, transition permission enabled and a four-ray cap. Replacing
+  the grid after a skip returned stale.
+- The original wall prefix offered 4,917 skips worth 21,180,114 address
+  credits. With the same **limits**, 13,540 actual rays still used all
+  32 million credits. The guides retained 31,032 points and finished on
+  frame 3,790. The search and ray objects grew by 16 and 8 B respectively
+  on x64, even without an extra array.
+- On the small paired cases this cut 10,794 rays to 8,530 with the old
+  order, but only 1,164 to 1,161 with deviation selection. Combining
+  both on the wall changed none of the deviation row's results. The
+  proposed run strategy changes anchors after the first useful leg,
+  further limiting reuse from the same source.
 
 ## S5 — Build a guide from the corridor
 
-Compare consuming each opening once on both replay paths with recovering
-selected spans on demand. Measure the state retained across yields,
-workspace capacity, extra passes and fallback cost. Check that a yield
-between points of the same crossing cannot feed the opening twice.
+**Use the selected route as a source of candidates. Keep its original
+witnesses until each replacement is proved.** The radius-inset funnel
+failed the body check. The fastest reconstruction failed fallback
+and publication checks.
 
-Try pulling a taut path through the ordered portal openings using a
-funnel algorithm. Compare with directly emitting validated straight runs
-and the strongest earlier candidate. Also test whether reconstruction
-can avoid writing points that simplification immediately discards. For
-example, maintain the range of headings that can still pass through
-every opening since the last anchor. When the range closes, test a turn
-at the limiting opening. Count any replay needed to recover the raw
-route if the turn fails or the scheduler yields.
+### What the crossings can tell us
 
-Start on a flat surface. Derive
-body-safe openings from GridForge geometry and verify the swept body
-through turns. Define stable handling of collinear edges, pinched portals,
-repeated points, reversed travel and overflow using FixedMathSharp.
+Capture the portal at [direct replay](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+and at evidence resolution in [resumable replay](../../src/Trailblazer/Pathing/Graph/Surface/NavigationSurfaceEdgeRouteWork.cs),
+before emitting its points. Compare both endpoints in order with
+re-resolution from the selected node pairs. All 21,900 matched once
+each, including 282 resumable and 21,618 direct crossings. See the
+[storage and second-pass comparison](#how-much-would-retaining-openings-cost).
+None of the recommended changes needs a second portal array.
 
-Test weighted areas, one-way edges, steps, slopes, mixed grids, rectangular
-and both hex orientations. Split at mandatory witnesses and transitions.
-Prove the resulting addresses, costs and dependencies before publication.
-Where the corridor cannot establish a safe leg, keep the validated raw
-section within the remaining budget or return the appropriate failure.
-Never publish a partially proved shortcut. Compare against independent
-small-map examples and measure worst-case work on long zigzags.
+- Pulling a taut string through portals inset by the radius gave 800
+  points but cut the post on **all 100** wall paths. Between (49¼, 94½)
+  and (49½, 94¾) the squared distance to the post reaches 1/32. The
+  body needs 1/16. The [equal-corner control](#two-checks-for-corridor-proposals)
+  also clipped. Increasing the inset to ⅜ worked here but cannot cover
+  every body or angle. Collapsing each opening to its midpoint raised
+  the wall total to 22,100 points.
+- Snapping the limiting turns to route nodes produced 600 points in an
+  independent wall geometry check. The unsnapped funnel selected the
+  same points in reverse at insets ¼, ⅜ and ½.
+  On a 2,048-edge alternating staircase, snapping took 2,052
+  portal visits and four points versus 2,049 points for axis runs.
+  On 128 repetitions of east 4, north 8, east 4, south 8, both emitted
+  513 points. Pulling revisited portals for 4,095 visits versus 3,072
+  edges. These numbers cover geometry alone.
+- With ordinary navigation validation, a funnel limited to flat unit
+  cells on eighth-unit coordinates recovered openings on demand. Charge
+  one node per read, allow four visits per remaining node per proposal
+  and fall back on a pinch, unsupported span or unsafe cross product.
+  It took 500 rays and 684,600 credits, retained 18,400 points and
+  finished on frame 3,499. It also failed the
+  first-source regression. A narrowing heading window produced 9,400
+  points but took 18,500 rays. An open diagonal can still fail both a
+  full-radius portal check and the point fallback. Investigate
+  [TRB-Issue-185](issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+  before deciding what a new funnel can really save. Never round past
+  an unproved corner.
+- Folding collinear points **during reconstruction** finished on frame
+  3,303 with 100 rays and 9,400 points. It failed seven of 70 existing
+  A* checks, including blocked and overpriced shortcuts, exhausted
+  allowance, portal handling and mutation. This motivated the narrower
+  post-replay fold in S3.
 
-**Decision.** Select the simplest approach that wins across representative
-trips. A smaller budget, a new algorithm or retaining the existing builder
-are all valid outcomes. Remove losing prototypes and superseded paths.
+### Check the actual trips
+
+Across 25 builds including controls, 228 distinct build, mode and limit
+combinations completed **14,592 of 14,592** gate orders. No acquisition
+failed or remained pending. Separate diagnostic replays matched the
+pose, displacement and status hashes within each combination. All 100
+[displaced-walker cases](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
+passed. These checks alone would have accepted the unsafe fallback
+changes above. On Windows x64 Release all 2,614 tests under
+`Trailblazer.Tests.Pathing.*` passed independently on the original
+build, the finalization control and runs plus folding. Repeat on both
+profiles and operating systems after integration.
+
+At 64 rays, Immediate runs plus folding matched the original trajectory.
+For Scheduled the last start moved from 36 to 34. Arrivals moved from
+84 / 157 / 186 to 96 / 158.5 / 188. Waiting fell from 1,225 to 1,169,
+other holds rose from 43 to 46 and stuck repaths fell from three to
+two. Retrying the goal after long runs pushed last arrival to 199.
+Keeping the original order on paths up to 16 nodes brought it to 185
+but added 12 holds and two repaths over baseline.
+
+For a second check, extend the [wall fixture](#cold-wall) to exact
+arrival. Keep the 10,000-frame guard and 32 Hz clock. The original
+Slow speed cannot finish in that time. Request Fast, use
+`TrekSpeeds.FromMaximum(4)`, sideways and backwards maxima of 4 and
+ground acceleration 1,024. Compare the same 100 orders per row.
+
+| Policy | Rays allowed | First / median / last arrival | Waiting | Other holds |
+| --- | ---: | --- | ---: | ---: |
+| Original | 1,024 | 2,561 / 4,251.5 / 5,937 | 190,970 | 0 |
+| Original, disabled | 0 | 2,558 / 4,094 / 5,622 | 175,192 | 0 |
+| Finalization control | 1 | 2,558 / 4,094 / 5,622 | 175,192 | 0 |
+| Halve span, retry goal | 1,024 | 2,171 / 3,820.5 / 5,406 | 174,036 | 61 |
+| Successive runs | 1,024 | 2,158 / 3,814 / 5,430 | 172,452 | 62 |
+| Runs plus folding | 64 | 2,158 / 3,816 / 5,434 | 172,612 | 64 |
+
+All reached the exact destination. The halving variant won last wall
+arrival but moved Immediate gate arrival from 154 to 162 and repaths
+from two to eight. Check both populations. A smaller guide alone cannot
+predict when the last walker will arrive.
+
+The original wall guard rejected some approaches inside the expanded
+corner square. In a separate disposable replay, keep the committed-cell,
+occupancy and world checks. Verify the swept disc against the actual
+rectangle with exact rational arithmetic for each potential contact.
+[TRB-Benchmark-057](benchmark-signal-hardening-backlog.md#trb-benchmark-057---wall-guard-rejects-clear-corner-passes)
+records the false positives. The tracked benchmark still measures
+readiness.
+
+### CPU and frame cost
+
+Run on CPU 6 in forward and reverse build order. Warm each case once
+per launch. The Pathing suite was running concurrently, generally on
+CPU 2. Treat timings as directional. Repeat in isolation before adoption.
+
+For the wall, take one measured cold run per launch through readiness.
+Sum the timed frames. Process CPU includes validation. The table shows
+both runs and the larger frame percentiles and maximum in milliseconds.
+
+| Wall policy | Frame sum (s) | Process CPU (s) | p95 / p99 / worst (ms) | Frame bytes |
+| --- | --- | --- | --- | ---: |
+| Original, 1,024 | 12.32 / 12.52 | 9.70 / 10.22 | 7.28 / 12.15 / 27.66 | 3,538,736 |
+| Original, zero | 10.63 / 10.68 | 8.70 / 8.91 | 6.44 / 7.97 / 23.86 | 3,538,736 |
+| Runs, 1,024 | 10.80 / 10.86 | 8.88 / 9.08 | 6.38 / 7.36 / 20.27 | 1,608,336 |
+| Runs plus folding, 1,024 | 10.74 / 11.12 | 8.89 / 9.06 | 6.53 / 8.03 / 20.20 | 1,608,336 |
+
+Both run variants approached the cost of disabling simplification.
+Their timings overlap. The extra 9,000 short rays mattered much less
+than the long misses. Frame bytes in this table exclude the first
+invocation, which added 3,624 B to each positive-limit row.
+
+For the gate, measure submission plus complete frames through the last
+arrival. Use medians of six trips per row, three per launch, alternating
+limit order. The final column gives the worst individual frame across
+those trips. Compare against the [S1 arrival and recovery counts](#gate-trips).
+
+| Gate | Million thread cycles (range) | Trip ms | Frame p95 / p99 ms | Worst ms |
+| --- | --- | ---: | --- | ---: |
+| Scheduled 1, original | 1,140 (1,097–1,159) | 396 | 4.81 / 6.05 | 19.81 |
+| Scheduled 1, finalization | 1,167 (1,150–1,181) | 387 | 4.93 / 6.00 | 6.97 |
+| Scheduled 1, combined | 1,155 (1,141–1,197) | 383 | 4.88 / 5.93 | 9.12 |
+| Scheduled 64, original | 1,353 (1,339–1,421) | 454 | 5.65 / 7.03 | 11.49 |
+| Scheduled 64, combined | 1,274 (1,269–1,359) | 423 | 5.29 / 6.33 | 15.54 |
+| Immediate 64, original | 1,411 (1,378–1,452) | 476 | 5.74 / 7.50 | 61.27 |
+| Immediate 64, combined | 1,328 (1,322–1,374) | 438 | 5.93 / 7.62 | 33.41 |
+
+Starting sooner at one ray still cost more median cycles. At 64 rays
+the combined build saved about 6% median cycles in both modes, with a
+worse Scheduled outlier. Median trip bytes moved from 224,600 to 226,320
+Scheduled and 186,648 to 186,440 Immediate. These trips include guide
+creation, movement and recovery.
+
+### Decision before S6
+
+Start with finalization in isolation. Fix the wall guard for comparisons
+and reproduce the open-corner defect with both clear and blocked neighbors.
+If exact shared crossings become provable, repeat the snapped funnel and
+successive runs on that same foundation. The wall route ends in a
+staircase of 45 X/Z pairs, so a safe diagonal could save 89 more
+points per guide.
+
+Keep successive runs as the simpler challenger. Compare folding the
+redundant midpoint with leaving that single edge raw. Keep zero rays
+as an explicit opt-out. For positive limits, try charging only a node
+for a proven redundant point even after the final ray. On a zero-node
+slice yield before inspecting the three points. Still require a
+dedicated matrix for weights, one-way permissions, steps, slopes,
+overflow, page boundaries, repeated points, mixed grids, both hex
+orientations and mandatory actions. A geometric match alone
+never grants a new crossing. Reject added complexity if the simpler
+builder wins the full trip.
 
 ## S6 — Integrate the winner and check dimensional parity
 

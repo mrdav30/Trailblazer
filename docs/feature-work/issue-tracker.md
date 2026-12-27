@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-185`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-186`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -19,8 +19,31 @@ design work.
 
 ## Active Issues
 
-No open issues. Order new entries by priority, with simulation behavior
+Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
+
+### TRB-Issue-185 - Spatial movement rejects an open four-cell corner
+
+**P1, reproduced on `eceafde2` (Windows x64 Release, GridForge `4173835e`).**
+An exact diagonal across an open floor should succeed. Instead,
+[CheckMotion](../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Motion.cs)
+requests recovery and direct guidance reports `Blocked`. With one
+simplification ray, A* retains five points from (1, 1) to (2, 2) and
+181 from (53, 95) to (98, 50). From (53, 95) to (98, 95) it takes two.
+
+Use a dense rectangular grid with unit centers X/Z 0–99, Y = 0, all
+Solid and cost-neutral. Set radius ¼, height 1, foot Y = −½, zero step
+and drop, no transitions. For the first query call `CheckMotion` without
+Flow from XZ (23/16, 23/16) to (25/16, 25/16), with each sample limit
+320,000. It returns `LocalRecoveryRequired`. Changing only end Z by
+±1 raw `Fixed64` unit gives `Success` on both sides.
+
+Full-radius clearance fails at the shared portal endpoint. Even with a
+point footprint from (1, 1) to (2, 2), [FindMapped](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.cs)
+looks for the side cell at raw parameter 2,147,483,649. Its trace interval
+contains only 2,147,483,648. Test a joint crossing proof covering the
+entire body and directed permissions. Keep blocked, missing and masked
+neighbor controls before changing the shared ray.
 
 ## Resolved Issues
 

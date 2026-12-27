@@ -4,6 +4,72 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
+
+**Can the actor still get back to the waypoint?** A clear dodge can put
+a walker on the wrong side of a [gatepost](../issue-tracker.md#trb-issue-178---a-top-down-dodge-strands-the-actor-beside-a-gatepost).
+In [G6](2026-12-22-movement-groups-and-local-steering-plan.md#isolate-the-top-down-continuation),
+checking the return added 4.75–5.7% to frame cycles with all local forces.
+Reusing the layer binding and waypoint lookup alone made little difference.
+
+**Measure the second sweep.** Repeat the [gate setup](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+on Windows x64 .NET 10 Release at `31e17f17` with its pinned siblings.
+Use 64 top-down Navigators, group 7, Immediate A*, all local forces,
+32 Hz and unchanged acceptance. Disable tiering and concurrent GC.
+After one warm block, time only GridForge's [body trace](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarWork.cs)
+on the second leg over two more blocks. Group by address candidates and
+required cells. Times include the stopwatch overhead.
+
+| Return footprint | Candidates | Required cells | Calls per block | Median µs | Reused |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Interior | 1 | 1 | 5 | 2.7 | 0 |
+| Across one face | 2 | 2 | 84 | 4.8 | 71 |
+| Partial corner | 4 | 3 | 12 | 37.5 | 2 |
+| Full corner | 4 | 4 | 27 | 12.1 | 24 |
+
+**What suffices?** In 113 of 128 cases the return touched a subset of
+the cleared cells. Knowing this after a second sweep saves nothing.
+Instead, [check the swept bounds](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarWork.Controller.cs)
+against a complete rectangle of at most two cells per axis in one layer.
+Both extremes must lie strictly inside the corresponding outer cells.
+That proves coverage of the whole segment and the original address charge.
+The two partial corners above had all four cells cleared on the way out.
+Tangency, incomplete rectangles, different candidate ranges, hexes,
+multiple layers and tight allowances keep the ordinary trace.
+
+Reuse ends with the bend. Both legs still resolve their endpoints and
+bind their layers on the same snapshot and meter. Side-view support
+and spatial shoulder checks have different geometry. Neither borrows
+the planar evidence.
+
+**Complete frames.** Compare the baseline and change in the same process
+on CPU 6. Warm both twice, alternate order for ten pairs, then reverse
+load order and repeat. Measure thread cycles and elapsed time over frames
+3–16. Submit the replacement after frame 16. All 64 actors moved and
+accepted the replacement. Proposals and accepted poses matched through
+frame 17 with both weight settings.
+
+| 896 actor steps | Baseline cycles | Final cycles | Median paired change | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| All forces | 104,907,240 | 102,094,740 | −2.68% | 17/20 |
+| Default weights | 27,829,260 | 27,925,920 | +0.69% | 8/20 |
+
+The all-forces block went from 29.24 to 28.50 ms, about 53 µs saved
+per 64-actor frame. The two launch orders saved 4.57% and 1.15% in
+cycles. Default weights skipped the return check and both blocks took
+7.78 ms. During concurrent builds another 20 pairs used 2.05% fewer
+cycles with all forces and 1.96% fewer with defaults. The default
+difference is inconclusive. Both settings kept 40,448 B per block,
+including occupancy crossings.
+
+**Verification.** [Regression tests](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Clearance.cs)
+cover a missing fourth corner, a blocked return with all centers in one
+cell, tangency, exact and short budgets, seams, wide bodies and hexes.
+A disposable comparison of 73,728 bends matched statuses and remaining
+retry allowances for widths ¾, 1 and 2 at origins 0 and ±1,900,000,000.
+All 98,304 actor-frame samples matched over 384 frames with Immediate
+and Scheduled A* and Flow.
+
 ### TRB-Benchmark-055 - Isolate and reduce selected-edge replay costs
 
 **Recover the crossing from the two selected cells.** After A* reaches

@@ -250,7 +250,8 @@ internal sealed partial class NavigationPlanarWork
             result = ValidateReplacementWitness(world, graph, witnessedPlacement.Owner, binding, witness,
                 start, witnessedPlacement.Profile, policy, meter);
         }
-        cells.Clear();
+        // A top-down bend can inspect this sweep until the next GridForge trace
+        // or workspace reset. Both clear the buffer before another query uses it.
         return result;
     }
 

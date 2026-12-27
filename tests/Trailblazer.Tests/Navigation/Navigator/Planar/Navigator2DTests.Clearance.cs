@@ -1,6 +1,7 @@
 using FixedMathSharp;
 using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Grids.Topology;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
@@ -119,6 +120,138 @@ public sealed partial class Navigator2DTests
         Assert.Equal(expected, context.Pathing.ValidatePlanarBend("plane", binding,
             start, bend, new Vector2d(x, 1), Fixed64.Quarter, Policy.Key, TraversalMedium.Solid,
             TraversalCapability.None, budget, ("plane", "plane"), out _));
+    }
+
+    [Theory]
+    [InlineData(1, 1, 0, 0, 2)] // Interior
+    [InlineData(3, 0, 8, 0, 4)] // Portal
+    [InlineData(3, 3, 8, 8, 8)] // Diagonal with both shoulders
+    [InlineData(1, 0, 2, 0, 3)] // Tangency on the return adds a candidate
+    public void TopDownBendChargesTheEntireReturnFootprint(int x, int y, int goalX, int goalY, int addresses)
+    {
+        using var context = CreateScene(false);
+        Assert.True(context.Pathing.TryGetPlanarBinding("plane", out var binding));
+        var bend = new Vector2d(x, y) * Fixed64.Eighth;
+        var goal = new Vector2d(goalX, goalY) * Fixed64.Eighth;
+
+        Assert.Equal(NavigationGuideStatus.Success, Check(addresses));
+        Assert.Equal(NavigationGuideStatus.BudgetExceeded, Check(addresses - 1));
+
+        NavigationGuideStatus Check(int limit) => context.Pathing.ValidatePlanarBend("plane", binding,
+            Vector2d.Zero, bend, goal, Fixed64.Quarter, Policy.Key, TraversalMedium.Solid, TraversalCapability.None,
+            new NavigationWorkBudget(512, 32, 0, 2, 0, 0, 0, 0, 0, limit, 0), ("plane", "plane"), out _);
+    }
+
+    [Fact]
+    public void TopDownBendCannotFillInTheFourthCornerOfAnLShapedSweep()
+    {
+        using var context = CreateScene(false);
+        Assert.True(context.Pathing.TryGetPlanarBinding("plane", out var binding));
+        var start = new Vector2d(1, 1);
+        var bend = start + new Vector2d(Fixed64.Quarter, -Fixed64.Quarter);
+        var goal = new Vector2d(2, 1);
+        var radius = Fixed64.FromFraction(11, 32);
+        // The bend is clear of (2, 0), but the diagonal back to the route clips it.
+        Assert.Equal(NavigationGuideStatus.NoPath, context.Pathing.ValidatePlanarBend("plane", binding,
+            start, bend, goal, radius, Policy.Key, TraversalMedium.Solid, TraversalCapability.None, Budget,
+            ("plane", "plane"), out var remaining));
+        Assert.Equal(Budget.MaxCoveredVoxelIntervals - 8, remaining.MaxCoveredVoxelIntervals);
+        Assert.Equal(NavigationGuideStatus.Success, context.Pathing.ValidatePlanarMotion("plane", binding,
+            start, goal, radius, Policy.Key, TraversalMedium.Solid, TraversalCapability.None, remaining));
+    }
+
+    [Theory]
+    [InlineData(GridTopologyKind.HexPrism, 1, 1)]
+    [InlineData(GridTopologyKind.RectangularPrism, 2, 1)]
+    [InlineData(GridTopologyKind.RectangularPrism, 2, 2)]
+    public void TopDownBendSupportsHexAndWideFootprints(GridTopologyKind kind, int columns, int rows)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var metrics = kind == GridTopologyKind.HexPrism
+            ? GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One)
+            : GridTopologyMetrics.Rectangular(Fixed64.One / columns, Fixed64.One, Fixed64.One / rows);
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(12, 0, 12),
+            topologyKind: kind, topologyMetrics: metrics);
+        Assert.True(context.World.TryAddGrid(grid, out _));
+        Assert.True(context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)));
+        var map = new NavigationMapBuilder("plane", grid).SetPlanarLayer(NavigationMode2D.TopDown, 0, Fixed64.Zero)
+            .SetDefaultCell(Open);
+        PublishLayer(context, map.Build(), 2);
+        Assert.True(context.Pathing.TryGetPlanarBinding("plane", out var binding));
+        Assert.True(map.GridBinding.TryGetCellPrism(new(3, 0, 3), out var prism));
+        var start = prism.Center.ToVector2d();
+        var bend = start + Vector2d.Right * Fixed64.Eighth;
+        Assert.Equal(NavigationGuideStatus.Success, context.Pathing.ValidatePlanarBend("plane", binding,
+            start, bend, start, Fixed64.FromFraction(3, 8), Policy.Key, TraversalMedium.Solid,
+            TraversalCapability.None, Budget, ("plane", "plane"), out _));
+    }
+
+    [Theory]
+    [InlineData(16, NavigationGuideStatus.BudgetExceeded)] // Rebinding the layer
+    [InlineData(17, NavigationGuideStatus.BudgetExceeded)]
+    [InlineData(18, NavigationGuideStatus.Success)]
+    public void TopDownBendStillChargesTheLastGridLookup(int probes, NavigationGuideStatus expected)
+    {
+        using var context = CreateScene(false);
+        Assert.True(context.Pathing.TryGetPlanarBinding("plane", out var binding));
+        var bend = Vector2d.Right * Fixed64.Eighth;
+        var goal = Vector2d.Forward * Fixed64.Eighth;
+        var budget = new NavigationWorkBudget(probes, 32, 0, 2, 0, 0, 0, 0, 0, 2, 0);
+        Assert.Equal(expected, context.Pathing.ValidatePlanarBend("plane", binding, default, bend, goal, Fixed64.Quarter,
+            Policy.Key, TraversalMedium.Solid, TraversalCapability.None, budget, ("plane", "plane"), out _));
+    }
+
+    [Fact]
+    public void TopDownBendChecksBothGridsAcrossASeam()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        Assert.True(context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)));
+        AddLayer("west", 0, 2);
+        AddLayer("east", 2, 3);
+        Assert.True(context.Pathing.TryGetPlanarBinding("west", out var binding));
+        var start = Vector2d.Right;
+        var bend = start + Vector2d.Right * Fixed64.FromFraction(3, 8);
+        var goal = Vector2d.Right * Fixed64.Two;
+        Assert.Equal(NavigationGuideStatus.Success, context.Pathing.ValidatePlanarBend("west", binding,
+            start, bend, goal, Fixed64.Quarter, Policy.Key, TraversalMedium.Solid, TraversalCapability.None,
+            Budget, ("west", "east"), out _));
+
+        void AddLayer(string name, int x, long sequence)
+        {
+            var grid = new GridConfiguration(new Vector3d(x, 0, 0), new Vector3d(x + 1, 1, 0));
+            Assert.True(context.World.TryAddGrid(grid, out _));
+            PublishLayer(context, new NavigationMapBuilder(name, grid)
+                .SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One).SetDefaultCell(Open).Build(), sequence);
+        }
+    }
+
+    [Theory]
+    [InlineData(14, NavigationGuideStatus.Success)]
+    [InlineData(15, NavigationGuideStatus.NoPath)]
+    public void TopDownBendCanClipAMissingCornerEvenWithAllCentersInOneCell(int numerator, NavigationGuideStatus expected)
+    {
+        using var context = CreateScene(false);
+        Assert.True(context.Pathing.TryGetPlanarBinding("plane", out var binding));
+        var start = new Vector2d(1, 1);
+        var bend = start + Vector2d.Right * Fixed64.FromFraction(3, 8);
+        var goal = start - Vector2d.Forward * Fixed64.FromFraction(3, 8);
+        var radius = Fixed64.FromFraction(numerator, 32);
+        // Both straight segments from the start clear (2, 0). Only the wider
+        // body on the diagonal from bend to goal touches its interior.
+        Assert.Equal(NavigationGuideStatus.Success, Straight(bend, Budget));
+        Assert.Equal(NavigationGuideStatus.Success, Straight(goal, Budget));
+        Assert.Equal(expected, context.Pathing.ValidatePlanarBend("plane", binding, start, bend, goal, radius,
+            Policy.Key, TraversalMedium.Solid, TraversalCapability.None, Budget, ("plane", "plane"), out var remaining));
+        if (expected == NavigationGuideStatus.NoPath)
+        {
+            Assert.Equal(Budget.MaxCoveredVoxelIntervals - 6, remaining.MaxCoveredVoxelIntervals);
+            Assert.Equal(Budget.MaxEvaluatedEdges - 2, remaining.MaxEvaluatedEdges);
+            Assert.Equal(NavigationGuideStatus.Success, Straight(goal, remaining));
+        }
+
+        NavigationGuideStatus Straight(Vector2d target, NavigationWorkBudget budget) =>
+            context.Pathing.ValidatePlanarMotion("plane", binding, start, target, radius, Policy.Key,
+                TraversalMedium.Solid, TraversalCapability.None, budget, ("plane", "plane"));
     }
 
     [Fact]

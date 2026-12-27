@@ -19,27 +19,23 @@ correctness defects.
 
 ## Active Signals
 
-Highest priority first. Break ties by likely savings on representative
-workloads, relevance to upcoming work and confidence in the signal.
-
-### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
-
-**P2.** Repeat the [G6 paired runs](done/2026-12-22-movement-groups-and-local-steering-plan.md#isolate-the-top-down-continuation)
-with 64 actors. The return leg added 128 body sweeps over 896 steps.
-With all local forces enabled it cost 4.75–5.7% more cycles across two
-sets of 20 pairs. Default weights skipped it. Both controller blocks
-allocated 40,448 B including occupancy crossings.
-
-Reusing the bound layers and guide cell saved no repeatable time.
-Profile the second [body trace](../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarWork.cs)
-separately for interior, portal and corner steps. Test whether an
-existing proof covers the complete return segment. Preserve budget and
-snapshot failures, exact accepted traces and
-[gatepost clearance](issue-tracker.md#trb-issue-178---a-top-down-dodge-strands-the-actor-beside-a-gatepost).
+No open signals. List new signals in priority order. Break ties by likely
+savings on representative workloads, relevance to upcoming work and
+confidence in the signal.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
+
+**Resolved locally (P2).** The [64-actor gate replay](done/benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
+skipped 97 of 128 return sweeps and used 2.68% fewer frame cycles with
+all local forces enabled. Reuse requires a fully cleared rectangle and
+an exact candidate charge. Keep tracing incomplete corners to protect
+against [the gatepost trap](issue-tracker.md#trb-issue-178---a-top-down-dodge-strands-the-actor-beside-a-gatepost).
+Reopen if those corners dominate a representative crowd or GridForge
+changes how it selects or charges planar candidates.
 
 ### TRB-Benchmark-055 - Isolate and reduce selected-edge replay costs
 

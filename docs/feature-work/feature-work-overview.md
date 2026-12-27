@@ -22,14 +22,12 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Work through the next three items in this order.
+Work through the next two items in this order.
 
-1. [TRB-Benchmark-048 — Top-down dodge clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge).
-   Finish the return-sweep investigation before comparing movement costs.
-2. [Deterministic Path Simplification and Corridor Optimization](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md).
+1. [Deterministic Path Simplification and Corridor Optimization](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md).
    Use the selected route to avoid wasted shortcut tests during guide
    construction. Compare algorithms from the order through arrival.
-3. [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md).
+2. [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md).
    With guide construction settled, measure when leaving a guide helps,
    how to rejoin it after a detour and when to repair a popular route
    after a published change.

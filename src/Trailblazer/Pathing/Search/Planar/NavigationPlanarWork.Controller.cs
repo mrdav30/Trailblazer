@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Grids.Topology;
@@ -59,10 +60,68 @@ internal sealed partial class NavigationPlanarWork
         if (!meter.TryConsumeEvaluatedEdges(1))
             return NavigationGuideStatus.BudgetExceeded;
         status = FindControllerCell(world, graph, binding, waypoint.Value, meter, out _, out _, out var goal, preferredMaps.End);
-        return status == NavigationGuideStatus.Success
-            ? TraceBoundMotion(world, graph, map, binding, target.WorldIndex, goal!.WorldIndex,
-                end, waypoint.Value, radius, axisLength, medium, capabilities, policy, meter)
-            : status;
+        if (status != NavigationGuideStatus.Success)
+            return status;
+        var point = new Vector3d(end.X, binding.EmbeddingY, end.Y);
+        status = BindLayers(world, graph, map, binding, point, meter, out int layerCount);
+        if (status != NavigationGuideStatus.Success)
+            return status;
+
+        // Only this second leg can use the preceding sweep. Finding the waypoint
+        // and rebinding the layers leave its evidence intact in this workspace.
+        var cleared = _workspace.BodyTraceCells.AsReadOnlySpan();
+        if (layerCount == 1 && binding.Mode == NavigationMode2D.TopDown
+            && CoversReturn(map, cleared, end, waypoint.Value, radius, meter))
+        {
+            meter.TryConsumeLookupProbes(1);
+            meter.TryConsumeCoveredVoxelIntervals(cleared.Length);
+            return NavigationGuideStatus.Success;
+        }
+        return TraceBody(world, graph, layerCount, binding, target.WorldIndex, goal!.WorldIndex, end, waypoint.Value,
+            radius, axisLength, medium, capabilities, policy, meter, NavigationGuideStatus.NoPath);
+    }
+
+    private static bool CoversReturn(NavigationMapInstance map, ReadOnlySpan<GridNavigationBodyTraceCell> cleared,
+        Vector2d bend, Vector2d goal, Fixed64 radius, NavigationWorkMeter meter)
+    {
+        var grid = map.Map.GridBinding;
+        var size = grid.Configuration.TopologyMetrics;
+        // Let the tracer handle partial debits. GridForge requires exact half
+        // widths and lengths when it constructs a rectangular prism.
+        if (cleared.Length > 4 || meter.RemainingLookupProbes == 0 || meter.RemainingCoveredVoxelIntervals < cleared.Length
+            || grid.Configuration.TopologyKind != GridTopologyKind.RectangularPrism)
+            return false;
+
+        // One layer gives distinct cells ordered by X then Z. The whole rectangle
+        // must be clear, including both corners of a diagonal neighbor crossing.
+        VoxelIndex min = cleared[0].Cell.VoxelIndex, max = min;
+        for (int i = 1; i < cleared.Length; i++)
+        {
+            var index = cleared[i].Cell.VoxelIndex;
+            min.z = Math.Min(min.z, index.z);
+            max.z = Math.Max(max.z, index.z);
+            max.x = index.x;
+        }
+        int dx = max.x - min.x, dz = max.z - min.z;
+        if (Math.Max(dx, dz) > 1 || cleared.Length != (dx + 1) * (dz + 1))
+            return false;
+
+        bool hasFirst = grid.TryGetCellPrism(min, out var first);
+        bool hasLast = grid.TryGetCellPrism(max, out var last);
+        System.Diagnostics.Debug.Assert(hasFirst && hasLast);
+        return MatchesClearedSpan(bend.X, goal.X, radius, first.Center.X, last.Center.X, size.CellWidth)
+            && MatchesClearedSpan(bend.Y, goal.Y, radius, first.Center.Z, last.Center.Z, size.CellLength);
+    }
+
+    private static bool MatchesClearedSpan(Fixed64 start, Fixed64 end, Fixed64 radius,
+        Fixed64 first, Fixed64 last, Fixed64 size)
+    {
+        // Both extremes must fall strictly inside the outer cells. This proves
+        // containment and the exact candidate charge. Tangency can add a candidate.
+        var half = size * Fixed64.Half;
+        var min = FixedMath.Min(start, end) - radius;
+        var max = FixedMath.Max(start, end) + radius;
+        return FixedMath.Abs(min - first) < half & FixedMath.Abs(max - last) < half;
     }
 
     internal NavigationGuideStatus TraceBoundMotion(GridWorld world, NavigationWorldGraph graph,

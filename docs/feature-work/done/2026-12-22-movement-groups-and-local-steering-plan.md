@@ -858,8 +858,8 @@ The trial cost +0.56% in one order and −0.79% in reverse relative to
 the fix (+0.16% median, 11 of 20 higher). Keep the simpler implementation.
 Against the control without the return sweep the retained fix cost
 +4.75% with all forces (19 of 20 higher) and +0.07% with default weights.
-Allocations stayed flat. [TRB-Benchmark-048](../benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
-tracks the sweep itself.
+Allocations stayed flat. [TRB-Benchmark-048](benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
+later reused the outward sweep for 97 of the 128 return legs.
 
 ### Final checks
 

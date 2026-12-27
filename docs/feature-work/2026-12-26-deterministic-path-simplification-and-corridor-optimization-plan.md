@@ -1,7 +1,8 @@
 # Deterministic Path Simplification and Corridor Optimization
 
-**Planned.** Start S1 after [top-down dodge clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge).
-Record the starting commit and sibling revisions then.
+**Ready for S1.** Record the starting commit and sibling revisions.
+Use the [top-down dodge comparison](done/benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
+when measuring the cost of following a changed route.
 
 A* found a way around a wall. How much work should it spend trying to
 walk straight through it? Use what the search already learned to build

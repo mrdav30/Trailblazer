@@ -21,4 +21,5 @@ internal struct NavigationRayChainRecord
     internal NavigationRayChainRecordState State;
     internal bool IsSemanticCostNeutral;
     internal bool EnteredThroughUnequalPortal;
+    internal bool EnteredAtCorner;
 }

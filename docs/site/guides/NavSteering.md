@@ -522,6 +522,10 @@ a face and can take a shortcut on a later visibility check once its
 footprint fits in one cell. This helps a crowd follow its waypoints
 through a narrow gate.
 
+A straight leg can cross an [open four-cell corner](PathGuides.md#crossing-a-corner-on-an-open-floor).
+Both side cells must be usable. A blocked side still prevents cutting
+the corner, even if the cell beyond it is clear.
+
 Allow enough work for neighboring cells and for both legs if you request
 a [formation offset](#check-what-the-route-guarantees). A long direct check
 can cost more than following a shared guide. Choose a recheck interval

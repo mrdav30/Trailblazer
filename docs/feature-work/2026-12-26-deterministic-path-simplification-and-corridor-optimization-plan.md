@@ -570,11 +570,9 @@ None of the recommended changes needs a second portal array.
   It took 500 rays and 684,600 credits, retained 18,400 points and
   finished on frame 3,499. It also failed the
   first-source regression. A narrowing heading window produced 9,400
-  points but took 18,500 rays. An open diagonal can still fail both a
-  full-radius portal check and the point fallback. Investigate
-  [TRB-Issue-185](issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
-  before deciding what a new funnel can really save. Never round past
-  an unproved corner.
+  points but took 18,500 rays. These runs predate the
+  [open-corner fix](issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner).
+  Never round past an unproved corner.
 - Folding collinear points **during reconstruction** finished on frame
   3,303 with 100 rays and 9,400 points. It failed seven of 70 existing
   A* checks, including blocked and overpriced shortcuts, exhausted
@@ -694,15 +692,69 @@ worse Scheduled outlier. Median trip bytes moved from 224,600 to 226,320
 Scheduled and 186,648 to 186,440 Immediate. These trips include guide
 creation, movement and recovery.
 
+### Open corner control
+
+With [#185](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+on `8ceae464`, the 100-walker Scheduled wall at 64 rays matched all
+5,649 original frame checksums, ready frames and waiting counts. First,
+median and last arrivals stayed at 2,558 / 4,105 / 5,649. Query work
+rose by 76,220 lookups and 41,800 edges. Scheduler lookup charges went
+from 1,033,880 to 1,106,422. Frames at the lookup ceiling rose from
+64 to 95. The two captures allocated 3,570,512 and 3,570,960 B across
+the trip. Eight frames differed by 224 B in either direction. Repeat
+before attributing the small net difference to the ray change.
+
+Repeat the [gate trip](#why-the-one-ray-gate-costs-more) with 64 walkers
+and default weights. All 64 arrived in each run. Arrival frames below
+give first / median / last.
+
+| Acquisition | Rays | Before | Open corners |
+| --- | ---: | --- | --- |
+| Immediate | 1 | 78 / 140 / 156 | 78 / 143 / 157 |
+| Scheduled | 1 | 94 / 160.5 / 185 | 94 / 159 / 183 |
+| Immediate | 64 | 95 / 141.5 / 154 | 81 / 138 / 161 |
+| Scheduled | 64 | 84 / 157 / 186 | 111 / 151 / 202 |
+
+At 64 rays Scheduled, the last start stayed on frame 36. Total
+distance fell from 997.335 to 980.523 and stuck repaths from three
+to two. Waiting rose from 1,225 to 1,247 actor-frames and other
+holds from 43 to 49. Diagnostic builds enabled the proof separately
+by caller. Motion alone matched the original checksums. Simplification
+alone stranded 10 Scheduled and nine Immediate walkers at 64 rays,
+and four Scheduled at one ray, by frame 384. Keep motion and shortcut
+clearance aligned when comparing new builders.
+
+Compare `8ceae464` → #185 on Windows x64 Release, .NET 10.0.16,
+the CI sibling pins, CPU 6, tiering and concurrent GC off. Use the
+same 64-walker gate, one warmup per case, then four trips alternating
+ray limits per launch in baseline / candidate / candidate / baseline
+order. Take medians of eight trips including submission. The frame
+percentile excludes submission.
+
+| Gate | Rays | Million thread cycles | Trip ms | Frame p99 ms | Trip bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate | 1 | 1,022 → 1,041 | 285.1 → 291.5 | 3.84 → 3.91 | 271,156 → 269,392 |
+| Scheduled | 1 | 1,075 → 1,092 | 300.3 → 304.7 | 2.79 → 2.83 | 322,036 → 321,736 |
+| Immediate | 64 | 1,303 → 1,286 | 363.0 → 359.0 | 4.18 → 4.94 | 184,680 → 181,804 |
+| Scheduled | 64 | 1,254 → 1,313 | 349.5 → 365.7 | 3.28 → 3.59 | 226,184 → 233,316 |
+
+Scheduled at 64 rays used 4.6% more cycles. Trips ranged from 1,236
+to 1,279 million before and 1,300 to 1,329 million after. The other
+ranges overlap. Isolate changed crowd motion and guide acquisition
+under [#058](benchmark-signal-hardening-backlog.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption).
+
 ### Decision before S6
 
-Use the integrated finalizer and [swept wall check](#wall-clearance-for-s6)
-as the control. Reproduce the open-corner defect with both clear and
-blocked neighbors.
-If exact shared crossings become provable, repeat the snapped funnel and
-successive runs on that same foundation. The wall route ends in a
-staircase of 45 X/Z pairs, so a safe diagonal could save 89 more
-points per guide.
+Investigate the [near-vertex failure](issue-tracker.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
+before judging non-diagonal shortcuts.
+
+Repeat the control, snapped funnel and successive runs with the same
+integrated finalizer, [swept wall check](#wall-clearance-for-s6) and
+[open-corner proof](../site/guides/PathGuides.md#crossing-a-corner-on-an-open-floor).
+On an open floor the 45-pair staircase from (53, 95) to (98, 50)
+now simplifies to two points at cost 90 with one ray. Measure how often
+each builder actually selects that span on the wall trip. Keep blocked
+and missing neighbors as controls.
 
 Keep successive runs as the simpler challenger. Compare folding the
 redundant midpoint with leaving that single edge raw. Keep zero rays

@@ -4,6 +4,71 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-185 - Spatial movement rejects an open four-cell corner
+
+**Originally reproduced on `eceafde2` (Windows x64 Release, GridForge `4173835e`).**
+An exact diagonal across an open floor should succeed. Instead,
+[CheckMotion](../../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Motion.cs)
+requests recovery and direct guidance reports `Blocked`. With one
+simplification ray, A* retains five points from (1, 1) to (2, 2) and
+181 from (53, 95) to (98, 50). From (53, 95) to (98, 95) it takes two.
+
+Use a dense rectangular grid with unit centers X/Z 0–99, Y = 0, all
+Solid and cost-neutral. Set radius ¼, height 1, foot Y = −½, zero step
+and drop, no transitions. For the first query call `CheckMotion` without
+Flow from XZ (23/16, 23/16) to (25/16, 25/16), with each sample limit
+320,000. It returns `LocalRecoveryRequired`. Changing only end Z by
+±1 raw `Fixed64` unit gives `Success` on both sides.
+
+Full-radius clearance fails at the shared portal endpoint. Even with a
+point footprint from (1, 1) to (2, 2), [FindMapped](../../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.cs)
+looks for the side cell at raw parameter 2,147,483,649. Its trace interval
+contains only 2,147,483,648.
+
+**Fix and verification, 2026-12-27.** Keep the two directed graph
+crossings. For level native rectangular faces meeting at an interior
+vertex, confirm exact collinearity with FixedMathSharp, keep the
+singleton interval and reconstruct contact from the vertex. Require
+all four mapped cells and sweep the body at its real radius. The
+portal center check alone cannot authorize passage.
+
+Run the [corner cases](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayCornerTests.cs)
+with `--filter FullyQualifiedName~NavigationDirectRayTests`. Ten of
+the initial 18 cases failed on `8ceae464`. The fixed motion succeeds
+at all three offsets. One simplification ray leaves two points with
+costs 2 and 90 on the short and long diagonals. The axis control still
+costs 45. A blocked, absent, capability-masked or wrong-medium side
+prevents the shortcut. Check the last prism credit, an overlapping
+registration, selected side costs and destination fit on any revision.
+See the [crowd replays](../2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
+before comparing new guide builders.
+
+**Warm probes.** Compare `8ceae464` → #185 in the same Windows Release
+environment as the gate. Take medians of five batches in each of four
+launches per build, reversing order. Warm each case for a third of a
+batch. Use 2,500 `CheckMotion` calls per batch, 4,500 within one cell.
+For direct rays, reset the meter and reuse the workspace for each
+`NavigationRayWork.Begin` and `Advance` with `DirectStart`. Bypass
+caches. The table gives per-call results. All batches allocated 0 B.
+The ray record stayed at 48 B. On exact corners the baseline measured
+an early failure and the candidate measured a complete proof.
+
+| Probe | Median thread cycles | Median µs |
+| --- | ---: | ---: |
+| Interior step, X 1 to 17/16, Z 1 | 1,987 → 1,972 | 0.55 → 0.55 |
+| Single face, X 23/16 to 25/16, Z 1 | 44,624 → 43,592 | 12.43 → 12.16 |
+| Corner step, end Z −1 raw unit | 64,454 → 63,092 | 18.01 → 17.57 |
+| Exact corner step | 34,654 → 89,385 | 9.65 → 24.89 |
+| Corner step, end Z +1 raw unit | 62,852 → 61,635 | 17.53 → 17.18 |
+| Short diagonal, 1,000 rays | 30,808 → 88,083 | 8.64 → 24.55 |
+| Long diagonal, 30 rays | 363,996 → 4,434,798 | 101.38 → 1,235.40 |
+| Axis control, 60 rays | 1,344,189 → 1,337,880 | 376.17 → 372.27 |
+| End (98, 51), 40 blocked rays | 257,638 → 261,068 | 71.74 → 72.66 |
+
+The new exact step costs about 7–8 µs more than either adjacent
+successful step. [#059](../benchmark-signal-hardening-backlog.md#trb-benchmark-059---repeated-work-at-open-spatial-corners)
+tracks repeated work on these crossings.
+
 ### TRB-Issue-184 - Spatial neighbor scan interrupted a recovery capture
 
 **Original failure, 2026-12-26.** On Windows x64 .NET 10.0.16 Release,

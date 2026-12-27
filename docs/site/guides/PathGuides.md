@@ -232,6 +232,19 @@ medium, bounded workspaces/meters, dependency ownership, endpoint allowances,
 and consumer-specific chain constraints. Public callers should use a query or
 guide so those invariants remain hidden.
 
+### Crossing a corner on an open floor
+
+On a level rectangular map, a walker can move diagonally through the
+point where four open cells meet. All four must be visible and passable
+for that walker, even for a point-sized footprint. Blocking either side
+still forces a detour. The walker must fit along the entire step.
+
+The straight line still crosses two directed faces. When both crossings
+happen at once, the usual trace order selects the side cell. Its entry
+cost counts even though the walker spends no distance there. Direct
+steering requires a cost-neutral route. A* keeps the original route if
+the shortcut would cost more.
+
 ## Related guides
 
 - [Pathing](Pathing.md)

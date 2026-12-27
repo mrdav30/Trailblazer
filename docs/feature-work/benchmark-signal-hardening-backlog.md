@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-059`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-060`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -35,7 +35,28 @@ from [return clearance](done/benchmark-signal-evidence.md#trb-benchmark-047---sp
 before and after changing the guide builder. Compare full trips with
 the opening shifted one cell and starts reversed. Preserve registration
 identity, swept clearance and recovery. Check frame tails as well as
-total cycles before changing any defaults.
+total cycles before changing any defaults. Use the [open corner control](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
+for current comparisons. At 64 rays Scheduled, the median arrival
+improved by six frames while the last arrival slipped by 16. Separate
+the extra 4.6% trip cycles and 7,132 B from the cost of individual
+rays. Check Immediate frame p99 as well.
+
+### TRB-Benchmark-059 - Repeated work at open spatial corners
+
+**P2.** After [#185](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+on `8ceae464`, a successful 45-corner spatial ray takes 1.24 ms.
+It visits 136 trace intervals, charges 1,120 lookups and evaluates
+540 edges. An exact step costs 24.9 µs against 17.2–17.6 µs for
+adjacent successful steps. All warm probes allocated 0 B. The old
+rejection stopped at the first corner. The [100-walker wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
+now hits the lookup ceiling on 31 more frames despite identical motion.
+
+Profile [corner detection](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.Corners.cs),
+target scans and full sweeps separately. Test retaining the winning
+portal endpoint in the existing marker and sharing identical work
+within one crossing. Preserve exact ordering, metering, dependencies
+and the 48-byte record. Compare matched successful steps, failed rays
+and complete gate and wall trips.
 
 ## Resolved Signals
 

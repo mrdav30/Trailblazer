@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-186`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-188`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,30 +22,46 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-185 - Spatial movement rejects an open four-cell corner
+### TRB-Issue-186 - An open ray past a rectangular vertex still fails
 
-**P1, reproduced on `eceafde2` (Windows x64 Release, GridForge `4173835e`).**
-An exact diagonal across an open floor should succeed. Instead,
-[CheckMotion](../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Motion.cs)
-requests recovery and direct guidance reports `Blocked`. With one
-simplification ray, A* retains five points from (1, 1) to (2, 2) and
-181 from (53, 95) to (98, 50). From (53, 95) to (98, 95) it takes two.
+**P1, reproduced on `8ceae464` (Windows x64 Release, GridForge `4173835e`).**
+Use the [open floor from #185](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner).
+From (53, 95) change the end from (98, 50) to (98, 51). The disc still
+fits along the entire straight line. Both before and after #185,
+`TryGetDirectHeading` reports `Blocked` and one-ray A* retains 179 points
+at cost 89. The 45 by 44 span crosses separate faces, so no exact
+vertex qualifies.
 
-Use a dense rectangular grid with unit centers X/Z 0–99, Y = 0, all
-Solid and cost-neutral. Set radius ¼, height 1, foot Y = −½, zero step
-and drop, no transitions. For the first query call `CheckMotion` without
-Flow from XZ (23/16, 23/16) to (25/16, 25/16), with each sample limit
-320,000. It returns `LocalRecoveryRequired`. Changing only end Z by
-±1 raw `Fixed64` unit gives `Success` on both sides.
+Trace the first rejected portal. Test a full sweep across successive
+open faces with a positive-length side leg. Preserve directed costs,
+masked and missing neighbors, and destination fit. Keep exact vertex
+tests free of tolerances.
 
-Full-radius clearance fails at the shared portal endpoint. Even with a
-point footprint from (1, 1) to (2, 2), [FindMapped](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.cs)
-looks for the side cell at raw parameter 2,147,483,649. Its trace interval
-contains only 2,147,483,648. Test a joint crossing proof covering the
-entire body and directed permissions. Keep blocked, missing and masked
-neighbor controls before changing the shared ray.
+### TRB-Issue-187 - Rounding rejects an aligned authored entry
+
+**P2, reproduced on `8ceae464` (Windows x64 Release).** On the
+[#185 floor](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+use radius ⅛. Connect (2, 2) to (3, 2) with anchors (2, 1¾)
+and (3, 2¼), clearance ¼ and height 1. Trace from (13/8, 25/16)
+to the exit anchor with connection work enabled. Both anchors lie
+on the ray. The [first leg](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.ExplicitEdges.cs)
+ends at X = 2½ minus one raw unit, Z = 2. It rejects the entry.
+Starting at (27/16, 51/32) on the same line succeeds.
+
+This happens before and after #185 without crossing a vertex. The
+native route masks the failure. Isolate the authored edge, check host
+impact, and test ordering anchors on the original ray against exact
+face bounds. Keep off-line, reversed and clipped entries blocked.
 
 ## Resolved Issues
+
+### TRB-Issue-185 - Spatial movement rejects an open four-cell corner
+
+**Fixed 2026-12-27.** [Motion, direct guidance and A*](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+can cross an open vertex on a level rectangular floor. One ray reduces
+the 45-corner route from 181 points to two at cost 90. Reopen if an
+exact crossing stalls, cuts through a closed neighbor or bypasses a
+directed charge.
 
 ### TRB-Issue-184 - Spatial neighbor scan interrupted a recovery capture
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Recheck diagonal routes on rectangular floors
+
+Spatial walkers can now cross an [open four-cell corner](site/guides/PathGuides.md#crossing-a-corner-on-an-open-floor)
+on a level map. A* may return fewer points, and steering can choose a
+direct heading where it previously requested a guide. Check arrival
+frames and movement replays on the new build. Upgrade lockstep peers
+together. No API or saved-data conversion is needed.
+
 ### Replay scheduled routes on matching builds
 
 Spatial A* now skips redundant work when finishing a guide. A scheduled

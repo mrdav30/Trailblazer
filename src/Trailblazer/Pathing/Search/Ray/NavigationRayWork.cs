@@ -372,6 +372,7 @@ internal sealed partial class NavigationRayWork
             NavigationExplicitConnectionRecord incomingExplicit = null!;
             NavigationRayStatus legStatus = NavigationRayStatus.Success;
             bool unequalPortal = sourceRecord.EnteredThroughUnequalPortal;
+            bool corner = false;
             if (edge.Kind == NavigationGraphEdgeKind.Explicit)
             {
                 legStatus = EvaluateExplicitEdge(
@@ -404,34 +405,12 @@ internal sealed partial class NavigationRayWork
                     return NavigationRayStatus.BudgetExceeded;
                 if ((traceNodeMask & TraceNodeBit(edge.Target)) == 0)
                     continue;
-                if (!GridCellGeometry.TryGetNavigationPortalTraversalParameters(
-                    evidence.SourcePrism,
-                    evidence.TargetPrism,
-                    evidence.Portal,
-                    _request.Start,
-                    _request.End,
-                    SurfaceTraceRadius,
-                    _request.Profile.Shape.Height,
-                    out Fixed64 sourceParameter,
-                    out targetParameter))
-                    continue;
-                GridTraceInterval sourceInterval = _workspace.TraceIntervals[sourceOrdinal];
-                targetOrdinal = ResolvePortalTargetOrdinal(
-                    sourceParameter,
-                    sourceRecord.ArrivalParameter,
-                    sourceInterval.TEnter,
-                    sourceInterval.TExit,
-                    FindTarget(edge.Target, targetParameter));
+                targetOrdinal = ResolveSurfacePortal(sourceOrdinal, edge, evidence,
+                    out Fixed64 sourceParameter, out targetParameter, out corner);
                 if (targetOrdinal < 0)
                     continue;
-                Vector3d sourcePoint = Vector3d.Lerp(
-                    _request.Start,
-                    _request.End,
-                    sourceRecord.ArrivalParameter);
-                Vector3d portalPoint = Vector3d.Lerp(
-                    _request.Start,
-                    _request.End,
-                    sourceParameter);
+                Vector3d sourcePoint = SurfacePoint(sourceRecord.ArrivalParameter, incomingPortal, sourceRecord.EnteredAtCorner);
+                Vector3d portalPoint = SurfacePoint(sourceParameter, evidence.Portal, corner);
                 System.Diagnostics.Debug.Assert(
                     sourceRecord.IncomingExplicitConnection == null
                     || new FixedSegment(sourcePoint, portalPoint).Contains(
@@ -439,14 +418,14 @@ internal sealed partial class NavigationRayWork
                     "a successful explicit exit lies on the traced ray inside the convex source prism and therefore on its following ordinary portal leg");
                 var allowance = GetEndpointAllowance(sourceOrdinal, sourceRecord, isFinalSegment: false);
                 if (!CheckSurfacePrism(evidence.SourcePrism, sourcePoint, portalPoint, incomingPortal, evidence.Portal,
-                        allowance, queryMeter, ref guideMeter, useGuideMeter, out bool sweep))
+                        allowance, queryMeter, ref guideMeter, useGuideMeter, out bool sweep, corner || sourceRecord.EnteredAtCorner))
                 {
                     if (_meterBlocked)
                         return NavigationRayStatus.BudgetExceeded;
                     continue;
                 }
                 legStatus = CertifySurfaceLeg(sourceRecord.Node, edge.Target, allowance == GridNavigationBodySegmentEndpointAllowance.None
-                    ? sourcePoint : portalPoint, targetParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal, sweep);
+                    ? sourcePoint : portalPoint, targetParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal, sweep, corner);
             }
             if (legStatus != NavigationRayStatus.Success)
             {
@@ -476,7 +455,7 @@ internal sealed partial class NavigationRayWork
                 targetParameter,
                 traversalCost,
                 incomingExplicit,
-                sourceRecord.IsSemanticCostNeutral && IsSemanticCostNeutral(edge), unequalPortal);
+                sourceRecord.IsSemanticCostNeutral && IsSemanticCostNeutral(edge), unequalPortal, corner);
         }
         return advance == NavigationSurfaceEdgeAdvanceStatus.Blocked
             ? NavigationRayStatus.BudgetExceeded
@@ -738,7 +717,7 @@ internal sealed partial class NavigationRayWork
         Fixed64 traversalCost,
         NavigationExplicitConnectionRecord incomingExplicitConnection,
         bool isSemanticCostNeutral,
-        bool unequalPortal = false)
+        bool unequalPortal = false, bool corner = false)
     {
         if (!candidatePassable
             || !ShouldAcceptContinuation(target.State, candidateIsEarlier))
@@ -752,6 +731,7 @@ internal sealed partial class NavigationRayWork
         target.IncomingExplicitConnection = incomingExplicitConnection;
         target.IsSemanticCostNeutral = isSemanticCostNeutral;
         target.EnteredThroughUnequalPortal = unequalPortal;
+        target.EnteredAtCorner = corner;
         target.State = NavigationRayChainRecordState.Ready;
     }
 
@@ -884,15 +864,12 @@ internal sealed partial class NavigationRayWork
         {
             return false;
         }
-        Vector3d arrival = Vector3d.Lerp(
-            _request.Start,
-            _request.End,
-            record.ArrivalParameter);
         // EvaluateExplicitEdge certifies this exact arrival-to-end suffix before
         // publishing an incoming explicit continuation into a chain record.
         if (!useGuideMeter
             && Medium is TraversalMedium.Gas or TraversalMedium.Liquid)
         {
+            var arrival = Vector3d.Lerp(_request.Start, _request.End, record.ArrivalParameter);
             _request.ExpectedGraph.TryGetSeamPrism(
                 address,
                 out GridCellPrism targetPrism);
@@ -926,21 +903,17 @@ internal sealed partial class NavigationRayWork
         }
         _request.ExpectedGraph.TryGetSeamPrism(address, out GridCellPrism prism);
         var allowance = GetEndpointAllowance(ordinal, record, isFinalSegment: true);
-        bool sweep = false;
-        bool valid = TryGetIncomingPortal(
-                ordinal,
-                queryMeter,
-                ref guideMeter,
-                useGuideMeter,
-                out GridNavigationPortal incomingPortal)
-            && CheckSurfacePrism(prism, arrival, _request.End, incomingPortal, default,
-                allowance, queryMeter, ref guideMeter, useGuideMeter, out sweep);
+        if (!TryGetIncomingPortal(ordinal, queryMeter, ref guideMeter, useGuideMeter, out var incomingPortal))
+            return false;
+        var start = SurfacePoint(record.ArrivalParameter, incomingPortal, record.EnteredAtCorner);
+        bool valid = CheckSurfacePrism(prism, start, _request.End, incomingPortal, default,
+            allowance, queryMeter, ref guideMeter, useGuideMeter, out bool sweep, record.EnteredAtCorner);
         // The directed edge allowance already certifies the clipped in-prism portion and
         // explicitly permits the exterior footprint. The preceding portal was checked on entry.
         if (valid && allowance == GridNavigationBodySegmentEndpointAllowance.None)
         {
             bool unequalPortal = record.EnteredThroughUnequalPortal;
-            var body = CertifySurfaceLeg(record.Node, record.Node, arrival, Fixed64.One, queryMeter, ref guideMeter, useGuideMeter,
+            var body = CertifySurfaceLeg(record.Node, record.Node, start, Fixed64.One, queryMeter, ref guideMeter, useGuideMeter,
                 default, ref unequalPortal, sweep);
             if (body == NavigationRayStatus.Blocked)
                 return false;
@@ -1149,12 +1122,24 @@ internal sealed partial class NavigationRayWork
     private bool CheckSurfacePrism(in GridCellPrism prism, Vector3d start, Vector3d end,
         in GridNavigationPortal incoming, in GridNavigationPortal outgoing,
         GridNavigationBodySegmentEndpointAllowance allowance, NavigationWorkMeter? queryMeter,
-        ref GuideSampleWorkMeter guideMeter, bool useGuideMeter, out bool sweep)
+        ref GuideSampleWorkMeter guideMeter, bool useGuideMeter, out bool sweep, bool corner = false)
     {
         sweep = false;
         if (!TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter))
             return false;
         var shape = _request.Profile.Shape;
+        if (corner)
+        {
+            // The directed faces certify the center. Prove the full body over the
+            // joint opening, without granting direct goals a new overhang.
+            sweep = shape.Radius > Fixed64.Zero;
+            if (!outgoing.IsValid && _request.EndpointAllowance != NavigationRayEndpointAllowance.Motion
+                && (!GridCellGeometry.IsNavigationBodyAnchorValid(prism, end, shape.Radius, shape.Height, default)
+                    || !TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter)))
+                return false;
+            return GridCellGeometry.IsNavigationBodySegmentValid(prism, start, end, Fixed64.Zero, shape.Height,
+                incoming, outgoing, allowance);
+        }
         if (GridCellGeometry.IsNavigationBodySegmentValid(prism, start, end, shape.Radius, shape.Height,
                 incoming, outgoing, allowance))
             return true;
@@ -1190,7 +1175,7 @@ internal sealed partial class NavigationRayWork
     // witness chains supply the actual next prism and the arrival parameter on this ray.
     private NavigationRayStatus CertifySurfaceLeg(NavigationNodeRef source, NavigationNodeRef target,
         Vector3d start, Fixed64 endParameter, NavigationWorkMeter? queryMeter, ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter, in TraversalEdgeEvidence portal, ref bool unequalPortal, bool sweep)
+        bool useGuideMeter, in TraversalEdgeEvidence portal, ref bool unequalPortal, bool sweep, bool corner = false)
     {
         if (!sweep && !_request.World.MayHaveOverlappingRegistrations)
             return NavigationRayStatus.Success;
@@ -1211,7 +1196,7 @@ internal sealed partial class NavigationRayWork
         {
             // MapOne already verified the centerline. Even a leg that fits its
             // portals needs visible shoulders when registrations overlap.
-            var end = Vector3d.Lerp(_request.Start, _request.End, endParameter);
+            var end = SurfacePoint(endParameter, portal.Portal, corner);
             if (_request.EndpointAllowance == NavigationRayEndpointAllowance.Motion
                 && _request.World.MayHaveOverlappingRegistrations
                 && evaluator.CoversMappedLeg(source, target, start, end, meter, _workspace.Dependencies))

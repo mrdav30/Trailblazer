@@ -108,10 +108,8 @@ internal sealed partial class NavigationRayWork
                 geometryPassable = false;
                 continue;
             }
-            Vector3d currentPoint = Vector3d.Lerp(
-                _request.Start,
-                _request.End,
-                currentParameter);
+            bool fromCorner = portalOrdinal == 0 && _workspace.ChainRecords[sourceOrdinal].EnteredAtCorner;
+            Vector3d currentPoint = SurfacePoint(currentParameter, currentIncoming, fromCorner);
             Vector3d outgoingPoint = Vector3d.Lerp(
                 _request.Start,
                 _request.End,
@@ -136,7 +134,7 @@ internal sealed partial class NavigationRayWork
                 ? GetEndpointAllowance(sourceOrdinal, _workspace.ChainRecords[sourceOrdinal], isFinalSegment: false)
                 : GridNavigationBodySegmentEndpointAllowance.None;
             if (!CheckSurfacePrism(evidence.SourcePrism, currentPoint, outgoingPoint, currentIncoming, evidence.Portal,
-                    allowance, queryMeter, ref guideMeter, useGuideMeter, out bool sweep))
+                    allowance, queryMeter, ref guideMeter, useGuideMeter, out bool sweep, fromCorner))
             {
                 geometryPassable = false;
                 continue;

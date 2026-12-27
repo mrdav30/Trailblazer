@@ -8,11 +8,14 @@
 namespace Trailblazer.Pathing;
 
 /// <summary>Identifies the clearance needed on each side of a directed rectangular face.</summary>
+[System.Flags]
 internal enum NavigationRayOpening : byte
 {
-    SingleFace,
-    ExactCorner,
-    NearStart,
-    NearEnd,
-    NearBoth
+    SingleFace = 0,
+    ExactCorner = 1,
+    NearStart = 2,
+    NearEnd = 4,
+    NearBoth = NearStart | NearEnd,
+    // Face-relative materialization is independent of shoulder clearance.
+    ShortLeg = 8
 }

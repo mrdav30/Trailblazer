@@ -5,9 +5,11 @@
 ### Recheck diagonal routes on rectangular floors
 
 Spatial walkers can now cross an [open four-cell corner](site/guides/PathGuides.md#crossing-a-corner-on-an-open-floor)
-on a level map or pass beside it across two distinct faces. A* may
-return fewer points, and steering can choose a direct heading where
-it previously requested a guide. Within one body radius of the shared
+on a level map or pass beside it across two distinct faces. Even if
+the crossing times round to the same value, the route pays for the
+cell the center enters. A* may return fewer points, and steering can
+choose a direct heading where it previously requested a guide.
+Within one body radius of the shared
 goal or a [formation position](site/guides/NavSteering.md#check-what-the-route-guarantees),
 spatial steering tries to finish the current leg if it still passes visibility checks.
 Check arrival frames and movement replays on the new build. Upgrade lockstep peers

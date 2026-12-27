@@ -33,27 +33,39 @@ internal sealed partial class NavigationRayWork
                 out sourceParameter, out targetParameter))
             return -1;
 
-        if (!eligible || !MeetsVertex(evidence.Portal))
+        // GridForge tests exact slab order before rounding the trace.
+        // The two prisms of a native level face share the same exit time.
+        int target = FindTarget(edge.Target, eligible ? exit : targetParameter);
+        if (target < 0)
+            return -1;
+
+        if (eligible)
         {
-            int target = ResolvePortalTargetOrdinal(sourceParameter, arrival, source.TEnter, exit,
-                FindTarget(edge.Target, targetParameter));
-            if (target >= 0 && eligible && _request.Profile.Shape.Radius > Fixed64.Zero)
-                opening = GetOpening(evidence.Portal);
-            return target;
+            System.Diagnostics.Debug.Assert(arrival <= exit && ContainsParameter(sourceParameter, targetParameter, exit));
+            if (MeetsVertex(evidence.Portal))
+            {
+                // Only an exact vertex needs the opposite side. Its incoming
+                // crossing already proved the patch for a singleton side.
+                if (source.TEnter != exit && !HasOpenCorner(sourceOrdinal, evidence, exit))
+                    return -1;
+                opening = NavigationRayOpening.ExactCorner;
+                sourceParameter = targetParameter = exit;
+            }
+            else
+            {
+                if (_request.Profile.Shape.Radius > Fixed64.Zero)
+                    opening = GetOpening(evidence.Portal);
+                // An outward bound can span the entire neighboring interval.
+                // Keep both directed crossings even if they round to one time.
+                if (sourceParameter <= source.TEnter || targetParameter >= _workspace.TraceIntervals[target].TExit)
+                {
+                    opening |= NavigationRayOpening.ShortLeg;
+                    sourceParameter = targetParameter = exit;
+                }
+            }
         }
 
-        opening = NavigationRayOpening.ExactCorner;
-        // The trace contains the exact vertex. The portal enclosure can extend
-        // past a singleton side interval on either side of its rounded parameter.
-        System.Diagnostics.Debug.Assert(arrival <= exit && ContainsParameter(sourceParameter, targetParameter, exit));
-        sourceParameter = targetParameter = exit;
-        // An interior singleton cannot seed the chain or receive the ordinary
-        // outward-rounded entry. Its incoming corner already proved the patch.
-        if (source.TEnter == exit)
-            System.Diagnostics.Debug.Assert(_workspace.ChainRecords[sourceOrdinal].Opening == NavigationRayOpening.ExactCorner);
-        else if (!HasOpenCorner(sourceOrdinal, evidence, exit))
-            return -1;
-        return FindTarget(edge.Target, exit);
+        return ResolvePortalTargetOrdinal(sourceParameter, arrival, source.TEnter, exit, target);
     }
 
     // Only exact collinearity can collapse two crossings. A disc can touch
@@ -136,10 +148,37 @@ internal sealed partial class NavigationRayWork
 
     private Vector3d SurfacePoint(Fixed64 parameter, in GridNavigationPortal portal, NavigationRayOpening opening)
     {
-        // Interpolating the rounded parameter can leave a zero-length side cell.
+        if ((opening & NavigationRayOpening.ShortLeg) != 0)
+            return RectangularContact(_request.Start.ToVector2d(), _request.End.ToVector2d(),
+                new FixedSegment2d(portal.VerticalFaceSegmentStart, portal.VerticalFaceSegmentEnd)).ToVector3d(_request.Start.Y);
+
         if (opening != NavigationRayOpening.ExactCorner)
             return Vector3d.Lerp(_request.Start, _request.End, parameter);
         var vertex = CornerVertex(portal);
         return new Vector3d(vertex.X, _request.Start.Y, vertex.Y);
+    }
+
+    // The directed test already proved a unique crossing on this finite face.
+    // Rounding a fraction before scaling by a long ray or wide cell can move
+    // the contact onto the wrong vertex. Round the world displacement once,
+    // from the same endpoint in both directions for half-unit ties.
+    internal static Vector2d RectangularContact(Vector2d start, Vector2d end, FixedSegment2d face)
+    {
+        if (start.X > end.X)
+            (start, end) = (end, start);
+        if (!Vector2d.TrySubtract(end, start, out var delta))
+        {
+            // A full-range span can exceed Fixed64 even when the contact fits.
+            return face.GetClosestPoints(new FixedSegment2d(start, end)).ThisPoint;
+        }
+
+        bool fixedX = face.Start.X == face.End.X;
+        bool fits = fixedX
+            ? Fixed64.TryMultiplyDivide(face.Start.X - start.X, delta.Y, delta.X, out var offset)
+            : Fixed64.TryMultiplyDivide(face.Start.Y - start.Y, delta.X, delta.Y, out offset);
+        System.Diagnostics.Debug.Assert(fits);
+        return fixedX
+            ? new Vector2d(face.Start.X, start.Y + offset)
+            : new Vector2d(start.X + offset, face.Start.Y);
     }
 }

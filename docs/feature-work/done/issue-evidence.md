@@ -4,6 +4,89 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-188 - Distinct crossings can lose the interval between faces
+
+**Reproduction.** On the [#185 floor](#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner),
+trace from (1, 1) to (2, 2) with radius ¼. Change only the end Z by
+±1 or ±2 raw units. On `121d7755` and `aa93e00b` (Windows x64 Release),
+direct steering returned `Blocked` and motion required local recovery.
+The exact diagonal and a shorter step with the same ±1 change passed.
+After #186, ±4 and ±8 also passed.
+
+**Cause.** GridForge compares exact bounds before rounding. It keeps
+the middle cell even when its entry and exit times coincide. The
+outward bounds for a directed crossing extend one raw unit either
+side of the rounded time. The incoming upper bound could miss the
+cell or lie after the outgoing lower bound.
+
+**Correction.** On eligible level rectangular faces, locate the
+neighbor at the trace exit. When the bounds span an adjacent interval,
+use that time for both sides of the face. Keep each directed edge
+and its cost. Only exact collinearity triggers the four-cell tie rule.
+
+Rounding a fraction along a four-unit face moved a contact onto the
+vertex. For representable spans, use FixedMathSharp's fused
+`TryMultiplyDivide` to round the world displacement once from the same
+endpoint in either direction. For larger spans use the finite face's
+intersection witness. The extreme-span test checks face membership.
+
+Check vertex clearance on the original line. Between two short
+crossings clear of every incident vertex, the closest approach to
+either unused wall is at a crossing. All three cells already passed
+visibility and admission. A second sweep between rounded contacts
+can falsely reject a one-raw-unit radius beside a blocked cell.
+Conversely, snapping every crossing to a face broke an ordinary
+4:3 tangent. Both cases are in the [regression tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayCornerTests.cs).
+
+**Verification.** Run `--filter FullyQualifiedName~NavigationDirectRayTests`.
+With the new tests, 17 of 212 failed on `aa93e00b` and all 212 passed
+after the fix. Check both directions, long spans, point bodies, paid sides, masks,
+lookup exhaustion and a standalone steering step. To check the
+entry cost use the original ray. A* uses cell anchors here, so its
+guide can follow the exact diagonal for either request.
+
+For the open-floor comparison, vary the span from (1, 1) by 1, 2, 3,
+5, 7, 10 or 11 cells on both axes. Mirror Z from 12 for the descending
+case. Change end Z by 0 or ±1, 2, 3, 4, 5, 8 or 100 raw units. Use
+radii 0, one raw unit and ¼, in both directions. Of 1,260 cases, 996
+failed direct travel or motion on `aa93e00b`. All passed after the fix.
+For a blocked shoulder beside the vertex, use a radius of one raw
+unit and cell widths 1, 2, 3, 4, 5, 8 and 16. With a one-unit span
+on each axis, an end Z shift of +2 raw units still blocks. Shifts
+of +3, +4 and +6 clear in both directions.
+
+**Warm cost.** Repeat the [#185 batches](#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+on Windows x64 Release against `aa93e00b`. Use 1,000 calls per batch
+on the one-cell span and 200 on the five-cell span. Each build had
+four launches and five measured batches per launch, with a 48 B chain
+record and 0 B allocated in every warm batch.
+
+| Probe | Result | Median thread cycles | Median µs |
+| --- | --- | ---: | ---: |
+| One-cell motion, +1 raw | Recovery → clear | 30,026 → 61,774 | 8.36 → 17.20 |
+| One-cell ray, +1 raw | Blocked → clear | 27,620 → 58,934 | 7.69 → 16.42 |
+| One-cell ray, +4 raw | Clear both times | 59,214 → 59,002 | 16.49 → 16.42 |
+| Five-cell ray, +1 raw | Blocked → clear | 47,490 → 282,152 | 13.22 → 78.60 |
+| Exact one-cell diagonal | Clear both times | 86,657 → 87,412 | 24.13 → 24.37 |
+
+The old misses stopped after four edge evaluations. The repaired rays
+complete eight and 40 respectively. Compare the nearby successful
+ray for the cost of checking both faces.
+
+Repeat the [64-walker A* gate](../2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+at one and 64 rays. Across eight trips per case, median total cycles
+changed by −1.0% to +0.3% with overlapping ranges. Arrival frames and
+bytes matched. Immediate one-ray frame p99 was 6.37 → 6.34 ms. One
+candidate trip reached 18.32 ms p99 while its thread-cycle p99 stayed
+inside the other runs' range. Retain that sample without attributing
+the elapsed-time spike to the crossing logic.
+
+For replay, run the same gate with Immediate and Scheduled acquisition,
+both visibility schedules and A* (one and 64 rays) or Flow (64 rays).
+All 64 walkers arrived in each of 48 runs across Windows and Linux,
+Release and ReleaseLean. The recorded results matched `aa93e00b`,
+including the movement checksums.
+
 ### TRB-Issue-186 - An open ray past a rectangular vertex still fails
 
 **Reproduction (Windows x64 Release, GridForge `4173835e`).** On the

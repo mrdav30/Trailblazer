@@ -826,9 +826,10 @@ geometry rule and revisit repeated portal work under
 
 ### Decision before S6
 
-Check [distinct crossings at the precision limit](issue-tracker.md#trb-issue-188---distinct-crossings-can-lose-the-interval-between-faces)
-before judging shortcuts near an exact diagonal. Keep both the 45 by 44
-and exact 45 by 45 spans as open controls.
+Keep the [one-raw-unit offset](done/issue-evidence.md#trb-issue-188---distinct-crossings-can-lose-the-interval-between-faces)
+beside the 45 by 44 and exact 45 by 45 open controls. A candidate
+must charge the actual side cell even when crossing times coincide
+after rounding.
 
 Repeat the control, snapped funnel and successive runs with the same
 integrated finalizer, [swept wall check](#wall-clearance-for-s6) and

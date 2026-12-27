@@ -1,4 +1,5 @@
 using FixedMathSharp;
+using FixedMathSharp.Geometry;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids.Storage;
@@ -12,6 +13,119 @@ namespace Trailblazer.Tests.Pathing.Graph;
 
 public sealed partial class NavigationDirectRayTests
 {
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(-1)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(1, 5)]
+    [InlineData(-1, 5, 0)]
+    [InlineData(3, 1, 1)]
+    [InlineData(100, 10)]
+    public void DistinctCrossings_ShouldKeepTheShortIntermediateLeg(int raw, int span = 1, int? radiusRaw = null)
+    {
+        using var scene = new Scene();
+        var start = scene.Start + new Vector3d(1, 0, 1);
+        var end = start + new Vector3d(span, 0, span);
+        end.Z += Fixed64.FromRaw(raw);
+        foreach (var (from, to) in new[] { (start, end), (end, start) })
+        {
+            var query = CornerQuery(from, to, radiusRaw.HasValue ? Fixed64.FromRaw(radiusRaw.Value) : Fixed64.Quarter);
+            scene.Context.Guides.TryGetDirectHeading(query, from, out _).Should().Be(NavigationRayStatus.Success);
+            CheckCornerMotion(scene, query).Should().Be(NavigationGuideStatus.Success);
+        }
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    public void DistinctCrossings_ShouldChargeTheActualSideEvenWhenTimesCoincide(int raw, bool paid)
+    {
+        using var scene = new Scene(wallKind: 5, wallX: 2);
+        var start = scene.Start + new Vector3d(1, 0, 10);
+        var end = scene.Start + new Vector3d(2, 0, 11);
+        end.Z += Fixed64.FromRaw(raw);
+        // X first enters the paid cell (2,10). Z first only overlaps it with the shoulder.
+        foreach (var (from, to) in new[] { (start, end), (end, start) })
+        {
+            var query = CornerQuery(from, to, Fixed64.Quarter);
+            scene.Context.Guides.TryGetDirectHeading(query, from, out _)
+                .Should().Be(paid ? NavigationRayStatus.Blocked : NavigationRayStatus.Success);
+            // The A* guide uses cell anchors. Inspect this off-center ray's own cost.
+            var ray = new NavigationRayWork(new NavigationRayWorkspace(1, 32, 32, 256, 256));
+            ray.Begin(new NavigationRayRequest(scene.Context.World, scene.Context.Pathing.NavigationGraphStore,
+                scene.Graph, query.Agent, Scene.Policy, TraversalMedium.Solid, from, to, NavigationRayEndpointAllowance.None));
+            ray.Advance(new NavigationWorkMeter(query.Budget)).Should().Be(NavigationRayStatus.Success);
+            ray.Result.TraversalCost.Should().Be((Fixed64)(paid ? 3 : 2));
+        }
+    }
+
+    [Fact]
+    public void DistinctCrossings_ShouldStillRequireTheOverlappedShoulder()
+    {
+        using var scene = new Scene(wallKind: 1, wallX: 2);
+        var start = scene.Start + new Vector3d(1, 0, 10);
+        var end = scene.Start + new Vector3d(2, 0, 11);
+        end.Z += Fixed64.FromRaw(1);
+        var point = CornerQuery(start, end, Fixed64.Zero);
+        var walker = CornerQuery(start, end, Fixed64.Quarter);
+        scene.Context.Guides.TryGetDirectHeading(point, start, out _).Should().Be(NavigationRayStatus.Success);
+        scene.Context.Guides.TryGetDirectHeading(walker, start, out _).Should().Be(NavigationRayStatus.Blocked);
+        CheckCornerMotion(scene, walker).Should().Be(NavigationGuideStatus.LocalRecoveryRequired);
+    }
+
+    [Fact]
+    public void OrdinaryCrossings_ShouldKeepAnExactlyTangentRayOnItsLine()
+    {
+        using var scene = new Scene(unauthored: new VoxelIndex(2, 0, 1));
+        // Translate along the 4:3 line tangent to (1½, 1½). Snapping just
+        // the crossing axis to a face would bend the ray into the missing cell.
+        var start = scene.Start + new Vector3d(8, 0, 23) / 32;
+        start.X -= Fixed64.FromRaw(4);
+        start.Z -= Fixed64.FromRaw(3);
+        var end = start + new Vector3d(8, 0, 6);
+        var query = CornerQuery(start, end, Fixed64.One / 8);
+        scene.Context.Guides.TryGetDirectHeading(query, start, out _).Should().Be(NavigationRayStatus.Success);
+        CheckCornerMotion(scene, query).Should().Be(NavigationGuideStatus.Success);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(1, true, 3)]
+    [InlineData(1, false, 1)]
+    [InlineData(1, true, null, 4)]
+    [InlineData(2, false, null, 4)]
+    public void DistinctCrossings_ShouldMeasureClearanceOnTheOriginalRay(
+        int radiusRaw, bool clear, int? maskX = null, int width = 1)
+    {
+        using var scene = new Scene(wallKind: 1, wallX: 2, cellWidth: (Fixed64)width);
+        if (maskX.HasValue)
+            RegisterMask(scene, new Vector3d(maskX.Value, 0, 11));
+        var start = scene.Start + new Vector3d(3 * width - 1, 0, 20) / 2;
+        var end = start + new Vector3d(1, 0, 1);
+        end.Z += Fixed64.FromRaw(3);
+        // The line passes just over one raw unit from the blocked vertex.
+        // The chord between rounded contacts passes less than one unit away.
+        foreach (var (from, to) in new[] { (start, end), (end, start) })
+        {
+            var query = CornerQuery(from, to, Fixed64.FromRaw(radiusRaw));
+            scene.Context.Guides.TryGetDirectHeading(query, from, out _)
+                .Should().Be(clear ? NavigationRayStatus.Success : NavigationRayStatus.Blocked);
+            CheckCornerMotion(scene, query).Should().Be(clear
+                ? NavigationGuideStatus.Success : NavigationGuideStatus.LocalRecoveryRequired);
+        }
+    }
+
+    [Fact]
+    public void RectangularContact_ShouldStayOnTheFaceWhenTheSpanExceedsFixed64()
+    {
+        var start = new Vector2d(-1_200_000_000, -1_200_000_000);
+        var end = new Vector2d(1_200_000_000, 1_200_000_000);
+        var face = new FixedSegment2d(new Vector2d(0, -1), new Vector2d(0, 1));
+        NavigationRayWork.RectangularContact(start, end, face).Should().Be(Vector2d.Zero);
+    }
+
     [Fact]
     public void WideMotionOnNarrowCells_ShouldCheckTheActualSweep()
     {
@@ -42,12 +156,16 @@ public sealed partial class NavigationDirectRayTests
         }
     }
 
-    [Fact]
-    public void SharedOpening_ShouldRequireTheFullLookupBudgetBeforeOfferingAHeading()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedOpening_ShouldRequireTheFullLookupBudgetBeforeOfferingAHeading(bool shortLeg)
     {
         using var scene = new Scene();
         var start = scene.Start + new Vector3d(1, 0, 1);
-        var end = scene.Start + new Vector3d(3, 0, 2);
+        var end = scene.Start + new Vector3d(shortLeg ? 2 : 3, 0, 2);
+        if (shortLeg)
+            end.Z += Fixed64.FromRaw(1);
         var guides = scene.Context.Guides;
         guides.TryGetDirectHeading(scene.Walker(start, end), start, out _).Should().Be(NavigationRayStatus.Success);
         int probes = scene.Context.Pathing.ImmediateRayWorkspace.WorkMeter.LookupProbes;
@@ -261,11 +379,13 @@ public sealed partial class NavigationDirectRayTests
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void Steering_ShouldOfferAndCertifyAStepAcrossAnOpenCorner(int startOffset)
+    [InlineData(0, 1)]
+    public void Steering_ShouldOfferAndCertifyAStepAcrossAnOpenCorner(int startOffset, int raw = 0)
     {
         using var scene = new Scene();
         var start = scene.Start + new Vector3d(8 + startOffset, 0, 8) / 8;
         var end = scene.Start + new Vector3d(2, 0, 2);
+        end.Z += Fixed64.FromRaw(raw);
         var query = CornerQuery(start, end, Fixed64.Quarter);
         var actor = new MockSteerAgent(start) { NavigationProfile = query.Agent };
         var steering = new NavSteering(scene.Context);
@@ -332,7 +452,15 @@ public sealed partial class NavigationDirectRayTests
         var query = CornerQuery(start, end, Fixed64.Quarter);
         scene.Context.Guides.TryGetDirectHeading(query, start, out _).Should().Be(NavigationRayStatus.Success);
 
-        var side = new Vector3d(1, 0, masksOpening ? 2 : 3);
+        RegisterMask(scene, new Vector3d(1, 0, masksOpening ? 2 : 3));
+        scene.Context.Guides.TryGetDirectHeading(query, start, out _)
+            .Should().Be(masksOpening ? NavigationRayStatus.Blocked : NavigationRayStatus.Success);
+        CheckCornerMotion(scene, query).Should().Be(masksOpening
+            ? NavigationGuideStatus.LocalRecoveryRequired : NavigationGuideStatus.Success);
+    }
+
+    private static void RegisterMask(Scene scene, Vector3d side)
+    {
         var mask = new GridConfiguration(side, side, storageKind: GridStorageKind.Sparse);
         scene.Context.World.TryRegisterGrid(new GridRegistrationDefinition(mask, "mask", 7),
             System.Array.Empty<VoxelIndex>(), out _).Should().BeTrue();
@@ -340,11 +468,6 @@ public sealed partial class NavigationDirectRayTests
         for (int frame = 0; frame < 512 && scene.Graph.HasClosedStructuralScope; frame++)
             scene.Context.Simulate();
         scene.Graph.HasClosedStructuralScope.Should().BeFalse();
-
-        scene.Context.Guides.TryGetDirectHeading(query, start, out _)
-            .Should().Be(masksOpening ? NavigationRayStatus.Blocked : NavigationRayStatus.Success);
-        CheckCornerMotion(scene, query).Should().Be(masksOpening
-            ? NavigationGuideStatus.LocalRecoveryRequired : NavigationGuideStatus.Success);
     }
 
     [Fact]

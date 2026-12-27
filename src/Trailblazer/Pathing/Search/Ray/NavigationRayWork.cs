@@ -425,8 +425,13 @@ internal sealed partial class NavigationRayWork
                         return NavigationRayStatus.BudgetExceeded;
                     continue;
                 }
-                legStatus = CertifySurfaceLeg(sourceRecord.Node, edge.Target, allowance == GridNavigationBodySegmentEndpointAllowance.None
-                    ? sourcePoint : portalPoint, targetParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal, sweep, opening);
+                // Two bare ShortLeg flags mean the original segment clears all
+                // vertices on both faces. The closest approach to either unused
+                // wall is at a crossing. MapOne proved all three cells visible.
+                // Sweeping between rounded contacts here can invent a collision.
+                if (opening != NavigationRayOpening.ShortLeg || sourceRecord.Opening != NavigationRayOpening.ShortLeg)
+                    legStatus = CertifySurfaceLeg(sourceRecord.Node, edge.Target, allowance == GridNavigationBodySegmentEndpointAllowance.None
+                        ? sourcePoint : portalPoint, targetParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal, sweep, opening);
             }
             if (legStatus != NavigationRayStatus.Success)
             {
@@ -1200,6 +1205,7 @@ internal sealed partial class NavigationRayWork
             // MapOne already verified the centerline. Even a leg that fits its
             // portals needs visible shoulders when registrations overlap.
             var end = SurfacePoint(endParameter, portal.Portal, opening);
+            opening &= ~NavigationRayOpening.ShortLeg;
             if (opening is NavigationRayOpening.NearStart or NavigationRayOpening.NearEnd or NavigationRayOpening.NearBoth)
                 coverage = CheckOpening(start, end, opening, portal.Portal, source, target, evaluator, meter);
             else if (_request.EndpointAllowance == NavigationRayEndpointAllowance.Motion

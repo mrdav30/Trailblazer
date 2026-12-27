@@ -22,21 +22,6 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-188 - Distinct crossings can lose the interval between faces
-
-**P1, reproduced on `121d7755` (Windows x64 Release).** On the
-[#185 floor](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner),
-trace from (1, 1) to (2, 2) with radius ¼. Shift only the end Z by ±1
-or ±2 raw units. Before and after #186, direct visibility is `Blocked`
-and motion returns `LocalRecoveryRequired`. With no shift both succeed.
-At ±4 and ±8, both succeed after #186. A shorter step with the same
-±1 perturbation also succeeds.
-
-Compare the outward portal bounds with the intermediate trace interval.
-Prove which face came first before materializing the contact. Test
-reversal, paid sides, blocked shoulders and one-credit-short budgets.
-Never collapse distinct crossings into the exact vertex tie.
-
 ### TRB-Issue-187 - Rounding rejects an aligned authored entry
 
 **P2, reproduced on `8ceae464` (Windows x64 Release).** On the
@@ -54,6 +39,13 @@ impact, and test ordering anchors on the original ray against exact
 face bounds. Keep off-line, reversed and clipped entries blocked.
 
 ## Resolved Issues
+
+### TRB-Issue-188 - Distinct crossings can lose the interval between faces
+
+**Fixed 2026-12-27.** [Spatial rays](done/issue-evidence.md#trb-issue-188---distinct-crossings-can-lose-the-interval-between-faces)
+keep the intermediate cell when two directed crossings round to the
+same time. Reopen if reversal changes the side charged, an open
+diagonal stalls or an overlapping shoulder passes a blocked cell.
 
 ### TRB-Issue-186 - An open ray past a rectangular vertex still fails
 

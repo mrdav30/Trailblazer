@@ -328,17 +328,83 @@ public sealed class NavigationSurfaceAStarTests
     }
 
     [Fact]
-    public void Advance_ZeroLocalSlices_ShouldYieldAndResumeAcrossSearchReplayAndPayloadBuild()
+    public void Advance_NativeReplay_ShouldChargeTheStructuralPrefixAndBothCoincidentAnchors()
     {
         using var world = new GridWorld();
-        VoxelIndex[] cells = { default, new VoxelIndex(1, 0, 0) };
-        NavigationAStarExitTestHarness.GraphFixture fixture =
-            NavigationAStarExitTestHarness.CreateSingleMap(
-                world,
-                NavigationAStarExitTestHarness.RectangularLine(cells.Length),
-                cells,
-                "bounded-stages");
-        PathQuery query = fixture.CreateQuery(cells[0], cells[1], fixture.DefaultProfile);
+        VoxelIndex[] cells = { default, new(1, 0, 0), new(2, 0, 0) };
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(
+            world, NavigationAStarExitTestHarness.RectangularLine(3), cells, "sparse-replay");
+        // Only the left and right neighbors exist. Right is second in the row,
+        // even though its direction is fourth in the rectangular template table.
+        PathQuery query = CreateSimplificationQuery(fixture, cells[1], cells[2], 0, evaluatedEdges: 4);
+        using NavigationWorldGraphStore store = CreateStore(fixture.Graph);
+
+        NavigationAStarPayload Replay(int lookups, int nodes, int edges, int capacity, int expectedPoints)
+        {
+            var workspace = new NavigationAStarWorkspace(1, 4, 6, 4, 8, 8, capacity);
+            using var admission = new NavigationQueryAdmissionWork(world, store, workspace.EndpointWorkspace,
+                workspace.RayWorkspace, PathAlgorithm.AStar);
+            admission.Begin(store.TryAcquire()!, query, TraversalMedium.Solid, TraversalMedia.Solid);
+            admission.Advance(64, 8).Should().Be(NavigationQueryAdmissionStatus.Success);
+            using var search = new NavigationSurfaceAStarWork(
+                world, store, admission.Result, workspace, admission.RayWork, long.MaxValue);
+
+            // Two pops, two parent visits and a reversal leave the start anchor for the next slice.
+            search.Advance(64, 5, 2, 0).Should().Be(NavigationSurfaceAStarStatus.Pending);
+            admission.Meter.EvaluatedEdges.Should().Be(2);
+            var slice = new NavigationAcquisitionSlice(lookups, 0, nodes, edges);
+            search.Advance(ref slice).Should().Be(NavigationSurfaceAStarStatus.Pending);
+            workspace.GuidePointCount.Should().Be(expectedPoints);
+            slice.EdgeRemaining.Should().Be(lookups == 0 ? edges : 0);
+            slice.NodeRemaining.Should().Be(expectedPoints == 1 ? nodes - 1 : 0);
+            for (int i = 0; i < 16 && search.Status == NavigationSurfaceAStarStatus.Pending; i++)
+                search.Advance(64, 1, 1, 0);
+            search.Status.Should().Be(NavigationSurfaceAStarStatus.Success);
+            admission.Meter.EvaluatedEdges.Should().Be(4);
+            return search.Result;
+        }
+
+        NavigationAStarPayload whole = Replay(64, 4, 2, 4, 3);
+        whole.Cost.Should().Be(Fixed64.One);
+        whole.GuidePoints.Should().HaveCount(3);
+        whole.GuidePoints[1].Address.Index.Should().Be(cells[2]);
+        whole.GuidePoints[1].Position.Should().Be(
+            NavigationAStarExitTestHarness.GetFoot(fixture.Binding, cells[1]) + Vector3d.Right * Fixed64.Half);
+        NavigationAStarPayload[] partialSlices =
+        {
+            Replay(0, 4, 2, 4, 1), Replay(64, 4, 1, 4, 1),
+            Replay(64, 3, 2, 4, 2), Replay(64, 4, 2, 3, 3)
+        };
+        foreach (var sliced in partialSlices)
+        {
+            sliced.GuidePoints.Should().Equal(whole.GuidePoints);
+            sliced.Dependencies.Pages.Should().Equal(whole.Dependencies.Pages);
+            sliced.Dependencies.Components.Should().Equal(whole.Dependencies.Components);
+        }
+
+        PathQuery shortBudget = CreateSimplificationQuery(fixture, cells[1], cells[2], 0, evaluatedEdges: 3);
+        NavigationAStarExitTestHarness.RunAStar(world, fixture.Graph, shortBudget)
+            .Status.Should().Be(NavigationSurfaceAStarStatus.BudgetExceeded);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(HexOrientation.PointyTop)]
+    [InlineData(HexOrientation.FlatTop)]
+    public void Advance_ZeroLocalSlices_ShouldYieldAndResumeAcrossSearchReplayAndPayloadBuild(
+        HexOrientation? orientation)
+    {
+        using var world = new GridWorld();
+        VoxelIndex[] cells = { new(1, 0, 1), new(2, 0, 1) };
+        var configuration = new GridConfiguration(
+            Vector3d.Zero, new Vector3d(16, 2, 16),
+            topologyKind: orientation.HasValue ? GridTopologyKind.HexPrism : GridTopologyKind.RectangularPrism,
+            topologyMetrics: orientation.HasValue
+                ? GridTopologyMetrics.Hex((Fixed64)2, (Fixed64)2, orientation.Value)
+                : GridTopologyMetrics.Rectangular(Fixed64.One, (Fixed64)2, Fixed64.One));
+        var fixture = NavigationAStarExitTestHarness.CreateSingleMap(
+            world, configuration, cells, "bounded-stages");
+        PathQuery query = CreateSimplificationQuery(fixture, cells[0], cells[1], 0);
         NavigationAStarExitTestHarness.SearchResult baseline =
             NavigationAStarExitTestHarness.RunAStar(world, fixture.Graph, query);
         using NavigationWorldGraphStore store = CreateStore(fixture.Graph);
@@ -395,6 +461,7 @@ public sealed class NavigationSurfaceAStarTests
 
         search.Status.Should().Be(NavigationSurfaceAStarStatus.Success);
         search.Result.Cost.Should().Be(baseline.Cost);
+        search.Result.GuidePoints.Length.Should().BeGreaterThan(2);
         search.Result.GuidePoints.Should().Equal(baseline.Payload.GuidePoints);
         fixture.Graph.IsDependencyCurrent(search.Result.Dependencies).Should().BeTrue();
     }
@@ -4004,7 +4071,8 @@ public sealed class NavigationSurfaceAStarTests
         int simplificationRays,
         int lookupProbes = 8_192,
         int traceIntervals = 128,
-        int coveredVoxelIntervals = 128) => new(
+        int coveredVoxelIntervals = 128,
+        int evaluatedEdges = 1_024) => new(
         new NavigationEndpoint(
             NavigationAStarExitTestHarness.GetFoot(fixture.Binding, start),
             fixture.MapId),
@@ -4019,7 +4087,7 @@ public sealed class NavigationSurfaceAStarTests
             maxLookupProbes: lookupProbes,
             maxEndpointCandidates: 32,
             maxExpandedNodes: 128,
-            maxEvaluatedEdges: 1_024,
+            maxEvaluatedEdges: evaluatedEdges,
             maxConnectionLegs: 1_024,
             maxTransitionCandidates: 0,
             maxTransitionPairs: 0,

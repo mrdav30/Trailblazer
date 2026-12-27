@@ -8,6 +8,7 @@
 using System;
 using FixedMathSharp;
 using GridForge.Grids;
+using GridForge.Grids.Topology;
 
 namespace Trailblazer.Pathing;
 
@@ -25,7 +26,8 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
         SortDependencies = 6,
         CaptureDependencies = 7,
         BuildPayload = 8,
-        SeedGoals = 9
+        SeedGoals = 9,
+        ReplayEdge = 10
     }
 
     private NavigationResolvedPathQuery? _query;
@@ -344,7 +346,6 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
                     return Finish(NavigationSurfaceAStarStatus.CapacityExceeded);
                 }
                 _pathEdgeOrdinal = 0;
-                BeginSelectedEdgeReplay(_pathEdgeOrdinal);
                 _stage = Stage.ExpandGuide;
                 continue;
             }
@@ -356,14 +357,12 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
                     BeginSimplification();
                     continue;
                 }
-                NavigationMediumStateRef sourceNode =
-                    _workspace.PathNodes[_pathEdgeOrdinal];
-                NavigationMediumStateRef targetNode =
-                    _workspace.PathNodes[_pathEdgeOrdinal + 1];
-                _workspace.NodeTable.TryGetSlot(targetNode, out int targetSlot);
-                NavigationAStarNodeRecord targetRecord = _workspace.NodeTable
-                    .GetRecord(targetSlot);
-                int parentEdgeOrdinal = targetRecord.ParentEdgeOrdinal;
+                BeginSelectedEdgeReplay(ref remaining);
+                continue;
+            }
+
+            if (_stage == Stage.ReplayEdge)
+            {
                 NavigationTraversalEdgeAdvanceStatus edgeStatus = _workspace.Edges.AdvanceOne(
                     _meter,
                     _workspace.EndpointWorkspace.Dependencies,
@@ -412,11 +411,12 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
                 System.Diagnostics.Debug.Assert(
                     edgeStatus == NavigationTraversalEdgeAdvanceStatus.Edge,
                     "the immutable selected edge passed the same evaluator during search");
-                if (_workspace.Edges.CurrentOrdinal < parentEdgeOrdinal)
+                if (_workspace.Edges.BeforeSelectedEdge)
                     continue;
+                NavigationMediumStateRef targetNode = _workspace.PathNodes[_pathEdgeOrdinal + 1];
                 if (_workspace.Edges.CurrentKind == NavigationTraversalEdgeKind.Transition)
                 {
-                    if (!AppendTransitionGuidePoints(sourceNode, targetNode))
+                    if (!AppendTransitionGuidePoints(_workspace.PathNodes[_pathEdgeOrdinal], targetNode))
                         return Finish(NavigationSurfaceAStarStatus.CapacityExceeded);
                 }
                 else if (_workspace.Edges.CurrentKind == NavigationTraversalEdgeKind.Volume)
@@ -439,7 +439,7 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
                     }
                 }
                 _pathEdgeOrdinal++;
-                BeginSelectedEdgeReplay(_pathEdgeOrdinal);
+                _stage = Stage.ExpandGuide;
                 continue;
             }
 
@@ -568,16 +568,57 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
         _query.Query.AllowTransitions,
         emittedSurfaceOrdinal);
 
-    private void BeginSelectedEdgeReplay(int sourcePathOrdinal)
+    private void BeginSelectedEdgeReplay(ref NavigationAcquisitionSlice remaining)
     {
-        int targetPathOrdinal = sourcePathOrdinal + 1;
-        if (targetPathOrdinal >= _workspace.PathNodeCount)
-            return;
+        int targetPathOrdinal = _pathEdgeOrdinal + 1;
+        NavigationMediumStateRef source = _workspace.PathNodes[_pathEdgeOrdinal];
         NavigationMediumStateRef target = _workspace.PathNodes[targetPathOrdinal];
         _workspace.NodeTable.TryGetSlot(target, out int targetSlot);
-        _workspace.Edges = EnumerateEdges(
-            _workspace.PathNodes[sourcePathOrdinal],
-            _workspace.NodeTable.GetRecord(targetSlot).ParentEdgeOrdinal);
+        ref NavigationAStarNodeRecord record = ref _workspace.NodeTable.GetRecord(targetSlot);
+        int ordinal = record.ParentEdgeOrdinal;
+
+        // Expansion already recorded every prefix page in this query. Only a
+        // native-only row charges exactly one candidate per structural edge.
+        // Leave partial work and visibility checks to the resumable cursor.
+        const int points = 3;
+        if (record.ParentEdgeKind != NavigationTraversalEdgeKind.Surface
+            || remaining.NodeRemaining < points
+            || remaining.LookupRemaining == 0
+            || remaining.EdgeRemaining <= ordinal
+            || _workspace.GuidePoints.Length - _workspace.GuidePointCount < points
+            || _world.MayHaveOverlappingRegistrations
+            || !_graph!.TryGetSelectedNativePortal(source.Node, target.Node, out GridNavigationPortal template)
+            || !_meter.TryConsumeEvaluatedEdges(ordinal + 1))
+        {
+            _workspace.Edges = EnumerateEdges(source, ordinal);
+            _stage = Stage.ReplayEdge;
+            return;
+        }
+
+        remaining.EdgeRemaining -= ordinal + 1;
+        remaining.NodeRemaining -= points;
+        AppendNativeCrossing(source.Node, target.Node, template, targetPathOrdinal);
+        _pathEdgeOrdinal++;
+        ApplyTerminalStatus(NavigationSearchFinalizationRules.ResolveAStarEpochStatus(Status, IsWorldCurrent()));
+    }
+
+    private void AppendNativeCrossing(
+        NavigationNodeRef source, NavigationNodeRef target, in GridNavigationPortal template, int targetPathOrdinal)
+    {
+        // Search already proved admission and cost for this exact graph and profile.
+        // Reconstruct the same anchors, including the actual face for hex or uneven spacing.
+        _graph!.TryGetNodeAddress(source, out var from);
+        _graph.TryGetNodeAddress(target, out var to);
+        _graph.TryGetNodeState(source, TraversalMedium.Solid, out _, out var sourcePrism);
+        _graph.TryGetNodeState(target, TraversalMedium.Solid, out var destination, out var targetPrism);
+        bool resolved = TraversalEvaluator.TryResolveNativePortal(sourcePrism, targetPrism, template,
+            _query!.Query.Agent.Shape, out _, out Vector3d entry, out Vector3d exit);
+        System.Diagnostics.Debug.Assert(resolved);
+
+        // All three slots and credits were reserved before coincident-point compaction.
+        AppendGuidePoint(new NavigationAStarGuidePoint(from, entry, TraversalMedium.Solid), -1);
+        AppendGuidePoint(new NavigationAStarGuidePoint(to, exit, TraversalMedium.Solid), -1);
+        AppendGuidePoint(new NavigationAStarGuidePoint(to, destination.FootAnchor, TraversalMedium.Solid), targetPathOrdinal);
     }
 
     private bool IsTarget(NavigationMediumStateRef state) =>

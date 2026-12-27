@@ -54,7 +54,8 @@ internal readonly struct NavigationGraphEdge
 
     internal NavigationGraphEdgeKind Kind { get; }
 
-    internal GridNavigationPortal NativePortal { get; }
+    // Let the shared portal resolver read the template by reference on every expansion.
+    internal readonly GridNavigationPortal NativePortal;
 
     internal int NativeDirectionOrdinal { get; }
 

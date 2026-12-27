@@ -4,6 +4,112 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-055 - Isolate and reduce selected-edge replay costs
+
+**Recover the crossing from the two selected cells.** After A* reaches
+the goal, it follows the parents back to the start. Building the guide
+used to walk each parent's outgoing edges again. The [#053 wall detour](#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd)
+spent 164 million thread cycles here. That was 91% of the seven measured
+guide construction stages, about 1.1% of all A* `Advance` cycles.
+
+**Where the work went.** Repeat [#054](#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
+at `edb5efbb` with its pinned siblings, Windows x64 .NET 10 Release.
+Run `recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100`.
+In a disposable build time the 21,900 cold crossings with a stopwatch,
+pausing at slice boundaries. Setting up the cursor and walking through
+the selected ordinal took 23.8 ms. From `NavigationSurfaceEdgeRouteWork.Begin`
+through the first advance took 15.0 ms, including validation and portal
+resolution. Consuming points and finishing each crossing took 8.7 ms.
+These are medians of two episodes after one warmup, including timer overhead.
+
+**Which evidence survives?** The [search](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+already proved the selected Solid crossing and recorded the earlier pages
+in this query on the same immutable graph. On a [native-only row](../../../src/Trailblazer/Pathing/Graph/NavigationWorldGraph.NativeEdges.cs)
+the edge charge is `ParentEdgeOrdinal + 1`. Sparse rows omit neighbors, so use
+the cell offset to find the template. Resolve the actual portal with
+the [same geometry as search](../../../src/Trailblazer/Pathing/Graph/Traversal/TraversalEvaluator.cs).
+Charge all three raw points even if the two anchors coincide.
+
+Keep the cursor for partial work, tight capacity, overlapping registrations,
+connections in either direction, active seams, volumes and transitions.
+Mixed rows can spend work on lookahead. [Regression tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs)
+check the exact edge budget and one below, sliced output and dependencies,
+and both hex orientations. No new workspace storage. On x64 each search
+record remains 56 B and the reusable traversal cursor remains 3,400 B.
+
+**Alternatives.** On the open 64-cell `WorstGuidePoints` query, delaying
+the repeated target lookup alone moved median cycles from 904k to 890k.
+Direct lookup with full reevaluation took 653k. A separate comparison
+using the resumable fallback measured 700k with reevaluation and 602k
+with just portal resolution. Storing more evidence on every search node
+would also affect the many nodes outside the path.
+
+**Isolated replay.** In disposable builds use `QueryThreadCycleTime` from
+the start of edge replay to `BeginSimplification`, stopping at each yield.
+Run change / baseline / baseline / change. Take the last two of five
+1,100-query batches on the short route and the last two of three cold
+episodes per process. Leave the roughly 1,900 cycles per timer interval
+in both builds. The wall used 664 intervals on each build.
+
+| Route | Direct crossings | Median replay cycles before | After |
+| --- | ---: | ---: | ---: |
+| 64 open cells | 62 of 63 | 389,688 | 90,252 |
+| 100 wall detours | 21,618 of 21,900 | 164,466,000 | 44,324,280 |
+
+**Check the search too.** Those probes preceded a final change to how
+the evaluator receives the template. Under competing CPU load even
+baseline wall p99 varied from 7.6 to 8.2 ms. Repeat without competing
+builds. Across eight uninstrumented launches in both orders, replay
+helped short routes but the whole wall episode used 1.1% more cycles.
+The shared resolver also runs during expansion. A property returns the
+template by value, so the compiler needs a temporary for the `in` argument.
+
+Run the cold wall with a [readonly field](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationGraphEdge.cs),
+an inlining hint alone, baseline and the property, then reverse the order.
+Median costs were 23.35, 23.75, 23.64 and 24.13 billion cycles respectively.
+Keep the field. It lets the resolver read the template in place.
+
+**Complete queries and frames.** On an i7-9700K, pin each Release process
+to CPU 5. Run change / baseline / baseline / change, then reverse the
+order. Use the same batch sizes and warmups as the replay probe. Call
+[`NavigationRayBenchmarks.Execute`](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationRayBenchmarks.cs)
+for both open routes, then [`RecoverUntilUsable`](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationRecoveryBenchmarks.cs)
+for Scheduled `ColdInitial` AStar100 and Flow100 with the limits above.
+Measure thread cycles without internal probes. Frame percentiles below
+are medians of episode percentiles in milliseconds.
+
+| Workload | Baseline cycles | Final cycles | Frame p95 before / after | Frame p99 before / after |
+| --- | ---: | ---: | ---: | ---: |
+| WorstGuidePoints | 945,052 | 745,118 | | |
+| BoundedSimplification | 2,073,979 | 1,784,437 | | |
+| AStar100 | 24.18 billion | 24.68 billion | 2.52 / 2.61 | 6.85 / 6.84 |
+| Flow100 | 1.103 billion | 1.114 billion | 0.83 / 0.85 | 1.13 / 1.16 |
+
+The short queries used 21% and 14% fewer cycles. Unpinned, they saved
+32% and 12%. Warm allocation floors remained 8,080 and 1,080 B per
+query. Some batches in both builds recorded up to 19 extra bytes per
+call on average. Median A* and Flow episode allocations matched at
+3,538,736 and 852,464 B respectively.
+
+**Crowd cost remains inconclusive.** The wall took 3.8% more cycles in
+the first pinned series and 0.2% fewer in reverse. Unpinned, the field
+trial saved 1.3% and the complete comparison cost 2.9% more. Flow used
+1.1% more pinned and 3.0% more unpinned, with overlapping ranges.
+Repeat with search expansion timed separately and give Flow its own
+process with longer warmup. Check whether the shared resolver consistently
+costs more per expansion before tuning it further.
+
+All 20 AStar100 recovery records matched baseline on checksums, scheduler
+work, acquisition outcomes and readiness, including rebake, replacement
+and restore. The last cold guide was ready on frame 3,773. The optimization
+changes CPU work without changing scheduler allowances.
+
+**Other callers.** [Planar A* and Flow](../../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarRouteWork.cs)
+already write centers or side-view support points and resolve actions by
+ordinal. Spatial Flow shares the native-row check for incoming edges.
+Its [sample resolver](../../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeResolver.cs)
+retains geometry within one guide binding. A* needs the crossing once.
+
 ### TRB-Benchmark-054 - Measure unsuccessful A* simplification rays
 
 **Keep testing nearer candidates.** A failed shortcut says little about a
@@ -156,7 +262,7 @@ selected edge for a transition barrier.
 180 million cycles, 1.25% of the cycles inside A* `Advance`. Selected-edge
 replay accounted for 91% of those 180 million cycles.
 [#055](../benchmark-signal-hardening-backlog.md#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs)
-tracks how much of that work can be reused. The raw copies and barrier
+measured how much of that work could be reused. The raw copies and barrier
 scans combined used just 0.034% of `Advance` cycles.
 
 After the barrier scan, [simplification](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)

@@ -1,7 +1,6 @@
 # Deterministic Path Simplification and Corridor Optimization
 
-**Planned.** Start S1 after [selected-edge replay](benchmark-signal-hardening-backlog.md#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs)
-and [top-down dodge clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge).
+**Planned.** Start S1 after [top-down dodge clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge).
 Record the starting commit and sibling revisions then.
 
 A* found a way around a wall. How much work should it spend trying to
@@ -82,9 +81,12 @@ Use it alongside the raw and current high-budget controls in later phases.
 
 Follow the selected edges through [reconstruction](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs),
 [portal crossings](../../src/Trailblazer/Pathing/Graph/Surface/NavigationSurfaceEdgeRouteWork.cs)
-and immutable publication. Use #055's findings. Identify which ordered
-cells, portal spans, costs and witnesses survive each stage. Two coincident
-anchors alone cannot describe the usable width of a doorway.
+and immutable publication. [#055](done/benchmark-signal-evidence.md#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs)
+recovers a native portal from the selected pair of cells without storing
+extra geometry per search node. Inspect the span before both direct and
+resumable replay compact coincident anchors. A single point cannot describe
+the usable width of a doorway. Identify which ordered cells, costs and
+clearance evidence survive publication.
 
 Mark mandatory stops at actions and boundaries where a continuous leg
 cannot be proved. Compare consuming crossing evidence during reconstruction

@@ -297,6 +297,37 @@ internal sealed partial class NavigationWorldGraph
         return TryGetNodeRef(address, out neighbor);
     }
 
+    private bool HasOnlyNativeSurfaceEdges(NavigationCellAddress source) =>
+        ExplicitConnections.GetEndpointOwnerRow(source).Count == 0
+        && AutomaticSeams.GetActiveRow(source).Count == 0;
+
+    // Search already chose a surface edge between these nodes in this graph.
+    // Sparse rows can omit directions, so its structural rank is not a template index.
+    internal bool TryGetSelectedNativePortal(
+        NavigationNodeRef source, NavigationNodeRef target, out GridNavigationPortal template)
+    {
+        NavigationMapInstance instance = GetInstance(source.MapOrdinal);
+        VoxelIndex start = instance.GetSlotIndex(source.CellSlot);
+        if (!HasOnlyNativeSurfaceEdges(new NavigationCellAddress(instance.MapId, start)))
+        {
+            template = default;
+            return false;
+        }
+
+        System.Diagnostics.Debug.Assert(source.MapOrdinal == target.MapOrdinal);
+        VoxelIndex end = instance.GetSlotIndex(target.CellSlot);
+        var offset = new VoxelIndex(end.x - start.x, end.y - start.y, end.z - start.z);
+        NavigationMap map = instance.Map;
+        GridTopologyKind topology = map.GridBinding.Configuration.TopologyKind;
+        int direction = 0;
+        while (direction + 1 < map.NativePortalTemplateCount
+            && NavigationMap.GetNativeSurfaceOffset(topology, direction) != offset)
+            direction++;
+        System.Diagnostics.Debug.Assert(NavigationMap.GetNativeSurfaceOffset(topology, direction) == offset);
+        template = map.GetNativePortalTemplate(direction);
+        return true;
+    }
+
     // Native directions are sorted by offset, so reversing a direction also
     // reverses its index. Mixed rows need the full merge, including lookahead
     // charges for incident connections that point the other way.
@@ -310,8 +341,7 @@ internal sealed partial class NavigationWorldGraph
         VoxelIndex source = instance.GetSlotIndex(incoming.Target.CellSlot);
         var address = new NavigationCellAddress(instance.MapId, source);
         ordinal = 0;
-        if (ExplicitConnections.GetEndpointOwnerRow(address).Count != 0
-            || AutomaticSeams.GetActiveRow(address).Count != 0)
+        if (!HasOnlyNativeSurfaceEdges(address))
         {
             forward = default;
             return false;

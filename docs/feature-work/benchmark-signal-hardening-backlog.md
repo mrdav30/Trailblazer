@@ -22,22 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-055 - Isolate and reduce selected-edge replay costs
-
-**P2.** In the [#053 cold A* capture](done/benchmark-signal-evidence.md#trb-benchmark-053---isolate-scheduled-a-node-work-in-a-cold-crowd),
-[replaying 21,900 selected edges](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
-and emitting surface points took 164 million thread cycles. That was
-91% of the seven measured guide construction stages and about 1.1% of
-all A* `Advance` cycles. Repeat the 256-node, 1,024-edge capture and
-include a shorter route with fewer search expansions.
-
-Separate time spent enumerating earlier edges, validating the chosen
-crossing and emitting points. Compare direct lookup with reusing compact
-traversal evidence or immutable portal geometry. Check how planar A* and
-Flow recover selected edges. Measure workspace bytes, allocations, frame
-tails and readiness. Preserve edge identity, guide points, transitions,
-dependencies, work charges and deterministic replay.
-
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 
 **P2.** Repeat the [G6 paired runs](done/2026-12-22-movement-groups-and-local-steering-plan.md#isolate-the-top-down-continuation)
@@ -56,6 +40,14 @@ snapshot failures, exact accepted traces and
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-055 - Isolate and reduce selected-edge replay costs
+
+**Resolved locally (P2).** Reconstruct native crossings from the selected
+cells when the whole crossing fits. [Replay on the wall detour](done/benchmark-signal-evidence.md#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs)
+fell from 164.5 to 44.3 million thread cycles. The last guide was still
+ready on frame 3,773. Reopen if resumable replay dominates a representative
+route or the shared portal calculation consistently slows full searches.
 
 ### TRB-Benchmark-054 - Measure unsuccessful A* simplification rays
 

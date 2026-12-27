@@ -172,6 +172,8 @@ internal struct NavigationTraversalEdgeEnumerator
 
     internal int CurrentOrdinal { get; private set; }
 
+    internal bool BeforeSelectedEdge => CurrentOrdinal < _emittedSurfaceOrdinal;
+
     internal Fixed64 CurrentCost { get; private set; }
 
     internal NavigationGraphEdge CurrentSurfaceEdge { get; private set; }

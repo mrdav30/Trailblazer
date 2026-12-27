@@ -256,9 +256,6 @@ internal readonly struct TraversalEvaluator
             return TraversalEvaluationStatus.Impassable;
         }
 
-        KinematicBodyShape shape = _profile.Shape;
-        GridNavigationPortal template = edge.NativePortal;
-
         bool hasSourceAddress = _graph.TryGetNodeAddress(
             source,
             out NavigationCellAddress sourceAddress);
@@ -266,23 +263,8 @@ internal readonly struct TraversalEvaluator
             edge.Target,
             out NavigationCellAddress targetAddress);
         System.Diagnostics.Debug.Assert(hasSourceAddress && hasTargetAddress);
-        GridNavigationPortal portal;
-        if (sourcePrism.TopologyKind == GridTopologyKind.RectangularPrism
-            && targetState.Center - sourceState.Center == template.SourceToTarget)
-        {
-            // Matching rectangular spacing certifies an exact translated baked face.
-            bool translated = template.TryTranslate(sourceState.Center, out portal);
-            System.Diagnostics.Debug.Assert(translated);
-        }
-        else if (!GridCellGeometry.TryCreateNavigationPortal(sourcePrism, targetPrism, out portal))
-        {
-            return TraversalEvaluationStatus.Impassable;
-        }
-        if (!portal.TryResolveProfile(
-                shape.Radius,
-                shape.Height,
-                out Vector3d sourcePortalFoot,
-                out Vector3d targetPortalFoot))
+        if (!TryResolveNativePortal(sourcePrism, targetPrism, edge.NativePortal, _profile.Shape,
+                out GridNavigationPortal portal, out Vector3d sourcePortalFoot, out Vector3d targetPortalFoot))
         {
             return TraversalEvaluationStatus.Impassable;
         }
@@ -313,6 +295,26 @@ internal readonly struct TraversalEvaluator
             targetPrism,
             default);
         return TraversalEvaluationStatus.Passable;
+    }
+
+    internal static bool TryResolveNativePortal(
+        in GridCellPrism source, in GridCellPrism target, in GridNavigationPortal template,
+        KinematicBodyShape shape, out GridNavigationPortal portal,
+        out Vector3d sourceFoot, out Vector3d targetFoot)
+    {
+        if (source.TopologyKind == GridTopologyKind.RectangularPrism
+            && target.Center - source.Center == template.SourceToTarget)
+        {
+            // Matching rectangular spacing certifies an exact translated baked face.
+            bool translated = template.TryTranslate(source.Center, out portal);
+            System.Diagnostics.Debug.Assert(translated);
+        }
+        else if (!GridCellGeometry.TryCreateNavigationPortal(source, target, out portal))
+        {
+            sourceFoot = targetFoot = default;
+            return false;
+        }
+        return portal.TryResolveProfile(shape.Radius, shape.Height, out sourceFoot, out targetFoot);
     }
 
     private TraversalEvaluationStatus EvaluateExplicitEdge(

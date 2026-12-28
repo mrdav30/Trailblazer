@@ -1,6 +1,6 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R1 complete](#r1--account-for-every-lost-route).** Next, [separate false retries and queue delays](#before-r2) from route loss.
+**[R1 complete](#r1--account-for-every-lost-route).** Next, [isolate Scheduled Flow queue delays](#before-r2).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -24,10 +24,9 @@ retry or change orders.
 
 ## Before R2
 
-1. Fix [TRB-Issue-189](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress)
-   first. Two walkers on a cached wall trip lost valid guides while
-   turning and making progress. Check genuine stalls, explicit thresholds
-   and retry exhaustion alongside those turns.
+1. **Complete.** [TRB-Issue-189](done/issue-evidence.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress)
+   removed both late waits and the extra search from the cached wall.
+   Keeping walkers in their groups exposed [late target switches](#late-formation-switches-after-189).
 2. Isolate [TRB-Benchmark-061](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd).
    Walker 20 started direct and waited 154 frames for a cache hit behind
    the initial crowd. It had no lease to keep. Separate field coverage,
@@ -361,6 +360,48 @@ three effects before choosing a policy.
    switches in R3 and R4 with ordinary release, a bounded hold and a hold
    through arrival. Include ordinary acquisition from the new origin.
    A changed A* start can miss the old key.
+
+### Late formation switches after #189
+
+Separate leaving a guide from changing the destination of an already
+direct leg. A stuck retry also used to remove the walker from its group.
+Keeping walkers in formation changes which offsets become eligible as
+the crowd thins. On `d00883ae` plus #189, Immediate A* walker 9 was at
+(15.125,5) on frame 128. The recheck on 129 replaced (16,5) with
+(14.1,5.8). On 145 it turned back to (16,5). Keeping the common goal
+for that one check restored the group's last arrival from 165 to 147.
+
+Replay the [96 gate trips](#reproduce-current-trips) with the same
+budgets, cadence and body checks. In [the periodic recheck](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs),
+change only a proposed switch from an active direct common goal to an
+offset. Test two controls before the usual proof. First, decline a slot
+with nonpositive projection onto the vector from the foot to the goal.
+Then decline it only if also farther from the foot than the goal.
+
+| 64 rays, last arrival | Before #189 | With #189 | Decline farther slots behind | Distinct endpoints with #189 → experiment |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate A*, original | 147 | 165 | 147 | 3 → 3 |
+| Immediate A*, shifted and reversed | 146 | 190 | 146 | 4 → 4 |
+| Immediate Flow, reversed | 189 | 215 | 162 | 12 → 7 |
+| Scheduled A*, shifted and reversed, zero weights | 196 | 196 | 187 | 2 → 1 |
+
+The first rule lost 14 offset finishes and failed the [one-raw-unit
+boundary](../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs).
+A slot just behind the actor can be closer. The narrower rule passed all
+100 formation and spatial recovery cases. Six trips finished earlier,
+90 tied and travel fell by 59 units across the suite. Offset finishes
+still fell from 57 to 51. Four zero-weight replays changed even though
+none triggered stuck recovery. On the original Immediate A* gate the
+narrower rule saved 18 frames but left median trip cycles within 0.1%
+and allocations unchanged across six measured trips per build.
+
+**R2 decision.** Keep both experiments out of #189. Compare retaining a
+still-clear slot through the next recheck with declining a late switch.
+Track slot eligibility, switches back to center, distinct endpoints and
+actual travel. Include the two-walker gate and open floor. A faster trip
+where more walkers converge on one point can be a poor formation result.
+Keep [distinct placement](2026-12-24-deterministic-formation-placement-plan.md)
+separate from a preference during travel.
 
 ### Flow at the gate after #186
 

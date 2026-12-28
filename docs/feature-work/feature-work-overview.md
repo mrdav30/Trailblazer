@@ -23,9 +23,10 @@ instead of burying it in notes.
 ## Active Coordination
 
 [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2)
-has completed R1. Address [false stuck retries](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress)
-and isolate [Scheduled Flow waits](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
-before comparing shortcut choices in R2. Keep lease retention conditional
+has completed R1 and fixed [false stuck retries](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress).
+Isolate [Scheduled Flow waits](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
+before comparing shortcuts and [late formation switches](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#late-formation-switches-after-189)
+in R2. Keep lease retention conditional
 on measurable recovery benefits. Evaluate repair after publication separately.
 
 ### Other planned work

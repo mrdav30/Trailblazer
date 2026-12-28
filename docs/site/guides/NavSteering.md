@@ -578,11 +578,19 @@ retries do not wait for a periodic recheck slot. If the next usable sample is
 still slow, steering raises `OnIsStuck`, then `OnStopMove`, without reporting
 arrival. Send a new trek to restart a stopped actor.
 
-Reaching the threshold during recovery resets the count. Choose a positive
-minimum to keep counting repeated stationary steps, or supply zero if the
-host decides when to stop. The [Navigator policy](#drive-a-spatial-actor)
-uses the last committed change in velocity. Two successive stationary
-steps bring its threshold back to zero.
+Reaching the threshold during recovery resets the count. For a fixed
+minimum, supply your own positive speed. Supply zero if the host decides
+when to stop.
+
+The [Navigator policy](#drive-a-spatial-actor) uses the last committed
+change in velocity. A walker weaving through a crowd can turn sharply
+enough to fall below that threshold while still gaining ground. Before
+the first retry, `GetStuckThresholdSpeed` gives the walker a fresh window
+if every step, including the latest commit, brought its foot closer to
+the target for that step. At a bend the previous step counts against the
+waypoint it was actually following. Rocking back and forth or undoing the
+gains on the last step fails this check. Two successive stationary steps
+still bring the automatic threshold back to zero.
 
 ## Periodic Line-Of-Sight Rechecks
 

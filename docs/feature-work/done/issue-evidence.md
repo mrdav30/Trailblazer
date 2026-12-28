@@ -4,6 +4,69 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-189 - Spatial turns trigger stuck recovery during progress
+
+**Reproduction.** On `543728bb` and `d00883ae`, Windows x64 Release,
+the automatic minimum was the magnitude of the change in velocity. A
+turn sharper than 60° at constant speed can put it above that speed.
+In [SpatialRouteTests](../../../tests/Trailblazer.Tests/Navigation/Composition/SpatialRouteTests.cs),
+accept ten alternating (3/32, ±4/32) X/Z steps on the four-cell lane
+at 32 Hz. Distance to the goal falls from 3 to 2.0625. Speed stays at
+5 while the threshold reaches 8. Standalone and Navigator both returned
+zero heading on frame 11 Immediate, 13 Scheduled exact or 32 Scheduled
+with range 1/16, for A* and Flow. All eight cases failed before the fix.
+An external host then matched Navigator on all eight zigzags and eight
+straight controls at speed 5. A standalone minimum of 1 also kept moving.
+
+**Correction.** [Spatial steering](../../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
+compares each accepted foot to the target that produced the step.
+On the first retry boundary, `GetStuckThresholdSpeed` uses the sampled
+velocity, committed acceleration and inverse timestep to check the last
+step too. Reset the automatic threshold only for uninterrupted progress.
+Supplying a fixed threshold still counts slow steps. Waiting, actions,
+vetoes, retry limits and the stop callbacks retain their existing rules.
+The velocity snapshot adds 24 B per spatial steering session on .NET 10
+x64. It belongs to the heading sample and adds no record fields.
+
+**Counterexamples.** Starting with (−1,0)/32, then taking eight
+(1,±4)/32 steps and finally (−8,0)/32 returns to the first foot.
+Ignoring the last step missed that reversal. Requiring a single target
+throughout also caused six retries across waypoint or slot changes.
+The 60 Hz regression crosses an ordinary waypoint. At 3 and 5 Hz even
+the first speed can round below its threshold. Exercise zero or one
+grace sample as well as alternating Z without progress and an explicit
+minimum of 8 while moving forward.
+
+**Whole trips.** Repeat the [R1 matrix](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+at the same source pins through last arrival. On the primed wall all
+100 initial checkouts hit cache. Later waiting fell from 23 actor-frames
+to zero and extra builds from one to zero. Walker 9 arrived on 1,527
+instead of 1,564. Walker 2 arrived one frame later on 1,553. Median
+arrival improved from 1,551.5 to 1,543. Last arrival stayed at 1,797.
+The cold trip retained its checksum and finished on 4,749.
+
+All 6,144 gate orders arrived. ReleaseLean matched Release across all
+96 trips, including the pose and status checksums. Stuck retries fell
+from 354 to zero, waiting actor-frames from 90,244 to 89,697 and other
+holds from 1,006 to 729. All 32 zero-weight replays matched the baseline.
+Last arrival improved on 21 trips, tied on 61 and slipped on 14.
+Keeping group membership can
+change late offset choices. [R2 records the three largest delays and
+the alternative policies](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#late-formation-switches-after-189).
+
+**Cost.** Original gate, pinned Windows x64 Release, CPU 4, tiering
+and concurrent GC off. Alternate baseline, fix, fix, baseline with
+three measured trips per launch after warmup. Include submission and
+all frames through arrival. At 64 rays median thread cycles rose by
+1.9% Immediate and 1.1% Scheduled for A*, 1.6% and 1.0% for Flow.
+For example, Immediate A* went from 293 to 299 ms for the trip.
+With identical travel at zero rays, A* changed by −0.4% and +0.4%.
+Reversing launch order at 64 rays with zero local weights reproduced
+the same travel and median trip allocations in all four controls.
+Cycle changes ranged from −0.6% to +0.2%. Across default-weight cases,
+median trip allocations varied by −5,064 to +804 B including occupancy.
+Keep active group work and travel changes in the R2 comparisons.
+
 ### TRB-Issue-187 - Rounding rejects an aligned authored entry
 
 **Reproduction.** On the [#185 floor](#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner),

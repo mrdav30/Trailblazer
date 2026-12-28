@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Trailblazer.Tests.Navigation.Composition;
 
-/// <summary>A host walking a three-cell bend with and without a Navigator.</summary>
+/// <summary>A host walking the same routes with and without a Navigator.</summary>
 public sealed class SpatialRouteTests
 {
     private sealed class Walker(PathQuery query) : ISteer
@@ -23,6 +23,15 @@ public sealed class SpatialRouteTests
         public Vector3d Velocity { get; set; }
         public Vector3d Acceleration { get; set; }
         public Fixed64 StuckThresholdSpeed { get; set; }
+
+        public void Accept(Vector3d position, Fixed64 invDeltaTime, NavSteering steering)
+        {
+            var velocity = (position - Position) * invDeltaTime;
+            Acceleration = (velocity - Velocity) * invDeltaTime;
+            StuckThresholdSpeed = steering.GetStuckThresholdSpeed(Acceleration);
+            Velocity = velocity;
+            Position = position;
+        }
     }
 
     private sealed class Controller(TrailblazerWorldContext world) : Navigator(world)
@@ -39,8 +48,8 @@ public sealed class SpatialRouteTests
     {
         using var direct = TrailblazerWorldContext.CreateOwned();
         using var integrated = TrailblazerWorldContext.CreateOwned();
-        var query = Publish(direct);
-        var other = Publish(integrated);
+        var query = PublishBend(direct);
+        var other = PublishBend(integrated);
         var ground = new TrekCondition
         {
             Medium = TraversalMedium.Solid,
@@ -137,11 +146,7 @@ public sealed class SpatialRouteTests
             // The host supplies the same physical result to both runs.
             var accepted = walker.Position + (clip ? travel * half : travel);
             previous = walker.Position;
-            var velocity = (accepted - previous) * direct.InvDeltaTime;
-            walker.Acceleration = (velocity - walker.Velocity) * direct.InvDeltaTime;
-            walker.StuckThresholdSpeed = steering.GetStuckThresholdSpeed(walker.Acceleration);
-            walker.Velocity = velocity;
-            walker.Position = accepted;
+            walker.Accept(accepted, direct.InvDeltaTime, steering);
             rotation = proposed;
             turn.LateSimulate(rotation);
             motor.LateSimulate(accepted, previous, rotation, ground, walker.Foot);
@@ -161,6 +166,163 @@ public sealed class SpatialRouteTests
         }
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, true)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate, true)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled, true)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled, true)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, false, 4)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, false, 5)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, false, 3)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, false, 1)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate, true, 60, true)]
+    public void SharpTurnsTowardTheGoalKeepMovingWithoutAStuckRetry(
+        PathAlgorithm algorithm, NavigationAcquisitionMode mode, bool ranged = false, int rate = 32,
+        bool crossWaypoint = false)
+    {
+        using var direct = TrailblazerWorldContext.CreateOwned();
+        using var integrated = TrailblazerWorldContext.CreateOwned();
+        var query = PublishLane(direct, algorithm, ranged, rate, crossWaypoint);
+        var other = PublishLane(integrated, algorithm, ranged, rate, crossWaypoint);
+        var walker = new Walker(query);
+        var steering = new NavSteering(direct);
+        var actor = new Controller(integrated);
+        try
+        {
+            actor.Setup(walker.Position, other.Agent, globalId: walker.GlobalId);
+            actor.Initialize(new TrekCondition
+            {
+                Medium = TraversalMedium.Solid,
+                GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up }
+            });
+            actor.FaceMovement = false;
+            actor.Steering!.ConfigureAcquisitionMode(mode);
+            steering.ConfigureAcquisitionMode(mode);
+            if (crossWaypoint)
+                actor.Steering.WaypointTolerance = steering.WaypointTolerance = Fixed64.Zero;
+            steering.ApplyGuidedTrekRequest(query, walker, TraversalMedium.Solid);
+            actor.ApplyGuidedTrekRequest(other, TrekSpeed.Fast);
+
+            int samples = crossWaypoint ? 18 : 11;
+            int moved = 0;
+            for (int frame = 0; frame < 64 && moved < samples; frame++)
+            {
+                direct.Simulate();
+                integrated.Simulate();
+                var heading = steering.Simulate(walker, out _);
+                actor.Simulate();
+                Assert.Equal(heading, actor.Heading);
+                Assert.Equal(steering.IsAwaitingGuidance, actor.Steering.IsAwaitingGuidance);
+                var accepted = walker.Position;
+                if (moved == 0 && steering.IsAwaitingGuidance)
+                    Assert.Equal(Vector3d.Zero, heading);
+                else
+                {
+                    Assert.NotEqual(Vector3d.Zero, heading);
+                    if (ranged)
+                    {
+                        Assert.True(steering.HasNavigationGuidance);
+                        Assert.True(actor.Steering.HasNavigationGuidance);
+                    }
+
+                    // At 32 Hz every deflection shortens the trip at speed 5, even though
+                    // switching the lateral velocity from +4 to -4 changes it by 8.
+                    var step = crossWaypoint
+                        ? new Vector3d(2, 0, moved % 2 == 0 ? 3 : -3) / 32
+                        : new Vector3d(3, 0, moved % 2 == 0 ? 4 : -4) / 32;
+                    // At 3 Hz rounding puts this first speed below its derived threshold.
+                    if (rate == 3)
+                        step *= 2;
+                    if (crossWaypoint && moved == 7)
+                        Assert.Equal(walker.Foot + step, steering.ApproachTarget);
+                    var remaining = query.End.Position - walker.Foot;
+                    Assert.True((remaining - step).Magnitude < remaining.Magnitude);
+                    accepted += step;
+                    moved++;
+                }
+
+                walker.Accept(accepted, direct.InvDeltaTime, steering);
+                actor.Accept(accepted);
+                direct.LateSimulate();
+                integrated.LateSimulate();
+                Assert.Equal(walker.Position, actor.Position);
+                Assert.Equal(walker.Velocity, actor.Velocity);
+                Assert.Equal(walker.StuckThresholdSpeed, actor.StuckThresholdSpeed);
+            }
+            Assert.Equal(samples, moved);
+        }
+        finally
+        {
+            steering.StopMove();
+            actor.Reset();
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void OscillationOrAnExplicitMinimumStillTriggersRecovery(bool explicitMinimum, bool rewind)
+    {
+        using var world = TrailblazerWorldContext.CreateOwned();
+        var query = PublishLane(world, PathAlgorithm.AStar, false, 32);
+        var walker = new Walker(query);
+        var steering = new NavSteering(world);
+        try
+        {
+            steering.ApplyGuidedTrekRequest(query, walker, TraversalMedium.Solid);
+            // The host minimum matches the automatic turn threshold exactly.
+            // A reversal on the ninth slow step can erase eight real gains.
+            for (int i = 0; i <= 10; i++)
+            {
+                world.Simulate();
+                if (explicitMinimum && i >= 2)
+                    walker.StuckThresholdSpeed = (Fixed64)8;
+                var heading = steering.Simulate(walker, out _);
+                if (i < 10)
+                {
+                    Assert.NotEqual(Vector3d.Zero, heading);
+                    var velocity = rewind ? i switch
+                    {
+                        0 => Vector3d.Left,
+                        9 => Vector3d.Left * 8,
+                        _ => new Vector3d(1, 0, i % 2 == 0 ? -4 : 4)
+                    } : new Vector3d(explicitMinimum ? 3 : 0, 0, i % 2 == 0 ? 4 : -4);
+                    var step = velocity / 32;
+                    walker.Accept(walker.Position + step, world.InvDeltaTime, steering);
+                }
+                else
+                {
+                    Assert.Equal(Vector3d.Zero, heading);
+                    Assert.False(steering.HasLineOfSightPath);
+                    Assert.True(steering.ShouldMove);
+                }
+                world.LateSimulate();
+            }
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+    }
+
+    private static PathQuery PublishLane(TrailblazerWorldContext world, PathAlgorithm algorithm, bool ranged, int rate,
+        bool crossWaypoint = false)
+    {
+        var (start, policy) = Publish(world, rate, new VoxelIndex(6, 4, 4), new VoxelIndex(7, 4, 4));
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.One, Fixed64.Quarter),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        return new PathQuery(new NavigationEndpoint(start, "walk"),
+            new NavigationEndpoint(start + Vector3d.Right * 3, "walk"), profile, policy,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
+            new NavigationWorkBudget(1048576, 1024, 4096, 65536, 65536, 1024, 1024, 1024, 65536, 65536, crossWaypoint ? 0 : 64),
+            allowTransitions: false, arrivalRadius: ranged ? Fixed64.FromFraction(1, 16) : null);
+    }
+
     private static void Tune(NavSteering steering, NavMotor motor, NavTurning turn)
     {
         steering.WaypointTolerance = Fixed64.Zero;
@@ -172,20 +334,33 @@ public sealed class SpatialRouteTests
         turn.Settings = TurnSettings.Immediate;
     }
 
-    private static PathQuery Publish(TrailblazerWorldContext world)
+    private static PathQuery PublishBend(TrailblazerWorldContext world)
     {
-        world.SetFrameRate(4);
+        var (start, policy) = Publish(world, 4, new VoxelIndex(5, 4, 5));
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Zero, Fixed64.One, Fixed64.Quarter),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        return new PathQuery(new NavigationEndpoint(start, "walk"),
+            new NavigationEndpoint(start + Vector3d.Right + Vector3d.Forward, "walk"), profile, policy,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.FlowField,
+            new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 0), allowTransitions: false);
+    }
+
+    private static (Vector3d Start, NavigationAreaPolicyKey Policy) Publish(
+        TrailblazerWorldContext world, int frameRate, params VoxelIndex[] afterFirstStep)
+    {
+        world.SetFrameRate(frameRate);
         world.Forces.GravityForce = Fixed64.Zero;
         var grid = new GridConfiguration(new Vector3d(-4, -4, -4), new Vector3d(8, 8, 8));
         Assert.True(world.World.TryAddGrid(grid, out _));
         Assert.True(grid.TryNormalize(out var binding));
         var ground = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
             Fixed64.Zero, Fixed64.One, Fixed64.One);
-        var map = new NavigationMapBuilder("walk", binding)
+        var builder = new NavigationMapBuilder("walk", binding)
             .AddCell(new VoxelIndex(4, 4, 4), ground)
-            .AddCell(new VoxelIndex(5, 4, 4), ground)
-            .AddCell(new VoxelIndex(5, 4, 5), ground)
-            .Build();
+            .AddCell(new VoxelIndex(5, 4, 4), ground);
+        foreach (var index in afterFirstStep)
+            builder.AddCell(index, ground);
+        var map = builder.Build();
         var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
             new[] { new NavigationAreaRule(true, Fixed64.Zero) });
         var publish = new NavigationMapCommitOperation(new PreparedNavigationMap(map, 1), OverlayReplacementPolicy.Clear, 1, 1);
@@ -202,12 +377,6 @@ public sealed class SpatialRouteTests
         Assert.Equal(NavigationOperationStatus.Applied, rules.Receipt.Status);
 
         Assert.True(binding.TryGetCellPrism(new VoxelIndex(4, 4, 4), out var prism));
-        var start = new Vector3d(prism.Center.X, prism.VerticalMin, prism.Center.Z);
-        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Zero, Fixed64.One, Fixed64.Quarter),
-            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
-        return new PathQuery(new NavigationEndpoint(start, "walk"),
-            new NavigationEndpoint(start + Vector3d.Right + Vector3d.Forward, "walk"), profile, policy.Key,
-            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.FlowField,
-            new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 0, 1024, 0), allowTransitions: false);
+        return (new Vector3d(prism.Center.X, prism.VerticalMin, prism.Center.Z), policy.Key);
     }
 }

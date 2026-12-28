@@ -24,6 +24,8 @@ public partial class NavSteering
     // Only an ordinary step still under the cursor can request a return.
     private enum AStarLeg : byte { None, Waypoint, Goal }
     private AStarLeg _sampledLeg;
+    private bool _closingThroughoutGrace;
+    private Vector3d _closingVelocity;
 
     #region Simulation Lifecycle
 
@@ -100,11 +102,28 @@ public partial class NavSteering
     /// <remarks>
     /// At commit, pass the change in accepted world velocity per second. Keep the result
     /// with the actor's acceleration. A stopped trek or zero acceleration yields zero.
+    /// If every slow step through the first retry, including this commit, brings
+    /// the foot closer to the target sampled for that step, zero starts a fresh window.
     /// </remarks>
-    public Fixed64 GetStuckThresholdSpeed(Vector3d acceptedAcceleration) =>
-        ShouldMove && acceptedAcceleration != Vector3d.Zero
-            ? (acceptedAcceleration / ResolveFrameRate()).Magnitude
-            : Fixed64.Zero;
+    public Fixed64 GetStuckThresholdSpeed(Vector3d acceptedAcceleration)
+    {
+        if (!ShouldMove || acceptedAcceleration == Vector3d.Zero)
+            return Fixed64.Zero;
+
+        var context = ResolveContext();
+        if (_closingThroughoutGrace && _stuckFrameCount == context.FrameRate / 4)
+        {
+            // Check the commit that would trigger recovery too. A single reversal
+            // can erase the whole window. Undo the host's two velocity differences
+            // with its actual fixed step, including at non-power-of-two rates.
+            var velocity = _closingVelocity + acceptedAcceleration / context.InvDeltaTime;
+            var foot = _sampleFoot + velocity / context.InvDeltaTime;
+            var target = ApproachTarget.GetValueOrDefault();
+            if (Vector3d.CompareDistanceSquared(foot, target, _sampleFoot, target) < 0)
+                return Fixed64.Zero;
+        }
+        return (acceptedAcceleration / context.FrameRate).Magnitude;
+    }
 
     /// <summary>
     /// Samples a heading from the actor's accepted root position, velocity and profile.
@@ -142,6 +161,9 @@ public partial class NavSteering
                 return Vector3d.Zero;
             }
 
+            var previousTarget = ApproachTarget;
+            bool wasClosing = _closingThroughoutGrace;
+            _closingThroughoutGrace = false;
             ApproachTarget = null;
             if (_acquisitionState != null)
                 _acquisitionState.ConnectorWaiting = false;
@@ -180,6 +202,7 @@ public partial class NavSteering
             // Installed steering already has the magnitude from the same accepted step.
             Vector3d velocity = vessel.Velocity;
             Fixed64 speed = _navigator?.Speed ?? velocity.Magnitude;
+            var previousFoot = _sampleFoot;
             CaptureMotion(pathPosition);
             UpdateTargetDirection(vessel, pathPosition, shape.Radius, velocity, speed, out pendingTransition);
             if (_acquisitionState != null && _acquisitionState.DeferAcquisition)
@@ -213,6 +236,7 @@ public partial class NavSteering
                 return Vector3d.Zero;
             }
 
+            ObserveApproach(previousTarget, previousFoot, wasClosing, velocity);
             UpdateNavigationGuidanceProgress(vessel.Acceleration, speed);
             return FinalizeHeadingFrame();
         }
@@ -353,9 +377,23 @@ public partial class NavSteering
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool ShouldAdvanceToNextWaypoint() => _distanceToTarget <= WaypointTolerance;
 
-    /// <summary>
-    /// Evaluates the agent's current movement direction and velocity, updating stuck and arrival state.
-    /// </summary>
+    // A sharp turn can change velocity more than the actor's entire speed.
+    // Judge the accepted step against the target that produced it, even if
+    // this sample has advanced to another waypoint. Below 4 Hz there are no
+    // grace samples. Only the commit itself needs to show progress.
+    private void ObserveApproach(in Vector3d? previousTarget, in Vector3d previousFoot, bool wasClosing,
+        in Vector3d velocity)
+    {
+        _closingThroughoutGrace = ApproachTarget.HasValue && (_stuckFrameCount == 0
+            ? StuckFrameThresholdForContext == 0
+            : (_stuckFrameCount == 1 || wasClosing)
+                && previousTarget is Vector3d target
+                && Vector3d.CompareDistanceSquared(_sampleFoot, target, previousFoot, target) < 0);
+        if (_closingThroughoutGrace)
+            _closingVelocity = velocity;
+    }
+
+    /// <summary>Applies the actor's speed threshold and bounded retry policy.</summary>
     protected virtual bool CheckStuckStatus(
         Vector3d position,
         Fixed64 speed,

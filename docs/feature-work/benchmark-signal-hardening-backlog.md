@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-062`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-063`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -35,6 +35,21 @@ delay. Compare the same requests with a primed field and with sufficient
 integration extent, measuring first movement, recovery and full trip
 cost. Preserve independent endpoint checks, work limits and frozen order.
 Separate recovery latency from any change in how often steering switches.
+
+### TRB-Benchmark-062 - Finalization overflow checks walk huge heaps
+
+**Open (P2).** On `d00883ae` plus #189 (pinned Windows x64 Release),
+run [the finalization rule tests](../../tests/Trailblazer.Tests/Pathing/Search/NavigationSearchFinalizationRuleTests.cs)
+with [core coverage](../../CONTRIBUTING.md#coverage-validation) and normal
+console verbosity. With `int.MaxValue` components or pages, two reservation
+cases and one simplification admission took 65–72 seconds each under
+Coverlet. Without coverage the same three reported about 1 second each.
+Stack samples during both operations reached [the heap traversal](../../src/Trailblazer/Pathing/Search/Dependencies/NavigationDependencySortWork.cs).
+
+Compare realistic counts with the overflow boundary in isolation. Check
+whether counting by heap level can preserve the exact comparison bound,
+checked overflow and query charges. Keep both extreme inputs in coverage.
+This is a validation cost observation. Gameplay impact is unknown.
 
 ## Resolved Signals
 

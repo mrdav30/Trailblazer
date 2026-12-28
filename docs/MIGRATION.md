@@ -28,11 +28,16 @@ on a level map or pass beside it across two distinct faces. Even if
 the crossing times round to the same value, the route pays for the
 cell the center enters. A* may return fewer points, and steering can
 choose a direct heading where it previously requested a guide.
-Within one body radius of the shared
-goal or a [formation position](site/guides/NavSteering.md#check-what-the-route-guarantees),
-spatial steering tries to finish the current leg if it still passes visibility checks.
-Check arrival frames and movement replays on the new build. Upgrade lockstep peers
-together. No API or saved-data conversion is needed.
+Check movement replays on the new build. Upgrade lockstep peers together.
+No API or saved-data conversion is needed.
+
+### Replay spatial formation finishes
+
+Within one body radius, spatial steering still prefers to finish the
+current leg. Farther out, a walker on a direct leg can now decline a
+[turn back to a different endpoint](site/guides/NavSteering.md#check-what-the-route-guarantees).
+Replay group orders and check both arrival frames and final positions.
+Upgrade lockstep peers together. No API or saved-data conversion is needed.
 
 ### Replay scheduled routes on matching builds
 

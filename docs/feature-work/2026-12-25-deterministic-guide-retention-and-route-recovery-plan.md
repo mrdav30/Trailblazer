@@ -1,7 +1,7 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R1 complete](#r1--account-for-every-lost-route).** Next, [refresh the baseline](#before-r2)
-for [R2](#r2--decide-when-a-shortcut-earns-the-switch).
+**[R2 complete](#r2--decide-when-a-shortcut-earns-the-switch).** Next,
+[R3 tests a return to an A* segment](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -36,15 +36,8 @@ retry or change orders.
 3. **Complete.** [TRB-Issue-190](done/issue-evidence.md#trb-issue-190---flow-publication-between-integration-costs)
    fixed publication between node costs. A margin of ½ matched the
    original zero-cost margin on all four Scheduled Flow gates.
-4. Record the new baseline commit and source pins. Repeat the
-   [four gate layouts and cold and warm wall trips](#reproduce-current-trips)
-   through arrival. Recount losses by cause, waits, builds and cache hits.
-   Use those results to judge R2–R4. Keep `543728bb` for the overall comparison.
-
-Decide when to stay guided in R2. Recover on a still-valid A* segment
-in R3 and test Flow entry and planar recovery in R4. R5 checks whether
-the whole crowd benefits. Only R6 considers rebuilding part of a route
-after the world changes.
+4. **Complete.** Use [the refreshed replay](#r2--decide-when-a-shortcut-earns-the-switch)
+   on `3e0c0ddc` for R2–R4. Keep `543728bb` for the overall comparison.
 
 ## What the gate replay tells us
 
@@ -343,27 +336,117 @@ Repeat under matched load for policy comparisons.
 
 ## R2 — Decide when a shortcut earns the switch
 
-At the original gate all 72 Immediate Flow replacements after losing
-direct travel hit cache. The opportunity is to avoid needless detours
-and lost steps. Across all layouts and settings, 193 of 702 losses had
-no previous guide. Separate those direct starts from switches throughout.
+**Complete.** Keep checking for shortcuts and release the guide on a
+successful switch. Change only [late formation choices](../site/guides/NavSteering.md#check-what-the-route-guarantees)
+on a spatial direct leg. Here both remaining distances are meaningful.
+A guide can still have corners ahead. A straight line to its end says
+little about the travel left. Planar routes keep their ordered steps.
 
-Compare the current [direct checks](../site/guides/NavSteering.md#direct-travel)
-on an open diagonal where a shortcut should win, a narrow gate, a moving
-crowd, a persistent wall and repeated vetoes. Measure accepted progress,
-reversals, extra distance, switches, stalls and time to arrival. Separate
-three effects before choosing a policy.
+Repeat [R1's recipe](#reproduce-current-trips) against `3e0c0ddc` with
+Chronicler `9cf9296f`, FixedMathSharp `b2cf4205`, SwiftCollections `ca432c1d`,
+GridForge `11caa680` and Gravitas `0915f871`. Count earlier and later
+**last arrivals** across 96 crowds. Sum accepted distance in world units
+and count walkers finishing at an offset. Keep the same recheck schedule
+for each pair.
 
-1. **Choice.** Run the same probes when due but keep following the guide.
-   Count forgone formation slots separately. Compare a minimum proved
-   saving or a delay before switching again using only current evidence.
-2. **Cost of checking.** Skip the optional probe while guided. Compare
-   matching paths with the first control before varying cadence.
-3. **Opportunity for recovery.** For switches that still help, record the
-   accepted pose, old cursor and cause of any later loss. Replay the same
-   switches in R3 and R4 with ordinary release, a bounded hold and a hold
-   through arrival. Include ordinary acquisition from the new origin.
-   A changed A* start can miss the old key.
+| Policy | Earlier / later | Distance | Offset finishes |
+| --- | ---: | ---: | ---: |
+| Baseline | 0 / 0 | 89,364 | 57 |
+| Probe as usual but stay guided | 28 / 47 | 88,759 | 11 |
+| Defer a switch to the goal after local steering deflects the heading | 29 / 19 | 88,882 | 41 |
+| Require two clear guided checks for the goal | 30 / 40 | 88,665 | 35 |
+| Always prefer an existing clear slot | 17 / 41 | 90,474 | 627 |
+| Avoid longer sideways or backward switches both ways | 13 / 5 | 89,292 | 96 |
+| Avoid switches that more than double the trip both ways | 6 / 0 | 89,319 | 62 |
+| **Avoid longer turns back for a slot, allow up to twice the distance for the goal** | **10 / 0** | **89,292** | **57** |
+
+Skipping optional guided probes reproduced the stay-guided trips.
+On the original Flow gate that saved about 7% Immediate and 6% Scheduled
+cycles compared with probing and declining (two launches of three warm
+trips each). That gate alone favors staying guided. Elsewhere the same
+decision lost useful slots and delayed nearly half the crowds.
+
+The selected rule gives the requested goal priority while avoiding a
+large reversal. A twofold threshold in both directions missed both
+[A* reversals](#late-formation-switches-after-189). At equal distance,
+allow the new slot. At exactly twice the distance, allow the return
+to the goal. Use the accepted foot and exact projection and distance
+comparisons. Keep the existing radius preference and prove clearance
+as usual. The comparison itself needs no probe or persistent state.
+Preferring a slot can still spend the remaining ray budget on a second
+trace after the common goal passes.
+
+All 6,144 arrived. Twelve crowds changed trajectory. Ten finished
+earlier and 86 tied. On direct steps aimed at an offset, count a
+reversal when successive accepted XZ displacements have a negative
+dot product. Reversals fell from 319 to 294. Final spacing can change.
+Reversed Immediate Flow finished on 162 instead of 215 with six offset
+finishes instead of 11. Shifted, reversed Scheduled A* at 64 rays and
+zero weights finished on 187 instead of 196 and lost its only offset.
+Other trips gained six. On original Scheduled A* at one ray the median
+slipped from 147 to 148 even as the last arrival improved by a frame.
+Use the same build on all lockstep peers.
+
+### Check the shortcut and the cost
+
+- **One walker.** On the [R1 open diagonal](#host-and-dimensional-controls),
+  set entry cost to one in column X = 13. Compare checks every frame
+  against every 1,024 frames. Switching after the column saved two
+  frames on A* (49 → 47 Immediate, 60 → 58 Scheduled) and cut travel
+  from 5.865 to 5.607. Flow switched but tied at 54 and 74. Without
+  the cost both finished direct at 39 and 41. Both builds matched,
+  including repeated vetoes and the stop without arrival.
+- **Timing.** At 64 rays use separate processes for each acquisition
+  mode. Pin one logical processor and alternate builds ABBA then BAAB.
+  Compare median submission-through-arrival cycles over three warm trips
+  per launch. Immediate changed +0.1% on original A*, −1.8% on shifted
+  reversed A* and −3.1% on reversed Flow. Scheduled changed +2.8%,
+  +0.7% and −0.5%. Original Scheduled A* repeated at +0.6% with five
+  warm trips. Launches overlapped. Earlier arrivals are the clear gain.
+  On reversed Immediate Flow, frame p99 rose from 7.51 to 9.10 ms.
+  At 215 frames this samples the third slowest frame, at 162 the second.
+  The second heaviest frame by cycles used 27.75 vs 27.86 million.
+  Compare the same ranks alongside percentiles when trip lengths differ.
+- **Storage.** No new actor or lease state. Reversed Immediate Flow
+  spent 792 B more on each of warm trips two and three, then 1,608 B
+  less on each of eight and nine. Compare the same pool history.
+  Cold wall totals varied by 224 B within each build. The cached wall
+  used 271,104 B in frames on both.
+- **Replay.** All 96 Navigator and eight standalone gate traces matched
+  across Windows and Ubuntu in Release and ReleaseLean. The standalone
+  runs matched Navigator poses and arrival with the [same zero-step
+  status distinction as R1](#host-and-dimensional-controls).
+
+### Replay the remaining losses
+
+Guide-to-direct switches rose from 5,314 to 5,325. All 692 losses still
+matched by actor, frame, accepted foot, cursor and cause. Only 499
+followed a guide. Keep the 193 direct starts separate. Both runs had
+89,697 waiting frames, 729 other holds and zero stuck retries.
+
+| Algorithm | Visibility / stride losses | Previously guided | Later waits / frames | Builds / cache hits / followers |
+| --- | ---: | ---: | ---: | ---: |
+| A* | 91 / 149 | 111 | 127 / 561 | 4,509 / 11 / 0 |
+| Flow | 321 / 131 | 388 | 223 / 6,054 | 120 / 981 / 776 |
+
+Start R3 and R4 with these original-layout walkers at 64 rays and
+default weights. Record X and Z as raw Fixed64 at the loss. Compare
+release and fresh acquisition from that foot against a bounded hold
+and a hold through arrival. A moved A* start can miss the original key.
+
+| Mode and walker | Switch frame and cursor or Flow source | Loss frame and reason | Accepted X, Z |
+| --- | --- | --- | --- |
+| Immediate A* 7 | 33, 1/3 | 35 stride | 39240866982, 20458470512 |
+| Scheduled A* 27 | 51, 1/2 | 70 stride | 39155359395, 23236941801 |
+| Immediate Flow 11 | 17, (4, 4) | 33 visibility | 23869509386, 24306249422 |
+| Scheduled Flow 23 | 43, (8, 5) | 45 stride | 39304941305, 20507399039 |
+
+Keep [#061's covering-origin control](done/benchmark-signal-evidence.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd).
+On the reversed Scheduled Flow gates at Z = 5 and 6, one field instead
+of eight or nine cut later waits from 2,906 and 304 frames to 153 and
+12. Both builds reproduced those counts. The 100-walker A* wall matched
+readiness, waits, scheduler work and checksums through frames 4,749 cold
+and 1,797 cached. Neither trip waited again after adoption.
 
 ### Late formation switches after #189
 
@@ -399,11 +482,8 @@ none triggered stuck recovery. On the original Immediate A* gate the
 narrower rule saved 18 frames but left median trip cycles within 0.1%
 and allocations unchanged across six measured trips per build.
 
-**R2 decision.** Keep both experiments out of #189. Compare retaining a
-still-clear slot through the next recheck with declining a late switch.
-Track slot eligibility, switches back to center, distinct endpoints and
-actual travel. Include the two-walker gate and open floor. A faster trip
-where more walkers converge on one point can be a poor formation result.
+Both controls stayed out of #189. [R2](#r2--decide-when-a-shortcut-earns-the-switch)
+also tested the reverse decision when a walker already has a slot.
 Keep [distinct placement](2026-12-24-deterministic-formation-placement-plan.md)
 separate from a preference during travel.
 
@@ -454,22 +534,16 @@ frames. Don't tune weights or suppress all shortcuts for one gate.
 ### Compare shortcut policies
 
 [TRB-Benchmark-052](done/benchmark-signal-evidence.md#trb-benchmark-052---reuse-guide-clearance-during-movement)
-found that steps on guided and direct legs can share a current floor
-visibility check. Both still need the actual stride from the accepted
-foot. Count its cost separately from any continuation or Flow passage
-check. Compare all four gate layouts in Immediate and Scheduled with
-the same recheck settings. Run zero local weights and staggered checks
-separately. Changing when the crowd moves can hide the cost of a switch.
-Keep [the off-line approach](issue-tracker.md#trb-issue-183---a-walker-keeps-aiming-through-a-gatepost-after-a-simplification)
-as a counterexample to assuming a long clear leg guarantees progress.
+found that guided and direct legs can share a current floor visibility
+check. Both still need the actual stride from the accepted foot, as
+[the off-line approach](issue-tracker.md#trb-issue-183---a-walker-keeps-aiming-through-a-gatepost-after-a-simplification)
+shows. Measure stride checks separately from continuation or Flow passage.
 
-Preserve the [switch rules](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs).
-Keep following a working guide while straddling a face. Prove the
-common goal before preferring a slot and avoid reversing within one
-radius of the active target. Keep initial direct travel cheap and
-direct-only orders guide-free. Ranged orders bypass direct shortcuts.
-Preserve area costs, media and action order. A physics veto gives no
-permission to slide or pick another destination.
+The [switch rules](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Validation.cs)
+still keep a working guide while straddling a face. Direct-only orders
+stay guide-free. Ranged orders bypass direct shortcuts. Preserve area
+costs, media and action order. A physics veto gives no permission to
+slide or pick another destination.
 
 ### Separate ownership from the active heading
 
@@ -489,9 +563,8 @@ or bypass reproof later. Account for slots, pins and proof bytes. Define
 a deterministic release rule under pressure, including before replacement
 work, and prove a waiting unrelated caller can progress.
 
-**Decision.** Choose the simplest steering rule that improves whole trips
-and preserves useful shortcuts and formation choices. Keep release on
-switch unless R3 or R4 demonstrates a net benefit under pressure. In the
+**Decision.** Release on switch unless R3 or R4 demonstrates a net
+benefit under pressure. In the
 diagnostic that held leases until teardown, reversed Scheduled Flow rose
 from 85,656 to 132,944 leased bytes. On the original layout peak slots
 rose from 55 to 62 with unchanged bytes. Measure both for each lifetime.

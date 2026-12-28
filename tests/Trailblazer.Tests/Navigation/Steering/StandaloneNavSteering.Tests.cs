@@ -542,17 +542,46 @@ public sealed class StandaloneNavSteeringTests
         }
     }
 
+    [Fact]
+    public void FormationDetoursUseExactDistanceAndProjectionFromTheAcceptedFoot()
+    {
+        var foot = Vector3d.Right;
+        var ahead = foot + Vector3d.Right;
+        var raw = Vector3d.Right * Fixed64.FromRaw(1);
+
+        // Giving up a slot for the common goal may double the remaining trip.
+        var goal = foot - Vector3d.Right * 2;
+        Assert.False(NavSteering.IsFormationDetour(foot, ahead, goal, returningToGoal: true));
+        Assert.True(NavSteering.IsFormationDetour(foot, ahead, goal - raw, returningToGoal: true));
+
+        // An equal-length slot is still useful. A longer sideways leg makes
+        // no progress, but a single raw unit of forward projection counts.
+        var side = foot + Vector3d.Forward * 2;
+        Assert.False(NavSteering.IsFormationDetour(foot, ahead, Vector3d.Zero, returningToGoal: false));
+        Assert.True(NavSteering.IsFormationDetour(foot, ahead, side, returningToGoal: false));
+        Assert.False(NavSteering.IsFormationDetour(foot, ahead, side + raw, returningToGoal: false));
+
+        var limit = Vector3d.Right * Fixed64.MaxValue;
+        Assert.False(NavSteering.IsFormationDetour(-limit, limit, foot, returningToGoal: false));
+        Assert.False(NavSteering.IsFormationDetour(Vector3d.Zero, limit, -limit, returningToGoal: true));
+    }
+
     [Theory]
     [InlineData(true, 0)]
     [InlineData(true, 1)]
     [InlineData(false, 0)]
     [InlineData(false, 1)]
     [InlineData(false, 0, true)]
-    public void FormationRecheckPrefersTheActiveEndpointWithinOneRadius(bool leaving, int extraRaw, bool guided = false)
+    [InlineData(false, 1, true, true)]
+    [InlineData(false, 1, false, true)]
+    [InlineData(true, 1, false, true)]
+    public void FormationRecheckWeighsReversalOutsideTheFinishRadius(
+        bool leaving, int extraRaw, bool guided = false, bool fartherBehind = false)
     {
         using var context = NavSteeringAcquisitionTests.CreateContext(PathAlgorithm.AStar, out var lane, neutral: !guided);
-        var offset = Vector3d.Right * Fixed64.Quarter;
-        var shape = new KinematicBodyShape(Fixed64.One / 8, Fixed64.One, Fixed64.Half);
+        var offset = Vector3d.Right * (fartherBehind ? Fixed64.FromFraction(5, 16) : Fixed64.Quarter);
+        var radius = fartherBehind ? Fixed64.FromFraction(3, 32) : Fixed64.One / 8;
+        var shape = new KinematicBodyShape(radius, Fixed64.One, Fixed64.Half);
         var profile = new NavigationAgentProfile(shape, default, default, TraversalMedia.Solid, TraversalCapability.None);
         var route = lane.WithAgentAndStartState(profile, lane.Start.Position, TraversalMedium.Solid, "acquisition");
         var peerRoute = route.WithStartState(route.Start.Position + offset * 2, TraversalMedium.Solid);
@@ -584,8 +613,11 @@ public sealed class StandaloneNavSteeringTests
                 peer.StopMove();
             else
                 peer.ApplyGuidedTrekRequest(peerRoute, other, TraversalMedium.Solid, groupId: 9);
+            // Stand between the two endpoints for a reversal in either direction.
+            // One raw unit beyond the radius, the quarter-unit slot is closer.
+            var towardActive = leaving && fartherBehind ? Vector3d.Left : Vector3d.Right;
             owner.Position = active + Vector3d.Up * shape.RootToFootOffsetY
-                - Vector3d.Right * (shape.Radius + Fixed64.FromRaw(extraRaw));
+                - towardActive * (shape.Radius + Fixed64.FromRaw(extraRaw));
             context.Simulate();
             if (!leaving)
             {
@@ -597,7 +629,9 @@ public sealed class StandaloneNavSteeringTests
             Assert.True(steering.HasLineOfSightPath);
             Assert.False(steering.IsAtDestination);
             var changed = leaving ? route.End.Position : slot;
-            Assert.Equal(extraRaw == 0 ? active : changed, steering.ApproachTarget);
+            // Outside the finish radius only a direct leg has a straight distance left.
+            bool finishActive = extraRaw == 0 || (fartherBehind && !guided);
+            Assert.Equal(finishActive ? active : changed, steering.ApproachTarget);
         }
         finally
         {

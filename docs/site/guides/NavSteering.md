@@ -846,6 +846,16 @@ won't turn back for a newly available slot either. The next check
 still has to prove the goal and any preferred offset. The radius
 doesn't count as arrival.
 
+Farther out, a walker already moving directly compares the two routes
+from its accepted foot. If the proposed change points sideways or back,
+the walker skips a new slot that's farther away than the shared goal.
+On the way to a slot, it gives the shared goal more weight. It keeps
+the slot only if turning back would more than double the distance left.
+For example, with one unit left to the slot, a goal two units behind
+wins. At three units behind, the walker tries to finish at the slot.
+Trying the slot still requires a clear route to the goal first and
+enough budget left to check the slot.
+
 Read `ApproachTarget` for the current leg. `CurrentQuery` keeps the original
 order. A new offset waits for the next visibility check. Leaving a group
 while heading to an offset requires a fresh leg. Several walkers can end up

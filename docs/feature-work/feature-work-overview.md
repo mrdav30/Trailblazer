@@ -22,13 +22,11 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-[Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2)
-has completed R1 and fixed [false stuck retries](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress).
-[Scheduled Flow waits](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
-now have a one-field control. With [Flow publication fixed](issue-tracker.md#trb-issue-190---flow-publication-between-integration-costs),
-refresh the baseline before comparing shortcuts and [late formation switches](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#late-formation-switches-after-189)
-in R2. Keep lease retention conditional
-on measurable recovery benefits. Evaluate repair after publication separately.
+[Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r2--decide-when-a-shortcut-earns-the-switch)
+has completed R2. Spatial walkers avoid costly late formation reversals.
+Next, [rejoin an A* segment](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r3--rejoin-an-a-segment-before-searching-for-a-waypoint)
+after a dodge or push. Compare recovery with ordinary reacquisition before
+keeping any lease longer. Evaluate repair after publication separately.
 
 ### Other planned work
 

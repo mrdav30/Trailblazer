@@ -301,6 +301,8 @@ For spatial walkers, set the radius on each actor's `PathQuery`, then call
 `actor.ApplyGuidedTrekRequest(query, groupId: 7)`. Spatial steering already
 uses the [default weights](NavSteering.md#choose-the-influences). Omit the
 radius in either mode to let a compact group try formation offsets.
+See [how spatial walkers choose between a slot and the shared goal](NavSteering.md#check-what-the-route-guarantees)
+when the group changes near the finish.
 
 Prepare the whole squad before resolving collisions. Commit each accepted
 pose, including stationary ones. If the leader blocks the gate, the host

@@ -194,13 +194,9 @@ public partial class NavSteering
             ScheduleNextPeriodicPathRecheck();
             return;
         }
-        // A guide leads to the common goal. A direct leg can lead to an offset.
-        // Within one body radius, prefer finishing either leg over reversing
-        // for a new formation target. Reprove it under the usual budget.
         var active = wasDirect ? _destination : _requestedDestination;
         if (preferredTarget != active && (wasDirect || HasNavigationGuidance)
-            && Vector3d.CompareDistanceSquared(position, active, Vector3d.Zero,
-                new Vector3d(query.Agent.Shape.Radius, Fixed64.Zero, Fixed64.Zero)) <= 0)
+            && PreferActiveEndpoint(position, active, preferredTarget, query.Agent.Shape.Radius, wasDirect))
             preferredTarget = active;
 
         // A shortcut is optional while a guide is working. Wait for the body
@@ -220,6 +216,30 @@ public partial class NavSteering
             PreparePathRetry();
         }
         ScheduleNextPeriodicPathRecheck();
+    }
+
+    private bool PreferActiveEndpoint(Vector3d foot, Vector3d active, Vector3d proposed, Fixed64 radius, bool direct)
+    {
+        // A guide leads to the common goal. Only an existing direct leg
+        // has a known straight approach to compare outside the finish radius.
+        if (Vector3d.CompareDistanceSquared(foot, active, Vector3d.Zero, new Vector3d(radius, default, default)) <= 0)
+            return true;
+        return direct && IsFormationDetour(foot, active, proposed, active != _requestedDestination);
+    }
+
+    internal static bool IsFormationDetour(Vector3d foot, Vector3d active, Vector3d proposed, bool returningToGoal)
+    {
+        // Unrepresentable comparisons leave the usual goal-first proof in charge.
+        if (!Vector3d.TrySubtract(active, foot, out var remaining)
+            || Vector3d.CompareProjection(proposed, foot, remaining) > 0)
+            return false;
+
+        // A slot is optional. Don't turn back for a longer trip to it.
+        // Give the requested goal priority on the way back unless that
+        // reversal would more than double the distance left to the slot.
+        if (returningToGoal && !Vector3d.TryAdd(remaining, remaining, out remaining))
+            return false;
+        return Vector3d.CompareDistanceSquared(foot, proposed, Vector3d.Zero, remaining) > 0;
     }
 
     private bool IsPeriodicPathRecheckDue()

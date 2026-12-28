@@ -24,7 +24,8 @@ instead of burying it in notes.
 
 [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2)
 has completed R1 and fixed [false stuck retries](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress).
-Isolate [Scheduled Flow waits](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
+[Scheduled Flow waits](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
+now have a one-field control. Resolve [Flow publication between integration costs](issue-tracker.md#trb-issue-190---flow-publication-between-integration-costs)
 before comparing shortcuts and [late formation switches](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#late-formation-switches-after-189)
 in R2. Keep lease retention conditional
 on measurable recovery benefits. Evaluate repair after publication separately.

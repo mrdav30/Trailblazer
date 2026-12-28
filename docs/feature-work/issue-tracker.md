@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-190`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-191`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,23 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-No active issues.
+### TRB-Issue-190 - Flow publication between integration costs
+
+**Open (P1).** On `288cf706`, Windows x64 Release, a valid spatial
+Flow request returned `Stale` synchronously. Scheduled stayed `Pending`
+after 256 frames, outside its cohort in `Publication` with one build.
+The host can wait indefinitely on an unchanged map.
+
+Use [the scheduling fixture](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+with ten unit cells. Start at index 5, end at 9 and set
+`ExtraIntegrationCost` to ½. Run each mode in a fresh context. Both
+pass with 0 or 1. [Search](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
+stops before cost 5, but [publication](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs)
+compares the required 4½ with the last settled cost of 4.
+
+Prove coverage through the requested cutoff even across a gap. Test
+the first excluded cost, follower promotion, reuse, work and retained
+bytes. Keep polling bounded and preserve legitimate follower misses.
 
 ## Resolved Issues
 

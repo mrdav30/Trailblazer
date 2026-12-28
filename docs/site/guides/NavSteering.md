@@ -414,6 +414,10 @@ frame 65. Allowing eight endpoint candidates per frame brought that to frame 9.
 Check the slowest actors and the cost of a full frame on your own maps before
 adopting those limits.
 
+If spatial walkers share a destination but face different travel costs,
+compare [building a Flow field from a high-cost start](Pathing.md#starting-a-crowd-with-spatial-flow)
+with letting the first walker that needs a guide set its extent.
+
 Do not skip simulation or commit while `IsAwaitingGuidance`: only new guided
 heading is zero. Gravity, platform displacement, host collision/contact
 correction, velocity, occupancy and committed-cell reporting continue. Waiting

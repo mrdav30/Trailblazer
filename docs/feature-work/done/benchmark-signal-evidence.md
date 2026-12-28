@@ -4,6 +4,121 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-061 - Scheduled Flow recovery waits behind the first crowd
+
+**Decision.** Keep FIFO, independent admission and the existing defaults.
+For repeated spatial trips with a known expensive start, [request a field
+from there first](../../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow).
+It can cover a whole crowd in one build, though the first walker may
+wait longer and more walkers can then move together. Keep cold requests
+in the [R2 comparison](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2).
+
+#### Where the frames went
+
+Repeat [R1](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+on `288cf706`, after #189. Use the [64-walker gate](#reproduce-the-crowd),
+Scheduled Flow, 64 rays, default weights and countdown. Keep the 1,024
+endpoint allowance and default 256 edges, 256 nodes and 64 operations.
+Count later waits as `IsAwaitingGuidance` actor-frames after each
+walker's first direct leg or guide. A new episode starts when that flag
+rises again. Count first movement at the first nonzero accepted step.
+
+| Cold layout | Builds / follower coverage misses | First / median / last first move | Later episodes / waiting frames | Last arrival |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 2 / 1 | 25 / 27 / 53 | 68 / 250 | 218 |
+| Opening at Z = 6 | 1 / 0 | 26 / 28 / 31 | 4 / 12 | 185 |
+| Reversed starts | 8 / 120 | 19 / 42.5 / 171 | 41 / 2,906 | 344 |
+| Both | 9 / 172 | 18 / 69 / 188 | 6 / 304 | 390 |
+
+With both changes, walker 20 took a direct leg on frame 19. It lost
+visibility on 35 and submitted ticket 65 on 36. The ticket stayed
+outside the frozen cohort through 187, hit cache on 188 and moved
+on 189. It had no old lease. Replay its exact query alone from raw
+foot (23573359702, −2147483648, 33842949365) in fresh worlds. Prime
+from (8,9) or (1,2) respectively. With the first field it needed a
+second build and moved on frame 20. With the final field it hit cache
+and moved on frame 3. A hit at checkout says nothing about coverage
+when the actor first joined the queue.
+
+Read [acquisition counters](../../../src/Trailblazer/Pathing/Search/NavigationAcquisitionDiagnostics.cs)
+and scheduler credits after each frame, separately from timing. With
+reversed starts, partial fields ended at costs 12 through 19. The
+initial 56 graph requests needed 176 admissions including 120 misses.
+The eight builds evaluated 35,793 edges. Through frame 171, 138 frames
+spent every edge credit, 17 spent every operation and none spent every
+endpoint credit. With both changes the fields reached 12 through 20.
+Of the 188 frames, 151 exhausted edges and 20 exhausted operations.
+Raising only operations to 256 let every walker start by frame 177.
+Raising only nodes to 1,024 gave 172 and raising only edges to 1,024
+gave 75. All three still required nine builds and 172 misses.
+
+#### Change the first field
+
+Keep every actor's order and query fixed except for the named change.
+Use (1,9) for the original opening and (1,2) for the shifted one.
+These known starts covered the other orders in 244 settled nodes.
+
+- **Prime** with `RequestFlowField` before submission and dispose the
+  lease. **Schedule** the same query instead via `context.Guides.Schedule`
+  before submitting the crowd. Allow 65 retained tickets in this case.
+  Poll every frame, take and dispose the field, and dispose the ticket.
+- **Lead** with the chosen actor only in the first Navigator preparation
+  pass. Keep submission, commit and all later passes in actor ID order.
+  This control needs no extra ticket. A direct starter can bypass search.
+- **Extra** sets `FlowFieldQueryOptions.ExtraIntegrationCost` on all
+  orders. Adding 1 still took eight and nine builds. Each follower needs
+  its own cost plus 1. Adding 16 exhausted the frontier at 253 nodes.
+  [Between costs](../issue-tracker.md#trb-issue-190---flow-publication-between-integration-costs)
+  a separate publication defect can leave a ticket pending.
+
+| Reversed starts, Z = 5 / Z = 6 | First → last first move | Later episodes | Later waiting frames | Last arrival |
+| --- | --- | ---: | ---: | ---: |
+| Cold | 19 → 171 / 18 → 188 | 41 / 6 | 2,906 / 304 | 344 / 390 |
+| Prime | 4 → 9 / 4 → 9 | 54 / 3 | 162 / 9 | 170 / 165 |
+| Schedule | 25 → 30 / 25 → 30 | 51 / 4 | 153 / 12 | 208 / 185 |
+| Lead | 26 → 31 / 26 → 31 | 69 / 2 | 207 / 6 | 232 / 201 |
+| Extra 16 | 27 → 32 / 27 → 32 | 69 / 3 | 207 / 9 | 233 / 190 |
+
+All four alternatives used one build and had zero follower misses.
+With the extra scheduled request, every later wait lasted three frames.
+At Z = 5 the reversed crowd recovered faster even though it requested guidance
+more often. With the original start order this choice moved last arrival
+from 218 to 192 at Z = 5 and 185 to 178 at Z = 6.
+
+#### What the crowd costs
+
+Windows x64 .NET 10 Release, [pinned siblings](../../../.github/workflows/build-and-test.yml)
+at `288cf706`, CPU 4, tiering and concurrent GC off. Use a fresh world
+per trip. Reverse case order between launches and successive trials.
+Take the median of six trips across two launches after one warmup per
+case per launch. Include any prime, submission and complete fixed frames
+through arrival. Exclude world and actor setup. Take nearest-rank p99
+per trip on frames only. Compare Z = 5 / Z = 6 with reversed starts.
+
+| Case | Million thread cycles | Trip ms | Frame p99 ms | Trip bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Cold | 989 / 972 | 279 / 275 | 1.68 / 1.79 | 224,060 / 224,152 |
+| Prime | 1,081 / 1,017 | 305 / 285 | 3.47 / 2.81 | 111,664 / 94,084 |
+| Schedule | 1,073 / 1,019 | 305 / 287 | 3.30 / 2.90 | 112,176 / 94,644 |
+| Schedule, 16 operations | 1,102 / 1,011 | 311 / 283 | 2.79 / 2.44 | 112,800 / 93,300 |
+| Extra 16 | 1,125 / 1,042 | 321 / 296 | 3.15 / 3.21 | 118,928 / 94,376 |
+
+The synchronous prime alone used about 3.8 ms and 26,504 B. In a
+separate paired run, timing `context.Simulate()` inside each frame
+put its cost at 126 / 132 million cycles cold and 42 / 33 with the
+extra scheduled request. The rest of the trip grew from 858 / 847
+to 1,031 / 987 million cycles. The actors moved together sooner.
+This split includes different trajectories and cannot isolate one
+steering operation. Lowering the operation allowance from 64 to 16
+reduced p99 but delayed last arrival to 248 / 214. Without the extra
+request, that limit delayed last arrival to 428 / 444.
+
+Earlier runs under competing load reached 1,020 ms on a cold trip.
+Use the quieter repeat above for comparison. [R5](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
+should repeat the split with matched motion. ReleaseLean matched
+Release on all 24 replays across the four layouts with cold, prime,
+schedule, lead and both extra costs, including pose and status checksums.
+
 ### TRB-Benchmark-060 - Occupancy storage on cached wall trips
 
 **Decision.** Keep the destination registered before retiring the old

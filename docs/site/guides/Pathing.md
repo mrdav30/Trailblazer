@@ -422,6 +422,40 @@ Remaining members use ordinary bounded acquisition/capacity outcomes. Cancelling
 one member does not cancel an already-started build while a frozen member is
 still interested; cancelling the last interested member releases it.
 
+### Starting a crowd with spatial Flow
+
+When the first walker who needs a field is close to the goal, the field
+may stop short of the rest of the crowd. Each uncovered start can require
+a larger field. Even a cache hit can wait behind these builds.
+
+When you know a start with a high **route cost** to the goal, try building
+from there first. Walls and terrain can make a nearby start expensive.
+If you own the leases, record `OriginIntegrationCost` before disposing
+each one and compare the costs when planning the next trip.
+Match the crowd's destination, arrival radius, profile, traversal and
+transition rules, policy, budget and Flow options. You have two ways
+to keep actor order intact.
+
+- During loading, call `context.Guides.RequestFlowField` and dispose the
+  returned lease after use. The entire build runs in that call.
+- During play, call `context.Guides.Schedule` with that Flow query before
+  the Navigators queue their requests. Budget an extra ticket and lease.
+  Poll and dispose the ticket when it finishes. If you take the field,
+  dispose the lease too. The public request asks for a field even when
+  a Navigator could go straight to the goal.
+
+Both approaches rely on a current, reusable field remaining in cache.
+Each walker still proves its own endpoints. Compare first movement,
+last arrival and peak frame cost with ordinary scheduling. An extra
+build can delay the first walker, especially if most could travel
+directly. When many start together, local steering can get busier.
+
+`ExtraIntegrationCost` asks for more coverage beyond **each** origin.
+Adding one unit to every query also raises what each follower needs by
+one unit. A complete field can help on a small map, but filling a large
+map can exhaust the query budget. Planar Flow follows a selected route
+and has [different sharing rules](#planar-scheduling-rules).
+
 ### Shared frame allowances
 
 `NavigationSchedulingSettings` separates shared per-frame counted-work

@@ -1,6 +1,6 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R1 complete](#r1--account-for-every-lost-route).** Next, [isolate Scheduled Flow queue delays](#before-r2).
+**[R1 complete](#r1--account-for-every-lost-route).** Next, [resolve the Flow publication gap](#before-r2).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -27,12 +27,15 @@ retry or change orders.
 1. **Complete.** [TRB-Issue-189](done/issue-evidence.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress)
    removed both late waits and the extra search from the cached wall.
    Keeping walkers in their groups exposed [late target switches](#late-formation-switches-after-189).
-2. Isolate [TRB-Benchmark-061](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd).
-   Walker 20 started direct and waited 154 frames for a cache hit behind
-   the initial crowd. It had no lease to keep. Separate field coverage,
-   follower admission and queue delay while preserving FIFO, frozen
-   cohorts and each actor's endpoint proof.
-3. Record the new baseline commit and source pins. Repeat the
+2. **Complete.** [TRB-Benchmark-061](done/benchmark-signal-evidence.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
+   isolated repeated field builds. Keep the cold queue as the baseline.
+   Also schedule one covering origin first on the two reversed layouts.
+   Count waiting episodes and their duration separately. Walker 20
+   started direct and had no lease to keep.
+3. Resolve [TRB-Issue-190](issue-tracker.md#trb-issue-190---flow-publication-between-integration-costs).
+   A completed search can leave its request pending when the coverage
+   cutoff falls between node costs. The original gate used zero extra cost.
+4. Record the new baseline commit and source pins. Repeat the
    [four gate layouts and cold and warm wall trips](#reproduce-current-trips)
    through arrival. Recount losses by cause, waits, builds and cache hits.
    Use those results to judge R2–R4. Keep `543728bb` for the overall comparison.
@@ -243,8 +246,8 @@ finish before later requests. All builds below came from original starts.
 
 With both changes walker 20 started direct on frame 19, lost visibility
 on 35, queued on 36, hit cache on 188 and moved on 189. It had no
-previous guide. [TRB-Benchmark-061](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
-owns this comparison. On the reversed layout, holding old leases raised
+previous guide. [The same request in isolation](done/benchmark-signal-evidence.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
+moved on its third frame with the final field. On the reversed layout, holding old leases raised
 sampled peak leased bytes from 85,656 to 132,944. Some leases remained
 held until teardown. On the original layout the peak stayed
 37,984 B but active leases rose from 55 to 62. Count slots as well as bytes.
@@ -640,6 +643,10 @@ Separate startup, setup, warm guide allocations and [occupancy growth](done/benc
 Use balanced launches and report full-trip cycles, frame p95, p99 and
 worst frame. Keep tracing separate. When trajectories change, add a
 matched-motion control to isolate the cost of the decision.
+On [the two reversed Flow gates](done/benchmark-signal-evidence.md#what-the-crowd-costs),
+time `context.Simulate()` separately from actor preparation and commit.
+Compare the cold queue with one covering request scheduled first. Check
+how many walkers move together when the search work drops.
 Repeat the [step clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
 and [direct check](benchmark-signal-hardening-backlog.md#trb-benchmark-049---repeated-spatial-direct-checks)
 controls to identify where work moved.

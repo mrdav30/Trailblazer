@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-063`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-064`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,24 +22,36 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-062 - Finalization overflow checks walk huge heaps
+### TRB-Benchmark-063 - Generated sector replay spends minutes crossing two seams
 
-**Open (P2).** On `d00883ae` plus #189 (pinned Windows x64 Release),
-run [the finalization rule tests](../../tests/Trailblazer.Tests/Pathing/Search/NavigationSearchFinalizationRuleTests.cs)
-with [core coverage](../../CONTRIBUTING.md#coverage-validation) and normal
-console verbosity. With `int.MaxValue` components or pages, two reservation
-cases and one simplification admission took 65–72 seconds each under
-Coverlet. Without coverage the same three reported about 1 second each.
-Stack samples during both operations reached [the heap traversal](../../src/Trailblazer/Pathing/Search/Dependencies/NavigationDependencySortWork.cs).
+**Open (P3).** On `6e869323` plus #062, the [sector replay](../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
+took 116 s in Release and 130 s in ReleaseLean under Coverlet. An isolated
+Release run took 133 s without coverage. The sampled ReleaseLean run
+took 196 s. Repeat on Windows x64 with the pinned siblings and
+`UseLocalLsfStack=true`. Run the core tests with
+`--filter FullyQualifiedName~GeneratedSectorsCrossBothSeamsAndReacquireAfterReload -v normal`.
+Machine load varied. These timings cover the entire replay.
 
-Compare realistic counts with the overflow boundary in isolation. Check
-whether counting by heap level can preserve the exact comparison bound,
-checked overflow and query charges. Keep both extreme inputs in coverage.
-This is a validation cost observation. Gameplay impact is unknown.
+The query allows zero simplification rays. All 11 usable periodic
+`dotnet-stack` samples from a ReleaseLean interval reached
+`NavigationVolumeAnchorEvaluator.Trace`. Eight came from Flow
+[incoming edges](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationIncomingTraversalEdgeEnumerator.cs)
+and three from [selected-edge sampling](#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs).
+Time publication, A*, Flow builds, sampling and reload separately.
+Count repeated body traces before changing either library. Keep both
+media, registration orders, directions and seam checks.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-062 - Finalization overflow checks walk huge heaps
+
+**Resolved locally (P2).** Spatial A* now [counts comparisons by heap level](done/benchmark-signal-evidence.md#trb-benchmark-062---finalization-overflow-checks-walk-huge-heaps)
+before reserving finalization work. At most 30 levels per collection
+cover every legal count. Oversized totals return no reservation without
+allocating an exception. Reopen if the estimate diverges from the sort
+or large counts slow validation again.
 
 ### TRB-Benchmark-061 - Scheduled Flow recovery waits behind the first crowd
 

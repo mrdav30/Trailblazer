@@ -5,7 +5,6 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using System;
 using FixedMathSharp;
 using GridForge.Grids;
 
@@ -181,45 +180,21 @@ internal static class NavigationSearchFinalizationRules
         return false;
     }
 
-    internal static bool TryCombineLookupReservation(
-        int comparisonCount,
-        int componentCount,
-        int pageCount,
-        out int reservation)
-    {
-        try
-        {
-            reservation = checked(comparisonCount + componentCount + pageCount);
-            return true;
-        }
-        catch (OverflowException)
-        {
-            reservation = 0;
-            return false;
-        }
-    }
-
     internal static bool TryGetFinalizationLookupReservation(
         int componentCount,
         int pageCount,
         out int reservation)
     {
-        try
-        {
-            int comparisonCount = NavigationDependencySortWork.GetMaximumComparisonCount(
-                componentCount,
-                pageCount);
-            return TryCombineLookupReservation(
-                comparisonCount,
-                componentCount,
-                pageCount,
-                out reservation);
-        }
-        catch (OverflowException)
+        // Reserve the sort and one lookup per dependency before narrowing to the meter.
+        long total = NavigationDependencySortWork.GetMaximumComparisonCount(componentCount, pageCount)
+            + componentCount + pageCount;
+        if (total > int.MaxValue)
         {
             reservation = 0;
             return false;
         }
+        reservation = (int)total;
+        return true;
     }
 
     private static bool TrySetFinalizationLookupReservation(

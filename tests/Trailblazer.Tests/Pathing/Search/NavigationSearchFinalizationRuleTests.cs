@@ -430,30 +430,17 @@ public sealed class NavigationSearchFinalizationRuleTests
     }
 
     [Theory]
-    [InlineData(0, 0, 0, true, 0)]
-    [InlineData(11, 2, 3, true, 16)]
-    [InlineData(int.MaxValue, 0, 0, true, int.MaxValue)]
-    [InlineData(int.MaxValue, 1, 0, false, 0)]
-    [InlineData(int.MaxValue - 1, 1, 1, false, 0)]
-    public void LookupReservation_ShouldReturnExactCheckedAccounting(
-        int comparisonCount,
-        int componentCount,
-        int pageCount,
-        bool expectedSuccess,
-        int expectedReservation)
-    {
-        NavigationSearchFinalizationRules.TryCombineLookupReservation(
-                comparisonCount,
-                componentCount,
-                pageCount,
-                out int reservation)
-            .Should().Be(expectedSuccess);
-        reservation.Should().Be(expectedReservation);
-    }
-
-    [Theory]
     [InlineData(0, 0, true, 0)]
+    [InlineData(1, 1, true, 2)]
     [InlineData(2, 3, true, 9)]
+    // A new heap level admits a lone left child before its sibling.
+    [InlineData(7, 0, true, 29)]
+    [InlineData(8, 0, true, 37)]
+    [InlineData(9, 0, true, 46)]
+    [InlineData(64, 256, true, 4_522)]
+    // Including one lookup per dependency, these totals differ by one probe.
+    [InlineData(43_050_956, 68, true, int.MaxValue)]
+    [InlineData(43_050_964, 36, false, 0)]
     [InlineData(int.MaxValue, 0, false, 0)]
     [InlineData(0, int.MaxValue, false, 0)]
     public void FinalizationLookupReservation_ShouldIncludeSortingAndRejectOverflow(

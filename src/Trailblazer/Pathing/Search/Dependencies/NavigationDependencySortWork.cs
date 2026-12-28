@@ -71,15 +71,14 @@ internal struct NavigationDependencySortWork
 
     internal bool IsComplete => _collection == Collection.Complete;
 
-    internal static int GetMaximumComparisonCount(
+    internal static long GetMaximumComparisonCount(
         int componentCount,
         int pageCount)
     {
         ChronicleGuard.ThrowIfNegative(componentCount, nameof(componentCount));
         ChronicleGuard.ThrowIfNegative(pageCount, nameof(pageCount));
-        return checked(
-            GetCollectionMaximumComparisonCount(componentCount)
-            + GetCollectionMaximumComparisonCount(pageCount));
+        return GetCollectionMaximumComparisonCount(componentCount)
+            + GetCollectionMaximumComparisonCount(pageCount);
     }
 
     internal bool Advance(NavigationWorkMeter meter, int lookupStepLimit)
@@ -204,26 +203,21 @@ internal struct NavigationDependencySortWork
         return true;
     }
 
-    private static int GetCollectionMaximumComparisonCount(int count)
+    private static long GetCollectionMaximumComparisonCount(int count)
     {
-        int comparisons = 0;
-        for (int root = (count / 2) - 1; root >= 0; root--)
-            comparisons = checked(comparisons + GetSiftMaximumComparisonCount(root, count));
-        for (int heapSize = count - 1; heapSize > 0; heapSize--)
-            comparisons = checked(comparisons + GetSiftMaximumComparisonCount(0, heapSize));
-        return comparisons;
-    }
-
-    private static int GetSiftMaximumComparisonCount(int root, int heapSize)
-    {
-        int comparisons = 0;
-        while (root < heapSize / 2)
+        // Count the longest sifts by depth. Even int.MaxValue has only 30
+        // child levels, so both heaps and their final lookups fit in a long.
+        long comparisons = 0;
+        for (int depth = 1; (1L << depth) <= count; depth++)
         {
-            int left = (root * 2) + 1;
-            comparisons = checked(comparisons + 1);
-            if (left + 1 < heapSize)
-                comparisons = checked(comparisons + 1);
-            root = left;
+            // With one-based indices, build root r can reach r * 2^depth
+            // on its leftmost path. Its sibling costs one more comparison.
+            comparisons += (count >> depth) + ((count - 1) >> depth);
+
+            // Extraction sifts root 1 in heaps of sizes count - 1 down to 1.
+            // The sibling exists in one fewer heap, if any reach this depth.
+            long heapsWithLeftChild = count - (1L << depth);
+            comparisons += heapsWithLeftChild + Math.Max(0, heapsWithLeftChild - 1);
         }
         return comparisons;
     }

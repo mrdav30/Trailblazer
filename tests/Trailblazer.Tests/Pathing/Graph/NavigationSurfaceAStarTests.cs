@@ -1360,8 +1360,9 @@ public sealed partial class NavigationSurfaceAStarTests
     [Fact]
     public void FinalizationLookupCeiling_ShouldReserveAtExactBudgetAndRejectOneBelow()
     {
-        int ceiling = checked(
-            NavigationDependencySortWork.GetMaximumComparisonCount(2, 3) + 5);
+        NavigationSearchFinalizationRules.TryGetFinalizationLookupReservation(2, 3, out int ceiling)
+            .Should().BeTrue();
+        ceiling.Should().Be(9);
         var exact = new NavigationWorkMeter(new NavigationWorkBudget(
             ceiling, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
         var oneBelow = new NavigationWorkMeter(new NavigationWorkBudget(

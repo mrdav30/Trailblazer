@@ -4,6 +4,57 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-062 - Finalization overflow checks walk huge heaps
+
+**Cause.** Spatial A* reserves enough lookup probes to finish sorting
+and reading dependencies before it starts simplifying a path or accepts
+new ray dependencies. The [estimator](../../../src/Trailblazer/Pathing/Search/Dependencies/NavigationDependencySortWork.cs)
+walked every possible sift until the sum overflowed. On `d00883ae` plus
+#189, stack samples caught that walk in three extreme cases. Each took
+65–72 seconds under Coverlet and about a second without it.
+
+**Decision.** Count how many sifts reach each depth during heap construction
+and extraction. Sum both collections and their lookup costs in a `long`.
+The meter accepts up to `int.MaxValue` probes. The next probe rejects the
+reservation. Sorting still charges each comparison as it happens.
+
+**Reproduce.** Compare `6e869323` with this change on Windows x64,
+.NET 10 Release, pinned sibling sources. Run the [core coverage command](../../../CONTRIBUTING.md#coverage-validation)
+with `-p:UseLocalLsfStack=true` in place of `false`. Add
+`--filter FullyQualifiedName~NavigationSearchFinalizationRuleTests -v normal`
+and repeat without the collector. With `int.MaxValue` components, pages
+or both, the original tests took 74 to 102 seconds each under coverage
+while other tests ran on the machine. All three now report under 1 ms
+with or without coverage.
+
+Time [TryGetFinalizationLookupReservation](../../../src/Trailblazer/Pathing/Search/NavigationSearchFinalizationRules.cs)
+in isolation on one logical processor with tiering and concurrent GC off.
+Use four launches per build in ABBA then BAAB order. In each launch,
+take the elapsed time of the middle of five warmed batches ranked by
+thread cycles. Report the median time per call across launches. For the
+original overflow cases use one call each per launch due to their cost.
+
+| Components / pages | Calls per batch | Original per call | By level per call | Reserved probes |
+| --- | ---: | ---: | ---: | ---: |
+| 1 / 2 | 4,000,000 | 8.60 ns | 6.54 ns | 4 |
+| 1 / 3 | 4,000,000 | 10.32 ns | 6.59 ns | 7 |
+| 8 / 32 | 200,000 | 142 ns | 15 ns | 318 |
+| 64 / 256 | 10,000 | 1,727 ns | 23 ns | 4,522 |
+| 0 / `int.MaxValue` | 1,000,000 | 1.27 s | 44 ns | Rejected |
+| Both `int.MaxValue` | 500,000 | 1.27 s | 83 ns | Rejected |
+
+Warm overflows fell from 464 B to 0 B. Ordinary checks stayed at 0 B.
+The [boundary tests](../../../tests/Trailblazer.Tests/Pathing/Search/NavigationSearchFinalizationRuleTests.cs)
+include an exact fit and one probe over. The new calculation matched
+the old sift walk for sizes 0 through 4,096 in either or both collections.
+
+**Gameplay scope.** Repeat the original [64-walker gate](#reproduce-the-crowd)
+with default rechecks, Immediate and Scheduled A* and 0, 1 and 64 rays.
+All 384 walkers arrived with matching movement and guidance hashes.
+Of 1,414 estimates, 472 used two pages and 942 used three, all with one
+component. The savings here are a few nanoseconds per call. The large
+gains apply to validation and larger dependency sets.
+
 ### TRB-Benchmark-061 - Scheduled Flow recovery waits behind the first crowd
 
 **Decision.** Keep FIFO, independent admission and the existing defaults.

@@ -72,7 +72,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/GridForge
-          ref: 291bedbe2a6d16288d8f2aca84a4ecf13e78993b
+          ref: 11caa6801909c04b0bba88017690579df14d9db4
           path: GridForge
           persist-credentials: false
 

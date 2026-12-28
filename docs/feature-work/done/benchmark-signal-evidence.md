@@ -4,6 +4,84 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-063 - Generated sector replay spends minutes crossing two seams
+
+**Cause.** The [generated sector example](../../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
+runs A* and Flow in both directions for Gas and Liquid, then repeats
+with reversed registration. It also unloads and restores the middle
+grid and drives a Navigator. The query allows no simplification rays.
+A stationary body 1.5 units across can occupy 27 unit cells. GridForge
+checked 26 neighbors per member even when the candidate pass had
+already proved every cell in one rectangular grid.
+
+On `6e869323` plus #062, Coverlet reported 116 s in Release and 130 s
+in ReleaseLean. An isolated Release run took 133 s. The sampled Lean
+run took 196 s. All 11 usable periodic stack samples in one interval
+reached [volume tracing](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.cs),
+eight from Flow acquisition and three from [selected edges](#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs).
+
+**Reproduce.** Use Windows x64, .NET 10 Release, `UseLocalLsfStack=true`
+and the sibling pins at `2550d498`. Compare GridForge `291bedbe` with
+the #063 changes. Run `dotnet test tests/Trailblazer.Tests -c Release --no-build --filter FullyQualifiedName~GeneratedSectorsCrossBothSeamsAndReacquireAfterReload -v normal`
+after building each variant. In a disposable copy, record elapsed time
+and thread cycles around each stage. Count calls to
+`NavigationVolumeAnchorEvaluator.Trace` and distinct ordered foot pairs
+within each stage. Count the whole reload including the replacement
+queries separately from the eight ordinary trips.
+
+The first baseline ran under load (205 s, 437 billion thread cycles).
+For a closer comparison, run the candidate, baseline, then candidate
+again. These are stage totals in seconds. The measured runs include
+the same temporary counters. The row for publication includes setup.
+
+| Stage | Original | Candidate runs | Body traces |
+| --- | ---: | ---: | ---: |
+| Generation, registration and publication | 0.58 | 0.45 / 0.41 | 0 |
+| A* trips | 9.95 | 3.06 / 2.80 | 16,004 |
+| Flow acquisition | 81.09 | 19.86 / 18.45 | 162,576 |
+| Flow sampling | 5.99 | 1.67 / 1.54 | 10,664 |
+| Reload and reacquisition | 12.22 | 3.03 / 2.82 | 23,912 |
+| Navigator | 3.27 | 0.94 / 0.87 | 6,955 |
+| Entire replay | 113.11 | 29.02 / 26.90 | 220,111 |
+
+Thread cycles fell from 387 billion to 98.6 and 95.6 billion.
+The baseline spent 109 s inside the body trace, including preparation
+and the GridForge call. The candidates spent 25.8 and 24.0 s.
+Without the counters, the full Coverlet runs reported 40 s in Release
+and 37 s in ReleaseLean for the sector replay. Both profiles passed
+the raw coverage gates in both repositories.
+
+The 220,111 traces tested 30,047,466 addresses and returned 5,569,633
+cells in every run. Each ordinary Flow acquisition made 20,322 traces
+for 7,529 distinct foot pairs. Sampling made 1,333 for 1,331 pairs.
+See [#064](../benchmark-signal-hardening-backlog.md#trb-benchmark-064---repeated-volume-traces-within-one-flow-build)
+for the separate question of avoiding repeated evaluation.
+
+**Decision.** Keep both GridForge changes. Reuse the full candidate set
+only for a sweep contained in one rectangular grid. Retain sparse holes
+and use the neighbor walk across registrations. A strict endpoint overlap
+proves contact. Two misses on a moving body still need the continuous
+test. A regression covers a missing cell touched only mid-sweep in both
+directions. A comparison of 14,000 sweeps with `Random(63)` varied
+feet, heights and radii around cell boundaries. Status, candidate work,
+cell count and ordered address hashes matched.
+
+**Isolate the geometry.** Run GridForge's `GridNavigationBodyTraceBenchmarks`
+and repeat the sector shape on unit grids (0,0,0) to (8,8,8) and
+(9,0,0) to (15,8,8). Place the foot 0.75 below center. Step east from
+(4,4,4) or (8,4,4) and compare a diagonal from (4,4,4) to (5,5,5).
+In a screening run the interior step took 1.55 million thread cycles
+originally, 1.20 million with endpoint checks alone, 453 thousand with
+candidate reuse alone and 198 thousand together.
+
+For the final comparison use one logical processor, tiering and concurrent
+GC off, four launches per build in ABBA then BAAB order and the median
+of three warm batches by thread cycles per launch. Each trace workload
+allocated 0 B after warmup.
+The four- and eight-cell point closures used 35% and 53% fewer cycles.
+A one-cell step used 87% fewer cycles inside a grid and 18% fewer across
+a seam. A three-axis diagonal used 88% fewer.
+
 ### TRB-Benchmark-062 - Finalization overflow checks walk huge heaps
 
 **Cause.** Spatial A* reserves enough lookup probes to finish sorting

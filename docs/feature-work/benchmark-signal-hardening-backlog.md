@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-064`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-065`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,28 +22,32 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-063 - Generated sector replay spends minutes crossing two seams
+### TRB-Benchmark-064 - Repeated volume traces within one Flow build
 
-**Open (P3).** On `6e869323` plus #062, the [sector replay](../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)
-took 116 s in Release and 130 s in ReleaseLean under Coverlet. An isolated
-Release run took 133 s without coverage. The sampled ReleaseLean run
-took 196 s. Repeat on Windows x64 with the pinned siblings and
-`UseLocalLsfStack=true`. Run the core tests with
-`--filter FullyQualifiedName~GeneratedSectorsCrossBothSeamsAndReacquireAfterReload -v normal`.
-Machine load varied. These timings cover the entire replay.
+**Open (P2).** In [the generated sector replay](done/benchmark-signal-evidence.md#trb-benchmark-063---generated-sector-replay-spends-minutes-crossing-two-seams),
+each direction needs 20,322 body traces for 7,529 distinct ordered
+foot pairs. The eight Flow acquisitions still dominate after #063.
+[Incoming traversal](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationIncomingTraversalEdgeEnumerator.cs)
+rescans outgoing edges to find each predecessor.
 
-The query allows zero simplification rays. All 11 usable periodic
-`dotnet-stack` samples from a ReleaseLean interval reached
-`NavigationVolumeAnchorEvaluator.Trace`. Eight came from Flow
-[incoming edges](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationIncomingTraversalEdgeEnumerator.cs)
-and three from [selected-edge sampling](#trb-benchmark-055---isolate-and-reduce-selected-edge-replay-costs).
-Time publication, A*, Flow builds, sampling and reload separately.
-Count repeated body traces before changing either library. Keep both
-media, registration orders, directions and seam checks.
+Count exact directed state repeats and compare a direct edge check with
+bounded reuse inside a single build. Matching feet alone cannot prove
+reuse. Preserve edge order, dependencies, partial failures, publication
+checks, query charges and scheduled work. Measure retained storage and
+complete frames before adopting either approach.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-063 - Generated sector replay spends minutes crossing two seams
+
+**Resolved locally (P3).** [GridForge body traces](done/benchmark-signal-evidence.md#trb-benchmark-063---generated-sector-replay-spends-minutes-crossing-two-seams)
+can reuse the candidate pass inside one rectangular grid and establish
+strict contact at either endpoint. The replay used about three quarters
+fewer CPU cycles with identical work counts. Reopen if a contained
+sweep again walks every neighboring prism or changes sparse evidence.
+Track repeated Flow work in #064.
 
 ### TRB-Benchmark-062 - Finalization overflow checks walk huge heaps
 

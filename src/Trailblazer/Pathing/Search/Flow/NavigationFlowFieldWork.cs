@@ -51,7 +51,6 @@ internal sealed class NavigationFlowFieldWork : IDisposable
     private bool _hasCurrent;
     private bool _replayActive;
     private bool _originSettled;
-    private bool _isComplete;
     private bool _requiresWorldStamp;
     private Fixed64 _coverageThreshold;
 
@@ -339,6 +338,12 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                     : Status;
             }
             NavigationResolvedPathQuery resolved = _query!;
+            // Finalization never changes the open heap. The cheapest remaining
+            // cost proves the whole gap above the last settled group without
+            // spending another node credit. An exhausted heap covers all costs.
+            Fixed64 firstExcludedCost = _heap.TryPeek(out int nextSlot)
+                ? _workspace.GetRecord(nextSlot).IntegrationCost
+                : Fixed64.Zero;
             Result = new NavigationFlowFieldPayload(
                 new NavigationFlowFieldPayloadKey(
                     resolved.Query,
@@ -349,7 +354,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 _payloadLookup!,
                 _payloadTransitionInstructions!,
                 _dependencyStamp!.Result,
-                _isComplete,
+                firstExcludedCost,
                 _requiresWorldStamp ? _worldChangeSequence : null, _worldChangeSequence);
             NavigationFlowFieldPayload? result = Result;
             NavigationFlowFieldStatus resultStatus = ResolveFinalPublication(
@@ -396,7 +401,6 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 Finish(NavigationFlowFieldStatus.NoPath);
                 return false;
             }
-            _isComplete = true;
             _resultStatus = _originSettled
                 ? NavigationFlowFieldStatus.Success
                 : NavigationFlowFieldStatus.NoPath;
@@ -405,7 +409,6 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         if (_originSettled
             && _workspace.GetRecord(nextSlot).IntegrationCost > _coverageThreshold)
         {
-            _isComplete = false;
             _resultStatus = NavigationFlowFieldStatus.Success;
             return TryBeginTransitionCount();
         }

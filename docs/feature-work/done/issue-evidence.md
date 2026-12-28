@@ -4,6 +4,59 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-190 - Flow publication between integration costs
+
+**Reproduction.** On `288cf706` and `d0665dcd`, use [ten unit cells](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs),
+start 5, goal 9 and `ExtraIntegrationCost` of ½. In fresh worlds,
+Immediate returned `Stale` and Scheduled stayed `Pending` after 256
+frames, outside its cohort in `Publication` after one build. Margins
+of 0 and 1 worked. The four new cases failed on `d0665dcd`, including
+the bounded 4,096-frame poll and both weighted follower cases.
+
+**Cause and correction.** [Search](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
+settled costs 0 through 4. [The cache](../../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs)
+required a last settled cost of at least 4½. The heap already proved
+that no remaining node cost less than 5. Publish that exclusive bound
+with the immutable field. A drained heap covers every reachable cost.
+Keep checked addition even on complete fields. Planar Flow finishes
+with a selected route before this spatial publication step.
+
+**Verification.** Both acquisition orders now sample the same heading
+with five expansions, one build and one cache hit. On a weighted line
+with costs 0, 1, 2, 6, 7, the leader settles three nodes. A follower
+needing one raw unit below 6 shares them. At 6 it needs a promotion
+and four more expansions. Equal prefixes agree on the bound and the
+next group of a longer prefix starts at that exact cost.
+
+A separate public host verified 820 leases on five nine-cell lines
+with goal 8. Use zero entry costs for the first line. For lines
+`n = 1..4`, set cell `i` to `Fixed64.FromFraction((n + 3*i*i + n*i) % 11, n + 1)`.
+Sum unit steps and destination entry costs back from the goal.
+For starts 1–7, aim the margin at each higher node cost and one raw
+unit either side. All 420 exact node budgets passed and all 420
+one-short controls returned `BudgetExceeded`. Schedule starts 0–7
+together in both orders with margins ½, one raw unit, 7/3 and 1 ±
+one raw unit. Check origin costs and headings after transfer.
+
+**Cost.** Windows x64 .NET 10 Release with [pinned siblings](../../../.github/workflows/build-and-test.yml).
+Use [the #061 gate](benchmark-signal-evidence.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd),
+CPU 4, tiering and concurrent GC off. Build from (1,9) at Z = 5,
+dispose, then acquire and dispose 8,192 times cycling all 64 starts.
+The separate cost field raised the payload from 280 to 288 B. Keeping
+the stamp flag in the unused sign bit restored 280 B and preserved
+the full world sequence. Cold allocation stayed 26,504 B and warmed
+checkouts allocated 0 B. The three-node logical limit still accepts
+776 B and rejects 775 B.
+
+Across four launches per build, two warmups then ten trials each,
+median launch cycles changed by +0.1% cold and −1.7% warm. On both
+reversed gates, ordinary and with one covering request, median trip
+cycles stayed within 0.2% across six trials per build. All 16 original
+replays (four layouts, margins 0, 1 and 16 plus a covering request)
+matched work counters and pose and status checksums. All four ½-margin
+trips matched their zero-margin controls through arrival. Release and
+ReleaseLean agreed on all 20 trips, with 1,280 arrivals per profile.
+
 ### TRB-Issue-189 - Spatial turns trigger stuck recovery during progress
 
 **Reproduction.** On `543728bb` and `d00883ae`, Windows x64 Release,

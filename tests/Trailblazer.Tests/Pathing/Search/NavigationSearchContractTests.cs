@@ -43,7 +43,7 @@ public sealed class NavigationSearchContractTests
             Array.Empty<int>(),
             Array.Empty<NavigationTransitionInstruction>(),
             dependencies,
-            isComplete: false,
+            firstExcludedCost: Fixed64.One,
             worldChangeSequence: null);
 
         construct.Should().Throw<ArgumentException>()
@@ -64,11 +64,32 @@ public sealed class NavigationSearchContractTests
             Array.Empty<int>(),
             Array.Empty<NavigationTransitionInstruction>(),
             dependencies,
-            isComplete: false,
+            firstExcludedCost: Fixed64.One,
             worldChangeSequence: null);
 
         construct.Should().Throw<ArgumentException>()
             .WithMessage("Flow payload arrays must be non-empty and aligned.*");
+    }
+
+    [Fact]
+    public void FlowPayload_ShouldKeepTheFullFrontierAndWorldSequenceIndependent()
+    {
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.One);
+        NavigationFlowFieldPayload source = fixture.Near;
+        NavigationFlowFieldPayload Create(Fixed64 frontier, ulong? stamp) => new(
+            source.Key, source.Nodes, source.AddressLookupOrdinals, source.TransitionInstructions,
+            source.Dependencies, frontier, stamp, compositionReadSequence: ulong.MaxValue);
+
+        NavigationFlowFieldPayload stamped = Create(Fixed64.MaxValue, ulong.MaxValue);
+        stamped.FirstExcludedCost.Should().Be(Fixed64.MaxValue);
+        stamped.IsComplete.Should().BeFalse();
+        stamped.WorldChangeSequence.Should().Be(ulong.MaxValue);
+        NavigationFlowFieldPayload unstamped = Create(Fixed64.MaxValue, null);
+        unstamped.FirstExcludedCost.Should().Be(Fixed64.MaxValue);
+        unstamped.CompositionReadSequence.Should().Be(ulong.MaxValue);
+        unstamped.WorldChangeSequence.Should().BeNull();
+        FluentActions.Invoking(() => Create(source.LastSettledCost, null))
+            .Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -1834,7 +1855,7 @@ public sealed class NavigationSearchContractTests
         (int[])payload.AddressLookupOrdinals.Clone(),
         (NavigationTransitionInstruction[])payload.TransitionInstructions.Clone(),
         payload.Dependencies,
-        payload.IsComplete,
+        payload.FirstExcludedCost,
         worldChangeSequence);
 
     private static NavigationFlowFieldPayload Copy(
@@ -1846,7 +1867,7 @@ public sealed class NavigationSearchContractTests
         (int[])payload.AddressLookupOrdinals.Clone(),
         new[] { instruction },
         payload.Dependencies,
-        payload.IsComplete,
+        payload.FirstExcludedCost,
         payload.WorldChangeSequence);
 
     private static NavigationFlowFieldPayload WithDependencies(
@@ -1857,7 +1878,7 @@ public sealed class NavigationSearchContractTests
         (int[])payload.AddressLookupOrdinals.Clone(),
         (NavigationTransitionInstruction[])payload.TransitionInstructions.Clone(),
         dependencies,
-        payload.IsComplete,
+        payload.FirstExcludedCost,
         payload.WorldChangeSequence);
 
     private static NavigationTransitionInstruction Instruction(

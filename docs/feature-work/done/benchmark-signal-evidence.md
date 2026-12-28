@@ -68,8 +68,8 @@ These known starts covered the other orders in 244 settled nodes.
 - **Extra** sets `FlowFieldQueryOptions.ExtraIntegrationCost` on all
   orders. Adding 1 still took eight and nine builds. Each follower needs
   its own cost plus 1. Adding 16 exhausted the frontier at 253 nodes.
-  [Between costs](../issue-tracker.md#trb-issue-190---flow-publication-between-integration-costs)
-  a separate publication defect can leave a ticket pending.
+  [TRB-Issue-190](issue-evidence.md#trb-issue-190---flow-publication-between-integration-costs)
+  fixed a separate publication defect when the cutoff fell between costs.
 
 | Reversed starts, Z = 5 / Z = 6 | First → last first move | Later episodes | Later waiting frames | Last arrival |
 | --- | --- | ---: | ---: | ---: |

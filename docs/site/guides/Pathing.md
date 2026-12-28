@@ -397,10 +397,16 @@ complete destination payload key, including resolved destination, profile,
 media, policy, budget and options; each origin is admitted independently. A
 covered follower can finish before an earlier uncovered member of the same
 cohort. Same-pass successes are published in submission order; uncovered members
-build oldest-first before the next unrelated cohort. Coverage includes
-`ExtraIntegrationCost`, not merely presence of an origin node. A follower
-coverage miss does not start a search during fan-out, and no member enlarges the
+build oldest-first before the next unrelated cohort. A follower coverage
+miss does not start a search during fan-out, and no member enlarges the
 original build's extent or total budget.
+
+Spatial Flow must cover each walker's origin cost plus its
+`ExtraIntegrationCost`. Suppose the field has settled all nodes through
+cost 4 and the cheapest remaining node costs 5. A walker at cost 4
+with a margin of ½ can reuse the field without expanding another node.
+A walker that needs coverage through 5 requires the entire group at
+cost 5, even if its own start already appears in the field.
 
 Every successful member has an independent lease, cursor, medium and pending
 action. Ordinary A*/Flow cache hits and pinned followers certify their

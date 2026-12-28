@@ -1338,7 +1338,7 @@ public sealed class NavigationFlowFieldGuideTests
             fixture.Far.AddressLookupOrdinals,
             fixture.Far.TransitionInstructions,
             fixture.Far.Dependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.World.ChangeSequence);
         NavigationFlowFieldPayloadLease payloadLease = Publish(
             cache, fixture.Store, payload, fixture.FarOrigin);

@@ -1358,7 +1358,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])fixture.Far.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])fixture.Far.TransitionInstructions.Clone(),
             fixture.Far.Dependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.Far.WorldChangeSequence);
         cache.TryReservePayload(
                 fixture.Far.RetainedBytes,
@@ -1381,10 +1381,10 @@ public sealed class NavigationFlowFieldCacheTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void StrictPrefixWithNonIncreasingFirstExtraCost_ShouldFailTheInvariant(
-        bool useLowerCost)
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void StrictPrefixWithWrongFirstExtraCost_ShouldFailTheInvariant(int cost)
     {
         using NavigationFlowFieldCacheTestHarness.LineFixture fixture =
             NavigationFlowFieldCacheTestHarness.CreateLine(extraIntegrationCost: Fixed64.One);
@@ -1397,7 +1397,7 @@ public sealed class NavigationFlowFieldCacheTests
         malformedNodes[firstExtraOrdinal] = new NavigationFlowFieldNode(
             firstExtra.Address,
             firstExtra.Medium,
-            useLowerCost ? Fixed64.Zero : fixture.Near.LastSettledCost,
+            (Fixed64)cost,
             firstExtra.SelectedEdge,
             firstExtra.TransitionInstructionOrdinal);
         var malformed = new NavigationFlowFieldPayload(
@@ -1406,7 +1406,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])fixture.Far.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])fixture.Far.TransitionInstructions.Clone(),
             fixture.Far.Dependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.Far.WorldChangeSequence);
         cache.TryReservePayload(
                 malformed.RetainedBytes,
@@ -1449,7 +1449,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])fixture.Far.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])fixture.Far.TransitionInstructions.Clone(),
             fixture.Far.Dependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.Far.WorldChangeSequence);
         cache.TryReservePayload(
                 malformed.RetainedBytes,
@@ -1509,7 +1509,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])fixture.Far.AddressLookupOrdinals.Clone(),
             new[] { Instruction(id) },
             fixture.Far.Dependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.Far.WorldChangeSequence);
         NavigationFlowFieldPayload first = Payload("first");
         NavigationFlowFieldPayload different = Payload("different");
@@ -1564,7 +1564,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])fixture.Far.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])fixture.Far.TransitionInstructions.Clone(),
             fixture.Far.Dependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.World.ChangeSequence);
         using var cache = CreateCache(fixture);
         Publish(cache, fixture, stamped, fixture.FarOrigin).Dispose();
@@ -1607,7 +1607,7 @@ public sealed class NavigationFlowFieldCacheTests
             fixture.Far.AddressLookupOrdinals,
             fixture.Far.TransitionInstructions,
             fixture.Far.Dependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.World.ChangeSequence);
         NavigationFlowFieldPayloadLease lease = Publish(
             cache,
@@ -1676,7 +1676,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])source.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])source.TransitionInstructions.Clone(),
             WithRuleDependency(source.Dependencies, hasDependency),
-            source.IsComplete,
+            source.FirstExcludedCost,
             source.WorldChangeSequence);
         NavigationFlowFieldPayload near = WithDependencies(
             fixture.Near,
@@ -1726,7 +1726,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])source.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])source.TransitionInstructions.Clone(),
             source.Dependencies,
-            source.IsComplete,
+            source.FirstExcludedCost,
             hasStamp ? fixture.World.ChangeSequence : null);
         NavigationFlowFieldPayload near = WithWorldStamp(
             fixture.Near,
@@ -2236,7 +2236,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])fixture.Near.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])fixture.Near.TransitionInstructions.Clone(),
             fixture.Near.Dependencies,
-            isComplete: true,
+            firstExcludedCost: Fixed64.Zero,
             fixture.Near.WorldChangeSequence);
         Publish(cache, fixture, malformedCompletePrefix, fixture.NearOrigin).Dispose();
         cache.TryReservePayload(
@@ -2480,7 +2480,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])far.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])far.TransitionInstructions.Clone(),
             promotedDependencies,
-            far.IsComplete,
+            far.FirstExcludedCost,
             far.WorldChangeSequence);
         graph.IsDependencyCurrent(longer.Dependencies).Should().BeTrue();
         using var cache = new NavigationFlowFieldPayloadCache(
@@ -2525,21 +2525,23 @@ public sealed class NavigationFlowFieldCacheTests
         promoted.Dispose();
     }
 
-    [Fact]
-    public void EqualNodePrefixWithConflictingCompletion_ShouldFailTheInvariant()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EqualNodePrefixWithConflictingCoverage_ShouldFailTheInvariant(bool complete)
     {
         using NavigationFlowFieldCacheTestHarness.LineFixture fixture =
             NavigationFlowFieldCacheTestHarness.CreateLine(extraIntegrationCost: Fixed64.One);
         using var cache = CreateCache(fixture);
-        Publish(cache, fixture, fixture.Far, fixture.FarOrigin).Dispose();
+        Publish(cache, fixture, fixture.Near, fixture.NearOrigin).Dispose();
         var conflicting = new NavigationFlowFieldPayload(
-            fixture.Far.Key,
-            (NavigationFlowFieldNode[])fixture.Far.Nodes.Clone(),
-            (int[])fixture.Far.AddressLookupOrdinals.Clone(),
-            (NavigationTransitionInstruction[])fixture.Far.TransitionInstructions.Clone(),
-            fixture.Far.Dependencies,
-            !fixture.Far.IsComplete,
-            fixture.Far.WorldChangeSequence);
+            fixture.Near.Key,
+            fixture.Near.Nodes,
+            fixture.Near.AddressLookupOrdinals,
+            fixture.Near.TransitionInstructions,
+            fixture.Near.Dependencies,
+            complete ? Fixed64.Zero : fixture.Near.FirstExcludedCost + Fixed64.FromRaw(1),
+            fixture.Near.WorldChangeSequence);
         cache.TryReservePayload(
                 conflicting.RetainedBytes,
                 out NavigationFlowFieldReservation reservation)
@@ -2548,7 +2550,7 @@ public sealed class NavigationFlowFieldCacheTests
         FluentActions.Invoking(() => cache.TryPublishOrPromote(
                 fixture.Store,
                 conflicting,
-                fixture.FarOrigin,
+                fixture.NearOrigin,
                 ref reservation,
                 out _))
             .Should().Throw<InvalidOperationException>();
@@ -2581,7 +2583,7 @@ public sealed class NavigationFlowFieldCacheTests
             (int[])fixture.Far.AddressLookupOrdinals.Clone(),
             (NavigationTransitionInstruction[])fixture.Far.TransitionInstructions.Clone(),
             missingDependencies,
-            fixture.Far.IsComplete,
+            fixture.Far.FirstExcludedCost,
             fixture.Far.WorldChangeSequence);
         cache.TryReservePayload(
                 fixture.Far.RetainedBytes,
@@ -2899,7 +2901,7 @@ internal static class NavigationFlowFieldCacheTestHarness
         (int[])payload.AddressLookupOrdinals.Clone(),
         (NavigationTransitionInstruction[])payload.TransitionInstructions.Clone(),
         payload.Dependencies,
-        payload.IsComplete,
+        payload.FirstExcludedCost,
         payload.WorldChangeSequence);
 
     internal static NavigationFlowFieldPayload CloneWithExpandedNodeBudget(

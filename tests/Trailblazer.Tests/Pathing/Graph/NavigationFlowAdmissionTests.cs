@@ -628,7 +628,7 @@ public sealed class NavigationFlowAdmissionTests
             new[] { 0 },
             Array.Empty<NavigationTransitionInstruction>(),
             fixture.Complete.Dependencies,
-            isComplete: true,
+            firstExcludedCost: Fixed64.Zero,
             worldChangeSequence: fixture.World.ChangeSequence);
         using var cache = new NavigationFlowFieldPayloadCache(
             fixture.World,

@@ -22,25 +22,16 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-190 - Flow publication between integration costs
-
-**Open (P1).** On `288cf706`, Windows x64 Release, a valid spatial
-Flow request returned `Stale` synchronously. Scheduled stayed `Pending`
-after 256 frames, outside its cohort in `Publication` with one build.
-The host can wait indefinitely on an unchanged map.
-
-Use [the scheduling fixture](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
-with ten unit cells. Start at index 5, end at 9 and set
-`ExtraIntegrationCost` to ½. Run each mode in a fresh context. Both
-pass with 0 or 1. [Search](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
-stops before cost 5, but [publication](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs)
-compares the required 4½ with the last settled cost of 4.
-
-Prove coverage through the requested cutoff even across a gap. Test
-the first excluded cost, follower promotion, reuse, work and retained
-bytes. Keep polling bounded and preserve legitimate follower misses.
+No active issues.
 
 ## Resolved Issues
+
+### TRB-Issue-190 - Flow publication between integration costs
+
+**Fixed 2026-12-28.** [Spatial Flow coverage](done/issue-evidence.md#trb-issue-190---flow-publication-between-integration-costs)
+now extends up to the first excluded cost. Reopen if a valid margin
+between costs returns `Stale`, leaves a ticket pending after publication
+or lets a follower reuse a field missing a required cost group.
 
 ### TRB-Issue-189 - Spatial turns trigger stuck recovery during progress
 

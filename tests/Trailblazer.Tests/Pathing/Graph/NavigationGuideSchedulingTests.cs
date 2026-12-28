@@ -276,6 +276,76 @@ public sealed class NavigationGuideSchedulingTests
         context.Pathing.NavigationFlowAdmissionGate.PayloadCache.DetachedBytes.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Flow_CutoffBetweenCosts_ShouldPublishAndReuseWithoutExpandingTheNextNode(bool scheduledFirst)
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var line,
+            new NavigationSchedulingSettings(nodeStepLimit: 1), cells: 10);
+        var start = new NavigationEndpoint(line.Start.Position + new Vector3d(5, 0, 0), line.Start.MapId);
+        var query = new PathQuery(start, line.End, line.Agent, line.AreaPolicy, line.Traversal, line.Algorithm,
+            new NavigationWorkBudget(4096, 4096, 5, 4096, 4096, 0, 0, 0, 0, 0, 0),
+            false, new FlowFieldQueryOptions(Fixed64.Half));
+
+        AcquireAndSample(scheduledFirst);
+        AcquireAndSample(!scheduledFirst);
+        NavigationAcquisitionDiagnostics counts = Diagnostics(context, line.Algorithm);
+        counts.BuildStarts.Should().Be(1);
+        counts.ExpandedNodes.Should().Be(5);
+        counts.CacheCheckoutHits.Should().Be(1);
+
+        void AcquireAndSample(bool scheduled)
+        {
+            NavigationFlowFieldLease? result;
+            if (scheduled)
+            {
+                using var request = Schedule(context, query);
+                Complete(context, request);
+                request.TryTakeFlowField(out result).Should().BeTrue();
+            }
+            else
+                context.Guides.RequestFlowField(query, out result).Should().Be(NavigationGuideStatus.Success);
+
+            using NavigationFlowFieldLease field = result!.Value;
+            field.OriginIntegrationCost.Should().Be((Fixed64)4);
+            field.TrySample(start.Position, context.Settings.GuideSampleBudget, out var sample)
+                .Should().Be(NavigationGuideStatus.Success);
+            sample.Heading.Should().Be(Vector3d.Right);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FrozenCohort_WeightedCostGap_ShouldShareOnlyBelowFirstExcludedCost(bool atBoundary)
+    {
+        // From goal 4 the costs are 0, 1, 2, 6, 7. Both origins are settled, but
+        // only the follower can require the next cost group at exactly 6.
+        using var context = CreateContext(PathAlgorithm.FlowField, out var line,
+            new NavigationSchedulingSettings(nodeStepLimit: 1), cells: 5, expensiveCell: 2);
+        Fixed64 extra = (Fixed64)4 - (atBoundary ? Fixed64.Zero : Fixed64.FromRaw(1));
+        PathQuery QueryAt(int x) => new(
+            new NavigationEndpoint(line.Start.Position + new Vector3d(x, 0, 0), line.Start.MapId),
+            line.End, line.Agent, line.AreaPolicy, line.Traversal, line.Algorithm, line.Budget,
+            false, new FlowFieldQueryOptions(extra));
+
+        using var leader = Schedule(context, QueryAt(3));
+        using var follower = Schedule(context, QueryAt(2));
+        Complete(context, follower);
+        leader.TryTakeFlowField(out var first).Should().BeTrue();
+        using NavigationFlowFieldLease near = first!.Value;
+        follower.TryTakeFlowField(out var second).Should().BeTrue();
+        using NavigationFlowFieldLease far = second!.Value;
+        near.OriginIntegrationCost.Should().Be(Fixed64.One);
+        far.OriginIntegrationCost.Should().Be((Fixed64)2);
+        NavigationAcquisitionDiagnostics counts = Diagnostics(context, line.Algorithm);
+        counts.SharedFollowerCheckouts.Should().Be(atBoundary ? 0 : 1);
+        counts.SharedCoverageMisses.Should().Be(atBoundary ? 1 : 0);
+        counts.Promotions.Should().Be(atBoundary ? 1 : 0);
+        counts.ExpandedNodes.Should().Be(atBoundary ? 7 : 3);
+    }
+
     [Fact]
     public void FrozenCohort_PresentButInsufficientExtraCost_ShouldFinishCoveredFollowerBeforePromotion()
     {
@@ -1337,7 +1407,7 @@ public sealed class NavigationGuideSchedulingTests
 
     private static TrailblazerWorldContext CreateContext(PathAlgorithm algorithm, out PathQuery query,
         NavigationSchedulingSettings? scheduling = null, int cells = 3, NavigationQueryLimits? limits = null,
-        bool turnAtEnd = false)
+        bool turnAtEnd = false, int? expensiveCell = null)
     {
         var configuration = new GridConfiguration(new Vector3d(0, 0, 0), new Vector3d(cells, 1, 1));
         var world = new GridWorld();
@@ -1354,7 +1424,10 @@ public sealed class NavigationGuideSchedulingTests
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder("scheduled", binding);
         for (int i = 0; i < cells; i++)
-            builder.AddCell(new VoxelIndex(i, 0, 0), GuidedPathTestScene.Cell(TraversalMedia.Solid));
+            builder.AddCell(new VoxelIndex(i, 0, 0), i == expensiveCell
+                ? new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
+                    (Fixed64)3, Fixed64.One, Fixed64.One)
+                : GuidedPathTestScene.Cell(TraversalMedia.Solid));
         var end = new VoxelIndex(cells - 1, 0, turnAtEnd ? 1 : 0);
         if (turnAtEnd)
             builder.AddCell(end, GuidedPathTestScene.Cell(TraversalMedia.Solid));

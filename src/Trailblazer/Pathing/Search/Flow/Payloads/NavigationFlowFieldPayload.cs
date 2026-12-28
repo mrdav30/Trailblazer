@@ -17,14 +17,22 @@ internal sealed class NavigationFlowFieldPayload
     private const long ArrayHeaderBytes = 24L;
     private const long ReferenceSlotBytes = 8L;
     private const long Int32Bytes = 4L;
-    private const long NullableUInt64Bytes = 16L;
+    private const long UInt64Bytes = 8L;
     private const long BooleanBytes = 1L;
+
+    // Charge the stamp flag separately to preserve the logical byte budget.
     private static readonly long BaseRetainedBytes = Align8(
         ObjectHeaderBytes
         + Unsafe.SizeOf<NavigationFlowFieldPayloadKey>()
         + (4L * ReferenceSlotBytes)
-        + NullableUInt64Bytes
+        + UInt64Bytes
+        + Unsafe.SizeOf<Fixed64>()
         + BooleanBytes);
+
+    // Costs are nonnegative. Using the sign bit for the stamp flag avoids
+    // another aligned word per field and preserves the full world sequence.
+    private const long WorldStampFlag = long.MinValue;
+    private readonly long _frontierAndStamp;
 
     internal NavigationFlowFieldPayload(
         NavigationFlowFieldPayloadKey key,
@@ -32,7 +40,7 @@ internal sealed class NavigationFlowFieldPayload
         int[] addressLookupOrdinals,
         NavigationTransitionInstruction[] transitionInstructions,
         GraphDependencyStamp dependencies,
-        bool isComplete,
+        Fixed64 firstExcludedCost,
         ulong? worldChangeSequence, ulong compositionReadSequence = 0)
     {
         ChronicleGuard.ThrowIfNull(nodes, nameof(nodes));
@@ -45,14 +53,18 @@ internal sealed class NavigationFlowFieldPayload
             nodes.Length == 0 || addressLookupOrdinals.Length != nodes.Length,
             paramName: null,
             message: "Flow payload arrays must be non-empty and aligned.");
+        ChronicleGuard.ThrowIfArgument(
+            firstExcludedCost != Fixed64.Zero && firstExcludedCost <= nodes[^1].IntegrationCost,
+            nameof(firstExcludedCost),
+            "A partial field must exclude a higher cost than its last settled group.");
         Key = key;
         Nodes = nodes;
         AddressLookupOrdinals = addressLookupOrdinals;
         TransitionInstructions = transitionInstructions;
         Dependencies = dependencies;
-        IsComplete = isComplete;
+        _frontierAndStamp = firstExcludedCost.m_rawValue
+            | (worldChangeSequence.HasValue ? WorldStampFlag : 0L);
         CompositionReadSequence = worldChangeSequence ?? compositionReadSequence;
-        _requiresWorldStamp = worldChangeSequence.HasValue;
     }
 
     internal NavigationFlowFieldPayloadKey Key { get; }
@@ -60,10 +72,12 @@ internal sealed class NavigationFlowFieldPayload
     internal int[] AddressLookupOrdinals { get; }
     internal NavigationTransitionInstruction[] TransitionInstructions { get; }
     internal GraphDependencyStamp Dependencies { get; }
-    internal bool IsComplete { get; }
-    private readonly bool _requiresWorldStamp;
+
+    // Zero means exhaustion. A partial field stops strictly above the requested cost.
+    internal Fixed64 FirstExcludedCost => Fixed64.FromRaw(_frontierAndStamp & ~WorldStampFlag);
+    internal bool IsComplete => FirstExcludedCost == Fixed64.Zero;
     internal ulong CompositionReadSequence { get; }
-    internal ulong? WorldChangeSequence => _requiresWorldStamp ? CompositionReadSequence : null;
+    internal ulong? WorldChangeSequence => (_frontierAndStamp & WorldStampFlag) != 0 ? CompositionReadSequence : null;
     internal Fixed64 LastSettledCost => Nodes[Nodes.Length - 1].IntegrationCost;
     internal NavigationCellAddress LastSettledAddress => Nodes[Nodes.Length - 1].Address;
 

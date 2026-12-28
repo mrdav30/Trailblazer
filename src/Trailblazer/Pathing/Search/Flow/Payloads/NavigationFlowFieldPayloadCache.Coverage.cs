@@ -32,7 +32,8 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         {
             return NavigationFlowFieldStatus.CostOverflow;
         }
-        return payload.IsComplete || payload.LastSettledCost >= requiredCost
+        // The requested margin is inclusive. Equality needs the next whole cost group.
+        return payload.IsComplete || requiredCost < payload.FirstExcludedCost
             ? NavigationFlowFieldStatus.Success
             : NavigationFlowFieldStatus.Pending;
     }
@@ -65,7 +66,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache
 
         if (existing.Nodes.Length == candidate.Nodes.Length)
         {
-            bool completionEqual = existing.IsComplete == candidate.IsComplete
+            bool completionEqual = existing.FirstExcludedCost == candidate.FirstExcludedCost
                 && existing.WorldChangeSequence == candidate.WorldChangeSequence
                 && existing.TransitionInstructions.Length
                     == candidate.TransitionInstructions.Length
@@ -85,8 +86,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         ChronicleGuard.ThrowIfTrue(
             shorter.IsComplete
             || !WorldDependencyIsSubset(shorter, longer)
-            || longer.Nodes[shorter.Nodes.Length].IntegrationCost
-                <= shorter.LastSettledCost
+            || longer.Nodes[shorter.Nodes.Length].IntegrationCost != shorter.FirstExcludedCost
             || !DependenciesAreSubset(shorter.Dependencies, longer.Dependencies),
             message: "A complete or dependency-incompatible flow payload cannot be a strict prefix.");
         return ReferenceEquals(longer, candidate)

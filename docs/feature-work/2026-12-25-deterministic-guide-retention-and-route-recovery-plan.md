@@ -1,6 +1,7 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R1 complete](#r1--account-for-every-lost-route).** Next, [resolve the Flow publication gap](#before-r2).
+**[R1 complete](#r1--account-for-every-lost-route).** Next, [refresh the baseline](#before-r2)
+for [R2](#r2--decide-when-a-shortcut-earns-the-switch).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -32,9 +33,9 @@ retry or change orders.
    Also schedule one covering origin first on the two reversed layouts.
    Count waiting episodes and their duration separately. Walker 20
    started direct and had no lease to keep.
-3. Resolve [TRB-Issue-190](issue-tracker.md#trb-issue-190---flow-publication-between-integration-costs).
-   A completed search can leave its request pending when the coverage
-   cutoff falls between node costs. The original gate used zero extra cost.
+3. **Complete.** [TRB-Issue-190](done/issue-evidence.md#trb-issue-190---flow-publication-between-integration-costs)
+   fixed publication between node costs. A margin of ½ matched the
+   original zero-cost margin on all four Scheduled Flow gates.
 4. Record the new baseline commit and source pins. Repeat the
    [four gate layouts and cold and warm wall trips](#reproduce-current-trips)
    through arrival. Recount losses by cause, waits, builds and cache hits.
@@ -107,7 +108,7 @@ where they agree and preserve native geometry and proof requirements.
 **Complete on `543728bb`.** Both late waits on the cached wall came from
 stuck detection while following a valid route. At the original gate,
 Immediate Flow lost 72 direct legs and served all 72 replacements from
-cache. **Fix false retries and measure queue latency before R2.**
+cache. See the [follow-up results](#before-r2) for false retries and queue latency.
 Keeping every lease would address only a fraction of the interruptions.
 
 ### Reproduce current trips

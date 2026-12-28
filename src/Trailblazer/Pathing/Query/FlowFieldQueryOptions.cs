@@ -16,7 +16,8 @@ namespace Trailblazer.Pathing;
 public readonly struct FlowFieldQueryOptions : IEquatable<FlowFieldQueryOptions>
 {
     /// <summary>
-    /// Gets the non-negative additional integration cost applied by the flow query.
+    /// Gets the nonnegative cost margin beyond the resolved origin's integration cost.
+    /// The field includes every reachable state through that sum, including ties.
     /// </summary>
     public Fixed64 ExtraIntegrationCost { get; }
 

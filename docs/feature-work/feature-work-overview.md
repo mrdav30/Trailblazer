@@ -23,9 +23,11 @@ instead of burying it in notes.
 ## Active Coordination
 
 Start [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r1--account-for-every-lost-route)
-by measuring why agents leave their guides. Use those results to decide
-when a shortcut helps, how to rejoin a guide after a detour and when to
-repair a popular route after a published change.
+by tracing the current gate and wall trips through arrival. Separate
+avoidable shortcuts from lost guidance and actual searches. Compare
+staying guided with retaining a lease for safe recovery under capacity
+pressure. Evaluate repair after publication separately against a fresh
+search and a shared rebuild.
 
 ### Other planned work
 

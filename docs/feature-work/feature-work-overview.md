@@ -22,15 +22,10 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Work through the next two items in this order.
-
-1. [Deterministic Path Simplification and Corridor Optimization](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md).
-   Use the selected route to avoid wasted shortcut tests during guide
-   construction. Compare algorithms from the order through arrival.
-2. [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md).
-   With guide construction settled, measure when leaving a guide helps,
-   how to rejoin it after a detour and when to repair a popular route
-   after a published change.
+Review the remaining [crowded gate and open corner costs](benchmark-signal-hardening-backlog.md#active-signals)
+with the new guides. Next, [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
+will measure when leaving a guide helps, how to rejoin it after a detour
+and when to repair a popular route after a published change.
 
 ### Other planned work
 
@@ -81,6 +76,11 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Deterministic Path Simplification and Corridor Optimization](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#s7--verify-the-whole-trip-and-hand-off)
+  - Spatial A* can [shorten a detour around a wall](../site/guides/PathGuides.md#going-around-a-wall).
+    On the 100-walker wall, guides fell from 439 to six points apiece.
+    All 100 walkers arrived, with the last arrival 1,274 frames earlier.
 
 - [Movement Groups and Local Steering Parity](done/2026-12-22-movement-groups-and-local-steering-plan.md)
   - Run [standalone steering](../site/guides/NavSteering.md#movement-groups)

@@ -89,6 +89,12 @@ stronger rule.
    actors at different cursors. Repeat on top-down and side-view routes
    with a comparable interruption, even where no shortcut exists.
 
+Include the [warm wall trip](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#reuse-and-recovery)
+at `f7201e7b`. All 100 Scheduled requests hit the cache by frame 202.
+Walkers 9 and 2 later waited again on frames 921 and 1,004. Only the
+first started a new build. Trace the reason for leaving each guide
+and whether either walker could safely keep its next crossing.
+
 Finish with a reproducible breakdown by mode and workload. Use it to
 choose the simplest retention strategy and a bounded rejoin allowance
 before changing runtime behavior.
@@ -104,7 +110,7 @@ and time to arrival. Visibility alone says nothing about future traffic.
 
 ### Flow at the gate after #186
 
-Repeat the [64-walker gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+Repeat the [64-walker gate](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
 using Flow and the default spatial weights. Compare `121d7755` with
 #186. For the last column, skip the periodic visibility switch only
 while steering has guidance. Keep initial direct travel, reacquisition

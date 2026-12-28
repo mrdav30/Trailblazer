@@ -259,10 +259,12 @@ guides preserve the ordered lift, crossing and descent.
 
 ### Crossing a corner on an open floor
 
-On a level rectangular map, a walker can move diagonally through the
-point where four open cells meet. All four must be visible and passable
-for that walker, even for a point-sized footprint. Blocking either side
-still forces a detour. The walker must fit along the entire step.
+When following native edges on a level rectangular map, a walker can
+move diagonally through the point where four open cells meet. All
+four must be visible and passable for that walker, even for a
+point-sized footprint. Blocking either side still forces a detour.
+The walker must fit along the entire step. An [authored connection](NavigationMaps.md)
+follows its declared corridor and checks each leg in order.
 
 The straight line still crosses two directed faces. When both crossings
 happen at once, the usual trace order selects the side cell. Its entry

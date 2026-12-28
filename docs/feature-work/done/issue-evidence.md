@@ -115,7 +115,7 @@ The old misses stopped after four edge evaluations. The repaired rays
 complete eight and 40 respectively. Compare the nearby successful
 ray for the cost of checking both faces.
 
-Repeat the [64-walker A* gate](../2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+Repeat the [64-walker A* gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
 at one and 64 rays. Across eight trips per case, median total cycles
 changed by −1.0% to +0.3% with overlapping ranges. Arrival frames and
 bytes matched. Immediate one-ray frame p99 was 6.37 → 6.34 ms. One
@@ -185,7 +185,7 @@ against `121d7755`. Per-call medians on Windows Release, CPU 6, again
 gave 0 B allocated and a 48 B chain record. The 45 by 44 ray now
 completes 90 intervals, 356 edge evaluations and 414 lookups. Its
 baseline stopped on the first crossing. Compare successful controls
-and [full trips](../2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+and [full trips](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
 before attributing the difference to the geometry check.
 
 | Probe | Median thread cycles | Median µs |
@@ -236,7 +236,7 @@ costs 2 and 90 on the short and long diagonals. The axis control still
 costs 45. A blocked, absent, capability-masked or wrong-medium side
 prevents the shortcut. Check the last prism credit, an overlapping
 registration, selected side costs and destination fit on any revision.
-See the [crowd replays](../2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
+See the [crowd replays](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
 before comparing new guide builders.
 
 **Warm probes.** Compare `8ceae464` → #185 in the same Windows Release

@@ -6,8 +6,10 @@
 
 Walkers can now take [shorter guides around walls](site/guides/PathGuides.md#going-around-a-wall).
 Waypoint counts, heading changes and Scheduled readiness can change.
-Upgrade lockstep peers together and replay orders that rely on specific
-waypoints or arrival frames. To keep the selected steps, pass
+Rebuild all lockstep peers with the same version. To compare a replay,
+start each build from the same snapshot and inputs. Check any orders
+that rely on specific waypoints or arrival frames. To keep the steps
+selected by the current search, pass
 `maxSimplificationRays: 0` when constructing `NavigationWorkBudget`.
 No API or saved-data changes are required.
 

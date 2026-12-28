@@ -649,9 +649,17 @@ shows why a high count alone is a poor predictor of CPU cost.
 
 If many shortcut rays leave the guide unchanged, check
 `acquisitionCounters.coveredVoxelIntervals` alongside `simplificationRays`.
-The [wall detour](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
+The [original wall detour](feature-work/done/benchmark-signal-evidence.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays)
 spent its covered-address budget on every request. Raising the ray limit
-alone would leave those requests unchanged.
+alone left those requests unchanged. The [bend search](feature-work/done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#whole-trip-controls)
+now shortens those guides with four rays each. Compare ready frames
+and complete trips separately. The stock episode stops at readiness.
+
+Measure startup once in a fresh process and again with a fresh world
+in the same process. A detour that reaches the first successful shortcut
+can compile methods an open lane never uses. Record the runtime settings
+and per-thread JIT time alongside the slow frame. Keep any host warmup
+in a disposable world so it cannot prepopulate the live guide cache.
 
 Build and run semantic/replay smoke (two episodes per case; not timing
 evidence):

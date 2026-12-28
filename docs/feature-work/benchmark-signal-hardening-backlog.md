@@ -24,7 +24,7 @@ workloads, relevance to upcoming work and confidence in the signal.
 
 ### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
 
-**P2.** Against `29cb4493`, the [one-ray Scheduled gate](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#why-the-one-ray-gate-costs-more)
+**P2.** Against `29cb4493`, the [one-ray Scheduled gate](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#why-the-one-ray-gate-costs-more)
 finished on frame 185 instead of 217 but used 5–7% more median trip
 cycles. Matching all adoption frames restored the original trajectory
 and brought CPU within 0.3%. Earlier motion added 13,640 neighbor
@@ -35,13 +35,13 @@ from [return clearance](done/benchmark-signal-evidence.md#trb-benchmark-047---sp
 before and after changing the guide builder. Compare full trips with
 the opening shifted one cell and starts reversed. Preserve registration
 identity, swept clearance and recovery. Check frame tails as well as
-total cycles before changing any defaults. Use the [open corner control](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
+total cycles before changing any defaults. Use the [open corner control](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
 for current comparisons. At 64 rays Scheduled, the median arrival
 improved by six frames while the last arrival slipped by 16. Separate
 the extra 4.6% trip cycles and 7,132 B from the cost of individual
 rays. Check Immediate frame p99 as well.
 
-After [#186](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex),
+After [#186](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex),
 isolate frame 81 of Immediate A* at one ray. Frame p99 rose from 3.82
 to 6.33 ms as the direct count climbed from 18 to 40. Staggered
 rechecks brought it to 2.74 ms. At 64 rays Scheduled A* now uses
@@ -56,8 +56,8 @@ on `8ceae464`, a successful 45-corner spatial ray takes 1.24 ms.
 It visits 136 trace intervals, charges 1,120 lookups and evaluates
 540 edges. An exact step costs 24.9 µs against 17.2–17.6 µs for
 adjacent successful steps. All warm probes allocated 0 B. The old
-rejection stopped at the first corner. The [100-walker wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
-now hits the lookup ceiling on 31 more frames despite identical motion.
+rejection stopped at the first corner. The [100-walker wall](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
+hit the lookup ceiling on 31 more frames despite identical motion.
 
 Profile [corner detection](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.Corners.cs),
 target scans and full sweeps separately. Test retaining the winning
@@ -66,7 +66,7 @@ within one crossing. Preserve exact ordering, metering, dependencies
 and the 48-byte record. Compare matched successful steps, failed rays
 and complete gate and wall trips.
 
-Use [#186](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+Use [#186](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
 to separate rays that now continue from repeated checks along one
 ray. Even after combining the vertex and leg checks, the wall took
 177 more frames to finish acquisition. Immediate gate frame one at
@@ -75,6 +75,37 @@ Count repeated probes of the same incident cells before retaining any
 evidence. Keep the
 [axis control](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
 in the comparison.
+
+For both #058 and #059, use [the final gate and wall trips](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#whole-trip-controls)
+at `f7201e7b` as the new baseline. The wall now clears by frame
+4,749. Immediate still concentrates work on busy frames. Separate
+first-use compilation from repeated checks before timing a change.
+
+Include the [short wall](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#cost-of-a-small-detour).
+At 1,000 distinct cold Scheduled orders, average time per lease rose
+from 454–459 µs at S1 to 606–607 µs before the bend search.
+At four rays, #186 alone moved the short wall from 471–476 to
+609–610 µs with identical points and readiness. At zero rays both
+builds stayed within 371–380 µs. Count how far each unsuccessful
+ray continues and how often it checks the same faces.
+
+### TRB-Benchmark-060 - Occupancy storage on cached wall trips
+
+**P2.** Replay the [100 cached wall orders](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#reuse-and-recovery)
+at `eceafde2` and `f7201e7b`. In fresh worlds, the second Scheduled
+trip finished 806 frames earlier, but occupancy allocated 80,256 →
+151,704 B. Total frame allocations rose by 32,128 B. Separate
+occupancy from acquisition and compare the same process history.
+
+In a disposable copy of GridForge `4173835e`, count insertions and
+capacity changes around `_voxelOccupants[index] = bucket` in
+`ScanCell.AddOccupant`. The new routes needed fewer registrations
+(22,347 → 21,705) but more dictionary expansions (2 → 19, or 3,632 →
+77,512 B). The pre-S6 control grew four times (7,264 B). On trip
+three, growth fell to 0 → 39,592 B for S1 versus final. The extra
+bytes vary with pool reuse. Check peak live buckets and collision
+patterns before changing capacity or pooling. Preserve ticket identity,
+scan order and retained memory bounds. Recheck complete trips.
 
 ## Resolved Signals
 
@@ -87,14 +118,14 @@ now sweeps the disc over the full committed step. At `cff22c47` with
 runs plus folding and 64 rays, actor 0 stopped the old check at frame
 1,339. Its raw XZ step from (211004594783, 406709270676) to
 (211539800824, 406751518395) cleared the wall at X 49½–50½ through
-Z 94½ with radius ¼. [All 100 arrived by frame 5,434](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#wall-clearance-for-s6).
+Z 94½ with radius ¼. [All 100 arrived by frame 5,434](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#wall-clearance-for-s6).
 Reopen if tangency fails or an interior crossing passes.
 
 ### TRB-Benchmark-056 - Scheduled A* yields when the ray limit runs out
 
 **Resolved locally (P1).** Spatial A* continues through uncharged stage
 changes, skips empty action scans and leaves an untouched suffix in place.
-The [one-ray gate replay](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#finalization-integration)
+The [one-ray gate replay](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#finalization-integration)
 eliminated 75 spare-credit pauses. The last walker started on frame 34
 instead of 61 and arrived by 185 instead of 217. Reopen if a switch to
 copying or sorting ends a frame with usable credits, or if an untouched

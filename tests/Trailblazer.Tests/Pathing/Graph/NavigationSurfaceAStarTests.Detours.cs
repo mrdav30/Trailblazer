@@ -14,6 +14,39 @@ namespace Trailblazer.Tests.Pathing.Graph;
 public sealed partial class NavigationSurfaceAStarTests
 {
     [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public void EqualDetours_ShouldKeepTheSelectedSideRegardlessOfAuthoringOrder(int rays)
+    {
+        // Both sides of the missing center cost four. The lower Z address wins the tie.
+        VoxelIndex[] ring =
+        {
+            new(0, 0, 1), new(0, 0, 2), new(1, 0, 2), new(2, 0, 2),
+            new(2, 0, 1), new(2, 0, 0), new(1, 0, 0), new(0, 0, 0)
+        };
+        NavigationAStarGuidePoint[] Route()
+        {
+            using var world = new GridWorld();
+            GridConfiguration grid = new(Vector3d.Zero, new Vector3d(2, 2, 2),
+                topologyKind: GridTopologyKind.RectangularPrism,
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One, (Fixed64)2, Fixed64.One),
+                storageKind: GridStorageKind.Sparse);
+            var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world, grid, ring, "ring");
+            var query = CreateSimplificationQuery(fixture, new(0, 0, 1), new(2, 0, 1), rays);
+            var result = NavigationAStarExitTestHarness.RunAStar(world, fixture.Graph, query);
+            result.Status.Should().Be(NavigationSurfaceAStarStatus.Success);
+            result.Cost.Should().Be((Fixed64)4);
+            return result.Payload!.GuidePoints;
+        }
+
+        var forward = Route();
+        forward.Should().Contain(point => point.Address.Index == new VoxelIndex(1, 0, 0));
+        forward.Should().NotContain(point => point.Address.Index.z == 2);
+        System.Array.Reverse(ring);
+        Route().Should().Equal(forward);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Detour_ShouldResumeBothScansWithoutRepeatingAProbe(bool transpose)

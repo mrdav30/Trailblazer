@@ -456,12 +456,17 @@ shared queue. It does not cap the number of walkers that start together.
 Measure the last arrival and the busiest frames as well as total CPU
 time. A lower limit can improve one and worsen another.
 
-Tune these allowances for both response latency and containing-frame cost, not
-just successful completion. Each request still needs endpoint admission, so a
-small endpoint-candidate allowance can delay a large burst even when guides are
-already cached. More retained request slots do not add processing credit. The
-defaults are conservative work limits, not a promise that a crowd becomes ready
-within a particular number of frames.
+For a burst of A* orders, check capacity first. The defaults allow eight
+retained requests and eight active A* leases. Batch submissions or size
+both limits for the number the host needs to hold at once.
+
+Try the same orders twice in a stable world. If even the second burst
+waits, check `EndpointCandidateStepLimit` first. The default allows one
+candidate per frame. A cached guide still needs its endpoints checked.
+For 100 admitted orders with one start and one goal each, that alone
+takes at least 200 frames. More request slots won't shorten the wait.
+Try increasing `endpointCandidateStepLimit` in `NavigationSchedulingSettings`
+and measure the busiest frame as well as the last request.
 
 `OperationStepLimit` (default 64) separately caps FIFO inspection/activation and
 cohort formation, follower admission/checkout, search and publication

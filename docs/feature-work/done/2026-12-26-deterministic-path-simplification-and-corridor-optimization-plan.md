@@ -1,13 +1,13 @@
 # Deterministic Path Simplification and Corridor Optimization
 
-**S6 integrated. Next is [S7](#s7--verify-the-whole-trip-and-hand-off).**
+**[S7 verification](#s7--verify-the-whole-trip-and-hand-off) complete.**
 [Spatial A* now targets a bend](#s6--integrate-the-winner-and-check-dimensional-parity)
 when the direct leg is blocked and the selected route doubles back.
 On the 100-walker wall, four rays per guide reduced 43,900 points to
-600 and kept all 100 search costs. Keep the [earlier experiments](#how-to-reproduce-the-combined-candidate)
-as controls for the larger crowd review.
+600 and kept all 100 search costs. The [full trip](#whole-trip-controls)
+finished 1,274 frames earlier than the starting build.
 
-Use the [top-down dodge comparison](done/benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
+Use the [top-down dodge comparison](benchmark-signal-evidence.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
 when measuring the cost of following a changed route.
 
 A* found a way around a wall. How much work should it spend trying to
@@ -17,11 +17,11 @@ the order through arrival, including the cost of getting back on course.
 
 ## Why revisit the algorithm?
 
-The [current builder](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
-tries the farthest eligible path node first, then backs up one node per
-miss. After a successful shortcut it starts again from the new anchor.
+At the start, the [builder](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
+tried the farthest eligible path node first, then backed up one node per
+miss. After a successful shortcut it started again from the new anchor.
 
-- In [TRB-Benchmark-054](done/benchmark-signal-evidence.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays),
+- In [TRB-Benchmark-054](benchmark-signal-evidence.md#trb-benchmark-054---measure-unsuccessful-a-simplification-rays),
   100 wall detours spent 32 million covered-address credits. Of 7,455
   attempts, 7,355 were blocked and 100 exhausted that budget. Every
   guide kept its raw path. Reusing map lookups cut mapping cycles by
@@ -29,17 +29,17 @@ miss. After a successful shortcut it starts again from the new anchor.
   simplification brought that down to 3,458.
 - On an open 64-cell route, one ray reduced 127 points to two and
   allocation from 8,080 to 1,080 B. Keep that opportunity.
-- [The gatepost regression](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
+- [The gatepost regression](issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
   shows how a valid long leg can become hard to follow after a dodge.
   Measure accepted movement even when every guide looks correct.
 
-Keep #054 closed. This plan owns how a new guide is built.
-[Guide retention and route recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
+Keep #054 closed. This record covers how a new guide is built.
+[Guide retention and route recovery](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
 owns the decision to leave, rejoin or repair a guide in use.
 
 ## What can change?
 
-Treat the current algorithm as a control. Replace it outright if a
+Treat the original algorithm as a control. Replace it outright if a
 simpler or more capable approach wins. S3–S5 are competing experiments.
 They need not become successive layers in the shipped implementation.
 Try new algorithms and combinations when they make a testable prediction.
@@ -60,7 +60,7 @@ hide a regression in another.
 
 Both approaches must preserve exact endpoint and medium, selected actions
 in order, body clearance and traversal permissions. Apply the
-[existing cost rule](../../src/Trailblazer/Pathing/Search/NavigationSearchFinalizationRules.cs)
+[existing cost rule](../../../src/Trailblazer/Pathing/Search/NavigationSearchFinalizationRules.cs)
 to each replacement. A shorter line through expensive terrain can cost
 more than the original leg. Keep authoritative search costs distinct
 from the cost of following the emitted guide.
@@ -81,15 +81,15 @@ One ray was enough for the open lane. At the gate, 64 matched
 ### Cold wall
 
 Windows x64, .NET 10 Release, Trailblazer `eceafde2`, local sources at
-the [CI pins](../../.github/workflows/build-and-test.yml) Chronicler `9cf9296f`,
+the [CI pins](../../../.github/workflows/build-and-test.yml) Chronicler `9cf9296f`,
 FixedMathSharp `b2cf4205`, SwiftCollections `ca432c1d`, GridForge
 `4173835e` and Gravitas `0915f871`. Tiering and concurrent GC off.
 
-Run the [recovery benchmark](../benchmarking.md#navigator-acquisition-and-recovery-episodes)
+Run the [recovery benchmark](../../benchmarking.md#navigator-acquisition-and-recovery-episodes)
 with `recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100`.
 The stock launch passed all five episodes. For the sweep, run only
 `ColdInitial` twice per limit
-in fresh contexts. In a disposable copy of [the fixture](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+in fresh contexts. In a disposable copy of [the fixture](../../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
 vary only the final `NavigationWorkBudget` argument. Keep the 320,000
 address cap per request, 10,000-frame guard and FIFO settings fixed.
 Each row completed 100 requests with identical replay on repeat, no
@@ -108,21 +108,21 @@ guidance. This episode ends before measuring travel.
 
 **Why one ray still costs frames.** Every budget produced the same
 43,900 raw points. Enabling simplification raised scheduler node credits
-from 869,698 to 935,398. The [transition scan](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
+from 869,698 to 935,398. The [transition scan](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
 spent 21,900 on a route set that disallowed transitions. The
-[raw fallback](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+[raw fallback](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
 spent 43,800 copying each point after the start to its own slot.
 The write cursor and raw cursor never diverged.
 
 A ray limit can also delay publication. Once the last miss is complete,
 the next call switches to `CopyRaw` without spending a credit. The
-[scheduler](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+[scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
 sees the same search phase and remaining credits and ends the frame.
 An address stop enters fallback during the charged ray itself. At 64 rays
 the 86 extra yields coincided with 86 extra frames versus 1,024. Other
 limits reached the same last frame despite different yields. Do not
 infer one frame saved per yield. Isolate this in
-[TRB-Benchmark-056](benchmark-signal-hardening-backlog.md#trb-benchmark-056---scheduled-a-yields-when-the-ray-limit-runs-out).
+[TRB-Benchmark-056](../benchmark-signal-hardening-backlog.md#trb-benchmark-056---scheduled-a-yields-when-the-ray-limit-runs-out).
 
 **What actually blocked the rays?** In separate diagnostic runs, log the
 source and candidate path ordinals, addressed cells, meter deltas, missing
@@ -143,10 +143,10 @@ failed in chain evaluation. None reached the final address or cost test.
   had no missing centerline interval. Leave these unclassified and keep
   the full body and chain checks.
 
-**Keep the easy wins.** In the [64-cell open lane](../../tests/Trailblazer.Benchmarks/Pathing/NavigationRayBenchmarks.cs),
+**Keep the easy wins.** In the [64-cell open lane](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationRayBenchmarks.cs),
 every positive limit used one ray, 64 addresses and 64 intervals.
 Warm search allocation fell from 8,080 to 1,080 B and 127 points became
-two. In the [four-cell bend](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs)
+two. In the [four-cell bend](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs)
 the ray from (0, 0) to (2, 1) failed. Zero or one ray kept seven points.
 The second attempt to (2, 0) succeeded and left four points including
 the raw suffix. With room for a third ray the guide had three points.
@@ -154,7 +154,7 @@ Search cost stayed three. A miss cannot rule out the nearer candidate.
 
 ### Gate trips
 
-Repeat the [64-walker gate](done/2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+Repeat the [64-walker gate](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
 with spatial Navigator, A*, group 7 and default weights for 384 frames.
 Vary the same ray limit. Triples are first / median / last frame. First
 usable guidance and first committed displacement coincided for every
@@ -188,7 +188,7 @@ median trip at 64 rays also came with more holds than the raw route.
 
 ## S2 — Inspect the corridor A* already provides
 
-**Use the selected nodes first.** The [workspace](../../src/Trailblazer/Pathing/Search/AStar/NavigationAStarWorkspace.cs)
+**Use the selected nodes first.** The [workspace](../../../src/Trailblazer/Pathing/Search/AStar/NavigationAStarWorkspace.cs)
 already holds ordered node and medium pairs, their raw guide ordinals and
 a table with cumulative costs, parents, edge kinds and structural
 ordinals. S3 can inspect bends here with no new portal array. Account
@@ -196,22 +196,22 @@ for the scan, including across scheduler yields.
 
 ### Where the geometry goes
 
-1. [Reconstruction](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+1. [Reconstruction](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
    reverses the parent chain. Planar search leaves here. Spatial replay
    emits node feet and intermediate crossings. In the wall capture,
    21,618 selected edges took the native fast path. The other 282 went
    through resumable replay. Both paths matter even on one flat grid.
 2. On a native-only row with enough credits, slots and no overlapping
-   registrations, the [selected pair](../../src/Trailblazer/Pathing/Graph/NavigationWorldGraph.NativeEdges.cs)
+   registrations, the [selected pair](../../../src/Trailblazer/Pathing/Graph/NavigationWorldGraph.NativeEdges.cs)
    recovers the face template. Inspect the **resolved** portal in
-   `AppendNativeCrossing`, after [translation or reconstruction](../../src/Trailblazer/Pathing/Graph/Traversal/TraversalEvaluator.cs).
+   `AppendNativeCrossing`, after [translation or reconstruction](../../../src/Trailblazer/Pathing/Graph/Traversal/TraversalEvaluator.cs).
    It has the face segment, direction and size limits. For resumable
-   replay inspect `evidence.Portal` once in [CompleteSimple](../../src/Trailblazer/Pathing/Graph/Surface/NavigationSurfaceEdgeRouteWork.cs)
+   replay inspect `evidence.Portal` once in [CompleteSimple](../../../src/Trailblazer/Pathing/Graph/Surface/NavigationSurfaceEdgeRouteWork.cs)
    before yielding individual points. An explicit connection may have
    several witness portals.
 3. `AppendGuidePoint` folds coincident anchors while preserving distinct
    addressed nodes. A single crossing point loses the opening's width.
-   The [published guide](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayload.cs)
+   The [published guide](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayload.cs)
    keeps addressed points, media, ordered actions, total search cost,
    result, key and validity stamps. Parents, spans and per-node costs
    remain search scratch.
@@ -235,7 +235,7 @@ witness chains. Figures exclude the owning reference and any cursor.
 | Resolved portal | 104 | 425,904 | 3,407,232 | 1,039,920 |
 | Two XZ endpoints | 32 | 131,064 | 1,048,512 | 319,992 |
 
-The [admission gate](../../src/Trailblazer/Pathing/Search/AStar/NavigationAStarAdmissionGate.cs)
+The [admission gate](../../../src/Trailblazer/Pathing/Search/AStar/NavigationAStarAdmissionGate.cs)
 provisions workspaces up front. The wall uses one lane for 100 requests.
 Actual paths used 204–234 crossings, averaging 219. That is only 7,008 B
 of endpoint pairs on average. Eager scratch would also burden planar
@@ -261,7 +261,7 @@ leg across a scheduler yield. Resume only that search against its valid
 graph. Discard this state on completion, cancellation, invalidation or
 reset. A later query can reuse the workspace storage with fresh state.
 
-Keep the existing [guide cache and lease rules](../site/guides/PathGuides.md#acquisition).
+Keep the existing [guide cache and lease rules](../../site/guides/PathGuides.md#acquisition).
 Compatible requests can reuse a valid, published guide with independent
 cursors. A common destination alone does not establish the same A* route.
 Do not introduce a shared cache of intermediate crossings or blocked rays.
@@ -296,7 +296,7 @@ Keep the original builder as a control throughout.
 
 ### Isolate finalization first
 
-[TRB-Benchmark-056](benchmark-signal-hardening-backlog.md#trb-benchmark-056---scheduled-a-yields-when-the-ray-limit-runs-out)
+[TRB-Benchmark-056](../benchmark-signal-hardening-backlog.md#trb-benchmark-056---scheduled-a-yields-when-the-ray-limit-runs-out)
 reproduced with candidate order fixed. The table shows the last frame
 with newly usable guidance. Each wall run still emitted 43,900 points.
 
@@ -312,7 +312,7 @@ with newly usable guidance. Each wall run still emitted 43,900 points.
 
 Keep these three changes together as the **finalization control**.
 
-1. Within one [A* advance](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs),
+1. Within one [A* advance](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs),
    continue only if simplification changed stage while pending and spent
    neither a node nor a lookup. End on charged work. Keep the outer
    scheduler guard, FIFO order and slice limits. Skipping the copy alone
@@ -326,7 +326,7 @@ Keep these three changes together as the **finalization control**.
    cursors coincide. After compaction, still copy the displaced suffix.
    On a local miss keep the adjacent raw leg and resume at the next
    anchor. Abandoning the whole suffix lost a later shortcut in the
-   [first-source regression](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs).
+   [first-source regression](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.cs).
 
 This removed 65,700 wall node charges. Peak operations per frame stayed
 10 at one ray and 64 at 64 rays. At one ray, gate waits fell from 2,145
@@ -342,7 +342,7 @@ spare lookups after replay has exhausted its node allowance. Both
 calls must stop before the first proof. Once a proof has started,
 continue to respect atomic ray accounting and the usual stale checks.
 
-The [scheduled bend regression](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+The [scheduled bend regression](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
 allows transitions but selects none. A miss at one ray publishes seven
 points using 27 nodes, the same as disabling rays. Two rays compact
 the prefix, move two suffix points and publish four points using 26
@@ -430,7 +430,7 @@ finished on frame 267. This setting changes the whole queue and does
 not guarantee lower frame tails. Measure the host's actual population.
 Keep the existing defaults and the faster finalizer. Track the cost of
 the additional movement in
-[TRB-Benchmark-058](benchmark-signal-hardening-backlog.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption).
+[TRB-Benchmark-058](../benchmark-signal-hardening-backlog.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption).
 
 ### Choose candidates
 
@@ -491,8 +491,7 @@ used 855,926 nodes and emitted 26,260 trace intervals. Frame allocations
 through readiness fell from 3,542,360 to 1,611,960 B. The 64-cell
 open lane still took one ray, 64 addresses and two points, but allocated
 1,096 instead of 1,080 B. Even zero rays paid the extra 16 B per search.
-Try packing the two cursors into existing stage-specific storage in S6
-only if ownership stays obvious.
+S6 dropped the fold and its cursors. The open lane returned to 1,080 B.
 
 ## S4 — Prove when one obstruction rules out several candidates
 
@@ -538,8 +537,8 @@ and publication checks.
 
 ### What the crossings can tell us
 
-Capture the portal at [direct replay](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
-and at evidence resolution in [resumable replay](../../src/Trailblazer/Pathing/Graph/Surface/NavigationSurfaceEdgeRouteWork.cs),
+Capture the portal at [direct replay](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+and at evidence resolution in [resumable replay](../../../src/Trailblazer/Pathing/Graph/Surface/NavigationSurfaceEdgeRouteWork.cs),
 before emitting its points. Compare both endpoints in order with
 re-resolution from the selected node pairs. All 21,900 matched once
 each, including 282 resumable and 21,618 direct crossings. See the
@@ -569,7 +568,7 @@ None of the recommended changes needs a second portal array.
   finished on frame 3,499. It also failed the
   first-source regression. A narrowing heading window produced 9,400
   points but took 18,500 rays. These runs predate the
-  [open-corner fix](issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner).
+  [open-corner fix](../issue-tracker.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner).
   Never round past an unproved corner.
 - Folding collinear points **during reconstruction** finished on frame
   3,303 with 100 rays and 9,400 points. It failed seven of 70 existing
@@ -583,7 +582,7 @@ Across 25 builds including controls, 228 distinct build, mode and limit
 combinations completed **14,592 of 14,592** gate orders. No acquisition
 failed or remained pending. Separate diagnostic replays matched the
 pose, displacement and status hashes within each combination. All 100
-[displaced-walker cases](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
+[displaced-walker cases](issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
 passed. These checks alone would have accepted the unsafe fallback
 changes above. On Windows x64 Release all 2,614 tests under
 `Trailblazer.Tests.Pathing.*` passed independently on the original
@@ -620,9 +619,9 @@ predict when the last walker will arrive.
 
 ### Wall clearance for S6
 
-[TRB-Benchmark-057](benchmark-signal-hardening-backlog.md#trb-benchmark-057---wall-guard-rejects-clear-corner-passes)
+[TRB-Benchmark-057](../benchmark-signal-hardening-backlog.md#trb-benchmark-057---wall-guard-rejects-clear-corner-passes)
 replaced the square corner test with FixedMathSharp's strict sweep of
-the current disc against the wall. The [recovery benchmark](../benchmarking.md#navigator-acquisition-and-recovery-episodes)
+the current disc against the wall. The [recovery benchmark](../../benchmarking.md#navigator-acquisition-and-recovery-episodes)
 checks every committed step outside the frame timer and still stops at
 readiness. Extend it to arrival only for the trip comparison above.
 
@@ -692,7 +691,7 @@ creation, movement and recovery.
 
 ### Open corner control
 
-With [#185](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+With [#185](issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
 on `8ceae464`, the 100-walker Scheduled wall at 64 rays matched all
 5,649 original frame checksums, ready frames and waiting counts. First,
 median and last arrivals stayed at 2,558 / 4,105 / 5,649. Query work
@@ -739,11 +738,11 @@ percentile excludes submission.
 Scheduled at 64 rays used 4.6% more cycles. Trips ranged from 1,236
 to 1,279 million before and 1,300 to 1,329 million after. The other
 ranges overlap. Isolate changed crowd motion and guide acquisition
-under [#058](benchmark-signal-hardening-backlog.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption).
+under [#058](../benchmark-signal-hardening-backlog.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption).
 
 ### Beside a vertex
 
-With [#186](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
+With [#186](issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
 the open span (53, 95) → (98, 51) takes two points instead of 179,
 still at cost 89. The center crosses two different faces near each
 corner. Count each entered cell even when the leg between faces is short.
@@ -760,7 +759,7 @@ from 95 to 277. Checking the vertex and leg separately had required
 3,455,251 lookups and delayed readiness to frame 3,750.
 Across the two different trips the recorder counted 3,570,960 →
 3,573,480 B in frames, including acquisition. After last readiness
-it counted 8,456 → 5,824 B. Use the [matched warm probes](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
+it counted 8,456 → 5,824 B. Use the [matched warm probes](issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
 to isolate the cost of an individual step.
 
 For the 64-walker gate use the same eight-trip medians as #185.
@@ -781,7 +780,7 @@ swept-disc check against both posts in separate replays.
 All 64 walkers arrived in every case. At 64 rays Scheduled A*,
 waiting fell from 1,247 to 1,149 actor-frames and other holds from 49
 to 5. Immediate Flow still took 16 frames longer despite fewer holds
-(131 → 88). See [the Flow controls in R2](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
+(131 → 88). See [the Flow controls in R2](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
 for the effects of leaving a field near a bottleneck.
 
 In Immediate A*, frame 81 set the one-ray p99 in all eight candidate
@@ -820,22 +819,22 @@ six trips per build. It left the 64-ray first frame above 46 ms and
 introduced a second rule for legal crossings. Skipping backward faces
 after charging each portal saved about 2 ms on that frame. Keep one
 geometry rule and revisit repeated portal work under
-[#059](benchmark-signal-hardening-backlog.md#trb-benchmark-059---repeated-work-at-open-spatial-corners).
+[#059](../benchmark-signal-hardening-backlog.md#trb-benchmark-059---repeated-work-at-open-spatial-corners).
 
 ### Decision before S6
 
-Keep the [one-raw-unit offset](done/issue-evidence.md#trb-issue-188---distinct-crossings-can-lose-the-interval-between-faces)
+Keep the [one-raw-unit offset](issue-evidence.md#trb-issue-188---distinct-crossings-can-lose-the-interval-between-faces)
 beside the 45 by 44 and exact 45 by 45 open controls. A candidate
 must charge the actual side cell even when crossing times coincide
 after rounding.
 
-For [authored connections](done/issue-evidence.md#trb-issue-187---rounding-rejects-an-aligned-authored-entry),
+For [authored connections](issue-evidence.md#trb-issue-187---rounding-rejects-an-aligned-authored-entry),
 check the selected edge in isolation. A parallel native route can hide
 a rejected entry. Preserve anchor order on vertical chains too.
 
 Repeat the control, snapped funnel and successive runs with the same
 integrated finalizer, [swept wall check](#wall-clearance-for-s6) and
-[open-corner proof](../site/guides/PathGuides.md#crossing-a-corner-on-an-open-floor).
+[open-corner proof](../../site/guides/PathGuides.md#crossing-a-corner-on-an-open-floor).
 On an open floor the 45-pair staircase from (53, 95) to (98, 50)
 now simplifies to two points at cost 90 with one ray. Measure how often
 each builder actually selects that span on the wall trip. Keep blocked
@@ -851,6 +850,9 @@ overflow, page boundaries, repeated points, mixed grids, both hex
 orientations and mandatory actions. A geometric match alone
 never grants a new crossing. Reject added complexity if the simpler
 builder wins the full trip.
+
+S6 chose the bend search and left individual midpoint folding out.
+The additional proof matrix above applies if that experiment reopens.
 
 ## S6 — Integrate the winner and check dimensional parity
 
@@ -910,11 +912,11 @@ last arrivals moved from 2,256 / 3,887.5 / 5,511 to 1,560 / 3,096 /
 
 ### Scope and controls
 
-- [Public leases](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayDetourTests.cs)
+- [Public leases](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationDirectRayDetourTests.cs)
   agree across Immediate and Scheduled, dense and sparse walls and
   a disconnected second map. The two scheduled leases advance
   independently. Closing the opening invalidates both.
-- [Slice checks](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.Detours.cs)
+- [Slice checks](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.Detours.cs)
   pause both searches, rotate the wall, block the approach and close
   the opening mid-scan. With four rays, 185 address credits finish
   the guide and 184 keep the unproved suffix. Zero rays keep all raw
@@ -931,29 +933,207 @@ last arrivals moved from 2,256 / 3,887.5 / 5,511 to 1,560 / 3,096 /
   bend search. Keep the shared clearance rules with their existing
   owners.
 
+### Timing and replay
+
+Compare `4f66a67b` with `f7201e7b` to isolate the bend search on
+the same corner rules. In two balanced launches per build, a fresh
+100-walker wall in a warmed process took 14.34–14.37 → 9.03–9.15 s
+of simulation time summed over frames. Process CPU including checks
+fell from 14.28–14.39 to 9.14–9.30 s. Frame p95 fell from 11.52–12.52
+to 3.20–3.23 ms, p99 from 15.71–15.73 to 4.33–4.41 ms and the worst
+frame from 39.00–58.49 to 5.46–6.66 ms. Frames allocated 3,542,752 →
+1,124,680 B. All 100 guides matched across 4, 64 and 1,024 rays.
+The gate kept its trajectories, with trip cycles within 0.6% at
+one and 64 rays. See [startup](#first-use-cost) for the exception.
+
 ## S7 — Verify the whole trip and hand off
 
-Repeat S1 against the starting build and the best simpler control.
-Run Immediate and Scheduled, cold and warm, one actor, the gate crowd
-and the 100-agent wall. Scale to 500 and 1,000 actors with shared and
-distinct requests where capacity permits. Report admission limits and
-queue delays separately from work per guide. Include a narrow
-opening, an open lane, an unreachable target and a physical deflection.
-Compare standalone guidance with Navigator, including the Gravitas barrier
-where physical resolution matters. Check accepted poses, action order,
-recovery and terminal outcomes. Never count a stopped actor as arrived.
+### Whole trip controls
 
-Use balanced launches and report dispersion, frame p95/p99 and worst
-frames, CPU per trip, guide points, distance, turns, setup and warm
-allocations, workspace and retained bytes. Explain conflicting results.
-Require a demonstrable benefit on the target workload without hiding
-costs in movement, memory or rare frames. Resolve regressions or obtain
-explicit acceptance before keeping them.
+Compare the [S1 build](#cold-wall) `eceafde2` with `f7201e7b`.
+This includes finalization, corner and authored-entry fixes and the
+bend search. Use the same pinned stack, Windows x64 Release and one
+logical processor. In the [swept wall fixture](#wall-clearance-for-s6)
+use the [Fast tuning](#check-the-actual-trips) and follow each order
+through exact arrival with 64 rays per request. Count
+accepted XZ distance, changes over one degree between successive
+nonzero steps and stationary frames outside acquisition waits.
+Time only simulation, with validation outside the clock. Alternate
+build order and discard the first trip in each process.
 
-Run the [repository gates](../../AGENTS.md#testing-workflow) and compare
-fixed-input replay on Windows and Linux in Release and ReleaseLean.
-Get independent review of the first shared change and the complete diff.
-Update guides, XML and [migration notes](../MIGRATION.md) for changed
-contracts, including whether hosts must rebuild or restart saved replays.
-Record decisions and rejected alternatives here, reconcile the trackers
-and give route recovery the winning guide behavior and trip baselines.
+| Cold Scheduled wall, 100 walkers | Start | Final | Final, zero rays |
+| --- | ---: | ---: | ---: |
+| First / last ready | 41 / 3,859 | 36 / 3,290 | 38 / 3,458 |
+| Last arrival | 6,023 | 4,749 | 5,313 |
+| Distance / turns | 20,233 / 37,388 | 16,528 / 14,799 | 19,667 / 17,424 |
+| Non-wait holds | 0 | 0 | 0 |
+| Thread cycles, billions | 38.77–39.54 | 32.40–32.67 | 35.32 |
+| Total frame time, s | 10.80–11.11 | 9.05–9.21 | 9.84 |
+| Frame p95 / p99, ms | 3.04–3.15 / 7.67–7.85 | 3.19–3.25 / 4.41–4.50 | 3.32 / 3.58 |
+| Worst frame, ms | 9.69–14.03 | 11.77–33.01 | 4.87 |
+| Setup / frame allocations, B | 94,252,344 / 3,544,128 | 94,250,528 / 1,124,680 | 94,252,336 / 3,543,088 |
+| Cached / still leased, B | 3,375,200 / 0 | 950,400 / 0 | 3,375,200 / 0 |
+
+Two launches per build, one for the zero-ray control. The shorter
+trip wins on CPU, distance and storage. Its p95 rose slightly and
+its maximum varied more than in S6. Zero rays still give a lower
+p99 here. No additional route buffer or workspace limit was needed.
+
+- A single walker arrived on frame 2,520 → 1,549 Immediate and
+  2,559 → 1,574 Scheduled. Cold trip cycles fell from 407 to 317
+  million and 410 to 331 million respectively. Repeating a cached
+  order allocated 632 B Immediate or 1,064 B Scheduled on either build.
+  Immediate p99 rose from 0.08 to 0.37 ms.
+- Issuing all 100 Immediate orders together took 39.96 → 33.49
+  billion cycles through arrival, with the last arrival on frame
+  2,522 → 1,673 and eight → two holds. The busiest frame still
+  took 4.12 s (previously 4.67 s). Use Scheduled for a bounded
+  burst. Single-walker and Immediate times are single-launch observations.
+- On the [64-walker gate](#gate-trips), the median of two launch
+  medians (three trips each) fell from 1,000 to 935 million cycles
+  Immediate and 1,021 to 939 million Scheduled with one ray. At
+  64 rays the corresponding figures were 1,296 → 1,088 and
+  1,253 → 1,126. All arrived. Immediate one-ray p99 still rose
+  from 3.82 to 6.46 ms and the 64-ray peak from 36.62 to 45.51 ms.
+  [#058 and #059](../benchmark-signal-hardening-backlog.md#active-signals)
+  own the crowd and corner checks. Keep the host's pacing choices.
+
+### First use cost
+
+In a fresh process with tiering off, frame 35 first reached the
+successful detour. Compare per-thread `JitInfo` deltas around that
+frame. Before S6, 102 methods compiled in 94–95 ms of 107–109 ms.
+After S6, 172 compiled in 133–140 ms of 137–145 ms. In a fresh
+world on the second run that frame took 3.65–3.67 ms with no
+compilation. Even on first use, time through the first ready guide
+fell from 406–410 to 382–397 ms in the S6 comparison.
+
+With default tiering, frame 35 went from about 91 to 54–55 ms.
+The worst frame varied and occurred elsewhere on one run. These
+are startup observations on this runtime. Exercise a representative
+detour in a disposable world if the host needs a smooth first frame.
+Keep warmup outside simulation and leave defaults alone.
+
+### Reuse and recovery
+
+Prime the same orders with `WarmCompatible`. Check the counters at
+first readiness and again at arrival. Both builds had 100 cache
+hits and zero builds by Scheduled frame 202. The original trip
+then started three builds and ended on frame 2,603. The final trip
+started one and ended on 1,797. Walker 9 waited at (47.51, 92.49)
+on frame 921, requested from that foot on 922 and started the build
+on 927. Walker 2 waited near (51.45, 94.47) on 1,004 and headed
+directly for the goal by 1,007. [R1](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r1--account-for-every-lost-route)
+owns the choice to keep or replace these guides.
+
+On the second trip in fresh worlds, Scheduled thread cycles fell
+from 24.09–24.91 to 18.89–19.15 billion. Both had two non-wait
+holds. Frame p99 rose from 4.35–4.43 to 5.96–6.21 ms and frame
+allocations from 187,376 to 219,504 B. Counting bytes only around
+`base.CheckVoxelOccupancy` in the benchmark Navigator showed
+80,256 → 151,704 B. Other frame work saved 39,320 B. Immediate
+cache hits also finished sooner (2,522 → 1,673) with 138,840 →
+199,344 B on a warm-only launch. Running a cold trip before priming
+the cache changed the latter to 121,160 B. Keep pool history fixed
+when comparing [occupancy growth](../benchmark-signal-hardening-backlog.md#trb-benchmark-060---occupancy-storage-on-cached-wall-trips).
+
+### More orders than slots
+
+Use a 12 × 12 rectangular Solid floor with a Jump-only wall at X 6
+through Z 10, radius ¼, no Jump or transitions, four rays and 500
+address credits. For order i take k = (317i + 613) mod 1,024.
+Decode low to high bits in groups of 2, 3, 2 and 3. Add them to
+(1, 1) and (7, 1) for start and goal in XZ. Repeat order zero for
+shared keys. Hold leases through the burst, check every step and
+exact cost, dispose and repeat in the same world.
+
+Defaults admitted eight of 1,000 held requests. For the scale run
+allow 1,000 tickets and cache entries, 1,001 active leases, 16 MiB
+each for cached and leased data and scheduler limits
+`8192,128,256,1024,64,64`. All guides had six points. Closing the
+gap gave `NoPath` on both builds for four orders at zero, four and
+64 rays in both modes. Check the last guide separately from travel.
+
+| Orders | Scheduled last lease, cold / repeat | Last standalone arrival, cold / repeat |
+| --- | ---: | ---: |
+| 500 shared | 40 / 40 | 132 / 132 |
+| 500 distinct | 359 / 63 | 504 / 166 |
+| 1,000 shared | 79 / 79 | 180 / 180 |
+| 1,000 distinct | 717 / 125 | 912 / 239 |
+
+With one endpoint credit per frame, even cached leases took 2,015
+frames shared or 2,000 distinct at 1,000. With 128 endpoint credits,
+raising operation credits from 64 to 1,024 cut that wait to 17 or
+16. Cold distinct orders stayed at 717. Measure the busiest frames
+before changing either allowance. Capacity and work limits are separate.
+
+For movement, run independent `NavSteering` sessions at 32 Hz, apply
+up to ¼ unit per frame and require arrival within 1/16. No mutual
+avoidance or physics in this test. All 500 and 1,000 moved on the
+first Immediate frame and arrived by frame 106. Neither mode had
+non-wait holds. Use the gate and swept wall above for crowd behavior.
+
+### Cost of a small detour
+
+Use the distinct 1,000-order burst above. Divide total submission,
+simulation and polling time by successful leases. Inspect and advance
+the returned guides outside timing. Two launches per build on the
+same pinned processor, following a 16-order warmup. Treat times as
+local observations. Each setup allocated 18,006,424 B.
+
+| Cold Scheduled | S1 start | Before S6 | Final |
+| --- | ---: | ---: | ---: |
+| µs per lease | 454–459 | 606–607 | 597–612 |
+| Last lease frame | 1,616 | 808 | 717 |
+| Points | 38,978 | 38,978 | 6,000 |
+| Burst bytes | 3,784,384 | 3,784,384 | 1,937,616 |
+| Last standalone arrival | 1,925 | 1,003 | 912 |
+
+The extra search CPU was already present before S6. In a separate
+standalone replay, cold Scheduled frames through arrival used
+3.87 → 4.27 → 4.02 billion cycles and 3,751,960 → 3,759,016 →
+1,912,752 B (one isolated launch per build). Immediate used
+3.17 → 3.70 → 3.72 billion cycles. With zero rays the final build
+matched the pre-S6 points, pose hash and arrival frame.
+
+To isolate the change, repeat the lease test at 1,000 orders only.
+Run builds in commit order and reverse order, once each, in a quiet
+window. Exclude overlapping launches from other projects. With four
+rays, `8ceae464` took 451–462 µs per lease, `121d7755` took 471–476
+and `aa93e00b` took 609–610. All three emitted the same points and
+finished on frame 808. The large jump coincides with #186's adjacent
+face checks. At zero rays all six versions took 369–382 µs. With
+four rays `9eb487a4` varied from 605 to 664 µs, `4f66a67b` took
+604–613 and `f7201e7b` took 583–586. Only the last build shortened
+the guides. On this small map, zero rays are a useful CPU control
+if the host can afford the extra storage and later arrival.
+[#059](../benchmark-signal-hardening-backlog.md#trb-benchmark-059---repeated-work-at-open-spatial-corners)
+owns the remaining cold cost.
+
+Repeated orders took about 6–7 µs per lease and 360,000 B per burst across
+all three builds. Immediate repeats allocated zero. Guide hashes
+matched across modes and cache states per build. All builds agreed
+on costs. The standalone pose hashes matched by order set, mode
+and cache state across launches.
+
+### Replay and handoff
+
+[Equal-cost detours](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationSurfaceAStarTests.Detours.cs)
+keep the same side in reverse authoring order. The
+[Gravitas trip](../../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Detour.Tests.cs)
+compares independent steering with installed steering through a
+physical stop, sideways displacement and arrival. Keep action
+boundaries, planar steps and Flow sampling with their existing owners.
+
+Windows and Linux matched on all 24 gate replays (A* at 0, 1, 4,
+64 and 1,024 rays plus Flow, Immediate and Scheduled, synchronized
+and staggered checks). The 4,749-frame wall matched checksums,
+readiness, waiting, scheduler work and acquisition counters across
+both platforms and profiles. Both [coverage gates](../../../AGENTS.md#testing-workflow)
+passed on each OS. Release ran 5,365 core and 274 adapter tests,
+ReleaseLean 5,123 and 251. The stock Windows Release readiness
+check and all five AStar100 recovery episodes passed, including
+rebake, profile replacement and restore on repeat.
+
+[Upgrade peers together](../../MIGRATION.md#replay-spatial-a-detours).
+There is no new public setting, dependency or save format.

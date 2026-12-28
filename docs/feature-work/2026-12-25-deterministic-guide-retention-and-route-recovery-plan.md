@@ -117,6 +117,13 @@ while steering has guidance. Keep initial direct travel, reacquisition
 and every step check. This diagnostic also removes opportunities to
 adopt a formation slot. Record those separately in R2.
 
+The [#058 replay](done/benchmark-signal-evidence.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption)
+separates timing from the decision to leave. On Immediate frame 17,
+spreading checks over 16 slots cut direct-heading attempts from 64 to
+four, but the last arrival moved from 172 to 176. Staying on the field
+left eight attempts and finished on 155. Compare the decision at the
+same recheck opportunities before varying cadence or lease lifetime.
+
 | Immediate Flow | Last arrival before | After | Staying on the guide |
 | --- | ---: | ---: | ---: |
 | Gate at Z = 5 | 156 | 172 | 155 |

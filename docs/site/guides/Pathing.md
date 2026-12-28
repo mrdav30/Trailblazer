@@ -480,7 +480,9 @@ operation limit won't help that queue. Try increasing `EdgeStepLimit` alone
 and measure both the last actor's wait and the cost of the busiest frames.
 Once node work fills the frame, more edges may buy no time. For crowds
 heading to one destination, also compare Flow when the origins can share
-a field.
+a field. If spikes repeat after spatial walkers have their guides,
+look at [periodic visibility checks](NavSteering.md#periodic-line-of-sight-rechecks)
+before adjusting search budgets.
 
 An active scheduled request holds the existing algorithm gate and graph lease.
 Synchronous acquisition of that algorithm can therefore return

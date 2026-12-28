@@ -4,6 +4,123 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
+
+**Decision, 2026-12-27.** Keep the default countdown. For a crowd
+that rechecks together, [assign stable slots](../../site/guides/NavSteering.md#periodic-line-of-sight-rechecks)
+before the order. This spreads repeated work while keeping the
+16-frame interval. It can change routes and does little for the
+first frame or for a crowd that already starts in waves.
+
+#### What changed during simplification
+
+- [Earlier release](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#why-the-one-ray-gate-costs-more)
+  moved the last Scheduled one-ray A* arrival from 217 to 185 against
+  `29cb4493` at 5–7% more trip cycles. Matching the adoption frames
+  restored the trajectory and put CPU within 0.3%. Earlier motion added
+  13,640 neighbor visits and 354 return checks. Zero weights reversed
+  the cost.
+- In the [open corner control](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control),
+  Scheduled A* at 64 rays moved the median arrival six frames earlier
+  but the last arrival 16 later, with 4.6% more cycles and 7,132 B more.
+  [#186](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+  then cut that trip's cycles by 12.5%. Immediate one-ray frame p99
+  rose from 3.82 to 6.33 ms as the direct count on frame 81 went from
+  18 to 40. Staggering brought p99 to 2.74 ms. Both Flow modes spent
+  fewer cycles overall but had slower tails.
+
+#### Reproduce the crowd
+
+Use the [gate replay](2026-12-22-movement-groups-and-local-steering-plan.md#gate-replay)
+with spatial Navigator, group 7, Fast and default weights on `ec882747`
+(runtime `f7201e7b`). Set the final query budget argument to 1 or 64
+for A* and 64 for Flow. Compare the default with
+`navigator.Steering!.ConfigurePathRechecks(16, i % 16)` for actor
+`i` in 0–63. Repeat with the opening moved from Z = 5 to 6, with
+start `63 - i` assigned to actor `i`, and with both changes. Keep
+actor IDs, submission, preparation and commit order fixed.
+
+Use a fresh world per trip, Windows x64 .NET 10 Release, pinned sibling
+sources, one logical processor, tiering and concurrent GC off. Alternate
+process order, discard a warmup per case and take the median of three
+trips in each of two launches, then the midpoint of those medians.
+Include submission in thread cycles and allocated bytes. Take nearest-rank
+p99 of complete frames from context simulation through the late step,
+ending on the last arrival. Keep diagnostics and swept wall checks in
+separate replays.
+
+| Original opening and starts | Frame p99, ms | Last arrival | Trip cycles, millions | Trip bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate A*, 1 | 6.86 → 2.33 | 156 → 156 | 944 → 961 | 235,712 → 234,488 |
+| Immediate A*, 64 | 4.71 → 2.97 | 147 → 155 | 1,086 → 1,116 | 158,048 → 154,888 |
+| Immediate Flow | 7.88 → 2.77 | 172 → 176 | 1,032 → 1,041 | 111,312 → 112,920 |
+| Scheduled A*, 1 | 2.57 → 2.31 | 184 → 186 | 943 → 974 | 268,832 → 266,248 |
+| Scheduled A*, 64 | 3.47 → 3.94 | 175 → 170 | 1,132 → 1,163 | 193,272 → 194,504 |
+| Scheduled Flow | 3.45 → 2.57 | 213 → 222 | 1,106 → 1,096 | 184,184 → 179,480 |
+
+All 12 Immediate comparisons improved median p99 in both launches.
+One phased Flow trip still had an 8.14 ms p99. One-ray A* went from
+7.18 / 6.54 to 2.34 / 2.32 ms on the original layout. Its first
+frame still took about 18 ms. At 64 rays the first frame still
+took about 46 ms, against 0.17 ms with
+Scheduled acquisition. Scheduled 64-ray A* had higher median p99 on
+three layouts, with overlapping repeats on reversed starts. With both
+changes p99 fell from 3.21 to 2.71 ms but arrival slipped from 188 to
+202. The one-ray trip on that layout finished on 210 instead of 250
+despite a higher p99. Check both measures.
+
+With the opening shifted and starts reversed, Scheduled Flow still
+had one walker moving at the 384-frame cutoff in every trial. Exclude
+both partial timings. A 1,024-frame replay confirmed all 64 arrived
+by 388 with the countdown and by 402 with slots.
+
+#### What runs together
+
+Count `TryGetDirectHeading`, actual `TraceDirect` calls for the goal
+and preferred slot separately, candidates returned to `ScanNeighbors`
+before filtering, and the second `CheckMotion` back toward the leg.
+Each arrow compares default and 16 slots on the original layout.
+
+| Immediate frame | Direct attempts | Goal traces | Slot traces | Candidates | Return checks | Frame, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A*, 1 ray, frame 81 | 57 → 4 | 53 → 4 | 40 → 0 | 3,276 → 3,180 | 11 → 6 | 6.54 → 2.03 |
+| Flow, frame 17 | 64 → 4 | 61 → 4 | 26 → 1 | 2,571 → 2,764 | 0 → 0 | 7.88 → 2.13 |
+
+[Staying on Flow](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
+while guided left eight attempts, six goal and three slot traces on
+frame 17, with the same 2,571 candidates. It removed opportunities to
+switch to a formation position. R2 owns that choice. In a separate
+control, 32 slots moved the last arrival to 155 and p99 to 2.44 ms
+but doubled the interval. With zero weights and default cadence,
+frame 17 still took 7.13 ms even with zero candidates.
+
+Repeating the six original unphased cases before the S6 bend search
+(`4f66a67b`) reproduced the same motion, direct traces, candidate
+counts and returns. The builder change did not create this burst.
+
+Across the full one-ray Scheduled A* trip, neighbor work matters more.
+With the countdown, walkers visited 378,490 candidates and made 1,208
+return checks.
+Inclusive instrumented times were about 146 ms for neighbor scans,
+5 ms for returns and 26 ms for direct headings. Treat these as
+attribution only. With slots, candidates rose to 392,982 and returns
+to 1,348. With zero weights, neither contributed and the default trip
+used 281 million cycles. Keep [registration identity](../feature-work-overview.md#deferred--evidence-gated)
+and [return clearance](#trb-benchmark-047---spatial-step-clearance)
+even when timing a cheaper scan.
+
+#### Geometry experiments
+
+In disposable builds, filter native level faces by ray target before
+computing traversal parameters, reuse the source state and prism across
+edges of one expansion, then try both together. Keep edge charges and
+overflow checks. In two launches of two measured trips per build,
+reversing build order, the combined variant moved Immediate A* frame
+81 from 6.60 to 6.42 ms and Flow frame 17 from 7.91 to 7.49 ms.
+One-ray A* trip cycles went from 940 to 957 million. Neither change
+showed a consistent trip win. Discard both. [#059](../benchmark-signal-hardening-backlog.md#trb-benchmark-059---repeated-work-at-open-spatial-corners)
+owns repeated work within one ray, including the first-frame control.
+
 ### TRB-Benchmark-048 - Reuse top-down clearance work across a dodge
 
 **Can the actor still get back to the waypoint?** A clear dodge can put

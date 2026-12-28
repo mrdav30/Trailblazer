@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-060`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-061`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,33 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
-
-### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
-
-**P2.** Against `29cb4493`, the [one-ray Scheduled gate](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#why-the-one-ray-gate-costs-more)
-finished on frame 185 instead of 217 but used 5–7% more median trip
-cycles. Matching all adoption frames restored the original trajectory
-and brought CPU within 0.3%. Earlier motion added 13,640 neighbor
-visits and 354 return checks. Zeroing local weights reversed the cost.
-
-Hold the faster release schedule fixed. Isolate [neighbor discovery](feature-work-overview.md#other-planned-work)
-from [return clearance](done/benchmark-signal-evidence.md#trb-benchmark-047---spatial-step-clearance)
-before and after changing the guide builder. Compare full trips with
-the opening shifted one cell and starts reversed. Preserve registration
-identity, swept clearance and recovery. Check frame tails as well as
-total cycles before changing any defaults. Use the [open corner control](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
-for current comparisons. At 64 rays Scheduled, the median arrival
-improved by six frames while the last arrival slipped by 16. Separate
-the extra 4.6% trip cycles and 7,132 B from the cost of individual
-rays. Check Immediate frame p99 as well.
-
-After [#186](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex),
-isolate frame 81 of Immediate A* at one ray. Frame p99 rose from 3.82
-to 6.33 ms as the direct count climbed from 18 to 40. Staggered
-rechecks brought it to 2.74 ms. At 64 rays Scheduled A* now uses
-12.5% fewer trip cycles. Flow p99 rose in both modes despite lower
-trip cycles. Compare the work on Immediate frame 17 against
-[keeping the field through the gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186).
 
 ### TRB-Benchmark-059 - Repeated work at open spatial corners
 
@@ -76,10 +49,11 @@ evidence. Keep the
 [axis control](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
 in the comparison.
 
-For both #058 and #059, use [the final gate and wall trips](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#whole-trip-controls)
-at `f7201e7b` as the new baseline. The wall now clears by frame
-4,749. Immediate still concentrates work on busy frames. Separate
-first-use compilation from repeated checks before timing a change.
+Use [the final gate and wall trips](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#whole-trip-controls)
+at `f7201e7b` as the baseline. The wall clears by frame 4,749.
+Separate compilation from repeated checks. [#058](done/benchmark-signal-evidence.md#geometry-experiments)
+found no consistent trip win from filtering faces earlier or sharing
+the source prism. Keep the default recheck cadence for comparisons.
 
 Include the [short wall](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#cost-of-a-small-detour).
 At 1,000 distinct cold Scheduled orders, average time per lease rose
@@ -110,6 +84,15 @@ scan order and retained memory bounds. Recheck complete trips.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
+
+**Resolved 2026-12-27 (P2).** [Stable recheck slots](done/benchmark-signal-evidence.md#trb-benchmark-058---crowded-gate-after-earlier-guide-adoption)
+reduced Immediate frame p99 on all 12 gate comparisons. One-ray A*
+dropped from 6.86 to 2.33 ms and Flow from 7.88 to 2.77 ms. Keep
+phasing opt-in. Scheduled A* at 64 rays often had higher p99 and routes
+can change. Reopen if periodic spikes persist with balanced slots
+or a cheaper check preserves the same trips and recovery.
 
 ### TRB-Benchmark-057 - Wall guard rejects clear corner passes
 

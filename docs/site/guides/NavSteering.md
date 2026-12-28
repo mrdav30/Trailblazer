@@ -586,12 +586,20 @@ steps bring its threshold back to zero.
 
 ## Periodic Line-Of-Sight Rechecks
 
-If a crowd starts moving together, its periodic visibility checks can all fall
-on the same frame. Give each actor a stable slot to spread that work. For
-example, 64 actors numbered 0 through 63 can share 16 slots. During
-uninterrupted travel, four actors recheck per frame and each actor still
-rechecks every 16 frames. Increasing the interval instead would delay discovery
-of a route change.
+Look at **which frames are slow** when a crowd of spatial walkers takes
+the same order. Orders with an `ArrivalRadius` skip periodic direct checks.
+
+- **The first frame.** Try [Scheduled acquisition](Pathing.md#spreading-acquisition-across-fixed-frames)
+  to spread guide building. A recheck phase cannot move the initial check.
+- **Every 16 frames during travel.** Walkers that set off together can all
+  look for shortcuts at once. Give them stable slots before issuing the order.
+  With 64 walkers numbered 0 through 63 and 16 slots, four are due per frame
+  during uninterrupted travel. Each still checks every 16 frames.
+
+Compare frame p99, the slowest frame and the last arrival on the same orders.
+Scheduled walkers may already start far enough apart. Changing when a walker
+spots a shortcut or a clear formation position can change its route and when
+the crowd arrives. Use the same configuration on every peer.
 
 `ConfigurePathRechecks(int intervalFrames, int? phase = null)` replaces the
 complete periodic-recheck configuration atomically. `PathRecheckCooldownFrames`

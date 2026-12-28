@@ -179,7 +179,8 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
 
     internal NavigationTraversalEdgeAdvanceStatus AdvanceOne(
         NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies,
-        ref int edgeStepRemaining, ref int connectionStepRemaining, ref int lookupRemaining)
+        ref int edgeStepRemaining, ref int connectionStepRemaining, ref int lookupRemaining,
+        NavigationVolumeEdgeCache? volumeEdges = null)
     {
         ChronicleGuard.ThrowIfNull(meter, nameof(meter));
         ChronicleGuard.ThrowIfNull(dependencies, nameof(dependencies));
@@ -238,7 +239,8 @@ internal struct NavigationIncomingTraversalEdgeEnumerator
                 dependencies,
                 ref edgeStepRemaining,
                 ref connectionStepRemaining,
-                ref lookupRemaining);
+                ref lookupRemaining,
+                volumeEdges: volumeEdges);
             if (Outgoing.RequiresWorldStamp)
                 RequiresWorldStamp = true;
             if (status == NavigationTraversalEdgeAdvanceStatus.Complete)

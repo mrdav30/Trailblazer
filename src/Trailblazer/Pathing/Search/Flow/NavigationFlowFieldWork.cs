@@ -172,7 +172,8 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                         _workspace.EndpointWorkspace.Dependencies,
                         ref edgeRemaining,
                         ref connectionRemaining,
-                        ref lookupRemaining);
+                        ref lookupRemaining,
+                        _workspace.VolumeEdges);
                     CaptureWorldDependency(_workspace.Incoming.RequiresWorldStamp);
                 }
                 else

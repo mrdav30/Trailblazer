@@ -221,7 +221,8 @@ internal struct NavigationTraversalEdgeEnumerator
 
     internal NavigationTraversalEdgeAdvanceStatus AdvanceOne(
         NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies,
-        ref int edgeStepRemaining, ref int connectionStepRemaining, ref int lookupRemaining, bool volumeMotion = false)
+        ref int edgeStepRemaining, ref int connectionStepRemaining, ref int lookupRemaining, bool volumeMotion = false,
+        NavigationVolumeEdgeCache? volumeEdges = null)
     {
         ChronicleGuard.ThrowIfNull(meter, nameof(meter));
         ChronicleGuard.ThrowIfNull(dependencies, nameof(dependencies));
@@ -239,7 +240,7 @@ internal struct NavigationTraversalEdgeEnumerator
         if (_source.Medium == TraversalMedium.Gas
             || _source.Medium == TraversalMedium.Liquid)
         {
-            return AdvanceVolume(meter, dependencies, ref edgeStepRemaining, ref lookupRemaining, volumeMotion);
+            return AdvanceVolume(meter, dependencies, ref edgeStepRemaining, ref lookupRemaining, volumeMotion, volumeEdges);
         }
         if (_surfaceRouteActive)
         {
@@ -308,7 +309,7 @@ internal struct NavigationTraversalEdgeEnumerator
         NavigationWorkMeter meter,
         NavigationDependencyWorkspace dependencies,
         ref int edgeStepRemaining,
-        ref int lookupRemaining, bool volumeMotion)
+        ref int lookupRemaining, bool volumeMotion, NavigationVolumeEdgeCache? volumeEdges)
     {
         while (TrySelectNextVolumeCandidate(
             out int directionOrdinal,
@@ -342,15 +343,8 @@ internal struct NavigationTraversalEdgeEnumerator
             }
             _volumeEdgeOrdinal++;
             int lookupBefore = meter.LookupProbes;
-            NavigationVolumeEdgeStatus status = _volumeEvaluator.Evaluate(
-                _source,
-                target,
-                isPrimary,
-                seam,
-                hasSeam,
-                meter,
-                dependencies,
-                out Fixed64 cost, volumeMotion);
+            NavigationVolumeEdgeStatus status = EvaluateVolumeCandidate(
+                target, isPrimary, seam, hasSeam, meter, dependencies, volumeMotion, volumeEdges, out Fixed64 cost);
             NavigationAcquisitionSlice.ConsumeAtomicLookups(ref lookupRemaining, meter, lookupBefore);
             if (status == NavigationVolumeEdgeStatus.BudgetExceeded)
                 return NavigationTraversalEdgeAdvanceStatus.BudgetExceeded;
@@ -373,6 +367,35 @@ internal struct NavigationTraversalEdgeEnumerator
         }
         _baseComplete = true;
         return AdvanceTransition(meter, dependencies, ref edgeStepRemaining, ref lookupRemaining);
+    }
+
+    private NavigationVolumeEdgeStatus EvaluateVolumeCandidate(
+        NavigationMediumStateRef target, bool isPrimary, NavigationAutomaticSeamRef seam, bool hasSeam,
+        NavigationWorkMeter meter, NavigationDependencyWorkspace dependencies, bool volumeMotion,
+        NavigationVolumeEdgeCache? volumeEdges, out Fixed64 cost)
+    {
+        if (volumeEdges == null)
+            return _volumeEvaluator.Evaluate(_source, target, isPrimary, seam, hasSeam,
+                meter, dependencies, out cost, volumeMotion);
+
+        System.Diagnostics.Debug.Assert(!volumeMotion);
+        // Only reverse Flow expansion repeats these centered edges. Its dependency
+        // set grows monotonically and the caller checks world changes across every slice.
+        if (volumeEdges.TryReplay(_source, _volumeEdgeOrdinal, meter, out var status, out cost))
+            return status;
+
+        long unions = meter.VolumeUnionChecks;
+        int lookups = meter.LookupProbes;
+        int covered = meter.CoveredVoxelIntervals;
+        status = _volumeEvaluator.Evaluate(_source, target, isPrimary, seam, hasSeam,
+            meter, dependencies, out cost);
+        if (meter.VolumeUnionChecks != unions
+            && status is NavigationVolumeEdgeStatus.Passable or NavigationVolumeEdgeStatus.Impassable)
+        {
+            volumeEdges.Remember(_source, _volumeEdgeOrdinal, status, cost,
+                meter.LookupProbes - lookups, meter.CoveredVoxelIntervals - covered);
+        }
+        return status;
     }
 
     private NavigationTraversalEdgeAdvanceStatus AdvanceTransition(

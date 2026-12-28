@@ -377,6 +377,109 @@ public sealed class NavigationVolumeEdgeTests
         meter.CoveredVoxelIntervals.Should().BeGreaterThan(0);
     }
 
+    [Theory]
+    [InlineData(TraversalMedium.Gas)]
+    [InlineData(TraversalMedium.Liquid)]
+    public void FlowRescan_ShouldPreserveDiagonalCostAndPartialDebitsUntilWorkspaceReset(TraversalMedium medium)
+    {
+        TraversalMedia media = NavigationCell.ToMedia(medium);
+        NavigationCell open = Cell(media);
+        NavigationCell restricted = Cell(media, requiredCapabilities: TraversalCapability.Fly);
+        using var context = CreateContext(new[]
+        {
+            (default(VoxelIndex), open), (new VoxelIndex(1, 0, 0), restricted),
+            (new VoxelIndex(0, 0, 1), restricted), (new VoxelIndex(1, 0, 1), Cell(media, enterCost: (Fixed64)7))
+        });
+        using var lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var source = new NavigationMediumStateRef(Resolve(lease.Graph, default), medium);
+        var workspace = new NavigationFlowFieldWorkspace(1, 8, 8, 4, 16, 0);
+        var profile = Profile(media, TraversalCapability.Fly);
+        var cache = workspace.VolumeEdges!;
+
+        // Two faces precede the diagonal. Give each resumption one edge and one lookup.
+        (NavigationTraversalEdgeAdvanceStatus Status, Fixed64 Cost, int Edges, int Lookups,
+            int Covered, long Unions, int SliceLeft) Scan(NavigationWorkBudget budget, NavigationVolumeEdgeCache? reuse)
+        {
+            var meter = new NavigationWorkMeter(budget);
+            var dispatcher = new NavigationTraversalEdgeEnumerator(context.World, lease.Graph, source,
+                profile, Policy, workspace.RayWorkspace, allowTransitions: false, emittedSurfaceOrdinal: -1);
+            NavigationTraversalEdgeAdvanceStatus status = default;
+            int lookups = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                int edges = 1, connections = 0;
+                lookups = 1;
+                status = dispatcher.AdvanceOne(meter, workspace.EndpointWorkspace.Dependencies,
+                    ref edges, ref connections, ref lookups, volumeEdges: reuse);
+            }
+            return (status, dispatcher.CurrentCost, meter.EvaluatedEdges, meter.LookupProbes,
+                meter.CoveredVoxelIntervals, meter.VolumeUnionChecks, lookups);
+        }
+
+        var first = Scan(Budget(), cache);
+        first.Status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Edge);
+        first.Cost.Should().BeGreaterThan((Fixed64)7);
+        first.Unions.Should().Be(1);
+        first.SliceLeft.Should().Be(0);
+        const int diagonal = 2;
+        cache.TryReplay(source, diagonal, new NavigationWorkMeter(Budget()), out var status, out var cost)
+            .Should().BeTrue();
+        status.Should().Be(NavigationVolumeEdgeStatus.Passable);
+        cost.Should().Be(first.Cost);
+
+        foreach (var budget in new[]
+        {
+            Budget(maxLookupProbes: first.Lookups - 1),
+            Budget(maxCoveredVoxelIntervals: first.Covered - 1)
+        })
+        {
+            var fresh = Scan(budget, null);
+            fresh.Status.Should().Be(NavigationTraversalEdgeAdvanceStatus.BudgetExceeded);
+            Scan(budget, cache).Should().Be(fresh);
+        }
+        Scan(Budget(maxLookupProbes: first.Lookups, maxCoveredVoxelIntervals: first.Covered), cache)
+            .Should().Be(first);
+
+        // A different profile cannot cross the two restricted witnesses.
+        workspace.Reset();
+        profile = Profile(media);
+        var blocked = Scan(Budget(), cache);
+        blocked.Status.Should().Be(NavigationTraversalEdgeAdvanceStatus.Complete);
+        cache.TryReplay(source, diagonal, new NavigationWorkMeter(Budget()), out status, out _).Should().BeTrue();
+        status.Should().Be(NavigationVolumeEdgeStatus.Impassable);
+        Scan(Budget(), cache).Should().Be(blocked);
+    }
+
+    [Fact]
+    public void FlowWorkspace_ShouldKeepCollidingStatesDistinctAcrossEvictionAndSlicedReset()
+    {
+        var workspace = new NavigationFlowFieldWorkspace(1, 8, 8, 4, 16, 0);
+        var cache = workspace.VolumeEdges!;
+        var meter = new NavigationWorkMeter(Budget());
+        var source = new NavigationMediumStateRef(new NavigationNodeRef(0, 0), TraversalMedium.Gas);
+        var other = new NavigationMediumStateRef(source.Node, TraversalMedium.Liquid);
+        // A four-node lane has one four-way bucket. A fifth edge evicts only the oldest.
+        for (int i = 0; i < 5; i++)
+            cache.Remember(source, i, NavigationVolumeEdgeStatus.Passable, (Fixed64)i, 1, 1);
+        cache.TryReplay(source, 0, meter, out _, out _).Should().BeFalse();
+        cache.TryReplay(other, 1, meter, out _, out _).Should().BeFalse();
+        meter.VolumeUnionChecks.Should().Be(0);
+        cache.TryReplay(source, 1, meter, out _, out var cost).Should().BeTrue();
+        cost.Should().Be(Fixed64.One);
+
+        workspace.TryGetOrAdd(source, out int first, out _).Should().BeTrue();
+        workspace.TryGetOrAdd(other, out _, out _).Should().BeTrue();
+        int nodes = 1;
+        workspace.AdvanceResetSearch(ref nodes).Should().BeFalse();
+        workspace.TryGetSlot(source, out int retained).Should().BeTrue();
+        retained.Should().Be(first);
+        workspace.TryGetSlot(other, out _).Should().BeFalse();
+        nodes = 1;
+        workspace.AdvanceResetSearch(ref nodes).Should().BeTrue();
+        workspace.TryGetSlot(source, out _).Should().BeFalse();
+        cache.TryReplay(source, 1, meter, out _, out _).Should().BeFalse();
+    }
+
     [Fact]
     public void Dispatcher_ShouldCeilRectangularThreeAxisShortcutCost()
     {
@@ -2074,8 +2177,9 @@ public sealed class NavigationVolumeEdgeTests
 
     private static NavigationWorkBudget Budget(
         int maxEvaluatedEdges = 64,
-        int maxCoveredVoxelIntervals = 64) => new(
-        maxLookupProbes: 64,
+        int maxCoveredVoxelIntervals = 64,
+        int maxLookupProbes = 64) => new(
+        maxLookupProbes,
         maxEndpointCandidates: 0,
         maxExpandedNodes: 0,
         maxEvaluatedEdges,

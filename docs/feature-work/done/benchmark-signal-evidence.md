@@ -4,6 +4,100 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-064 - Repeated volume traces within one Flow build
+
+**Why it repeated.** [Reverse Flow expansion](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationIncomingTraversalEdgeEnumerator.cs)
+checks a predecessor by walking its outgoing edges in order. Several
+destinations can visit the same source and repeat the same prefix.
+In each [generated sector trip](#trb-benchmark-063---generated-sector-replay-spends-minutes-crossing-two-seams),
+20,286 search traces covered 7,493 distinct directed candidates.
+Of the 12,793 repeats, 12,711 were blocked and 82 were passable.
+The other 36 traces were endpoint checks.
+
+**Decision.** Keep the first completed pass or rejection in a
+[bounded table](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeEdgeCache.cs)
+for this build. The source map, slot, medium and outgoing ordinal
+identify the candidate on the pinned graph. The same build retains
+the dependency pages, including missing cells. The world stamp still
+guards each slice. A hit charges the original work. If either budget
+is short, tracing again preserves the first failure and partial charges.
+Eviction just means tracing again. No proof follows a lease or survives
+workspace reset.
+
+A disposable variant checked only the requested target while retaining
+edge counts and ordinals. That cut traces to 1,434 per trip, but also
+cut lookups from 21,597 to 1,583 and covered addresses from 2,781,675
+to 198,996. It skipped evidence for earlier candidates and could change
+failures, invalidation and the publication frame. Revisit direct selection
+only with a way to preserve those contracts or an explicit change to them.
+
+**Reproduce.** Compare `e8af187e` with this change on Windows x64,
+.NET 10 Release, pinned sibling sources, `UseLocalLsfStack=true`,
+tiered compilation and concurrent GC off. Use the #063 sector test
+and stage counters in baseline, candidate, candidate, baseline order.
+Separately log each search union by directed source, ordinal, target
+and result. Compare with the meter before counting transitions.
+Each build still reported 55 expanded nodes, 21,684 edges, 20,322
+unions and the original lookup and address counts.
+
+| Stage | Baseline seconds | Revised seconds | Physical traces (before / after) |
+| --- | ---: | ---: | ---: |
+| Eight Flow acquisitions | 21.94 / 21.67 | 8.50 / 8.51 | 162,576 / 60,232 |
+| Reload and reacquisition | 3.35 / 3.39 | 1.73 / 1.72 | 23,912 / 11,119 |
+| Entire replay including A*, sampling and Navigator | 31.91 / 31.70 | 16.84 / 16.93 | 220,111 / 104,974 |
+
+Flow acquisition used 30.0 billion thread cycles, down from 76.0-76.5
+billion. Each trip still sampled the route with 1,333 traces.
+
+**Complete frames.** In a separate run without trace counters, replace
+the eight immediate Flow requests with `Guides.Schedule`, use
+`NavigationSchedulingSettings.Default` and time each `Simulate` through
+`LateSimulate` until the request completes. Take the field and run
+the same route assertions. All eight published on frame 120 in both
+builds. Across 960 frames, total time fell from 21.59 to 8.56 seconds,
+p95 from 55.82 to 25.23 ms and p99 from 72.82 to 51.46 ms. Allocation
+counts matched frame by frame (1,253,376 B total). An individual
+256-edge slice can still contain many first visits to expensive cells.
+
+**Storage and controls.** Only the [hash index](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWorkspace.cs)
+needs spare buckets. Packing records by insertion order saved 1,441,408 B
+of setup across eight default lanes, including the four-way tables
+with 4,096 entries each. In an offline replay, one slot per bucket
+missed 372-424 repeats at the same total size. Four slots caught all
+repeats on this fixture. Other maps may evict more entries.
+
+Repeat the [64-walker gate](#reproduce-the-crowd) with Flow, original
+starts and order, default weights and 64 rays. All walkers arrived by
+frame 177 Immediate and 218 Scheduled with identical replay signatures
+and matching frame allocations. Four launches per build in ABBA then
+BAAB order, one logical processor and three warm trips per launch
+gave overlapping cycle ranges in both modes.
+
+**Smaller fields.** Run [NavigationVolumeRoutingBenchmarks](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationVolumeRoutingBenchmarks.cs)
+with the same launch order and processor settings. Call `Setup`,
+warm one batch, take the median of three batches, then call `Cleanup`.
+Use two queries per rectangular batch, 100 for DuckFlow and 5,000 for
+the warm hit. These are medians across launches per operation. Every
+preflight passed and the reported work, dependency counts, payload
+sizes and signals matched.
+
+| Case | Baseline µs | Revised µs | Thread cycles | Bytes in either build |
+| --- | ---: | ---: | ---: | ---: |
+| RectOpen3DFlow | 325,402 | 94,995 | -70.8% | 5,744 |
+| RectObstructed3DFlow | 180,726 | 45,217 | -74.7% | 4,832 |
+| DuckFlow | 89.60 | 90.09 | +0.55% | 1,256 |
+| WarmFlowCacheHit | 411.25 | 414.31 | <0.01% change | 0 |
+
+The two-cell DuckFlow control has no repeated unions to save. Twelve
+fresh launches per build with five batches of 500 still showed +0.52%
+cycles. To isolate process variation, load both builds in separate
+assembly contexts, reverse load order across eight launches and alternate
+execution for eight batches of 300 after four warmups. Median paired
+differences were +0.27% with tiering off and -0.09% with it on. Two
+copies of the baseline ranged from -0.56% to +0.91% with tiering off.
+The small difference remains inconclusive. Recheck on a larger
+transition-heavy field if it shows up in complete host frames.
+
 ### TRB-Benchmark-063 - Generated sector replay spends minutes crossing two seams
 
 **Cause.** The [generated sector example](../../../tests/Trailblazer.Tests/Pathing/Graph/GeneratedGridNavigationTests.cs)

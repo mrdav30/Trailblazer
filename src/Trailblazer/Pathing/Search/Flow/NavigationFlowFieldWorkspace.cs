@@ -15,12 +15,10 @@ internal sealed class NavigationFlowFieldWorkspace
 {
     private readonly NavigationMediumStateRef[] _keys;
     private readonly NavigationFlowFieldSearchNode[] _records;
-    private readonly long[] _stamps;
-    private readonly int[] _activeSlots;
+    private readonly int[] _buckets;
+    private readonly int[] _activeBuckets;
     private readonly int _mask;
-    private readonly int _nodeCapacity;
     private int _nodeCount;
-    private long _generation = 1;
 
     internal NavigationFlowFieldWorkspace(
         int mapCapacity,
@@ -41,14 +39,16 @@ internal sealed class NavigationFlowFieldWorkspace
         int required = checked(Math.Max(1, nodeCapacity * 2));
         while (tableSize < required)
             tableSize = checked(tableSize * 2);
-        _keys = new NavigationMediumStateRef[tableSize];
-        _records = new NavigationFlowFieldSearchNode[tableSize];
-        _stamps = new long[tableSize];
-        _activeSlots = nodeCapacity == 0 ? Array.Empty<int>() : new int[nodeCapacity];
+        // Only the hash index needs spare buckets. Dense node slots keep
+        // heap reads direct and leave room for bounded volume evidence.
+        _keys = Allocate<NavigationMediumStateRef>(nodeCapacity);
+        _records = Allocate<NavigationFlowFieldSearchNode>(nodeCapacity);
+        _buckets = new int[tableSize];
+        VolumeEdges = NavigationVolumeEdgeCache.Create(tableSize / 2);
+        _activeBuckets = Allocate<int>(nodeCapacity);
         _mask = tableSize - 1;
-        _nodeCapacity = nodeCapacity;
-        HeapSlots = nodeCapacity == 0 ? Array.Empty<int>() : new int[nodeCapacity];
-        SettledSlots = nodeCapacity == 0 ? Array.Empty<int>() : new int[nodeCapacity];
+        HeapSlots = Allocate<int>(nodeCapacity);
+        SettledSlots = Allocate<int>(nodeCapacity);
         EndpointWorkspace = new NavigationEndpointWorkspace(
             mapCapacity,
             dependencyPageCapacity,
@@ -61,6 +61,8 @@ internal sealed class NavigationFlowFieldWorkspace
             rayCoveredAddressCapacity,
             rayTraceIntervalCapacity);
     }
+
+    private static T[] Allocate<T>(int count) => count == 0 ? Array.Empty<T>() : new T[count];
 
     // Keep the large cursor only on lanes used for spatial traversal.
     private StrongBox<NavigationIncomingTraversalEdgeEnumerator>? _incoming;
@@ -79,11 +81,13 @@ internal sealed class NavigationFlowFieldWorkspace
 
     internal NavigationRayWorkspace RayWorkspace { get; }
 
+    internal NavigationVolumeEdgeCache? VolumeEdges { get; }
+
     internal int[] HeapSlots { get; }
 
     internal int[] SettledSlots { get; }
 
-    internal int NodeCapacity => _nodeCapacity;
+    internal int NodeCapacity => _keys.Length;
 
     internal int DependencyPageCapacity => DependencyPages.Length;
 
@@ -118,36 +122,34 @@ internal sealed class NavigationFlowFieldWorkspace
     /// <summary>Releases prior search records within the supplied node slice.</summary>
     internal bool AdvanceResetSearch(ref int nodeRemaining)
     {
+        // Newest first keeps probe chains intact between reset slices.
         while (_nodeCount > 0 && nodeRemaining > 0)
         {
-            int ordinal = --_nodeCount;
-            int slot = _activeSlots[ordinal];
+            int slot = --_nodeCount;
+            _buckets[_activeBuckets[slot]] = 0;
             _keys[slot] = default;
             _records[slot] = default;
-            _activeSlots[ordinal] = 0;
             nodeRemaining--;
         }
         if (_nodeCount > 0)
             return false;
-        unchecked
-        {
-            _generation++;
-        }
+        VolumeEdges?.Reset();
         HeapCount = 0;
         SettledCount = 0;
         return true;
     }
 
-    internal bool TryGetSlot(NavigationMediumStateRef node, out int slot)
+    internal bool TryGetSlot(NavigationMediumStateRef node, out int slot) =>
+        TryGetSlot(node, out slot, out _);
+
+    private bool TryGetSlot(NavigationMediumStateRef node, out int slot, out int bucket)
     {
-        slot = node.GetHashCode() & _mask;
-        while (_stamps[slot] == _generation)
-        {
-            if (_keys[slot].Equals(node))
-                return true;
-            slot = (slot + 1) & _mask;
-        }
-        return false;
+        // Zero marks an empty bucket. At most half of the table is occupied.
+        bucket = node.GetHashCode() & _mask;
+        while (_buckets[bucket] != 0 && !_keys[_buckets[bucket] - 1].Equals(node))
+            bucket = (bucket + 1) & _mask;
+        slot = _buckets[bucket] - 1;
+        return slot >= 0;
     }
 
     internal bool TryGetOrAdd(
@@ -155,20 +157,20 @@ internal sealed class NavigationFlowFieldWorkspace
         out int slot,
         out bool added)
     {
-        if (TryGetSlot(node, out slot))
+        if (TryGetSlot(node, out slot, out int bucket))
         {
             added = false;
             return true;
         }
-        if (_nodeCount >= _nodeCapacity)
+        if (_nodeCount >= _keys.Length)
         {
             added = false;
             return false;
         }
+        slot = _nodeCount++;
         _keys[slot] = node;
-        _records[slot] = default;
-        _stamps[slot] = _generation;
-        _activeSlots[_nodeCount++] = slot;
+        _buckets[bucket] = slot + 1;
+        _activeBuckets[slot] = bucket;
         added = true;
         return true;
     }

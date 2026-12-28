@@ -22,23 +22,19 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-064 - Repeated volume traces within one Flow build
-
-**Open (P2).** In [the generated sector replay](done/benchmark-signal-evidence.md#trb-benchmark-063---generated-sector-replay-spends-minutes-crossing-two-seams),
-each direction needs 20,322 body traces for 7,529 distinct ordered
-foot pairs. The eight Flow acquisitions still dominate after #063.
-[Incoming traversal](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationIncomingTraversalEdgeEnumerator.cs)
-rescans outgoing edges to find each predecessor.
-
-Count exact directed state repeats and compare a direct edge check with
-bounded reuse inside a single build. Matching feet alone cannot prove
-reuse. Preserve edge order, dependencies, partial failures, publication
-checks, query charges and scheduled work. Measure retained storage and
-complete frames before adopting either approach.
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-064 - Repeated volume traces within one Flow build
+
+**Resolved locally (P2).** [Reusing directed checks](done/benchmark-signal-evidence.md#trb-benchmark-064---repeated-volume-traces-within-one-flow-build)
+removed all 12,793 repeats per generated field. Eight acquisitions took
+8.5 s instead of 21.7-21.9 s with unchanged charges and Scheduled
+publication frames. Reopen if collisions leave substantial repeated
+work on a representative volume or a hit changes a budget boundary.
 
 ### TRB-Benchmark-063 - Generated sector replay spends minutes crossing two seams
 
@@ -47,7 +43,7 @@ can reuse the candidate pass inside one rectangular grid and establish
 strict contact at either endpoint. The replay used about three quarters
 fewer CPU cycles with identical work counts. Reopen if a contained
 sweep again walks every neighboring prism or changes sparse evidence.
-Track repeated Flow work in #064.
+See [#064](#trb-benchmark-064---repeated-volume-traces-within-one-flow-build) for Flow reuse.
 
 ### TRB-Benchmark-062 - Finalization overflow checks walk huge heaps
 

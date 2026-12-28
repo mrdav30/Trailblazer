@@ -22,7 +22,7 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Review [open corner checks and cached wall occupancy](benchmark-signal-hardening-backlog.md#active-signals)
+Review [occupancy storage on cached wall trips](benchmark-signal-hardening-backlog.md#active-signals)
 with the new guides. Next, [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
 will measure when leaving a guide helps, how to rejoin it after a detour
 and when to repair a popular route after a published change.

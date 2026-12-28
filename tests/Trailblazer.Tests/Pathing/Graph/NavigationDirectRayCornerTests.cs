@@ -156,6 +156,31 @@ public sealed partial class NavigationDirectRayTests
         }
     }
 
+    [Fact]
+    public void ExactCorner_ShouldChargeBothSideCellsEvenWhenTheyShareTheSameVertex()
+    {
+        using var scene = new Scene();
+        var start = scene.Start + new Vector3d(1, 0, 1);
+        var end = scene.Start + new Vector3d(2, 0, 2);
+        var query = CornerQuery(start, end, Fixed64.Quarter);
+        var ray = new NavigationRayWork(new NavigationRayWorkspace(1, 32, 32, 256, 256));
+        // Both singleton intervals enter with the diagonal. Even a partial
+        // shoulder budget must stop at the same lookup on either approach.
+        foreach (var (from, to) in new[] { (start, end), (end, start) })
+        {
+            for (int probes = 11; probes <= 20; probes++)
+            {
+                var meter = new NavigationWorkMeter(new NavigationWorkBudget(
+                    probes, 16, 16, 12, 0, 0, 0, 0, 4, 256, 1));
+                ray.Begin(new NavigationRayRequest(scene.Context.World, scene.Context.Pathing.NavigationGraphStore,
+                    scene.Graph, query.Agent, Scene.Policy, TraversalMedium.Solid, from, to, NavigationRayEndpointAllowance.DirectStart));
+                ray.Advance(meter).Should().Be(probes == 20 ? NavigationRayStatus.Success : NavigationRayStatus.BudgetExceeded);
+                meter.LookupProbes.Should().Be(probes);
+            }
+            ray.Result.TraversalCost.Should().Be(Fixed64.Two);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

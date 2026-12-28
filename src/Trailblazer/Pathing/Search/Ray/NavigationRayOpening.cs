@@ -17,5 +17,7 @@ internal enum NavigationRayOpening : byte
     NearEnd = 4,
     NearBoth = NearStart | NearEnd,
     // Face-relative materialization is independent of shoulder clearance.
-    ShortLeg = 8
+    ShortLeg = 8,
+    // This incoming face proved all four cells, including the opposite side.
+    ProvedCorner = ExactCorner | 16
 }

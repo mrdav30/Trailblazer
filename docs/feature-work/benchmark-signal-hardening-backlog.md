@@ -22,47 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-059 - Repeated work at open spatial corners
-
-**P2.** After [#185](done/issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
-on `8ceae464`, a successful 45-corner spatial ray takes 1.24 ms.
-It visits 136 trace intervals, charges 1,120 lookups and evaluates
-540 edges. An exact step costs 24.9 µs against 17.2–17.6 µs for
-adjacent successful steps. All warm probes allocated 0 B. The old
-rejection stopped at the first corner. The [100-walker wall](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
-hit the lookup ceiling on 31 more frames despite identical motion.
-
-Profile [corner detection](../../src/Trailblazer/Pathing/Search/Ray/NavigationRayWork.Corners.cs),
-target scans and full sweeps separately. Test retaining the winning
-portal endpoint in the existing marker and sharing identical work
-within one crossing. Preserve exact ordering, metering, dependencies
-and the 48-byte record. Compare matched successful steps, failed rays
-and complete gate and wall trips.
-
-Use [#186](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
-to separate rays that now continue from repeated checks along one
-ray. Even after combining the vertex and leg checks, the wall took
-177 more frames to finish acquisition. Immediate gate frame one at
-64 rays rose from 35.49 to 45.26 ms for the same 56 completed queries.
-Count repeated probes of the same incident cells before retaining any
-evidence. Keep the
-[axis control](done/issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails)
-in the comparison.
-
-Use [the final gate and wall trips](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#whole-trip-controls)
-at `f7201e7b` as the baseline. The wall clears by frame 4,749.
-Separate compilation from repeated checks. [#058](done/benchmark-signal-evidence.md#geometry-experiments)
-found no consistent trip win from filtering faces earlier or sharing
-the source prism. Keep the default recheck cadence for comparisons.
-
-Include the [short wall](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#cost-of-a-small-detour).
-At 1,000 distinct cold Scheduled orders, average time per lease rose
-from 454–459 µs at S1 to 606–607 µs before the bend search.
-At four rays, #186 alone moved the short wall from 471–476 to
-609–610 µs with identical points and readiness. At zero rays both
-builds stayed within 371–380 µs. Count how far each unsuccessful
-ray continues and how often it checks the same faces.
-
 ### TRB-Benchmark-060 - Occupancy storage on cached wall trips
 
 **P2.** Replay the [100 cached wall orders](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#reuse-and-recovery)
@@ -84,6 +43,14 @@ scan order and retained memory bounds. Recheck complete trips.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-059 - Repeated work at open spatial corners
+
+**Resolved locally (P2).** [The 45-corner ray](done/benchmark-signal-evidence.md#trb-benchmark-059---repeated-work-at-open-spatial-corners)
+used 25% fewer cycles with GridForge's point-footprint shortcut and
+Trailblazer's face filtering, tied target search and four-cell reuse.
+Charges and routes matched. Reopen if repeated faces dominate a matched
+trip or a new topology can reuse the same proof without extra storage.
 
 ### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
 

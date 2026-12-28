@@ -4,6 +4,113 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-059 - Repeated work at open spatial corners
+
+**Decision.** Keep the directed crossing, height, clearance and metering
+rules. Skip reverse and parallel native rectangular faces after charging
+the edge and portal. Start a shared-face target search at the source's
+first entry tie. The diagonal can sort **before** either side cell.
+At a stationary vertex, reuse only a four-cell proof from the incoming
+crossing. Charge the other three cells in full or fall back to ordinary
+checks for partial budgets or overlapping registrations. GridForge
+still tests the directed opening and height for point footprints.
+A zero radius makes the planar wall-distance tests redundant.
+
+#### Why measure successful rays
+
+- [#185](issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+  on `8ceae464` let a ray continue past its first corner. Crossing 45
+  corners took 1.24 ms. An exact step cost 24.9 µs versus 17.2–17.6 µs
+  one raw unit either side. Warm probes allocated 0 B. The [wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#open-corner-control)
+  hit the lookup ceiling on 31 more frames even with identical motion.
+- [#186](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#beside-a-vertex)
+  delayed wall readiness by another 177 frames. Immediate gate frame
+  one at 64 rays went from 35.49 to 45.26 ms for 56 completed queries.
+  On the [short wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#cost-of-a-small-detour)
+  four rays moved from 471–476 to 609–610 µs per cold lease with
+  unchanged guides and readiness. Both builds took 371–380 µs at zero
+  rays. Across S1 through pre-S6 the 1,000-order burst went from
+  454–459 to 606–607 µs per lease.
+
+#### Work within one ray
+
+Use the [#185 coordinates](issue-evidence.md#trb-issue-185---spatial-movement-rejects-an-open-four-cell-corner)
+and [axis control](issue-evidence.md#trb-issue-186---an-open-ray-past-a-rectangular-vertex-still-fails).
+Compare `fc965c3f` (runtime `f7201e7b`) and GridForge `1c1f3a6`
+with both local changes. Keep the remaining CI pins. Run Windows x64
+.NET 10 Release on one logical processor with tiering and concurrent
+GC off. Warm each case for a third of a batch. Use the median of five
+batches in each launch, reversing build order on the second pair.
+Check status, charges and guide cost outside timing.
+
+| Warm call | Calls per batch | Before, µs | After, µs | Thread cycles |
+| --- | ---: | ---: | ---: | ---: |
+| 45 corners | 30 | 1,241–1,295 | 940 | −25% |
+| Same start, end (98, 51) | 40 | 786–832 | 642–645 | −19.5% |
+| Same start, axis to (98, 95) | 60 | 374–389 | 350–352 | −8% |
+| (1, 1) to (2, 2) | 1,000 | 24.43–25.25 | 20.38–20.42 | −18% |
+| Exact motion | 2,500 | 25.02–25.08 | 21.03–21.31 | −16% |
+| Motion ±1 raw Z | 2,500 | 16.95–17.40 | 15.25–15.45 | −10% |
+
+All warm calls allocated 0 B. The chain record stayed at 48 B. Use
+`NavigationRayWork.Advance` with `DirectStart` and a budget of
+`(10240000, 16, 10000, 320000, 0, 0, 0, 0, 160000, 320000, 1)` for
+rays, and `CheckMotion` for steps. In separate instrumented runs on
+the long diagonal, count calls to `ResolveSurfacePortal`
+(540 → 270), intervals examined by `FindMapped` (12,375 → 581) and
+neighbor visits inside `CheckShoulders` (983 → 713, same 224 distinct
+cells). The last saving is 90 stationary sweeps of three shoulders.
+The ray still used 136 intervals, 1,120 lookup credits and 540 edges.
+Neither build needed a full body union here. Recording the exact end
+of the portal in the opening byte gave no consistent extra saving.
+
+Isolate GridForge with two rectangular prisms of width 2 centered at
+(0, 0, 0) and (2, 0, 0). Cross between centers, then separately test
+the segment from the first center to (1, 0, 1) with no openings.
+Use height 1 and alternate build order over four pairs of launches.
+After one warmup batch, take five batches of 100,000 calls per launch.
+For radius zero, median thread cycles fell 44% for the portal and 58%
+for the corner. At radius ¼ the portal still passed and the corner
+still failed, with both cycle counts within 0.2%. All allocated 0 B.
+
+With only Trailblazer changed, the long diagonal used 16% fewer cycles
+and the exact step 8% fewer. Check each library independently as well
+as together. Across all four build combinations, 19,200 ray outcomes
+matched on status, cost, neutrality, addresses, edge and lookup charges
+and interval counts. Motion statuses matched too. To repeat, use
+`NavigationDirectRayTests.Scene` with wall kinds 0–5, then dense and
+sparse holes at (3, 10). Use cell widths 1 and ½, radii 0, one raw
+unit, ¼ and ½. From cell (2, 8) or (2, 11) move one to three cells
+diagonally right toward the other row. Vary end Z by −2 through +2
+raw units. Test both directions with a full budget and one through
+four fewer lookups than consumed.
+
+#### Do those savings survive a trip?
+
+Repeat the [short wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#cost-of-a-small-detour)
+on 1,000 cold distinct Scheduled requests with four rays. All four
+launches produced the same six-point guides, costs and readiness
+(last lease on frame 717). Time per lease fell from 603–610 to
+576–582 µs. The zero-ray ranges overlapped at 379–388 and 379–383 µs.
+
+Count directed tests and distinct unordered pairs of neighboring
+cells within each ray. The 1,000 blocked rays still examined 19,044
+native edges and reached 1–16 matching crossings each (4,161 total).
+Portal tests fell from 8,992 over 5,007 pairs to 4,557 over 4,557.
+The 3,000 successful rays went from 37,518 tests to 20,243. All
+4,000 outcomes and matched crossing counts stayed identical.
+
+Use the [whole trip controls](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#whole-trip-controls)
+with default periodic checks. Discard a warmup. Take three gate trips
+per launch and one 100-walker wall trip. Reverse the order for the
+second pair. At 64 rays the gate's first Immediate frame fell from
+46.0–46.3 to 42.0–42.2 ms. Whole-trip cycles fell about 3% Immediate
+and 4% Scheduled, compared with about 2% in both modes at one ray.
+Gate allocation medians matched. The Scheduled wall fell from
+33.16–33.19 to 31.94–31.97 billion cycles. It still published the last
+guide at 3,290 and finished at 4,749 with identical checksums, waits
+and scheduler charges.
+
 ### TRB-Benchmark-058 - Crowded gate after earlier guide adoption
 
 **Decision, 2026-12-27.** Keep the default countdown. For a crowd

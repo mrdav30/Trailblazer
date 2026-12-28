@@ -403,7 +403,7 @@ internal sealed partial class NavigationRayWork
                 // Preserve overflow and budget outcomes even for an off-ray neighbor.
                 if (!TryConsumePortal(queryMeter, ref guideMeter, useGuideMeter))
                     return NavigationRayStatus.BudgetExceeded;
-                if ((traceNodeMask & TraceNodeBit(edge.Target)) == 0)
+                if ((traceNodeMask & TraceNodeBit(edge.Target)) == 0 || FacesAwayFromRay(edge.Kind, evidence))
                     continue;
                 targetOrdinal = ResolveSurfacePortal(sourceOrdinal, edge, evidence,
                     out Fixed64 sourceParameter, out targetParameter, out opening);
@@ -430,7 +430,8 @@ internal sealed partial class NavigationRayWork
                 // Sweeping between rounded contacts here can invent a collision.
                 if (opening != NavigationRayOpening.ShortLeg || sourceRecord.Opening != NavigationRayOpening.ShortLeg)
                     legStatus = CertifySurfaceLeg(sourceRecord.Node, edge.Target, allowance == GridNavigationBodySegmentEndpointAllowance.None
-                        ? sourcePoint : portalPoint, targetParameter, queryMeter, ref guideMeter, useGuideMeter, evidence, ref unequalPortal, sweep, opening);
+                        ? sourcePoint : portalPoint, targetParameter, queryMeter, ref guideMeter, useGuideMeter, evidence,
+                        ref unequalPortal, sweep, opening, sourceRecord.Opening);
             }
             if (legStatus != NavigationRayStatus.Success)
             {
@@ -663,9 +664,10 @@ internal sealed partial class NavigationRayWork
     internal static int FindMapped(
         NavigationRayWorkspace workspace,
         NavigationNodeRef target,
-        Fixed64 parameter)
+        Fixed64 parameter,
+        int first = 0)
     {
-        for (int ordinal = 0; ordinal < workspace.TraceIntervals.Count; ordinal++)
+        for (int ordinal = first; ordinal < workspace.TraceIntervals.Count; ordinal++)
         {
             GridTraceInterval interval = workspace.TraceIntervals[ordinal];
             if (interval.TEnter > parameter)
@@ -1130,7 +1132,7 @@ internal sealed partial class NavigationRayWork
             sweep = shape.Radius > Fixed64.Zero;
             if (!outgoing.IsValid && _request.EndpointAllowance != NavigationRayEndpointAllowance.Motion
                 && (!GridCellGeometry.IsNavigationBodyAnchorValid(prism, end, shape.Radius, shape.Height,
-                        opening == NavigationRayOpening.ExactCorner ? default : incoming)
+                        (opening & NavigationRayOpening.ExactCorner) != 0 ? default : incoming)
                     || !TryConsumePrism(queryMeter, ref guideMeter, useGuideMeter)))
                 return false;
             return GridCellGeometry.IsNavigationBodySegmentValid(prism, start, end, Fixed64.Zero, shape.Height,
@@ -1171,7 +1173,8 @@ internal sealed partial class NavigationRayWork
     // witness chains supply the actual next prism and the arrival parameter on this ray.
     private NavigationRayStatus CertifySurfaceLeg(NavigationNodeRef source, NavigationNodeRef target,
         Vector3d start, Fixed64 endParameter, NavigationWorkMeter? queryMeter, ref GuideSampleWorkMeter guideMeter,
-        bool useGuideMeter, in TraversalEdgeEvidence portal, ref bool unequalPortal, bool sweep, NavigationRayOpening opening = default)
+        bool useGuideMeter, in TraversalEdgeEvidence portal, ref bool unequalPortal, bool sweep,
+        NavigationRayOpening opening = default, NavigationRayOpening incoming = default)
     {
         if (!sweep && !_request.World.MayHaveOverlappingRegistrations)
             return NavigationRayStatus.Success;
@@ -1196,6 +1199,8 @@ internal sealed partial class NavigationRayWork
             opening &= ~NavigationRayOpening.ShortLeg;
             if (opening is NavigationRayOpening.NearStart or NavigationRayOpening.NearEnd or NavigationRayOpening.NearBoth)
                 coverage = CheckOpening(start, end, opening, portal.Portal, source, target, evaluator, meter);
+            else if (CanReuseCorner(incoming, opening, start, end, meter))
+                coverage = NavigationVolumeAnchorStatus.Success;
             else if (_request.EndpointAllowance == NavigationRayEndpointAllowance.Motion
                 && _request.World.MayHaveOverlappingRegistrations
                 && evaluator.CheckMappedLeg(source, target, start, end, meter, _workspace.Dependencies)

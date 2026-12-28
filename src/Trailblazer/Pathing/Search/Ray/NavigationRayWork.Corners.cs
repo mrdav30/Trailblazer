@@ -15,6 +15,24 @@ namespace Trailblazer.Pathing;
 /// <content>Checks rectangular openings without introducing diagonal graph edges.</content>
 internal sealed partial class NavigationRayWork
 {
+    // Native rectangular neighbors differ along one axis. A straight ray
+    // cannot cross against that axis or along the face. Leave other geometry
+    // and the exact intersection of every surviving face to GridForge.
+    private bool FacesAwayFromRay(NavigationGraphEdgeKind kind, in TraversalEdgeEvidence evidence)
+    {
+        if (kind != NavigationGraphEdgeKind.Native
+            || evidence.SourcePrism.TopologyKind != GridTopologyKind.RectangularPrism)
+            return false;
+
+        var source = evidence.SourceAddress.Index;
+        var target = evidence.TargetAddress.Index;
+        return source.x != target.x
+            ? Opposes(target.x > source.x, _request.Start.X, _request.End.X)
+            : Opposes(target.z > source.z, _request.Start.Z, _request.End.Z);
+
+        static bool Opposes(bool positive, Fixed64 start, Fixed64 end) => positive ? end <= start : end >= start;
+    }
+
     private int ResolveSurfacePortal(int sourceOrdinal, in NavigationGraphEdge edge,
         in TraversalEdgeEvidence evidence, out Fixed64 sourceParameter, out Fixed64 targetParameter,
         out NavigationRayOpening opening)
@@ -35,7 +53,9 @@ internal sealed partial class NavigationRayWork
 
         // GridForge tests exact slab order before rounding the trace.
         // The two prisms of a native level face share the same exit time.
-        int target = FindTarget(edge.Target, eligible ? exit : targetParameter);
+        int target = eligible
+            ? FindMapped(_workspace, edge.Target, exit, FirstAtEntry(sourceOrdinal, source.TEnter))
+            : FindTarget(edge.Target, targetParameter);
         if (target < 0)
             return -1;
 
@@ -46,9 +66,13 @@ internal sealed partial class NavigationRayWork
             {
                 // Only an exact vertex needs the opposite side. Its incoming
                 // crossing already proved the patch for a singleton side.
-                if (source.TEnter != exit && !HasOpenCorner(sourceOrdinal, evidence, exit))
-                    return -1;
                 opening = NavigationRayOpening.ExactCorner;
+                if (source.TEnter != exit)
+                {
+                    if (!HasOpenCorner(sourceOrdinal, evidence, exit))
+                        return -1;
+                    opening = NavigationRayOpening.ProvedCorner;
+                }
                 sourceParameter = targetParameter = exit;
             }
             else
@@ -66,6 +90,15 @@ internal sealed partial class NavigationRayWork
         }
 
         return ResolvePortalTargetOrdinal(sourceParameter, arrival, source.TEnter, exit, target);
+    }
+
+    // A forward crossing on the same lattice cannot enter before the source.
+    // Longer intervals sort first on ties, including the diagonal at a vertex.
+    private int FirstAtEntry(int ordinal, Fixed64 entry)
+    {
+        while (ordinal > 0 && _workspace.TraceIntervals[ordinal - 1].TEnter == entry)
+            ordinal--;
+        return ordinal;
     }
 
     // Only exact collinearity can collapse two crossings. A disc can touch
@@ -114,6 +147,18 @@ internal sealed partial class NavigationRayWork
         && _request.EndpointAllowance is not (NavigationRayEndpointAllowance.StartPrefix or NavigationRayEndpointAllowance.DestinationSuffix)
         && _request.ChainConstraint.Kind != NavigationRayChainConstraintKind.SelectedEdge;
 
+    private bool CanReuseCorner(NavigationRayOpening incoming, NavigationRayOpening outgoing,
+        Vector3d start, Vector3d end, NavigationWorkMeter meter)
+    {
+        // For a stationary sweep at the same vertex the only shoulders are
+        // the other three cells proved by HasOpenCorner and recorded by MapOne.
+        // Fall through for visibility probes or partial lookup charges.
+        return incoming == NavigationRayOpening.ProvedCorner
+            && (outgoing & NavigationRayOpening.ExactCorner) != 0
+            && start == end && !_request.World.MayHaveOverlappingRegistrations
+            && meter.TryConsumeLookupProbes(3);
+    }
+
     private bool HasOpenCorner(int sourceOrdinal, in TraversalEdgeEvidence evidence, Fixed64 parameter)
     {
         // GridForge orders intervals by entry. The opposite side and the
@@ -152,7 +197,7 @@ internal sealed partial class NavigationRayWork
             return RectangularContact(_request.Start.ToVector2d(), _request.End.ToVector2d(),
                 new FixedSegment2d(portal.VerticalFaceSegmentStart, portal.VerticalFaceSegmentEnd)).ToVector3d(_request.Start.Y);
 
-        if (opening != NavigationRayOpening.ExactCorner)
+        if ((opening & NavigationRayOpening.ExactCorner) == 0)
             return Vector3d.Lerp(_request.Start, _request.End, parameter);
         var vertex = CornerVertex(portal);
         return new Vector3d(vertex.X, _request.Start.Y, vertex.Y);

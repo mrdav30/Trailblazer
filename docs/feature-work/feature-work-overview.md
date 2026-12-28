@@ -22,12 +22,11 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Start [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r1--account-for-every-lost-route)
-by tracing the current gate and wall trips through arrival. Separate
-avoidable shortcuts from lost guidance and actual searches. Compare
-staying guided with retaining a lease for safe recovery under capacity
-pressure. Evaluate repair after publication separately against a fresh
-search and a shared rebuild.
+[Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2)
+has completed R1. Address [false stuck retries](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress)
+and isolate [Scheduled Flow waits](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
+before comparing shortcut choices in R2. Keep lease retention conditional
+on measurable recovery benefits. Evaluate repair after publication separately.
 
 ### Other planned work
 

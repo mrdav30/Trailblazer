@@ -1,6 +1,6 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R1](#r1--account-for-every-lost-route) comes first and measures current behavior.**
+**[R1 complete](#r1--account-for-every-lost-route).** Next, [separate false retries and queue delays](#before-r2) from route loss.
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -21,6 +21,27 @@ another actor might need. Measure what better shortcut choices and
 existing recovery already solve before extending any lifetime. A stopped
 actor can also be the right outcome. Preserve the host's choice to wait,
 retry or change orders.
+
+## Before R2
+
+1. Fix [TRB-Issue-189](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress)
+   first. Two walkers on a cached wall trip lost valid guides while
+   turning and making progress. Check genuine stalls, explicit thresholds
+   and retry exhaustion alongside those turns.
+2. Isolate [TRB-Benchmark-061](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd).
+   Walker 20 started direct and waited 154 frames for a cache hit behind
+   the initial crowd. It had no lease to keep. Separate field coverage,
+   follower admission and queue delay while preserving FIFO, frozen
+   cohorts and each actor's endpoint proof.
+3. Record the new baseline commit and source pins. Repeat the
+   [four gate layouts and cold and warm wall trips](#reproduce-current-trips)
+   through arrival. Recount losses by cause, waits, builds and cache hits.
+   Use those results to judge R2–R4. Keep `543728bb` for the overall comparison.
+
+Decide when to stay guided in R2. Recover on a still-valid A* segment
+in R3 and test Flow entry and planar recovery in R4. R5 checks whether
+the whole crowd benefits. Only R6 considers rebuilding part of a route
+after the world changes.
 
 ## What the gate replay tells us
 
@@ -43,8 +64,8 @@ more cycles per trip. Of the 50, seven followed direct starts and 43
 followed a switch away from guidance. For 42 of those 43, the last
 sampled waypoint was behind the actor relative to the common goal.
 Forty of the 43 switches back followed a heading recheck. Three followed
-a refused step. R1 must establish how many searches ran and how many
-old routes could still serve those walkers.
+a refused step. [R1](#explain-each-interruption) counts actual
+searches on the current runtime.
 
 These are historical observations. Across the four default-force runs,
 local holds fell from 230 to 48 actor-frames. Budget holds rose from 43
@@ -67,7 +88,7 @@ module or physics adapter. Keep direct path queries independently usable.
 
 | Mode | Starting behavior | What to bring across |
 | --- | --- | --- |
-| Spatial A* | [Accepting a shortcut](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs) releases the guide. Scheduled adoption can prove a connector to step zero. | Learn from top-down preview and accepted progress. Prove a safe forward rejoin. |
+| Spatial A* | [Accepting a shortcut](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs) releases the guide. Scheduled adoption can prove a connector to step zero. | Rejoin an ordinary segment before looking for a waypoint. Learn from top-down preview and accepted progress. |
 | Spatial Flow | A [covered field](../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.Recovery.cs) can rebase or lead back to an anchor. | Try the retained field after a shortcut. Check actual passage and body clearance. |
 | Top-down | [Opt-in Solid lookahead](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Visibility.cs) previews one ordinary leg from the exact center with no connector. | Evaluate forward rejoin after deflection using circle sweeps and addressed centers. |
 | Side-view | [Ordered stages](../site/guides/Pathing.md#immediate-side-view-guides) preserve support, lift, crossing and descent. | Recover only at a compatible stage with proved support, capsule clearance and direction. |
@@ -81,71 +102,248 @@ where they agree and preserve native geometry and proof requirements.
 
 ## R1 — Account for every lost route
 
-Freeze the starting runtime and [CI source pins](../../.github/workflows/build-and-test.yml)
-(`e300132c` at review, GridForge `291bedb`). Record the actual loaded
-revisions and replay inputs. Keep this baseline for R1–R6. The original
-gate predates the [bend search](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#whole-trip-controls)
-and [corner optimizations](done/benchmark-signal-evidence.md#trb-benchmark-059---repeated-work-at-open-spatial-corners).
+**Complete on `543728bb`.** Both late waits on the cached wall came from
+stuck detection while following a valid route. At the original gate,
+Immediate Flow lost 72 direct legs and served all 72 replacements from
+cache. **Fix false retries and measure queue latency before R2.**
+Keeping every lease would address only a fraction of the interruptions.
 
 ### Reproduce current trips
 
-- **Gate.** Start with the [#058 crowd](done/benchmark-signal-evidence.md#reproduce-the-crowd).
-  Run 64 walkers with Immediate and Scheduled acquisition, A* at 1 and
-  64 rays and Flow at 64. Include zero-ray A* for the original comparison.
-  Start with the default countdown and group weights. Compare zero weights,
-  then stable 16-frame slots separately. Shift the opening, reverse the
-  starts and combine both. Allow 1,024 frames and report unfinished orders
-  separately. The old 384-frame cutoff missed arrivals at 388 and 402.
-  Trace the last walker and actors that switch alongside actor 24 (index 23)
-  and the old Scheduled Flow tail from (1,9).
-- **Wall.** Repeat the [100-walker Scheduled A* trip](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#reuse-and-recovery)
-  cold and primed with [Fast tuning and the 10,000-frame guard](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#check-the-actual-trips).
-  Match [#060's settings and pool order](done/benchmark-signal-evidence.md#what-to-compare)
-  for the warm comparison.
-  The [stock episode](../benchmarking.md#navigator-acquisition-and-recovery-episodes)
-  stops at readiness. In a disposable replay continue through arrival.
-  At `f7201e7b` all 100 hit the cache by frame 202. Walkers 9 and 2
-  waited again on frames 921 and 1,004. Only the first started a build.
-  Check both losses and whether the next crossing was still usable.
-- **Controls.** Include a straight direct start without a guide, the
-  [open floor](done/issue-evidence.md#open-floor-detours) after #186, a
-  parked neighbor, a physical push and two consumers at different cursors.
-  Repeat representative interruptions with standalone and installed
-  steering in all three modes. Match accepted motion and occupancy.
-  For spatial steering use `GetStuckThresholdSpeed` for parity. Also test
-  a positive threshold against repeated vetoes. Two stationary commits
-  can return the Navigator threshold to zero.
+Freeze the [source pins](../../.github/workflows/build-and-test.yml) at that
+commit (GridForge `291bedb`). On Windows x64 .NET 10 set
+`$env:UseLocalLsfStack = 'true'` and build
+`dotnet build tests/Trailblazer.Benchmarks -c Release -m:1`.
+Use separate disposable hosts for observation, alternate outcomes and
+timing. Keep the shipped runtime for timing and the reference poses.
+Disable tiering and concurrent GC. Use one logical processor per host.
+
+- **Gate.** Use the [#058 recipe](done/benchmark-signal-evidence.md#reproduce-the-crowd)
+  at 32 Hz. Cross the four layouts with Immediate and Scheduled, A* at
+  0, 1 and 64 rays and Flow at 64. Compare default weights and countdown,
+  zero weights and countdown, then default weights with 16 staggered
+  slots. Stop at last arrival or 1,024 frames. All 6,144 orders arrived,
+  including the shifted, reversed Flow tails at 388 and 402.
+- **Trace.** Record zero-based actor, accepted foot, active target,
+  heading, cursor, next waypoint, formation preference and statuses
+  around preparation and commit. Log periodic checks, failed strides,
+  stuck retries, requests and adoption separately. Match origin and
+  frame to [builds and checkouts](../../src/Trailblazer/Pathing/Search/NavigationAcquisitionDiagnostics.cs).
+  Read cumulative deltas between frames. A follower can share a cached
+  leader. A failed coverage check can add a completed admission without
+  a successful lease. Count actual search starts.
+- **Wall.** Extend `recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100`
+  past [first readiness](../benchmarking.md#navigator-acquisition-and-recovery-episodes).
+  Use [Fast and the 10,000-frame guard](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#check-the-actual-trips),
+  64 rays, phased checks and [#060's pool order](done/benchmark-signal-evidence.md#what-to-compare).
+  Run `ColdInitial` and `WarmCompatible` in separate processes.
+  Sample lease counts and bytes at steering entry and exit.
 
 ### Explain each interruption
 
-1. Record actor, frame, accepted pose, heading source, previous and next
-   waypoint, cursor, medium, goal, preferred slot and actual target.
-   Distinguish a periodic loss of visibility from a refused straight
-   stride after any dodge retry. Separate stale evidence, budget or
-   capacity pressure, pending work, held actions, vetoes and stuck retries.
-2. Trace each request to adoption or failure. Reconcile spatial
-   [counter deltas](../../src/Trailblazer/Pathing/Search/NavigationAcquisitionDiagnostics.cs)
-   at readiness and arrival with scheduler charges. Read between frames
-   with workers idle. Count build starts, cache hits, coverage misses,
-   promotions and follower checkouts separately. A cached
-   leader can serve followers. Completed queries include cancellations.
-   Count direct rays, samples, rejected admissions and planar work at
-   their own callers. Allocation spikes alone cannot identify a search.
-3. Replay losses separately with the old route at the same cursor and
-   snapshot. A copied lease shares state and a Flow sample can advance
-   it or claim an action. Keep probes out of live and timed runs. Verify
-   the replay matches up to the decision, then count safe returns,
-   refusals by reason and actual progress after each return.
+A loss below means that a direct leg failed its periodic visibility check
+or its straight stride after any dodge retry. A switch is a guide giving
+way to direct travel, including on an arrival sample. Count a stuck retry
+separately, even when it immediately requests another direct check.
+These are events, so one actor can appear several times.
 
-**R1 decision.** For each workload, report losses, avoidable waits,
-searches, distance, trip time, setup and warm allocations, and peak
-retained bytes. Identify which losses warrant a shortcut policy change,
-resuming a current leg or field, looking farther ahead or ordinary
-reacquisition. Estimate the capacity and work needed before changing
-runtime behavior. A safe return that only adds a detour doesn't justify
-holding a lease.
+| Original gate, default weights and countdown | Switches | Visibility / stride losses | Had old guide | Stuck retries | Wait after first adoption¹ | Total builds / hits / followers |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Immediate A* 0 | 54 | 1 / 3 | 1 | 0 | 0 | 60 / 0 / 0 |
+| Scheduled A* 0 | 56 | 5 / 2 | 2 | 0 | 26 | 63 / 0 / 0 |
+| Immediate A* 1 | 57 | 1 / 4 | 1 | 10 | 0 | 61 / 0 / 0 |
+| Scheduled A* 1 | 53 | 4 / 4 | 3 | 2 | 35 | 63 / 0 / 0 |
+| Immediate A* 64 | 41 | 1 / 8 | 6 | 16 | 0 | 65 / 0 / 0 |
+| Scheduled A* 64 | 34 | 5 / 5 | 2 | 10 | 69 | 66 / 0 / 0 |
+| Immediate Flow | 122 | 48 / 24 | 65 | 16 | 0 | 2 / 126 / 0 |
+| Scheduled Flow | 114 | 51 / 17 | 61 | 3 | 259 | 2 / 31 / 90 |
+
+¹ Sum of `IsAwaitingGuidance` actor-frames after each actor first had a
+direct leg or guide. Immediate still loses the refusal frame. Scheduled
+A* 64 spent 39 of its 69 later waits on lost legs and 30 on stuck retries.
+Scheduled Flow spent 250 and nine respectively.
+
+At final initial adoption (frame 34), Scheduled A* 64 had started
+61 builds. By arrival it had used 1,372 operations and 5,734 node
+credits. Scheduled Flow finished initial adoption on frame 53 with two
+builds, one hit and 59 follower checkouts. By arrival it had used
+1,302 operations and 2,168 node credits. Initial and replacement
+requests overlap. Count them per actor even before the last adoption.
+
+Eight walkers started direct in each row. The other 56 A* starts built
+distinct routes. On Immediate A* 0, actor 23 still switched on frame 33
+but now continued through frame 49 at (12.055, 5.535). The original
+50 later acquisitions fell to four on this build. The last Scheduled
+Flow actor from (1,9) adopted on frame 53 and switched to direct travel
+on its arrival sample at 213.
+
+Across all layouts the default countdown lost 384 direct legs and the
+staggered checks lost 318. With zero weights the crowd switched 1,676
+times without a single loss or stuck retry. Of 354 stuck retries with
+local forces enabled, 225 followed a moving step that got closer to its
+target. Consecutive retries can belong to the same interruption.
+
+### What could the old guide do?
+
+On a second replay set aside the actual released lease without exposing
+it to steering. Probe it on the next sample after loss, from the accepted
+foot. No action or publication occurred in this fixture. Verify poses,
+statuses, switches, checkouts and scheduler charges against the ordinary
+run. They matched across all 96 controller trips and eight standalone
+repeats. A copy of a lease would share its cursor.
+
+| All four layouts, both acquisition modes | Prior leases, countdown / phased | Forward A* candidate or usable Flow sample | Only a non-forward A* return |
+| --- | ---: | ---: | ---: |
+| A* 0 | 18 / 13 | 18 / 13 | 0 / 0 |
+| A* 1 | 18 / 14 | 17 / 14 | 1 / 0 |
+| A* 64 | 26 / 22 | 9 / 3 | 15 / 15 |
+| Flow | 224 / 174 | 47 / 44 | — |
+
+Of 702 direct losses, 193 had no previous guide. For A* test the current
+ordinary step and up to three successors in order. Share one query meter
+across neutral body rays with `DirectStart` and `FinishAt` the exact
+address. Here “forward” means closer to the common goal. At the original
+gate the seven forward returns at 0 or 1 ray took at most three candidates
+and 40 lookup probes. With 64 rays, none of eight had a clear forward
+anchor. Six could go back. For example, walker 7 on Immediate frame 35
+could return to (9,5), exactly where the fresh guide sent it. A simplified
+leg can leave little between the previous bend and the blocked goal.
+
+For Flow, call `TrySample` once with the normal sample budget. At the
+original gate it succeeded for 11 of 65 Immediate and 13 of 61 Scheduled
+returns. In all 102 refusals the sample rebased to another cell, then
+needed another local recovery in the same call. [The sampler](../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.cs)
+bounds that work and returned `LocalRecoveryRequired`. In 37 of those
+cases the new checkout succeeded on the **same payload object**. R4
+should compare fresh origin admission with the old cursor's rebase
+before considering a larger field or another recovery attempt.
+
+For the original layout, replay one intervention at a time. Verify the
+whole crowd's rolling hash through the loss. Resume the candidate on the
+next frame, rearm the countdown and keep normal motor and sweep checks.
+Across 37 trials all moved on that frame. After 16 frames, five of seven
+forward A* trials were closer to the shared goal than normal, two farther.
+Five Immediate backward returns tied and one Scheduled return gained
+0.251 units. All 11 Immediate Flow trials tied. All 13 Scheduled Flow
+trials moved two frames earlier and gained a median 0.141 units.
+These are short progress checks. They omit production proof storage and
+fair validation turns and cannot predict final arrival or slot quality.
+
+### When a cache hit still waits
+
+On Scheduled Flow, changing only the order of the starts made the first
+field cover fewer followers. [Frozen cohorts](../site/guides/Pathing.md#ordering-capacity-and-latency)
+finish before later requests. All builds below came from original starts.
+
+| Default countdown | Builds / coverage misses / promotions | Last initial adoption | Later waits | Last arrival |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 2 / 1 / 1 | 53 | 259 | 213 |
+| Opening at Z = 6 | 1 / 0 / 0 | 31 | 30 | 211 |
+| Reversed starts | 8 / 120 / 7 | 171 | 2,906 | 344 |
+| Both | 9 / 172 / 8 | 188 | 457 | 388 |
+
+With both changes walker 20 started direct on frame 19, lost visibility
+on 35, queued on 36, hit cache on 188 and moved on 189. It had no
+previous guide. [TRB-Benchmark-061](benchmark-signal-hardening-backlog.md#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd)
+owns this comparison. On the reversed layout, holding old leases raised
+sampled peak leased bytes from 85,656 to 132,944. Some leases remained
+held until teardown. On the original layout the peak stayed
+37,984 B but active leases rose from 55 to 62. Count slots as well as bytes.
+
+### Two waits on a cached wall trip
+
+| Scheduled 100 | First / last ready | Median / last arrival | Distance | Wait frames | Builds / hits at readiness → arrival | Peak active leases / leased bytes |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Cold | 36 / 3,290 | 3,096 / 4,749 | 16,528.05 | 166,372 | 100 / 0 → 100 / 0 | 33 / 313,632 |
+| Primed | 4 / 202 | 1,551.5 / 1,797 | 17,078.69 | 10,223 | 0 / 100 → 1 / 100 | 100 / 950,400 |
+
+Both late waits were [false stuck retries](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress).
+Walkers 9 and 2 moved at speed 4, turning more than 60° on each of
+nine steps. They closed on (49,95) by 0.695 and (53,95) by 0.673 units.
+Both still had valid A* guides. Their shoulders straddled open faces.
+Addressed rays allowing that start reached both the current and next
+anchors. Strict starts refused them.
+
+- Walker 9 waited on frames 921–940. A new build began on 927. Work
+  after readiness totaled 3,430 node and 12,010 edge credits.
+  Resetting only that ninth slow count in an
+  isolated replay matched through 920, removed both waits and the build,
+  and moved its arrival from 1,564 to 1,527. Last arrival stayed 1,797.
+- Walker 2 waited on 1,004–1,006 and resumed direct. Suppressing only
+  that trigger matched through 1,003 and moved its arrival from 1,552
+  to 1,549, but another walker took three waits. Compare the whole crowd.
+
+### Whole-trip cost
+
+Original gate, median of 12 warmed trips per row (four launches,
+three trips each, alternating ray order). Include submission, every
+fixed frame and the late step. Setup allocated 83,249,728 B Immediate
+or 83,255,360 B Scheduled. Peak leased bytes are frame-end observations.
+Cached and leased storage can overlap.
+
+| Gate | Median / last arrival | Distance | Trip ms / million thread cycles | Trip B | Peak leased B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate A* 0 | 135 / 157 | 976.66 | 273 / 945 | 192,764 | 130,072 |
+| Scheduled A* 0 | 151 / 184 | 971.36 | 263 / 939 | 231,292 | 137,232 |
+| Immediate A* 1 | 137.5 / 156 | 986.32 | 266 / 949 | 192,948 | 129,344 |
+| Scheduled A* 1 | 148 / 184 | 971.71 | 265 / 951 | 226,440 | 132,472 |
+| Immediate A* 64 | 121 / 147 | 874.18 | 305 / 1,089 | 116,076 | 50,032 |
+| Scheduled A* 64 | 145.5 / 175 | 894.27 | 317 / 1,135 | 152,128 | 53,216 |
+| Immediate Flow | 154.5 / 172 | 1,074.86 | 323 / 1,042 | 70,936 | 37,984 |
+| Scheduled Flow | 180 / 213 | 1,050.49 | 335 / 1,124 | 143,808 | 37,984 |
+
+For the wall, trips two and three in the quieter launch took 9.48–10.65 s
+cold and 5.04–5.06 s primed. Setup allocated 94.25 and 95.24 MB.
+Cold frames allocated 1,061,552 and 1,056,104 B. Primed frames allocated
+156,376 and 120,864 B including 88,576 and 53,064 B of occupancy.
+Both peaked at 950,400 cached bytes and ended with zero leased bytes.
+Early contended runs took up to 27.82 and 12.78 s. Gate times also varied
+(e.g. Scheduled A* 64 took 298–587 ms). Treat timing as descriptive.
+Repeat under matched load for policy comparisons.
+
+### Host and dimensional controls
+
+- **Spatial.** All eight original gate replays with standalone steering
+  and motor matched Navigator poses and arrival. On one zero heading
+  per Immediate A* run the host skipped propulsion and had no movement
+  status. Navigator checked a zero step and reported success. The
+  original eight Navigator runs also matched in ReleaseLean.
+- **Independent motion.** At ⅛ unit per step, 24 standalone and
+  motorless Navigator comparisons matched. The [open floor](done/issue-evidence.md#open-floor-detours)
+  now finished direct in 39/41 frames Immediate/Scheduled. On the
+  (5,5) → (16,5) lane with 64-frame rechecks, push the 33rd nonwaiting
+  proposal to (9.0625,5.5).
+  A direct start needed one build. With range ⅛ the guide stayed active.
+  A* returned to the current segment after one refusal and Flow headed
+  toward (9,5). Neither needed another build. A parked neighbor allowed
+  all ten gatepost cases to finish with at most one local hold each.
+  Two consumers of one route kept independent cursors in A* and Flow.
+- **Veto.** With repeated vetoes and `CanPathfind = false`, the derived
+  threshold returned to zero and intent remained after 256 frames.
+  A standalone threshold of 1 stopped on frame 13/23 without arrival.
+- **Planar.** At 16 Hz compare standalone and steering-only Navigator2D
+  in separate worlds. Across 60 paired trips (958 frames), proposals,
+  committed centers, occupancy, cursors and outcomes matched. Test both
+  algorithms and acquisition modes, accepting, blocking, clipping,
+  deflecting or aborting. Each trip used one lease, 648 B peak sampled
+  detached storage and zero cached bytes at completion.
+- **Top-down.** Walk (1,0) → (1,1) → (2,1) around blocked (2,0) in ¼
+  steps. Immediate lookahead every frame saved one frame (9 → 8).
+  Deflect the first moving proposal to (⅞,¼). Preview kept cursor zero
+  and returned to the start. Travel rose from 2.040 to 2.559 units and
+  arrival from 10 to 11. Scheduled arrived on 11 either way. R4 should
+  test a fresh proof toward the next center without assuming advancement.
+- **Side-view.** Move (0,0) → (0,¼) → (1,¼) in ⅛ steps. Clipping,
+  blocking or aborting the second proposal cost one frame. Deflection
+  one raw X unit left of the bend returned `InvalidStart` in all four
+  combinations. No new request through frame 64. Preserve host reissue.
 
 ## R2 — Decide when a shortcut earns the switch
+
+At the original gate all 72 Immediate Flow replacements after losing
+direct travel hit cache. The opportunity is to avoid needless detours
+and lost steps. Across all layouts and settings, 193 of 702 losses had
+no previous guide. Separate those direct starts from switches throughout.
 
 Compare the current [direct checks](../site/guides/NavSteering.md#direct-travel)
 on an open diagonal where a shortcut should win, a narrow gate, a moving
@@ -158,10 +356,11 @@ three effects before choosing a policy.
    saving or a delay before switching again using only current evidence.
 2. **Cost of checking.** Skip the optional probe while guided. Compare
    matching paths with the first control before varying cadence.
-3. **Cost of recovery.** At matching switches, compare immediate release
-   with retaining the lease briefly or through arrival. Include ordinary
-   cache lookup from the new origin. An A* request from a different
-   start cannot assume the old key will hit.
+3. **Opportunity for recovery.** For switches that still help, record the
+   accepted pose, old cursor and cause of any later loss. Replay the same
+   switches in R3 and R4 with ordinary release, a bounded hold and a hold
+   through arrival. Include ordinary acquisition from the new origin.
+   A changed A* start can miss the old key.
 
 ### Flow at the gate after #186
 
@@ -213,7 +412,9 @@ frames. Don't tune weights or suppress all shortcuts for one gate.
 found that steps on guided and direct legs can share a current floor
 visibility check. Both still need the actual stride from the accepted
 foot. Count its cost separately from any continuation or Flow passage
-check. Use the R1 gate settings.
+check. Compare all four gate layouts in Immediate and Scheduled with
+the same recheck settings. Run zero local weights and staggered checks
+separately. Changing when the crowd moves can hide the cost of a switch.
 Keep [the off-line approach](issue-tracker.md#trb-issue-183---a-walker-keeps-aiming-through-a-gatepost-after-a-simplification)
 as a counterexample to assuming a long clear leg guarantees progress.
 
@@ -235,60 +436,115 @@ while Flow excludes direct travel. Simply skipping disposal would change
 the A* step. Compare the same direct steps with and without a held lease.
 Keep the route's original query distinct from a recheck at the new foot.
 
-Exercise both loss paths from R1. Resume only from the next accepted
-pose with current evidence. A dormant connector must not consume
+Exercise both a failed visibility recheck and a refused straight stride
+after any dodge retry. Resume only from the accepted pose with current
+evidence. A dormant connector must not consume
 [validation turns](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.Validation.cs)
 or bypass reproof later. Account for slots, pins and proof bytes. Define
 a deterministic release rule under pressure, including before replacement
 work, and prove a waiting unrelated caller can progress.
 
-Implement the simplest winning choice in steering. Ship extended ownership
-only with a recovery path that uses it in R3 or R4. If staying guided
-solves the problem, keep the existing release on a successful switch.
+**Decision.** Choose the simplest steering rule that improves whole trips
+and preserves useful shortcuts and formation choices. Keep release on
+switch unless R3 or R4 demonstrates a net benefit under pressure. In the
+diagnostic that held leases until teardown, reversed Scheduled Flow rose
+from 85,656 to 132,944 leased bytes. On the original layout peak slots
+rose from 55 to 62 with unchanged bytes. Measure both for each lifetime.
 Add a host setting only if workloads justify different choices.
 
-## R3 — Rejoin a current A* route ahead
+## R3 — Rejoin an A* segment before searching for a waypoint
 
-[The simplified gate fix](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
-already lets a spatial walker return to its current ordinary leg after
-a blocked straight step. Preserve that local option and its cursor.
-Measure when looking farther ahead helps, including when the nearest
-return is blocked.
+A walker nudged sideways halfway down a corridor should be able to
+merge back into its line of travel. Sending it to the last corner can
+undo several steps. Aiming straight at the next corner can clip a post.
 
-Start with the [scheduled connector](../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Connector.cs).
-Keep moved-origin adoption tied to its exact ordinary index-zero anchor.
-For an already adopted route, reuse the addressed ray and proof accounting.
-The adoption operation resets its meter and replaces the existing proof.
-Calling it for every candidate would both multiply the allowance and
-disturb live state.
+Start with an active guide after a dodge or push. Then replay the same
+decision with a temporarily retained guide after losing a shortcut.
+Use ordinary reacquisition as the control in both cases.
 
-- From the accepted foot, examine a bounded window of ordinary steps at
-  or ahead of the cursor. Define deterministic ranking and tie order.
-  Include a nearby waypoint behind the walker and a farther legal one
-  ahead. Check map identity, direction, policy, costs, full body and
-  current dependencies. Use the lease's current medium after a completed
-  transition. Stop at required actions or medium changes. Compare
-  simplified bends with unsimplified legs, seams, one-way connections
-  and equal positions on different maps.
+### Find a useful return in route order
+
+1. **Keep moving if the current approach still works.** Avoid a forced
+   correction for every small offset. Measure progress along the directed
+   route. A necessary bend can take the walker away from the final goal.
+2. **Try the current ordinary segment first.** Build on
+   [`TryReturnToLeg`](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Motion.cs)
+   and [the gatepost fix](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg).
+   Project the accepted foot onto the Solid leg using the existing XZ
+   math and exact axial clamp. Prove the approach and enough onward
+   clearance to leave the join. If the nearest point is blocked or
+   would send the walker back, test a bounded alternative farther along
+   the segment. Skip degenerate legs and zero-length corrections.
+3. **Check for a bend already passed.** If the old leg ends behind the
+   walker, test an interior point on the next contiguous ordinary leg
+   within the same allowance. Prove the connection from the actual foot.
+   A projection near a crossing or across a wall proves nothing by itself.
+4. **Fall back to waypoints, then ordinary acquisition.** Only after
+   segment recovery fails, test a small window at or ahead of the cursor.
+   Prefer useful onward progress over proximity. Allow a proved return
+   around an obstacle when necessary. Fix candidate bounds and tie order
+   before comparing trips.
+
+### Prove movement without changing the shared route
+
+- An interior join is a temporary steering target. Never snap the pose,
+  insert a waypoint or advance the cursor from a projection. Verify the
+  actual join location and onward leg without requiring the walker to
+  touch the bend. Check map identity, direction, policy, costs, body
+  clearance and current dependencies. Stop at required actions or medium
+  changes. Use the lease's current medium after a completed transition.
+  Test seams, one-way edges and equal positions on different maps.
 - Keep the connection local to that lease. Reprove after movement or
   publication. A failed preview leaves the cursor and pending action
   intact. Distinguish a stale local proof from an invalid endpoint or
   route. Commit progress only on accepted evidence. Test clips, pushes,
-  aborts and a second actor following the unchanged shared route.
+  vetoes, aborts and a second actor following the unchanged shared route.
   Keep the original query cost distinct from any new connection cost.
-- Share one bounded allowance across scans and proofs per attempt.
-  Preserve Scheduled validation turns and query limits.
+- Preserve [Scheduled moved-origin adoption](../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Connector.cs)
+  at its exact ordinary index-zero anchor. For an already adopted route,
+  reuse the proof machinery without calling adoption per candidate. It
+  resets the meter and replaces the current proof. Share one bounded
+  allowance across all segment and waypoint checks per attempt.
+  Preserve fair Scheduled validation turns and query limits.
   Test exact and one-below budgets. Distinguish waiting for work from
   a proved miss. Fall back to ordinary acquisition when necessary.
   Never spin on the same rejected anchor or bypass Scheduled ordering.
 
-Demonstrate the same recovery through public standalone and Navigator
-calls. Keep the [gatepost regression](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
-and the long simplified leg clear without tracing the full route per dodge.
+### Check whether the segment actually helps
+
+At the original 64-ray gate, none of eight losses with a previous A*
+guide had a clear waypoint closer to the goal. Six allowed a return.
+Replay Immediate walker 7 on frame 35. The bend at (9,5) was behind it,
+the goal at (16,5) blocked and a fresh route sent it back to the bend.
+Test whether any interior join is safe. Keep the fallback if none is.
+At zero or one ray the seven forward successes took at most three
+candidates and 40 lookups. Use these as controls for extra work.
+
+Compare segment-first, waypoint-only and fresh acquisition through
+arrival on simplified and unsimplified legs. Count reversals, distance,
+holds, proof work and builds. Pair a mid-leg push with a clear interior
+return against one where only backtracking clears the obstacle. Require
+the first walker to merge without revisiting the previous corner and
+the second to take the legal detour. Match public standalone
+and Navigator results. Preserve the [gatepost regression](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+without tracing the full route per dodge. Judge extended ownership
+separately from improvements to recovery on an active guide.
 
 ## R4 — Resume Flow and prove planar recovery
 
-Try the existing spatial Flow rebase and rejoin from the accepted foot.
+### Separate field coverage from cursor recovery
+
+At the original gate, sampling the old spatial Flow lease succeeded
+11 of 65 times in Immediate and 13 of 61 in Scheduled. All 102 refusals
+needed a second local recovery after a rebase. A fresh checkout used
+the same immutable field in 37 cases.
+
+Replay those accepted feet with the old cursor, fresh entry on the
+same field and ordinary acquisition. Trace the first differing cell,
+entry, selected passage and work charge. Test whether a valid entry can
+be proved within one allowance before considering larger fields or more
+retries. Keep each actor's cursor and pending action independent.
+
 Test a covered neighbor, a straddled face, a narrow portal, a one-way
 edge and a foot outside the integrated extent. Require coverage, entry
 and passage proofs. A failed Scheduled adoption releases the new lease.
@@ -297,10 +553,19 @@ can return `LocalRecoveryRequired` and keep it. Distinguish a deliberate
 hold from a failed return. Bound retries and preserve host control after
 exhaustion. Never sample twice to preview and then commit an action.
 
-Repeat representative deflections with both planar algorithms. Compare
-top-down lookahead disabled and enabled. Test accepted clips, blocks,
-deflections and aborts at a center and between centers. On side-view
-steps, drops and valleys require compatible support and stage order.
+### Recover on the selected planar route
+
+Both planar algorithms retain ordered steps. Apply R3's segment-first
+test with native circle sweeps where the leg permits it. Compare top-down
+lookahead off and on for (1,0) → (1,1) → (2,1) around blocked (2,0).
+At ¼ steps, deflect the first move to (⅞,¼). Immediate preview kept
+cursor zero and returned to the start, adding 0.519 units and one frame.
+Prove whether the accepted center can rejoin the leg or reach the next
+center safely before steering back. Preview alone cannot advance progress.
+
+Test clips, blocks, deflections and aborts at and between centers.
+On side-view steps, drops and valleys require compatible support and
+stage order.
 Deflecting a prepared side-view stage or volume step can release the
 guide with [`InvalidStart`](../site/guides/NavSteering.md#read-the-result-of-a-step).
 Preserve the host's responsibility to reissue from a valid position.
@@ -309,11 +574,22 @@ Check Solid, Liquid and Gas where supported. Complete each exact action
 once. Spatial steering observes the accepted foot on the next `Simulate`.
 Planar steering commits in `LateSimulate`. Verify both through standalone
 and integrated calls. Bring stronger rules back across dimensions where
-the contracts match and document remaining differences.
+the contracts match and document remaining differences. Keep a change
+only if it improves accepted travel or reduces work through arrival
+without shifting waits onto other actors. Apply R2's capacity checks
+before extending any Flow lease.
 
 ## R5 — Verify the whole journey and cost
 
-Repeat R1 against the starting commit and the latest pre-change baseline.
+Compare `543728bb`, the refreshed pre-R2 baseline and the final build.
+Use the immediate parent of each change to isolate its contribution.
+Repeat the [gate and wall matrix](#reproduce-current-trips) through last
+arrival. Separate false retries and queue delays from direct starts,
+lost shortcuts and deflections on active guides. Count segment returns,
+waypoint fallbacks, field reentries and fresh builds. Report reversals
+and distance alongside formation outcomes. A quicker first step can
+still lead to a longer trip.
+
 Run 1, 2 and 64 actors. Separately repeat the [500 and 1,000 shared
 and distinct orders](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#more-orders-than-slots)
 with default and workload-sized pools. Distinguish request throughput
@@ -331,8 +607,8 @@ Repeat the [shared-payload control from #052](done/benchmark-signal-evidence.md#
 Deflect one actor while the other advances. Compare independent cursors,
 poses, passage choice, charges and arrival against fresh checks before
 and after publication. The floor lookup adds no retained bytes. Account
-separately for any new lease-local rejoin evidence. Revisit lookahead
-only if repeated sweeps still dominate a measured workload.
+separately for any new lease-local rejoin evidence. Revisit cross-frame
+clearance reuse only if repeated sweeps still dominate a measured workload.
 
 Exercise a single lease slot and one operation credit, full pools,
 evictions, cancellation, rejected and accepted replacements, mode
@@ -353,6 +629,12 @@ wait for Scheduled work. Preserve the live session on failed population.
 Test JSON and standard MemoryPack. Document any schema change and migration.
 
 ## R6 — Repair a popular route after publication
+
+Start only when a published change invalidates route evidence. A lost
+shortcut, a displaced cursor, a stuck retry or a wait behind a cohort
+can all occur on a valid route. Keep those cases as controls. Repair
+belongs to pathfinding and produces a new result. Never patch a walker's
+private cursor into a shared route.
 
 Warm a cached route through a gate with one bypass. Publish a blocker in
 the middle using an [overlay transaction](../site/guides/MapPublication.md#overlay-transaction).

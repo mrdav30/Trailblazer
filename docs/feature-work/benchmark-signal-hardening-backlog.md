@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-061`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-062`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,7 +22,19 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-No active signals.
+### TRB-Benchmark-061 - Scheduled Flow recovery waits behind the first crowd
+
+**Open (P2).** Repeat [R1's gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#when-a-cache-hit-still-waits)
+on `543728bb`, pinned Windows x64 Release, Scheduled Flow with default
+weights and countdown. Reversing starts raised later waits from 259 to
+2,906 actor-frames. With the opening also shifted, one direct starter
+lost visibility on frame 35 and resumed on 189 despite a cache hit.
+
+Isolate initial field coverage, repeated follower admission and FIFO
+delay. Compare the same requests with a primed field and with sufficient
+integration extent, measuring first movement, recovery and full trip
+cost. Preserve independent endpoint checks, work limits and frozen order.
+Separate recovery latency from any change in how often steering switches.
 
 ## Resolved Signals
 

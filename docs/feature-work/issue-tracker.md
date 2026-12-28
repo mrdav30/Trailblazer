@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-189`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-190`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,32 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-No open issues.
+### TRB-Issue-189 - Spatial turns trigger stuck recovery during progress
+
+**Open (P1).** On `543728bb` (Windows x64 Release), a walker getting
+closer to the same waypoint on every step can drop a valid route.
+[Navigator](../../src/Trailblazer/Navigation/Navigator/Spatial/Navigator.cs)
+uses the magnitude of the velocity change as the next speed threshold.
+A sufficiently sharp turn raises it above the actual speed. On the
+[primed wall](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#two-waits-on-a-cached-wall-trip)
+this cost 23 waiting actor-frames and one additional search.
+
+From [SpatialRouteTests](../../tests/Trailblazer.Tests/Navigation/Composition/SpatialRouteTests.cs)
+use four open unit cells, X 0–3, Z 0, radius ¼, zero gravity and 32 Hz.
+Request (3,0) from (0,0) with transitions off and
+`NavigationWorkBudget(1048576,1024,4096,65536,65536,1024,1024,1024,65536,65536,64)`.
+Compare Navigator with standalone steering using `GetStuckThresholdSpeed`.
+For ten moving proposals accept X/Z steps
+(3/32, ±4/32), alternating Z from positive. Distance falls from 3 to
+2.0625. Speed is 5, the threshold reaches 8 and the ninth slow sample
+clears guidance. Both hosts return zero heading on frame 11 Immediate,
+13 Scheduled exact or 32 Scheduled with range 1/16, for A* and Flow.
+Straight steps at speed 5 or a standalone threshold of 1 keep moving.
+
+Add that regression before changing [the shared stuck policy](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs).
+Distinguish progress from oscillation. Preserve explicit host thresholds,
+genuine veto handling, bounded retries and the exclusion of scheduled
+waits. Repeat the wall and gate before comparing shortcut choices.
 
 ## Resolved Issues
 

@@ -4,6 +4,132 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-060 - Occupancy storage on cached wall trips
+
+**Decision.** Keep the destination registered before retiring the old
+ticket. GridForge can hold those two addresses without creating a
+dictionary for each walker. A world reuses one spare slot across
+successive moves. A third concurrent address promotes the record to a
+table until the last removal. Scan cells also use a single add after
+a known miss. No changes to Trailblazer movement or guide caching.
+
+#### Why fewer moves allocated more
+
+On [S7's cached wall](2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#reuse-and-recovery),
+`eceafde2` → `f7201e7b` with GridForge `4173835e`, the second Scheduled
+trip fell from 2,603 to 1,797 frames and 22,347 to 21,705 registrations.
+Occupancy rose from 80,256 to 151,704 B and all frame work from 187,376
+to 219,504 B. Scan-cell dictionaries grew 2 → 19 times (3,632 → 77,512 B).
+The pre-S6 control grew four times (7,264 B). On trip three, growth
+cost 0 → 39,592 B.
+
+Count capacity changes at bucket insertion in `ScanCell.AddOccupant`.
+On `254675a5` with GridForge `9f27b60`, the busiest of 56 scan cells
+held 33 occupied addresses at its peak. Growth followed load thresholds
+at seven and 27 addresses. The pool returned all nine 128-slot tables
+on trip two, but only one went to a cell that needed that capacity.
+Eleven tables grew from 8 to 32 slots and eight from 32 to 128. Total
+capacity after each trip was 2,320, 3,352 and 3,880 slots. Raising a
+global minimum would also charge sparse cells.
+
+#### What to compare
+
+Use Windows x64, .NET 10 Release, local siblings, one pinned thread,
+tiering and concurrent GC off. In a disposable recovery host run
+`recovery-capture 1 Scheduled '8192,1,256,1024,64,64' AStar100` with
+64 rays and only `WarmCompatible`. Run three fresh worlds per launch
+without clearing pools. Count current-thread bytes around
+`base.CheckVoxelOccupancy` separately from total frame bytes. Compare
+the same Trailblazer binary with and without the registry change on
+`9f27b60` in both launch orders.
+
+| Measured bytes | Second trip before | After | Third trip before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Occupancy in frames | 151,704 | 88,576 | 116,192 | 53,064 |
+| All frame work | 219,504 | 156,376 | 183,992 | 120,864 |
+| Setup | 95,239,080 | 95,239,088 | 95,235,448 | 95,235,456 |
+
+The second and third trips each avoided 100 ticket tables at 632 B
+apiece and allocated one 72 B slot. All 100 walkers had cache hits
+by frame 202 and arrived by 1,797. Frame checksums, scheduler work,
+waiting counts and per-actor readiness matched. On the quiet rerun,
+second-trip thread cycles changed by −1.0% and +0.4% in opposite
+launch orders. The earlier comparison overlapped native compilation.
+Treat this as an allocation improvement. The 77,512 B of scan-cell
+growth on trip two remains.
+
+#### Alternatives and limits
+
+- A compact scan key saved 31,488 B in second-trip frames and 1,536 B
+  in setup. It used about 3% more cycles on 8,192 consecutive lookups at
+  32 occupants per voxel. Returning a full ticket table after every
+  handoff saved 62,568 B but cost about 10% more cycles alternating
+  between two addresses. Keep the existing key and avoid building the
+  table for an ordinary move.
+- With warm scan buckets, add a second address for each of 100 actors
+  before adding any third address. The second wave used 63,200 → 7,200 B.
+  With the third included, cumulative setup used 63,200 → 70,400 B.
+  Registering all three addresses per actor in turn limited the extra
+  cost to 72 B total. One spare reference adds 8 B per world registry.
+  Overlapping moves can retain an empty slot per live actor when the
+  spare is full. Reset releases the spare.
+- For handoffs, move 100 actors along separate rows of a 128 × 128
+  floor with 8-wide scan cells. Measure 128 steps per batch, two
+  warmups then seven batches. Take the median thread cycles per step
+  in each of four paired launches, then the median across launches.
+  Cycles fell 10.8% traversing 126 columns, 8.3% alternating between
+  two columns and 13.7% when all actors added before any removed.
+  With an extra permanent address they fell 6.7%. All four workloads
+  stayed at 0 B per warm batch.
+- GridForge's `OccupantWaveBenchmarks` kept the same 2D and 3D
+  scan order. Warm registration waves used 11–15% fewer cycles.
+  For 8,192 exact lookups in full buckets, median cycles moved by
+  −0.1% then +0.6%. The mixed full-bucket query looked 6–11% slower
+  in short runs after other cases. Repeat `QueryFullOccupantBuckets`
+  with 42 fresh setups per launch and eight paired launches. The
+  median paired change was +1.4% after those cases and −0.3% alone,
+  with both directions in each set. Recheck both histories if the
+  mixed query shows a consistent slowdown.
+
+#### Registration representation check
+
+Repeat the same wall replay against GridForge `5ca34a3` and the
+`TrackedOccupancy` refactor in both launch orders. Trips two and three
+matched the allocation table above, including setup. All frame checksums,
+readiness and arrival times matched. Second-trip cycles moved by +1.2%
+and −0.1%.
+
+Keep the registration as a readonly struct. A disposable immutable
+class reduced a two-address snapshot from 240 to 144 B, but each
+ordinary crossing allocated 72 B. That raised second-trip occupancy
+to 1,644,064 B. The reusable slot lets consecutive moves share storage
+without sharing a mutable registration with a callback.
+
+Across eight paired launches, fetching both addresses with
+`GetOccupiedIndices` used 5.3% fewer median cycles and the same 240 B
+per snapshot. All four handoff cases still allocated 0 B warm. Serial
+crossings initially measured 2.0% higher. In 12 further rounds rotating
+the refactor with two identical baseline binaries, median cycle changes
+against their mean were +0.1% serial, +0.3% alternating, +1.2% overlapping
+and −0.2% with a permanent address. Both directions occurred within
+each control. Treat the movement timings as inconclusive.
+
+#### First-use allocation
+
+In four fresh eight-frame launches per build, frame five used
+18,304 B on the baseline. Three refactor launches used 42,928 B
+and one used 18,304 B. Occupancy stayed at 432 B across the eight
+frames in every launch. The extra 24,624 B could also appear during
+setup. It did not recur on the second or third trip.
+
+On Windows x64 with .NET 10.0.16, inspect the heap at setup and first
+readiness and compare with a separate diagnostic run reading
+`System.Runtime.CompilerServices.CastHelpers.s_table`. The runtime's
+type-check cache grew from 3,078 integers (mask 511) to 6,150 (mask
+1,023). The new array accounts for 24,624 B including its header.
+Keep this cost in cold-start measurements. Recheck the attribution
+if it repeats on warm trips or appears inside the occupancy counter.
+
 ### TRB-Benchmark-059 - Repeated work at open spatial corners
 
 **Decision.** Keep the directed crossing, height, clearance and metering

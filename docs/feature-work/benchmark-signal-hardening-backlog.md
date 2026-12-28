@@ -22,27 +22,19 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-060 - Occupancy storage on cached wall trips
-
-**P2.** Replay the [100 cached wall orders](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#reuse-and-recovery)
-at `eceafde2` and `f7201e7b`. In fresh worlds, the second Scheduled
-trip finished 806 frames earlier, but occupancy allocated 80,256 →
-151,704 B. Total frame allocations rose by 32,128 B. Separate
-occupancy from acquisition and compare the same process history.
-
-In a disposable copy of GridForge `4173835e`, count insertions and
-capacity changes around `_voxelOccupants[index] = bucket` in
-`ScanCell.AddOccupant`. The new routes needed fewer registrations
-(22,347 → 21,705) but more dictionary expansions (2 → 19, or 3,632 →
-77,512 B). The pre-S6 control grew four times (7,264 B). On trip
-three, growth fell to 0 → 39,592 B for S1 versus final. The extra
-bytes vary with pool reuse. Check peak live buckets and collision
-patterns before changing capacity or pooling. Preserve ticket identity,
-scan order and retained memory bounds. Recheck complete trips.
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-060 - Occupancy storage on cached wall trips
+
+**Resolved locally (P2).** [GridForge's second ticket slot](done/benchmark-signal-evidence.md#trb-benchmark-060---occupancy-storage-on-cached-wall-trips)
+cut frame allocations by 63,128 B on the second and third trips for
+100 walkers. Scan order and arrivals matched. Reopen if scan cells
+can reuse capacity without increasing sparse storage or if many actors
+routinely acquire three addresses in overlapping waves.
 
 ### TRB-Benchmark-059 - Repeated work at open spatial corners
 

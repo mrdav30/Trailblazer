@@ -161,13 +161,17 @@ public sealed class GravitasNavigator2DGuidanceTests
         AssertAcceptedPose(actor, start + tangent + next);
     }
 
-    [Fact]
-    public void GuidedGroup_ShouldCommitDistinctFormationCellsThroughOneSharedResolve()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GuidedGroup_ShouldCommitDistinctFormationCellsThroughOneSharedResolve(bool crossScanCells)
     {
         using var world = new GridWorld();
         using var navigation = TrailblazerWorldContext.Attach(world);
         using var physics = GravitasWorldContext.Attach(world);
-        PublishCorridor(world, navigation, physics);
+        // Both actors advance two voxels along X, from 1 to 3 and from 3 to 5.
+        var layout = crossScanCells ? new GridLayout(new GridDimensions(2, 3, 8)) : GridLayout.Default;
+        PublishCorridor(world, navigation, physics, layout);
         AddPortalWalls(physics);
         using var first = CreateActor(navigation, physics, FirstId, new Vector2d(0, 1), Fixed64.Quarter);
         using var second = CreateActor(navigation, physics, SecondId, new Vector2d(2, 1), Fixed64.Quarter);
@@ -192,6 +196,8 @@ public sealed class GravitasNavigator2DGuidanceTests
         AssertAcceptedPose(second, new Vector2d(4, 1));
         first.LastCommittedCell!.Value.Address.Should().Be(Cell(2));
         second.LastCommittedCell!.Value.Address.Should().Be(Cell(4));
+        GravitasOccupancyAssertions.AssertHandoff(world, first, Cell(0).Index, Cell(2).Index, crossScanCells);
+        GravitasOccupancyAssertions.AssertHandoff(world, second, Cell(2).Index, Cell(4).Index, crossScanCells);
         first.MovementGroupId.Should().Be(-1);
         second.MovementGroupId.Should().Be(-1);
     }
@@ -252,10 +258,11 @@ public sealed class GravitasNavigator2DGuidanceTests
             first.HasArrived.Should().BeTrue();
     }
 
-    private static void PublishCorridor(GridWorld world, TrailblazerWorldContext navigation, GravitasWorldContext physics)
+    private static void PublishCorridor(GridWorld world, TrailblazerWorldContext navigation, GravitasWorldContext physics,
+        GridLayout? layout = null)
     {
         Configure(navigation, physics);
-        var grid = new GridConfiguration(new Vector3d(-1, 0, -1), new Vector3d(5, 1, 3));
+        var grid = new GridConfiguration(new Vector3d(-1, 0, -1), new Vector3d(5, 1, 3), layout ?? GridLayout.Default);
         world.TryAddGrid(grid, out _).Should().BeTrue();
         var cell = new NavigationCell(TraversalMedia.Solid, TraversalCapability.None, default,
             Fixed64.Zero, Fixed64.One, Fixed64.Two);

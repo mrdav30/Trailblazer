@@ -3,7 +3,6 @@ using BenchmarkDotNet.Attributes;
 using FixedMathSharp;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using Trailblazer.Pathing;
 
@@ -61,8 +60,7 @@ public class NavigationGraphCompositionBenchmarks
                 origin,
                 origin,
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             _world.TryAddGrid(configuration, out _);
             configuration.TryNormalize(out NormalizedGridConfiguration binding);
             if (i == 0)

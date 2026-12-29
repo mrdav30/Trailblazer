@@ -180,7 +180,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
 
             if (!meter.TryConsumeComponentNodes(1))
                 return false;
-            GridEventInfo eventInfo = _gridEvents[_gridEventIndex];
+            NavigationGridChange eventInfo = _gridEvents[_gridEventIndex];
             switch (eventInfo.ChangeKind)
             {
                 case GridEventKind.GridRemoved:

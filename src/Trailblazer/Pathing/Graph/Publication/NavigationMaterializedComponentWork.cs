@@ -23,7 +23,7 @@ internal sealed class NavigationMaterializedComponentWork
     private readonly NavigationGridBaselineCapture[]? _baselineCaptures;
     private readonly int[]? _affectedMapOrdinals;
     private readonly int _affectedMapCount;
-    private readonly GridEventInfo[]? _events;
+    private readonly NavigationGridChange[]? _events;
     private readonly int _eventCount;
     private readonly NavigationOperationCandidate? _transitionCandidate;
     private readonly NavigationSurfaceComponentKeySet _initialAffectedKeys;
@@ -73,7 +73,7 @@ internal sealed class NavigationMaterializedComponentWork
         NavigationGridBaselineCapture[]? baselineCaptures,
         int[]? affectedMapOrdinals,
         int affectedMapCount,
-        GridEventInfo[]? events,
+        NavigationGridChange[]? events,
         int eventCount,
         NavigationOperationCandidate? transitionCandidate = null)
     {
@@ -307,7 +307,7 @@ internal sealed class NavigationMaterializedComponentWork
         {
             if (!meter.TryConsumeDependencyEntries(1))
                 return false;
-            GridEventInfo eventInfo = _events![_frontEventOrdinal++];
+            NavigationGridChange eventInfo = _events![_frontEventOrdinal++];
             if (!_candidate.TryGetMapId(
                     eventInfo,
                     out string mapId))

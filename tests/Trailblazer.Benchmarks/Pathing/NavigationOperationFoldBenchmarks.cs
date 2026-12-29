@@ -29,9 +29,9 @@ public class NavigationOperationFoldBenchmarks
         var configuration = new GridConfiguration(
             Vector3d.Zero,
             new Vector3d(100_000, 1, 1),
+            layout: new GridLayout(GridStorageKind.Sparse),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding);
         var map = new NavigationMapBuilder("map", binding).Build();
         _processor = new NavigationOperationProcessor(new NavigationOperationLimits(

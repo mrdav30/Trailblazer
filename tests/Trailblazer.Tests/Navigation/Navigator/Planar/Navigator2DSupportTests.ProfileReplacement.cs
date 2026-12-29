@@ -270,7 +270,8 @@ public sealed partial class Navigator2DSupportTests
     public void ReplacementRejectsMissingOrSuppressedAuthoredCenter(bool suppressed)
     {
         using var context = TrailblazerWorldContext.CreateOwned();
-        var grid = new GridConfiguration(GuidedGrid.BoundsMin, GuidedGrid.BoundsMax, storageKind: GridStorageKind.Sparse);
+        var grid = new GridConfiguration(GuidedGrid.BoundsMin, GuidedGrid.BoundsMax,
+            layout: new GridLayout(GridStorageKind.Sparse));
         var center = GuidedAddress(0).Index;
         var neighbor = GuidedAddress(1).Index;
         context.World.TryAddGrid(grid, suppressed ? new[] { center, neighbor } : new[] { neighbor }, out _)

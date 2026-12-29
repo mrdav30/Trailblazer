@@ -471,7 +471,7 @@ public sealed class NavigationTransitionEdgeTests
             new Vector3d(Fixed64.One, vertical, Fixed64.Zero),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         NavigationCell sourceCell = new(
             sourceMedia,
             TraversalCapability.None,
@@ -3360,7 +3360,7 @@ public sealed class NavigationTransitionEdgeTests
                 new Vector3d(8, 2, 6),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             var indices = new VoxelIndex[12];
             int count = 0;
             for (int x = 0; x < 4; x++)
@@ -3425,7 +3425,7 @@ public sealed class NavigationTransitionEdgeTests
                 new Vector3d(20, 1, 1),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             context.World.TryAddGrid(configuration, indices, out _).Should().BeTrue();
             configuration.TryNormalize(out NormalizedGridConfiguration binding)
                 .Should().BeTrue();
@@ -3685,7 +3685,7 @@ public sealed class NavigationTransitionEdgeTests
             (Fixed64)2,
             (Fixed64)2,
             (Fixed64)4),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     private static NavigationPublishedTransition GetPublishedDefinition(
         NavigationWorldGraph graph,

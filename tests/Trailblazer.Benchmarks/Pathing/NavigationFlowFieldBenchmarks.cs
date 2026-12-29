@@ -671,9 +671,9 @@ public class NavigationFlowFieldArticulationBenchmarks
         var configuration = new GridConfiguration(
             Vector3d.Zero,
             new Vector3d(NodeCount - 1, 0, 0),
+            layout: new GridLayout(GridStorageKind.Sparse),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         var cells = new VoxelIndex[NodeCount];
         for (int i = 0; i < cells.Length; i++)
             cells[i] = new VoxelIndex(i, 0, 0);

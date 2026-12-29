@@ -19,7 +19,7 @@ internal sealed partial class NavigationWorldGraph
     internal int CaptureMaintenanceSnapshot(
         GridWorld world,
         NavigationWorldGraph previousGraph,
-        ReadOnlySpan<GridEventInfo> events,
+        ReadOnlySpan<NavigationGridChange> events,
         ReadOnlySpan<NavigationGridChangeScope> resnapshotScopes,
         bool resnapshotAll,
         ReadOnlySpan<NavigationGridChangeScope> blockedScopes,
@@ -323,7 +323,7 @@ internal sealed partial class NavigationWorldGraph
     internal NavigationWorldGraph ApplyMaintenanceSnapshot(
         long worldSpawnToken,
         NavigationWorldGraph previousGraph,
-        ReadOnlySpan<GridEventInfo> events,
+        ReadOnlySpan<NavigationGridChange> events,
         ReadOnlySpan<NavigationGridChangeScope> resnapshotScopes,
         bool resnapshotAll,
         ReadOnlySpan<NavigationGridChangeScope> blockedScopes,
@@ -406,7 +406,7 @@ internal sealed partial class NavigationWorldGraph
     }
 
     private int CollectAffectedMaps(
-        ReadOnlySpan<GridEventInfo> events,
+        ReadOnlySpan<NavigationGridChange> events,
         ReadOnlySpan<NavigationGridChangeScope> resnapshotScopes,
         bool resnapshotAll,
         ReadOnlySpan<NavigationGridChangeScope> blockedScopes,
@@ -432,7 +432,7 @@ internal sealed partial class NavigationWorldGraph
                 all = true;
                 break;
             }
-            MarkConfiguration(events[i].Configuration.ToGridKey(), ordinals, ref count, stamps, stamp);
+            MarkConfiguration(events[i].ConfigurationKey, ordinals, ref count, stamps, stamp);
         }
 
         for (int i = 0; i < resnapshotScopes.Length && !all; i++)
@@ -530,7 +530,7 @@ internal sealed partial class NavigationWorldGraph
     }
 
     private static bool EventsRequireBaseline(
-        ReadOnlySpan<GridEventInfo> events,
+        ReadOnlySpan<NavigationGridChange> events,
         GridConfigurationKey key,
         bool discoverDefaultPresence,
         bool recoverAmbiguousBinding)
@@ -543,7 +543,7 @@ internal sealed partial class NavigationWorldGraph
                     || discoverDefaultPresence
                         && (events[i].ChangeKind == GridEventKind.SparseVoxelAdded
                             || events[i].ChangeKind == GridEventKind.SparseVoxelRemoved))
-                && events[i].Configuration.ToGridKey().Equals(key))
+                && events[i].ConfigurationKey.Equals(key))
             {
                 return true;
             }

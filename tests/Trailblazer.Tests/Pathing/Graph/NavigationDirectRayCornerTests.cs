@@ -486,7 +486,7 @@ public sealed partial class NavigationDirectRayTests
 
     private static void RegisterMask(Scene scene, Vector3d side)
     {
-        var mask = new GridConfiguration(side, side, storageKind: GridStorageKind.Sparse);
+        var mask = new GridConfiguration(side, side, layout: new GridLayout(GridStorageKind.Sparse));
         scene.Context.World.TryRegisterGrid(new GridRegistrationDefinition(mask, "mask", 7),
             System.Array.Empty<VoxelIndex>(), out _).Should().BeTrue();
         scene.Context.Simulate();

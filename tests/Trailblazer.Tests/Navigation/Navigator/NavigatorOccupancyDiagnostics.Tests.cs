@@ -49,7 +49,7 @@ public sealed class NavigatorOccupancyDiagnosticsTests : IDisposable
         (VoxelGrid bank, Voxel old) = TestRequire.GridAndVoxelAt(TestWorld.Context, start);
         (_, Voxel independent) = TestRequire.GridAndVoxelAt(TestWorld.Context, start + Vector3d.Right);
         bank.TryAddVoxelOccupant(independent, navigator).Should().BeTrue();
-        var layer = new GridConfiguration(Vector3d.Zero, Vector3d.Zero, storageKind: GridStorageKind.Sparse);
+        var layer = new GridConfiguration(Vector3d.Zero, Vector3d.Zero, layout: new GridLayout(GridStorageKind.Sparse));
         TestWorld.World.TryRegisterGrid(new GridRegistrationDefinition(layer, "replacement", 1),
             out ushort slot).Should().BeTrue();
         navigator.LateSimulate();

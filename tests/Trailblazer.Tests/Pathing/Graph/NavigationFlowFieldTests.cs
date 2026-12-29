@@ -287,7 +287,7 @@ public sealed class NavigationFlowFieldTests
             new Vector3d((Fixed64)3, (Fixed64)2, (Fixed64)1),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var start = new VoxelIndex(0, 0, 0);
         var middle = new VoxelIndex(1, 0, 0);
         var destination = new VoxelIndex(2, 0, 0);

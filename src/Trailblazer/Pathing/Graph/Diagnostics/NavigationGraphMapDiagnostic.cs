@@ -92,7 +92,7 @@ public sealed class NavigationGraphMapDiagnostic
     public GridConfigurationKey ConfigurationKey { get; }
     /// <summary>Gets the topology kind.</summary>
     public GridTopologyKind TopologyKind { get; }
-    /// <summary>Gets the storage kind of the normalized binding.</summary>
+    /// <summary>Gets the authored map's storage kind. The live grid can use a different layout.</summary>
     public GridStorageKind StorageKind { get; }
     /// <summary>Gets the density-selected local lookup representation.</summary>
     public NavigationCellLookupKind LookupKind { get; }

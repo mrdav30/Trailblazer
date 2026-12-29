@@ -48,6 +48,7 @@ joining the remaining words with hyphens. Useful selections include:
 | `navigation-graph-lifecycle`       | `NavigationGraphLifecycleBenchmarks`                                                       |
 | `navigation-graph-composition`     | `NavigationGraphCompositionBenchmarks`                                                     |
 | `navigation-graph-contention`      | `NavigationGraphContentionBenchmarks`                                                      |
+| `navigation-ingress`               | `NavigationIngressBenchmarks`                                                              |
 
 For a fast development smoke check:
 
@@ -56,6 +57,31 @@ dotnet run --project tests/Trailblazer.Benchmarks/Trailblazer.Benchmarks.csproj 
 ```
 
 Do not treat short-run results as canonical measurements.
+
+### Grid change buffering
+
+Use `navigation-ingress` to measure enqueue and drain separately from
+queue construction. Check that the drain returns the full event count.
+For a memory comparison, hold the entry count and map limit fixed first.
+Then check the [effective capacity](MIGRATION.md#rebuild-with-gridforge-layouts)
+at the host's byte limit. The coalescing index grows in powers of two.
+
+During the GridForge layout migration, the Windows x64 .NET 10 Release
+control used Trailblazer `65c569b1` with GridForge `0da5b488`. With
+GridForge `5431a54`, projecting the committed event into
+[`NavigationGridChange`](../src/Trailblazer/Pathing/Graph/Publication/NavigationGridChange.cs)
+reduced each queue slot including links from 240 to 160 B.
+
+| Unique changes | Original cycles/change | Layout change alone | Compact buffer |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 763 | 830 | 543 |
+| 100,000 | 1,247 | 1,329 | 988 |
+
+These are local medians from calling the benchmark method directly with
+tiering off and a fixed CPU. Run each of the six process orderings, discard
+three warmups per process and take ten samples. Reset ingress before each
+sample. Repeat the smaller batch 64 times per sample. All measured batches
+allocated 0 B. This isolates the queue from graph publication and gameplay.
 
 ### Query slot reservation
 

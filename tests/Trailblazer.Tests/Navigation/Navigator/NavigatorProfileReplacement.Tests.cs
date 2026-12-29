@@ -67,7 +67,8 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("profile-replacement", 1),
             new[] { new NavigationAreaRule(true, Fixed64.Zero) });
         GuidedPathTestScene.PublishMapAndPolicy(_context, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
-        var hole = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var hole = new GridConfiguration(Vector3d.Right, Vector3d.Right,
+            layout: new GridLayout(GridStorageKind.Sparse));
         _context.World.TryRegisterGrid(new GridRegistrationDefinition(hole, "water", 3), out _).Should().BeTrue();
         _context.World.TryRegisterGrid(new GridRegistrationDefinition(row, "buried", -3), out _).Should().BeTrue();
         var rootIndex = new VoxelIndex(1, 0, 0);
@@ -106,7 +107,8 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
             TraversalCapability.None, default, Fixed64.Zero, Fixed64.One, Fixed64.One));
         NavigationAgentProfile standing = CreateProfile();
         var registration = new GridRegistrationDefinition(new GridConfiguration(
-            Vector3d.Zero, Vector3d.Zero, storageKind: hole ? GridStorageKind.Sparse : GridStorageKind.Dense), "upper", 8);
+            Vector3d.Zero, Vector3d.Zero,
+            layout: hole ? new GridLayout(GridStorageKind.Sparse) : GridLayout.Default), "upper", 8);
         _context.World.TryRegisterGrid(registration, out _).Should().BeTrue();
         var navigator = CreateNavigator(foot + Vector3d.Up * standing.Shape.RootToFootOffsetY, standing);
         navigator.ApplyGuidedTrekRequest(CreateQuery(foot, foot, standing, null!));
@@ -1275,7 +1277,7 @@ public sealed class NavigatorProfileReplacementTests : IDisposable
         var configuration = new GridConfiguration(
             new Vector3d(-1, -1, -1),
             new Vector3d(3, 3, 3),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(configuration, out ushort gridIndex)
             .Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding)

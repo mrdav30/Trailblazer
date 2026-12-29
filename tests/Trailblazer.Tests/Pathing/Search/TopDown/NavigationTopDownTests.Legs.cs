@@ -130,7 +130,8 @@ public sealed partial class NavigationTopDownTests
     public void Leg_UsesOneEdgeBudgetAndRevalidatesThePhysicalGenerationWithoutWarmAllocations()
     {
         using var context = CreateContext();
-        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(1, 1, 0), storageKind: GridStorageKind.Sparse);
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(1, 1, 0),
+            layout: new GridLayout(GridStorageKind.Sparse));
         var source = new NavigationCellAddress("plane", new VoxelIndex(0, 1, 0));
         var target = new NavigationCellAddress("plane", new VoxelIndex(1, 1, 0));
         context.World.TryAddGrid(grid, new[] { source.Index, target.Index }, out ushort slot).Should().BeTrue();

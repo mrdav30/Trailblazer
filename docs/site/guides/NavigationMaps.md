@@ -22,6 +22,30 @@ cell payloads, transition identities, and rule payloads before creating the
 immutable bake. Context-wide and per-map transition-rule limits are enforced at
 publication.
 
+## Choose a grid layout
+
+Start with `new GridConfiguration(min, max)` for a dense grid with
+8 × 8 × 8 scan cells. For a sparse world, choose how to group nearby
+occupants independently of how you store voxels. For example, a host
+with short floors could use this layout.
+
+```csharp
+var layout = new GridLayout(new GridDimensions(8, 3, 8),
+    GridStorageKind.Sparse, sparseBlockSize: 16);
+var configuration = new GridConfiguration(min, max, layout);
+```
+
+Here `min` and `max` are the host's opposite corners. Use
+`GridForge.Configuration` and `GridForge.Grids.Storage`. Counts are in
+local addresses (X/Y/Z or Q/layer/R). Pass the configured voxel addresses
+when registering the sparse grid. A scan cell can span several floors.
+Top-down steering still selects neighbors on the actor's layer.
+
+Changing the layout preserves voxel geometry and map identity.
+`NavigationGraphMapDiagnostic.StorageKind` describes the authored binding.
+The live grid decides which voxels exist. A sparse hole can interrupt a
+route even when the map was authored against a dense grid.
+
 ## Binding named registrations
 
 Call `NavigationMapBuilder.BindGridName("deck")` before `Build()` to bind the

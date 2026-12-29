@@ -408,8 +408,7 @@ public sealed class NavigationTransitionPublicationTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         sourceConfiguration.TryNormalize(out NormalizedGridConfiguration sourceBinding)
             .Should().BeTrue();
         NavigationMap source = new NavigationMapBuilder("source", sourceBinding)
@@ -758,7 +757,7 @@ public sealed class NavigationTransitionPublicationTests
             captures,
             new[] { 0 },
             affectedMapCount: 1,
-            events: Array.Empty<GridEventInfo>(),
+            events: Array.Empty<NavigationGridChange>(),
             eventCount: 0);
         Advance(work);
 
@@ -781,7 +780,7 @@ public sealed class NavigationTransitionPublicationTests
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(
                 configuration,
                 new[] { default(VoxelIndex), new VoxelIndex(1, 0, 0) },
@@ -839,7 +838,7 @@ public sealed class NavigationTransitionPublicationTests
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(
                 configuration,
                 new[] { new VoxelIndex(1, 0, 0) },
@@ -966,8 +965,7 @@ public sealed class NavigationTransitionPublicationTests
             new Vector3d(20, 0, 0),
             new Vector3d(21, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(firstSourceConfiguration, out _).Should().BeTrue();
         world.TryAddGrid(secondSourceConfiguration, out _).Should().BeTrue();
         world.TryAddGrid(targetConfiguration, out _).Should().BeTrue();
@@ -1546,8 +1544,7 @@ public sealed class NavigationTransitionPublicationTests
             new Vector3d(origin, 0, 0),
             new Vector3d(origin, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         return new NavigationMapBuilder(mapId, binding)
             .AddCell(new VoxelIndex(0, 0, 0), Cell(media))
@@ -1611,8 +1608,7 @@ public sealed class NavigationTransitionPublicationTests
         new Vector3d(origin, 0, 0),
         new Vector3d(origin, 0, 0),
         topologyKind: GridTopologyKind.RectangularPrism,
-        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: GridStorageKind.Dense);
+        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
 
     private static NavigationOperationRejection FoldMap(
         NavigationOperationCandidate source,
@@ -1700,6 +1696,5 @@ public sealed class NavigationTransitionPublicationTests
         Vector3d.Zero,
         new Vector3d(cellCount - 1, 0, 0),
         topologyKind: GridTopologyKind.RectangularPrism,
-        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: GridStorageKind.Dense);
+        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
 }

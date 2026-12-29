@@ -105,9 +105,9 @@ public class NavigationDirectVisibilityFrameBenchmarks
         bool sparse = Case == "Sparse500";
         var configuration = sparse
             ? new GridConfiguration(Vector3d.Zero, new Vector3d(Width - 1, 0, Length - 1),
+                layout: new GridLayout(GridStorageKind.Sparse),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Sparse)
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One))
             : NavigationGraphBenchmarkScenario.CreateConfiguration(Width, Length);
         _fixture = new BenchmarkPathFixture();
         _fixture.Setup(settings: NavigationGraphBenchmarkScenario.CreateSettings(

@@ -10,7 +10,8 @@ populate-existing-instance-only load model.
 The host must:
 
 1. create or attach the correct `TrailblazerWorldContext`;
-2. restore GridForge grids;
+2. restore GridForge registrations, including their [layouts](NavigationMaps.md#choose-a-grid-layout)
+   and configured sparse voxel addresses;
 3. publish every referenced `NavigationMap` and `NavigationAreaPolicy`;
 4. replay persisted overlay transactions in deterministic order;
 5. restore any host-owned physical body with geometry matching the recorded

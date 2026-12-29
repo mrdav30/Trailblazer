@@ -1484,7 +1484,7 @@ public sealed class NavigationAStarAdmissionTests
                 (Fixed64)2,
                 (Fixed64)2,
                 (Fixed64)2),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var endIndex = new VoxelIndex(1, 0, 0);
         world.TryAddGrid(configuration, new[] { default(VoxelIndex), endIndex }, out _)
             .Should().BeTrue();

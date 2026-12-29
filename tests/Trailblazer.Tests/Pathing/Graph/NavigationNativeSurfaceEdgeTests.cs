@@ -733,7 +733,7 @@ public sealed class NavigationNativeSurfaceEdgeTests
             new Vector3d(2, 8, -2),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)3),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         VoxelIndex baked = default;
         VoxelIndex dynamic = new(1, 0, 0);
@@ -789,7 +789,7 @@ public sealed class NavigationNativeSurfaceEdgeTests
         TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         try
         {
-            bool added = configuration.StorageKind == GridStorageKind.Sparse
+            bool added = configuration.Layout.StorageKind == GridStorageKind.Sparse
                 ? context.World.TryAddGrid(configuration, physicalCells, out _)
                 : context.World.TryAddGrid(configuration, out _);
             added.Should().BeTrue();
@@ -932,7 +932,7 @@ public sealed class NavigationNativeSurfaceEdgeTests
         new Vector3d(2, 0, 2),
         topologyKind: GridTopologyKind.RectangularPrism,
         topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: storage);
+        layout: new GridLayout(storage));
 
     private static GridConfiguration CreateHexConfiguration(
         HexOrientation orientation,
@@ -941,7 +941,7 @@ public sealed class NavigationNativeSurfaceEdgeTests
         new Vector3d(6, 0, 6),
         topologyKind: GridTopologyKind.HexPrism,
         topologyMetrics: GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, orientation),
-        storageKind: storage);
+        layout: new GridLayout(storage));
 
     private static VoxelIndex[] CreateRectangularCells()
     {

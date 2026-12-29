@@ -612,7 +612,7 @@ public sealed class NavigationMapDefaultAndTransitionRuleTests
         new Vector3d(originX + 3, 1, 1),
         topologyKind: GridTopologyKind.RectangularPrism,
         topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: storageKind);
+        layout: new GridLayout(storageKind));
 
     private static NavigationMapCommitOperation Commit(
         NavigationMap map,

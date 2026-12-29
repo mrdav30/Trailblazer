@@ -4,6 +4,7 @@ using FixedMathSharp.Assertions;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Grids.Storage;
 using GridForge.Spatial;
 using SwiftCollections;
 using Trailblazer.Navigation;
@@ -1045,25 +1046,35 @@ public class NavSteeringTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AvoidancePrefersDistanceThenActorIdAcrossScanCells(bool lowerIdAhead)
+    [InlineData(false, GridStorageKind.Dense, 1, 1)]
+    [InlineData(true, GridStorageKind.Dense, 1, 1)]
+    [InlineData(false, GridStorageKind.Sparse, 1, 1)]
+    [InlineData(true, GridStorageKind.Sparse, 1, 1)]
+    [InlineData(false, GridStorageKind.Sparse, 8, 3)]
+    [InlineData(true, GridStorageKind.Sparse, 8, 3)]
+    public void AvoidancePrefersDistanceThenActorIdAcrossScanCells(
+        bool lowerIdAhead, GridStorageKind storage, int width, int height)
     {
         TestWorld.Attach(new GridWorld(), takeOwnership: true);
-        TestWorld.World.TryAddGrid(new GridConfiguration(
-            new Vector3d(-4, -4, -4), new Vector3d(8, 8, 8),
-            scanCellSize: 1), out _).Should().BeTrue();
+        var layout = new GridLayout(new GridDimensions(width, height, width), storage,
+            sparseBlockSize: storage == GridStorageKind.Sparse ? 16 : null);
+        var configuration = new GridConfiguration(new Vector3d(-8, -4, -4), new Vector3d(7, 8, 8), layout);
+        // The scan boundary at X index 8 falls inside a single sparse block.
+        VoxelIndex[] cells = { new(7, 4, 4), new(8, 4, 4), new(9, 4, 4), new(10, 4, 4) };
+        TestWorld.World.TryAddGrid(configuration, cells, out _).Should().BeTrue();
         TestWorld.World.TryGetGrid(Vector3d.Zero, out VoxelGrid? grid).Should().BeTrue();
         // Keep the cell order fixed and swap IDs so either cell can win.
         var behind = new Neighbor(Vector3d.Left, Fixed64.Half) { GlobalId = Id(lowerIdAhead ? 3 : 2) };
         var ahead = new Neighbor(Vector3d.Right, Fixed64.Half) { GlobalId = Id(lowerIdAhead ? 2 : 3) };
         var farther = new Neighbor(Vector3d.Right * Fixed64.Two, Fixed64.Half) { GlobalId = Id(1) };
         Assert.NotNull(grid);
+        Assert.NotEqual(grid.GetScanCellKey(behind.Position), grid.GetScanCellKey(ahead.Position));
         grid.TryAddVoxelOccupant(farther).Should().BeTrue();
         grid.TryAddVoxelOccupant(ahead).Should().BeTrue();
         grid.TryAddVoxelOccupant(behind).Should().BeTrue();
         var steer = new NavSteering(TestWorld.Context);
 
+        Assert.Same(lowerIdAhead ? ahead : behind, steer.FindNearestNeighbor(Vector3d.Zero, (Fixed64)3, Guid.Empty));
         Dodge().Should().Be(lowerIdAhead ? Vector3d.Forward : Vector3d.Backward);
         grid.TryRemoveVoxelOccupant(ahead).Should().BeTrue();
         Dodge().Should().Be(Vector3d.Backward);

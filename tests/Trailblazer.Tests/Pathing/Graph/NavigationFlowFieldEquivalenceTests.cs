@@ -477,7 +477,7 @@ public sealed class NavigationFlowFieldEquivalenceTests
             new Vector3d((Fixed64)4, (Fixed64)2, (Fixed64)4),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: storage);
+            layout: new GridLayout(storage));
         VoxelIndex[] cells =
         {
             new(0, 0, 0),
@@ -607,7 +607,7 @@ public sealed class NavigationFlowFieldEquivalenceTests
                 (Fixed64)2,
                 (Fixed64)2,
                 orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         VoxelIndex start = FindHexCenter(binding);
@@ -960,8 +960,7 @@ public sealed class NavigationFlowFieldEquivalenceTests
         center,
         center,
         topologyKind: kind,
-        topologyMetrics: metrics,
-        storageKind: GridStorageKind.Dense);
+        topologyMetrics: metrics);
 
     private static NavigationMapCommitOperation AdmitSingleCellMap(
         TrailblazerWorldContext context,

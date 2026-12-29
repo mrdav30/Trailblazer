@@ -3997,7 +3997,7 @@ public partial class NavigatorTests : IDisposable
             ? GridTopologyMetrics.Rectangular(Fixed64.One)
             : GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, orientation);
         GridConfiguration configuration = new(Vector3d.Zero, Vector3d.One,
-            topologyKind: topology, topologyMetrics: metrics, storageKind: storage);
+            topologyKind: topology, topologyMetrics: metrics, layout: new GridLayout(storage));
         world.TryAddGrid(configuration, new[] { default(VoxelIndex) }, out ushort gridIndex)
             .Should().BeTrue();
         world.TryGetGrid(gridIndex, out VoxelGrid? expectedGrid).Should().BeTrue();
@@ -4059,7 +4059,7 @@ public partial class NavigatorTests : IDisposable
         GridConfiguration configuration = new(
             Vector3d.Zero,
             new Vector3d(3, 1, 1),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         world.TryAddGrid(configuration, new[] { default(VoxelIndex) }, out _)
             .Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
@@ -4078,7 +4078,7 @@ public partial class NavigatorTests : IDisposable
         GridConfiguration configuration = new(
             Vector3d.Zero,
             Vector3d.One,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         world.TryAddGrid(configuration, Array.Empty<VoxelIndex>(), out _)
             .Should().BeTrue();
 
@@ -4329,7 +4329,7 @@ public partial class NavigatorTests : IDisposable
             new Vector3d(8, 2, 8),
             topologyKind: topology,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         VoxelIndex startIndex = topology == GridTopologyKind.RectangularPrism

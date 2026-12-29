@@ -244,9 +244,9 @@ public class NavigationRayBenchmarks
             var configuration = new GridConfiguration(
                 Vector3d.Zero,
                 new Vector3d(length - 1, 0, 0),
+                layout: new GridLayout(GridStorageKind.Sparse),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Sparse);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             VoxelIndex[] cells = { default, new(length - 1, 0, 0) };
             if (!fixture.World.TryAddGrid(configuration, cells, out _)
                 || !configuration.TryNormalize(out NormalizedGridConfiguration binding))
@@ -285,21 +285,18 @@ public class NavigationRayBenchmarks
                 Vector3d.Zero,
                 Vector3d.Zero,
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: metrics,
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: metrics);
             var targetConfiguration = new GridConfiguration(
                 new Vector3d(2, 0, 0),
                 new Vector3d(2, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: metrics,
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: metrics);
             var explicitOrigin = new Vector3d(0, 0, 8);
             var explicitConfiguration = new GridConfiguration(
                 explicitOrigin,
                 explicitOrigin + new Vector3d(4, 1, 1),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             if (!fixture.World.TryAddGrid(sourceConfiguration, out _)
                 || !fixture.World.TryAddGrid(targetConfiguration, out _)
                 || !fixture.World.TryAddGrid(explicitConfiguration, out _)

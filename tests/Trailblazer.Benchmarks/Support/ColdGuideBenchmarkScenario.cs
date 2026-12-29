@@ -3,7 +3,6 @@ using System.Diagnostics;
 using Chronicler.Diagnostics;
 using FixedMathSharp;
 using GridForge.Configuration;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -37,7 +36,7 @@ internal sealed class ColdGuideBenchmarkScenario : IDisposable
         GridConfiguration configuration = _ladder
             ? new GridConfiguration(Vector3d.Zero, new Vector3d(width - 1, 2, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One), storageKind: GridStorageKind.Dense)
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One))
             : NavigationGraphBenchmarkScenario.CreateConfiguration(width, length);
         TrailblazerWorldContextSettings settings = CreateSettings(nodeCount, concurrentQueries, schedulingSettings);
         _maximumAStarBytes = settings.QueryLimits.MaxAStarSinglePayloadBytes;

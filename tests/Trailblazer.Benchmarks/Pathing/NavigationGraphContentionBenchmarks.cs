@@ -5,7 +5,6 @@ using FixedMathSharp;
 using GridForge;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -69,8 +68,7 @@ public class NavigationGraphContentionBenchmarks
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         _world.TryAddGrid(configuration, out ushort gridIndex);
         configuration.TryNormalize(out NormalizedGridConfiguration binding);
         NavigationCell cell = new(

@@ -2,7 +2,6 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -60,8 +59,7 @@ public sealed class NavigationWorldGraphGuardTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out ushort gridIndex).Should().BeTrue();
         VoxelGrid grid = context.World.ActiveGrids[gridIndex];
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
@@ -150,8 +148,7 @@ public sealed class NavigationWorldGraphGuardTests
             Vector3d.Zero,
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap map = new NavigationMapBuilder("map", binding)
@@ -198,8 +195,7 @@ public sealed class NavigationWorldGraphGuardTests
             Vector3d.Zero,
             new Vector3d(2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap map = new NavigationMapBuilder("map", binding)

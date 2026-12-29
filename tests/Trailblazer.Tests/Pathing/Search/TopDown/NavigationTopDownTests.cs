@@ -68,7 +68,7 @@ public sealed partial class NavigationTopDownTests
     {
         using var context = CreateContext();
         var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(1, 1, 0),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var selected = new VoxelIndex(0, 1, 0);
         context.World.TryAddGrid(grid, new[] { default(VoxelIndex), selected }, out ushort gridIndex)
             .Should().BeTrue();

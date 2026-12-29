@@ -1043,12 +1043,12 @@ public class NavigationVolumeRoutingBenchmarks
             var configuration = new GridConfiguration(
                 Vector3d.Zero,
                 new Vector3d(12, 12, 12),
+                layout: new GridLayout(GridStorageKind.Sparse),
                 topologyKind: GridTopologyKind.HexPrism,
                 topologyMetrics: GridTopologyMetrics.Hex(
                     (Fixed64)2,
                     (Fixed64)2,
-                    HexOrientation.PointyTop),
-                storageKind: GridStorageKind.Sparse);
+                    HexOrientation.PointyTop));
             if (!configuration.TryNormalize(out NormalizedGridConfiguration binding))
                 throw new InvalidOperationException("The hex benchmark configuration is invalid.");
             VoxelIndex source = FindCompleteHexCenter(binding);

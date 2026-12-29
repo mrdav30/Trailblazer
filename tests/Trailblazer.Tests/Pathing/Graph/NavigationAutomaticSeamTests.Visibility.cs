@@ -48,7 +48,7 @@ public sealed partial class NavigationAutomaticSeamTests
         before!.Value.Dispose();
 
         Vector3d maskCenter = maskFlank ? Vector3d.Right : Vector3d.Zero;
-        var hole = new GridConfiguration(maskCenter, maskCenter, storageKind: GridStorageKind.Sparse);
+        var hole = new GridConfiguration(maskCenter, maskCenter, layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryRegisterGrid(new GridRegistrationDefinition(hole, "mask", 1), Array.Empty<VoxelIndex>(), out _)
             .Should().BeTrue();
         context.Simulate();
@@ -236,7 +236,8 @@ public sealed partial class NavigationAutomaticSeamTests
             work.MapOne(i, scratch.TraceIntervals[i], meter, ref unused, false, ref mapOrdinal).Should().Be(NavigationRayStatus.Pending);
 
         var maskedCenter = crossesWitness ? Vector3d.Right : Vector3d.Zero;
-        var mask = new GridConfiguration(maskedCenter, maskedCenter, topologyMetrics: floor.TopologyMetrics, storageKind: GridStorageKind.Sparse);
+        var mask = new GridConfiguration(maskedCenter, maskedCenter,
+            topologyMetrics: floor.TopologyMetrics, layout: new GridLayout(GridStorageKind.Sparse));
         world.TryRegisterGrid(new GridRegistrationDefinition(mask, "mask", 4), Array.Empty<VoxelIndex>(), out _).Should().BeTrue();
         work.EvaluateChain(meter, ref unused, false).Should().Be(NavigationRayStatus.Stale);
         meter.VolumeUnionChecks.Should().BeGreaterThan(0);
@@ -255,7 +256,8 @@ public sealed partial class NavigationAutomaticSeamTests
         SimulateUntilTerminal(context, publish.Receipt);
         SimulateUntilTerminal(context, policy.Receipt);
         var side = new Vector3d(1, 0, 1);
-        var mask = new GridRegistrationDefinition(new GridConfiguration(side, side, storageKind: GridStorageKind.Sparse),
+        var mask = new GridRegistrationDefinition(
+            new GridConfiguration(side, side, layout: new GridLayout(GridStorageKind.Sparse)),
             "side-opening", 7);
         context.World.TryRegisterGrid(mask, Array.Empty<VoxelIndex>(), out ushort sideSlot).Should().BeTrue();
         var start = new NavigationEndpoint(NavigationAStarExitTestHarness.GetFoot(map.GridBinding, new VoxelIndex(1, 0, 1)));
@@ -363,7 +365,8 @@ public sealed partial class NavigationAutomaticSeamTests
         using var retainedField = field!.Value;
 
         var overlay = new GridRegistrationDefinition(
-            new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse), "overlay", 8);
+            new GridConfiguration(Vector3d.Right, Vector3d.Right, layout: new GridLayout(GridStorageKind.Sparse)),
+            "overlay", 8);
         context.World.TryRegisterGrid(overlay, sparseHole ? Array.Empty<VoxelIndex>() : new[] { default(VoxelIndex) }, out ushort mask)
             .Should().BeTrue();
         retainedRoute.Status.Should().Be(NavigationGuideStatus.Stale);

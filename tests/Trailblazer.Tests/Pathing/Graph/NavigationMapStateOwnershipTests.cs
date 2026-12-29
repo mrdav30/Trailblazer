@@ -3,7 +3,6 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -81,8 +80,7 @@ public sealed class NavigationMapStateOwnershipTests
             Vector3d.Zero,
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         PreparedNavigationMap prepared = new(
             new NavigationMapBuilder("map", binding).SetDefaultCell(Cell).Build(),
@@ -129,8 +127,7 @@ public sealed class NavigationMapStateOwnershipTests
             Vector3d.Zero,
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap map = new NavigationMapBuilder("map", binding)
             .AddCell(default, Cell)
@@ -466,8 +463,7 @@ public sealed class NavigationMapStateOwnershipTests
             Vector3d.Zero,
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap map = new NavigationMapBuilder("map", binding)
             .AddCell(default, Cell)
@@ -525,8 +521,7 @@ public sealed class NavigationMapStateOwnershipTests
             Vector3d.Zero,
             new Vector3d(4, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap map = new NavigationMapBuilder("map", binding)
             .SetDefaultCell(Cell)
@@ -678,8 +673,7 @@ public sealed class NavigationMapStateOwnershipTests
             Vector3d.Zero,
             new Vector3d(2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap defaultMap = new NavigationMapBuilder("default-map", binding)
             .SetDefaultCell(Cell)
@@ -1158,8 +1152,7 @@ public sealed class NavigationMapStateOwnershipTests
             Vector3d.Zero,
             new Vector3d(63, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var originalBuilder = new NavigationMapBuilder("map", binding);
@@ -1420,8 +1413,7 @@ public sealed class NavigationMapStateOwnershipTests
             Vector3d.Zero,
             new Vector3d(cellCount - 1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder(mapId, binding);
         for (int x = 0; x < cellCount; x++)

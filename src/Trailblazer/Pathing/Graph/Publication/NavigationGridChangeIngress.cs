@@ -6,7 +6,6 @@
 //=======================================================================
 
 using System;
-using System.Runtime.CompilerServices;
 using GridForge.Grids;
 using GridForge.Spatial;
 using SwiftCollections;
@@ -18,12 +17,12 @@ namespace Trailblazer.Pathing;
 internal sealed unsafe class NavigationGridChangeIngress
 {
     private const int BaseRetainedBytes = 384;
-    private static readonly int EventSlotBytes = Unsafe.SizeOf<GridEventInfo>() + (2 * sizeof(int));
+    private static readonly int EventSlotBytes = sizeof(NavigationGridChange) + (2 * sizeof(int));
     private static readonly int DictionaryEntryBytes = AlignToEight(
         sizeof(EventKey) + (2 * sizeof(int)) + sizeof(bool));
     private static readonly int ScopeEntryBytes = sizeof(ScopeEntry);
     private readonly object _sync = new();
-    private readonly GridEventInfo[] _events;
+    private readonly NavigationGridChange[] _events;
     private readonly int[] _next;
     private readonly int[] _previous;
     private readonly SwiftDictionary<EventKey, int> _coalescedIndexes;
@@ -41,7 +40,7 @@ internal sealed unsafe class NavigationGridChangeIngress
 
     internal NavigationGridChangeIngress(int capacity, int maximumScopes = 16)
     {
-        _events = new GridEventInfo[capacity];
+        _events = new NavigationGridChange[capacity];
         _next = new int[capacity];
         _previous = new int[capacity];
         int indexCapacity = checked(((capacity * 100) / 82) + 1);
@@ -91,8 +90,9 @@ internal sealed unsafe class NavigationGridChangeIngress
             + ((long)maximumScopes * ScopeEntryBytes));
     }
 
-    internal void Enqueue(GridEventInfo eventInfo)
+    internal void Enqueue(in GridEventInfo change)
     {
+        var eventInfo = new NavigationGridChange(change);
         lock (_sync)
         {
             if (_disposed)
@@ -120,14 +120,7 @@ internal sealed unsafe class NavigationGridChangeIngress
             }
             int insertion = _freeHead;
             _freeHead = _next[insertion];
-            // Graph ingress is geometry-bound. A queued lifecycle must not retain
-            // an arbitrary-length registration name outside its byte budget.
-            _events[insertion] = eventInfo.ChangeKind == GridEventKind.GridAdded || eventInfo.ChangeKind == GridEventKind.GridRemoved
-                ? new GridEventInfo(eventInfo.WorldSpawnToken, eventInfo.GridIndex, eventInfo.GridSpawnToken,
-                    eventInfo.Configuration, eventInfo.GridVersion, eventInfo.ChangeKind, eventInfo.VoxelIndex,
-                    eventInfo.AffectedBoundsMin, eventInfo.AffectedBoundsMax, eventInfo.ChangeStamp,
-                    eventInfo.HasVoxelState, eventInfo.IsVoxelPresent, eventInfo.ObstacleCount)
-                : eventInfo;
+            _events[insertion] = eventInfo;
             Append(insertion);
             _count++;
             if (IsTopologyLifecycle(eventInfo))
@@ -139,7 +132,7 @@ internal sealed unsafe class NavigationGridChangeIngress
     }
 
     internal int DetachInto(
-        Span<GridEventInfo> destination,
+        Span<NavigationGridChange> destination,
         Span<NavigationGridChangeScope> blockedScopes,
         out int blockedScopeCount,
         out bool blockAll) => DetachInto(
@@ -150,7 +143,7 @@ internal sealed unsafe class NavigationGridChangeIngress
             out _);
 
     internal int DetachInto(
-        Span<GridEventInfo> destination,
+        Span<NavigationGridChange> destination,
         Span<NavigationGridChangeScope> blockedScopes,
         out int blockedScopeCount,
         out bool blockAll,
@@ -172,7 +165,7 @@ internal sealed unsafe class NavigationGridChangeIngress
             for (int i = 0; i < count; i++)
             {
                 int slot = _head;
-                GridEventInfo eventInfo = _events[slot];
+                NavigationGridChange eventInfo = _events[slot];
                 destination[i] = eventInfo;
                 Unlink(slot);
                 if (EventKey.TryCreate(eventInfo, out EventKey key)
@@ -208,7 +201,7 @@ internal sealed unsafe class NavigationGridChangeIngress
     /// Restores an unpublished committed prefix ahead of changes that arrived after detachment.
     /// Newer same-address final states win without moving backward in committed sequence order.
     /// </summary>
-    internal void RequeuePrefix(ReadOnlySpan<GridEventInfo> prefix)
+    internal void RequeuePrefix(ReadOnlySpan<NavigationGridChange> prefix)
     {
         if (prefix.IsEmpty)
             return;
@@ -250,7 +243,7 @@ internal sealed unsafe class NavigationGridChangeIngress
 
             for (int i = prefix.Length - 1; i >= 0; i--)
             {
-                GridEventInfo eventInfo = prefix[i];
+                NavigationGridChange eventInfo = prefix[i];
                 bool keyed = EventKey.TryCreate(eventInfo, out EventKey key);
                 if (keyed && _coalescedIndexes.ContainsKey(key))
                     continue;
@@ -318,7 +311,7 @@ internal sealed unsafe class NavigationGridChangeIngress
         _head = slot;
     }
 
-    private bool IsOrderedBeforeCurrent(ReadOnlySpan<GridEventInfo> prefix)
+    private bool IsOrderedBeforeCurrent(ReadOnlySpan<NavigationGridChange> prefix)
     {
         for (int i = 1; i < prefix.Length; i++)
         {
@@ -360,7 +353,7 @@ internal sealed unsafe class NavigationGridChangeIngress
         }
     }
 
-    private static bool IsTopologyLifecycle(in GridEventInfo eventInfo) =>
+    private static bool IsTopologyLifecycle(in NavigationGridChange eventInfo) =>
         eventInfo.ChangeKind == GridEventKind.GridAdded
         || eventInfo.ChangeKind == GridEventKind.GridRemoved
         || eventInfo.ChangeKind == GridEventKind.WorldReset;
@@ -376,7 +369,7 @@ internal sealed unsafe class NavigationGridChangeIngress
 
     private static int AlignToEight(int value) => (value + 7) & ~7;
 
-    private void TrackScope(in GridEventInfo eventInfo)
+    private void TrackScope(in NavigationGridChange eventInfo)
     {
         if (_scopeTrackingAll)
             return;
@@ -387,7 +380,7 @@ internal sealed unsafe class NavigationGridChangeIngress
         }
 
         var scope = new NavigationGridGenerationIdentity(eventInfo.WorldSpawnToken, eventInfo.GridIndex,
-            eventInfo.GridSpawnToken, eventInfo.Configuration.ToGridKey());
+            eventInfo.GridSpawnToken, eventInfo.ConfigurationKey);
         for (int i = 0; i < _scopeCount; i++)
         {
             if (!_scopes[i].Scope.ConfigurationKey.Equals(scope.ConfigurationKey))
@@ -404,11 +397,11 @@ internal sealed unsafe class NavigationGridChangeIngress
         _scopes[_scopeCount++] = new ScopeEntry(scope, 1);
     }
 
-    private void UntrackScope(in GridEventInfo eventInfo)
+    private void UntrackScope(in NavigationGridChange eventInfo)
     {
         if (_scopeTrackingAll || eventInfo.ChangeKind == GridEventKind.WorldReset)
             return;
-        var key = eventInfo.Configuration.ToGridKey();
+        var key = eventInfo.ConfigurationKey;
         int matchingScopeIndex = _scopes.Length;
         for (int i = 0;
             i < _scopeCount && matchingScopeIndex == _scopes.Length;
@@ -471,7 +464,7 @@ internal sealed unsafe class NavigationGridChangeIngress
         private VoxelIndex Index { get; }
         internal bool IsValid { get; }
 
-        internal static bool TryCreate(GridEventInfo eventInfo, out EventKey key)
+        internal static bool TryCreate(in NavigationGridChange eventInfo, out EventKey key)
         {
             if (!eventInfo.HasVoxelState)
             {

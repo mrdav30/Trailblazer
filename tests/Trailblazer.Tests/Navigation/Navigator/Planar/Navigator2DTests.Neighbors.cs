@@ -2,6 +2,7 @@ using System;
 using FixedMathSharp;
 using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Grids.Storage;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Steering;
@@ -54,6 +55,48 @@ public sealed partial class Navigator2DTests
         Assert.NotSame(lower, session.FindNearestNeighbor(Fixed64.One));
         session.Dispose();
         Assert.Throws<ObjectDisposedException>(() => session.FindNearestNeighbor(Fixed64.One));
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, 16)]
+    [InlineData(true, 16)]
+    [InlineData(true, 4)]
+    public void TopDownTiesAcrossScanCellsRequireTheCurrentFloorAndTicket(bool grouped, int? sparseBlockSize)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        context.SetFrameRate(16);
+        var dimensions = grouped ? new GridDimensions(8, 3, 8) : new GridDimensions(1);
+        var storage = sparseBlockSize.HasValue ? GridStorageKind.Sparse : GridStorageKind.Dense;
+        var grid = new GridConfiguration(new Vector3d(-8, 0, 0), new Vector3d(1, 1, 0),
+            new GridLayout(dimensions, storage, sparseBlockSize));
+        var below = new VoxelIndex(8, 0, 0);
+        var cells = new[] { below, new VoxelIndex(7, 1, 0), new VoxelIndex(8, 1, 0), new VoxelIndex(9, 1, 0) };
+        Assert.True(context.World.TryAddGrid(grid, cells, out var id));
+        PublishLayer(context, new NavigationMapBuilder("plane", grid)
+            .SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One).SetDefaultCell(Open).Build(), 1);
+
+        // The tie straddles local X = 8. The grouped scan also spans both floors.
+        using var observer = Observer(context);
+        using var left = new Host(context, -Vector2d.Right, Fixed64.Quarter, alternateId: true);
+        using var right = new Host(context, Vector2d.Right, Fixed64.Quarter);
+        Step(context, left);
+        Step(context, right);
+        var resident = context.World.ActiveGrids[id];
+        var downstairs = new PlanarBody(1, Vector3d.Right * Fixed64.Eighth)
+        {
+            TopDownCell = new NavigationCellAddress("plane", below)
+        };
+        Assert.True(resident.TryAddVoxelOccupant(downstairs));
+        Assert.Same(right, observer.FindNearestNeighbor(Fixed64.Two));
+
+        // Re-registering the same body externally must not revive the controller's retired ticket.
+        Assert.True(resident.TryGetVoxel(new VoxelIndex(9, 1, 0), out var cell));
+        Assert.True(resident.TryRemoveVoxelOccupant(cell!, right));
+        Assert.True(resident.TryAddVoxelOccupant(cell!, right));
+        Assert.Same(left, observer.FindNearestNeighbor(Fixed64.Two));
+        Assert.True(resident.TryRemoveVoxelOccupant(cell!, right));
     }
 
     [Fact]

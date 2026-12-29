@@ -900,7 +900,7 @@ public sealed partial class NavigationDirectRayTests
             topologyKind: kind < 2 ? GridTopologyKind.HexPrism : GridTopologyKind.RectangularPrism,
             topologyMetrics: kind < 2
                 ? GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, kind == 0 ? HexOrientation.PointyTop : HexOrientation.FlatTop)
-                : GridTopologyMetrics.Rectangular(Fixed64.One), storageKind: GridStorageKind.Sparse);
+                : GridTopologyMetrics.Rectangular(Fixed64.One), layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex[] indices = { default, new(1, 0, 0), new(1, 0, 1), new(2, 0, 1) };
         if (kind == 3)
             indices[3] = new VoxelIndex(2, 1, 1);
@@ -987,7 +987,7 @@ public sealed partial class NavigationDirectRayTests
             var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(width * (Fixed64)maxX, Fixed64.Zero, (Fixed64)maxZ),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular(width, Fixed64.One, Fixed64.One),
-                storageKind: sparse ? GridStorageKind.Sparse : GridStorageKind.Dense);
+                layout: sparse ? new GridLayout(GridStorageKind.Sparse) : GridLayout.Default);
             var indexes = new List<VoxelIndex>();
             for (int x = 0; x <= maxX; x++)
                 for (int z = 0; z <= maxZ; z++)
@@ -998,7 +998,8 @@ public sealed partial class NavigationDirectRayTests
             // Equal geometry can bind a dense authoring descriptor to a live sparse grid.
             if (sparse && unauthored.HasValue)
                 configuration = new GridConfiguration(configuration.BoundsMin, configuration.BoundsMax,
-                    configuration.ScanCellSize, configuration.TopologyKind, configuration.TopologyMetrics);
+                    new GridLayout(configuration.Layout.ScanCellDimensions),
+                    configuration.TopologyKind, configuration.TopologyMetrics);
             configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
             var builder = new NavigationMapBuilder("direct", binding);
             for (int x = 0; x <= maxX; x++)

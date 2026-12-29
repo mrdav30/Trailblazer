@@ -24,7 +24,7 @@ public sealed class NavigationGraphCapacityTests
         var blocked = new NavigationGridChangeScope[1];
 
         ingress.DetachInto(
-                Span<GridEventInfo>.Empty,
+                Span<NavigationGridChange>.Empty,
                 blocked,
                 out int blockedCount,
                 out bool blockAll)
@@ -46,8 +46,7 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(4, 0, 0),
             new Vector3d(6, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         var firstScope = new NavigationGridChangeScope(first.ToGridKey(), 1, 1, 1);
         var secondScope = new NavigationGridChangeScope(second.ToGridKey(), 1, 2, 1);
         var merged = new NavigationGridChangeScope[2];
@@ -335,10 +334,10 @@ public sealed class NavigationGraphCapacityTests
 
         ingress.Dispose();
         ingress.Enqueue(CreateVoxelEvent(configuration, sequence: 2, obstacleCount: 2));
-        ingress.RequeuePrefix(new[] { committed });
+        ingress.RequeuePrefix(new[] { new NavigationGridChange(committed) });
 
         ingress.HasPendingWork.Should().BeFalse();
-        var events = new GridEventInfo[2];
+        var events = new NavigationGridChange[2];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(events, blocked, out int blockedCount, out bool blockAll)
             .Should().Be(0);
@@ -373,6 +372,29 @@ public sealed class NavigationGraphCapacityTests
     }
 
     [Fact]
+    public void IngressKeepsGridGeometryWithoutRetainingTheHostsLayout()
+    {
+        var layout = new GridLayout(new GridDimensions(8, 3, 8), GridStorageKind.Sparse, sparseBlockSize: 16);
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(24, 4, 8), layout,
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.Two));
+        var ingress = new NavigationGridChangeIngress(capacity: 3);
+        ingress.Enqueue(new GridEventInfo(1, 0, 1, grid, 1, GridEventKind.GridAdded));
+        ingress.Enqueue(CreateVoxelEvent(grid, 1, 1, new VoxelIndex(7, 0, 0)));
+        ingress.Enqueue(CreateVoxelEvent(grid, 2, 1, new VoxelIndex(8, 0, 0)));
+        ingress.Enqueue(CreateVoxelEvent(grid, 3, 2, new VoxelIndex(8, 0, 0)));
+
+        var changes = new NavigationGridChange[3];
+        var scopes = new NavigationGridChangeScope[3];
+        Assert.Equal(3, ingress.DetachInto(changes, scopes, out _, out _));
+        Assert.False(System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<NavigationGridChange>());
+        Assert.All(changes, change => Assert.Equal(grid.ToGridKey(), change.ConfigurationKey));
+        Assert.Equal(GridEventKind.GridAdded, changes[0].ChangeKind);
+        Assert.Equal(new VoxelIndex(8, 0, 0), changes[2].VoxelIndex);
+        Assert.Equal(3UL, changes[2].ChangeSequence);
+        Assert.Equal(2, changes[2].ObstacleCount);
+    }
+
+    [Fact]
     public void Ingress_ShouldCoalesceExactFinalStateAndFailClosedOnOverflow()
     {
         var ingress = new NavigationGridChangeIngress(capacity: 2);
@@ -380,7 +402,7 @@ public sealed class NavigationGraphCapacityTests
         ingress.Enqueue(CreateVoxelEvent(configuration, sequence: 1, obstacleCount: 1));
         ingress.Enqueue(CreateVoxelEvent(configuration, sequence: 2, obstacleCount: 2));
 
-        var coalesced = new GridEventInfo[10];
+        var coalesced = new NavigationGridChange[10];
         var blocked = new NavigationGridChangeScope[2];
         int coalescedCount = ingress.DetachInto(
             coalesced,
@@ -416,7 +438,7 @@ public sealed class NavigationGraphCapacityTests
             index: new VoxelIndex(1, 0, 0)));
         ingress.Enqueue(CreateVoxelEvent(configuration, sequence: 3, obstacleCount: 2));
 
-        var detached = new GridEventInfo[1];
+        var detached = new NavigationGridChange[1];
         var blocked = new NavigationGridChangeScope[2];
         ingress.DetachInto(detached, blocked, out int blockedCount, out bool blockAll).Should().Be(1);
         detached[0].ChangeSequence.Should().Be(2);
@@ -456,7 +478,7 @@ public sealed class NavigationGraphCapacityTests
             obstacleCount: 2,
             index: new VoxelIndex(1, 0, 0)));
 
-        var detached = new GridEventInfo[3];
+        var detached = new NavigationGridChange[3];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(detached, blocked, out int blockedCount, out bool blockAll)
             .Should().Be(3);
@@ -504,7 +526,7 @@ public sealed class NavigationGraphCapacityTests
             gridIndex: 1,
             gridSpawnToken: 2));
 
-        var detached = new GridEventInfo[4];
+        var detached = new NavigationGridChange[4];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(detached, blocked, out int blockedCount, out bool blockAll)
             .Should().Be(4,
@@ -525,8 +547,7 @@ public sealed class NavigationGraphCapacityTests
             Vector3d.Zero,
             new Vector3d(30_000_000, 30_000_000, 30_000_000),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         (GridEventInfo First, GridEventInfo Second)[] collisions =
         {
             (
@@ -590,7 +611,7 @@ public sealed class NavigationGraphCapacityTests
             var ingress = new NavigationGridChangeIngress(capacity: 2);
             ingress.Enqueue(first);
             ingress.Enqueue(second);
-            var detached = new GridEventInfo[2];
+            var detached = new NavigationGridChange[2];
 
             ingress.DetachInto(
                     detached,
@@ -620,7 +641,7 @@ public sealed class NavigationGraphCapacityTests
             1,
             GridEventKind.GridChanged,
             changeStamp: new GridChangeStamp(2, 2)));
-        var detached = new GridEventInfo[2];
+        var detached = new NavigationGridChange[2];
         var blocked = new NavigationGridChangeScope[2];
         ingress.DetachInto(detached, blocked, out _, out _).Should().Be(2);
 
@@ -635,7 +656,7 @@ public sealed class NavigationGraphCapacityTests
             changeStamp: new GridChangeStamp(4, 4)));
         ingress.RequeuePrefix(detached);
 
-        var ordered = new GridEventInfo[8];
+        var ordered = new NavigationGridChange[8];
         ingress.DetachInto(ordered, blocked, out int blockedCount, out bool blockAll)
             .Should().Be(3);
         ordered[0].ChangeSequence.Should().Be(2,
@@ -653,21 +674,21 @@ public sealed class NavigationGraphCapacityTests
     {
         var ingress = new NavigationGridChangeIngress(capacity: 2);
         GridConfiguration configuration = CreateConfiguration();
-        GridEventInfo[] detached =
+        NavigationGridChange[] detached =
         {
-            new(
+            new(new GridEventInfo(
                 1,
                 0,
                 1,
                 configuration,
                 1,
                 GridEventKind.GridRemoved,
-                changeStamp: new GridChangeStamp(1, 1)),
-            CreateVoxelEvent(
+                changeStamp: new GridChangeStamp(1, 1))),
+            new(CreateVoxelEvent(
                 configuration,
                 sequence: 2,
                 obstacleCount: 1,
-                index: new VoxelIndex(1, 0, 0))
+                index: new VoxelIndex(1, 0, 0)))
         };
         ingress.Enqueue(CreateVoxelEvent(
             configuration,
@@ -677,7 +698,7 @@ public sealed class NavigationGraphCapacityTests
 
         ingress.RequeuePrefix(detached);
 
-        var events = new GridEventInfo[2];
+        var events = new NavigationGridChange[2];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(
                 events,
@@ -699,26 +720,26 @@ public sealed class NavigationGraphCapacityTests
         var ingress = new NavigationGridChangeIngress(capacity: 4);
         GridConfiguration configuration = CreateConfiguration();
         ingress.Enqueue(CreateVoxelEvent(configuration, sequence: 3, obstacleCount: 1));
-        GridEventInfo[] detached =
+        NavigationGridChange[] detached =
         {
-            CreateVoxelEvent(
+            new(CreateVoxelEvent(
                 configuration,
                 sequence: 2,
                 obstacleCount: 1,
-                index: new VoxelIndex(1, 0, 0)),
-            new(
+                index: new VoxelIndex(1, 0, 0))),
+            new(new GridEventInfo(
                 1,
                 0,
                 1,
                 configuration,
                 1,
                 GridEventKind.GridRemoved,
-                changeStamp: new GridChangeStamp(1, 1))
+                changeStamp: new GridChangeStamp(1, 1)))
         };
 
         ingress.RequeuePrefix(detached);
 
-        var events = new GridEventInfo[4];
+        var events = new NavigationGridChange[4];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(
                 events,
@@ -742,13 +763,12 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(10, 0, 0),
             new Vector3d(12, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         ingress.Enqueue(CreateVoxelEvent(first, sequence: 1, obstacleCount: 1));
         ingress.Enqueue(CreateVoxelEvent(second, sequence: 2, obstacleCount: 1, gridIndex: 1));
         ingress.Enqueue(CreateVoxelEvent(first, sequence: 3, obstacleCount: 2, index: new VoxelIndex(1, 0, 0)));
 
-        var detached = new GridEventInfo[2];
+        var detached = new NavigationGridChange[2];
         var blocked = new NavigationGridChangeScope[2];
         ingress.DetachInto(detached, blocked, out int blockedCount, out bool blockAll)
             .Should().Be(0);
@@ -773,7 +793,7 @@ public sealed class NavigationGraphCapacityTests
             GridEventKind.GridRemoved));
         ingress.Enqueue(CreateVoxelEvent(configuration, sequence: 2, obstacleCount: 1));
 
-        var detached = new GridEventInfo[1];
+        var detached = new NavigationGridChange[1];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(
                 detached,
@@ -807,7 +827,7 @@ public sealed class NavigationGraphCapacityTests
             changeKind: GridEventKind.GridRemoved,
             changeStamp: new GridChangeStamp(3, 3)));
 
-        var detached = new GridEventInfo[1];
+        var detached = new NavigationGridChange[1];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(
                 detached,
@@ -832,8 +852,7 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(10, 0, 0),
             new Vector3d(12, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         ingress.Enqueue(CreateVoxelEvent(first, sequence: 1, obstacleCount: 1));
         ingress.Enqueue(CreateVoxelEvent(
             second,
@@ -841,7 +860,7 @@ public sealed class NavigationGraphCapacityTests
             obstacleCount: 1,
             gridIndex: 1));
 
-        var detached = new GridEventInfo[1];
+        var detached = new NavigationGridChange[1];
         var blocked = new NavigationGridChangeScope[1];
         ingress.DetachInto(detached, blocked, out int blockedCount, out bool blockAll)
             .Should().Be(1);
@@ -1224,8 +1243,7 @@ public sealed class NavigationGraphCapacityTests
                 new Vector3d(mapIndex * 10_000, 0, 0),
                 new Vector3d((mapIndex * 10_000) + 4_096, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
             string mapId = $"max-{mapIndex}";
             NavigationMap map = new NavigationMapBuilder(mapId, binding)
@@ -1570,8 +1588,7 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(10, 0, 0),
             new Vector3d(12, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(unrelatedConfiguration, out _).Should().BeTrue();
         unrelatedConfiguration.TryNormalize(out NormalizedGridConfiguration unrelatedBinding)
             .Should().BeTrue();
@@ -1708,8 +1725,7 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(10, 0, 0),
             new Vector3d(12, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(firstConfiguration, out ushort firstGridIndex).Should().BeTrue();
         context.World.TryAddGrid(secondConfiguration, out ushort secondGridIndex).Should().BeTrue();
         firstConfiguration.TryNormalize(out NormalizedGridConfiguration firstBinding).Should().BeTrue();
@@ -1791,8 +1807,7 @@ public sealed class NavigationGraphCapacityTests
             Vector3d.Zero,
             new Vector3d(4, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out ushort gridIndex).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
@@ -1859,14 +1874,12 @@ public sealed class NavigationGraphCapacityTests
             Vector3d.Zero,
             new Vector3d(4, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         GridConfiguration unrelatedConfiguration = new(
             new Vector3d(10, 0, 0),
             new Vector3d(10, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(mappedConfiguration, out _).Should().BeTrue();
         context.World.TryAddGrid(unrelatedConfiguration, out ushort unrelatedGridIndex).Should().BeTrue();
         mappedConfiguration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
@@ -1966,8 +1979,7 @@ public sealed class NavigationGraphCapacityTests
                 new Vector3d(i * 2, 0, 0),
                 new Vector3d(i * 2, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             context.World.TryAddGrid(configuration, out ushort gridIndex).Should().BeTrue();
             configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
             var map = new NavigationMapBuilder($"map-{i:D3}", binding)
@@ -2035,7 +2047,7 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(40, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
             TraversalMedia.Solid,
@@ -2104,14 +2116,12 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(10, 0, 0),
             new Vector3d(12, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         var thirdConfiguration = new GridConfiguration(
             new Vector3d(20, 0, 0),
             new Vector3d(22, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         firstConfiguration.TryNormalize(out NormalizedGridConfiguration firstBinding).Should().BeTrue();
         secondConfiguration.TryNormalize(out NormalizedGridConfiguration secondBinding).Should().BeTrue();
         thirdConfiguration.TryNormalize(out NormalizedGridConfiguration thirdBinding).Should().BeTrue();
@@ -2190,8 +2200,7 @@ public sealed class NavigationGraphCapacityTests
             new Vector3d(10, 0, 0),
             new Vector3d(12, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         firstConfiguration.TryNormalize(out NormalizedGridConfiguration firstBinding)
             .Should().BeTrue();
         secondConfiguration.TryNormalize(out NormalizedGridConfiguration secondBinding)
@@ -2260,8 +2269,7 @@ public sealed class NavigationGraphCapacityTests
             Vector3d.Zero,
             new Vector3d(15, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
             TraversalMedia.Solid,
@@ -2428,8 +2436,7 @@ public sealed class NavigationGraphCapacityTests
             Vector3d.Zero,
             new Vector3d(4, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
             TraversalMedia.Solid,
@@ -2508,8 +2515,7 @@ public sealed class NavigationGraphCapacityTests
             Vector3d.Zero,
             new Vector3d(3, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
             TraversalMedia.Solid,
@@ -2595,8 +2601,7 @@ public sealed class NavigationGraphCapacityTests
             Vector3d.Zero,
             new Vector3d(2, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
             TraversalMedia.Solid,
@@ -2813,8 +2818,7 @@ public sealed class NavigationGraphCapacityTests
                 Vector3d.Zero,
                 new Vector3d(128, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             context.World.TryAddGrid(configuration, out _).Should().BeTrue();
             configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
             NavigationCell cell = new(
@@ -2882,6 +2886,5 @@ public sealed class NavigationGraphCapacityTests
         Vector3d.Zero,
         new Vector3d(2, 1, 1),
         topologyKind: GridTopologyKind.RectangularPrism,
-        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: GridStorageKind.Dense);
+        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
 }

@@ -1,6 +1,7 @@
 using System;
 using FixedMathSharp;
 using FluentAssertions;
+using GridForge.Configuration;
 using GridForge.Spatial;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
@@ -466,10 +467,14 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         actor.Navigator.Motor!.TraversalInProgress.Should().BeFalse();
     }
 
-    [Fact]
-    public void WallCollision_ShouldCommitOnlyThePoseAcceptedByGravitas()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WallCollision_ShouldCommitOnlyThePoseAcceptedByGravitas(bool crossScanCells)
     {
-        using var fixture = new GravitasNavigatorScenarioFixture();
+        // The wall allows entry into voxel 5 but stops the walker short of the goal in voxel 6.
+        var layout = crossScanCells ? new GridLayout(new GridDimensions(5, 3, 8)) : GridLayout.Default;
+        using var fixture = new GravitasNavigatorScenarioFixture(layout: layout);
         using GravitasNavigatorActor actor = fixture.CreateActor();
         actor.Navigator.ApplyGuidedTrekRequest(fixture.CreateQuery(), TrekSpeed.Fast);
 
@@ -507,6 +512,8 @@ public sealed class GravitasNavigator3DAcceptedMotionTests
         actor.Navigator.LastCommittedCell.Should().NotBeNull();
         actor.Navigator.LastCommittedCell!.Value.Address.Should().Be(
             new NavigationCellAddress("gravitas-wall", new VoxelIndex(5, 4, 4)));
+        GravitasOccupancyAssertions.AssertHandoff(fixture.Trailblazer.World, actor.Navigator,
+            new VoxelIndex(4, 4, 4), new VoxelIndex(5, 4, 4), crossScanCells);
         actor.Navigator.Motor!.IsInGas.Should().BeTrue();
         actor.Navigator.Motor.TraversalInProgress.Should().BeFalse();
     }

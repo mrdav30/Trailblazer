@@ -25,20 +25,20 @@ internal sealed partial class NavigationGraphRuntime
             : AutomaticSeamAdvanceDisposition.Restart;
     }
 
-    internal static bool RequiresOverlapSeamRebuild(NavigationWorldGraph graph, ReadOnlySpan<GridEventInfo> changes,
+    internal static bool RequiresOverlapSeamRebuild(NavigationWorldGraph graph, ReadOnlySpan<NavigationGridChange> changes,
         bool overlaps, bool previousOverlap, bool blockAll, int blockedScopes)
     {
         if (graph.MapCount == 0)
             return false;
         if (changes.IsEmpty)
             return overlaps && (blockAll || blockedScopes != 0);
-        foreach (GridEventInfo change in changes)
+        foreach (NavigationGridChange change in changes)
         {
             switch (change.ChangeKind)
             {
                 case GridEventKind.GridAdded:
                 case GridEventKind.GridRemoved:
-                    if (overlaps || previousOverlap || graph.HasNamedBinding(change.Configuration.ToGridKey()))
+                    if (overlaps || previousOverlap || graph.HasNamedBinding(change.ConfigurationKey))
                         return true;
                     break;
                 case GridEventKind.SparseVoxelAdded:
@@ -59,7 +59,7 @@ internal sealed partial class NavigationGraphRuntime
             return true;
         for (int i = 0; i < _publicationEventCount; i++)
         {
-            GridEventInfo eventInfo = _maintenanceEvents[i];
+            NavigationGridChange eventInfo = _maintenanceEvents[i];
             if (eventInfo.ChangeKind == GridEventKind.WorldReset)
             {
                 if (source.MapCount != 0)
@@ -67,7 +67,7 @@ internal sealed partial class NavigationGraphRuntime
                 continue;
             }
             GridForge.Configuration.GridConfigurationKey key =
-                eventInfo.Configuration.ToGridKey();
+                eventInfo.ConfigurationKey;
             if (eventInfo.ChangeKind == GridEventKind.GridRemoved
                 && source.TryGetMapId(key, out _))
             {

@@ -29,7 +29,7 @@ internal sealed partial class NavigationAutomaticSeamLifecycleWork
     internal NavigationAutomaticSeamLifecycleWork(
         GridWorld world,
         NavigationWorldGraph source,
-        GridEventInfo[] events,
+        NavigationGridChange[] events,
         int eventCount,
         bool fullRebuild = false)
     {

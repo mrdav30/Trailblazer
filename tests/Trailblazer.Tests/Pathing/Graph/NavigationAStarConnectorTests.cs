@@ -462,7 +462,8 @@ public class NavigationAStarConnectorTests
     public void Connector_ShouldFinishAtExactMapAddressAmongCoincidentMaps()
     {
         using var context = CreateLine(TraversalMedium.Solid, out var query);
-        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(191, 1, 0), storageKind: GridStorageKind.Sparse);
+        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(191, 1, 0),
+            layout: new GridLayout(GridStorageKind.Sparse));
         var overlapIndices = new VoxelIndex[192];
         for (int x = 0; x < overlapIndices.Length; x++) overlapIndices[x] = new VoxelIndex(x, 0, 0);
         context.World.TryAddGrid(configuration, overlapIndices, out _).Should().BeTrue();
@@ -589,7 +590,8 @@ public class NavigationAStarConnectorTests
     {
         var context = TrailblazerWorldContext.CreateOwned(settings: settings);
         int rows = wide ? 3 : 1;
-        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(191, 0, rows - 1), storageKind: GridStorageKind.Sparse);
+        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(191, 0, rows - 1),
+            layout: new GridLayout(GridStorageKind.Sparse));
         var indices = new VoxelIndex[192 * rows];
         for (int x = 0; x < 192; x++)
             for (int z = 0; z < rows; z++) indices[x * rows + z] = new VoxelIndex(x, 0, z);

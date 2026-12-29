@@ -4,7 +4,6 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -1704,8 +1703,7 @@ public sealed class NavigationExplicitConnectionTests
             Vector3d.Zero,
             new Vector3d(4, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var source = new VoxelIndex(0, 0, 0);
         var firstWitness = new VoxelIndex(1, 0, 0);
@@ -1794,8 +1792,7 @@ public sealed class NavigationExplicitConnectionTests
             Vector3d.Zero,
             new Vector3d(2, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var source = new VoxelIndex(0, 0, 0);
         var destination = new VoxelIndex(1, 0, 0);
@@ -2752,8 +2749,7 @@ public sealed class NavigationExplicitConnectionTests
             minimum,
             minimum + new Vector3d(3, 1, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         return binding;
@@ -2769,8 +2765,7 @@ public sealed class NavigationExplicitConnectionTests
             minimum,
             minimum + new Vector3d((Fixed64)extentX, Fixed64.One, (Fixed64)2),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         return binding;
@@ -2800,8 +2795,7 @@ public sealed class NavigationExplicitConnectionTests
             new Vector3d(minimumX, 0, 0),
             new Vector3d(maximumX, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         return binding;
     }

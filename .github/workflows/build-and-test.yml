@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/FixedMathSharp
-          ref: b2cf4205a9f0a977b9a863e20bf5d3836d31a9a3
+          ref: f038d7924731055c063a94f3eef4b7e5682d379b
           path: FixedMathSharp
           persist-credentials: false
 
@@ -63,7 +63,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/SwiftCollections
-          ref: ca432c1d756078999f4eb40815aceaa88a5c3d5e
+          ref: a2e6b27f68a499bd0b7d80909e82418da850d663
           path: SwiftCollections
           persist-credentials: false
 
@@ -72,7 +72,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: mrdav30/GridForge
-          ref: 0da5b488e40a459c3b22b23a698096b043874514
+          ref: 3cb984cbe1eba21af63c5e8eb1bced1991eb85c9
           path: GridForge
           persist-credentials: false
 

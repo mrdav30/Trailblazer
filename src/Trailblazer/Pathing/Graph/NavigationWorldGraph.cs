@@ -143,9 +143,9 @@ internal sealed partial class NavigationWorldGraph
         return start < end && !_mapIndex.TryGetValue(key, out _);
     }
 
-    internal bool TryGetMapId(in GridEventInfo change, out string mapId)
+    internal bool TryGetMapId(in NavigationGridChange change, out string mapId)
     {
-        GridConfigurationKey key = change.Configuration.ToGridKey();
+        GridConfigurationKey key = change.ConfigurationKey;
         return TryGetMapId(key, out mapId)
             || TryGetMapId(key, change.GridIndex, change.GridSpawnToken, out mapId);
     }

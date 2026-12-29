@@ -23,6 +23,15 @@ Use the same fixed frame rate and advance them together. Register the grids
 before colliders; publish maps and policies before submitting guided requests.
 Map clearance describes navigability—it does not create a physical collider.
 
+Choose a [layout](NavigationMaps.md#choose-a-grid-layout) for each grid
+in the shared world. Attaching Gravitas reserves partition storage on
+resident scan cells, including in a borrowed world. Include this in
+your setup budget. Trailblazer alone needs no physics partitions.
+
+Sharing a scan cell alone establishes neither contact nor walkable support.
+Commit the pose Gravitas accepts, even when it crosses a scan boundary or
+stops short of the requested voxel.
+
 Each context owns its own Chronicler clock. Both expose long frame counts and
 wide elapsed timestamps while retaining Fixed64 integration steps. The adapter
 does not advance either clock, synchronize their rates, or repair a missed step.

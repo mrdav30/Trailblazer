@@ -122,7 +122,7 @@ public sealed class NavigationRayDeterminismMatrixTests
             new Vector3d(12, 2, 12),
             topologyKind: topology,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         Assert.True(configuration.TryNormalize(out NormalizedGridConfiguration binding));
         VoxelIndex start;
         VoxelIndex middle;
@@ -458,8 +458,7 @@ public sealed class NavigationRayDeterminismMatrixTests
             Vector3d.Zero,
             new Vector3d(2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         var world = new GridWorld();
         Assert.True(world.TryAddGrid(configuration, out _));
         TrailblazerWorldContext context = TrailblazerWorldContext.Attach(

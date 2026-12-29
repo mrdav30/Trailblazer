@@ -52,14 +52,14 @@ fixed-frame gameplay, use the same query with
 
 ### Create the world and context
 
-The context owns the world after a successful `Attach`.
+The two corners give us a dense grid of unit cubes. The context owns
+the world after a successful `Attach`.
 
 ```csharp
 using System;
 using FixedMathSharp;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer;
@@ -67,12 +67,7 @@ using Trailblazer.Pathing;
 
 const string mapId = "getting-started";
 
-var gridConfiguration = new GridConfiguration(
-    Vector3d.Zero,
-    new Vector3d(2, 0, 0),
-    topologyKind: GridTopologyKind.RectangularPrism,
-    topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-    storageKind: GridStorageKind.Dense);
+var gridConfiguration = new GridConfiguration(Vector3d.Zero, new Vector3d(2, 0, 0));
 
 var world = new GridWorld();
 if (!world.TryAddGrid(gridConfiguration, out _))
@@ -263,9 +258,9 @@ publish runtime overlays, use explicit capabilities and area costs, and keep the
 context alive across many fixed frames. The lifecycle does not change.
 
 For many agents sharing a destination, set the query algorithm to
-`PathAlgorithm.FlowField` and request a Flow lease. For ladders, jumps, takeoff,
-or other actions, author transitions and complete their exact instructions after
-the host performs the action.
+`PathAlgorithm.FlowField` and call `context.Guides.RequestFlowField`.
+For ladders, jumps, takeoff, or other actions, author transitions and complete
+their exact instructions after the host performs the action.
 
 ## Next steps
 

@@ -1,7 +1,6 @@
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -160,8 +159,7 @@ public sealed class NavigationDependencyMediumTests
             var configuration = new GridConfiguration(
                 Vector3d.Zero,
                 new Vector3d(RemoteCellX, 0, 0),
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             context.World.TryAddGrid(configuration, out _).Should().BeTrue();
             configuration.TryNormalize(out binding).Should().BeTrue();
             var builder = new NavigationMapBuilder(MapId, binding)

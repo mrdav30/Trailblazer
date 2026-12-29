@@ -257,7 +257,7 @@ internal sealed partial class NavigationMapInstance
 
     internal NavigationMapInstance Apply(
         long worldSpawnToken,
-        in GridEventInfo eventInfo,
+        in NavigationGridChange eventInfo,
         long instanceVersion)
     {
         if (eventInfo.WorldSpawnToken != worldSpawnToken)
@@ -269,7 +269,7 @@ internal sealed partial class NavigationMapInstance
         if (eventInfo.ChangeKind == GridEventKind.GridAdded
             || eventInfo.ChangeKind == GridEventKind.GridChanged)
         {
-            if (!eventInfo.Configuration.ToGridKey().Equals(Map.GridBinding.Key))
+            if (!eventInfo.ConfigurationKey.Equals(Map.GridBinding.Key))
                 return this;
             return MakeDormant(instanceVersion);
         }
@@ -301,7 +301,7 @@ internal sealed partial class NavigationMapInstance
 
     internal NavigationMapInstance ApplyBatch(
         long worldSpawnToken,
-        ReadOnlySpan<GridEventInfo> events,
+        ReadOnlySpan<NavigationGridChange> events,
         bool resnapshotAll,
         long instanceVersion)
     {
@@ -459,7 +459,7 @@ internal sealed partial class NavigationMapInstance
             GridIdentity.GridSpawnToken,
             Map.GridBinding.Key,
             Map.GridBinding.Configuration.TopologyKind,
-            Map.GridBinding.Configuration.StorageKind,
+            Map.GridBinding.Configuration.Layout.StorageKind,
             LookupKind,
             BakedSlotCount,
             DynamicSlotCount,
@@ -861,7 +861,7 @@ internal sealed partial class NavigationMapInstance
     }
 
     private NavigationMapInstance ApplyPhysicalSegment(
-        ReadOnlySpan<GridEventInfo> events,
+        ReadOnlySpan<NavigationGridChange> events,
         long instanceVersion)
     {
         if (!IsMaterialized || events.IsEmpty)
@@ -872,7 +872,7 @@ internal sealed partial class NavigationMapInstance
         int copiedPhysicalPages = 0;
         for (int i = 0; i < events.Length; i++)
         {
-            GridEventInfo eventInfo = events[i];
+            NavigationGridChange eventInfo = events[i];
             if (!GridIdentity.Matches(
                     eventInfo.WorldSpawnToken,
                     eventInfo.GridIndex,

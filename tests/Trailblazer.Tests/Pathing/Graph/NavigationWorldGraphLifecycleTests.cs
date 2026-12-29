@@ -719,8 +719,7 @@ public sealed class NavigationWorldGraphLifecycleTests
             Vector3d.Zero,
             new Vector3d(3, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         AddGrid(context.World, configuration, GridStorageKind.Dense, default);
         AdmitMap(context, CreateMap("map", configuration, default), 1, 1);
         context.Simulate();
@@ -759,8 +758,7 @@ public sealed class NavigationWorldGraphLifecycleTests
             Vector3d.Zero,
             new Vector3d(2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         AddGrid(context.World, configuration, GridStorageKind.Dense, default);
         VoxelIndex dynamic = new(2, 0, 0);
         AdmitMap(context, CreateMap("map", configuration, default), 1, 1);
@@ -799,8 +797,7 @@ public sealed class NavigationWorldGraphLifecycleTests
             new Vector3d(3, 0, 0),
             new Vector3d(5, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         VoxelGrid firstGrid = AddGrid(
             context.World,
             firstConfiguration,
@@ -898,7 +895,7 @@ public sealed class NavigationWorldGraphLifecycleTests
             new Vector3d(9, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: storage);
+            layout: new GridLayout(storage));
         VoxelIndex[] addresses = new VoxelIndex[authoredCells];
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder("map", binding);
@@ -929,8 +926,7 @@ public sealed class NavigationWorldGraphLifecycleTests
             new Vector3d(3, 0, 0),
             new Vector3d(5, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         AddGrid(context.World, firstConfiguration, GridStorageKind.Dense, default);
         AddGrid(context.World, secondConfiguration, GridStorageKind.Dense, default);
         firstConfiguration.TryNormalize(out NormalizedGridConfiguration firstBinding).Should().BeTrue();
@@ -1387,5 +1383,5 @@ public sealed class NavigationWorldGraphLifecycleTests
         topologyMetrics: topology == GridTopologyKind.HexPrism
             ? GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, HexOrientation.PointyTop)
             : GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: storage);
+        layout: new GridLayout(storage));
 }

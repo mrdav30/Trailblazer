@@ -199,7 +199,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
         ulong nextSequence = source.GridLastChangeSequence + 1;
         var unknown = new VoxelIndex(1, 0, 0);
 
-        var foreignWorld = new GridEventInfo(
+        var foreignWorld = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken + 1,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -210,11 +210,11 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(nextSequence, nextSequence),
             hasVoxelState: true,
             isVoxelPresent: true,
-            obstacleCount: 1);
+            obstacleCount: 1));
         source.Apply(identity.WorldSpawnToken, foreignWorld, instanceVersion: 2)
             .Should().BeSameAs(source);
 
-        var reusedGridSlot = new GridEventInfo(
+        var reusedGridSlot = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken + 1,
@@ -225,11 +225,11 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(nextSequence, nextSequence),
             hasVoxelState: true,
             isVoxelPresent: true,
-            obstacleCount: 1);
+            obstacleCount: 1));
         source.Apply(identity.WorldSpawnToken, reusedGridSlot, instanceVersion: 2)
             .Should().BeSameAs(source);
 
-        var unknownAddress = new GridEventInfo(
+        var unknownAddress = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -240,7 +240,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(nextSequence, nextSequence),
             hasVoxelState: true,
             isVoxelPresent: true,
-            obstacleCount: 1);
+            obstacleCount: 1));
         NavigationMapInstance advanced = source.Apply(
             identity.WorldSpawnToken,
             unknownAddress,
@@ -258,35 +258,35 @@ public sealed class NavigationBaselineRebuildDeltaTests
             new Vector3d(3, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
-        var unrelatedBroadChange = new GridEventInfo(
+            layout: new GridLayout(GridStorageKind.Sparse));
+        var unrelatedBroadChange = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
             mismatchedConfiguration,
             gridVersion: 3,
-            changeKind: GridEventKind.GridChanged);
+            changeKind: GridEventKind.GridChanged));
         source.Apply(identity.WorldSpawnToken, unrelatedBroadChange, instanceVersion: 3)
             .Should().BeSameAs(source);
 
-        var matchingAdded = new GridEventInfo(
+        var matchingAdded = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
             configuration,
             gridVersion: 3,
-            changeKind: GridEventKind.GridAdded);
+            changeKind: GridEventKind.GridAdded));
         source.Apply(identity.WorldSpawnToken, matchingAdded, instanceVersion: 3)
             .IsMaterialized.Should().BeFalse(
                 "a matching grid addition represents a new physical generation");
 
-        var matchingBroadChange = new GridEventInfo(
+        var matchingBroadChange = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
             configuration,
             gridVersion: 3,
-            changeKind: GridEventKind.GridChanged);
+            changeKind: GridEventKind.GridChanged));
         NavigationMapInstance dormant = source.Apply(
             identity.WorldSpawnToken,
             matchingBroadChange,
@@ -299,7 +299,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
                 "voxel events cannot rematerialize a map after its grid lifecycle retired");
 
         ulong payloadlessSequence = nextSequence + 1;
-        var payloadlessVoxelChange = new GridEventInfo(
+        var payloadlessVoxelChange = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -310,7 +310,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(payloadlessSequence, payloadlessSequence),
             hasVoxelState: false,
             isVoxelPresent: false,
-            obstacleCount: 0);
+            obstacleCount: 0));
         NavigationMapInstance sequenceOnly = source.Apply(
             identity.WorldSpawnToken,
             payloadlessVoxelChange,
@@ -321,7 +321,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
 
         NavigationMapInstance resnapshot = source.ApplyBatch(
             identity.WorldSpawnToken,
-            System.ReadOnlySpan<GridEventInfo>.Empty,
+            System.ReadOnlySpan<NavigationGridChange>.Empty,
             resnapshotAll: true,
             instanceVersion: 5);
         resnapshot.IsMaterialized.Should().BeFalse(
@@ -341,7 +341,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out _);
         NavigationGridGenerationIdentity identity = source.GridIdentity;
         ulong nextSequence = source.GridLastChangeSequence + 1;
-        var unchanged = new GridEventInfo(
+        var unchanged = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -352,7 +352,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(nextSequence, nextSequence),
             hasVoxelState: true,
             isVoxelPresent: true,
-            obstacleCount: 0);
+            obstacleCount: 0));
 
         NavigationMapInstance advanced = source.Apply(
             identity.WorldSpawnToken,
@@ -377,7 +377,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out VoxelIndex physical,
             out _);
         NavigationGridGenerationIdentity identity = source.GridIdentity;
-        var stale = new GridEventInfo(
+        var stale = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -390,7 +390,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
                 source.BaselineCapturedChangeSequence),
             hasVoxelState: true,
             isVoxelPresent: false,
-            obstacleCount: 0);
+            obstacleCount: 0));
 
         NavigationMapInstance result = source.ApplyBatch(
             identity.WorldSpawnToken,
@@ -415,7 +415,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
         NavigationGridGenerationIdentity identity = source.GridIdentity;
         ulong nextSequence = source.GridLastChangeSequence + 1;
         var outside = new VoxelIndex(99, 0, 0);
-        var state = new GridEventInfo(
+        var state = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -426,7 +426,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(nextSequence, nextSequence),
             hasVoxelState: true,
             isVoxelPresent: true,
-            obstacleCount: 1);
+            obstacleCount: 1));
 
         NavigationMapInstance result = source.ApplyBatch(
             identity.WorldSpawnToken,
@@ -452,7 +452,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out _);
         NavigationGridGenerationIdentity identity = source.GridIdentity;
         ulong nextSequence = source.GridLastChangeSequence + 1;
-        var payloadless = new GridEventInfo(
+        var payloadless = new NavigationGridChange(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -463,7 +463,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(nextSequence, nextSequence),
             hasVoxelState: false,
             isVoxelPresent: false,
-            obstacleCount: 0);
+            obstacleCount: 0));
 
         NavigationMapInstance result = source.ApplyBatch(
             identity.WorldSpawnToken,
@@ -489,7 +489,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             out VoxelIndex authored);
         NavigationGridGenerationIdentity identity = source.GridIdentity;
         ulong firstSequence = source.BaselineCapturedChangeSequence + 1;
-        GridEventInfo Event(VoxelIndex index, ulong sequence, byte obstacleCount) => new(
+        NavigationGridChange Event(VoxelIndex index, ulong sequence, byte obstacleCount) => new(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -500,7 +500,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(sequence, sequence),
             hasVoxelState: true,
             isVoxelPresent: true,
-            obstacleCount: obstacleCount);
+            obstacleCount: obstacleCount));
 
         NavigationMapInstance result = source.ApplyBatch(
             identity.WorldSpawnToken,
@@ -555,7 +555,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             new Vector3d(NavigationPhysicalPage.SlotCount, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         world.TryAddGrid(configuration, new[] { default(VoxelIndex) }, out _)
             .Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
@@ -588,7 +588,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             "the absent cell's page is omitted from the prior materialized snapshot");
         NavigationGridGenerationIdentity identity = source.GridIdentity;
         ulong firstSequence = source.BaselineCapturedChangeSequence + 1;
-        GridEventInfo Event(ulong sequence, byte obstacleCount) => new(
+        NavigationGridChange Event(ulong sequence, byte obstacleCount) => new(new GridEventInfo(
             identity.WorldSpawnToken,
             identity.GridIndex,
             identity.GridSpawnToken,
@@ -599,7 +599,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             changeStamp: new GridChangeStamp(sequence, sequence),
             hasVoxelState: true,
             isVoxelPresent: true,
-            obstacleCount: obstacleCount);
+            obstacleCount: obstacleCount));
 
         NavigationMapInstance result = source.ApplyBatch(
             identity.WorldSpawnToken,
@@ -910,8 +910,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             Vector3d.Zero,
             new Vector3d(128, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
@@ -1038,8 +1037,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             Vector3d.Zero,
             new Vector3d(128, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationCell cell = new(
@@ -1340,7 +1338,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
         int affectedCount = graph.CaptureMaintenanceSnapshot(
             world,
             graph,
-            System.ReadOnlySpan<GridEventInfo>.Empty,
+            System.ReadOnlySpan<NavigationGridChange>.Empty,
             resnapshotScopes,
             resnapshotAll: false,
             System.ReadOnlySpan<NavigationGridChangeScope>.Empty,
@@ -1400,7 +1398,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
         graph.CaptureMaintenanceSnapshot(
             world,
             graph,
-            System.ReadOnlySpan<GridEventInfo>.Empty,
+            System.ReadOnlySpan<NavigationGridChange>.Empty,
             System.ReadOnlySpan<NavigationGridChangeScope>.Empty,
             resnapshotAll: true,
             System.ReadOnlySpan<NavigationGridChangeScope>.Empty,
@@ -1436,7 +1434,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
         graph.CaptureMaintenanceSnapshot(
             world,
             graph,
-            System.ReadOnlySpan<GridEventInfo>.Empty,
+            System.ReadOnlySpan<NavigationGridChange>.Empty,
             System.ReadOnlySpan<NavigationGridChangeScope>.Empty,
             resnapshotAll: true,
             System.ReadOnlySpan<NavigationGridChangeScope>.Empty,
@@ -1494,7 +1492,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
         graph.CaptureMaintenanceSnapshot(
             world,
             previous,
-            System.ReadOnlySpan<GridEventInfo>.Empty,
+            System.ReadOnlySpan<NavigationGridChange>.Empty,
             System.ReadOnlySpan<NavigationGridChangeScope>.Empty,
             resnapshotAll,
             System.ReadOnlySpan<NavigationGridChangeScope>.Empty,
@@ -1528,7 +1526,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             new Vector3d(2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         originalPhysical = default;
         world.TryAddGrid(configuration, new[] { originalPhysical }, out ushort gridIndex)
             .Should().BeTrue();
@@ -1581,8 +1579,7 @@ public sealed class NavigationBaselineRebuildDeltaTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out gridIndex).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap map = new NavigationMapBuilder("authored", binding)

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Rebuild with GridForge layouts
+
+Upgrade GridForge, Trailblazer, Gravitas (if used) and all lockstep peers
+together. Two-corner grids keep their dense defaults. Replace separate
+`scanCellSize` and `storageKind` arguments with a [grid layout](site/guides/NavigationMaps.md#choose-a-grid-layout).
+For a sparse grid that used 4 for both scans and storage, pass
+`layout: new GridLayout(new GridDimensions(4), GridStorageKind.Sparse, sparseBlockSize: 4)`.
+Omitting the sparse block size selects 8. Read `configuration.Layout.StorageKind`
+and `grid.ScanCellDimensions`. Configurations now contain a managed reference.
+
+Recreate older GridForge JSON and MemoryPack configurations and registrations
+from host inputs. Preserve sparse addresses separately and version the host
+save. Restore the grids before maps and controllers. Trailblazer controller
+records need no conversion for this change.
+
+Grid changes now take less buffer space. If overflow and resnapshot timing
+matter, set `MaxIngressEntries` to the previous effective capacity and keep
+enough room in `MaxIngressBytes`. With default settings on .NET 10 x64,
+the queue now fits 13,434 changes, up from 13,097.
+
 ### Replay close passes
 
 Spatial and opt-in top-down [guided avoidance](site/guides/NavSteering.md#passing-a-close-neighbor)

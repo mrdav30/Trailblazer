@@ -71,7 +71,7 @@ public sealed class NavigationSurfaceAStarEquivalenceTests
             new Vector3d((Fixed64)8, (Fixed64)2, (Fixed64)8),
             topologyKind: topology,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateSingleMap(
                 world,
@@ -91,7 +91,7 @@ public sealed class NavigationSurfaceAStarEquivalenceTests
             new Vector3d((Fixed64)12, (Fixed64)2, (Fixed64)12),
             topologyKind: GridTopologyKind.HexPrism,
             topologyMetrics: GridTopologyMetrics.Hex((Fixed64)2, (Fixed64)2, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         VoxelIndex start = FindHexCenter(binding);
@@ -301,7 +301,7 @@ public sealed class NavigationSurfaceAStarEquivalenceTests
         topologyMetrics: topology == GridTopologyKind.HexPrism
             ? GridTopologyMetrics.Hex(Fixed64.One, (Fixed64)2, orientation)
             : GridTopologyMetrics.Rectangular(Fixed64.One, (Fixed64)2, (Fixed64)2),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     private static VoxelIndex[] GenerateConnectedCells(
         int seed,
@@ -575,7 +575,7 @@ internal static class NavigationAStarExitTestHarness
         new Vector3d((Fixed64)width, (Fixed64)2, (Fixed64)2),
         topologyKind: GridTopologyKind.RectangularPrism,
         topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)1, (Fixed64)2, (Fixed64)1),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     internal static GraphFixture CreateSingleMap(
         GridWorld world,
@@ -630,14 +630,12 @@ internal static class NavigationAStarExitTestHarness
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: metrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: metrics);
         GridConfiguration targetConfiguration = new(
             targetCenter,
             targetCenter,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: metrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: metrics);
         context.World.TryAddGrid(sourceConfiguration, out _).Should().BeTrue();
         context.World.TryAddGrid(targetConfiguration, out _).Should().BeTrue();
         sourceConfiguration.TryNormalize(out NormalizedGridConfiguration sourceBinding)

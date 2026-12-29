@@ -1,7 +1,6 @@
 using System;
 using FixedMathSharp;
 using GridForge.Configuration;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -15,8 +14,7 @@ internal static class NavigationGraphBenchmarkScenario
         Vector3d.Zero,
         new Vector3d(width - 1, 0, length - 1),
         topologyKind: GridTopologyKind.RectangularPrism,
-        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: GridStorageKind.Dense);
+        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
 
     internal static GridConfiguration CreateConfiguration(
         int width,
@@ -25,8 +23,7 @@ internal static class NavigationGraphBenchmarkScenario
         origin,
         origin + new Vector3d(width - 1, 0, length - 1),
         topologyKind: GridTopologyKind.RectangularPrism,
-        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: GridStorageKind.Dense);
+        topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
 
     internal static PathQuery Publish(
         BenchmarkPathFixture fixture,

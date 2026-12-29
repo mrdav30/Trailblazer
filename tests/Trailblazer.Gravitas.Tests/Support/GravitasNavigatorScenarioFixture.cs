@@ -34,7 +34,8 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
         Fixed64? wallCenterX = null,
         bool addSupport = false,
         Fixed64? supportCenterY = null,
-        bool addNavigation = true)
+        bool addNavigation = true,
+        GridLayout? layout = null)
     {
         _world = new GridWorld();
         Trailblazer = TrailblazerWorldContext.Attach(_world);
@@ -67,6 +68,7 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
             var configuration = new GridConfiguration(
                 new Vector3d(-4, -4, -4),
                 new Vector3d(12, 12, 12),
+                layout ?? GridLayout.Default,
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             _world.TryAddGrid(configuration, out _).Should().BeTrue();

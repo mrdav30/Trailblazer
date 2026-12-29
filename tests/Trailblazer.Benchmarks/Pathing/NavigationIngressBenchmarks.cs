@@ -17,7 +17,7 @@ public class NavigationIngressBenchmarks
 {
     private NavigationGridChangeIngress _ingress;
     private GridEventInfo[] _events;
-    private GridEventInfo[] _drain;
+    private NavigationGridChange[] _drain;
     private NavigationGridChangeScope[] _blockedScopes;
 
     [Params(1_000, 100_000)]
@@ -29,9 +29,9 @@ public class NavigationIngressBenchmarks
         var configuration = new GridConfiguration(
             Vector3d.Zero,
             new Vector3d(EventCount, 1, 1),
+            layout: new GridLayout(GridStorageKind.Sparse),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         _events = new GridEventInfo[EventCount];
         for (int i = 0; i < EventCount; i++)
         {
@@ -50,7 +50,7 @@ public class NavigationIngressBenchmarks
                 true,
                 0);
         }
-        _drain = new GridEventInfo[1_024];
+        _drain = new NavigationGridChange[1_024];
         _blockedScopes = new NavigationGridChangeScope[1];
     }
 

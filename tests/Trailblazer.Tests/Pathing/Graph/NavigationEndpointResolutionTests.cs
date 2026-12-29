@@ -974,7 +974,7 @@ public sealed class NavigationEndpointResolutionTests
             isVoxelPresent: false);
         NavigationMapInstance revisedCloser = closer.Apply(
             identity.WorldSpawnToken,
-            removed,
+            new NavigationGridChange(removed),
             instanceVersion: 2);
         NavigationWorldGraph revised = new(
             graph.GraphVersion + 1,
@@ -1355,7 +1355,7 @@ public sealed class NavigationEndpointResolutionTests
 
         NavigationMapInstance next = instance.Apply(
             identity.WorldSpawnToken,
-            envelope,
+            new NavigationGridChange(envelope),
             instanceVersion: 2);
 
         next.Should().NotBeSameAs(instance);
@@ -2257,7 +2257,8 @@ public sealed class NavigationEndpointResolutionTests
     {
         using var world = new GridWorld();
         var root = new GridConfiguration(new Vector3d(-1, 0, -1), new Vector3d(0, 0, 1));
-        var edge = new GridConfiguration(new Vector3d(1, 0, -1), new Vector3d(1, 0, 1), storageKind: GridStorageKind.Sparse);
+        var edge = new GridConfiguration(new Vector3d(1, 0, -1), new Vector3d(1, 0, 1),
+            layout: new GridLayout(GridStorageKind.Sparse));
         var gas = new NavigationCell(TraversalMedia.Gas, TraversalCapability.None, default, Fixed64.Zero, Fixed64.One, Fixed64.Two);
         VoxelIndex[] rootCells = { new(0, 0, 0), new(0, 0, 1), new(0, 0, 2), new(1, 0, 0), new(1, 0, 1), new(1, 0, 2) };
         var source = CreateInstance(world, "air", root, rootCells, rootCells, gas);
@@ -2308,7 +2309,7 @@ public sealed class NavigationEndpointResolutionTests
                         Fixed64.One,
                         (Fixed64)2,
                         (Fixed64)4),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 cells,
                 "wide-gas",
                 new[] { gasCell, gasCell, gasCell });
@@ -2428,7 +2429,7 @@ public sealed class NavigationEndpointResolutionTests
         GridConfiguration routeConfiguration = new(
             new Vector3d(-Fixed64.One, Fixed64.Zero, -Fixed64.One),
             new Vector3d(Fixed64.One, Fixed64.Zero, Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex[] routeCells =
         {
             new(0, 0, 0), new(0, 0, 1), new(0, 0, 2),
@@ -2461,7 +2462,7 @@ public sealed class NavigationEndpointResolutionTests
             new GridConfiguration(
                 new Vector3d(Fixed64.One, Fixed64.Zero, Fixed64.Zero),
                 new Vector3d(Fixed64.One, Fixed64.Zero, Fixed64.Zero),
-                storageKind: GridStorageKind.Sparse),
+                layout: new GridLayout(GridStorageKind.Sparse)),
             System.Array.Empty<VoxelIndex>(),
             authorAlternative
                 ? new[] { default(VoxelIndex) }
@@ -2663,7 +2664,7 @@ public sealed class NavigationEndpointResolutionTests
                 maximumEvenMetric,
                 maximumEvenMetric,
                 maximumEvenMetric),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         NavigationMapInstance instance = CreateInstance(
             world,
             "map",
@@ -3117,7 +3118,7 @@ public sealed class NavigationEndpointResolutionTests
                 isVoxelPresent: false);
             NavigationMapInstance revisedInstance = instance.Apply(
                 identity.WorldSpawnToken,
-                removed,
+                new NavigationGridChange(removed),
                 instanceVersion: 2);
             revised = new NavigationWorldGraph(
                 graph.GraphVersion + 1,
@@ -3344,7 +3345,7 @@ public sealed class NavigationEndpointResolutionTests
         NavigationMapInstance overlap = CreateInstance(world, "a-overlap",
             new GridConfiguration(new Vector3d(-2, -2, 0), new Vector3d(-2, -2, 0),
                 topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
-                storageKind: GridStorageKind.Sparse), physicallyPresent: true);
+                layout: new GridLayout(GridStorageKind.Sparse)), physicallyPresent: true);
         GridConfiguration configuration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         TrailblazerWorldContextSettings d = TrailblazerWorldContextSettings.Default;
@@ -4025,7 +4026,7 @@ public sealed class NavigationEndpointResolutionTests
         new Vector3d(minimumX + (Fixed64)4, (Fixed64)2, (Fixed64)4),
         topologyKind: GridTopologyKind.RectangularPrism,
         topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     private static GridConfiguration CreateAlternateOverlapConfiguration() => new(
         new Vector3d(Fixed64.Zero, Fixed64.Zero, Fixed64.Zero),
@@ -4035,14 +4036,14 @@ public sealed class NavigationEndpointResolutionTests
             (Fixed64)4,
             (Fixed64)4,
             (Fixed64)4),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     // The nearest endpoint proof starts on the common side face of two walkable cells.
     // Both addresses participate in the closed proof while their interiors are disjoint.
     private static GridConfiguration CreateTouchingProofConfiguration() => new(
         new Vector3d(-2, 0, 0), new Vector3d(-2, 0, 0),
         topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     private static GridConfiguration CreateCandidateOverlapConfiguration() => new(
         new Vector3d(Fixed64.Zero, Fixed64.Zero, Fixed64.Zero),
@@ -4052,14 +4053,13 @@ public sealed class NavigationEndpointResolutionTests
             (Fixed64)2,
             (Fixed64)2,
             (Fixed64)4),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     private static GridConfiguration CreateDenseCellConfiguration(Vector3d center) => new(
         center,
         center,
         topologyKind: GridTopologyKind.RectangularPrism,
-        topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2),
-        storageKind: GridStorageKind.Dense);
+        topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2));
 
     private static GridConfiguration CreateWideDenseCellConfiguration(Fixed64 centerX) => new(
         new Vector3d(centerX, Fixed64.Zero, Fixed64.Zero),
@@ -4068,8 +4068,7 @@ public sealed class NavigationEndpointResolutionTests
         topologyMetrics: GridTopologyMetrics.Rectangular(
             (Fixed64)2,
             (Fixed64)2,
-            (Fixed64)6),
-        storageKind: GridStorageKind.Dense);
+            (Fixed64)6));
 
     private static NavigationAgentProfile Profile() => new(
         new KinematicBodyShape(Fixed64.Half, Fixed64.One, Fixed64.Zero),

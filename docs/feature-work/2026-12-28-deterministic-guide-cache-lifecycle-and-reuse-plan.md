@@ -278,6 +278,23 @@ frames and work counters. The edit, lifetime, Navigator and storage
 observations used Windows Release. All demand was scripted. Measure
 host workloads before choosing new defaults.
 
+### Grid layout migration control
+
+On Windows x64 Release, replaying the eight direct traces at 0, 8 and
+128 entries matched the C1 outputs on each of four dense layouts
+(8³, 1³, 8 × 3 × 8 and 16 × 4 × 16). At 128 entries, all 12 gate runs
+per layout retained their movement hashes, arrival frames and work counts.
+
+- Use 64 walkers with Immediate and Scheduled acquisition. Run A* with
+  0, 1 and 64 simplification rays and Flow with 64.
+- Repeat Scheduled Flow with reversed starting positions at both gate
+  openings (Z = 5 and 6). Run each with and without an extra request
+  queued before submission (zero-based actor 7 and 63 respectively).
+
+Keep those behavioral controls for C2 and C3. Remeasure time and bytes
+on the integrated stack. The [grid change buffer](../MIGRATION.md#rebuild-with-gridforge-layouts)
+and scan layout affect setup costs independently of guide retention.
+
 ## C2 — Keep lookups bounded under churn
 
 Use the [moving target](#repeat-the-same-orders) to age the tables.

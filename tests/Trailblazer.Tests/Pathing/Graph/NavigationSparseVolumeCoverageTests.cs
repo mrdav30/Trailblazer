@@ -26,7 +26,7 @@ public sealed class NavigationSparseVolumeCoverageTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 2, 4),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var cells = new List<VoxelIndex>();
         for (int y = 0; y <= 2; y++)
         {
@@ -66,7 +66,7 @@ public sealed class NavigationSparseVolumeCoverageTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(1, 0, 1),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex[] cells = [default, new(1, 0, 0), new(1, 0, 1)];
         context.World.TryAddGrid(configuration, cells, out ushort grid).Should().BeTrue();
         PublishDefault(context, configuration, TraversalMedia.Gas, TraversalCapability.Fly);
@@ -102,7 +102,8 @@ public sealed class NavigationSparseVolumeCoverageTests
     public void AddingAnUnslottedCellInvalidatesTheCoverageStampWithoutChangingTheCellPage()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
-        var configuration = new GridConfiguration(Vector3d.Zero, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var configuration = new GridConfiguration(Vector3d.Zero, Vector3d.Right,
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(configuration, new[] { default(VoxelIndex) }, out ushort grid).Should().BeTrue();
         Publish(context, new NavigationMapBuilder(Map, configuration).AddCell(default,
             GuidedPathTestScene.Cell(TraversalMedia.Gas)).Build());

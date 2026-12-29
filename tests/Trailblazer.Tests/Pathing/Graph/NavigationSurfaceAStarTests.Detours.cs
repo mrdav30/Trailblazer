@@ -30,7 +30,7 @@ public sealed partial class NavigationSurfaceAStarTests
             GridConfiguration grid = new(Vector3d.Zero, new Vector3d(2, 2, 2),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One, (Fixed64)2, Fixed64.One),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world, grid, ring, "ring");
             var query = CreateSimplificationQuery(fixture, new(0, 0, 1), new(2, 0, 1), rays);
             var result = NavigationAStarExitTestHarness.RunAStar(world, fixture.Graph, query);
@@ -216,7 +216,7 @@ public sealed partial class NavigationSurfaceAStarTests
         GridConfiguration grid = new(Vector3d.Zero, new Vector3d(10, 2, 10),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One, (Fixed64)2, Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         return NavigationAStarExitTestHarness.CreateSingleMap(world, grid, cells.ToArray(), "wall");
     }
 }

@@ -163,7 +163,7 @@ public sealed class NavigationRayTests
         var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(12, 2, 12),
             topologyKind: GridTopologyKind.HexPrism,
             topologyMetrics: GridTopologyMetrics.Hex(Fixed64.Two, Fixed64.One, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         grid.TryNormalize(out var binding).Should().BeTrue();
         FindHexLine(binding, out var first, out var middle, out var last);
         var fixture = NavigationAStarExitTestHarness.CreateSingleMap(world, grid, new[] { first, middle, last }, "hex");
@@ -1133,7 +1133,7 @@ public sealed class NavigationRayTests
                 Fixed64.One,
                 (Fixed64)2,
                 Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateSingleMap(
                 world,
@@ -1799,8 +1799,7 @@ public sealed class NavigationRayTests
             Vector3d.Zero,
             new Vector3d(2, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
@@ -2157,8 +2156,7 @@ public sealed class NavigationRayTests
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 (Fixed64)2,
                 (Fixed64)2,
-                Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+                Fixed64.One));
         world.TryAddGrid(overlapping, out _).Should().BeTrue(
             "an overlapping host grid is a legitimate broad-phase candidate even when unmapped");
         using NavigationWorldGraphStore store =
@@ -2776,7 +2774,7 @@ public sealed class NavigationRayTests
             new Vector3d(2, 1, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateExplicitMap(
                 world,
@@ -2859,7 +2857,7 @@ public sealed class NavigationRayTests
             new Vector3d(12, 2, 12),
             topologyKind: topology,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         VoxelIndex start;
@@ -3085,8 +3083,7 @@ public sealed class NavigationRayTests
             Vector3d.Zero,
             new Vector3d(2, 1, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateSingleMap(
                 world,
@@ -3190,8 +3187,7 @@ public sealed class NavigationRayTests
             Vector3d.Zero,
             new Vector3d(4, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
@@ -3471,20 +3467,17 @@ public sealed class NavigationRayTests
         GridConfiguration startConfiguration = new(
             Vector3d.Zero,
             Vector3d.Zero,
-            topologyMetrics: metrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: metrics);
         Vector3d middleCenter = AxisVector(axis, (Fixed64)(2 * direction));
         GridConfiguration middleConfiguration = new(
             middleCenter,
             middleCenter,
-            topologyMetrics: metrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: metrics);
         Vector3d endCenter = AxisVector(axis, (Fixed64)(4 * direction));
         GridConfiguration endConfiguration = new(
             endCenter,
             endCenter,
-            topologyMetrics: metrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: metrics);
         context.World.TryAddGrid(startConfiguration, out _).Should().BeTrue();
         context.World.TryAddGrid(middleConfiguration, out _).Should().BeTrue();
         context.World.TryAddGrid(endConfiguration, out _).Should().BeTrue();

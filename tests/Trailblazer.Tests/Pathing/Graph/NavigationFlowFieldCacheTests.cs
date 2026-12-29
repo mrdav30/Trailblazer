@@ -1573,7 +1573,7 @@ public sealed class NavigationFlowFieldCacheTests
             Vector3d.One,
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         fixture.World.TryAddGrid(added, new[] { default(VoxelIndex) }, out _)
             .Should().BeTrue();
 
@@ -2382,7 +2382,7 @@ public sealed class NavigationFlowFieldCacheTests
                     new Vector3d((Fixed64)100, Fixed64.Zero, Fixed64.Zero),
                     topologyKind: GridTopologyKind.RectangularPrism,
                     topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 new[] { default(VoxelIndex) },
                 "a-earlier-component");
         VoxelIndex[] cells =

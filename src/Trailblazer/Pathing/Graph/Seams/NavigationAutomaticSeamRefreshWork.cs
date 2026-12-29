@@ -37,7 +37,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
     private readonly NavigationWorldGraph _preparedGraph;
     private readonly NavigationOperationFrameChange[] _changes;
     private readonly int _changeCount;
-    private readonly GridEventInfo[] _gridEvents;
+    private readonly NavigationGridChange[] _gridEvents;
     private readonly int _gridEventCount;
     private readonly PersistentStringMap<bool> _discoveryMapIds;
     private readonly bool _fullRebuild;
@@ -150,7 +150,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         _preparedGraph = preparedGraph;
         _changes = changes;
         _changeCount = changeCount;
-        _gridEvents = Array.Empty<GridEventInfo>();
+        _gridEvents = Array.Empty<NavigationGridChange>();
         _gridEventCount = 0;
         _discoveryMapIds = PersistentStringMap<bool>.Empty;
         _fullRebuild = false;
@@ -162,7 +162,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         GridWorld world,
         NavigationWorldGraph sourceGraph,
         NavigationWorldGraph preparedGraph,
-        GridEventInfo[] gridEvents,
+        NavigationGridChange[] gridEvents,
         int gridEventCount,
         bool fullRebuild = false)
     {
@@ -190,7 +190,7 @@ internal sealed partial class NavigationAutomaticSeamRefreshWork
         _preparedGraph = preparedGraph;
         _changes = Array.Empty<NavigationOperationFrameChange>();
         _changeCount = 0;
-        _gridEvents = Array.Empty<GridEventInfo>();
+        _gridEvents = Array.Empty<NavigationGridChange>();
         _gridEventCount = 0;
         _discoveryMapIds = discoveryMapIds;
         _fullRebuild = false;

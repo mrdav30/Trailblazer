@@ -5,7 +5,6 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -351,8 +350,7 @@ public sealed class NavigationAStarConcurrencyTests
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 Fixed64.One,
                 Fixed64.One,
-                Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+                Fixed64.One));
         world.TryAddGrid(mutation, out _).Should().BeTrue();
 
         guide.TryGetCurrentStep(generation, out _)

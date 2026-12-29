@@ -234,7 +234,7 @@ public sealed class NavigationFlowFieldNativeReuseTests
             new Vector3d(-8, 0, -8), new Vector3d(8, 2, 8),
             topologyKind: GridTopologyKind.HexPrism,
             topologyMetrics: GridTopologyMetrics.Hex((Fixed64)2, (Fixed64)2, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         VoxelIndex start = FindHexPair(binding, out VoxelIndex end);
         var fixture = NavigationAStarExitTestHarness.CreateSingleMap(
@@ -367,7 +367,7 @@ public sealed class NavigationFlowFieldNativeReuseTests
             new Vector3d(64, 0, 0), new Vector3d(74, 2, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)2),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var start = new VoxelIndex(3, 0, 0);
         var other = NavigationAStarExitTestHarness.CreateSingleMap(
             fixture.World, configuration,

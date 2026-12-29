@@ -42,7 +42,7 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
 
         var shape = new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, Fixed64.Zero);
         var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 2, 4),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         const string mapId = "column";
         var bottom = new VoxelIndex(2, 0, 2);
         var top = new VoxelIndex(2, 2, 2);
@@ -153,7 +153,8 @@ public sealed class GeneratedGridNavigationTests(ITestOutputHelper output)
             for (int y = 0; y < 3; y++)
                 for (int z = 0; z < 3; z++)
                     cells.Add(new VoxelIndex(x, y, z));
-        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(3, 2, 2), storageKind: GridStorageKind.Sparse);
+        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(3, 2, 2),
+            layout: new GridLayout(GridStorageKind.Sparse));
         var region = new GeneratedRegion("flow-lane", configuration, cells.ToArray());
         Register(world, region);
         Publish(context, [region], TraversalMedium.Gas);

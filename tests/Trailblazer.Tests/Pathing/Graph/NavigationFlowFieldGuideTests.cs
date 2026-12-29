@@ -392,7 +392,7 @@ public sealed class NavigationFlowFieldGuideTests
                 cellWidth,
                 (Fixed64)2,
                 Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateSingleMap(
                 world,
@@ -475,7 +475,7 @@ public sealed class NavigationFlowFieldGuideTests
                 maximumEvenMetric,
                 maximumEvenMetric,
                 maximumEvenMetric),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex cell = default;
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateSingleMap(
@@ -578,7 +578,7 @@ public sealed class NavigationFlowFieldGuideTests
                 cellWidth,
                 (Fixed64)2,
                 Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateExplicitMap(
                 world,
@@ -680,7 +680,7 @@ public sealed class NavigationFlowFieldGuideTests
             new Vector3d(3, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var source = new VoxelIndex(1, 0, 0);
         var destination = new VoxelIndex(2, 0, 0);
         context.World.TryAddGrid(configuration, new[] { source, destination }, out _)
@@ -751,7 +751,7 @@ public sealed class NavigationFlowFieldGuideTests
             new Vector3d(66, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var source = new VoxelIndex(64, 0, 0);
         var destination = new VoxelIndex(65, 0, 0);
         var neighboringCell = new VoxelIndex(63, 0, 0);
@@ -858,7 +858,7 @@ public sealed class NavigationFlowFieldGuideTests
             new Vector3d(3, 1, 1),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var source = new VoxelIndex(1, 0, 0);
         var destination = new VoxelIndex(2, 0, 0);
         context.World.TryAddGrid(configuration, new[] { source, destination }, out _)
@@ -2071,8 +2071,7 @@ public sealed class NavigationFlowFieldGuideTests
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 Fixed64.One,
                 (Fixed64)2,
-                Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+                Fixed64.One));
         NavigationAStarExitTestHarness.GraphFixture fixture =
             NavigationAStarExitTestHarness.CreateExplicitMap(
                 world,
@@ -2426,7 +2425,7 @@ public sealed class NavigationFlowFieldGuideTests
             new Vector3d(8, 2, 8),
             topologyKind: GridTopologyKind.HexPrism,
             topologyMetrics: GridTopologyMetrics.Hex((Fixed64)2, (Fixed64)2, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         VoxelIndex source = FindHexCellWithNeighbor(binding, HexDirection.QPositive);
@@ -2802,7 +2801,7 @@ public sealed class NavigationFlowFieldGuideTests
             new Vector3d(8, 2, 8),
             topologyKind: GridTopologyKind.HexPrism,
             topologyMetrics: GridTopologyMetrics.Hex(radius, (Fixed64)2, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
         VoxelIndex destination = FindHexCellWithNeighbor(
@@ -2910,8 +2909,7 @@ public sealed class NavigationFlowFieldGuideTests
             Vector3d.Zero,
             new Vector3d(4, 1, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding)
             .Should().BeTrue();
@@ -3477,8 +3475,7 @@ public sealed class NavigationFlowFieldGuideTests
             GridConfiguration unrelated = new(
                 actualFoot,
                 actualFoot,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             fixture.World.TryAddGrid(unrelated, out _).Should().BeTrue();
             guide.Status.Should().Be(NavigationGuideStatus.Stale, "the new registration can change the recovery corridor");
             guide.Dispose();

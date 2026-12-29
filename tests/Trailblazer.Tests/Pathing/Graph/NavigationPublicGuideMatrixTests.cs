@@ -67,6 +67,52 @@ public sealed class NavigationPublicGuideMatrixTests
     }
 
     [Fact]
+    public void AuthoredGeometryFollowsSparseEditsAcrossIndependentLayoutBoundaries()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var end = new Vector3d(17, 0, 0);
+        var authored = new GridConfiguration(Vector3d.Zero, end, new GridLayout(new GridDimensions(1)));
+        var live = new GridConfiguration(Vector3d.Zero, end,
+            new GridLayout(new GridDimensions(8, 3, 8), GridStorageKind.Sparse, sparseBlockSize: 16));
+        authored.TryNormalize(out var binding).Should().BeTrue();
+        var builder = new NavigationMapBuilder("storage-matrix", binding);
+        var cells = new VoxelIndex[18];
+        for (int x = 0; x < cells.Length; x++)
+        {
+            cells[x] = new VoxelIndex(x, 0, 0);
+            builder.AddCell(cells[x], NavigationAStarExitTestHarness.Cell);
+        }
+
+        context.World.TryAddGrid(live, cells, out ushort slot).Should().BeTrue();
+        var grid = TestRequire.Grid(context, slot);
+        grid.TryRemoveVoxel(cells[8]).Should().BeTrue();
+        GuidedPathTestScene.PublishMapAndPolicy(context, builder.Build(), 1, OverlayReplacementPolicy.Clear,
+            1, NavigationAStarExitTestHarness.Policy, 2);
+        context.Pathing.GetNavigationGraphDiagnostics().Maps[0].StorageKind.Should().Be(GridStorageKind.Dense);
+        var route = CreateQuery(binding, cells[0], cells[17]);
+        var flow = new PathQuery(route.Start, route.End, route.Agent, route.AreaPolicy,
+            route.Traversal, PathAlgorithm.FlowField, route.Budget, allowTransitions: false);
+        context.Guides.RequestGuide(route, out _).Should().Be(NavigationGuideStatus.NoPath);
+        context.Guides.RequestFlowField(flow, out _).Should().Be(NavigationGuideStatus.NoPath);
+
+        grid.TryAddVoxel(cells[8], out _).Should().BeTrue();
+        context.Simulate();
+        context.Guides.RequestGuide(route, out var acquired).Should().Be(NavigationGuideStatus.Success);
+        using var lease = TestRequire.NotNull(acquired);
+        lease.TotalCost.Should().Be((Fixed64)17);
+        // The first checkout retires the field built on the disconnected grid.
+        context.Guides.RequestFlowField(flow, out _).Should().Be(NavigationGuideStatus.Stale);
+        context.Guides.RequestFlowField(flow, out var result).Should().Be(NavigationGuideStatus.Success);
+        using var field = TestRequire.NotNull(result);
+
+        grid.TryRemoveVoxel(cells[16]).Should().BeTrue();
+        context.Simulate();
+        lease.Status.Should().Be(NavigationGuideStatus.Stale);
+        field.Status.Should().Be(NavigationGuideStatus.Stale);
+        context.Guides.RequestGuide(route, out _).Should().Be(NavigationGuideStatus.NoPath);
+    }
+
+    [Fact]
     public void DisposedGuideLease_ShouldFailClosedAndReleaseItsPayload()
     {
         VoxelIndex[] cells = RingCells();
@@ -298,7 +344,7 @@ public sealed class NavigationPublicGuideMatrixTests
             new Vector3d(2, 0, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One, (Fixed64)2, Fixed64.One),
-            storageKind: storageKind);
+            layout: new GridLayout(storageKind));
         bool added = storageKind == GridStorageKind.Dense
             ? context.World.TryAddGrid(configuration, out _)
             : context.World.TryAddGrid(configuration, cells, out _);

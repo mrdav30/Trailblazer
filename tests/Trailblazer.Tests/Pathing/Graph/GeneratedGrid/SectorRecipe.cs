@@ -70,7 +70,7 @@ internal static class SectorRecipe
 
         var origin = new Vector3d((sectorX + 1) * Width, 0, (sectorZ + 1) * Width);
         var configuration = new GridConfiguration(origin, origin + new Vector3d(Width - 1, Height - 1, Width - 1),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         return new GeneratedRegion(name, configuration, sorted);
 
         void Visit(VoxelIndex index)

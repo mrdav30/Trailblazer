@@ -73,7 +73,7 @@ public sealed class NavigationPlanarPublicationTests
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(2, 1, 1),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var first = new VoxelIndex(0, 1, 0);
         var later = new VoxelIndex(1, 1, 0);
         var outside = new VoxelIndex(1, 0, 0);
@@ -250,9 +250,9 @@ public sealed class NavigationPlanarPublicationTests
         {
             // Both grids are missing the same non-endpoint prism at world (1, 1, 0).
             planar = new GridConfiguration(new Vector3d(1, 0, 0), new Vector3d(1, 1, 0),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             spatial = new GridConfiguration(new Vector3d(-1, 1, -1), new Vector3d(1, 1, 1),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             VoxelIndex[] present =
             {
                 new(0, 0, 0), new(0, 0, 1), new(0, 0, 2),

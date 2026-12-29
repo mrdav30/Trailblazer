@@ -244,7 +244,7 @@ public sealed class TraversalEvaluatorTests
             new Vector3d(8, 7, -4),
             topologyKind: topology,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var sourceIndex = new VoxelIndex(1, 0, 1);
         var targetIndex = new VoxelIndex(2, 0, 1);
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
@@ -607,7 +607,7 @@ public sealed class TraversalEvaluatorTests
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 (Fixed64)1_073_741_824, Fixed64.One, Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out _).Should().BeFalse(
             "the current GridForge coordinate domain rejects a saturated span before geometry reaches navigation");
     }
@@ -637,7 +637,7 @@ public sealed class TraversalEvaluatorTests
                 Fixed64.FromRaw(4_294_967_302L),
                 (Fixed64)2,
                 HexOrientation.PointyTop),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var sourceIndex = new VoxelIndex(1, 0, 1);
         var targetIndex = new VoxelIndex(0, 0, 2);
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
@@ -878,7 +878,7 @@ public sealed class TraversalEvaluatorTests
         new Vector3d(4, 2, 4),
         topologyKind: GridTopologyKind.RectangularPrism,
         topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     private static TrailblazerWorldContextSettings CreateSettings()
     {

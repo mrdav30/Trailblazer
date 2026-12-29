@@ -29,7 +29,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
     private readonly NavigationCandidatePublisher _publishCandidate;
     private readonly NavigationRetainedWorkGuard _retainedWorkGuard;
     private readonly Action _maintainSnapshot;
-    private readonly GridEventInfo[] _maintenanceEvents;
+    private readonly NavigationGridChange[] _maintenanceEvents;
     private readonly NavigationGridChangeScope[] _blockedScopes;
     private readonly NavigationGridChangeScope[] _resnapshotScopes;
     private readonly NavigationGridChangeScope[] _deferredScopes;
@@ -109,7 +109,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         _maxDynamicSlots = settings.MaxDynamicCellSlots;
         _maxActiveSnapshotBytes = settings.MaxActiveSnapshotBytes;
         _maxPersistentGraphPages = settings.MaxPersistentGraphPages;
-        _maintenanceEvents = new GridEventInfo[_maintenanceBudget.MaxConsumedEnvelopes];
+        _maintenanceEvents = new NavigationGridChange[_maintenanceBudget.MaxConsumedEnvelopes];
         _blockedScopes = new NavigationGridChangeScope[settings.OperationLimits.MaxMaps];
         _resnapshotScopes = new NavigationGridChangeScope[settings.OperationLimits.MaxMaps];
         _deferredScopes = new NavigationGridChangeScope[settings.OperationLimits.MaxMaps];
@@ -971,7 +971,7 @@ internal sealed partial class NavigationGraphRuntime : IDisposable
         }
     }
 
-    private static bool ContainsTopologyLifecycle(GridEventInfo[] events, int count)
+    private static bool ContainsTopologyLifecycle(NavigationGridChange[] events, int count)
     {
         for (int i = 0; i < count; i++)
         {

@@ -16,7 +16,7 @@ public sealed class NavigationInteriorMotionTests
     private static readonly VoxelIndex Center = new(1, 0, 1);
     private static readonly GridConfiguration Ground = new(Vector3d.Zero, new Vector3d(3, 2, 3),
         topologyKind: GridTopologyKind.RectangularPrism, topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: GridStorageKind.Sparse);
+        layout: new GridLayout(GridStorageKind.Sparse));
 
     private static NavigationGuideStatus Move(GridWorld world, NavigationWorldGraphStore store,
         NavigationWorldGraph graph, Vector3d start, Vector3d end, Fixed64? height = null,
@@ -240,7 +240,7 @@ public sealed class NavigationInteriorMotionTests
         using var world = new GridWorld();
         var grid = new GridConfiguration(Vector3d.Zero, Vector3d.Zero,
             topologyKind: GridTopologyKind.HexPrism, topologyMetrics: GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var fixture = Harness.CreateSingleMap(world, grid, new VoxelIndex[] { default }, "hex");
         using var store = Harness.CreateStore(fixture.Graph);
         var foot = Harness.GetFoot(fixture.Binding, default);
@@ -290,7 +290,7 @@ public sealed class NavigationInteriorMotionTests
         var start = Harness.GetFoot(fixture.Binding, Center);
         var end = start + Vector3d.Right * Fixed64.Quarter;
         var center = Harness.GetFoot(fixture.Binding, neighbor) + Vector3d.Up * Fixed64.Half;
-        var hole = new GridConfiguration(center, center, storageKind: GridStorageKind.Sparse);
+        var hole = new GridConfiguration(center, center, layout: new GridLayout(GridStorageKind.Sparse));
         Assert.True(world.TryRegisterGrid(new GridRegistrationDefinition(hole, "underlay", -1), out _));
         var workspace = new NavigationImmediateRayWorkspace(4, 32, 32, 128, 128);
         Assert.Equal(NavigationGuideStatus.Success, Move(world, store, fixture.Graph, start, end, workspace: workspace));

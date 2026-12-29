@@ -114,7 +114,7 @@ public sealed partial class NavigationAutomaticSeamTests
     public void SeamLifecycleFixedRetainedAccounting_ShouldCoverItsExactConstructorAllocations()
     {
         using var world = new GridWorld();
-        GridEventInfo[] events = Array.Empty<GridEventInfo>();
+        NavigationGridChange[] events = Array.Empty<NavigationGridChange>();
         NavigationAutomaticSeamLifecycleWork? last = null;
         for (int i = 0; i < 512; i++)
         {
@@ -161,7 +161,7 @@ public sealed partial class NavigationAutomaticSeamTests
     public void SeamLifecycleCapacity_ShouldAcceptExactMinimumAndRejectOneByteBelow()
     {
         using var world = new GridWorld();
-        GridEventInfo[] events = Array.Empty<GridEventInfo>();
+        NavigationGridChange[] events = Array.Empty<NavigationGridChange>();
         long exactBytes = NavigationAutomaticSeamLifecycleWork.BaseRetainedBytes
             + NavigationAutomaticSeamRefreshWork.FixedRetainedBytes;
         var exact = new NavigationAutomaticSeamLifecycleWork(
@@ -196,7 +196,7 @@ public sealed partial class NavigationAutomaticSeamTests
         var work = new NavigationAutomaticSeamLifecycleWork(
             world,
             NavigationWorldGraph.Empty,
-            Array.Empty<GridEventInfo>(),
+            Array.Empty<NavigationGridChange>(),
             0);
         var meter = new MaintenanceWorkMeter(
             TrailblazerWorldContextSettings.Default.MaintenanceBudget);
@@ -220,7 +220,7 @@ public sealed partial class NavigationAutomaticSeamTests
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         CreateOneToManyScenario(context);
         using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
-        GridEventInfo[] events = Array.Empty<GridEventInfo>();
+        NavigationGridChange[] events = Array.Empty<NavigationGridChange>();
         var refresh = new NavigationAutomaticSeamRefreshWork(
             context.World,
             lease.Graph,
@@ -586,7 +586,7 @@ public sealed partial class NavigationAutomaticSeamTests
             context.World,
             lease.Graph,
             lease.Graph,
-            Array.Empty<GridEventInfo>(),
+            Array.Empty<NavigationGridChange>(),
             gridEventCount: 0,
             fullRebuild: true);
         var meter = new MaintenanceWorkMeter(
@@ -726,8 +726,10 @@ public sealed partial class NavigationAutomaticSeamTests
     public void NamedDefaultMaps_ShouldTrackIndependentPhysicalGenerationsAcrossSlotReuse()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
-        var geometry = new GridConfiguration(Vector3d.Zero, Vector3d.Right, storageKind: GridStorageKind.Sparse);
-        var otherGeometry = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var geometry = new GridConfiguration(Vector3d.Zero, Vector3d.Right,
+            layout: new GridLayout(GridStorageKind.Sparse));
+        var otherGeometry = new GridConfiguration(Vector3d.Right, Vector3d.Right,
+            layout: new GridLayout(GridStorageKind.Sparse));
         var left = new VoxelIndex(0, 0, 0);
         var right = new VoxelIndex(1, 0, 0);
         var red = new GridRegistrationDefinition(geometry, "red", 3);
@@ -862,9 +864,9 @@ public sealed partial class NavigationAutomaticSeamTests
         lease.Graph.GetMapBindingRange(first.GridBinding.Key, out int start, out int end);
         (end - start).Should().Be(2);
         lease.Graph.TryGetMap("first", out var active).Should().BeTrue();
-        NavigationGraphRuntime.RequiresOverlapSeamRebuild(lease.Graph, ReadOnlySpan<GridEventInfo>.Empty,
+        NavigationGraphRuntime.RequiresOverlapSeamRebuild(lease.Graph, ReadOnlySpan<NavigationGridChange>.Empty,
             overlaps: true, previousOverlap: false, blockAll: false, blockedScopes: 1).Should().BeTrue();
-        NavigationGraphRuntime.RequiresOverlapSeamRebuild(lease.Graph, ReadOnlySpan<GridEventInfo>.Empty,
+        NavigationGraphRuntime.RequiresOverlapSeamRebuild(lease.Graph, ReadOnlySpan<NavigationGridChange>.Empty,
             overlaps: true, previousOverlap: true, blockAll: true, blockedScopes: 0).Should().BeTrue();
         var directory = NavigationInstanceDirectory.Create(new[] { active });
         directory.TryGetNamedMapId(firstSlot, out string found).Should().BeTrue();
@@ -952,10 +954,12 @@ public sealed partial class NavigationAutomaticSeamTests
     public void NamedBridge_ShouldCarryAutomaticRoutesUntilTheWinningDeckDisappears(bool bridgeFirst)
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
-        var banks = new GridConfiguration(Vector3d.Zero, Vector3d.Right * (Fixed64)2, storageKind: GridStorageKind.Sparse);
+        var banks = new GridConfiguration(Vector3d.Zero, Vector3d.Right * (Fixed64)2,
+            layout: new GridLayout(GridStorageKind.Sparse));
         var span = new GridConfiguration(Vector3d.Right, Vector3d.Right);
         var shore = new GridRegistrationDefinition(banks, "shore");
-        var sparseDeck = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var sparseDeck = new GridConfiguration(Vector3d.Right, Vector3d.Right,
+            layout: new GridLayout(GridStorageKind.Sparse));
         var bridge = new GridRegistrationDefinition(sparseDeck, "deck", 5);
         var underlay = new GridRegistrationDefinition(span, "debris", -1);
         var left = new VoxelIndex(0, 0, 0);
@@ -1036,7 +1040,8 @@ public sealed partial class NavigationAutomaticSeamTests
         }
 
         // Even an unmapped, empty winning registration removes the visible seam.
-        var hole = new GridConfiguration(Vector3d.Right, Vector3d.Right, storageKind: GridStorageKind.Sparse);
+        var hole = new GridConfiguration(Vector3d.Right, Vector3d.Right,
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryRegisterGrid(new GridRegistrationDefinition(hole, "mask", 9), Array.Empty<VoxelIndex>(), out ushort mask).Should().BeTrue();
         AwaitPublishedCrossings(context, west, 0);
         CountCrossMapTargets(context, west, "crossing").Should().Be(0);
@@ -2753,7 +2758,7 @@ public sealed partial class NavigationAutomaticSeamTests
             maximum,
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: metrics,
-            storageKind: storage);
+            layout: new GridLayout(storage));
 
     private static NormalizedGridConfiguration AddDenseGrid(
         TrailblazerWorldContext context,

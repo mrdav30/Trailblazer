@@ -273,8 +273,7 @@ public sealed partial class NavigationSurfaceAStarTests
             new Vector3d(100, 0, 0),
             new Vector3d(100, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(unrelated, out _).Should().BeTrue();
         world.ChangeSequence.Should().BeGreaterThan(before);
 
@@ -571,7 +570,7 @@ public sealed partial class NavigationSurfaceAStarTests
                         Fixed64.One,
                         (Fixed64)2,
                         Fixed64.One),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 cells,
                 "map");
         NavigationAStarExitTestHarness.SearchResult raw =
@@ -622,7 +621,7 @@ public sealed partial class NavigationSurfaceAStarTests
                 Fixed64.One,
                 (Fixed64)2,
                 Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         // The ray touches the upper face of a distinct lower layer, so both dependency pages contribute.
         GridConfiguration overlapConfiguration = new(
             new Vector3d(0, -2, 0),
@@ -632,7 +631,7 @@ public sealed partial class NavigationSurfaceAStarTests
                 Fixed64.One,
                 (Fixed64)2,
                 Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var start = new VoxelIndex(0, 0, 0);
         var destination = new VoxelIndex(0, 0, 2);
         VoxelIndex[] witnesses =
@@ -810,7 +809,7 @@ public sealed partial class NavigationSurfaceAStarTests
                         Fixed64.One,
                         (Fixed64)2,
                         Fixed64.One),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 cells,
                 "adjacent-portal");
         NavigationAStarExitTestHarness.SearchResult raw =
@@ -862,7 +861,7 @@ public sealed partial class NavigationSurfaceAStarTests
                         Fixed64.One,
                         (Fixed64)2,
                         Fixed64.One),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 cells,
                 "exhausted-source",
                 new[]
@@ -1178,8 +1177,7 @@ public sealed partial class NavigationSurfaceAStarTests
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 Fixed64.One,
                 Fixed64.One,
-                Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+                Fixed64.One));
         world.TryAddGrid(mutation, out _).Should().BeTrue();
 
         search.Advance(64, 64, 64, 64)
@@ -1258,8 +1256,7 @@ public sealed partial class NavigationSurfaceAStarTests
             new Vector3d((Fixed64)100, Fixed64.Zero, Fixed64.Zero),
             new Vector3d((Fixed64)100, Fixed64.Zero, Fixed64.Zero),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(unrelated, out _).Should().BeTrue();
 
         search.Advance(64, 64, 64, 64)
@@ -1445,7 +1442,7 @@ public sealed partial class NavigationSurfaceAStarTests
                         Fixed64.One,
                         (Fixed64)2,
                         Fixed64.One),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 cells,
                 "cost-detour",
                 navigationCells);
@@ -1668,7 +1665,7 @@ public sealed partial class NavigationSurfaceAStarTests
                 (Fixed64)2,
                 (Fixed64)2,
                 (Fixed64)4),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var addresses = new[]
         {
             new VoxelIndex(0, 0, 0),
@@ -2329,7 +2326,7 @@ public sealed partial class NavigationSurfaceAStarTests
                         (Fixed64)2,
                         (Fixed64)2,
                         (Fixed64)2),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 new[] { start, end },
                 "capacity");
         using NavigationWorldGraphStore store = CreateStore(fixture.Graph);
@@ -2575,7 +2572,7 @@ public sealed partial class NavigationSurfaceAStarTests
                     new Vector3d((Fixed64)2, Fixed64.One, (Fixed64)2),
                     topologyKind: GridTopologyKind.RectangularPrism,
                     topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                    storageKind: GridStorageKind.Sparse),
+                    layout: new GridLayout(GridStorageKind.Sparse)),
                 new[] { source, witness, destination },
                 "corner-witness",
                 new[]
@@ -2620,8 +2617,7 @@ public sealed partial class NavigationSurfaceAStarTests
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 (Fixed64)3 / (Fixed64)2,
                 (Fixed64)2,
-                Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+                Fixed64.One));
         var targetCenter = new Vector3d(
             Fixed64.One,
             Fixed64.Zero,
@@ -2633,8 +2629,7 @@ public sealed partial class NavigationSurfaceAStarTests
             topologyMetrics: GridTopologyMetrics.Rectangular(
                 Fixed64.Half,
                 (Fixed64)2,
-                Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+                Fixed64.One));
         world.TryAddGrid(sourceConfiguration, out _).Should().BeTrue();
         world.TryAddGrid(targetConfiguration, out _).Should().BeTrue();
         sourceConfiguration.TryNormalize(out NormalizedGridConfiguration sourceBinding)
@@ -2848,15 +2843,13 @@ public sealed partial class NavigationSurfaceAStarTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: metrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: metrics);
         var targetCenter = new Vector3d((Fixed64)2, Fixed64.Zero, Fixed64.Zero);
         GridConfiguration targetConfiguration = new(
             targetCenter,
             targetCenter,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: metrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: metrics);
         context.World.TryAddGrid(sourceConfiguration, out _).Should().BeTrue();
         context.World.TryAddGrid(targetConfiguration, out _).Should().BeTrue();
         sourceConfiguration.TryNormalize(out NormalizedGridConfiguration sourceBinding)
@@ -3019,7 +3012,7 @@ public sealed partial class NavigationSurfaceAStarTests
                 (Fixed64)2,
                 (Fixed64)2,
                 (Fixed64)4),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var addresses = new VoxelIndex[LastAddress + 1];
         for (int i = 0; i < addresses.Length; i++)
             addresses[i] = new VoxelIndex(i, 0, 0);
@@ -3141,22 +3134,19 @@ public sealed partial class NavigationSurfaceAStarTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         var witnessCenter = new Vector3d(1, 0, 0);
         var witnessConfiguration = new GridConfiguration(
             witnessCenter,
             witnessCenter,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         var destinationCenter = new Vector3d(2, 0, 0);
         var destinationConfiguration = new GridConfiguration(
             destinationCenter,
             destinationCenter,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(sourceConfiguration, out _).Should().BeTrue();
         world.TryAddGrid(witnessConfiguration, out ushort witnessGridIndex)
             .Should().BeTrue();
@@ -3553,7 +3543,7 @@ public sealed partial class NavigationSurfaceAStarTests
                 (Fixed64)2,
                 (Fixed64)2,
                 (Fixed64)4),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex sourceIndex = new(63, 0, 0);
         VoxelIndex witnessIndex = new(64, 0, 0);
         VoxelIndex destinationIndex = new(65, 0, 0);
@@ -3758,7 +3748,7 @@ public sealed partial class NavigationSurfaceAStarTests
                 (Fixed64)2,
                 (Fixed64)2,
                 (Fixed64)4),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex startIndex = default;
         VoxelIndex endIndex = new(2, 0, 0);
         world.TryAddGrid(configuration, new[] { startIndex, endIndex }, out _)

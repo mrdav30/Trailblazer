@@ -133,7 +133,8 @@ public sealed partial class NavigationSideViewTests
     public void AuthoredSupportCannotStandInForAPhysicallyAbsentCell()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
-        var sparse = new GridConfiguration(Grid.BoundsMin, Grid.BoundsMax, storageKind: GridStorageKind.Sparse);
+        var sparse = new GridConfiguration(Grid.BoundsMin, Grid.BoundsMax,
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(sparse, new[] { Cell(0).Index }, out _).Should().BeTrue();
         context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)).Should().BeTrue();
         var builder = SideView("side", sparse);

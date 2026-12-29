@@ -28,17 +28,31 @@ public sealed class NavigatorOccupancyResolutionTests
         GridTopologyKind topology,
         HexOrientation orientation)
     {
-        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         GridTopologyMetrics metrics = topology == GridTopologyKind.RectangularPrism
             ? GridTopologyMetrics.Rectangular(Fixed64.One)
             : GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, orientation);
         GridConfiguration configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(6, 1, 6),
-            topologyKind: topology, topologyMetrics: metrics, storageKind: storage);
-        Assert.True(context.World.TryAddGrid(configuration,
-            new[] { new VoxelIndex(0, 0, 0), new VoxelIndex(1, 0, 0) }, out ushort gridIndex));
+            topologyKind: topology, topologyMetrics: metrics, layout: new GridLayout(storage));
+        VerifyHandoff(configuration, default, new VoxelIndex(1, 0, 0));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(8, 3)]
+    public void CrossingScanCellsWithinOneSparseBlockReplacesTheTicket(int width, int height)
+    {
+        var layout = new GridLayout(new GridDimensions(width, height, width), GridStorageKind.Sparse, sparseBlockSize: 16);
+        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(15, 1, 0), layout);
+        VerifyHandoff(configuration, new VoxelIndex(7, 0, 0), new VoxelIndex(8, 0, 0));
+    }
+
+    private static void VerifyHandoff(GridConfiguration configuration, VoxelIndex from, VoxelIndex to)
+    {
+        using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
+        Assert.True(context.World.TryAddGrid(configuration, new[] { from, to }, out ushort gridIndex));
         VoxelGrid grid = context.World.ActiveGrids[gridIndex];
-        Assert.True(grid.TryGetVoxel(new VoxelIndex(0, 0, 0), out Voxel? previous));
-        Assert.True(grid.TryGetVoxel(new VoxelIndex(1, 0, 0), out Voxel? target));
+        Assert.True(grid.TryGetVoxel(from, out Voxel? previous));
+        Assert.True(grid.TryGetVoxel(to, out Voxel? target));
         Vector3d rootOffset = Vector3d.Up * PathTestFactory.DefaultNavigationProfile.Shape.RootToFootOffsetY;
         TestNavigator navigator = CreateNavigator(context, previous!.WorldPosition + rootOffset);
         var events = new SwiftList<(string Kind, OccupantEventInfo Info, byte PreviousCount, byte TargetCount)>();
@@ -77,6 +91,12 @@ public sealed class NavigatorOccupancyResolutionTests
             Assert.True(GridOccupantManager.TryGetOccupancyTicket(context.World, navigator, target.WorldIndex, out OccupantTicket current));
             Assert.Equal(events[0].Info.Ticket, current);
             Assert.Equal(new[] { target.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
+
+            // A delayed removal must not release the new registration at the same address.
+            navigator.AddPositionDelta(previous.WorldPosition + rootOffset - navigator.Position);
+            navigator.LateSimulate();
+            Assert.False(GridOccupantManager.TryRemoveVoxelOccupant(context.World, previous.WorldIndex, navigator, original));
+            Assert.Equal(new[] { previous.WorldIndex }, GridOccupantManager.GetOccupiedIndices(context.World, navigator));
         }
         finally
         {
@@ -246,7 +266,7 @@ public sealed class NavigatorOccupancyResolutionTests
     private static VoxelGrid CreateSparseLine(TrailblazerWorldContext context, out Voxel previous, out Voxel target)
     {
         GridConfiguration configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(3, 1, 0),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         Assert.True(context.World.TryAddGrid(configuration,
             new[] { new VoxelIndex(0, 0, 0), new VoxelIndex(3, 0, 0) }, out ushort gridIndex));
         VoxelGrid grid = context.World.ActiveGrids[gridIndex];

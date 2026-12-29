@@ -66,7 +66,7 @@ public sealed partial class NavigationAutomaticSeamTests
         if (length > 1 && !explicitPortal)
         {
             var edge = new GridConfiguration(Vector3d.Zero, Vector3d.Zero, topologyMetrics: line.TopologyMetrics,
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             world.TryRegisterGrid(new GridRegistrationDefinition(edge, "edge-mask", 1), out ushort slot).Should().BeTrue();
             Run(allowance, default(NavigationRayChainConstraint)).Should().Be(NavigationRayStatus.Blocked,
                 "a masked spatial cell cannot become part of the exterior prefix or suffix");
@@ -79,7 +79,8 @@ public sealed partial class NavigationAutomaticSeamTests
         }
 
         Vector3d maskedCenter = length == 1 ? Vector3d.Zero : Vector3d.Right;
-        var hole = new GridConfiguration(maskedCenter, maskedCenter, topologyMetrics: line.TopologyMetrics, storageKind: GridStorageKind.Sparse);
+        var hole = new GridConfiguration(maskedCenter, maskedCenter,
+            topologyMetrics: line.TopologyMetrics, layout: new GridLayout(GridStorageKind.Sparse));
         world.TryRegisterGrid(new GridRegistrationDefinition(hole, "unmapped-mask", 1), out _).Should().BeTrue();
         Run(allowance).Should().Be(NavigationRayStatus.Blocked);
 

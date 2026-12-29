@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -662,8 +661,7 @@ public sealed class NavigationOperationProcessorTests
                 Vector3d.Zero,
                 new Vector3d(7, 2, 2),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
             var builder = new NavigationMapBuilder("map", binding);
             for (int x = 0; x < 7; x++)
@@ -729,8 +727,7 @@ public sealed class NavigationOperationProcessorTests
                 topologyMetrics: GridTopologyMetrics.Rectangular(
                     Fixed64.One,
                     Fixed64.One,
-                    cellLength),
-                storageKind: GridStorageKind.Dense);
+                    cellLength));
             configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
             return binding;
         }
@@ -3053,8 +3050,7 @@ public sealed class NavigationOperationProcessorTests
             Vector3d.Zero,
             new Vector3d(1024, 2, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         NavigationMap map = CreateMap("map", binding, default);
         processor.Admit(Commit(map, 1, 0)).Should().BeTrue();
@@ -3547,8 +3543,7 @@ public sealed class NavigationOperationProcessorTests
             minimum,
             minimum + new Vector3d(3, 2, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         return binding;
     }

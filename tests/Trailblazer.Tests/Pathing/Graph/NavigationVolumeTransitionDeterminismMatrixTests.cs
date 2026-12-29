@@ -216,7 +216,7 @@ public sealed class NavigationVolumeTransitionDeterminismMatrixTests
             new Vector3d(9, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var unaffectedConfiguration = new GridConfiguration(
             new Vector3d(30, 0, 0),
             new Vector3d(32, 0, 0),
@@ -507,7 +507,7 @@ public sealed class NavigationVolumeTransitionDeterminismMatrixTests
             new Vector3d(23, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var sameCell = default(VoxelIndex);
         var jumpSource = new VoxelIndex(2, 0, 0);
         var jumpTarget = new VoxelIndex(4, 0, 0);
@@ -747,7 +747,7 @@ public sealed class NavigationVolumeTransitionDeterminismMatrixTests
             new Vector3d(12, 12, 12),
             topologyKind: topology,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         Assert.True(configuration.TryNormalize(out NormalizedGridConfiguration binding));
 
         VoxelIndex source;

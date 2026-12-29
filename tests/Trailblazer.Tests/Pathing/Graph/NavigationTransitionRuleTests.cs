@@ -367,7 +367,7 @@ public sealed class NavigationTransitionRuleTests
                 Fixed64.One,
                 Fixed64.One,
                 Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(configuration, cells, out _).Should().BeTrue();
         configuration.TryNormalize(out binding).Should().BeTrue();
 

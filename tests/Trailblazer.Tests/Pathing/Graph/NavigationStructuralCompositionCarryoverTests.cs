@@ -249,7 +249,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(
                 configuration,
                 new[] { default(VoxelIndex), new VoxelIndex(1, 0, 0) },
@@ -473,8 +473,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             Vector3d.Zero,
             new Vector3d(7, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out ushort gridIndex).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder("existing", binding);
@@ -593,8 +592,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             Vector3d.Zero,
             new Vector3d(7, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(mappedConfiguration, out _).Should().BeTrue();
         ushort lifecycleGridIndex = 0;
         if (topologyFullRebuildPending)
@@ -603,8 +601,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
                 new Vector3d(10, 0, 0),
                 new Vector3d(10, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             context.World.TryAddGrid(lifecycleConfiguration, out lifecycleGridIndex)
                 .Should().BeTrue();
         }
@@ -705,8 +702,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var operation = new NavigationMapCommitOperation(
             new PreparedNavigationMap(
@@ -836,16 +832,14 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: sourceMetrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: sourceMetrics);
         var targetMinimum = new Vector3d((Fixed64)2, Fixed64.Zero, -Fixed64.One);
         var targetMaximum = new Vector3d((Fixed64)2, Fixed64.Zero, Fixed64.Zero);
         var targetConfiguration = new GridConfiguration(
             targetMinimum,
             targetMaximum,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: targetMetrics,
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: targetMetrics);
         world.TryAddGrid(sourceConfiguration, out _).Should().BeTrue();
         world.TryAddGrid(targetConfiguration, out _).Should().BeTrue();
         sourceConfiguration.TryNormalize(out NormalizedGridConfiguration sourceBinding)
@@ -1931,8 +1925,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             Vector3d.Zero,
             new Vector3d(7, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out ushort gridIndex).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder("map", binding);
@@ -2057,7 +2050,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             new Vector3d(2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         ushort lifecycleGridIndex = 0;
         if (topologyFullRebuildPending)
@@ -2066,8 +2059,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
                 new Vector3d(10, 0, 0),
                 new Vector3d(10, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             context.World.TryAddGrid(lifecycleConfiguration, out lifecycleGridIndex)
                 .Should().BeTrue();
         }
@@ -2291,8 +2283,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             new Vector3d(origin, 0, 0),
             new Vector3d(destinationMapId == null ? origin : origin + 2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder(mapId, binding).AddCell(default, Cell);
@@ -2324,8 +2315,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             new Vector3d(origin, 0, 0),
             new Vector3d(origin + cellCount - 1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder(mapId, binding);
@@ -2362,8 +2352,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             new Vector3d(origin, 0, 0),
             new Vector3d(origin, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         return binding;
     }
@@ -2574,8 +2563,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             Vector3d.Zero,
             new Vector3d(63, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(configuration, out _).Should().BeTrue();
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         var builder = new NavigationMapBuilder("probe", binding);
@@ -2649,8 +2637,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(operationConfiguration, out _).Should().BeTrue();
         operationConfiguration.TryNormalize(out NormalizedGridConfiguration operationBinding)
             .Should().BeTrue();
@@ -2676,7 +2663,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             new Vector3d(18, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var physical = new VoxelIndex[8];
         for (int x = 0; x < physical.Length; x++)
             physical[x] = new VoxelIndex(x, 0, 0);
@@ -2701,8 +2688,7 @@ public sealed class NavigationStructuralCompositionCarryoverTests
             new Vector3d(30, 0, 0),
             new Vector3d(30, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         context.World.TryAddGrid(lifecycleConfiguration, out lifecycleGridIndex)
             .Should().BeTrue();
         bool settled = false;

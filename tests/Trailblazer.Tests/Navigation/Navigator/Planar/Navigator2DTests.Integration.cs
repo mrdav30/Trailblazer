@@ -24,7 +24,7 @@ public sealed partial class Navigator2DTests
         using var context = TrailblazerWorldContext.CreateOwned();
         context.SetFrameRate(16);
         var banks = new GridConfiguration(Vector3d.Zero, Vector3d.Right * 2,
-            storageKind: GridForge.Grids.Storage.GridStorageKind.Sparse);
+            layout: new GridLayout(GridForge.Grids.Storage.GridStorageKind.Sparse));
         var deck = new GridConfiguration(Vector3d.Right, Vector3d.Right);
         VoxelIndex gap = new VoxelIndex(1, 0, 0);
         VoxelIndex east = new VoxelIndex(2, 0, 0);

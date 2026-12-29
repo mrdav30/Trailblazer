@@ -119,7 +119,7 @@ public sealed class NavigationMediumGraphTests
             new Vector3d(3, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var initiallyPresent = new[] { default(VoxelIndex), new VoxelIndex(3, 0, 0) };
         context.World.TryAddGrid(configuration, initiallyPresent, out ushort gridIndex)
             .Should().BeTrue();
@@ -206,7 +206,7 @@ public sealed class NavigationMediumGraphTests
             new Vector3d(2, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         using var world = new GridWorld();
         world.TryAddGrid(configuration, new[] { default(VoxelIndex) }, out ushort gridIndex)
             .Should().BeTrue();
@@ -251,7 +251,7 @@ public sealed class NavigationMediumGraphTests
             new Vector3d(1, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(
                 configuration,
                 new[] { default(VoxelIndex), new VoxelIndex(1, 0, 0) },
@@ -298,7 +298,7 @@ public sealed class NavigationMediumGraphTests
                 new Vector3d(x, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             world.TryAddGrid(configuration, new[] { default(VoxelIndex) }, out _)
                 .Should().BeTrue();
             configuration.TryNormalize(out NormalizedGridConfiguration binding)
@@ -415,7 +415,7 @@ public sealed class NavigationMediumGraphTests
             Vector3d.Zero,
             new Vector3d(1, 0, 0),
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex secondIndex = new(1, 0, 0);
         context.World.TryAddGrid(configuration, new[] { default(VoxelIndex), secondIndex }, out _)
             .Should().BeTrue();
@@ -464,7 +464,7 @@ public sealed class NavigationMediumGraphTests
             Vector3d.Zero,
             new Vector3d(3, 0, 0),
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         var firstIndex = default(VoxelIndex);
         var addedIndex = new VoxelIndex(3, 0, 0);
         using var world = new GridWorld();
@@ -1216,12 +1216,12 @@ public sealed class NavigationMediumGraphTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         GridConfiguration secondConfiguration = new(
             new Vector3d(1, 0, 0),
             new Vector3d(1, 0, 0),
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(
                 firstConfiguration,
                 System.Array.Empty<VoxelIndex>(),
@@ -1290,12 +1290,12 @@ public sealed class NavigationMediumGraphTests
             Vector3d.Zero,
             Vector3d.Zero,
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         GridConfiguration secondConfiguration = new(
             new Vector3d(1, 0, 0),
             new Vector3d(1, 0, 0),
             topologyMetrics: metrics,
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         context.World.TryAddGrid(
                 firstConfiguration,
                 Array.Empty<VoxelIndex>(),
@@ -1488,7 +1488,7 @@ public sealed class NavigationMediumGraphTests
             captures,
             new[] { 0 },
             affectedMapCount: 1,
-            events: Array.Empty<GridEventInfo>(),
+            events: Array.Empty<NavigationGridChange>(),
             eventCount: 0);
         var meter = new MaintenanceWorkMeter(new MaintenanceWorkBudget(
             maxConsumedEnvelopes: 1,
@@ -1516,7 +1516,7 @@ public sealed class NavigationMediumGraphTests
             captures,
             new[] { 0 },
             affectedMapCount: 1,
-            events: Array.Empty<GridEventInfo>(),
+            events: Array.Empty<NavigationGridChange>(),
             eventCount: 0);
         var blockedMeter = new MaintenanceWorkMeter(new MaintenanceWorkBudget(
             maxConsumedEnvelopes: 1,
@@ -1631,7 +1631,7 @@ public sealed class NavigationMediumGraphTests
             captures,
             new[] { 0 },
             affectedMapCount: 1,
-            events: Array.Empty<GridEventInfo>(),
+            events: Array.Empty<NavigationGridChange>(),
             eventCount: 0);
         MaintenanceWorkBudget sourceBudget =
             TrailblazerWorldContextSettings.Default.MaintenanceBudget;
@@ -1701,7 +1701,7 @@ public sealed class NavigationMediumGraphTests
             captures,
             new[] { 0 },
             affectedMapCount: 1,
-            events: Array.Empty<GridEventInfo>(),
+            events: Array.Empty<NavigationGridChange>(),
             eventCount: 0);
         var meter = new MaintenanceWorkMeter(
             TrailblazerWorldContextSettings.Default.MaintenanceBudget);
@@ -1717,8 +1717,7 @@ public sealed class NavigationMediumGraphTests
             new Vector3d(100, 0, 0),
             new Vector3d(101, 0, 0),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         world.TryAddGrid(unrelated, out _).Should().BeTrue();
 
         work.RevalidateForPublication().Should().BeFalse(
@@ -1785,7 +1784,7 @@ public sealed class NavigationMediumGraphTests
             new Vector3d(8, 2, 8),
             topologyKind: GridTopologyKind.HexPrism,
             topologyMetrics: GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         configuration.TryNormalize(out NormalizedGridConfiguration binding).Should().BeTrue();
         VoxelIndex center = FindHexCenter(binding);
         var cells = new VoxelIndex[HexDirectionUtility.Primary.Length + 1];
@@ -1980,7 +1979,7 @@ public sealed class NavigationMediumGraphTests
         new Vector3d(1, 0, 0),
         topologyKind: GridTopologyKind.RectangularPrism,
         topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: storage);
+        layout: new GridLayout(storage));
 
     private static NavigationMapInstance Compose(GridWorld world, NavigationMap map)
     {
@@ -2078,8 +2077,7 @@ public sealed class NavigationMediumGraphTests
                 Vector3d.Zero,
                 new Vector3d(63, 0, 0),
                 topologyKind: GridTopologyKind.RectangularPrism,
-                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Dense);
+                topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
             world.TryAddGrid(configuration, out _).Should().BeTrue();
             configuration.TryNormalize(out NormalizedGridConfiguration binding)
                 .Should().BeTrue();

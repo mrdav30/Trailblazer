@@ -2356,7 +2356,7 @@ public sealed class NavigationTransitionGuideTests
                     (Fixed64)2,
                     (Fixed64)2,
                     (Fixed64)4),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             VoxelIndex[] indices =
             {
                 default,
@@ -2414,7 +2414,7 @@ public sealed class NavigationTransitionGuideTests
                     (Fixed64)2,
                     (Fixed64)2,
                     (Fixed64)4),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             VoxelIndex[] indices =
             {
                 default,
@@ -2469,7 +2469,7 @@ public sealed class NavigationTransitionGuideTests
                 new Vector3d(4, 2, 4),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             VoxelIndex[] indices =
             {
                 default,
@@ -2550,7 +2550,7 @@ public sealed class NavigationTransitionGuideTests
                     (Fixed64)2,
                     (Fixed64)2,
                     (Fixed64)4),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             context.World.TryAddGrid(
                     configuration,
                     new[] { sourceIndex, targetIndex },

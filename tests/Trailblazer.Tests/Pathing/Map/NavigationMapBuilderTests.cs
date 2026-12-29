@@ -860,7 +860,7 @@ public sealed class NavigationMapBuilderTests
             new Vector3d(3, 2, 2),
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: storageKind);
+            layout: new GridLayout(storageKind));
 
     private static GridConfiguration CreateHexConfiguration(HexOrientation orientation) => new(
         Vector3d.Zero,

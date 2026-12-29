@@ -5,7 +5,6 @@ using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
-using GridForge.Grids.Storage;
 using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Pathing;
@@ -1226,8 +1225,7 @@ public sealed class TrailblazerGuideServiceTests
             Vector3d.Zero,
             new Vector3d(side - 1, 0, side - 1),
             topologyKind: GridTopologyKind.RectangularPrism,
-            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Dense);
+            topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One));
         var world = new GridWorld();
         world.TryAddGrid(configuration, out _).Should().BeTrue();
         TrailblazerWorldContext context = TrailblazerWorldContext.Attach(

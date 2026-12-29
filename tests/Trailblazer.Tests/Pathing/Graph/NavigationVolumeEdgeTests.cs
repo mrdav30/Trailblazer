@@ -1451,11 +1451,11 @@ public sealed class NavigationVolumeEdgeTests
         GridConfiguration mappedConfiguration = new(
             new Vector3d(-Fixed64.One, Fixed64.Zero, -Fixed64.One),
             new Vector3d(Fixed64.One, Fixed64.Zero, Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         GridConfiguration unpublishedConfiguration = new(
             new Vector3d(Fixed64.One, Fixed64.Zero, Fixed64.Zero),
             new Vector3d(Fixed64.One, Fixed64.Zero, Fixed64.Zero),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         VoxelIndex sourceIndex = new(1, 0, 1);
         VoxelIndex[] mappedIndices =
         {
@@ -1681,7 +1681,7 @@ public sealed class NavigationVolumeEdgeTests
             maximum,
             topologyKind: GridTopologyKind.RectangularPrism,
             topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned();
         VoxelIndex sourceIndex = default;
         var targetIndex = new VoxelIndex(1, 0, 0);
@@ -1840,7 +1840,7 @@ public sealed class NavigationVolumeEdgeTests
                     (Fixed64)2,
                     (Fixed64)2,
                     orientation),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             probe.TryNormalize(out NormalizedGridConfiguration binding)
                 .Should().BeTrue();
             sourceIndex = FindCompleteHexCenter(binding);
@@ -1954,7 +1954,7 @@ public sealed class NavigationVolumeEdgeTests
                     (Fixed64)2,
                     (Fixed64)2,
                     (Fixed64)4),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             context.World.TryAddGrid(
                     configuration,
                     Array.ConvertAll(cells, static cell => cell.Index),
@@ -2094,7 +2094,7 @@ public sealed class NavigationVolumeEdgeTests
                 new Vector3d(12, 12, 12),
                 topologyKind: topology,
                 topologyMetrics: metrics,
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             context.World.TryAddGrid(
                     configuration,
                     Array.ConvertAll(cells, static cell => cell.Index),

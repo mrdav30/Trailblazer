@@ -858,7 +858,7 @@ public sealed class NavigationVolumeRayTests
             new Vector3d(12, 12, 12),
             topologyKind: GridTopologyKind.HexPrism,
             topologyMetrics: GridTopologyMetrics.Hex((Fixed64)2, (Fixed64)2, orientation),
-            storageKind: GridStorageKind.Sparse);
+            layout: new GridLayout(GridStorageKind.Sparse));
         Assert.True(configuration.TryNormalize(out NormalizedGridConfiguration binding));
         for (int y = 1; y < binding.Height - 1; y++)
         {
@@ -905,7 +905,7 @@ public sealed class NavigationVolumeRayTests
                 new Vector3d(12, 12, 12),
                 topologyKind: topology,
                 topologyMetrics: metrics,
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             Assert.True(context.World.TryAddGrid(
                 configuration,
                 physicalIndices ?? indices,
@@ -1035,13 +1035,13 @@ public sealed class NavigationVolumeRayTests
                 new Vector3d(-1, 2, 2),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             GridConfiguration targetConfiguration = new(
                 Vector3d.Zero,
                 new Vector3d(1, 2, 2),
                 topologyKind: GridTopologyKind.RectangularPrism,
                 topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-                storageKind: GridStorageKind.Sparse);
+                layout: new GridLayout(GridStorageKind.Sparse));
             var indices = new VoxelIndex[18];
             int count = 0;
             for (int x = 0; x < 2; x++)

@@ -88,7 +88,7 @@ public sealed class TrailblazerPathingServiceTests
         boundsSize,
         topologyKind: GridTopologyKind.RectangularPrism,
         topologyMetrics: GridTopologyMetrics.Rectangular(Fixed64.One),
-        storageKind: storageKind);
+        layout: new GridLayout(storageKind));
 
     private static void PublishSingleCellMap(
         TrailblazerWorldContext context,

@@ -1,6 +1,7 @@
 using System;
 using FixedMathSharp;
 using GridForge.Configuration;
+using GridForge.Grids.Topology;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -40,6 +41,105 @@ public sealed class StandaloneNavSteeringTests
         public Vector3d Velocity { get; set; }
         public Vector3d Acceleration { get; set; }
         public Fixed64 StuckThresholdSpeed { get; set; }
+    }
+
+    [Theory]
+    [InlineData(HexOrientation.PointyTop, NavigationAcquisitionMode.Immediate)]
+    [InlineData(HexOrientation.PointyTop, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(HexOrientation.FlatTop, NavigationAcquisitionMode.Immediate)]
+    [InlineData(HexOrientation.FlatTop, NavigationAcquisitionMode.Scheduled)]
+    public void UnitHexWalkersCrossEveryFaceInShortSteps(HexOrientation orientation, NavigationAcquisitionMode mode)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var grid = new GridConfiguration(new Vector3d(-24, 0, -24), new Vector3d(48, 0, 48),
+            topologyKind: GridTopologyKind.HexPrism,
+            topologyMetrics: GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, orientation));
+        Assert.True(context.World.TryAddGrid(grid, out _));
+        Assert.True(grid.TryNormalize(out var binding));
+        var center = new VoxelIndex(6, 0, 5);
+        var neighbors = new VoxelIndex[6];
+        var ground = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        var map = new NavigationMapBuilder("hex", binding).AddCell(center, ground);
+        for (int i = 0; i < neighbors.Length; i++)
+        {
+            var offset = HexDirectionUtility.GetOffset((HexDirection)i);
+            neighbors[i] = new VoxelIndex(center.x + offset.x, 0, center.z + offset.z);
+            map.AddCell(neighbors[i], ground);
+        }
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("floor", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(context, map.Build(), 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        context.LateSimulate();
+        var profile = new NavigationAgentProfile(
+            new KinematicBodyShape(Fixed64.FromFraction(3, 8), Fixed64.One, Fixed64.Half),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
+        var budget = new NavigationWorkBudget(65536, 32, 128, 1024, 1024, 1024, 1024, 0, 1024, 1024, 0);
+        var start = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, center), "hex");
+        foreach (var neighbor in neighbors)
+        {
+            var end = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, neighbor), "hex");
+            Assert.True(binding.TryGetCellPrism(center, out var source));
+            Assert.True(binding.TryGetCellPrism(neighbor, out var target));
+            Assert.True(GridCellGeometry.TryCreateNavigationPortal(source, target, out var portal));
+            Assert.True(portal.TryResolveProfile(profile.Shape.Radius, profile.Shape.Height, out var entry, out var exit));
+
+            // Exact targets allow direct travel. A tiny arrival region forces
+            // acquisition and replay of the unsimplified guide for the same leg.
+            Walk(PathAlgorithm.AStar, null);
+            Walk(PathAlgorithm.AStar, Fixed64.MinIncrement);
+            Walk(PathAlgorithm.FlowField, Fixed64.MinIncrement);
+
+            if (entry != exit)
+                Walk(PathAlgorithm.FlowField, Fixed64.MinIncrement, landAtEntry: true);
+
+            void Walk(PathAlgorithm algorithm, Fixed64? region, bool landAtEntry = false)
+            {
+                var query = new PathQuery(start, end, profile, policy.Key,
+                    new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid),
+                    algorithm, budget, allowTransitions: false, arrivalRadius: region);
+                var actor = new Vehicle(query);
+                var steering = new NavSteering(context) { WaypointTolerance = Fixed64.Zero, BrakingPower = (Fixed64)64 };
+                steering.ConfigureAcquisitionMode(mode);
+                steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+                bool usedGuide = false;
+                bool atEntry = false;
+                try
+                {
+                    for (int frame = 0; frame < 48 && !steering.IsAtDestination; frame++)
+                    {
+                        context.Simulate();
+                        steering.Simulate(actor, out _);
+                        usedGuide |= steering.HasNavigationGuidance;
+                        // A host can accept a partial approach that lands exactly at the
+                        // near anchor. A full sideways stride there would cut a corner.
+                        if (landAtEntry && usedGuide)
+                        {
+                            actor.Position = entry + Vector3d.Up * Fixed64.Half;
+                            landAtEntry = false;
+                            atEntry = true;
+                            context.LateSimulate();
+                            continue;
+                        }
+                        var step = steering.SuggestDisplacement(atEntry ? Fixed64.Quarter : Fixed64.FromFraction(1, 16));
+                        if (atEntry)
+                        {
+                            Assert.Equal(exit - entry, step);
+                            atEntry = false;
+                        }
+                        actor.Position += step;
+                        actor.Velocity = step * context.InvDeltaTime;
+                        context.LateSimulate();
+                    }
+                    Assert.True(steering.IsAtDestination);
+                    Assert.Equal(region.HasValue, usedGuide);
+                    Assert.Equal(end.Position + Vector3d.Up * Fixed64.Half, actor.Position);
+                }
+                finally
+                {
+                    steering.StopMove();
+                }
+            }
+        }
     }
 
     [Theory]

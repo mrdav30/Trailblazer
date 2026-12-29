@@ -3238,8 +3238,8 @@ public sealed partial class NavigationSurfaceAStarTests
             new NavigationCellAddress("B", default),
             entryAnchor,
             exitAnchor,
-            portalRadiusClearance: Fixed64.One,
-            portalHeightClearance: (Fixed64)2,
+            portalRadiusClearance: sourcePortal.MaximumHorizontalRadius,
+            portalHeightClearance: sourcePortal.MaximumBodyHeight,
             witnesses: new[]
             {
                 new NavigationCellAddress("C", default)

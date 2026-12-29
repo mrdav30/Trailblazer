@@ -55,6 +55,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         Vector3d targetFootAnchor,
         Vector3d actualFootPosition,
         ref GuideSampleWorkMeter meter,
+        ref Vector3d target,
         out Vector3d heading)
     {
         int traceIntervals = sourcePortal == targetPortal ? 2 : 3;
@@ -70,6 +71,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
             targetPortal,
             targetFootAnchor,
             actualFootPosition,
+            ref target,
             out heading);
     }
 
@@ -79,6 +81,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         Vector3d targetPortal,
         Vector3d targetFootAnchor,
         Vector3d actualFootPosition,
+        ref Vector3d target,
         out Vector3d heading)
     {
         NavigationGuideStatus status = HasReachedOrPassed(
@@ -89,11 +92,13 @@ internal static partial class NavigationSelectedEdgeProgressWork
         bool passedTargetPortal = false;
         if (status == NavigationGuideStatus.Success && passedSourcePortal)
         {
+            // A one-raw crossing can still be ahead when its dot product rounds to zero.
             status = HasReachedOrPassed(
                 sourcePortal,
                 targetPortal,
                 actualFootPosition,
-                out passedTargetPortal);
+                out passedTargetPortal,
+                exact: sourcePortal.Y == targetPortal.Y);
         }
         if (status != NavigationGuideStatus.Success)
             return FailDirectedLeg(status, out heading);
@@ -101,6 +106,10 @@ internal static partial class NavigationSelectedEdgeProgressWork
         {
             return TrySetHeadingUnchecked(actualFootPosition, sourcePortal, out heading);
         }
+        // Limit the crossing heading to the far side of the face. A full
+        // sideways stride here could run into the end of the opening.
+        if (!passedTargetPortal && sourcePortal.Y == targetPortal.Y)
+            target = targetPortal;
         return TrySetHeadingUnchecked(
             actualFootPosition,
             passedTargetPortal ? targetFootAnchor : targetPortal,
@@ -146,7 +155,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
             record.NavigationPortals.GetEnumerator();
         NavigationGuideStatus firstPortalStatus = TryReadExplicitPortal(
             ref portals,
-            shape,
+            connection.PortalRadiusClearance, shape.Height,
             ref meter,
             out GridNavigationPortal incomingPortal,
             out Vector3d incomingSourceAnchor,
@@ -201,6 +210,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     connection.ExitAnchor,
                     actualFootPosition,
                     ref meter,
+                    ref target,
                     out heading);
             }
             NavigationCellAddress firstAddress = connection.Witnesses[0];
@@ -213,6 +223,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 firstState.FootAnchor,
                 actualFootPosition,
                 ref meter,
+                ref target,
                 out heading);
         }
 
@@ -220,7 +231,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         {
             NavigationGuideStatus outgoingPortalStatus = TryReadExplicitPortal(
                 ref portals,
-                shape,
+                connection.PortalRadiusClearance, shape.Height,
                 ref meter,
                 out GridNavigationPortal outgoingPortal,
                 out Vector3d outgoingSourceAnchor,
@@ -277,6 +288,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     : nextState.FootAnchor,
                 actualFootPosition,
                 ref meter,
+                ref target,
                 out heading);
         }
 
@@ -350,7 +362,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
 
     private static NavigationGuideStatus TryReadExplicitPortal(
         ref NavigationPagedSequence<GridNavigationPortal>.Enumerator portals,
-        KinematicBodyShape shape,
+        Fixed64 corridorRadius, Fixed64 height,
         ref GuideSampleWorkMeter meter,
         out GridNavigationPortal portal,
         out Vector3d sourcePortalAnchor,
@@ -364,8 +376,8 @@ internal static partial class NavigationSelectedEdgeProgressWork
         portals.MoveNext();
         portal = portals.Current;
         portal.TryResolveProfile(
-            shape.Radius,
-            shape.Height,
+            corridorRadius,
+            height,
             out sourcePortalAnchor,
             out targetPortalAnchor);
         return NavigationGuideStatus.Success;

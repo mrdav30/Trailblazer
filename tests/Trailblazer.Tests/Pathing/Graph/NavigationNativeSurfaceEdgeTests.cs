@@ -591,7 +591,55 @@ public sealed class NavigationNativeSurfaceEdgeTests
     }
 
     [Fact]
-    public void HexNativePortalTemplate_ShouldUseSharedEndpointForRawFractionalRadius()
+    public void PointActorReplaysBothAnchorsOfAnAuthoredBodyCrossing()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var grid = new GridConfiguration(new Vector3d(-24, 0, -24), new Vector3d(48, 0, 48),
+            topologyKind: GridTopologyKind.HexPrism,
+            topologyMetrics: GridTopologyMetrics.Hex(Fixed64.One, Fixed64.One, HexOrientation.PointyTop));
+        Assert.True(context.World.TryAddGrid(grid, out _));
+        Assert.True(grid.TryNormalize(out var binding));
+        var start = new VoxelIndex(6, 0, 5);
+        var end = new VoxelIndex(5, 0, 6);
+        var from = GuidedPathTestScene.Anchor(binding, start);
+        var to = GuidedPathTestScene.Anchor(binding, end);
+        var ground = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        // For a point the native edge goes through the face endpoint.
+        // The authored crossing through the middle is strictly shorter.
+        var map = new NavigationMapBuilder("hex", binding).AddCell(start, ground).AddCell(end, ground)
+            .AddConnection(new NavigationConnection("middle", start, new NavigationCellAddress("hex", end),
+                from, to, Fixed64.FromFraction(3, 8), Fixed64.One)).Build();
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("floor", 1),
+            new[] { new NavigationAreaRule(true, Fixed64.Zero) });
+        GuidedPathTestScene.PublishMapAndPolicy(context, map, 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        var point = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Zero, Fixed64.One, Fixed64.Zero),
+            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
+        PathQuery Query(PathAlgorithm algorithm) => new(
+            new NavigationEndpoint(from, "hex"), new NavigationEndpoint(to, "hex"), point, policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
+            new NavigationWorkBudget(65536, 32, 128, 1024, 1024, 1024, 1024, 0, 1024, 1024, 0),
+            allowTransitions: false);
+
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestGuide(Query(PathAlgorithm.AStar), out var path));
+        using var guide = path!.Value;
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(Query(PathAlgorithm.FlowField), out var field));
+        using var flow = field!.Value;
+        Assert.Equal(guide.TotalCost, flow.OriginIntegrationCost);
+        Assert.Equal(4, guide.StepCount);
+        Assert.Equal(NavigationGuideStatus.Success, guide.TryAdvanceStep());
+        Assert.Equal(NavigationGuideStatus.Success, guide.TryGetCurrentStep(out var entry));
+        Assert.Equal(NavigationGuideStatus.Success, guide.TryAdvanceStep());
+        Assert.Equal(NavigationGuideStatus.Success, guide.TryGetCurrentStep(out var exit));
+        Assert.Equal(Vector3d.Left * Fixed64.MinIncrement, exit.Position - entry.Position);
+        Assert.Equal(NavigationGuideStatus.Success, flow.TrySample(entry.Position, context.Settings.GuideSampleBudget, out var crossing));
+        Assert.Equal(Vector3d.Left, crossing.Heading);
+        Assert.Equal(exit.Position, crossing.Target);
+        Assert.Equal(NavigationGuideStatus.Success, flow.TrySample(exit.Position, context.Settings.GuideSampleBudget, out var departure));
+        Assert.Equal((to - exit.Position).Normalized, departure.Heading);
+    }
+
+    [Fact]
+    public void HexNativePortalTemplate_ShouldTranslatePointAndBodyAnchorsAtRawFractionalRadius()
     {
         Fixed64 radius = Fixed64.FromRaw(4_294_967_302L);
         GridConfiguration configuration = new(
@@ -617,9 +665,13 @@ public sealed class NavigationNativeSurfaceEdgeTests
 
         direct.CanonicalFacePoint.X.m_rawValue.Should().Be(-26_920_636_784L);
         direct.CanonicalFacePoint.Z.m_rawValue.Should().Be(-77_309_411_316L);
-        direct.MaximumHorizontalRadius.Should().Be(Fixed64.Zero);
-        direct.TryResolveProfile(Fixed64.MinIncrement, Fixed64.One, out _, out _)
-            .Should().BeFalse();
+        direct.TryResolveProfile(Fixed64.MinIncrement, Fixed64.One, out var entry, out var exit)
+            .Should().BeTrue();
+        translated.TryResolveProfile(Fixed64.MinIncrement, Fixed64.One, out var translatedEntry, out var translatedExit)
+            .Should().BeTrue();
+        translatedEntry.Should().Be(entry);
+        translatedExit.Should().Be(exit);
+        entry.Should().NotBe(exit);
         direct.TryResolveProfile(
                 Fixed64.Zero,
                 Fixed64.One,

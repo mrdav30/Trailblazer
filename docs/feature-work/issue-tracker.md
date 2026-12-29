@@ -22,31 +22,17 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-193 - Unit hex portals confine walkers to one axis
-
-**Open 2026-12-29 (P1).** Reproduced on `e7d34911` and during
-[#065](benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
-with GridForge `3cb984cb`, Windows x64 Release. A walker of radius
-⅜ and height 1 should fit through each unit face on an open floor.
-Both Immediate and Scheduled A* and Flow return `NoPath` across four
-sloping faces. Only the two X neighbors work on pointy-top hexes,
-or the two Z neighbors on flat-top. A point profile reaches all six.
-
-Use hex radius and layer height 1, bounds (−24, 0, −24)…(48, 0, 48),
-Solid cells at (6, 0, 5) and its six neighbors, clearance 4, no
-transitions or simplification. Request each neighboring foot anchor
-from the center. GridForge's `TryCreateNavigationPortal` picks an
-endpoint on each sloping face and reports zero horizontal clearance.
-The absolute raw XZ deltas 2,147,483,648 and 3,719,550,787 are
-coprime. No interior point on that exact line has two Fixed64 coordinates.
-
-Investigate a representable crossing with GridForge, including how to
-certify both legs and replay the crossing. Preserve the existing
-[fractional endpoint control](../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs)
-until there is a geometric proof. Relaxing the radius check alone
-would let a body clip the corner.
+No open issues.
 
 ## Resolved Issues
+
+### TRB-Issue-193 - Unit hex portals confine walkers to one axis
+
+**Fixed 2026-12-29 (P1).** GridForge now resolves a body crossing
+on both sides of a sloping face. Trailblazer charges and follows both
+anchors. All [96 neighboring requests](done/issue-evidence.md#trb-issue-193---unit-hex-portals-confine-walkers-to-one-axis)
+succeeded, preserving all 64 previous costs. Reopen if a legal profile
+cannot cross, clips a wall or stalls between the anchors.
 
 ### TRB-Issue-192 - Spatial avoidance repeatedly turns away and snaps back
 

@@ -63,6 +63,15 @@ public sealed class TraversalEvaluatorTests
         NavigationDistanceMath.TryCeiling(start, end, out _).Should().BeFalse();
     }
 
+    [Fact]
+    public void PortalCrossingRejectsUnrepresentableDistanceEvenWithZeroApproachAndDeparture()
+    {
+        var from = new Vector3d(Fixed64.MinValue, Fixed64.Zero, Fixed64.Zero);
+        var to = new Vector3d(Fixed64.MaxValue, Fixed64.Zero, Fixed64.Zero);
+        TraversalEvaluator.TryGetPortalTraversalCost(true, from, from, to, to,
+            Fixed64.Zero, Fixed64.Zero, out _).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -204,7 +213,7 @@ public sealed class TraversalEvaluatorTests
             .Should().Be(stage >= 5);
 
         if (stage >= 5)
-            total.Should().Be((Fixed64)7);
+            total.Should().Be((Fixed64)(useCeilingDistance ? 8 : 7));
     }
 
     [Fact]
@@ -703,7 +712,7 @@ public sealed class TraversalEvaluatorTests
     }
 
     [Fact]
-    public void FractionalHexEndpointPortal_ShouldAdmitOnlyZeroRadiusProfiles()
+    public void FractionalHexPortal_ShouldKeepPointCostAndChargeTheBodyCrossing()
     {
         GridConfiguration configuration = new(
             new Vector3d(-8, 3, -20),
@@ -744,8 +753,16 @@ public sealed class TraversalEvaluatorTests
                 Profile(radius: Fixed64.MinIncrement),
                 DefaultPolicy,
                 TraversalMedium.Solid)
-            .EvaluateEdge(source, edge, out _)
-            .Should().Be(TraversalEvaluationStatus.Impassable);
+            .EvaluateEdge(source, edge, out var body)
+            .Should().Be(TraversalEvaluationStatus.Passable);
+        NavigationDistanceMath.TryCeiling(body.SourceFootAnchor, body.SourcePortalAnchor, out var approach)
+            .Should().BeTrue();
+        NavigationDistanceMath.TryCeiling(body.TargetPortalAnchor, body.TargetFootAnchor, out var departure)
+            .Should().BeTrue();
+        NavigationDistanceMath.TryCeiling(body.SourcePortalAnchor, body.TargetPortalAnchor, out var crossing)
+            .Should().BeTrue();
+        crossing.Should().NotBe(Fixed64.Zero);
+        body.Cost.Should().Be(approach + crossing + departure);
         edge.NativePortal.TryTranslate(sourcePrism.Center, out GridNavigationPortal portal)
             .Should().BeTrue();
         portal.TryResolveProfile(

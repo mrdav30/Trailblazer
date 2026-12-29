@@ -82,6 +82,12 @@ advance, except at `CurrentStepIndex == StepCount - 1`: that final ordinary step
 is the arrival target and remains current, so the consumer finishes instead of
 calling `TryAdvanceStep()` in a loop.
 
+On a sloping hex face the middle of the opening can fall between two
+fixed-point positions. An unsimplified A* guide can give you two ordinary
+steps just one raw unit apart on an axis, one in each cell. Keep both
+when following the exact route. An authored corridor keeps its crossing
+even when a narrower actor follows it.
+
 An action step has `HasTransition == true`. Its position is the source action
 position. `TryAdvanceStep()` cannot cross it; call
 `CompletePendingTransition(step.Transition)` only after the host performs that
@@ -171,6 +177,11 @@ locate that cell and prove a return to its anchor. When `IsRejoining` is
 true, steer toward `Target`. The extra clearance check spends the remaining
 sample budget. A failed check leaves the cursor in place. Recovery cannot
 skip an authored crossing or an action.
+
+At the near side of a sloping hex opening, a Flow heading can point
+sideways for just one raw unit. Limit travel to the sample's `Target`
+and sample again from the accepted foot. Applying that heading for a
+full stride can carry a walker into the wall at the end of the opening.
 
 ## Transition Barrier
 

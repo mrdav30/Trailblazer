@@ -1042,15 +1042,9 @@ internal static class NavigationAStarExitTestHarness
                     mapId,
                     spec.Witnesses[witness]);
             }
-            var definition = new NavigationConnection(
-                spec.Id,
-                spec.Source,
-                new NavigationCellAddress(mapId, spec.Destination),
-                GetFoot(binding, spec.Source) + spec.EntryOffset,
-                GetFoot(binding, spec.Destination) + spec.ExitOffset,
-                spec.RadiusClearance,
-                portalHeightClearance: (Fixed64)4,
-                witnesses: witnessAddresses);
+            // These synthetic costs bypass publication. Keep the declared
+            // width within the same physical limits as a published corridor.
+            Fixed64 radius = spec.RadiusClearance;
             var portalBuilder = new NavigationPagedSequence<GridNavigationPortal>.Builder(
                 GridNavigationPortal.SizeInBytes);
             VoxelIndex previous = spec.Source;
@@ -1080,9 +1074,19 @@ internal static class NavigationAStarExitTestHarness
                     portalsValid = false;
                     break;
                 }
+                radius = FixedMath.Min(radius, portal.MaximumHorizontalRadius);
                 portalBuilder.Append(portal);
                 previous = next;
             }
+            var definition = new NavigationConnection(
+                spec.Id,
+                spec.Source,
+                new NavigationCellAddress(mapId, spec.Destination),
+                GetFoot(binding, spec.Source) + spec.EntryOffset,
+                GetFoot(binding, spec.Destination) + spec.ExitOffset,
+                radius,
+                portalHeightClearance: (Fixed64)4,
+                witnesses: witnessAddresses);
             NavigationPagedSequence<GridNavigationPortal> portals = portalsValid
                 && !spec.OmitPortalCertificates
                 ? portalBuilder.Seal()

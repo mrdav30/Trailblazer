@@ -4,6 +4,68 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-193 - Unit hex portals confine walkers to one axis
+
+**Reproduction.** Observed on `e7d34911` and during
+[#065](../benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+with GridForge `3cb984cb`, Windows x64 Release. A walker of radius
+⅜ and height 1 should fit through each unit face on an open floor.
+Both Immediate and Scheduled A* and Flow return `NoPath` across four
+sloping faces. Only the two X neighbors work on pointy-top hexes,
+or the two Z neighbors on flat-top. A point profile reaches all six.
+
+Use hex radius and layer height 1, bounds (−24, 0, −24)…(48, 0, 48),
+Solid cells at (6, 0, 5) and its six neighbors, clearance 4, no
+transitions or simplification. Request each neighboring foot anchor
+from the center. GridForge's `TryCreateNavigationPortal` picks an
+endpoint on each sloping face and reports zero horizontal clearance.
+The absolute raw XZ deltas 2,147,483,648 and 3,719,550,787 are
+coprime. No interior point on that exact line has two Fixed64 coordinates.
+
+**Why two positions work.** GridForge keeps the exact point route.
+For a body it rounds the midpoint in opposite directions, putting one
+anchor inside each cell. The line between them passes through the exact
+midpoint. Halving each raw span toward zero gives a lower bound on the
+distance components to either corner throughout that crossing. Reject
+profiles beyond the resulting capacity. For short steps, widen a rounded
+parameter bound that lands on the wrong side and recheck the gap.
+
+**Replay.** On `d488e6e4` the seven cells gave 32 body failures, 16
+body successes and 48 point successes. With both fixes, both algorithms
+and acquisition modes agreed on all 96 costs across Windows and Linux,
+Release and ReleaseLean. All 64 previous successes kept their costs.
+[Body costs](../../../tests/Trailblazer.Tests/Pathing/Graph/TraversalEvaluatorTests.cs)
+include the short crossing. A [point following an authored body corridor](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationNativeSurfaceEdgeTests.cs)
+keeps the crossing priced at publication.
+
+[Walk all six directions](../../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs)
+in 1/16-unit steps. Compare direct travel with unsimplified A* and Flow
+using an arrival radius of one raw unit to force acquisition. Also land
+exactly on the near anchor of each split face. With a quarter-unit budget
+the sideways Flow heading proposed a step too close to the corner.
+The sample now targets the far anchor first. All 72 ordinary trips and
+16 exact-entry trips reached the requested foot.
+
+**Rounding checks.** For both orientations, add 0 through 64 raw units
+to each radius in quarters (1, 2, 4, 5, 8, 11, 12, 16, 20, 40, 101, 256).
+Keep configurations where GridForge can represent the center prism.
+All 2,436 directed faces accepted their declared maximum, rejected one
+raw unit more and reversed their anchors exactly. Of 1,184 split faces,
+384 differed on both axes. All 7,104 centered steps enclosed the crossing
+at 3/8 of the hex radius. Offset each end from the rounded midpoint by
+the center displacement divided by 4, 16, 32, 64, 512 or 2,048.
+
+**Cost controls.** Repeat the [#065 gate](benchmark-signal-evidence.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+with zero rays, radius 3/8 on rectangles and point walkers on unit hexes.
+Measure through first step or sample and disposal. Run three waves of
+64 Immediate requests per algorithm and layout, eight balanced pairs of
+processes on Windows x64 Release. Median paired thread cycle changes
+for A* and Flow were -0.8% and +0.6% on rectangles, +0.9% and -2.1%
+on pointy hexes, -1.1% and -2.7% on flat hexes. Pointy A* varied from
+-4.1% to +2.5% across pairs. Neither increase was consistent. Allocations
+matched throughout. These controls measure previously reachable routes.
+The new body routes had no successful baseline on the four sloping faces.
+
 ### TRB-Issue-192 - Spatial avoidance repeatedly turns away and snaps back
 
 **Reproduction.** On `ca458288` and `b7adf5ce`, run the

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Rebuild spatial hex routes
+
+Upgrade GridForge and Trailblazer together on all lockstep peers and
+rebuild navigation maps from host inputs. Positive-radius walkers can
+now use previously rejected sloping hex faces. Costs, step counts and
+route choices can change. Direct A* callers should follow [each reported
+step](site/guides/PathGuides.md#a-steps), including a short crossing
+between adjacent positions. Controller records need no conversion.
+
 ### Rebuild with GridForge layouts
 
 Upgrade GridForge, Trailblazer, Gravitas (if used) and all lockstep peers

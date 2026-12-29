@@ -171,7 +171,8 @@ internal readonly struct TraversalEvaluator
         KinematicBodyShape shape = _profile.Shape;
         System.Diagnostics.Debug.Assert(portal.IsValid);
         bool resolvedProfile = portal.TryResolveProfile(
-            shape.Radius,
+            // Replay the corridor priced at publication, even for a point actor.
+            connection.PortalRadiusClearance,
             shape.Height,
             out Vector3d sourcePortalAnchor,
             out Vector3d targetPortalAnchor);
@@ -254,7 +255,7 @@ internal readonly struct TraversalEvaluator
         // Only those facts come from the template. Both cells and the toll are live.
         cost = default;
         ref readonly GridNavigationPortal portal = ref edge.NativePortal;
-        if (!portal.TryResolveProfile(_profile.Shape.Radius, _profile.Shape.Height, out _, out _)
+        if (!FitsPortal(portal)
             || !_graph.TryGetOpenSolidCell(map, source.CellSlot, origin, out var from)
             || !IsCellPassable(from, out _)
             || !_graph.TryGetOpenSolidCell(map, edge.Target.CellSlot, target, out var to)
@@ -267,6 +268,12 @@ internal readonly struct TraversalEvaluator
             ? TraversalEvaluationStatus.Passable
             : TraversalEvaluationStatus.CostOverflow;
     }
+
+    // Profiles and compiled faces are already valid here. Cost-only
+    // traversal needs the capacities without materializing either foot.
+    private bool FitsPortal(in GridNavigationPortal portal) =>
+        _profile.Shape.Radius <= portal.MaximumHorizontalRadius
+        && _profile.Shape.Height <= portal.MaximumBodyHeight;
 
     private TraversalEvaluationStatus EvaluateNative(
         NavigationNodeRef source,
@@ -417,8 +424,7 @@ internal readonly struct TraversalEvaluator
         KinematicBodyShape shape = _profile.Shape;
         GridNavigationPortal retainedPortal = seam.Portal;
         System.Diagnostics.Debug.Assert(retainedPortal.IsValid);
-        if (shape.Radius > retainedPortal.MaximumHorizontalRadius
-            || shape.Height > retainedPortal.MaximumBodyHeight)
+        if (!FitsPortal(retainedPortal))
         {
             return TraversalEvaluationStatus.Impassable;
         }
@@ -532,6 +538,11 @@ internal readonly struct TraversalEvaluator
         return hasSourceDistance
             && hasTargetDistance
             && Fixed64.TryAdd(sourceDistance, targetDistance, out total)
+            // A vertical opening can straddle the fixed-point lattice.
+            // Horizontal floor transitions retain their existing cost rule.
+            && (!useCeilingDistance || sourcePortalFoot == targetPortalFoot
+                || (NavigationDistanceMath.TryCeiling(sourcePortalFoot, targetPortalFoot, out Fixed64 crossing)
+                    && Fixed64.TryAdd(total, crossing, out total)))
             && TryAddEntryCosts(total, targetEnterCost, targetAreaEnterCost, out total);
     }
 

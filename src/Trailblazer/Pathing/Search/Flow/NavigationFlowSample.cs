@@ -39,7 +39,11 @@ public readonly struct NavigationFlowSample
     public Vector3d Heading { get; }
 
     /// <summary>Gets the selected movement, rejoin or action-approach target.</summary>
-    /// <remarks>An ordinary heading can aim at a portal along the way to this target.</remarks>
+    /// <remarks>
+    /// An ordinary heading can aim at a portal along the way to this target.
+    /// At a split hex crossing the target can be just one raw unit away.
+    /// Stop at the target and sample again from the accepted foot.
+    /// </remarks>
     public Vector3d Target { get; }
 
     /// <summary>Gets the exact traversal medium before this sample completes.</summary>

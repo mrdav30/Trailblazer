@@ -375,6 +375,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     targetState.FootAnchor,
                     actualFootPosition,
                     ref meter,
+                    ref target,
                     out heading);
             }
 

@@ -22,7 +22,30 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-No active signals.
+### TRB-Benchmark-035 - Restore movement-group order preflight
+
+**Reopened 2026-12-28 (P2).** On `d4c4ecbd`, Windows x64 .NET 10
+Release, `group-capture 1 Ungrouped` aborts before sampling.
+[TRB-Issue-177](issue-tracker.md#trb-issue-177---formation-centers-saturate-far-from-the-origin)
+changed formation averaging. After non-tail removal, X values
+`MaxValue, MaxValue, -MaxValue` now average to `Fixed64.MaxValue / 3`
+(raw 3074457345618258602). The preflight still requires zero.
+Correct the expected center and its log, retain the three-member check
+and rerun both profiles. A temporary corrected Release copy completed
+the 100- and 500-actor captures during GridForge scan-order validation.
+
+**Previous resolution · 2026-12-22.** On Windows x64 .NET 10, `group-capture 1 Churn8`
+on `4a383fb8` threw `TargetParameterCountException` before sampling. The
+[order control](../../tests/Trailblazer.Benchmarks/Pathing/NavigationMovementGroupFrameBenchmarks.cs)
+now passes null for the previous member and reads the shifted results.
+The previous control required all three survivors and a zero saturated
+center after non-tail removal. That expectation predates the averaging fix.
+
+With that same fixture correction in both arms, Release and ReleaseLean
+matched every [C6](done/2026-12-22-controller-composition-and-actor-identity-plan.md#c6--prove-the-complete-host-lifecycle)
+frame hash over three 16-frame blocks per size. Churn allocations per
+block fell from 38,272 to 36,608 B at 100 actors and from 185,472 to
+177,408 B at 500. This workload repeatedly replaces members.
 
 ## Resolved Signals
 
@@ -349,21 +372,6 @@ and 3.9% without it. Warm frames allocated 0 B.
 Reopen if the [same comparison](done/benchmark-signal-evidence.md#trb-benchmark-034---isolate-spatial-alignment-cost)
 again separates the 5° check from the pass-through or a representative
 turning workload shows a repeatable slowdown.
-
-### TRB-Benchmark-035 - Restore movement-group order preflight
-
-**Resolved 2026-12-22.** On Windows x64 .NET 10, `group-capture 1 Churn8`
-on `4a383fb8` threw `TargetParameterCountException` before sampling. The
-[order control](../../tests/Trailblazer.Benchmarks/Pathing/NavigationMovementGroupFrameBenchmarks.cs)
-now passes null for the previous member and reads the shifted results.
-The committed group must keep all three survivors and a zero saturated
-center after non-tail removal. Recheck if the formation scan changes.
-
-With that same fixture correction in both arms, Release and ReleaseLean
-matched every [C6](done/2026-12-22-controller-composition-and-actor-identity-plan.md#c6--prove-the-complete-host-lifecycle)
-frame hash over three 16-frame blocks per size. Churn allocations per
-block fell from 38,272 to 36,608 B at 100 actors and from 185,472 to
-177,408 B at 500. This workload repeatedly replaces members.
 
 ### TRB-Benchmark-031 - Remove first-use allocation on a blocked mantle
 

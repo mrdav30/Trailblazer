@@ -22,14 +22,14 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-[R5](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
-verified recovery through last arrival. Three walkers on the cached wall
-trip could keep their guides by lining up before a bend. Continue to
-release leases on a shortcut. Measure demand for the cached data separately.
+[C1](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-reuse-saved)
+confirmed that releasing a lease leaves eligible routes reusable. On
+the wall, 128 entries served all 100 returning walkers. Eight served
+none. Keep releasing leases on shortcuts.
 
 1. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
-   — Measure long-running cache behavior and test whether a new A* request
-   can join a nearby route and share the remaining steps.
+   — Next, isolate lookup cost from eviction under churn (C2–C3).
+   Then compare nearby A* joins and sharing immutable data (C4–C5).
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with rebuilding it.
 3. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)

@@ -1,9 +1,10 @@
 # Deterministic Guide Cache Lifecycle and Reuse
 
-**Planned after [R5](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
-and before [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).**
-Start from R5's measured build. Establish which work is worth keeping
-before paying to repair it after a publication.
+**[C1 complete](#c1--follow-a-route-from-admission-to-last-use).**
+Review [lookup cost](#c2--keep-lookups-bounded-under-churn) and
+[eviction](#c3--decide-what-earns-cache-space) together before trying
+joins. Finish this plan before
+[R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
 A worker already knows the way home through a gate. A second worker
 is one unit from that route. Can it find a short way onto the route
@@ -45,37 +46,245 @@ must run. Compare both with [a single covering Flow field](../site/guides/Pathin
 
 ## C1 — Follow a route from admission to last use
 
-Trace [A*](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs)
+**Complete on `e02fd272` after [#192](done/issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back).**
+Keep releasing leases on shortcuts. A returning worker can get the
+same route hundreds of frames later without keeping a lease. The main
+risk to that worker is how many other orders the cache has seen.
+
+### What survives release
+
+Use the three-cell Solid line from the
+[scheduling tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+in both directions, no transitions, Immediate and
+Scheduled. Vary reusable entries (0, 1, 128), keep eight active slots
+and set Scheduled node and operation limits to one. Submit two orders
+together. Advance only one A* cursor or sample one Flow lease again at
+its first target. The second caller still starts at the original step
+or target. Release both, reacquire after one quiet frame, release and
+repeat after 300. A copied old handle stayed stale even after reuse of
+its guide object. Disposing that copy left the new lease usable.
+
+Read the [A*](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs)
 and [Flow](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.cs)
-through public Immediate and Scheduled calls. Start with two consumers,
-advance only one, release both, then request again after one frame and
-after 300. Repeat with eviction while one is active. Distinguish the
-pooled guide instance, the lease's private evidence and the immutable
-payload. Verify generation safety after reuse. Include negative results.
+counters after each operation and fixed frame. Count unique payload
+charges as `CachedBytes + DetachedBytes`. Leased bytes overlap these
+and can also include private proofs. Reservations are ceilings. These
+figures exclude tables and pooled objects. They describe logical
+capacity, not the managed heap.
 
-Track distinct payloads, checkouts, live leases, source pins, reservations,
-unclaimed results, idle entries, detached bytes and pool high-water marks.
-Count shared storage once when reporting physical retention. Keep each
-[capacity charge](../site/guides/Pathing.md#sizing-concurrent-acquisitions)
-visible. Determine how much work a hit actually saves after validation.
+| Two consumers, retention enabled | A* | Flow |
+| --- | ---: | ---: |
+| One shared payload, also idle after last release | 880 B | 776 B |
+| Peak cold reservation | 508,352 B | 360,896 B |
+| Frame ends with a Scheduled source pin | 26–28 | 19–21 |
+| Both unclaimed / single warm checkout, relative frames | 31 / 7 | 24 / 7 |
+| Cold → warm graph lookup probes | 9 → 11 | 15 → 11 |
+| Expansions / edges saved per hit | 3 / 6 | 3 / 14 |
 
-Run the [gate and wall](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
-alongside workers repeating a circuit, many origins converging on a gate,
-a moving target generating one-off orders, and a quiet world after a burst.
-Replay the same demand with caching disabled, default limits and a small
-cache. Record time to next use in simulation frames and intervening unique
-keys, eviction before reuse, and requests following invalidation. Carry
-the same traces through C2–C5.
+- Immediate built once and hit once. Scheduled built once and served
+  one follower. The pin and first result used two slots with one payload
+  charge. Once both completed, two unclaimed results held those slots
+  and 604 descriptor bytes without a pin. Transfer succeeded once.
+  Disposing an untaken ticket freed its slot and 302 descriptor bytes.
+- Each hit still admitted two endpoints. A* reserved the same ceiling
+  before a warm lookup. Flow hit before reserving. After waves of two
+  then eight simultaneous leases, the A* pool held two then eight guide
+  and payload-lease objects apiece and one reservation shell. Flow reused
+  eight preallocated guides and slots. Active charges drained on release.
+- At zero entries, Immediate built twice. Scheduled still shared one
+  detached payload within the cohort. Neither retained data after release.
+  At one entry, hold forward, acquire and release reverse, then repeat
+  forward. The first lease remained usable but its evicted payload could
+  no longer serve the repeat. Two copies cost 1,760 / 1,552 B until release.
+- Rebake without the middle cell. A* reused a 616 B `NoPath` result.
+  Flow rejected the disconnected components twice with no retained
+  field. Allow transitions with 4,096 credits per work category except
+  zero simplification rays. Flow retained a 664 B complete field and
+  the second rejection counted **neither a hit nor a build**. No negative
+  issued a lease. Compare terminal status and work alongside counters.
+  `Pathing.Reset()` left idle entries in the tables. Use new worlds for
+  cold references.
 
-Before building a route index, compare the selected routes offline.
-Group compatible requests by goal and count how many end in identical
-directed edges, how long that common section is and whether the first
-result was still available when the second request arrived. Separate
-simultaneous cold orders from later arrivals. A large shared section
-found only after both searches finish can save storage but no search
-work on that pair.
+### Repeat the same orders
+
+Use [the gate and wall procedure](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+with the [pins at C1](../../.github/workflows/build-and-test.yml), .NET 10,
+`UseLocalLsfStack=true` and disposable observation hosts. Use the original
+gate at Z = 5, Solid radius ⅜, no transitions, 64 simplification rays
+unless specified. Vary entries per algorithm (0 / 8 / 128), keeping
+the gate's active capacity. Start each trace in a new world. For direct
+calls dispose each success before the next request, except in a burst.
+Pump both fixed phases until Scheduled completion. Wait 300 more frames
+at the end. Active charges drained and idle bytes stayed put.
+
+- **Circuit.** Run eight laps. From X = 1 and Z = 2, 4, 6, 8 request
+  (16, 5) in order, then reverse each route in the same order. Allow
+  128 idle steps per direction, one after each request and the balance
+  after the fourth. The first outbound order recurred after 256 frames
+  Immediate, 264 Scheduled A* or 337 Scheduled Flow (398 with caching off).
+- **Moving.** From (1, 2) request (16, 5 + i/64), i = 1…160, one idle
+  step between calls. **Mixed** inserts eight successive such orders
+  after the returns each lap, using eight of the remaining idle steps.
+- **Convergence.** Submit X = 1…8 within each Z = 2…9 to (16, 5), one
+  idle step after each. Wait 300 more frames and repeat in the same or
+  reverse order. Also try both waves as batches without interleaved
+  idle steps. Submit all Scheduled tickets before pumping, then take
+  all results after completion. Repeat forward and batch with zero rays.
+
+| Sequential trace | Orders | A* builds at 0 / 8 / 128 | Flow builds at 0 / 8 / 128 | Idle bytes at 128, A* / Flow |
+| --- | ---: | ---: | ---: | ---: |
+| Circuit | 64 | 64 / 8 / 8 | 64 / 5 / 5 | 7,264 / 69,320 |
+| Mixed | 128 | 128 / 128 / 72 | 128 / 104 / 69 | 65,376 / 1,267,912 |
+| Moving | 160 | 160 / 160 / 160 | 160 / 160 / 160 | 119,808 / 2,397,184 |
+| Convergence | 128 | 128 / 128 / 64 | 128 / 2 / 2 | 54,808 / 19,256 |
+| Reverse repeat | 128 | 128 / 120 / 64 | 128 / 2 / 2 | 54,808 / 19,256 |
+
+These build counts matched both modes. With caching enabled, sequential
+convergence extended Flow coverage on order 57. In the two Scheduled
+batches at 128 entries, A* took 35 then
+8 frames, Flow 49 then 6. Flow counted two builds, **one** hit and 125
+followers. The same batches at zero entries still served 124 followers.
+
+The first A* start recurred after 364 Immediate or 430 Scheduled frames
+and 63 other keys. At eight entries only the last eight survived until
+the next wave. Forward order evicted all eight before use. Reverse order
+hit all eight. On the circuit, seven keys intervened between exact A*
+orders. Adding eight moving orders made that 15.
+
+At 128 entries, run two laps and insert **120** distinct moving targets
+between them within the first lap's return pause. All eight A* repeats
+hit. At **121**, the first miss evicted the next needed route. All
+eight missed. Flow has five recurring keys. At 123 targets they all
+survived. At 124 all five rebuilt, with three outbound hits still possible.
+These traces distinguish admission and eviction from lookup cost.
+
+### What reuse saved
+
+For timing, remove circuit pauses. Warm two laps, then time eight
+laps including admission, Scheduled pumping, first step or sample,
+and disposal. Exclude world setup and movement. Windows x64 Release,
+one logical CPU, tiering and concurrent GC off. Rotate and reverse
+capacity order for eight passes, discard two, repeat in a second process.
+Ranges span the two medians for 64 calls. The eight-entry case also hit
+every time.
+
+| Mode | Disabled → 128 entries, million thread cycles | Allocated bytes | Expansions avoided |
+| --- | ---: | ---: | ---: |
+| Immediate A* | 174–175 → 1.24–1.27 | 83,712 → 0 | 2,272 |
+| Scheduled A* | 175.8–176.2 → 1.82–1.86 | 106,752 → 23,040 | 2,272 |
+| Immediate Flow | 665–669 → 1.57–1.69 | 1,003,264 → 0 | 12,288 |
+| Scheduled Flow | 675–676 → 2.26–2.31 | 1,026,304 → 23,040 | 12,288 |
+
+Now run the actual 64 Navigators with default weights and rechecks.
+On the original gate at 64 rays, Immediate and Scheduled A* started
+57 and 62 builds with **zero** hits at every size. Immediate Flow went
+from 112 builds disabled to two builds and 110 hits at either enabled
+size. Last arrival stayed at 179. Scheduled Flow went from 11 builds,
+115 followers and 4,896 waiting actor-frames to two builds, 29 hits,
+85 followers and 1,926 waiting actor-frames. Last arrival fell from
+276 to 221. Changing timing can change later requests.
+
+For the 100-walker Scheduled wall, prime in actor order via Immediate,
+dispose each lease, then issue all Navigator orders in the same order.
+Use the [recovery fixture](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+with 100 active slots and its byte limits scaled by entry count. Allow
+intentional misses during priming checks. Count after priming through
+last arrival on the first trip.
+
+| Entries | Hits / builds | Last ready / arrival | Waiting actor-frames | Peak live leases | Peak cached / detached B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 / 100 | 3,290 / 4,753 | 166,372 | 35 | 0 / 332,640 |
+| 8 | 0 / 100 | 3,290 / 4,753 | 166,372 | 35 | 76,032 / 256,608 |
+| 128 | 100 / 0 | 202 / 1,801 | 10,200 | 100 | 950,400 / 0 |
+
+Between priming and checkout, 99 other keys intervened for each walker.
+All walkers arrived. Every arm admitted 200 endpoint candidates and
+reserved up to 1,129,392 B in one
+slot. At 128 entries graph lookups fell from 447,235 to 2,448. Hits
+avoided 727,024 expansions, 3,067,262 edge evaluations and 400 rays.
+Frame allocations fell from 1,108,376 to 200,576 B.
+
+### What could actually be shared
+
+Compare public A* step sequences backwards on one unchanged Solid floor
+with the same goal and profile. Verify the matching positions against
+the stored address, medium and transition ordinal, including half-cell
+points. Matching geometry cannot establish the price of a graph edge.
+For each later origin, take
+the longest match among earlier routes still cached at submission.
+
+| First pass | Pairs sharing a final segment | Median / longest common segments across pairs | Later orders with a donor at 8 / 128 entries |
+| --- | ---: | ---: | ---: |
+| Gate, zero rays | 2,016 / 2,016 | 14 / 36 | 63 / 63 |
+| Gate, 64 rays | 1,012 / 2,016 | 1 / 1 | 52 / 54 |
+| Wall, 64 rays | 4,950 / 4,950 | 4 / 4 | 99 / 99 |
+
+At 128 entries the summed gate matches covered 1,572 of 1,728 segments
+without simplification, only 54 of 120 with it. No completed peer was
+available at submission in a cold Scheduled burst. At zero entries
+released serial donors were gone too. On the wall all routes ended at
+XZ (49, 95) → (49½, 95) → (50, 95) → (53, 95) → (98, 50).
+Sharing five 56 B points across 99 repeats could avoid 27,720 B before
+overhead.
+
+**The larger wall opportunity is identical dependency evidence.** Compare
+[stamps](../../src/Trailblazer/Pathing/Graph/Dependencies/GraphDependencyStamp.cs)
+by policy, required graph version, transition flag and version, and
+ordered component and page values. All 100 had identical stamps with
+one component and 154 pages, but 100 distinct page arrays. Each stamp
+accounted for 8,776 of 9,504 B. Sharing 99 duplicates has an upper bound
+of **868,824 B** before ownership and lookup costs. On the simplified
+gate 64 stamps had two distinct values (19,416 B total, 584 B distinct).
+
+The moving target left 128 Flow entries but only two distinct sets of
+237 nodes, lookup ordinals and frontier cost, with no actions. All
+stamps matched. The exact destinations still differ. Test immutable
+storage independently of key equivalence. None of these upper bounds
+is a measured heap saving or permission to skip validation.
+
+### After publication
+
+Use [overlay transactions](../site/guides/MapPublication.md#overlay-transaction)
+on two 12 × 12 unit floors at XZ (0, 0) and (100, 100). On the first omit
+X = 6 except Z = 5 and 11. Walk from (2, 5) to (10, 5), radius ¼,
+height one, zero step, no transitions or simplification. Use budget
+`(65536,4096,4096,65536,4096,0,0,0,256,500,0)`. Request twice, suppress
+the distant map's (6, 0, 5), request once, suppress the near gate,
+wait 300 frames, request three times, revert the gate and request three
+times. Dispose before each new order. Use fresh worlds with the same
+publication sequence as references.
+
+- The distant edit hit. Closing left the idle stale payload unchanged
+  for 300 frames without a build. Skipping all demand until reopening
+  did not revive it. At one and 128 entries A* and Scheduled Flow
+  rebuilt on first demand. Immediate Flow first returned `Stale` at
+  each change, then rebuilt. Nine requests produced three builds
+  (nine with retention disabled). Scheduled acquisition took 19 vs
+  21 frames for A* and 37 vs 75 for Flow, enabled vs disabled.
+- The bypass changed cost from 8 to 20. A* expanded 9 → 93 nodes and
+  retained 1,608 → 2,952 B. Flow expanded 76 → 106 and retained
+  6,432 → 8,712 B. Holding the stale result through replacement charged
+  4,560 / 15,144 B for A* / Scheduled Flow. One active slot instead
+  gave `CapacityExceeded`. Releasing the old lease restored progress.
+- Sealing both gates gave a reusable 672 B A* negative. Flow counted
+  another build per rejection with zero expansions. Compare actual
+  work before using build count to justify repair.
+
+Across 36 publication controls, all 251 successes matched cold cost and
+every A* step or Flow target. Separately, the eight direct traces above
+(11,904 calls per environment) matched across Windows and Linux under
+WSL in Release and ReleaseLean on costs, A* steps, first Flow targets,
+frames and work counters. The edit, lifetime, Navigator and storage
+observations used Windows Release. All demand was scripted. Measure
+host workloads before choosing new defaults.
 
 ## C2 — Keep lookups bounded under churn
+
+Use the [moving target](#repeat-the-same-orders) to age the tables.
+Compare with a clean table holding the same final keys. Count slots
+inside each lookup. `NavigationAcquisitionDiagnostics.LookupProbes`
+counts graph work and cannot answer this question. Keep admissions
+and eviction order fixed so a different hit rate cannot mask the cost.
 
 Both spatial tables use linear probing. Removing an entry leaves a marker
 so lookup can reach colliding keys. A miss can visit every slot if no
@@ -101,6 +310,13 @@ order through collisions, cancellation, reset and disposal. Keep the
 current tables if the maintenance cost outweighs the measured savings.
 
 ## C3 — Decide what earns cache space
+
+Replay [the circuit](#repeat-the-same-orders) with 120/121 A* and
+123/124 Flow one-off orders at 128 entries. Repeat with hot routes used
+several times before the burst, then switch the hot set. Check the
+first repeat lost on the [100-walker wall](#what-reuse-saved) if
+admission requires a second use. Retain the [idle closure and Immediate
+Flow controls](#after-publication) when evaluating stale reclamation.
 
 Use existing entry and byte limits with least-recently-used eviction
 as the control. Compare admitting every eligible result with protecting
@@ -167,6 +383,20 @@ lookup misses and retention. Never scan every path for each request.
   anchored at the new guide's own step zero.
 
 ## C5 — Share the common steps safely
+
+Start with [C1's largest duplicate](#what-could-actually-be-shared).
+Compare sharing identical immutable dependency stamps with sharing
+points on the wall and gate. Verify full ordered equality including
+versions. Keep world sequence and validation with each payload.
+Measure low-match maps, ownership overhead, lock duration and peak
+retention. Preserve logical admission and active charges while testing
+physical savings. Count the last detached owner too.
+
+For Flow, use the moving target as a storage control. Compare identical
+node and lookup arrays while retaining each order's exact destination,
+endpoint proof and final approach. Test offsets on opposite sides of a
+cell boundary, goal regions, actions and partial fields. A common cell
+alone cannot establish compatible guidance.
 
 Compare three representations on identical accepted routes. Keep separate
 results as the control, copy the verified remainder into B's flat result,

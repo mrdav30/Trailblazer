@@ -24,8 +24,9 @@ instead of burying it in notes.
 
 [C6](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6)
 found that a thousand walkers can share one build and still queue for
-individual endpoint checks. Measure startup alongside the remaining
-[temporary Flow allocations](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays).
+individual endpoint checks. Measure startup with
+[#066's Flow storage reuse](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
+in place.
 
 1. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
    — Test whether one reverse Flow search can serve a crowd in actor

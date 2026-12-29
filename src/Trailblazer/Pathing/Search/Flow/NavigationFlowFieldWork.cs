@@ -52,6 +52,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
     private bool _replayActive;
     private bool _originSettled;
     private bool _requiresWorldStamp;
+    private bool _sharedNodes;
     private Fixed64 _coverageThreshold;
 
     internal NavigationFlowFieldWork(
@@ -276,8 +277,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                         ? Finish(NavigationFlowFieldStatus.BudgetExceeded)
                         : Status;
                 }
-                _payloadNodes = new NavigationFlowFieldNode[_workspace.SettledCount];
-                _payloadLookup = new int[_workspace.SettledCount];
+                BeginPayload(cache?.PeekStorageCandidate(_workspace.SettledCount));
                 _stage = Stage.BuildPayload;
                 continue;
             }
@@ -289,7 +289,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                     int slot = _workspace.SettledSlots[_postNodeOrdinal];
                     ref NavigationFlowFieldSearchNode record =
                         ref _workspace.GetRecord(slot);
-                    _payloadNodes![_postNodeOrdinal] = new NavigationFlowFieldNode(
+                    var node = new NavigationFlowFieldNode(
                         record.Address,
                         _workspace.GetNode(slot).Medium,
                         record.IntegrationCost,
@@ -298,7 +298,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                             ? _transitionOrdinal++
                             : -1,
                         record.SelectedTargetIsGoal);
-                    _payloadLookup![_postNodeOrdinal] = _postNodeOrdinal;
+                    StoreNode(_postNodeOrdinal, node);
                     _postNodeOrdinal++;
                     nodeRemaining--;
                 }
@@ -306,35 +306,30 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                     return Status;
                 _payloadSort = new NavigationFlowPayloadSortWork(
                     _payloadNodes!,
-                    _payloadLookup!,
-                    sortNodes: true);
+                    SortOrdinals,
+                    sortByCost: true,
+                    sharedNodes: _sharedNodes);
                 _stage = Stage.SortPayloadNodes;
                 continue;
             }
 
             if (_stage == Stage.SortPayloadNodes)
             {
-                int lookupBefore = _meter.LookupProbes;
-                bool complete = _payloadSort.Advance(_meter, lookupRemaining);
-                lookupRemaining -= _meter.LookupProbes - lookupBefore;
-                if (!complete)
+                if (!_payloadSort.Advance(_meter, ref lookupRemaining))
                 {
                     return _meter.RemainingLookupProbes == 0
                         ? Finish(NavigationFlowFieldStatus.BudgetExceeded)
                         : Status;
                 }
+                // A verified match started in canonical cost order. Each
+                // address/medium is unique, so the first sort restores identity.
                 _payloadSort = new NavigationFlowPayloadSortWork(
-                    _payloadNodes!,
-                    _payloadLookup!,
-                    sortNodes: false);
+                    _payloadNodes!, SortOrdinals, sortByCost: false);
                 _stage = Stage.SortPayloadLookup;
                 continue;
             }
 
-            int finalLookupBefore = _meter.LookupProbes;
-            bool lookupComplete = _payloadSort.Advance(_meter, lookupRemaining);
-            lookupRemaining -= _meter.LookupProbes - finalLookupBefore;
-            if (!lookupComplete)
+            if (!_payloadSort.Advance(_meter, ref lookupRemaining))
             {
                 return _meter.RemainingLookupProbes == 0
                     ? Finish(NavigationFlowFieldStatus.BudgetExceeded)
@@ -347,10 +342,12 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             Fixed64 firstExcludedCost = _heap.TryPeek(out int nextSlot)
                 ? _workspace.GetRecord(nextSlot).IntegrationCost
                 : Fixed64.Zero;
-            // The two metered sorts still run. Compare only their finished values,
-            // outside the cache lock, and keep this field's own publication proof.
-            NavigationFlowFieldPayloadCache.ShareStorage(
-                cache?.PeekStorageCandidate(_payloadNodes!.Length), ref _payloadNodes!, ref _payloadLookup!);
+            // Equal-cost nodes can settle in a different order. Even a
+            // private build may match after both metered sorts finish.
+            if (!_sharedNodes)
+                NavigationFlowFieldPayloadCache.ShareStorage(
+                    cache?.PeekStorageCandidate(_payloadNodes!.Length), ref _payloadNodes!, ref _payloadLookup!);
+            System.Diagnostics.Debug.Assert(SortOrdinals.AsSpan(0, _payloadNodes!.Length).SequenceEqual(_payloadLookup));
             Result = new NavigationFlowFieldPayload(
                 new NavigationFlowFieldPayloadKey(
                     resolved.Query,
@@ -372,6 +369,38 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             return Finish(resultStatus);
         }
         return Finish(NavigationFlowFieldStatus.Stale);
+    }
+
+    private int[] SortOrdinals => _sharedNodes ? _workspace.SettledSlots : _payloadLookup!;
+
+    private void BeginPayload(NavigationFlowFieldPayload? candidate)
+    {
+        int count = _workspace.SettledCount;
+        _sharedNodes = candidate?.Nodes.Length == count;
+        _payloadNodes = _sharedNodes ? candidate!.Nodes : new NavigationFlowFieldNode[count];
+        _payloadLookup = _sharedNodes ? candidate!.AddressLookupOrdinals : new int[count];
+    }
+
+    private void StoreNode(int index, in NavigationFlowFieldNode node)
+    {
+        if (_sharedNodes)
+        {
+            if (NavigationFlowFieldPayloadCache.SameNode(node, _payloadNodes![index]))
+            {
+                // Transition replay is complete and this slot was just read.
+                // Both sorts may now move its ordinal, never the cached node.
+                _workspace.SettledSlots[index] = index;
+                return;
+            }
+
+            // Copy only the verified prefix (at most 255 rows) on divergence.
+            var matched = _payloadNodes;
+            BeginPayload(null);
+            matched.AsSpan(0, index).CopyTo(_payloadNodes);
+            _workspace.SettledSlots.AsSpan(0, index).CopyTo(_payloadLookup);
+        }
+        _payloadNodes![index] = node;
+        _payloadLookup![index] = index;
     }
 
     public void Dispose()

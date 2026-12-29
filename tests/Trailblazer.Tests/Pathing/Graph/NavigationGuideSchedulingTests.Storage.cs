@@ -176,6 +176,108 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Fact]
+    public void MatchingFlowBuildAvoidsTemporaryTablesAndKeepsTheHeldFieldIntact()
+    {
+        const int cells = 32;
+        using var context = CreateContext(PathAlgorithm.FlowField, out var query,
+            cells: cells, limits: CohortLimits(2, entries: 1));
+        var cache = context.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+        // Distinct profiles force independent searches over the same flat line.
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(query, out var first));
+        using var held = first!.Value;
+        var original = cache.PeekStorageCandidate(cells)!;
+        Assert.Equal(NavigationGuideStatus.Success, RequestSynchronously(context, WithStepHeight(query, 1)));
+        var next = WithStepHeight(query, 2);
+        NavigationGuideStatus status = default;
+        long bytes = AllocationTestUtility.MeasureAllocatedBytes(() => status = RequestSynchronously(context, next));
+        Assert.Equal(NavigationGuideStatus.Success, status);
+        Assert.Equal(3, cache.AcquisitionDiagnostics.BuildStarts);
+        var shared = cache.PeekStorageCandidate(cells)!;
+        Assert.Same(original.Nodes, shared.Nodes);
+        Assert.Same(original.AddressLookupOrdinals, shared.AddressLookupOrdinals);
+        // Even a temporary lookup alone would add at least 128 bytes.
+        Assert.Equal(656, bytes);
+
+        var reverse = new PathQuery(query.End, query.Start, query.Agent, query.AreaPolicy,
+            query.Traversal, query.Algorithm, query.Budget, false);
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(reverse, out var second));
+        using var reversed = second!.Value;
+        Assert.NotSame(shared.Nodes, cache.PeekStorageCandidate(cells)!.Nodes);
+        var budget = context.Settings.GuideSampleBudget;
+        Assert.Equal(NavigationGuideStatus.Success, held.TrySample(query.Start.Position, budget, out var forward));
+        Assert.Equal(NavigationGuideStatus.Success, reversed.TrySample(query.End.Position, budget, out var back));
+        Assert.Equal(query.Start.Position + Vector3d.Right, forward.Target);
+        Assert.Equal(query.End.Position - Vector3d.Right, back.Target);
+    }
+
+    [Fact]
+    public void ChangedOriginCostAfterRebakePreservesTheMatchingPrefix()
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var query, expensiveCell: 1);
+        var cache = context.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(query, out var first));
+        using var held = first!.Value;
+        var original = cache.PeekStorageCandidate(3)!;
+        Assert.Equal((Fixed64)5, held.OriginIntegrationCost);
+
+        // Removing the toll changes only the last settled node. Use a fresh
+        // key so the old field remains available for storage comparison.
+        Rebake(context);
+        Assert.Same(original, cache.PeekStorageCandidate(3));
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(WithStepHeight(query, 1), out var next));
+        using var replacement = next!.Value;
+        var current = cache.PeekStorageCandidate(3)!;
+        Assert.Equal(NavigationGuideStatus.Stale, held.Status);
+        Assert.Equal((Fixed64)5, original.Nodes[^1].IntegrationCost);
+        Assert.Equal((Fixed64)2, replacement.OriginIntegrationCost);
+        for (int x = 0; x < 3; x++)
+        {
+            var address = new NavigationCellAddress("scheduled", new VoxelIndex(x, 0, 0));
+            Assert.True(current.TryGetNode(address, TraversalMedium.Solid, out var node));
+            Assert.Equal((Fixed64)(2 - x), node.IntegrationCost);
+        }
+        Assert.Equal(NavigationGuideStatus.Success,
+            replacement.TrySample(query.Start.Position, context.Settings.GuideSampleBudget, out var sample));
+        Assert.Equal(query.Start.Position + Vector3d.Right, sample.Target);
+    }
+
+    [Fact]
+    public void MatchingAndPrivateFlowSortsConsumeTheSameSlices()
+    {
+        var settings = new NavigationSchedulingSettings(nodeStepLimit: 1, lookupStepLimit: 1);
+        using var shared = CreateContext(PathAlgorithm.FlowField, out var query, settings, cells: 9);
+        using var separate = CreateContext(PathAlgorithm.FlowField, out _, settings, cells: 9);
+        var reverse = new PathQuery(query.End, query.Start, query.Agent, query.AreaPolicy,
+            query.Traversal, query.Algorithm, query.Budget, false);
+        Assert.Equal(NavigationGuideStatus.Success, RequestSynchronously(shared, query));
+        Assert.Equal(NavigationGuideStatus.Success, RequestSynchronously(separate, reverse));
+        var cache = shared.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+        var donor = cache.PeekStorageCandidate(9)!;
+        var lookup = (int[])donor.AddressLookupOrdinals.Clone();
+        var nodes = (NavigationFlowFieldNode[])donor.Nodes.Clone();
+        var order = WithStepHeight(query, 1);
+        using var left = Schedule(shared, order);
+        using var right = Schedule(separate, order);
+        for (int i = 0; i < 4096 && left.Status == NavigationGuideStatus.Pending; i++)
+        {
+            shared.Simulate();
+            separate.Simulate();
+            Assert.Equal(right.Status, left.Status);
+            Assert.True(shared.Guides.Scheduler.LastFrameCountedWork.HasSameRemaining(
+                separate.Guides.Scheduler.LastFrameCountedWork));
+            Assert.Equal(lookup, donor.AddressLookupOrdinals);
+            Assert.Equal(nodes, donor.Nodes);
+        }
+        Assert.Equal(NavigationGuideStatus.Success, left.Status);
+        Assert.Same(donor.Nodes, cache.PeekStorageCandidate(9)!.Nodes);
+    }
+
+    private static PathQuery WithStepHeight(PathQuery query, int raw) => new(query.Start, query.End,
+        new NavigationAgentProfile(query.Agent.Shape, Fixed64.FromRaw(raw),
+            query.Agent.MaxDropDown, query.Agent.AllowedMedia, query.Agent.Capabilities),
+        query.AreaPolicy, query.Traversal, query.Algorithm, query.Budget, false);
+
+    [Fact]
     public void SharedFieldRequiresIdenticalLookupAndSelectedSteps()
     {
         using var context = CreateContext(PathAlgorithm.FlowField, out var query);
@@ -198,6 +300,12 @@ public sealed partial class NavigationGuideSchedulingTests
         Assert.NotSame(original.Nodes, nodes);
         Assert.NotSame(original.AddressLookupOrdinals, lookup);
         Assert.Equal(last.SelectedTargetIsGoal, original.Nodes[^1].SelectedTargetIsGoal);
+
+        // A match can become available after the build has started sorting private rows.
+        nodes[^1] = last;
+        NavigationFlowFieldPayloadCache.ShareStorage(original, ref nodes, ref lookup);
+        Assert.Same(original.Nodes, nodes);
+        Assert.Same(original.AddressLookupOrdinals, lookup);
     }
 
     [Theory]

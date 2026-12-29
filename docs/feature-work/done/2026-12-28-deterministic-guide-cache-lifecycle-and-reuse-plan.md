@@ -694,9 +694,9 @@ final values. These samples exclude in-flight search work.
 The wall shared all 99 duplicate stamps. The gate matched 48 of 62
 possible repeats. Looking beyond the newest entry there could save at
 most another 4,088 B. Flow kept two node/lookup pairs for 128 moving
-targets. During a matching build the private pair still costs 18,064 B
-until sorting finishes. [TRB-Benchmark-066](../benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
-tracks that allocation. The wall already used one covering field.
+targets. At C5 each matching build still allocated 18,064 B before
+sorting. [TRB-Benchmark-066](../benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
+later eliminated that temporary pair. The wall already used one covering field.
 
 ### Separate first use from repeated cost
 
@@ -822,7 +822,7 @@ cache storage fell from 3,375,200 to 2,506,376 B at zero rays and from
 950,400 to 81,576 B at 64. The same 99 shared stamps save 868,824 B
 even when the route lists are long. Flow still needs 761,192 B on the
 wall. Its last 128 moving orders need only 73,368 of 2,397,184 charged
-bytes at either ray limit. Temporary sorting remains
+bytes at either ray limit. For the subsequent allocation fix see
 [#066](../benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays).
 
 ### A thousand orders

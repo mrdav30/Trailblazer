@@ -52,7 +52,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         lookup = previous.AddressLookupOrdinals;
     }
 
-    private static bool SameNode(in NavigationFlowFieldNode left, in NavigationFlowFieldNode right) =>
+    internal static bool SameNode(in NavigationFlowFieldNode left, in NavigationFlowFieldNode right) =>
         left.Address == right.Address
         && left.Medium == right.Medium
         && left.IntegrationCost == right.IntegrationCost

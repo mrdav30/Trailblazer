@@ -22,19 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-066 - Moving Flow field sort arrays
-
-**P2.** Replay [C5](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-the-memory-saved)
-on Windows x64 .NET 10 Release with pinned sources. From (1, 2) on
-the gate, issue 160 Immediate Flow orders to (16, 5 + i/64) in order,
-sample once and dispose each. With 128 entries C5 allocated 3,013,976 B
-versus 3,073,760 B at `206cfa8d`. Only two distinct field tables remained.
-Each build still creates a 237-node array and lookup (18,064 B) before
-sorting. Check whether a worker can reuse the private pair discarded
-after an exact match. Count its idle bytes, clear map references and
-compare unrelated sizes, cancellation and one-credit slices. Never
-recycle published storage. Keep both sort budgets and replay order.
-
 ### TRB-Benchmark-035 - Restore movement-group order preflight
 
 **Reopened 2026-12-28 (P2).** On `d4c4ecbd`, Windows x64 .NET 10
@@ -63,6 +50,14 @@ block fell from 38,272 to 36,608 B at 100 actors and from 185,472 to
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-066 - Moving Flow field sort arrays
+
+**Resolved locally (P2).** [Sorting workspace ordinals](done/benchmark-signal-evidence.md#trb-benchmark-066---moving-flow-field-sort-arrays)
+avoided 157 temporary array pairs in 160 independent builds. Immediate
+allocation fell from 3,013,976 to 177,928 B with no extra idle storage.
+Reopen if repeated, identical fields still allocate tables or representative
+misses show a consistent slowdown under rotated load and execution order.
 
 ### TRB-Benchmark-065 - Repeated Solid traversal checks across A* requests
 

@@ -21,7 +21,8 @@ internal struct NavigationFlowPayloadSortWork
 
     private readonly NavigationFlowFieldNode[] _nodes;
     private readonly int[] _lookup;
-    private readonly bool _sortNodes;
+    private readonly bool _sortByCost;
+    private readonly bool _moveNodes;
     private SiftStage _siftStage;
     private int _heapSize;
     private int _buildIndex;
@@ -33,11 +34,13 @@ internal struct NavigationFlowPayloadSortWork
     internal NavigationFlowPayloadSortWork(
         NavigationFlowFieldNode[] nodes,
         int[] lookup,
-        bool sortNodes)
+        bool sortByCost,
+        bool sharedNodes = false)
     {
         _nodes = nodes;
         _lookup = lookup;
-        _sortNodes = sortNodes;
+        _sortByCost = sortByCost;
+        _moveNodes = sortByCost && !sharedNodes;
         _siftStage = SiftStage.None;
         _heapSize = nodes.Length;
         _buildIndex = (nodes.Length / 2) - 1;
@@ -47,9 +50,22 @@ internal struct NavigationFlowPayloadSortWork
         _building = true;
     }
 
-    internal bool Advance(NavigationWorkMeter meter, int lookupStepLimit)
+    internal bool Advance(NavigationWorkMeter meter, ref int lookupRemaining)
     {
-        int remaining = Math.Min(lookupStepLimit, meter.RemainingLookupProbes);
+        // The sort has exclusive use of the meter until it yields. Limit
+        // every comparison locally and post the exact charge once per slice.
+        int available = Math.Min(lookupRemaining, meter.RemainingLookupProbes);
+        int remaining = available;
+        bool complete = AdvanceHeap(ref remaining);
+        int used = available - remaining;
+        bool charged = meter.TryConsumeLookupProbes(used);
+        System.Diagnostics.Debug.Assert(charged);
+        lookupRemaining -= used;
+        return complete;
+    }
+
+    private bool AdvanceHeap(ref int remaining)
+    {
         // A nontrivial heap has a positive sort end throughout heap construction.
         while (_sortEnd > 0 || _siftStage != SiftStage.None)
         {
@@ -82,16 +98,18 @@ internal struct NavigationFlowPayloadSortWork
                 int right = left + 1;
                 if (right < _heapSize)
                 {
-                    if (!TryConsumeComparison(meter, ref remaining))
+                    if (remaining == 0)
                         return false;
+                    remaining--;
                     if (Compare(left, right) < 0)
                         _siftCandidate = right;
                 }
                 _siftStage = SiftStage.CompareRoot;
                 continue;
             }
-            if (!TryConsumeComparison(meter, ref remaining))
+            if (remaining == 0)
                 return false;
+            remaining--;
             if (Compare(_siftRoot, _siftCandidate) >= 0)
             {
                 _siftStage = SiftStage.None;
@@ -112,22 +130,20 @@ internal struct NavigationFlowPayloadSortWork
 
     private int Compare(int left, int right)
     {
-        if (!_sortNodes)
+        if (!_moveNodes)
         {
-            NavigationFlowFieldNode lookupLeft = _nodes[_lookup[left]];
-            NavigationFlowFieldNode lookupRight = _nodes[_lookup[right]];
-            int lookupComparison = lookupLeft.Address.CompareTo(lookupRight.Address);
-            return lookupComparison != 0
-                ? lookupComparison
-                : ((int)lookupLeft.Medium).CompareTo((int)lookupRight.Medium);
+            left = _lookup[left];
+            right = _lookup[right];
         }
-        NavigationFlowFieldNode leftNode = _nodes[left];
-        NavigationFlowFieldNode rightNode = _nodes[right];
-        int comparison = leftNode.IntegrationCost.CompareTo(
-            rightNode.IntegrationCost);
-        if (comparison != 0)
-            return comparison;
-        comparison = leftNode.Address.CompareTo(rightNode.Address);
+        ref readonly var leftNode = ref _nodes[left];
+        ref readonly var rightNode = ref _nodes[right];
+        if (_sortByCost)
+        {
+            int cost = leftNode.IntegrationCost.CompareTo(rightNode.IntegrationCost);
+            if (cost != 0)
+                return cost;
+        }
+        int comparison = leftNode.Address.CompareTo(rightNode.Address);
         return comparison != 0
             ? comparison
             : ((int)leftNode.Medium).CompareTo((int)rightNode.Medium);
@@ -135,21 +151,11 @@ internal struct NavigationFlowPayloadSortWork
 
     private void Swap(int left, int right)
     {
-        if (_sortNodes)
+        if (_moveNodes)
         {
             (_nodes[left], _nodes[right]) = (_nodes[right], _nodes[left]);
             return;
         }
         (_lookup[left], _lookup[right]) = (_lookup[right], _lookup[left]);
-    }
-
-    private static bool TryConsumeComparison(
-        NavigationWorkMeter meter,
-        ref int remaining)
-    {
-        if (remaining == 0 || !meter.TryConsumeLookupProbes(1))
-            return false;
-        remaining--;
-        return true;
     }
 }

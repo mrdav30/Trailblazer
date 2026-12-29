@@ -4,6 +4,84 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-066 - Moving Flow field sort arrays
+
+**Where did the bytes go?** [C5](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-the-memory-saved)
+kept only two distinct field tables for the last 128 destinations, yet
+each search built and sorted private arrays before sharing. A 237-node
+array and its lookup cost 18,064 B. On 157 matches those arrays went
+straight to garbage collection.
+
+[Flow](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
+checks the most recent entry if the field has at most 256 nodes.
+When the lengths agree it compares each emitted node. For an exact
+match, both [sorts](../../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowPayloadSortWork.cs)
+move indices in the worker's existing settled slots. Each slot is free
+after its row is read. No extra buffer or map reference survives the job.
+The first difference triggers a private build with at most 255 verified
+rows to copy. Equal-cost rows can still share after sorting if they
+settled in a different order. Each order owns its frontier, actions
+and publication checks. Planar searches finish before these sorts.
+
+**Repeat the measurement.** Build `675643d7` and the candidate with
+their CI siblings, `UseLocalLsfStack=true`, Windows x64 .NET 10 Release.
+Repeat [the moving gate](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#repeat-the-same-orders)
+with one worker, 128 entries and eight active leases. Request Flow
+from (1, 2) to (16, 5 + i/64) for i = 1…160. Pump both phases only until
+each Scheduled ticket completes. Measure current-thread allocation and
+cycles from submission through one origin sample and disposal. Use a
+fresh world per pass, warm once, alternate four passes per build and
+reverse load order in a second process. Pin to logical CPU 2 with
+tiering and concurrent GC off. Keep output and field inspection outside
+timing.
+
+| Mode | Matched order B | Median million cycles per 160 orders | Scheduled frames |
+| --- | ---: | ---: | ---: |
+| Immediate | 18,792 → 728 | 1,178.67 → 1,146.73 | — |
+| Scheduled | 19,152 → 1,088 | 1,193.78 → 1,176.73 | 3,838 |
+
+Only orders 1, 33 and 97 needed new tables. Both modes saved
+2,836,048 B on the arrays. Immediate totaled 3,013,976 → 177,928 B.
+Scheduled fell from 3,071,576–3,072,608 to 235,528 B. The first order
+varied by 1,032 B. Every pass made 160 builds, expanded 37,920 nodes
+and evaluated 807,680 edges.
+The 32-cell [allocation test](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.Storage.cs)
+fell from 3,136 to 656 B. The same suite checks a last-row cost change,
+immutable arrays across one-credit yields, cancellation and eviction.
+
+**What happens on a miss?** On [the 4,096-cell line](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#a-thousand-orders),
+send 512 serial orders starting at X = 2 + 7i, for i = 0…511, Z = 1.
+Move the destination two, 15 or 127 cells to the right. This settles
+five, 31 or 255 nodes away from the boundary. The first version took
+about 1% more cycles at 255 nodes. Checking each comparison locally
+and posting the exact count once per sort slice brought Immediate from
+2,783 to 2,746 million cycles and Scheduled from 2,827 to 2,822 million
+against the original baseline.
+
+The five-node control initially ran 1.2% slower Immediate and 2.5%
+slower Scheduled in 16 passes. Rotate two copies of each binary through
+four load orders with eight execution rounds each. The pooled changes
+were +0.7% and −0.5%, with overlapping identical builds. Treat tiny
+misses as inconclusive. Repeat with a host's actual short-order mix if
+the result would affect its frame budget. The 31-node, varied-size and
+ordinary gate controls showed no consistent increase.
+
+**Check replay separately.** In both modes warm up A* and Flow on
+the ten-step line at zero rays. Switch to Flow at 64 rays. Repeat the
+moving gate, then send 64 orders per case from (1 + i % 8, 2 + i / 8)
+using zero-based integer division. Use (16, 5) for ordinary orders,
+(1 + (i + 4) % 8, 2 + (i / 8 + 3) % 8) for nearby destinations and
+(16 − i % 6, 2 + (i / 6) % 9) for varied destinations. On branched
+lines ending at X = 255, 256 and 257, request the far end from
+(0, 1) then (1, 0).
+
+After normalizing line endings, the baseline and both profiles matched
+on Windows and Linux (WSL) across 143,870 field rows, sampled targets
+and 5,783 frame budget records. Both Windows `netstandard2.1` builds
+also matched when loaded on .NET 10. For the ten Flow smoke cases, run
+`dotnet run --project tests/Trailblazer.Benchmarks -c Release -- navigation-flow-field --job Dry --inProcess`
+and repeat with `ReleaseLean`.
+
 ### TRB-Benchmark-065 - Repeated Solid traversal checks across A* requests
 
 **Which work repeated?** In [C4's serial wall](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall),

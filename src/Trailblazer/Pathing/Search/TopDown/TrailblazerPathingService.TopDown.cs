@@ -170,7 +170,7 @@ public sealed partial class TrailblazerPathingService
         TraversalCapability capabilities, NavigationWorkBudget budget, (string? Start, string? End) preferredMaps,
         out NavigationWorkBudget retryBudget) =>
         RunTopDownQuery(mapId, null, start, default, radius, policy, medium, capabilities, budget, out _, out retryBudget,
-            end, binding, preferredMaps, waypoint: waypoint);
+            end, binding, preferredMaps, waypoint: end == waypoint ? null : waypoint);
 
     internal NavigationGuideStatus ResolvePlanarControllerStart(string mapId, NavigationPlanarBinding binding,
         Vector2d center, Fixed64 radius, NavigationAreaPolicyKey policy, TraversalMedium medium,

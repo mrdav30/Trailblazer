@@ -43,6 +43,70 @@ public sealed class StandaloneNavSteeringTests
     }
 
     [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate, true)]
+    [InlineData(NavigationAcquisitionMode.Immediate, false)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, true)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, false)]
+    public void FlowSteersBackFromTheSameAcceptedPushWithoutReplacingTheOrder(
+        NavigationAcquisitionMode mode, bool integrated)
+    {
+        using var context = SpatialRecoveryTests.CreateFlowLane(2, true, out var query);
+        var host = integrated ? new TestNavigator(context) : null;
+        var body = new Vehicle(query);
+        host?.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, Vector3d.Zero, query.Agent,
+            modules: NavigatorModules.Steering);
+        var steering = host?.Steering ?? new NavSteering(context);
+        try
+        {
+            steering.BrakingPower = (Fixed64)64;
+            steering.WaypointTolerance = Fixed64.Zero;
+            steering.ConfigureAcquisitionMode(mode);
+            if (host != null)
+                host.ApplyGuidedTrekRequest(query);
+            else
+                steering.ApplyGuidedTrekRequest(query, body, TraversalMedium.Solid);
+            for (int i = 0; i < 32 && !steering.HasNavigationGuidance; i++)
+                Step(Vector3d.Zero);
+            Assert.True(steering.HasNavigationGuidance);
+            var anchor = Vector3d.Right * 2;
+            Step(anchor + Vector3d.Forward * Fixed64.FromFraction(3, 8));
+            Step();
+            Assert.Equal(anchor + Vector3d.Forward * Fixed64.Quarter, host?.Position ?? body.Position);
+            Assert.Equal(anchor + query.Start.Position, steering.ApproachTarget);
+            Assert.Equal(query.Start.Position, steering.CurrentQuery!.Value.Start.Position);
+            for (int i = 0; i < 16 && !steering.IsAtDestination; i++)
+                Step();
+            Assert.True(steering.IsAtDestination);
+        }
+        finally
+        {
+            steering.StopMove();
+            host?.Reset();
+        }
+
+        void Step(Vector3d? accepted = null)
+        {
+            context.Simulate();
+            if (host != null)
+            {
+                host.Simulate(Fixed64.Eighth);
+                host.AcceptPosition(accepted ?? host.RequestedFramePosition);
+            }
+            else
+            {
+                steering.Simulate(body, out _);
+                var position = accepted ?? body.Position + steering.SuggestDisplacement(Fixed64.Eighth);
+                var velocity = (position - body.Position) * context.InvDeltaTime;
+                body.Acceleration = (velocity - body.Velocity) * context.InvDeltaTime;
+                body.StuckThresholdSpeed = steering.GetStuckThresholdSpeed(body.Acceleration);
+                body.Velocity = velocity;
+                body.Position = position;
+            }
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ActivationExposesOnlyTheNewActorsAcceptedMotion(bool reuse)

@@ -31,6 +31,11 @@ public readonly struct NavigationFlowFieldLease : IDisposable
         _inner?.GetOriginIntegrationCost(_generation) ?? Fixed64.Zero;
 
     /// <summary>Samples movement or a held action. A successful poll of a held action returns the same instruction.</summary>
+    /// <remarks>
+    /// Supply the accepted foot once per step. When it straddles a different opening, one recovery
+    /// attempt can locate a covered cell and prove a return to its anchor. Follow the sample target
+    /// while rejoining. Failed proofs leave this lease's cursor unchanged.
+    /// </remarks>
     public NavigationGuideStatus TrySample(
         Vector3d actualFootPosition,
         GuideSampleWorkBudget budget,

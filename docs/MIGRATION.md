@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Replay pushes during guided travel
+
+A displaced spatial Flow actor can turn toward a covered cell's anchor
+sooner. A top-down actor using lookahead can continue toward the next
+center after a sideways push. Check [recovery and arrival timing](site/guides/NavSteering.md#read-the-result-of-a-step)
+and upgrade all lockstep peers together. Existing calls and saved data
+need no changes.
+
 ### Replay flights and swims near gaps
 
 Spatial A* and Flow can now [route around missing navigation cells](site/guides/Pathing.md#traversal-families-inside-the-graph)

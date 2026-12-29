@@ -1,6 +1,8 @@
 using System;
 using FixedMathSharp;
+using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
 using Trailblazer.Navigation.Steering;
@@ -12,6 +14,205 @@ namespace Trailblazer.Tests.Navigation;
 /// <content>Compares a host-driven top-down vehicle with the integrated controller.</content>
 public sealed partial class Navigator2DTests
 {
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    public void ADeflectionOnEitherSideOfASeamCannotRetireTheSource(int eighths)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        Assert.True(context.Pathing.Admit(new NavigationAreaPolicyCommitOperation(Policy, 1, 1)));
+        AddLayer("plane", 0, 2);
+        AddLayer("east", 2, 3);
+        using var host = new Host(context, Vector2d.Right, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        host.ConfigurePathRechecks(1, 0);
+        var goal = new NavigationCellAddress("east", new VoxelIndex(0, 1, 0));
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(goal, Policy.Key, PathAlgorithm.AStar, Budget));
+        context.Simulate();
+        host.Simulate(Fixed64.Quarter);
+        Assert.True(host.Request.Target.Center.X > Fixed64.One);
+        var push = Vector2d.Right * (Fixed64.One + Fixed64.FromFraction(eighths, 8));
+        host.Accept(push);
+        host.LateSimulate();
+        context.LateSimulate();
+        Assert.Equal(NavigationStepOutcome.Deflected, host.LastStepOutcome);
+        context.Simulate();
+        host.Simulate(Fixed64.Quarter);
+        Assert.True(host.Request.Target.Center.X < push.X);
+        host.AbortFrameMotion();
+        context.LateSimulate();
+
+        void AddLayer(string name, int x, long sequence)
+        {
+            var grid = new GridConfiguration(new Vector3d(x, 0, 0), new Vector3d(x + 1, 1, 0));
+            Assert.True(context.World.TryAddGrid(grid, out _));
+            PublishLayer(context, new NavigationMapBuilder(name, grid)
+                .SetPlanarLayer(NavigationMode2D.TopDown, 1, Fixed64.One).SetDefaultCell(Open).Build(), sequence);
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void BlockedPreviewReturnsToTheSourceAtTheSelectedSpeed(PathAlgorithm algorithm)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, new Vector2d(1, 1), Fixed64.Quarter);
+        host.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(1, 0), Policy.Key, algorithm, Budget));
+        context.Simulate();
+        host.Simulate();
+        // The circle fits above (2,0) by 1/64. The new line to (1,0)
+        // clips that wall, while the route back to (1,1) is clear.
+        var push = new Vector2d(Fixed64.FromFraction(13, 8), Fixed64.FromFraction(49, 64));
+        host.Accept(push);
+        host.LateSimulate();
+        context.LateSimulate();
+
+        int selections = 0;
+        host.SelectGuidedSpeed = (leg, speed) =>
+        {
+            Assert.Equal(Vector2d.Right - push, leg);
+            selections++;
+            return speed;
+        };
+        context.Simulate();
+        host.Simulate();
+        var target = host.Request.Target.Center;
+        Assert.Equal(1, selections);
+        Assert.Equal(NavigationGuideStatus.Success, host.GuidanceStatus);
+        Assert.True(target.X < push.X && target.Y > push.Y);
+        host.Accept(target);
+        host.LateSimulate();
+        context.LateSimulate();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void APreviewPushOntoOrAwayFromTheNextCenterRequiresANewProof(int direction)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, Vector2d.Right, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        host.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(2, 1), Policy.Key, PathAlgorithm.AStar, Budget));
+        var push = direction > 0 ? new Vector2d(1, 1) : Vector2d.Right - Vector2d.Forward * Fixed64.Eighth;
+        Step(push);
+        Assert.Equal(NavigationStepOutcome.Deflected, host.LastStepOutcome);
+        Assert.Equal(direction > 0 ? push : Vector2d.Right, Step());
+        if (direction > 0)
+            Assert.True(Step().X > push.X);
+
+        Vector2d Step(Vector2d? accepted = null)
+        {
+            context.Simulate();
+            host.Simulate(Fixed64.Quarter);
+            var proposed = host.Request.Target.Center;
+            host.Accept(accepted ?? proposed);
+            host.LateSimulate();
+            context.LateSimulate();
+            return proposed;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefusedOrAbortedPreviewReturnLeavesTheSourceCurrent(bool blocked)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, Vector2d.Right, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        host.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(2, 1), Policy.Key, PathAlgorithm.AStar, Budget));
+        var push = new Vector2d(blocked ? Fixed64.One + Fixed64.FromFraction(3, 8) : Fixed64.One - Fixed64.Eighth, Fixed64.Half);
+        context.Simulate();
+        host.Simulate(Fixed64.Quarter);
+        host.Accept(push);
+        host.LateSimulate();
+        context.LateSimulate();
+        context.Simulate();
+        host.Simulate(Fixed64.Quarter);
+        if (blocked)
+        {
+            Assert.Equal(push, host.Request.Target.Center);
+            Assert.Equal(NavigationGuideStatus.NoPath, host.GuidanceStatus);
+        }
+        else
+            Assert.True(host.Request.Target.Center.Y > push.Y);
+        host.AbortFrameMotion();
+        context.LateSimulate();
+        if (!blocked)
+        {
+            host.ConfigurePathRechecks(0);
+            context.Simulate();
+            host.Simulate(Fixed64.Quarter);
+            Assert.True(host.Request.Target.Center.Y < push.Y);
+            host.AbortFrameMotion();
+            context.LateSimulate();
+        }
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void DeflectedPreviewResumesForwardOnlyOnCommittedTravel(PathAlgorithm algorithm)
+    {
+        using var context = CreateScene(false);
+        using var host = new Host(context, Vector2d.Right, Fixed64.Quarter, modules: NavigatorModules.Steering);
+        using var direct = new NavSteering2D(context, "plane", Guid.Parse("ffe7c71d-506b-4137-80d4-61cd2a7fee0d"),
+            At(Vector2d.Right), host.NavigationProfile);
+        direct.ConfigurePathRechecks(1, 0);
+        host.ConfigurePathRechecks(1, 0);
+        Assert.Equal(NavigationGuideStatus.Success, direct.ApplyGuidedTrekRequest(Cell(2, 1), Policy.Key, algorithm, Budget));
+        Assert.Equal(NavigationGuideStatus.Success, host.ApplyGuidedTrekRequest(Cell(2, 1), Policy.Key, algorithm, Budget));
+        var push = Vector2d.Right * (Fixed64.One - Fixed64.Eighth) + Vector2d.Forward * Fixed64.Quarter;
+        var first = Prepare(Fixed64.Quarter);
+        Assert.Equal(Vector2d.Right + Vector2d.Forward * Fixed64.Quarter, first);
+        Commit(push);
+        Assert.Equal(NavigationStepOutcome.Deflected, direct.LastStepOutcome);
+        var retry = Prepare(Fixed64.Quarter);
+        Assert.True(retry.Y > push.Y && retry.X >= push.X);
+        host.AbortFrameMotion();
+        direct.AbortStep();
+        context.LateSimulate();
+        Assert.Equal(push, Prepare(Fixed64.Zero));
+        Commit(push);
+        Assert.Equal(retry, Prepare(Fixed64.Quarter));
+        Commit(push);
+        Assert.Equal(retry, Prepare(Fixed64.Quarter));
+        // A second deflection back onto the source restores ordinary lookahead.
+        Commit(Vector2d.Right);
+        Assert.Equal(first, Prepare(Fixed64.Quarter));
+        Commit(push);
+        Assert.Equal(retry, Prepare(Fixed64.Quarter));
+        Commit(retry);
+        for (int i = 0; i < 8 && !direct.HasArrived; i++)
+            Commit(Prepare(Fixed64.Quarter));
+        Assert.True(direct.HasArrived);
+        Assert.Equal(new Vector2d(2, 1), host.Pose.Center);
+
+        static NavigationMotionResult2D At(Vector2d center) =>
+            new(new NavigationPose2D(center, default), NavigationSupportStatus.NotApplicable);
+
+        Vector2d Prepare(Fixed64 distance)
+        {
+            context.Simulate();
+            var target = direct.Simulate(distance);
+            host.Simulate(distance);
+            Assert.Equal(target, host.Request.Target.Center);
+            return target;
+        }
+
+        void Commit(Vector2d accepted)
+        {
+            direct.LateSimulate(At(accepted));
+            host.Accept(accepted);
+            host.LateSimulate();
+            context.LateSimulate();
+            Assert.Equal(direct.HasArrived, host.HasArrived);
+            Assert.Equal(direct.Pose.Center, host.Pose.Center);
+        }
+    }
+
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]

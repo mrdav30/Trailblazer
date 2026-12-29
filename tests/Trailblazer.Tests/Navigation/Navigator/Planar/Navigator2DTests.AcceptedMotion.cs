@@ -131,7 +131,7 @@ public sealed partial class Navigator2DTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ArrivalRegionLookaheadAdvancesOnlyForAnAcceptedClipOnTheSegment(bool onSegment)
+    public void ArrivalRegionLookaheadDistinguishesClippingFromARecoverablePush(bool onSegment)
     {
         using var context = CreateScene(portal: false);
         using var navigator = new Host(context, Vector2d.Zero, Fixed64.Quarter);
@@ -152,10 +152,8 @@ public sealed partial class Navigator2DTests
 
         context.Simulate();
         navigator.Simulate();
-        if (onSegment)
-            navigator.Request.Target.Center.X.Should().BeGreaterThan(accepted.X);
-        else
-            navigator.Request.Target.Center.X.Should().BeLessThan(accepted.X);
+        navigator.LastStepOutcome.Should().Be(onSegment ? NavigationStepOutcome.Clipped : NavigationStepOutcome.Deflected);
+        navigator.Request.Target.Center.X.Should().BeGreaterThan(accepted.X);
         navigator.Accept(navigator.Request.Target.Center);
         navigator.LateSimulate();
         context.LateSimulate();

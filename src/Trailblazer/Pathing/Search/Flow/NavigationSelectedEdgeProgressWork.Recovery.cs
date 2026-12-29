@@ -53,6 +53,11 @@ internal static partial class NavigationSelectedEdgeProgressWork
         return false;
     }
 
+    private enum RecoveryMode : byte { Disabled, Locate, ReturnToAnchor }
+
+    private static RecoveryMode WithoutAnchorReturn(RecoveryMode mode) =>
+        mode == RecoveryMode.Locate ? mode : RecoveryMode.Disabled;
+
     private static NavigationGuideStatus TryAdvanceRecovery(
         GridWorld world,
         NavigationWorldGraphStore store,
@@ -71,30 +76,23 @@ internal static partial class NavigationSelectedEdgeProgressWork
         Vector3d selectedExitTarget,
         NavigationNodeState targetState,
         bool hasSelectedEdge,
-        bool allowRecovery,
+        RecoveryMode mode,
         out NavigationCellAddress rebased,
         out Vector3d heading,
         out Vector3d? rejoinTarget)
     {
-        rebased = default;
         heading = Vector3d.Zero;
         rejoinTarget = null;
-        if (!allowRecovery)
+        rebased = sourceAddress;
+        if (mode == RecoveryMode.Disabled)
             return NavigationGuideStatus.LocalRecoveryRequired;
-        NavigationGuideStatus rebase = TryRebase(
-            world,
-            graph,
-            payload,
-            medium,
-            actualFootPosition,
-            ref meter,
-            coveredAddressCursor,
-            coveredAddressGenerations,
-            coveredAddressOutput,
-            out rebased);
-        // After visibility is lost a valid foot can straddle an open face
-        // other than the selected exit. Rebasing to the same cell would just
-        // repeat the failed portal test. Prove the return to its own anchor.
+
+        // A foot may straddle an open face other than the selected exit.
+        // Try the covered cell's passage first. If that fails, finish this
+        // attempt at its anchor without searching for another cell.
+        var rebase = mode == RecoveryMode.ReturnToAnchor ? NavigationGuideStatus.Success : TryRebase(
+            world, graph, payload, medium, actualFootPosition, ref meter,
+            coveredAddressCursor, coveredAddressGenerations, coveredAddressOutput, out rebased);
         if (rebase == NavigationGuideStatus.Success && rebased == sourceAddress)
         {
             graph.AreaCatalog.TryGet(payload.Key.AreaPolicy, out var policy);

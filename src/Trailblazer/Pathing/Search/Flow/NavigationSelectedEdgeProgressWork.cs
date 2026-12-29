@@ -88,7 +88,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         NavigationCellAddress currentSource = sourceAddress;
         // A proposal must stay on the selected corridor. Recovery is reserved
         // for actual poses and may run its own ray on the immediate workspace.
-        bool allowRecovery = !checkingStep;
+        var recoveryMode = checkingStep ? RecoveryMode.Disabled : RecoveryMode.Locate;
         NavigationFlowNodeLookupStatus lookup;
         bool reuseNode;
         for (int initialNodeAllowance = meter.GetCurrentNodeLookupAllowance();
@@ -179,7 +179,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     Vector3d.Zero,
                     default,
                     hasSelectedEdge: false,
-                    allowRecovery,
+                    recoveryMode,
                     out currentSource,
                     out Vector3d destinationRejoinHeading,
                     out Vector3d? destinationRejoined);
@@ -189,11 +189,11 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 {
                     rejoining = true;
                     target = destinationRejoined.Value;
-                    nextSourceAddress = sourceAddress;
                     heading = destinationRejoinHeading;
                     return NavigationGuideStatus.Success;
                 }
-                allowRecovery = false;
+                nextSourceAddress = currentSource;
+                recoveryMode = RecoveryMode.ReturnToAnchor;
                 continue;
             }
 
@@ -228,6 +228,8 @@ internal static partial class NavigationSelectedEdgeProgressWork
 
             if (edge.Kind == NavigationGraphEdgeKind.Explicit)
             {
+                // A return to a native cell cannot bypass an explicit witness.
+                recoveryMode = WithoutAnchorReturn(recoveryMode);
                 NavigationGuideStatus explicitStatus = TrySampleExplicit(
                     graph,
                     edge.ExplicitConnection,
@@ -267,7 +269,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                         edge.ExplicitConnection.Definition.ExitAnchor,
                         targetState,
                         hasSelectedEdge: true,
-                        allowRecovery,
+                        recoveryMode,
                         out currentSource,
                         out Vector3d rejoinHeading,
                         out Vector3d? rejoined);
@@ -277,11 +279,12 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     {
                         rejoining = true;
                         target = rejoined.Value;
-                        nextSourceAddress = sourceAddress;
                         heading = rejoinHeading;
                         return NavigationGuideStatus.Success;
                     }
-                    allowRecovery = false;
+                    // A cell along an explicit witness chain cannot admit a
+                    // new anchor approach that bypasses the ordered witnesses.
+                    recoveryMode = RecoveryMode.Disabled;
                     continue;
                 }
                 if (explicitStatus != NavigationGuideStatus.Success
@@ -338,7 +341,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
                     targetPortal,
                     targetState,
                     hasSelectedEdge: true,
-                    allowRecovery,
+                    recoveryMode,
                     out currentSource,
                     out Vector3d rejoinHeading,
                     out Vector3d? rejoined);
@@ -348,11 +351,11 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 {
                     rejoining = true;
                     target = rejoined.Value;
-                    nextSourceAddress = sourceAddress;
                     heading = rejoinHeading;
                     return NavigationGuideStatus.Success;
                 }
-                allowRecovery = false;
+                nextSourceAddress = currentSource;
+                recoveryMode = RecoveryMode.ReturnToAnchor;
                 continue;
             }
             if (node.SelectedTargetIsGoal && targetBodyValid && actualFootPosition == targetState.FootAnchor)
@@ -406,6 +409,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
             }
             if (!meter.TryConsumeCursorRebases(1))
                 return NavigationGuideStatus.BudgetExceeded;
+            recoveryMode = WithoutAnchorReturn(recoveryMode);
             currentSource = node.SelectedEdge.Target;
         }
         isGoalApproach = false;

@@ -1,7 +1,7 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R3 complete](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint).**
-Next, [R4 checks Flow and planar recovery](#r4--resume-flow-and-prove-planar-recovery).
+**[R4 complete](#r4--resume-flow-and-prove-planar-recovery).**
+Next, [R5 compares whole journeys](#r5--verify-the-whole-journey-and-cost).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -85,8 +85,8 @@ module or physics adapter. Keep direct path queries independently usable.
 | Mode | Starting behavior | What to bring across |
 | --- | --- | --- |
 | Spatial A* | [Accepting a shortcut](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs) releases the guide. Scheduled adoption can prove a connector to step zero. | [R3](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint) checks the current or next ordinary segment before advancing on accepted progress. |
-| Spatial Flow | A [covered field](../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.Recovery.cs) can rebase or lead back to an anchor. | Try the retained field after a shortcut. Check actual passage and body clearance. |
-| Top-down | [Opt-in Solid lookahead](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Visibility.cs) previews one ordinary leg from the exact center with no connector. | Evaluate forward rejoin after deflection using circle sweeps and addressed centers. |
+| Spatial Flow | A [covered field](../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.Recovery.cs) can rebase or lead back to an anchor. | Recover on the active field in one attempt. Release on a shortcut. |
+| Top-down | [Opt-in Solid lookahead](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Visibility.cs) previews one ordinary leg from the exact center with no connector. | After deflection, retry the same-map leg using fresh circle sweeps. |
 | Side-view | [Ordered stages](../site/guides/Pathing.md#immediate-side-view-guides) preserve support, lift, crossing and descent. | Recover only at a compatible stage with proved support, capsule clearance and direction. |
 
 Both planar algorithms retain a [selected route](../site/guides/Pathing.md#retained-top-down-guides).
@@ -210,9 +210,9 @@ original gate it succeeded for 11 of 65 Immediate and 13 of 61 Scheduled
 returns. In all 102 refusals the sample rebased to another cell, then
 needed another local recovery in the same call. [The sampler](../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.cs)
 bounds that work and returned `LocalRecoveryRequired`. In 37 of those
-cases the new checkout succeeded on the **same payload object**. R4
-should compare fresh origin admission with the old cursor's rebase
-before considering a larger field or another recovery attempt.
+cases the new checkout succeeded on the **same payload object**.
+[R4](#one-flow-recovery-attempt) compares fresh entry with the old
+cursor's rebase on the same field.
 
 For the original layout, replay one intervention at a time. Verify the
 whole crowd's rolling hash through the loss. Resume the candidate on the
@@ -327,8 +327,8 @@ Repeat under matched load for policy comparisons.
   steps. Immediate lookahead every frame saved one frame (9 → 8).
   Deflect the first moving proposal to (⅞,¼). Preview kept cursor zero
   and returned to the start. Travel rose from 2.040 to 2.559 units and
-  arrival from 10 to 11. Scheduled arrived on 11 either way. R4 should
-  test a fresh proof toward the next center without assuming advancement.
+  arrival from 10 to 11. Scheduled arrived on 11 either way.
+  [R4](#the-top-down-corner) proves the next center before advancing.
 - **Side-view.** Move (0,0) → (0,¼) → (1,¼) in ⅛ steps. Clipping,
   blocking or aborting the second proposal cost one frame. Deflection
   one raw X unit left of the bend returned `InvalidStart` in all four
@@ -563,9 +563,9 @@ or bypass reproof later. Account for slots, pins and proof bytes. Define
 a deterministic release rule under pressure, including before replacement
 work, and prove a waiting unrelated caller can progress.
 
-**Decision.** Release on switch unless R3 or R4 demonstrates a net
-benefit under pressure. In the
-diagnostic that held leases until teardown, reversed Scheduled Flow rose
+**Decision.** Release on switch. Neither [R3](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint)
+nor [R4](#would-retaining-the-field-help) found a consistent benefit
+under pressure. In the diagnostic that held leases until teardown, reversed Scheduled Flow rose
 from 85,656 to 132,944 leased bytes. On the original layout peak slots
 rose from 55 to 62 with unchanged bytes. Measure both for each lifetime.
 Add a host setting only if workloads justify different choices.
@@ -709,52 +709,131 @@ on 144 instead of 145. Keep Flow's shared-field economics separate in R4.
 
 ## R4 — Resume Flow and prove planar recovery
 
-### Separate field coverage from cursor recovery
+**Decision.** Recover on an active guide. Continue releasing on a
+shortcut. An old field can often serve the displaced walker, but
+holding it longer did not reliably improve the crowd's journey.
 
-At the original gate, sampling the old spatial Flow lease succeeded
-11 of 65 times in Immediate and 13 of 61 in Scheduled. All 102 refusals
-needed a second local recovery after a rebase. A fresh checkout used
-the same immutable field in 37 cases.
+### One Flow recovery attempt
 
-Replay those accepted feet with the old cursor, fresh entry on the
-same field and ordinary acquisition. Trace the first differing cell,
-entry, selected passage and work charge. Test whether a valid entry can
-be proved within one allowance before considering larger fields or more
-retries. Keep each actor's cursor and pending action independent.
+Replay the original R1 gate on `f278f507` with the pinned siblings, 64
+walkers, 32 Hz, default forces and 64 rays. In an isolated replay retain
+the old cursor on switch. At the accepted foot on the frame after loss,
+compare one sample against fresh entry on that field and ordinary
+acquisition. Keep the probes separate from the movement replay.
 
-Test a covered neighbor, a straddled face, a narrow portal, a one-way
-edge and a foot outside the integrated extent. Require coverage, entry
-and passage proofs. A failed Scheduled adoption releases the new lease.
-An [active sample](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
-can return `LocalRecoveryRequired` and keep it. Distinguish a deliberate
-hold from a failed return. Bound retries and preserve host control after
-exhaustion. Never sample twice to preview and then commit an action.
+| Old cursor | Immediate | Scheduled |
+| --- | ---: | ---: |
+| Before | 11/65 | 13/61 |
+| With anchor return | 65/65 | 61/61 |
 
-### Recover on the selected planar route
+All 102 refusals had located a covered cell. The body straddled a
+different opening from the selected passage. The sampler had spent
+its only recovery attempt locating that cell and declined to check
+its anchor. It now tests the selected passage first, then finishes
+that attempt with a swept return to the same cell's anchor. No second
+lookup for a replacement cell, extra allowance or larger field is needed.
 
-Both planar algorithms retain ordered steps. Apply R3's segment-first
-test with native circle sweeps where the leg permits it. Compare top-down
-lookahead off and on for (1,0) → (1,1) → (2,1) around blocked (2,0).
-At ¼ steps, deflect the first move to (⅞,¼). Immediate preview kept
-cursor zero and returned to the start, adding 0.519 units and one frame.
-Prove whether the accepted center can rejoin the leg or reach the next
-center safely before steering back. Preview alone cannot advance progress.
+All 126 matched fresh entry on source, heading, target and rejoin
+state. Windows and Linux agreed on all 25,188 rows of the instrumented
+replay in both profiles. All 125 ordinary checkouts agreed on source, passage and
+target. Scheduled actor 21 returned to direct travel on frame 78
+before checkout. Of the original failures, 24 Immediate and 13
+Scheduled checkouts used the same immutable payload.
 
-Test clips, blocks, deflections and aborts at and between centers.
-On side-view steps, drops and valleys require compatible support and
-stage order.
-Deflecting a prepared side-view stage or volume step can release the
-guide with [`InvalidStart`](../site/guides/NavSteering.md#read-the-result-of-a-step).
-Preserve the host's responsibility to reissue from a valid position.
+Read charges in order of node lookups, leg scans, rebases, portals,
+prisms, trace intervals and recovery attempts. The 102 had median
+charges of `40/6/1/2/12/0/1` on refusal, `64/6/1/2/15/2/1` on return
+and `56/3/1/1/13/2/1` on fresh entry, excluding checkout. Peak counts
+of `67/8/1/2/15/2/1` fit the `128/128/8/32/32/32/1` allowance.
 
-Check Solid, Liquid and Gas where supported. Complete each exact action
-once. Spatial steering observes the accepted foot on the next `Simulate`.
-Planar steering commits in `LateSimulate`. Verify both through standalone
-and integrated calls. Bring stronger rules back across dimensions where
-the contracts match and document remaining differences. Keep a change
-only if it improves accepted travel or reduces work through arrival
-without shifting waits onto other actors. Apply R2's capacity checks
-before extending any Flow lease.
+| Walker and sample frame | Old passage → new passage | Old return | Fresh entry | Ordinary entry |
+| --- | --- | --- | --- | --- |
+| Immediate 11, 34 | (4,4)–(4,5) → (6,6)–(6,5) | 66/5/1/2/15/2/1 | 58/2/1/1/13/2/1 | 56/2/1/1/13/2/1 on 34 |
+| Scheduled 23, 46 | (8,5)–(9,5) → (9,5)–(10,5) | 65/8/1/2/15/2/1 | 57/4/1/1/13/2/1 | 59/4/1/1/13/2/1 on 54 |
+
+Each rejoin aimed at the new passage's source. Ordinary checkout
+selected a different payload in both examples.
+
+The permission ends at an authored crossing or a reached anchor.
+Proposed steps cannot rebase. Failed proofs preserve the cursor. Repeated
+pushes can revisit more cells than the field contains, so a sample
+ordinal cannot be bounded by the node count. See the
+[shared lease and work limits](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+and [standalone and integrated replay](../../tests/Trailblazer.Tests/Navigation/Steering/StandaloneNavSteering.Tests.cs).
+Keep explicit witnesses, one-way travel, transitions, unsupported
+feet, exhausted work and scheduled adoption under their existing rules.
+
+### Would retaining the field help?
+
+With countdown rechecks, reactivate on loss plus one frame without
+rearming the clock. Across four default-weight 64-ray layouts Immediate
+arrival was unchanged. On the original gate its peak leased slots rose
+from 56 to 61 and 63 respectively. Scheduled last arrivals follow.
+
+| Lifetime | Z5 | Reverse Z5 | Z6 | Reverse Z6 |
+| --- | ---: | ---: | ---: | ---: |
+| Release at switch | 218 | 344 | 179 | 390 |
+| Hold five frames | 232 | 344 | 208 | 392 |
+| Hold through arrival | 226 | 369 | 182 | 387 |
+
+On reversed Z5, holding through arrival reduced waits from 6,690 to
+4,750 but used 119,384 peak leased bytes instead of 85,656 and finished
+25 frames later. Neither longer lifetime ships.
+
+### The top-down corner
+
+Repeat the R1 public standalone and Navigator control trips on both
+algorithms and acquisition modes. Of 40 top-down and 20 side-view
+trips, only the two Immediate deflections with lookahead changed.
+At (⅞,¼), steering kept the source at (1,0) and proved a quarter step
+and its continuation toward (1,1). This shortened travel from 2.559
+to 2.040 units and arrival from frame 11 to 9. Scheduled still took
+11. Each pair agreed on proposals, accepted poses, cursor and occupancy.
+Each trip used one lease and released all requests and leases.
+The 60 traces matched across Windows and Linux in both Release and
+ReleaseLean.
+
+The [corner tests](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Steering.cs)
+require a prior deflection and progress toward a same-map ordinary
+center. A failed forward sweep can retry the original center at the
+chosen speed within the remaining budget. Aborts and vetoes cannot
+retire that center. A side-view stage still requires its authored
+support and a volume step still requires its own sweep. Reissue from
+a valid pose on `InvalidStart`. Neither can use this Solid shortcut.
+
+### Cost of a usable heading
+
+On Windows x64 .NET 10 Release, compare `f278f507` and R4 using
+the same pinned siblings. Alternate six paired launches on logical
+CPU 4 with tiering off. Warm each case for half a batch, then take
+the median of seven batches per launch and the median across launches.
+Use current-thread cycles and allocated bytes. Treat small changes
+as noise, especially with other work on this machine.
+
+| Warm case | Before | R4 | Bytes per operation |
+| --- | ---: | ---: | ---: |
+| Flow, ordinary sample | 2,061 | 2,042 | 0 |
+| Flow, push and reset, stop at first result | 17,528 | 50,521 | 0 |
+| Flow, push and reset, require the same rejoin target | 95,615 | 50,668 | 0 |
+| Top-down A*, clear trip without preview | 458,422 | 458,510 | 3,264 → 3,240 |
+| Top-down A*, clear trip with preview | 450,442 | 450,375 | 3,264 → 3,240 |
+| Top-down A*, pushed trip with preview | 540,389 | 509,461 | 3,264 → 3,240 |
+
+Use the open x=2 lane from `FlowCanReturnToTheRebasedAnchorWithinOneAttempt`.
+Repeat 1,500 ordinary samples, 600 push/reset pairs or 300 pairs with
+success required. In each pair sample the push, then the original foot
+on the original lease. A refusal alone is cheap and supplies no movement.
+For the matched result, on refusal request a warm field from the pushed
+foot, sample once, verify the target and dispose that checkout before
+resetting. The original lease remains live in both cases.
+
+Run 250 standalone corner trips per batch including construction,
+admission and disposal. In a separate 1,500-frame motorless Navigator
+control, veto each requested step. Warm frames allocated 0 B with and
+without preview. The first implementation split normal and recovery
+proofs and raised warm frame cost. Reusing the existing bend proof
+removed that signal. R5 should check full crowds before generalizing
+these single-actor measurements.
 
 ## R5 — Verify the whole journey and cost
 

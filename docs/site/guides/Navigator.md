@@ -328,6 +328,11 @@ accepted center. The budget applies separately to acquisition and each movement
 proof. An explicit analog move replaces guidance and delegates motion clearance
 to the host.
 
+For top-down Solid travel, `navigator.ConfigurePathRechecks(1, phase: 0)`
+allows a look ahead at each route center. If physics pushes the actor off
+that first step, commit the actual pose. Steering can [resume the same
+leg](NavSteering.md#read-the-result-of-a-step) without a new order.
+
 When redirecting a moving actor,
 [check the submission result](NavSteering.md#replace-a-route) before changing
 the destination marker. A refused order leaves the old route active. Save and

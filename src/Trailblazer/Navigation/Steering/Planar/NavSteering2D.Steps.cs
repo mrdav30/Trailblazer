@@ -64,29 +64,48 @@ public sealed partial class NavSteering2D
                 return waypoint;
             }
         }
-        if (!TryMeasureLeg(waypoint, out var leg, out var length))
+        // A displaced preview is a bend with a different fallback. Measure
+        // both directions up front so neither can use a saturated distance.
+        bool measured = TryMeasureLeg(waypoint, out var leg, out var length);
+        Vector2d fallback = leg;
+        Fixed64 fallbackLength = length;
+        var proofEnd = waypoint;
+        bool resuming = false;
+        if (_resumePreview && !atWaypoint && CanResumePreview(guide, address, waypoint, out var next))
+        {
+            resuming = true;
+            proofEnd = next;
+            measured &= TryMeasureLeg(next, out leg, out length);
+            velocity = default; // Test the forward route itself before allowing another dodge.
+        }
+        if (!measured)
         {
             GuidanceStatus = NavigationGuideStatus.CostOverflow;
             return Pose.Center;
         }
         var target = GetTopDownTarget(ref travel, leg, length, velocity, out var heading);
-        if (visible && target == Pose.Center)
+        if ((visible || resuming) && target == Pose.Center && target != proofEnd)
         {
             PreparedHeading = heading;
-            mayAdvance = true;
-            _preparedDestinationMap = currentWaypointMap;
+            mayAdvance = atWaypoint;
+            _preparedDestinationMap = atWaypoint ? currentWaypointMap : null;
             return target;
         }
         if (!_requiresConnector || target != waypoint)
-            status = ProveTopDownTarget(travel, leg, length, waypoint, address.MapId, ref heading, ref target);
+            status = ProveTopDownTarget(travel, fallback, fallbackLength, proofEnd, address.MapId, ref heading, ref target);
         if (status == NavigationGuideStatus.Success)
             status = guide.Status;
         ApplyGuideStatus(status);
         if (status != NavigationGuideStatus.Success)
             return Pose.Center;
         PreparedHeading = heading;
-        if (visible)
-            _preparedVisibleAnchor = waypoint;
+        // A blocked forward proof restores the original heading and target.
+        if (resuming && heading != fallback)
+        {
+            visible = true;
+            waypoint = proofEnd;
+        }
+        _preparedPreview = visible;
         bool reachedCenter = target == waypoint;
         mayAdvance = reachedCenter && !visible;
         if (reachedCenter)
@@ -103,7 +122,7 @@ public sealed partial class NavSteering2D
         return Vector2d.TrySubtract(waypoint, Pose.Center, out delta) && delta.TryGetMagnitudeCeiling(out length);
     }
 
-    private Vector2d StraightTarget<T>(T travel, Vector2d leg, Fixed64 length, out Fixed64 distance)
+    private Vector2d StraightTarget<T>(ref T travel, Vector2d leg, Fixed64 length, out Fixed64 distance)
         where T : struct, IPlanarTravel
     {
         distance = travel.GetDistance(leg, length, leg);
@@ -126,7 +145,7 @@ public sealed partial class NavSteering2D
                 return target;
             heading = leg;
         }
-        return StraightTarget(travel, leg, length, out _);
+        return StraightTarget(ref travel, leg, length, out _);
     }
 
     private NavigationGuideStatus ProveTopDownTarget<T>(T travel, Vector2d leg, Fixed64 length,
@@ -148,7 +167,7 @@ public sealed partial class NavSteering2D
             // Gradual motion depends on direction. Reuse the selected speed and recompute
             // the actual bounded step before spending the rest of the same allowance.
             heading = leg;
-            target = StraightTarget(travel, leg, length, out _);
+            target = StraightTarget(ref travel, leg, length, out _);
             status = pathing.ValidatePlanarMotion(_mapId, _binding, Pose.Center, target, NavigationProfile.Radius,
                 _trek.Policy, _actor.Medium, NavigationProfile.Capabilities, remaining, maps);
         }
@@ -196,6 +215,7 @@ public sealed partial class NavSteering2D
             _resumeSideView &= !canonical;
             return;
         }
+        _resumePreview = false;
         bool arrived = route.CurrentStepIndex == route.StepCount - 1;
         var status = route.TryAdvanceStep();
         if (status != NavigationGuideStatus.Success)
@@ -225,6 +245,7 @@ public sealed partial class NavSteering2D
     {
         _guide?.Dispose();
         _guide = null;
+        _resumePreview = false;
         _sideViewContinuesStage = false;
         ReleaseConnectorValidation();
         ClearHeldAction();

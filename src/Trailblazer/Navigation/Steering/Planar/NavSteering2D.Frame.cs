@@ -142,7 +142,7 @@ public sealed partial class NavSteering2D
         _sideViewStagePrepared = false;
         _preparedDestinationMap = null;
         _preparedRegionalMap = null;
-        _preparedVisibleAnchor = null;
+        _preparedPreview = false;
     }
 
     internal void ClearStep()

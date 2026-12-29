@@ -22,19 +22,21 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-[R3](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r3--rejoin-an-a-segment-before-searching-for-a-waypoint)
-completed active spatial A* recovery. Walkers can rejoin past a bend
-and still release the guide when switching to direct travel.
+[R4](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r4--resume-flow-and-prove-planar-recovery)
+completed active Flow and top-down recovery. Keep releasing spatial guides
+on a shortcut. Holding a Flow field longer increased crowd memory and
+could delay the last arrival.
 
-1. [R4 — Flow and planar recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r4--resume-flow-and-prove-planar-recovery)
-   — Check when a field or selected planar route can serve a displaced actor.
-2. [R5 — Whole journeys and cost](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
+1. [R5 — Whole journeys and cost](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
    — Verify replay, recovery and crowd costs through last arrival.
-3. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
+2. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
    — Measure long-running cache behavior and test whether a new A* request
    can join a nearby route and share the remaining steps.
-4. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+3. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with rebuilding it.
+4. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)
+   — Restore the group order preflight once GridForge work settles and
+   before starting formation placement.
 
 ### Other planned work
 

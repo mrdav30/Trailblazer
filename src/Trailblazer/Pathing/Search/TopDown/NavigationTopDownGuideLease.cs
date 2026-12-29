@@ -49,12 +49,13 @@ public readonly struct NavigationTopDownGuideLease : IDisposable
     /// <summary>Advances to the next center, or returns Pending when an action holds the current center.</summary>
     public NavigationGuideStatus TryAdvanceStep() => _lease.TryAdvanceStep();
 
-    internal bool TryGetNextOrdinaryStep(out NavigationCellAddress address, out Vector2d center)
+    internal bool TryGetNextOrdinaryStep(out NavigationCellAddress address, out Vector2d center,
+        string? requiredMap = null)
     {
         bool found = _lease.TryGetNextOrdinaryPoint(out var point);
         address = point.Address;
         center = point.Position.ToVector2d();
-        return found;
+        return found && (requiredMap == null || address.MapId == requiredMap);
     }
 
     /// <summary>Gets the exact held action, or returns Pending at an ordinary center.</summary>

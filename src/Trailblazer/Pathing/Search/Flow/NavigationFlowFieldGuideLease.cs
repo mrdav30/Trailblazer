@@ -182,9 +182,8 @@ internal sealed class NavigationFlowFieldGuideLease
                 if (status == NavigationGuideStatus.Success)
                 {
                     bool sourceChanged = candidateSource != _currentSource;
-                    // Selected edges target earlier-settled nodes in this int-bounded
-                    // payload, so one lease cannot exhaust a long source identity.
-                    Debug.Assert(_sampleOrdinal < payload.Nodes.Length);
+                    // Host displacement can revisit a cell. The ordinal tracks
+                    // source changes over the lease lifetime, not distinct nodes.
                     long candidateSampleOrdinal = AdvanceSampleOrdinal(
                         _sampleOrdinal,
                         sourceChanged);
@@ -260,7 +259,6 @@ internal sealed class NavigationFlowFieldGuideLease
             }
             NavigationTransitionInstruction expected =
                 payload.TransitionInstructions[current.TransitionInstructionOrdinal];
-            Debug.Assert(_sampleOrdinal < payload.Nodes.Length);
             _status = ResolveTransitionCompletion(
                 expected.DestinationAddress,
                 expected.DestinationMedium,
@@ -436,7 +434,6 @@ internal sealed class NavigationFlowFieldGuideLease
         if (headingStatus != NavigationGuideStatus.Success)
             return headingStatus;
         bool hasTransition = heading == Vector3d.Zero;
-        Debug.Assert(!hasTransition || candidateSampleOrdinal < payload.Nodes.Length);
         sample = new NavigationFlowSample(
             heading,
             instruction.SourcePosition,

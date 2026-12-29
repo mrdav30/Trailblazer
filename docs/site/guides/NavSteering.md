@@ -206,9 +206,16 @@ planar arrival. A planar `GuidanceStatus` of `Pending` can mean waiting for a
 guide, support or permission, or holding a leg at zero speed. A `Stale` guide
 cannot advance even when the body accepted the target.
 
-On a top-down floor, a push off the segment leaves the waypoint in place. The
-next proposal needs a clear route from the displaced center. A side-view stage
-has a finite track and a volume step needs its proved sweep. If either rejects a
+Imagine a cart leaving a corner when another cart nudges it sideways.
+If top-down lookahead proposed that move, the old waypoint stays current.
+When the push brought the cart closer to the next center on the same map,
+steering first tests a straight step toward it and the rest of that leg.
+A blocked route lets steering try the old waypoint with the remaining
+work budget. Only an accepted position can advance the cursor. Changing
+the recheck settings clears the pending retry.
+
+A side-view stage has a finite track and a volume step needs its proved
+sweep. If either rejects a
 deflection with `InvalidStart`, request a new route from a valid position. The
 [corner test](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Steering.cs)
 compares a deflection, a clip, an abort and a retry.
@@ -705,9 +712,11 @@ authority, then holds the exact instruction.
 A Solid step can fit the floor and still leave the passage Flow selected.
 Before submitting it, steering checks that Flow can read the proposed foot
 without advancing the cursor. A push or loss of direct visibility can leave
-the actor straddling another opening in the same cell. Flow can prove a short
-return to the cell anchor and resume there. Only the next accepted sample
-can advance the route or claim an action. Recovery cannot skip a selected
+the actor straddling a different opening, even several cells away. On the
+next accepted sample, Flow can locate the covered cell and prove a short
+return to its anchor in one recovery attempt. Follow the rejoin target
+until Flow selects the next heading. Only an accepted sample can advance
+the route or claim an action. Recovery cannot skip a selected
 transition. A held action with a zero heading still needs completion.
 
 ## Completion And Cancellation

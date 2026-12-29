@@ -68,7 +68,8 @@ public abstract partial class Navigator2D
     /// <summary>Sets an optional fixed-frame phase for looking ahead from an already accepted route center.</summary>
     /// <remarks>
     /// Only top-down guidance in Solid can preview the next certified ordinary leg.
-    /// A null phase disables lookahead.
+    /// After a deflection, steering may prove the remaining same-map leg from the
+    /// accepted center before returning to the source. A null phase disables lookahead.
     /// </remarks>
     public void ConfigurePathRechecks(int intervalFrames, int? phase = null)
     {

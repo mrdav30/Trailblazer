@@ -164,9 +164,13 @@ sample reports zero heading, the source action target, and the exact
 instruction. Completion uses
 `field.CompletePendingTransition(sample.Transition)`.
 
-Flow owns a guide-local source/medium cursor. It can rejoin ordinary selected
-edges within its budget, but it never skips or samples through an action
-barrier.
+Each Flow lease has its own cell and medium cursor. Pass the accepted foot
+to `TrySample` once per step. A push can put the actor in a covered neighbor
+with one foot across a different opening. The same recovery attempt can
+locate that cell and prove a return to its anchor. When `IsRejoining` is
+true, steer toward `Target`. The extra clearance check spends the remaining
+sample budget. A failed check leaves the cursor in place. Recovery cannot
+skip an authored crossing or an action.
 
 ## Transition Barrier
 

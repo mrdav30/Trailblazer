@@ -14,6 +14,74 @@ namespace Trailblazer.Tests.Navigation.Steering;
 public sealed class SpatialRecoveryTests
 {
     [Theory]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    [InlineData(2, false)]
+    public void FlowCanReturnToTheRebasedAnchorWithinOneAttempt(int x, bool open)
+    {
+        using var context = CreateFlowLane(x, open, out var query);
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(query, out var first));
+        using var guide = first!.Value;
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(query, out var second));
+        using var peer = second!.Value;
+        var anchor = query.Start.Position + Vector3d.Right * x;
+        var push = anchor + Vector3d.Forward * Fixed64.FromFraction(3, 8);
+        var budget = new GuideSampleWorkBudget(256, 128, 1, 32, 32, 128, 1);
+        var noRecovery = new GuideSampleWorkBudget(256, 128, 1, 32, 32, 128, 0);
+        var step = new GuideSampleWorkMeter(budget);
+        Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, guide.CheckStep(push, ref step));
+        Assert.Equal(NavigationGuideStatus.BudgetExceeded, guide.TrySample(push, noRecovery, out _));
+        Assert.Equal(NavigationGuideStatus.Success, guide.TrySample(query.Start.Position, noRecovery, out _));
+
+        if (!open)
+        {
+            Assert.Equal(NavigationGuideStatus.LocalRecoveryRequired, guide.TrySample(push, budget, out _));
+            Assert.Equal(NavigationGuideStatus.Success, guide.TrySample(query.Start.Position, noRecovery, out _));
+            return;
+        }
+
+        var noRay = new GuideSampleWorkBudget(256, 128, 1, 32, 32, 0, 1);
+        Assert.Equal(NavigationGuideStatus.BudgetExceeded, guide.TrySample(push, noRay, out _));
+        Assert.Equal(NavigationGuideStatus.Success, guide.TrySample(query.Start.Position, noRecovery, out _));
+        // Repeated physical pushes can revisit more sources than the field has cells.
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.Equal(NavigationGuideStatus.Success, guide.TrySample(push, budget, out var recovery));
+            Assert.True(recovery.IsRejoining);
+            Assert.Equal(anchor, recovery.Target);
+            Assert.Equal(-Vector3d.Forward, recovery.Heading);
+            Assert.Equal(NavigationGuideStatus.Success, peer.TrySample(query.Start.Position, noRecovery, out _));
+            Assert.Equal(NavigationGuideStatus.Success, guide.TrySample(anchor, noRecovery, out var next));
+            Assert.Equal(x == 3 ? Vector3d.Zero : Vector3d.Right, next.Heading);
+            Assert.Equal(NavigationGuideStatus.Success, guide.TrySample(query.Start.Position, budget, out _));
+        }
+    }
+
+    internal static TrailblazerWorldContext CreateFlowLane(int x, bool open, out PathQuery query)
+    {
+        var context = PathTestFactory.CreateContextWithGrid();
+        Assert.True(context.World.TryGetGrid(Vector3d.Zero, out var grid));
+        var map = new NavigationMapBuilder("lane", grid!.Configuration);
+        var floor = GuidedPathTestScene.Cell(TraversalMedia.Solid);
+        for (int i = 0; i <= 3; i++)
+            map.AddCell(new VoxelIndex(i + 4, 4, 4), floor);
+        if (open)
+            map.AddCell(new VoxelIndex(x + 4, 4, 5), floor);
+        var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
+            [new NavigationAreaRule(true, Fixed64.Zero)]);
+        GuidedPathTestScene.PublishMapAndPolicy(context, map.Build(), 1, OverlayReplacementPolicy.Clear, 1, policy, 2);
+        context.LateSimulate();
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.One, Fixed64.Half),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var start = Vector3d.Down * Fixed64.Half;
+        query = new PathQuery(new NavigationEndpoint(start, "lane"), new NavigationEndpoint(start + Vector3d.Right * 3, "lane"),
+            profile, policy.Key, new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.FlowField,
+            new NavigationWorkBudget(65536, 256, 256, 4096, 4096, 0, 0, 0, 1024, 4096, 0), false,
+            arrivalRadius: Fixed64.Eighth);
+        return context;
+    }
+
+    [Theory]
     [InlineData(NavigationAcquisitionMode.Immediate, 1)]
     [InlineData(NavigationAcquisitionMode.Scheduled, -1)]
     [InlineData(NavigationAcquisitionMode.Immediate, 1, true)]

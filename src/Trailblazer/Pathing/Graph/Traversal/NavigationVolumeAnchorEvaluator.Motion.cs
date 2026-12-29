@@ -111,7 +111,7 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
             && CheckMappedLeg(source, target, start, end, meter, dependencies) is { } status)
             return status;
         var result = EvaluateSegment(new NavigationMediumStateRef(source, TraversalMedium.Solid),
-            new NavigationMediumStateRef(target, TraversalMedium.Solid), start, end, meter, dependencies, motion: true);
+            new NavigationMediumStateRef(target, TraversalMedium.Solid), start, end, meter, dependencies);
         return result == NavigationVolumeAnchorStatus.Unavailable && source.Equals(target)
             ? CheckSeamShoulder(source, start, end, meter, dependencies)
             : result;

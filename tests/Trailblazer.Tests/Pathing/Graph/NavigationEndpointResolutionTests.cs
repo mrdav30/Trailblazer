@@ -2249,7 +2249,7 @@ public sealed class NavigationEndpointResolutionTests
     [Theory]
     [InlineData(false, false, false, (int)NavigationVolumeAnchorStatus.Stale)]
     [InlineData(true, false, false, (int)NavigationVolumeAnchorStatus.Unavailable)]
-    [InlineData(false, true, false, (int)NavigationVolumeAnchorStatus.Stale)]
+    [InlineData(false, true, false, (int)NavigationVolumeAnchorStatus.Unavailable)]
     [InlineData(true, true, false, (int)NavigationVolumeAnchorStatus.Unavailable)]
     [InlineData(true, true, true, (int)NavigationVolumeAnchorStatus.Unavailable)]
     public void VolumeAnchorRequiresPublishedSemanticsAndPhysicalPresenceOnAdjacentAir(
@@ -2275,6 +2275,9 @@ public sealed class NavigationEndpointResolutionTests
         graph.TryGetNodeRef(new NavigationCellAddress("air", new VoxelIndex(1, 0, 1)), out var node).Should().BeTrue();
         evaluator.Evaluate(node, TraversalMedia.Gas, new NavigationWorkMeter(CreateRayBudget(64)), workspace.Dependencies,
             out _, out _).Should().Be((NavigationVolumeAnchorStatus)expected);
+        if (published && !sparseHole)
+            workspace.Dependencies.Pages.Should().Contain(page =>
+                page.MapId == "edge" && page.PageIndex == GraphPageDependencyAddress.UnslottedCoveragePage);
     }
 
     [Fact]

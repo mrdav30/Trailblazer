@@ -26,16 +26,14 @@ instead of burying it in notes.
 completed active spatial A* recovery. Walkers can rejoin past a bend
 and still release the guide when switching to direct travel.
 
-1. [TRB-Issue-191](issue-tracker.md#trb-issue-191---a-third-gas-cell-makes-a-static-a-guide-stale)
-   — Resolve the static Gas guide failure before testing more media.
-2. [R4 — Flow and planar recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r4--resume-flow-and-prove-planar-recovery)
+1. [R4 — Flow and planar recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r4--resume-flow-and-prove-planar-recovery)
    — Check when a field or selected planar route can serve a displaced actor.
-3. [R5 — Whole journeys and cost](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
+2. [R5 — Whole journeys and cost](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
    — Verify replay, recovery and crowd costs through last arrival.
-4. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
+3. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
    — Measure long-running cache behavior and test whether a new A* request
    can join a nearby route and share the remaining steps.
-5. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+4. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with rebuilding it.
 
 ### Other planned work

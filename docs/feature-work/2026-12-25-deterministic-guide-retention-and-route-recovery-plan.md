@@ -1,8 +1,7 @@
 # Deterministic Guide Retention and Route Recovery
 
 **[R3 complete](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint).**
-Resolve [TRB-Issue-191](issue-tracker.md#trb-issue-191---a-third-gas-cell-makes-a-static-a-guide-stale)
-before [R4 checks Flow and planar recovery](#r4--resume-flow-and-prove-planar-recovery).
+Next, [R4 checks Flow and planar recovery](#r4--resume-flow-and-prove-planar-recovery).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -672,9 +671,9 @@ establish a general speedup. Both corrections allocated 0 B. Trip
 allocations stayed at 0 B Immediate and 432 B Scheduled, including
 the ticket.
 
-An unrelated [Gas guide failure](issue-tracker.md#trb-issue-191---a-third-gas-cell-makes-a-static-a-guide-stale)
-also reproduced on the baseline. Check it before extending recovery to
-other media.
+The [Gas guide failure](issue-tracker.md#trb-issue-191---a-third-gas-cell-makes-a-static-a-guide-stale)
+also reproduced on the baseline. The fix lets search reject an obstructed
+diagonal before adoption. Walking recovery still applies only to Solid.
 
 ### Keep release on shortcut
 

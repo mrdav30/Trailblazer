@@ -642,6 +642,15 @@ counted work limits are not elapsed-time guarantees.
 The public query does not select one of these families. The exact start medium,
 target mask, agent, policy, and map publication determine which edges are legal.
 
+For example, give a flyer three Gas cells in an L on a dense grid.
+If its body would cross the unauthored fourth cell on the diagonal,
+A* and Flow can still take the two legs of the L. The same rule applies
+to swimmers in Liquid.
+
+Trailblazer tracks gaps like this one per map. An overlay that gives
+any voxel on that map its first navigation slot can invalidate a guide
+that relied on a gap, even if the physical grid stays the same.
+
 ## Status And Staleness
 
 Guide acquisition can report:

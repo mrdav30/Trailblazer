@@ -4,6 +4,50 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-191 - A third Gas cell makes a static A* guide stale
+
+**Reproduction.** On `d4c4ecbd` and `91c8f96c`, start with the
+[two Gas cells](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationExplicitVolumeTests.cs)
+at (3,1,3) and (4,1,3). Fly from (2,−¼,2) to (3,−¼,2) with no
+simplification rays. Exact arrival and radius ⅛ both succeed. Add
+(4,1,4) to the bake and both return `Stale`. The far end (3,−¼,3)
+also fails. On `91c8f96c` a Scheduled ranged flight retried every
+21 updates without a heading in 256 updates.
+
+**Cause.** The third cell adds a diagonal. The [sweep](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationVolumeAnchorEvaluator.cs)
+touches (3,1,4), a physical voxel without a navigation slot. Treating
+that gap as an invalid publication aborted search. Check the grid
+generation first, record the gap and reject only the candidate.
+The [gap stamp](../../../src/Trailblazer/Pathing/Graph/Cells/NavigationMapInstance.cs)
+also tracks the dynamic slot count. An overlay can append a slot
+without changing the grid sequence or the slot generation.
+
+**Verification.** The first Scheduled heading pointed east on update 22.
+Gas and Liquid A* and Flow routes cost 2 around the corner. Removing
+the middle cell gives `NoPath`. Authoring the fourth cell invalidates
+the gap proof and both leases. Reacquisition gives the diagonal cost.
+Immediate Flow reports the evicted stale field once before rebuilding.
+
+**Public replay.** On a dense grid at the origin, take the 2×2 square
+at coordinates 1 and 2 in each of XY, XZ and YZ, holding the third
+coordinate at 1. Bake each subset of at least two cells in a fresh
+world, first Gas then Liquid. Use the regression profile and budget,
+exact centered feet, and every ordered pair of different authored
+cells. Expect cost 1 for neighbors, the diagonal on a full square,
+2 across an L and `NoPath` between isolated opposite corners.
+On Windows Release, `91c8f96c` returned `Stale` incorrectly for 96 A*
+and 144 Flow requests, all on L shapes. All 576 results matched after
+the fix in Release and ReleaseLean on Windows and Ubuntu under WSL.
+
+**Cost.** Windows x64 .NET 10 Release, pinned sources, tiering off.
+Evaluate the centered diagonal with `NavigationVolumeEdgeEvaluator.Evaluate`
+and `isPrimary` false, resetting the workspace and meter each time.
+Four launches per build, two warmup batches and seven measured batches
+of 4,096 per launch. Median thread cycles per sweep on the full square
+went from 159,586 to 156,466. On the L they went from 156,392 to
+154,012 while recording two page dependencies instead of one. All
+measured batches allocated 0 B. Launch ranges overlap.
+
 ### TRB-Issue-190 - Flow publication between integration costs
 
 **Reproduction.** On `288cf706` and `d0665dcd`, use [ten unit cells](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs),

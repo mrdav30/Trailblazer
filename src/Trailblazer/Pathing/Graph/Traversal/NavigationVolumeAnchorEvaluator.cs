@@ -78,8 +78,7 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         Vector3d sourceFootAnchor,
         Vector3d targetFootAnchor,
         NavigationWorkMeter meter,
-        NavigationDependencyWorkspace dependencies,
-        bool motion = false)
+        NavigationDependencyWorkspace dependencies)
     {
         bool hasSourceAddress = _graph.TryGetNodeAddress(
             source.Node,
@@ -98,7 +97,7 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
             NavigationCell.ToMedia(source.Medium),
             meter,
             dependencies,
-            out _, motion);
+            out _);
     }
 
     internal static bool TryGetBodyCenter(Vector3d foot, Fixed64 bodyHeight, out Vector3d center)
@@ -202,8 +201,7 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         TraversalMedia requestedMedia,
         NavigationWorkMeter meter,
         NavigationDependencyWorkspace dependencies,
-        out TraversalMedia qualifyingMedia,
-        bool motion = false)
+        out TraversalMedia qualifyingMedia)
     {
         qualifyingMedia = TraversalMedia.None;
         ulong before = _world.ChangeSequence;
@@ -322,22 +320,17 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
             }
 
             var traceAddress = new NavigationCellAddress(mapId, traceCell.Cell.VoxelIndex);
-            int pageIndex;
-            if (_graph.TryGetNodeRef(traceAddress, out NavigationNodeRef traceNode))
-                pageIndex = traceNode.CellSlot / NavigationSemanticPage.SlotCount;
-            else
-            {
-                // Acquisition can require a fresh publication. A voluntary bend onto
-                // unauthored ground in the current generation is simply obstructed.
-                if (traceCell.IsPhysicallyPresent)
-                    return composed || motion ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Stale;
-                pageIndex = GraphPageDependencyAddress.UnslottedCoveragePage;
-            }
+            // A current voxel can have no navigation slot on an explicit map.
+            // Remember that gap so a later overlay can open this route.
+            bool hasSlot = _graph.TryGetNodeRef(traceAddress, out NavigationNodeRef traceNode);
+            int pageIndex = hasSlot
+                ? traceNode.CellSlot / NavigationSemanticPage.SlotCount
+                : GraphPageDependencyAddress.UnslottedCoveragePage;
             if (!dependencies.TryRecordPage(mapId, pageIndex))
             {
                 return NavigationVolumeAnchorStatus.CapacityExceeded;
             }
-            if (!traceCell.IsPhysicallyPresent)
+            if (!hasSlot || !traceCell.IsPhysicallyPresent)
             {
                 // The resident trace can also report absent alternatives when its required
                 // prism is missing. Their pages count toward the same negative proof.

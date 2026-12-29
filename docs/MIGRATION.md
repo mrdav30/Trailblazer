@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Replay flights and swims near gaps
+
+Spatial A* and Flow can now [route around missing navigation cells](site/guides/Pathing.md#traversal-families-inside-the-graph)
+on a current map. An order that repeatedly returned `Stale` may start
+moving or report `NoPath` if the endpoints are disconnected. Check any
+host retry logic and upgrade lockstep peers together. No API changes
+or saved-data conversion are required.
+
 ### Replay pushes near spatial A* bends
 
 After a blocked step, a displaced walker can [rejoin the route past a corner](site/guides/NavSteering.md#rejoining-a-walking-route).

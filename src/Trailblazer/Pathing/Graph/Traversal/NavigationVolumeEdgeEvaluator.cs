@@ -147,8 +147,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
         Vector3d sourceFoot,
         Vector3d targetFoot,
         NavigationWorkMeter meter,
-        NavigationDependencyWorkspace dependencies,
-        bool motion = false)
+        NavigationDependencyWorkspace dependencies)
     {
         NavigationWorldGraph graph = _nodes.Graph;
         if (source.Medium != target.Medium)
@@ -192,7 +191,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
             targetFoot,
             allowPortalFastPath: true,
             meter,
-            dependencies, motion);
+            dependencies);
     }
 
     private NavigationVolumeEdgeStatus CertifyResolvedSegment(
@@ -204,8 +203,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
         Vector3d targetFoot,
         bool allowPortalFastPath,
         NavigationWorkMeter meter,
-        NavigationDependencyWorkspace dependencies,
-        bool motion = false)
+        NavigationDependencyWorkspace dependencies)
     {
         KinematicBodyShape shape = _nodes.Profile.Shape;
         bool fastPath;
@@ -272,7 +270,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
             sourceFoot,
             targetFoot,
             meter,
-            dependencies, motion);
+            dependencies);
         return status switch
         {
             NavigationVolumeAnchorStatus.Success => NavigationVolumeEdgeStatus.Passable,

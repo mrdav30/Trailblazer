@@ -537,7 +537,7 @@ internal sealed partial class NavigationRayWork
                     sourcePoint,
                     targetPoint,
                     meter,
-                    _workspace.Dependencies, motion);
+                    _workspace.Dependencies);
             NavigationRayStatus terminalStatus = ResolveVolumeTraversalStatus(
                 segmentStatus,
                 sourceRecord.TraversalCost,
@@ -940,7 +940,7 @@ internal sealed partial class NavigationRayWork
             sourceFoot,
             targetFoot,
             meter,
-            _workspace.Dependencies, _request.EndpointAllowance == NavigationRayEndpointAllowance.Motion);
+            _workspace.Dependencies);
         terminalStatus = MapVolumeStatus(status);
         return status == NavigationTraversalEvaluationStatus.Passable;
     }

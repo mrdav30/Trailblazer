@@ -17,20 +17,11 @@ internal sealed partial class NavigationAStarPayloadCache
 
     private readonly object _sync = new();
     private readonly GridWorld _world;
-    private readonly NavigationAStarPayloadKey[] _keys;
-    private readonly CacheEntry?[] _entries;
-    private readonly byte[] _states;
-    private readonly int[] _previous;
-    private readonly int[] _next;
-    private readonly int _mask;
-    private readonly int _maximumEntries;
+    private readonly NavigationPayloadIndex<NavigationAStarPayloadKey, CacheEntry> _index;
     private readonly long _maximumReusableBytes;
     private readonly long _maximumSinglePayloadBytes;
     private readonly long _maximumActivePayloadBytes;
     private readonly int _maximumActiveLeases;
-    private int _leastRecent = -1;
-    private int _mostRecent = -1;
-    private int _count;
     private int _activeLeaseCount;
     private int _reservedLeaseCount;
     private long _cachedBytes;
@@ -62,20 +53,8 @@ internal sealed partial class NavigationAStarPayloadCache
             maxSinglePayloadBytes > maxActivePayloadBytes,
             nameof(maxSinglePayloadBytes),
             "A single payload cannot exceed the complete active-payload byte ceiling.");
-        int tableSize = 1;
-        int required = checked(Math.Max(1, maxEntries * 2));
-        while (tableSize < required)
-            tableSize = checked(tableSize * 2);
         _world = world;
-        _keys = new NavigationAStarPayloadKey[tableSize];
-        _entries = new CacheEntry[tableSize];
-        _states = new byte[tableSize];
-        _previous = new int[tableSize];
-        _next = new int[tableSize];
-        Array.Fill(_previous, -1);
-        Array.Fill(_next, -1);
-        _mask = tableSize - 1;
-        _maximumEntries = maxEntries;
+        _index = new NavigationPayloadIndex<NavigationAStarPayloadKey, CacheEntry>(maxEntries);
         _maximumReusableBytes = maxReusableBytes;
         _maximumSinglePayloadBytes = maxSinglePayloadBytes;
         _maximumActivePayloadBytes = maxActivePayloadBytes;
@@ -114,7 +93,7 @@ internal sealed partial class NavigationAStarPayloadCache
         get
         {
             lock (_sync)
-                return _count;
+                return _index.Count;
         }
     }
 
@@ -296,10 +275,10 @@ internal sealed partial class NavigationAStarPayloadCache
         {
             if (!IsReservationCurrentUnderLock(reservation))
                 return false;
-            FindSlot(key, out int slot, out bool found);
-            if (!found)
+            int slot = _index.Find(key, out _);
+            if (slot < 0)
                 return false;
-            CacheEntry current = _entries[slot]!;
+            CacheEntry current = _index[slot];
             if (!graph.IsDependencyCurrent(current.Payload.Dependencies)
                 || !IsWorldCurrent(current.Payload))
             {
@@ -319,7 +298,7 @@ internal sealed partial class NavigationAStarPayloadCache
             ReleasePayloadReservationUnderLock(reservation);
             reservation = default;
             lease = Checkout(current);
-            Touch(slot);
+            _index.Touch(slot);
             return true;
         }
     }
@@ -461,10 +440,10 @@ internal sealed partial class NavigationAStarPayloadCache
                 return false;
             long otherReservations =
                 _reservedPayloadBytes - reservation.MaximumBytes;
-            FindSlot(payload.Key, out int slot, out bool found);
-            if (found)
+            int slot = _index.Find(payload.Key, out int hash);
+            if (slot >= 0)
             {
-                CacheEntry current = _entries[slot]!;
+                CacheEntry current = _index[slot];
                 if (graph.IsDependencyCurrent(current.Payload.Dependencies)
                     && IsWorldCurrent(current.Payload))
                 {
@@ -478,29 +457,24 @@ internal sealed partial class NavigationAStarPayloadCache
                     ReleasePayloadReservationUnderLock(reservation);
                     reservation = default;
                     lease = Checkout(current);
-                    Touch(slot);
+                    _index.Touch(slot);
                     return true;
                 }
                 RemoveAt(slot);
             }
 
-            if (_maximumEntries == 0 || retainedBytes > _maximumReusableBytes)
+            if (_index.Capacity == 0 || retainedBytes > _maximumReusableBytes)
             {
                 lease = CheckoutDetached(payload, retainedBytes, ref reservation);
                 return true;
             }
 
-            while (_count >= _maximumEntries
+            while (_index.Count >= _index.Capacity
                 || retainedBytes > _maximumReusableBytes - _cachedBytes)
-                RemoveAt(_leastRecent);
+                RemoveAt(_index.LeastRecent);
 
-            FindSlot(payload.Key, out slot, out found);
             var entry = new CacheEntry(payload, isCached: true);
-            _states[slot] = 1;
-            _keys[slot] = payload.Key;
-            _entries[slot] = entry;
-            LinkMostRecent(slot);
-            _count++;
+            _index.Add(entry, hash);
             _cachedBytes = checked(_cachedBytes + retainedBytes);
             ReleasePayloadReservationUnderLock(reservation);
             reservation = default;
@@ -572,8 +546,8 @@ internal sealed partial class NavigationAStarPayloadCache
         ChronicleGuard.ThrowIfNull(payload, nameof(payload));
         lock (_sync)
         {
-            FindSlot(payload.Key, out int slot, out bool found);
-            if (found && ReferenceEquals(_entries[slot]!.Payload, payload))
+            int slot = _index.Find(payload.Key, out _);
+            if (slot >= 0 && ReferenceEquals(_index[slot].Payload, payload))
                 RemoveAt(slot);
         }
     }
@@ -670,82 +644,13 @@ internal sealed partial class NavigationAStarPayloadCache
         _freeReservationSlots = slot;
     }
 
-    private void FindSlot(
-        NavigationAStarPayloadKey key,
-        out int slot,
-        out bool found)
-    {
-        slot = key.GetHashCode() & _mask;
-        int firstRemoved = -1;
-        for (int probe = 0; probe < _states.Length; probe++)
-        {
-            byte state = _states[slot];
-            if (state == 0)
-            {
-                found = false;
-                if (firstRemoved >= 0)
-                    slot = firstRemoved;
-                return;
-            }
-            if (state == 1 && _keys[slot].Equals(key))
-            {
-                found = true;
-                return;
-            }
-            if (state == 2 && firstRemoved < 0)
-                firstRemoved = slot;
-            slot = (slot + 1) & _mask;
-        }
-        found = false;
-        slot = firstRemoved;
-    }
-
-    private void Touch(int slot)
-    {
-        if (_mostRecent == slot)
-            return;
-        Unlink(slot);
-        LinkMostRecent(slot);
-    }
-
-    private void LinkMostRecent(int slot)
-    {
-        _previous[slot] = _mostRecent;
-        _next[slot] = -1;
-        if (_mostRecent >= 0)
-            _next[_mostRecent] = slot;
-        else
-            _leastRecent = slot;
-        _mostRecent = slot;
-    }
-
-    private void Unlink(int slot)
-    {
-        int previous = _previous[slot];
-        int next = _next[slot];
-        if (previous >= 0)
-            _next[previous] = next;
-        else
-            _leastRecent = next;
-        if (next >= 0)
-            _previous[next] = previous;
-        else
-            _mostRecent = previous;
-        _previous[slot] = -1;
-        _next[slot] = -1;
-    }
-
     private void RemoveAt(int slot)
     {
-        CacheEntry entry = _entries[slot]!;
+        CacheEntry entry = _index[slot];
         _cachedBytes = checked(_cachedBytes - entry.Payload.RetainedBytes);
         entry.IsCached = false;
         if (entry.LeaseCount != 0)
             _detachedBytes = checked(_detachedBytes + entry.Payload.RetainedBytes);
-        Unlink(slot);
-        _keys[slot] = default;
-        _entries[slot] = null;
-        _states[slot] = 2;
-        _count--;
+        _index.Remove(slot);
     }
 }

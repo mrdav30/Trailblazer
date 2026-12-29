@@ -462,6 +462,29 @@ one unit. A complete field can help on a small map, but filling a large
 map can exhaust the query budget. Planar Flow follows a selected route
 and has [different sharing rules](#planar-scheduling-rules).
 
+### Reusing a route on the next trip
+
+Dispose each lease when its walker finishes. A worker can repeat the
+same depot run hundreds of frames later and still find the route in
+the spatial cache. Each checkout gets its own progress and checks that
+the route and endpoints are still valid.
+
+Count the **distinct orders between trips**. A* needs the same query
+and resolved endpoints. The return journey is a separate order.
+A Flow field can serve several starts within its coverage, but moving
+the destination even within one cell can require a new field.
+A busy chase can displace a depot route in a few frames.
+
+`NavigationQueryLimits.Default` allows 128 reusable entries per spatial
+algorithm, up to 16 MiB for A* and 32 MiB for Flow. When a new result
+needs room, the cache evicts the least recently used entries first.
+Eviction alone leaves an outstanding lease usable. A
+[world change](#stale-requests-and-reset) can invalidate it.
+
+Set `maxAStarCacheEntries` or `maxFlowCacheEntries` to zero when
+constructing the limits to disable retention for that algorithm.
+Eligible Scheduled requests can still share a build in the same cohort.
+
 ### Shared frame allowances
 
 `NavigationSchedulingSettings` separates shared per-frame counted-work

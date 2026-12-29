@@ -11,7 +11,7 @@ namespace Trailblazer.Pathing;
 internal sealed partial class NavigationAStarPayloadCache
 {
     /// <summary>Stores one cached A* payload and its lease accounting.</summary>
-    internal sealed class CacheEntry
+    internal sealed class CacheEntry : INavigationPayloadEntry<NavigationAStarPayloadKey>
     {
         internal CacheEntry(NavigationAStarPayload payload, bool isCached)
         {
@@ -20,6 +20,8 @@ internal sealed partial class NavigationAStarPayloadCache
         }
 
         internal NavigationAStarPayload Payload { get; }
+
+        public bool Matches(in NavigationAStarPayloadKey key) => Payload.Key.Equals(key);
 
         internal int LeaseCount { get; set; }
 

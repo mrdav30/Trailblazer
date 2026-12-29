@@ -943,55 +943,111 @@ public sealed class NavigationSearchContractTests
     }
 
     [Fact]
-    public void FlowCache_ShouldReuseATombstoneAfterEveryTableSlotWasVisited()
+    public void AStarCache_BytePressureShouldEvictTheOldestCollidingKeyAndKeepItsLease()
     {
-        using NavigationFlowFieldCacheTestHarness.LineFixture fixture =
-            NavigationFlowFieldCacheTestHarness.CreateLine(extraIntegrationCost: Fixed64.One);
-        NavigationFlowFieldPayload first = fixture.Far;
-        NavigationFlowFieldPayload? second = null;
-        NavigationFlowFieldPayload? probe = null;
-        int firstBucket = first.Key.GetHashCode() & 1;
-        for (int expansion = 1; expansion < 64; expansion++)
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.One);
+        var query = WithAlgorithm(fixture.FarQuery, PathAlgorithm.AStar);
+        var first = AStarPayload(fixture, query);
+        var second = AStarPayload(fixture, CollidingQuery(query, 1));
+        var third = AStarPayload(fixture, CollidingQuery(query, 2));
+        var fourth = AStarPayload(fixture, CollidingQuery(query, 3));
+        long bytes = first.RetainedBytes;
+        var cache = new NavigationAStarPayloadCache(fixture.World, maxEntries: 4,
+            maxReusableBytes: 3 * bytes, maxSinglePayloadBytes: bytes,
+            maxActivePayloadBytes: 2 * bytes, maxActiveLeases: 2);
+
+        Publish(cache, fixture.Store, first).Dispose();
+        using (var held = Publish(cache, fixture.Store, second))
         {
-            NavigationFlowFieldPayload candidate =
-                NavigationFlowFieldCacheTestHarness.CloneWithExpandedNodeBudget(
-                    fixture.Far,
-                    fixture.FarQuery,
-                    expansion);
-            if ((candidate.Key.GetHashCode() & 1) != firstBucket && second == null)
-                second = candidate;
-            else if (!candidate.Key.Equals(first.Key)
-                && (second == null || !candidate.Key.Equals(second.Key)))
-                probe = candidate;
-            if (second != null && probe != null)
-                break;
+            Publish(cache, fixture.Store, third).Dispose();
+            // Touch the first entry so the middle of the collision chain becomes the victim.
+            CheckHit(first);
+            Publish(cache, fixture.Store, fourth).Dispose();
+
+            Assert.False(cache.TryCheckoutReserved(second.Key, fixture.Graph, bytes, out _));
+            Assert.Same(second, held.Payload);
+            Assert.Equal(bytes, cache.DetachedBytes);
+            Assert.Equal(3 * bytes, cache.CachedBytes);
+            CheckHit(third);
+            CheckHit(first);
+            CheckHit(fourth);
         }
-        second.Should().NotBeNull("a one-bit table bucket must have an opposite-key hash");
-        probe.Should().NotBeNull("a third exact key is needed to prove tombstone reuse");
-        using NavigationFlowFieldPayloadCache cache = CreateCache(fixture, first);
-        Publish(cache, fixture, first).Dispose();
-        Publish(cache, fixture, second!).Dispose();
+        Assert.Equal(0, cache.DetachedBytes);
+        Assert.Equal(0, cache.LeasedBytes);
 
-        cache.TryCheckout(
-                fixture.Store,
-                fixture.Store.Current,
-                probe!.Key,
-                fixture.FarOrigin,
-                out _,
-                out _)
-            .Should().Be(NavigationFlowFieldStatus.Pending);
-        Publish(cache, fixture, probe).Dispose();
+        void CheckHit(NavigationAStarPayload expected)
+        {
+            Assert.True(cache.TryCheckoutReserved(expected.Key, fixture.Graph, bytes, out var lease));
+            using (lease)
+                Assert.Same(expected, lease.Payload);
+        }
+    }
 
-        cache.Count.Should().Be(1);
-        cache.TryCheckout(
-                fixture.Store,
-                fixture.Store.Current,
-                probe.Key,
-                fixture.FarOrigin,
-                out NavigationFlowFieldPayloadLease lease,
-                out _)
-            .Should().Be(NavigationFlowFieldStatus.Success);
-        lease.Dispose();
+    [Fact]
+    public void FlowCache_PromotingAMiddlePrefixShouldEvictOnlyTheOldestCollidingKey()
+    {
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.One);
+        var oldest = CollidingField(1);
+        var newest = CollidingField(2);
+        long nearBytes = fixture.Near.RetainedBytes;
+        long farBytes = fixture.Far.RetainedBytes;
+        using var cache = new NavigationFlowFieldPayloadCache(fixture.World, maxEntries: 3,
+            maxReusableBytes: nearBytes + 2 * farBytes, maxSinglePayloadBytes: farBytes,
+            maxActivePayloadBytes: nearBytes + 2 * farBytes, maxActiveLeases: 3,
+            guideMapCapacity: 0, immediateRayWorkspace: NavigationFlowFieldCacheTestHarness.CreateImmediateRayWorkspace());
+
+        using (var evicted = Publish(cache, fixture, oldest))
+        using (var replaced = Publish(cache, fixture, fixture.Near, fixture.NearOrigin))
+        {
+            Publish(cache, fixture, newest).Dispose();
+            Publish(cache, fixture, fixture.Far).Dispose();
+
+            Assert.Equal(2, cache.Count);
+            Assert.Equal(2 * farBytes, cache.CachedBytes);
+            Assert.Equal(nearBytes + farBytes, cache.DetachedBytes);
+            Assert.Equal(NavigationFlowFieldStatus.Success, evicted.TryGetPayload(out var original));
+            Assert.Same(oldest, original);
+            Assert.Equal(NavigationFlowFieldStatus.Success, replaced.TryGetPayload(out var smaller));
+            Assert.Same(fixture.Near, smaller);
+            Assert.Equal(NavigationFlowFieldStatus.Pending, cache.TryCheckout(
+                fixture.Store, fixture.Graph, oldest.Key, fixture.FarOrigin, out _, out _));
+            foreach (var expected in new[] { newest, fixture.Far })
+            {
+                Assert.Equal(NavigationFlowFieldStatus.Success, cache.TryCheckout(
+                    fixture.Store, fixture.Graph, expected.Key, fixture.FarOrigin, out var lease, out var proof));
+                using (lease)
+                    Assert.Same(expected, proof);
+            }
+        }
+        Assert.Equal(0, cache.DetachedBytes);
+        Assert.Equal(0, cache.LeasedBytes);
+
+        NavigationFlowFieldPayload CollidingField(int id) => NavigationFlowFieldCacheTestHarness.Clone(
+            fixture.Far, new NavigationFlowFieldPayloadKey(CollidingQuery(fixture.FarQuery, id),
+                fixture.Far.Key.DestinationAddress, TraversalMedium.Solid, TraversalMedia.Solid));
+    }
+
+    [Fact]
+    public void FlowCache_ShouldKeepOnlyTheNewestKeyDuringSingleEntryChurn()
+    {
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.One);
+        using var cache = CreateCache(fixture, fixture.Far);
+        var previous = fixture.Far;
+        Publish(cache, fixture, previous).Dispose();
+        for (int i = 1; i <= 64; i++)
+        {
+            var next = NavigationFlowFieldCacheTestHarness.CloneWithExpandedNodeBudget(
+                fixture.Far, fixture.FarQuery, i);
+            Publish(cache, fixture, next).Dispose();
+            Assert.Equal(1, cache.Count);
+            Assert.Equal(NavigationFlowFieldStatus.Pending, cache.TryCheckout(
+                fixture.Store, fixture.Graph, previous.Key, fixture.FarOrigin, out _, out _));
+            Assert.Equal(NavigationFlowFieldStatus.Success, cache.TryCheckout(
+                fixture.Store, fixture.Graph, next.Key, fixture.FarOrigin, out var lease, out var proof));
+            using (lease)
+                Assert.Same(next, proof);
+            previous = next;
+        }
     }
 
     [Fact]
@@ -1725,7 +1781,8 @@ public sealed class NavigationSearchContractTests
     private static NavigationFlowFieldPayloadLease Publish(
         NavigationFlowFieldPayloadCache cache,
         NavigationFlowFieldCacheTestHarness.LineFixture fixture,
-        NavigationFlowFieldPayload payload)
+        NavigationFlowFieldPayload payload,
+        NavigationCellAddress? origin = null)
     {
         cache.TryReservePayload(
                 payload.RetainedBytes,
@@ -1734,7 +1791,7 @@ public sealed class NavigationSearchContractTests
         cache.TryPublishOrPromote(
                 fixture.Store,
                 payload,
-                fixture.FarOrigin,
+                origin ?? fixture.FarOrigin,
                 ref reservation,
                 out NavigationFlowFieldPayloadLease lease)
             .Should().Be(NavigationFlowFieldStatus.Success);
@@ -1808,6 +1865,18 @@ public sealed class NavigationSearchContractTests
         fixture.Far.Dependencies,
         worldChangeSequence: null,
         NavigationSurfaceAStarStatus.Success);
+
+    private static PathQuery CollidingQuery(PathQuery query, int id)
+    {
+        // Strict endpoints ignore the search distance for placement but include it in key equality.
+        // Matching halves of the raw Fixed64 cancel in Int64.GetHashCode, just like zero.
+        var distance = Fixed64.FromRaw(((long)id << 32) | (uint)id);
+        var end = new NavigationEndpoint(query.End.Position, query.End.MapId, EndpointResolutionPolicy.Strict, distance);
+        Assert.NotEqual(query.End, end);
+        Assert.Equal(query.End.GetHashCode(), end.GetHashCode());
+        return new PathQuery(query.Start, end, query.Agent, query.AreaPolicy, query.Traversal,
+            query.Algorithm, query.Budget, query.AllowTransitions, query.FlowField);
+    }
 
     private static PathQuery WithAlgorithm(PathQuery query, PathAlgorithm algorithm) => new(
         query.Start,

@@ -24,22 +24,13 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     private readonly object _sync = new();
     private readonly GridWorld _world;
-    private readonly NavigationFlowFieldPayloadKey[] _keys;
-    private readonly CacheEntry?[] _entries;
-    private readonly byte[] _states;
-    private readonly int[] _previous;
-    private readonly int[] _next;
+    private readonly NavigationPayloadIndex<NavigationFlowFieldPayloadKey, CacheEntry> _index;
     private readonly LeaseSlot[] _leaseSlots;
     private readonly int[] _freeLeaseSlots;
-    private readonly int _mask;
-    private readonly int _maximumEntries;
     private readonly long _maximumReusableBytes;
     private readonly long _maximumSinglePayloadBytes;
     private readonly long _maximumActivePayloadBytes;
     private int _freeLeaseCount;
-    private int _leastRecent = -1;
-    private int _mostRecent = -1;
-    private int _count;
     private int _activeLeaseCount;
     private int _reservedLeaseCount;
     private long _cachedBytes;
@@ -78,18 +69,8 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             nameof(maxSinglePayloadBytes),
             "A single payload cannot exceed the complete active-payload byte ceiling.");
 
-        int tableSize = 1;
-        int required = checked(Math.Max(1, maxEntries * 2));
-        while (tableSize < required)
-            tableSize = checked(tableSize * 2);
         _world = world;
-        _keys = new NavigationFlowFieldPayloadKey[tableSize];
-        _entries = new CacheEntry[tableSize];
-        _states = new byte[tableSize];
-        _previous = new int[tableSize];
-        _next = new int[tableSize];
-        Array.Fill(_previous, -1);
-        Array.Fill(_next, -1);
+        _index = new NavigationPayloadIndex<NavigationFlowFieldPayloadKey, CacheEntry>(maxEntries);
         _leaseSlots = maxActiveLeases == 0
             ? Array.Empty<LeaseSlot>()
             : new LeaseSlot[maxActiveLeases];
@@ -107,8 +88,6 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         _freeGuideCount = _freeGuides.Length;
         _guideMapCapacity = guideMapCapacity;
         _immediateRayWorkspace = immediateRayWorkspace;
-        _mask = tableSize - 1;
-        _maximumEntries = maxEntries;
         _maximumReusableBytes = maxReusableBytes;
         _maximumSinglePayloadBytes = maxSinglePayloadBytes;
         _maximumActivePayloadBytes = maxActivePayloadBytes;
@@ -116,7 +95,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     internal int Count
     {
-        get { lock (_sync) return _count; }
+        get { lock (_sync) return _index.Count; }
     }
 
     internal NavigationImmediateRayWorkspace ImmediateRayWorkspace =>
@@ -328,10 +307,10 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         {
             if (_disposed)
                 return NavigationFlowFieldStatus.Stale;
-            FindSlot(key, out int slot, out bool found);
-            if (!found)
+            int slot = _index.Find(key, out _);
+            if (slot < 0)
                 return NavigationFlowFieldStatus.Pending;
-            CacheEntry entry = _entries[slot]!;
+            CacheEntry entry = _index[slot];
             NavigationWorldGraph graph = store.Current;
             if (!IsPayloadCurrent(graph, entry.Payload))
             {
@@ -356,12 +335,12 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             {
                 if (!TryCheckout(entry, out lease))
                     return NavigationFlowFieldStatus.CapacityExceeded;
-                Touch(slot);
+                _index.Touch(slot);
             }
             else if (status is NavigationFlowFieldStatus.NoPath
                 or NavigationFlowFieldStatus.CostOverflow)
             {
-                Touch(slot);
+                _index.Touch(slot);
             }
         }
         if (status != NavigationFlowFieldStatus.Pending)
@@ -506,10 +485,10 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         bool current;
         lock (_sync)
         {
-            FindSlot(proof.Key, out int slot, out bool found);
+            int slot = _index.Find(proof.Key, out _);
             current = !_disposed
-                && found
-                && ReferenceEquals(_entries[slot]!.Payload, proof)
+                && slot >= 0
+                && ReferenceEquals(_index[slot].Payload, proof)
                 && IsPayloadCurrent(store.Current, proof)
                 && ClassifyCoverage(proof, requiredOrigin) == expectedStatus;
         }
@@ -544,60 +523,30 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             if (!IsPayloadCurrent(graph, payload))
                 return NavigationFlowFieldStatus.Stale;
 
-            FindSlot(payload.Key, out int currentSlot, out bool found);
-            if (found
-                && !IsPayloadCurrent(graph, _entries[currentSlot]!.Payload))
+            int currentSlot = _index.Find(payload.Key, out int hash);
+            if (currentSlot >= 0
+                && !IsPayloadCurrent(graph, _index[currentSlot].Payload))
             {
                 RemoveAt(currentSlot, invalidate: true);
-                found = false;
+                currentSlot = -1;
             }
 
             status = ClassifyCoverage(payload, requiredOrigin);
 
-            CacheEntry? incumbent = found ? _entries[currentSlot] : null;
-            if (incumbent != null)
+            CacheEntry? incumbent = currentSlot >= 0 ? _index[currentSlot] : null;
+            if (incumbent != null && ComparePrefixes(incumbent.Payload, payload) != PrefixRelation.CandidateLonger)
             {
-                PrefixRelation relation = ComparePrefixes(incumbent.Payload, payload);
-                if (relation is PrefixRelation.Equal or PrefixRelation.ExistingLonger)
-                {
-                    canonical = incumbent.Payload;
-                    status = ClassifyCoverage(canonical, requiredOrigin);
-                    if (!TryFinishExisting(
-                            currentSlot,
-                            incumbent,
-                            status,
-                            reservationSlot,
-                            ref reservation,
-                            out lease))
-                    {
-                        return NavigationFlowFieldStatus.CapacityExceeded;
-                    }
-                }
-                else
-                {
-                    canonical = payload;
-                    PublishCandidate(
-                        payload,
-                        status,
-                        currentSlot,
-                        incumbent,
-                        reservationSlot,
-                        ref reservation,
-                        out lease);
-                    AcquisitionDiagnostics.RecordPromotion();
-                }
+                canonical = incumbent.Payload;
+                status = ClassifyCoverage(canonical, requiredOrigin);
+                if (!TryFinishExisting(currentSlot, incumbent, status, reservationSlot, ref reservation, out lease))
+                    return NavigationFlowFieldStatus.CapacityExceeded;
             }
             else
             {
                 canonical = payload;
-                PublishCandidate(
-                    payload,
-                    status,
-                    currentSlot: -1,
-                    incumbent: null,
-                    reservationSlot,
-                    ref reservation,
-                    out lease);
+                PublishCandidate(payload, status, currentSlot, hash, reservationSlot, ref reservation, out lease);
+                if (incumbent != null)
+                    AcquisitionDiagnostics.RecordPromotion();
             }
         }
 
@@ -790,7 +739,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             ReleaseReservationSlot(reservationSlot);
             reservation = default;
         }
-        Touch(currentSlot);
+        _index.Touch(currentSlot);
         return true;
     }
 
@@ -798,13 +747,13 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         NavigationFlowFieldPayload payload,
         NavigationFlowFieldStatus status,
         int currentSlot,
-        CacheEntry? incumbent,
+        int hash,
         int reservationSlot,
         ref NavigationFlowFieldReservation reservation,
         out NavigationFlowFieldPayloadLease lease)
     {
         lease = default;
-        bool reusable = _maximumEntries > 0
+        bool reusable = _index.Capacity > 0
             && payload.RetainedBytes <= _maximumReusableBytes;
         if (!reusable && status != NavigationFlowFieldStatus.Success)
         {
@@ -816,11 +765,13 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         CacheEntry candidate;
         if (reusable)
         {
-            EvictFor(payload.RetainedBytes, currentSlot);
-            if (incumbent != null)
+            if (currentSlot >= 0)
                 RemoveAt(currentSlot, invalidate: false);
+            while (_index.Count >= _index.Capacity || payload.RetainedBytes > _maximumReusableBytes - _cachedBytes)
+                RemoveAt(_index.LeastRecent, invalidate: false);
             candidate = new CacheEntry(payload, isCached: true);
-            Insert(candidate);
+            _index.Add(candidate, hash);
+            _cachedBytes = checked(_cachedBytes + payload.RetainedBytes);
         }
         else
         {
@@ -947,37 +898,6 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         return NavigationFlowFieldStatus.Stale;
     }
 
-    private void EvictFor(long candidateBytes, int replacedSlot)
-    {
-        int prospectiveCount = _count + (replacedSlot >= 0 ? 0 : 1);
-        long prospectiveBytes = checked(
-            _cachedBytes
-            - (replacedSlot >= 0 ? _entries[replacedSlot]!.Payload.RetainedBytes : 0)
-            + candidateBytes);
-        while (prospectiveCount > _maximumEntries
-            || prospectiveBytes > _maximumReusableBytes)
-        {
-            int eviction = _leastRecent;
-            if (eviction == replacedSlot)
-                eviction = _next[eviction];
-            long bytes = _entries[eviction]!.Payload.RetainedBytes;
-            RemoveAt(eviction, invalidate: false);
-            prospectiveCount--;
-            prospectiveBytes -= bytes;
-        }
-    }
-
-    private void Insert(CacheEntry entry)
-    {
-        FindSlot(entry.Payload.Key, out int slot, out _);
-        _states[slot] = 1;
-        _keys[slot] = entry.Payload.Key;
-        _entries[slot] = entry;
-        LinkMostRecent(slot);
-        _count++;
-        _cachedBytes = checked(_cachedBytes + entry.Payload.RetainedBytes);
-    }
-
     private bool TryIssueLeaseSlot(out int slot, out ulong generation)
     {
         if (_freeLeaseCount > 0)
@@ -1042,8 +962,8 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
     {
         lock (_sync)
         {
-            FindSlot(payload.Key, out int slot, out bool found);
-            if (found && ReferenceEquals(_entries[slot]!.Payload, payload))
+            int slot = _index.Find(payload.Key, out _);
+            if (slot >= 0 && ReferenceEquals(_index[slot].Payload, payload))
                 RemoveAt(slot, invalidate: true);
             for (int i = 0; i < _leaseSlots.Length; i++)
             {
@@ -1061,9 +981,8 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     private void ResetUnderLock()
     {
-        while (_leastRecent >= 0)
-            RemoveAt(_leastRecent, invalidate: true);
-        Array.Clear(_states, 0, _states.Length);
+        while (_index.LeastRecent >= 0)
+            RemoveAt(_index.LeastRecent, invalidate: true);
         for (int i = 0; i < _leaseSlots.Length; i++)
         {
             ref LeaseSlot leaseSlot = ref _leaseSlots[i];
@@ -1081,87 +1000,18 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         }
     }
 
-    private void FindSlot(
-        NavigationFlowFieldPayloadKey key,
-        out int slot,
-        out bool found)
-    {
-        slot = key.GetHashCode() & _mask;
-        int firstRemoved = -1;
-        for (int probe = 0; probe < _states.Length; probe++)
-        {
-            byte state = _states[slot];
-            if (state == 0)
-            {
-                found = false;
-                if (firstRemoved >= 0)
-                    slot = firstRemoved;
-                return;
-            }
-            if (state == 1 && _keys[slot].Equals(key))
-            {
-                found = true;
-                return;
-            }
-            if (state == 2 && firstRemoved < 0)
-                firstRemoved = slot;
-            slot = (slot + 1) & _mask;
-        }
-        found = false;
-        slot = firstRemoved;
-    }
-
-    private void Touch(int slot)
-    {
-        if (_mostRecent == slot)
-            return;
-        Unlink(slot);
-        LinkMostRecent(slot);
-    }
-
-    private void LinkMostRecent(int slot)
-    {
-        _previous[slot] = _mostRecent;
-        _next[slot] = -1;
-        if (_mostRecent >= 0)
-            _next[_mostRecent] = slot;
-        else
-            _leastRecent = slot;
-        _mostRecent = slot;
-    }
-
-    private void Unlink(int slot)
-    {
-        int previous = _previous[slot];
-        int next = _next[slot];
-        if (previous >= 0)
-            _next[previous] = next;
-        else
-            _leastRecent = next;
-        if (next >= 0)
-            _previous[next] = previous;
-        else
-            _mostRecent = previous;
-        _previous[slot] = -1;
-        _next[slot] = -1;
-    }
-
     private void RemoveAt(int slot, bool invalidate)
     {
-        CacheEntry entry = _entries[slot]!;
+        CacheEntry entry = _index[slot];
         _cachedBytes = checked(_cachedBytes - entry.Payload.RetainedBytes);
         entry.IsCached = false;
         entry.IsInvalidated = entry.IsInvalidated || invalidate;
         if (entry.LeaseCount != 0)
             _detachedBytes = checked(_detachedBytes + entry.Payload.RetainedBytes);
-        Unlink(slot);
-        _keys[slot] = default;
-        _entries[slot] = null;
-        _states[slot] = 2;
-        _count--;
+        _index.Remove(slot);
     }
 
-    private sealed class CacheEntry
+    private sealed class CacheEntry : INavigationPayloadEntry<NavigationFlowFieldPayloadKey>
     {
         internal CacheEntry(NavigationFlowFieldPayload payload, bool isCached)
         {
@@ -1170,6 +1020,9 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         }
 
         internal NavigationFlowFieldPayload Payload { get; }
+
+        public bool Matches(in NavigationFlowFieldPayloadKey key) => Payload.Key.Equals(key);
+
         internal int LeaseCount { get; set; }
         internal bool IsCached { get; set; }
         internal bool IsInvalidated { get; set; }

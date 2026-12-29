@@ -2297,7 +2297,7 @@ public sealed partial class NavigationSurfaceAStarTests
                     candidate.RetainedBytes,
                     out NavigationAStarPayloadLease current)
                 .Should().BeTrue(
-                    "bounded tombstone churn must retain the newest canonical payload");
+                    "single-entry churn must retain the newest canonical payload");
             current.Dispose();
         }
         churn.ActiveLeaseCount.Should().Be(0);

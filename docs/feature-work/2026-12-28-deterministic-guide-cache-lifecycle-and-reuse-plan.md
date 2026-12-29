@@ -1,9 +1,9 @@
 # Deterministic Guide Cache Lifecycle and Reuse
 
-**[C1 complete](#c1--follow-a-route-from-admission-to-last-use).**
-Review [lookup cost](#c2--keep-lookups-bounded-under-churn) and
-[eviction](#c3--decide-what-earns-cache-space) together before trying
-joins. Finish this plan before
+**C1–C3 complete.** Keep [the shared lookup mechanics](#c2--keep-lookups-bounded-under-churn)
+and [existing eviction policy](#c3--decide-what-earns-cache-space).
+Review the findings before [testing nearby joins](#c4--join-a-nearby-a-route).
+Finish this plan before
 [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
 A worker already knows the way home through a gate. A second worker
@@ -291,70 +291,178 @@ per layout retained their movement hashes, arrival frames and work counts.
   openings (Z = 5 and 6). Run each with and without an extra request
   queued before submission (zero-based actor 7 and 63 respectively).
 
-Keep those behavioral controls for C2 and C3. Remeasure time and bytes
-on the integrated stack. The [grid change buffer](../MIGRATION.md#rebuild-with-gridforge-layouts)
-and scan layout affect setup costs independently of guide retention.
+C2 and C3 repeated these controls on the integrated stack. Hold the
+[grid change buffer](../MIGRATION.md#rebuild-with-gridforge-layouts)
+and scan layout fixed when comparing cache setup costs.
 
 ## C2 — Keep lookups bounded under churn
 
-Use the [moving target](#repeat-the-same-orders) to age the tables.
-Compare with a clean table holding the same final keys. Count slots
-inside each lookup. `NavigationAcquisitionDiagnostics.LookupProbes`
-counts graph work and cannot answer this question. Keep admissions
-and eviction order fixed so a different hit rate cannot mask the cost.
+**Use [one fixed-capacity index](../../src/Trailblazer/Pathing/Search/NavigationPayloadIndex.cs)
+per spatial cache.** The old tables had two independent problems. The
+[moving target](#repeat-the-same-orders) used only five starting buckets
+in each table. Separately, enough evictions could leave no never-used
+bucket to end a miss. Changing the hash distribution alone made this
+second problem easier to trigger.
 
-Both spatial tables use linear probing. Removing an entry leaves a marker
-so lookup can reach colliding keys. A miss can visit every slot if no
-never-used slot remains. With the [default limits](../../src/Trailblazer/Pathing/Query/NavigationQueryLimits.cs)
-of 128 entries per cache, each table has 256 slots. The timing impact
-of visiting them all is still unmeasured.
+The index mixes the hash before choosing a bucket. Each bucket links
+only live slots. Compare full hashes first, then the exact key on the
+payload. Even identical hashes visit at most the live count. Once the
+cache checks for an incumbent, insertion uses that hash directly. A
+known victim unlinks from both the bucket and recency order without a
+search. No entry moves or migration buffer is needed. A lease or pin
+owns its entry independently of slot reuse.
 
-1. Hold live size constant and rotate distinct keys through many cache
-   capacities. Compare clean and aged tables with the same live keys.
-   Test clustered hashes, wraparound, repeated keys, zero and one entry,
-   byte pressure, stale replacement and a held evicted result.
-2. Count probes per hit, miss, insertion and removal. Record removed and
-   empty slots, lock duration and worst containing frame. Pool growth and
-   payload construction need separate controls.
-3. Compare targeted deletion repair, bounded rebuilding and suitable
-   SwiftCollections storage against the current tables. Check stable entry
-   references, LRU links, source pins and exact eviction order after moves.
-   Include scratch bytes, peak old-plus-new storage and migration work.
-   Keep shared mechanics only where both owners benefit.
+### Reproduce lookup pressure
 
-A change must preserve the lookup result, dependency checks, charges and
-order through collisions, cancellation, reset and disposal. Keep the
-current tables if the maintenance cost outweighs the measured savings.
+Compare `1836dbf1` with C2 on the same [source pins](../../.github/workflows/build-and-test.yml)
+including Gravitas `8948e50b`. Use C1's gate, 128 entries, dispose after
+each request. Reconstruct visits from the populated tables outside timing.
+`LookupProbes` measures graph work. Old counts include the terminating
+slot. New counts are candidates **after one bucket read**.
+
+| Lookup | A* old → new mean | Flow old → new mean | Worst old → new, A* / Flow |
+| --- | ---: | ---: | ---: |
+| Last 128 moving targets, hits | 48.39 → 1.11 | 31.42 → 1.11 | 128 → 2 / 96 → 2 |
+| Clean misses | 6.81 → 0.52 | 6.56 → 0.45 | 13 → 3 / 15 → 4 |
+| Aged misses | 256 → 0.52 | 256 → 0.45 | 256 → 3 / 256 → 4 |
+| Aged hits | 3.14 → 1.21 | 3.13 → 1.29 | 11 → 3 / 13 → 4 |
+
+For the clean control, offset (16, 5) by raw X/Z units
+`1 + ((i * k) & 0x3fffffff)` with 64-bit products and k = 83119279 /
+2654435761. Insert i = 0…127. Look up those hits and i = 128…255
+misses. For the aged table first insert 2,048 offsets
+`(9*i*i + 13, 2000000 + 41*i)` from i = 0. That left 128 removed
+markers and zero empty slots in each old table. C2 made clean and
+aged visits identical.
+
+### Alternatives and total cost
+
+- Replay 3,072 distinct clean offsets while keeping the newest 128.
+  Modeling linear probing with the mixed hashes, shifting keys back
+  on deletion moved 2,849 A* / 2,775 Flow entries. Rebuilding in
+  recency order at 64 markers moved 4,191 each, up to 127 at once.
+  Leaving markers instead reached 256 visits per miss. The live
+  chains averaged 0.51 / 0.49 candidates on insertion misses, at most four.
+- On Windows x64 .NET 10 Release the new index allocated 5,224 B per
+  algorithm, including recency. For the same keys and prebuilt entry
+  references, `SwiftDictionary` at 256 slots allocated 79,992 / 59,512 B
+  before recency. Starting at 128 grew to 512 during rotation.
+  `Dictionary` at 128 allocated 41,528 / 31,048 B before recency.
+  Both would duplicate the 296 / 216 B keys.
+- The [grid layout controls](#grid-layout-migration-control) matched
+  on all four layouts. Default setup allocated **129,672 B less**
+  per world in all 12 gate trips, with unchanged submission and frame
+  allocations. C1's 11,904 direct calls per environment matched on
+  Windows and Linux (WSL) in Release and ReleaseLean.
+
+### What a caller saves
+
+Measure the actual lookup under its uncontended lock using prebuilt
+keys. Run 8,192 checks per sample, two warmups then seven timed samples,
+on one logical CPU with tiering and concurrent GC off. Run baseline,
+candidate, candidate, baseline. Ranges span the two process medians in
+thread cycles **per check**, including lock and delegate overhead.
+All allocated zero bytes.
+
+| Lookup | A* before → after | Flow before → after |
+| --- | ---: | ---: |
+| Moving hits | 8,535–8,722 → 662–716 | 1,505–1,528 → 418–455 |
+| Aged misses | 23,768–23,922 → 353–366 | 7,712–7,984 → 240–243 |
+
+For full warm requests, load each build separately in the same process.
+Alternate batches of 1,024 requests on one thread. Reverse load order in
+a second launch. Discard four warmup pairs per launch, leaving 40 pairs.
+Include endpoint admission, Scheduled pumping, first step or sample and
+disposal. At 128 entries, cycle through the last 128 moving targets.
+All requests hit. Repeat after the concurrent upstream tests finish.
+The table gives median paired changes in thread cycles for the latter run.
+
+| Algorithm | Immediate | Scheduled | Worst observed Scheduled frame |
+| --- | ---: | ---: | ---: |
+| A* | −25.7% | −20.6% | 0.41 → 0.54 ms |
+| Flow | −4.5% | −3.3% | 8.87 → 8.12 ms |
+
+Under concurrent load, savings were 26.5% / 21.7% for A* and
+5.0% / 3.5% for Flow. The worst Scheduled frames moved in opposite
+directions (46.15 → 14.59 ms and 13.21 → 18.45 ms). Maxima include
+preemption. Do not infer lower worst-case latency. Warm allocations
+stayed at 0 B Immediate and 360 B Scheduled per request. The 3,072
+fresh searches also matched work, results and allocation. Their total
+cycle changes ranged from −3.9% to +1.3% across modes under load.
+
+On the small circuit a separate-process comparison put Scheduled Flow
+up 5.9% at 128 entries. Alternating builds reduced that to 1.2%.
+Repeat with two copies of each build, rotating execution order each
+round, reversing load order between launches. Across 64 measured rounds
+the difference was +0.1% at 128 and +0.3% at eight, inside variation
+between identical copies. At 128 entries the Immediate A* circuit
+varied from +0.1% to +2.1% between paired runs. Treat small-circuit
+changes as inconclusive. Recheck with host traces if this dominates.
+
+[Collision and reuse tests](../../tests/Trailblazer.Tests/Pathing/Search/NavigationPayloadIndexTests.cs)
+compare victims against an ordered list. The [cache contracts](../../tests/Trailblazer.Tests/Pathing/Search/NavigationSearchContractTests.cs)
+cover exact hash collisions, byte pressure, detached leases and promoting
+a middle Flow prefix. Both caches keep their own dependency checks,
+lease accounting, publication and locks. Planar cohorts have no idle
+index to replace.
 
 ## C3 — Decide what earns cache space
 
-Replay [the circuit](#repeat-the-same-orders) with 120/121 A* and
-123/124 Flow one-off orders at 128 entries. Repeat with hot routes used
-several times before the burst, then switch the hot set. Check the
-first repeat lost on the [100-walker wall](#what-reuse-saved) if
-admission requires a second use. Retain the [idle closure and Immediate
-Flow controls](#after-publication) when evaluating stale reclamation.
+**Admit eligible results on first use. Keep least-recently-used
+eviction and validate on demand.** A worker returning to the depot benefits from protecting
+familiar routes. A crowd that keeps its new orders can pay much more.
+The two cases have identical histories until the next order arrives.
 
-Use existing entry and byte limits with least-recently-used eviction
-as the control. Compare admitting every eligible result with protecting
-repeatedly used routes from one-off requests. Include the cost of
-tracking frequency and the first repeat lost by delaying admission.
-Evaluate A*, Flow and exact no-path results separately. Compare short
-routes and large fields under their respective byte limits.
+Run three [circuit](#repeat-the-same-orders) laps, then 121 new A*
+destinations or 124 Flow destinations from the moving sequence. The 129
+keys exceed 128 slots. Ordinary eviction drops the oldest recurring key
+first. A disposable prototype marked each hit and gave a marked
+victim one move to the back of the queue, clearing its mark. Count
+builds on three repeats **after** the new orders. Immediate and
+Scheduled agreed. For the disjoint control, prime clean offsets 0…95
+three times, request 96…191 once, then repeat 96…191 three times.
 
-Compare cleanup on demand with reclaiming proven stale idle entries
-after publication. Test unrelated edits, a hot gate that closes and
-reopens, and edits followed by no requests. Preserve [observable stale
-and reset behavior](../site/guides/Pathing.md#stale-requests-and-reset),
-including the Immediate and Scheduled Flow difference. Never use
-maintenance as permission to skip dependency validation.
+| Repeat | A* ordinary → second chance | Flow ordinary → second chance |
+| --- | ---: | ---: |
+| Return to the circuit | 8 → 0 | 5 → 0 |
+| Keep the new orders, same order | 0 → 120 | 0 → 123 |
+| Switch between disjoint sets of 96 instead | 0 → 32 | 0 → 32 |
 
-Avoid a global end-of-frame sweep. If reclamation earns regular work,
-test a resumable per-context pass at a defined frame boundary with a
-fixed inspection limit and stable cursor. Charge work even on an empty
-or pinned slot. Use simulation frames for age. Check the cost to idle
-worlds and competing requests. Consider explicit host trimming only
-for a demonstrated memory-pressure case. Keep ordinary disposal immediate.
+With just one lap before the burst, A* rebuilt all eight on return
+either way. Flow rebuilt five → four because four outbound walkers
+had already shared one field.
+
+In the second case Scheduled Flow took 372 → 2,955 frames for those
+sequential requests. Even returning to the circuit saved no Scheduled
+A* frames (24 either way). Second chance can also rotate an entire
+cache before choosing a victim. Keep the simpler rule unless a
+representative workload can predict reuse before admission.
+
+Further comparisons used a sequential model calibrated against C1
+builds, expansions, entries and bytes. They exclude leases and publication.
+
+- Protecting half the entries and bytes for repeat hits rebuilt all
+  363 / 372 requests when repeating the new orders. A saturating two-bit
+  counter rebuilt 240 / 246 of those. At byte limits of just one circuit
+  (7,264 / 69,320 B), half protection still rebuilt 5 / 4 on return
+  after 160 moving targets.
+- Waiting for a second use before admission lost all 100 first repeats
+  on the wall with serial requests, even with an exact history.
+  Simulating 160 distinct 616 B A* negatives or 664 B complete Flow
+  fields displaced the circuit by entry count alone. A repeated
+  negative can itself save work.
+  Keep exact negatives eligible and distinguish a complete field from
+  [a rejection without a field](#what-survives-release).
+
+Replaying [the publication controls](#after-publication) matched all
+420 observations. As a control, remove the one known-stale idle entry
+immediately after each gate change. This freed 1,608 / 6,432 B during
+the quiet interval and saved no builds. Immediate Flow changed from
+`Stale` to a synchronous rebuild and success on both first requests.
+Keep [the current contract](../site/guides/Pathing.md#stale-requests-and-reset).
+Revisit bounded cleanup only with evidence of pressure from idle stale
+entries and a way to preserve the first caller's result. No periodic
+sweep, lease retention, new host option or serialized state.
 
 ## C4 — Join a nearby A* route
 

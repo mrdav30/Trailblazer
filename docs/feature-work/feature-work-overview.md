@@ -28,21 +28,27 @@ Keep fresh A* on a miss and release leases on shortcuts.
 [TRB-Benchmark-065](benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
 reuses rectangular portal geometry during independent searches.
 
-1. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
-   — Next, compare immutable storage across independently built guides
+1. [TRB-Issue-193](issue-tracker.md#trb-issue-193---unit-hex-portals-confine-walkers-to-one-axis)
+   — Resolve the unit hex portal clearance defect with GridForge before C5.
+2. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
+   — Compare immutable storage across independently built guides
    (C5), then verify the payoff (C6).
-2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
-   — Use observed demand to compare repairing a popular route with rebuilding it.
-3. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)
-   — Restore the group order preflight once GridForge work settles and
-   before starting formation placement.
+3. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
+   — Test whether one reverse Flow search can serve a crowd in actor
+   order. Measure when walkers can leave and how much each frame costs.
+   Keep movement groups optional.
+4. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+   — Use observed demand to compare repairing a popular route with the
+   best verified shared rebuild on the new graph.
+5. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)
+   — Restore the group order preflight once GridForge work settles.
+6. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+   — Start with an arrival radius for rallies and a moving objective for
+   pursuit. Evaluate optional distinct assignments for limited places,
+   including how to report a full formation and reuse a released place.
 
 ### Other planned work
 
-- [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
-  - Start with an arrival radius for rallies and a moving objective for
-    pursuit. Evaluate optional distinct assignments for limited places,
-    including how to report a full formation and reuse a released place.
 - [Top-Down Platforms](2026-12-20-top-down-platforms-plan.md)
   - Use the Phase 5B composition rules for host-supplied attachment, anchor travel and
     optional inherited rotation independently of steering.

@@ -48,6 +48,36 @@ public sealed partial class TrailblazerGuideService
     private static bool Overlaps(Fixed64 a, Fixed64 b, Fixed64 radius) =>
         FixedMath.Max(a, b) - radius <= FixedMath.Min(a, b) + radius;
 
+    // A short step can leave the foot just behind a leg's start. Stay near
+    // that corner and keep the perpendicular approach for a body flush with the wall.
+    internal static bool TryAlignBeforeLeg(Vector3d foot, in NavigationAStarGuidePoint from,
+        in NavigationAStarGuidePoint to, Fixed64 radius, out Vector3d target)
+    {
+        target = default;
+        var start = from.Position;
+        var end = to.Position;
+        if (!CanJoin(from, to, foot) || start == end
+            || !Overlaps(start.X, foot.X, radius) || !Overlaps(start.Z, foot.Z, radius))
+            return false;
+        if (start.X == end.X)
+            target = new Vector3d(start.X, foot.Y, foot.Z);
+        else if (start.Z == end.Z)
+            target = new Vector3d(foot.X, foot.Y, start.Z);
+        else
+            return false;
+        return target != foot && ProjectOnLeg(foot, start, end) == start;
+    }
+
+    internal static bool TryApproachCorner(Vector3d foot, Vector3d start, out Vector3d approach)
+    {
+        // Turn toward the start without committing to its cell seam. A quarter
+        // keeps most of the distance for the onward turn. Ties can round
+        // onto either endpoint, so require an interior point on both axes.
+        approach = Vector3d.Midpoint(foot, Vector3d.Midpoint(foot, start));
+        return approach.X != foot.X && approach.Z != foot.Z
+            && approach.X != start.X && approach.Z != start.Z;
+    }
+
     private static bool CanJoin(in NavigationAStarGuidePoint from, in NavigationAStarGuidePoint to, Vector3d foot) =>
         !from.HasTransition && from.Medium == TraversalMedium.Solid && to.Medium == TraversalMedium.Solid
         && from.Address.MapId == to.Address.MapId && from.Position.Y == foot.Y && to.Position.Y == foot.Y;
@@ -133,6 +163,17 @@ public sealed partial class TrailblazerGuideService
                 // The old waypoint can be the only legal way around a post.
                 target = bend.Position;
                 status = Trace(_leg.Start, target, NavigationRayChainConstraint.FinishAt(bend.Address), out _);
+            }
+            if (status == NavigationRayStatus.Blocked
+                && TryAlignBeforeLeg(_leg.Start, source, bend, _leg.Profile.Shape.Radius, out var alignment))
+            {
+                if (TryApproachCorner(_leg.Start, source.Position, out target))
+                    status = CheckJoin(target, bend);
+                if (status == NavigationRayStatus.Blocked)
+                {
+                    target = alignment;
+                    status = CheckJoin(target, bend);
+                }
             }
             if (status == NavigationRayStatus.Blocked)
             {

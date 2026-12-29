@@ -6,7 +6,9 @@ using FluentAssertions;
 using GridForge.Configuration;
 using GridForge.Grids;
 using GridForge.Spatial;
+using Trailblazer.Navigation.Steering;
 using Trailblazer.Pathing;
+using Trailblazer.Tests.Navigation.Steering;
 using Xunit;
 
 namespace Trailblazer.Tests.Pathing.Graph;
@@ -211,6 +213,60 @@ public sealed class NavigationGuideSchedulingTests
         Diagnostics(context, algorithm).SharedFollowerCheckouts.Should().Be(1);
         oldest.Dispose();
         last.Dispose();
+        AssertDrained(context);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+    public void SwitchingToDirectTravelFreesTheOnlyLeaseForTheQueuedCaller(
+        PathAlgorithm algorithm, NavigationAcquisitionMode mode)
+    {
+        using var context = CreateContext(algorithm, out var query,
+            new NavigationSchedulingSettings(operationStepLimit: 1), limits: CohortLimits(1), expensiveCell: 1);
+        var actor = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent };
+        var steering = new NavSteering(context);
+        steering.ConfigureAcquisitionMode(mode);
+        // Crossing the costly middle cell needs a guide. Starting the next
+        // step there allows the clear final leg to replace that guide.
+        var trek = new PathQuery(query.Start, query.End, query.Agent, query.AreaPolicy, query.Traversal, algorithm,
+            new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0), false);
+        steering.ApplyGuidedTrekRequest(trek, actor, TraversalMedium.Solid);
+        try
+        {
+            var middle = query.Start.Position + Vector3d.Right;
+            for (int frame = 0; frame < 128 && actor.Position != middle; frame++)
+            {
+                context.Simulate();
+                steering.Simulate(actor, out _);
+                actor.Position += steering.SuggestDisplacement(Fixed64.Half);
+                context.LateSimulate();
+            }
+            Assert.True(steering.HasNavigationGuidance);
+            Assert.Equal(middle, actor.Position);
+            Assert.Equal(NavigationGuideStatus.CapacityExceeded, RequestSynchronously(context, query));
+            steering.ConfigurePathRechecks(1, 0);
+            context.Simulate();
+            using var peer = Schedule(context, query);
+            Assert.Equal(Vector3d.Right, steering.Simulate(actor, out _));
+            Assert.True(steering.HasLineOfSightPath);
+            Assert.False(steering.HasNavigationGuidance);
+            context.LateSimulate();
+            Complete(context, peer);
+
+            // The completed ticket now owns that slot. Stopping the old
+            // session must not make the unclaimed result available again.
+            steering.StopMove();
+            Assert.Equal(NavigationGuideStatus.CapacityExceeded, RequestSynchronously(context, query));
+        }
+        finally
+        {
+            steering.StopMove();
+        }
+        Assert.Equal(NavigationGuideStatus.Success, RequestSynchronously(context, query));
+        Assert.Equal(0, context.Guides.Scheduler.RetainedValidationInterestCount);
         AssertDrained(context);
     }
 

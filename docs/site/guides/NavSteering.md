@@ -689,7 +689,15 @@ diameter can use the existing route and check each stride. For a blocked
 correction or a bend, steering checks a return from the accepted foot and
 the way ahead. It can use the next ordinary segment if the walker is
 already past the bend. A waypoint remains an option when the shorter
-return is blocked. Recovery cannot skip an action or a change of medium.
+return is blocked.
+
+If a walker stops just short of a corner, heading straight to the waypoint
+can clip the wall. On a level leg along X or Z, steering can aim partway
+toward the corner to soften the turn. If the walker is up against the
+wall, only a sideways step may be clear. Both options stay within one
+body diameter of the start on each axis. Steering checks the approach
+and the way to the waypoint before proposing either turn. Recovery cannot
+skip an action or a change of medium.
 
 Treat `ApproachTarget` as a steering aid. If physics clips the step,
 report where the walker actually stopped. Only a confirmed return can

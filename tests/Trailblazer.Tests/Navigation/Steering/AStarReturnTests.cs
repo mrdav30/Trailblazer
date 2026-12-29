@@ -326,6 +326,99 @@ public sealed class AStarReturnTests
         Assert.Equal(1, guide.CurrentStepIndex);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WalkerJustShortOfABendCanLineUpBeforePassingThePost(bool alongX)
+    {
+        using var context = CreateBend(out var route);
+        var profile = new NavigationAgentProfile(new KinematicBodyShape(Fixed64.Quarter, Fixed64.One, Fixed64.Half),
+            Fixed64.One, Fixed64.One, TraversalMedia.Solid, TraversalCapability.None);
+        var query = new PathQuery(route.Start, route.End, profile, route.AreaPolicy,
+            route.Traversal, route.Algorithm, route.Budget, false);
+        var corner = new Vector3d(8, 0, 2) + Vector3d.Down / 2;
+        var forward = alongX ? Vector3d.Left : Vector3d.Forward;
+        var side = alongX ? Vector3d.Forward : Vector3d.Left;
+        var from = new NavigationAStarGuidePoint(new NavigationCellAddress("bend", new VoxelIndex(9, 1, 3)),
+            corner + forward / 2, TraversalMedium.Solid);
+        var end = new NavigationAStarGuidePoint(new NavigationCellAddress("bend",
+            alongX ? new VoxelIndex(8, 1, 3) : new VoxelIndex(9, 1, 4)), corner + forward, TraversalMedium.Solid);
+        var alignment = corner + forward / 4;
+        var foot = alignment + side * Fixed64.FromFraction(3, 8);
+
+        // The diagonal to the endpoint clips the missing cell at (7, 3).
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.FindSurfaceReturn(query, from, end, default,
+            foot, out var target, out bool passed));
+        Assert.False(passed);
+        Assert.Equal(foot + (from.Position - foot) / 4, target);
+
+        CheckOneIntervalShort(from, foot);
+
+        // Accepting part of the correction does not count as passing the bend.
+        var clipped = foot + (target - foot) / 8;
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.FindSurfaceReturn(query, from, end, default,
+            clipped, out target, out passed));
+        Assert.False(passed);
+        Assert.Equal(clipped + (from.Position - clipped) / 4, target);
+        var join = target;
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.FindSurfaceReturn(query, from, end, default,
+            join, out target, out passed));
+        Assert.False(passed);
+        Assert.Equal(end.Position, target);
+
+        // Already tangent to the post, even the short diagonal penetrates it.
+        var tangent = alignment + side / 2;
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.FindSurfaceReturn(query, from, end, default,
+            tangent, out target, out passed));
+        Assert.Equal(alignment, target);
+        Assert.False(passed);
+        CheckOneIntervalShort(from, tangent);
+
+        // Level with the start, only the perpendicular approach is distinct.
+        var level = new NavigationAStarGuidePoint(from.Address, alignment, TraversalMedium.Solid);
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.FindSurfaceReturn(query, level, end, default,
+            foot, out target, out passed));
+        Assert.Equal(alignment, target);
+        Assert.False(passed);
+        CheckOneIntervalShort(level, foot);
+
+        void CheckOneIntervalShort(NavigationAStarGuidePoint source, Vector3d position)
+        {
+            int intervals = context.Pathing.ImmediateRayWorkspace.WorkMeter.TraceIntervals;
+            var limited = new PathQuery(route.Start, route.End, profile, route.AreaPolicy,
+                route.Traversal, route.Algorithm, new NavigationWorkBudget(65536, 256, 256, 4096, 4096,
+                    0, 0, 0, intervals - 1, 4096, 64), false);
+            Assert.Equal(NavigationGuideStatus.BudgetExceeded, context.Guides.FindSurfaceReturn(limited, source, end,
+                default, position, out _, out _));
+        }
+    }
+
+    [Fact]
+    public void AlignmentBeforeALegIsLocalAndCannotBypassAnAction()
+    {
+        var start = new NavigationAStarGuidePoint(default, Vector3d.Zero, TraversalMedium.Solid);
+        var end = new NavigationAStarGuidePoint(default, Vector3d.Right, TraversalMedium.Solid);
+        var diagonal = new NavigationAStarGuidePoint(default, Vector3d.Forward + Vector3d.Right, TraversalMedium.Solid);
+        var action = new NavigationAStarGuidePoint(default, default, TraversalMedium.Solid, 0);
+        var foot = Vector3d.Left + Vector3d.Forward;
+        var tick = Fixed64.FromRaw(1);
+        Assert.False(TrailblazerGuideService.TryApproachCorner(Vector3d.Forward, Vector3d.Right * tick, out _));
+        Assert.False(TrailblazerGuideService.TryApproachCorner(Vector3d.Right, Vector3d.Forward * tick, out _));
+        Assert.False(TrailblazerGuideService.TryApproachCorner(Vector3d.Right * tick, Vector3d.Forward, out _));
+        Assert.False(TrailblazerGuideService.TryApproachCorner(Vector3d.Forward * tick, Vector3d.Right, out _));
+        Assert.True(CanAlign(foot, start, end));
+        Assert.False(CanAlign(foot + Vector3d.Left * tick, start, end));
+        Assert.False(CanAlign(foot + Vector3d.Forward * tick, start, end));
+        Assert.False(CanAlign(Vector3d.Left, start, end));
+        Assert.False(CanAlign(Vector3d.Forward + Vector3d.Right * tick, start, end));
+        Assert.False(CanAlign(foot, start, start));
+        Assert.False(CanAlign(foot, action, end));
+        Assert.False(CanAlign(foot, start, diagonal));
+
+        static bool CanAlign(Vector3d position, NavigationAStarGuidePoint from, NavigationAStarGuidePoint to) =>
+            TrailblazerGuideService.TryAlignBeforeLeg(position, from, to, Fixed64.Half, out _);
+    }
+
     [Fact]
     public void PointBodySpendsTheRemainingBudgetOnTheWaypoint()
     {
@@ -466,7 +559,7 @@ public sealed class AStarReturnTests
         }
     }
 
-    private static TrailblazerWorldContext CreateBend(out PathQuery query, bool toll = false,
+    internal static TrailblazerWorldContext CreateBend(out PathQuery query, bool toll = false,
         TraversalMedia media = TraversalMedia.Solid)
     {
         var context = PathTestFactory.CreateContextWithGrid(new Vector3d(-1, -1, -1), new Vector3d(14, 3, 14));

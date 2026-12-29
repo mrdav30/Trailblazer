@@ -26,7 +26,8 @@ public partial class NavSteering
     /// <remarks>Success includes a safe straight retry. A failed check holds voluntary travel only.
     /// If the straight step needs local recovery on a direct leg, the next eligible sample
     /// requests fresh guidance from the accepted foot. A walker blocked on an ordinary
-    /// A* leg can aim for a temporary point on that segment or the next one.
+    /// A* leg can line up just before it or aim for a temporary point on
+    /// that segment or the next one.
     /// Check <see cref="IsAwaitingGuidance"/> while waiting for a Scheduled
     /// validation turn. A proposed return alone never advances the guide.</remarks>
     public NavigationGuideStatus? LastMovementStatus { get; private set; }

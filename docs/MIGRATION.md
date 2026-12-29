@@ -20,7 +20,7 @@ or saved-data conversion are required.
 
 ### Replay pushes near spatial A* bends
 
-After a blocked step, a displaced walker can [rejoin the route past a corner](site/guides/NavSteering.md#rejoining-a-walking-route).
+After a blocked step, a displaced walker can [line up before a corner or rejoin the route beyond it](site/guides/NavSteering.md#rejoining-a-walking-route).
 Check hosts that interpret every `NavSteering.ApproachTarget` as a stored
 waypoint. Use the accepted pose for the next sample and expect temporary
 targets and arrival frames to change. Upgrade lockstep peers together.

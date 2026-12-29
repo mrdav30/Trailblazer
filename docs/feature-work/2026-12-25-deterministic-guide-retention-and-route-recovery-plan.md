@@ -1,7 +1,8 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R4 complete](#r4--resume-flow-and-prove-planar-recovery).**
-Next, [R5 compares whole journeys](#r5--verify-the-whole-journey-and-cost).
+**[R5 complete](#r5--verify-the-whole-journey-and-cost).**
+Measure [cache lifetime and reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
+before [R6](#r6--repair-a-popular-route-after-publication).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -837,56 +838,223 @@ these single-actor measurements.
 
 ## R5 — Verify the whole journey and cost
 
-Compare `543728bb`, the refreshed pre-R2 baseline and the final build.
-Use the immediate parent of each change to isolate its contribution.
-Repeat the [gate and wall matrix](#reproduce-current-trips) through last
-arrival. Separate false retries and queue delays from direct starts,
-lost shortcuts and deflections on active guides. Count segment returns,
-waypoint fallbacks, field reentries and fresh builds. Report reversals
-and distance alongside formation outcomes. A quicker first step can
-still lead to a longer trip.
+**Complete.** A last-arrival check alone missed three unnecessary searches.
+Keep releasing a lease on a shortcut. When a walker still has its guide,
+check whether it can line up with the route before asking for a new one.
 
-Run 1, 2 and 64 actors. Separately repeat the [500 and 1,000 shared
-and distinct orders](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#more-orders-than-slots)
-with default and workload-sized pools. Distinguish request throughput
-from a crowd moving together. Compare first movement, median and last
-arrival, longest hold, searches, swept clearance and peak retained bytes.
-Separate startup, setup, warm guide allocations and [occupancy growth](done/benchmark-signal-evidence.md#trb-benchmark-060---occupancy-storage-on-cached-wall-trips).
-Use balanced launches and report full-trip cycles, frame p95, p99 and
-worst frame. Keep tracing separate. When trajectories change, add a
-matched-motion control to isolate the cost of the decision.
-On [the two reversed Flow gates](done/benchmark-signal-evidence.md#what-the-crowd-costs),
-time `context.Simulate()` separately from actor preparation and commit.
-Compare the cold queue with one covering request scheduled first. Check
-how many walkers move together when the search work drops.
-Repeat the [step clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
-and [direct check](benchmark-signal-hardening-backlog.md#trb-benchmark-049---repeated-spatial-direct-checks)
-controls to identify where work moved.
+### Three walkers beside the wall
 
-Repeat the [shared-payload control from #052](done/benchmark-signal-evidence.md#shared-payload-control).
-Deflect one actor while the other advances. Compare independent cursors,
-poses, passage choice, charges and arrival against fresh checks before
-and after publication. The floor lookup adds no retained bytes. Account
-separately for any new lease-local rejoin evidence. Revisit cross-frame
-clearance reuse only if repeated sweeps still dominate a measured workload.
+Run the [100-walker wall](#reproduce-current-trips) twice per process.
+On the cached trip R3 (`06720ea6`) introduced three late builds. They
+survived through R4 (`ca458288`). Walker 67 stopped at XZ (49.2743,
+94.6244) on frame 984 beside the post at (49.5, 94.5). Its projection
+clamped to the start of the leg from (49.5, 95) to (50, 95). The diagonal
+clipped the post. Walkers 53 and 78 hit the same problem on 1011 and 1041.
 
-Exercise a single lease slot and one operation credit, full pools,
-evictions, cancellation, rejected and accepted replacements, mode
-changes, arrival, stop, manual input, reset and disposal. Include paused
-actors and unclaimed results. Verify release exactly once and progress
-for other queued actors. Preserve
-[bounded stuck handling](../site/guides/NavSteering.md#when-a-clear-route-is-physically-blocked)
-and host ownership after exhaustion. Pair the [ranged Gravitas detour](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Detour.Tests.cs)
-with an exact goal that actually switches to direct travel before a
-push or veto. Use the shared prepare, resolve and commit barrier.
+After the waypoint fails, try a short diagonal toward the leg start.
+Use two FixedMathSharp midpoints to take a quarter of that distance
+and require an interior point on both axes. If a body is already flush
+with the post, only a sideways approach may clear it. Limit both options
+to level ordinary Solid legs along X or Z within one body diameter of
+the start on each axis. Check the approach and continuation together,
+including the exact cell at the join. Equal coordinates can straddle
+different surfaces. Stop on exhausted work and advance only on acceptance.
 
-Checkpoint during a shortcut and a rejoin. [Leases and proofs are transient](../site/guides/Serialization.md#what-is-not-serialized).
-Compare two [equivalent restores](../site/guides/Serialization.md#standalone-steering-records)
-in stable host order for identical decisions, poses and arrivals. Against
-uninterrupted travel, check durable intent, formation preference, safety
-and exactly-once effects. Loading may choose a different direct leg or
-wait for Scheduled work. Preserve the live session on failed population.
-Test JSON and standard MemoryPack. Document any schema change and migration.
+[Both axes](../../tests/Trailblazer.Tests/Navigation/Steering/AStarReturnTests.cs)
+failed before the fix. Try a clipped step, a tangent body, a walker
+level with the start, one trace interval short and midpoint ties that
+round to either endpoint.
+
+| Cached wall, second trip | Late builds | Waiting actor-frames | Frame allocations | Of which occupancy |
+| --- | ---: | ---: | ---: | ---: |
+| R1 start `543728bb` | 1 | 10,223 | 137,136 B | 69,336 B |
+| Before R2 `3e0c0ddc` | 0 | 10,200 | 134,464 B | 74,600 B |
+| Before R5 | 3 | 10,260 | 173,696 B | 61,704 B |
+| R5 | 0 | 10,200 | 135,848 B | 75,984 B |
+
+All four finished on frame 1,797. R5 served 100 cache hits and removed
+8,286 node expansions, 34,332 edge evaluations and 192 simplification rays.
+Occupancy grew by 14,280 B compared with R4. The remaining work saved
+52,128 B for a net reduction of 37,848 B. The first cached trip used
+294,960–295,408 B before and 244,328 B after. Setup stayed at 94,131,008 B.
+The cold trip matched R4's frame checksums and work counters with 100
+builds, last readiness at 3,290 and arrival at 4,749.
+
+### How much walkers turned
+
+Measure successive nonzero accepted XZ steps through the finish, carrying
+the previous heading across holds. Count from frame 985, the first
+recovery. A zigzag here means two consecutive turns over 30° each,
+one left and one right. Compute angles offline. Use identical orders
+for all variants and check the first turn after each refusal separately.
+
+| Approach | First turns, walkers 67 / 53 / 78 | Turns over 90° | Zigzags | Median arrival |
+| --- | ---: | ---: | ---: | ---: |
+| R4, fresh route | 140° / 159° / 144° | 380 | 2,577 | 1,556 |
+| Sideways only | 104° / 116° / 109° | 441 | 2,713 | 1,552 |
+| Halfway toward the start | 73° / 85° / 76° | 466 | 2,917 | 1,555 |
+| Quarter of the way | 73° / 85° / 76° | 339 | 2,193 | 1,544 |
+
+The shorter approach left more room for the next turn. The halfway approach
+gave the same initial headings but different accepted distances. A
+sideways step alone saved more occupancy storage but increased zigzags.
+Trying it before the waypoint could divert a clear approach.
+
+Walkers 67, 53 and 78 finished 23, 70 and 26 frames earlier. Across the
+crowd 44 finished earlier, 38 tied and 18 finished later by up to 24
+frames. The p95 and p99 arrivals held at 1,708 and 1,760. Total distance
+fell from 17,038 to 17,002 units.
+
+The first recovery turn also softened at 80 and 99 walkers. The rest
+of the crowd can still change course. With 99 walkers and trip frames
+from 916 onward, turns over 90° rose from 587 to 622 and zigzags from
+3,528 to 3,601. The median and last arrival stayed at 1,538 and 1,797.
+[TRB-Issue-192](issue-tracker.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back)
+tracks the separate straight/dodge alternation on open ground.
+
+### What changed across the gates
+
+Repeat the [gate matrix](#reproduce-current-trips) with the same pinned
+siblings from `ca458288`. Check every accepted sweep against the posts. All 6,144 orders
+arrived. The 96 crowds, 16 one- and two-walker controls and two
+crowds with an extra covering request gave matching position checksums,
+arrival frames and work counters on Windows and Linux in both profiles.
+The R5 fallback changed none of those 114 paths.
+
+| 96 crowds | Stuck retries | Direct losses | Waiting / other holds | Distance | Reversals |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R1 start | 354 | 844 | 90,244 / 1,006 | 89,431 | 23,288 |
+| Before R2 | 0 | 692 | 89,697 / 729 | 89,364 | 23,308 |
+| R5 | 0 | 692 | 89,697 / 729 | 89,292 | 23,267 |
+
+Count a reversal when successive nonzero accepted moves have a negative
+dot product. [#189](issue-tracker.md#trb-issue-189---spatial-turns-trigger-stuck-recovery-during-progress) removed the false retries.
+Compared with pre-R2, ten crowds finished sooner and 86 tied. Their
+position checksums already matched R5 at `d4c4ecbd`. Against R1, 26
+finished sooner, 59 tied and 11 finished up to five frames later.
+Compare the final accepted foot with the requested goal. There were
+57 off-center finishes. Counting the previous approach target would
+give 61 because four walkers still finished at the center.
+[Placement](2026-12-24-deterministic-formation-placement-plan.md)
+still owns distinct destinations.
+
+Each revision started 4,629 searches. R5 had 992 cache hits and 776 follower
+checkouts. First movement ranged from frame 1 to 26, lower median arrival
+from 105 to 248 and last arrival from 145 to 396. The longest stationary
+stretch was 187 frames. Peak leased and cached bytes across trips stayed
+at 152,192 and 158,064. At 64 rays, one and two walkers finished on
+75/85 with Immediate A* and 77/87 with Scheduled. Flow took 81/98 and
+96/113 respectively.
+
+In a separate trace, count successful samples, including repeat checks
+of the same correction. A* used 22 local projections and 382 segment
+returns with no waypoint fallback. Flow supplied 1,037 rejoin samples.
+The [shared-payload control](done/benchmark-signal-evidence.md#shared-payload-control)
+matched fresh floor checks across 109,478 trace lines including poses,
+targets and charges. From a shared start, each 64-walker run finished
+on 145 with 9,216 motion checks, one build and 63 hits. Peak lease bytes
+were 2,784 for unsimplified A*, 880 at 64 rays and 18,728 for Flow.
+Hold the second of two walkers for five frames, push it ⅛ along Z on
+frame six and optionally replace the map without (6, 2) on frame 22.
+Last arrivals with and without replacement were 153/153, 163/162 and
+150/150 respectively. No new proof lives on a lease.
+
+### Capacity and ownership
+
+Repeat [the large orders](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#more-orders-than-slots)
+with four rays. Compare the default pool with 1,000 places, 128 endpoint
+credits and 1,024 edges per frame. With leases held, the default
+admitted eight. With room for all callers, Scheduled checkout finished on
+40/79 for 500/1,000 shared orders even on repeat. Distinct orders went
+from 359/717 cold to 63/125 on repeat. At 1,000, repeat checkout allocated
+360,000 B Scheduled and 0 B Immediate. Cold Scheduled allocated 533,032 B
+shared or 1,937,616 B distinct. The sized scene used 17,989,792 B to set up,
+compared with 18,006,384 B at R1. Measure travel separately with
+standalone steering, no avoidance or physics.
+
+| Scheduled travel | First / median / last, cold | First / median / last, repeat |
+| --- | --- | --- |
+| 500 shared | 10 / 112 / 132 | 10 / 112 / 132 |
+| 500 distinct | 3 / 278.5 / 504 | 3 / 108 / 166 |
+| 1,000 shared | 18 / 140 / 180 | 18 / 140 / 180 |
+| 1,000 distinct | 3 / 483.5 / 912 | 3 / 143 / 239 |
+
+The longest distinct wait at 1,000 fell from 821 to 141 frames. Repeat
+travel allocated 432,000 B shared or 504,632 B distinct. Immediate started
+on frame one with zero repeat frame bytes. Last arrivals were 83 shared
+and 105/106 distinct. All 16 travel checksums matched both baselines. At 1,000,
+creating the steering sessions uses 24,000 B more than at R1 for the
+accepted velocity retained since #189.
+
+- The [existing session cases](../../tests/Trailblazer.Tests/Navigation/Steering/NavSteeringAcquisitionTests.cs)
+  cover pauses, mode changes, replacement, manual input, arrival and reset.
+- [One operation and one lease](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+  suffice for a queued caller after a shortcut. Stopping the first walker
+  leaves the unclaimed result in charge of that slot until disposal.
+- [Gravitas](../../tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.Detour.Tests.cs)
+  vetoed a step on a real direct shortcut and on the ranged guide under
+  the shared resolve barrier. The standalone and integrated hosts agreed.
+- [Checkpoint tests](../../tests/Trailblazer.Tests/Navigation/Navigator/RouteCheckpointTests.cs)
+  cover the shortcut and A* and Flow returns in both modes. Rejected
+  JSON or MemoryPack loads matched uninterrupted travel. Two successful
+  loads reacquired independently and agreed through one arrival. No
+  schema change or extra retained state.
+
+### What the frames cost
+
+Windows x64 .NET 10 Release, pinned sources, tiering off. Keep tracing
+out of timings. On one logical CPU alternate builds and reverse case
+order for six passes. Discard the first two and report the median of the
+remaining four. Include order submission in trip cycles. Time each
+frame from world simulation through the late step.
+
+| Original gate, 64 walkers | Trip cycles (millions), R1 / pre-R2 / R4 / R5 | R5 frame p95 / p99 / worst (ms) |
+| --- | ---: | ---: |
+| Immediate A* 0 | 932 / 872 / 881 / 891 | 4.17 / 6.30 / 14.65 |
+| Scheduled A* 0 | 936 / 898 / 906 / 899 | 2.64 / 3.82 / 5.34 |
+| Immediate A* 1 | 905 / 907 / 923 / 928 | 4.32 / 7.05 / 19.96 |
+| Scheduled A* 1 | 934 / 940 / 945 / 965 | 3.08 / 4.77 / 8.34 |
+| Immediate A* 64 | 1,082 / 1,096 / 1,092 / 1,087 | 4.26 / 10.85 / 45.59 |
+| Scheduled A* 64 | 1,143 / 1,132 / 1,133 / 1,144 | 3.67 / 4.72 / 5.17 |
+| Immediate Flow | 1,006 / 1,037 / 1,038 / 1,018 | 4.52 / 8.51 / 14.65 |
+| Scheduled Flow | 1,094 / 1,104 / 1,134 / 1,118 | 3.64 / 6.44 / 16.62 |
+
+Small differences on unchanged paths varied between launches. No general
+gate speedup follows from R5. Immediate search can still dominate one
+frame. Scheduled spreads that work.
+
+On the wall, alternate R4 and R5 in two launches per build and scenario.
+Take the second trip per process and average the two samples. First
+movement / median arrival / last arrival was 36 / 3,096 / 4,749 cold
+and 4 / 1,544 / 1,797 cached on R5.
+
+| Wall | Trip cycles (billions), R4 → R5 | Frame p95 / p99 / worst (ms), R4 → R5 |
+| --- | ---: | ---: |
+| Cold | 34.32 → 32.53 | 5.88 / 12.07 / 74.71 → 3.72 / 5.55 / 16.89 |
+| Cached | 18.28 → 17.65 | 5.62 / 7.26 / 23.60 → 4.95 / 6.13 / 17.71 |
+
+Even the unchanged cold trip varied more than the cached cycle difference.
+Use the saved searches and allocation counts as the evidence for this fix.
+
+[Scheduling one covering request first](done/benchmark-signal-evidence.md#what-the-crowd-costs)
+on reversed Flow reduced builds from 8 and 9 to one. Z5 and Z6 respectively
+waited 6,690 → 1,836 and 4,969 → 1,703 actor-frames. The first step moved
+from 19/18 to 25, but last arrival improved from 344/390 to 208/185.
+Peak movers rose from 52/49 to 64. World simulation fell from 131/136
+to 45/34 million cycles while preparation and commit rose from 859/830
+to 1,039/970 million. Whole trips rose from 992/968 to 1,085/1,005 million.
+Leave this pacing choice with the host.
+
+- [Step clearance](benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance)
+  still requires a current sweep. Force 64 Flow walkers along X by ⅛ per
+  frame. Against `f278f507`, R4 supplied 210 more successful proposals
+  across 896 samples on frames 3–16. Those frames cost 10.5% more cycles
+  with default weights and 16.7% more with zero weights. The extra work
+  bought movement where the old result required recovery. Compare the
+  [same successful target](#cost-of-a-usable-heading) before changing it.
+- [Direct checks](benchmark-signal-hardening-backlog.md#trb-benchmark-049---repeated-spatial-direct-checks)
+  on the short and long lanes showed no consistent slowdown. Warm vetoes
+  allocated 0 B. Keep the existing reopening criteria for both controls.
 
 ## R6 — Repair a popular route after publication
 

@@ -36,7 +36,7 @@ public partial class NavSteering
     {
         ApproachTarget = null;
         LastMovementStatus = null;
-        _returnToLeg = false;
+        _returnToLeg = LegReturn.None;
         ReleaseGroup();
 
         _stoppedFrameCount = 0;
@@ -166,7 +166,7 @@ public partial class NavSteering
             _closingThroughoutGrace = false;
             ApproachTarget = null;
             if (_acquisitionState != null)
-                _acquisitionState.ConnectorWaiting = false;
+                _acquisitionState.ValidationWaiting = false;
             if (_acquisitionState != null || _acquisitionMode == NavigationAcquisitionMode.Scheduled)
             {
                 EnsureAcquisitionLifetime();
@@ -205,7 +205,7 @@ public partial class NavSteering
             var previousFoot = _sampleFoot;
             CaptureMotion(pathPosition);
             UpdateTargetDirection(vessel, pathPosition, shape.Radius, velocity, speed, out pendingTransition);
-            if (_acquisitionState != null && _acquisitionState.DeferAcquisition)
+            if (_acquisitionState != null && (_acquisitionState.DeferAcquisition || _acquisitionState.ValidationWaiting))
             {
                 _targetDirection = Vector3d.Zero;
                 pendingTransition = null;
@@ -249,9 +249,9 @@ public partial class NavSteering
             {
                 if (state.AdoptionSample != null)
                     state.AdoptionSample.Value = null;
-                // Ticket adoption/cancellation releases its interest before installing
-                // a guide. Only an A* connector that has finished needs cleanup here.
-                if (_navigationGuideLease.HasValue && !HasNavigationConnector)
+                // A pending return or live connector keeps its place in the
+                // validation rotation until it completes or the guide is released.
+                if (_navigationGuideLease.HasValue && _returnToLeg != LegReturn.Search && !HasNavigationConnector)
                     state.ValidationInterest?.Owner?.ReleaseValidation(state.ValidationInterest);
             }
         }
@@ -337,18 +337,23 @@ public partial class NavSteering
                     Arrive();
                     return Vector3d.Zero;
                 }
-                if (_returnToLeg)
+                if (_returnToLeg != LegReturn.None)
                 {
-                    // The ordinary step above remains authoritative. A stale pair
-                    // has no Solid target and cannot supply a replacement heading.
-                    _ = guide.GetCurrentStage(out var from, out var to);
-                    _returnToLeg = TryReturnToLeg(position, from, to, out var rejoin);
-                    if (_returnToLeg)
+                    if (!TryRecoverLeg(guide, position, out var join, out bool passed))
+                        return Vector3d.Zero;
+
+                    if (join != position && join != step.Position)
                     {
                         _rejoining = true;
-                        ApproachTarget = rejoin;
-                        targetDirection = rejoin - position;
+                        ApproachTarget = join;
+                        targetDirection = join - position;
                         break;
+                    }
+                    _returnToLeg = LegReturn.None;
+                    if (passed)
+                    {
+                        guide.TryAdvanceStep();
+                        continue;
                     }
                 }
                 // Never expose an occupied anchor as a cap for the next leg or action.

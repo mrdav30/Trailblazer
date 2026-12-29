@@ -1,7 +1,7 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R2 complete](#r2--decide-when-a-shortcut-earns-the-switch).** Next,
-[R3 tests a return to an A* segment](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint).
+**[R3 complete](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint).** Next,
+[R4 checks Flow and planar recovery](#r4--resume-flow-and-prove-planar-recovery).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -84,7 +84,7 @@ module or physics adapter. Keep direct path queries independently usable.
 
 | Mode | Starting behavior | What to bring across |
 | --- | --- | --- |
-| Spatial A* | [Accepting a shortcut](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs) releases the guide. Scheduled adoption can prove a connector to step zero. | Rejoin an ordinary segment before looking for a waypoint. Learn from top-down preview and accepted progress. |
+| Spatial A* | [Accepting a shortcut](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Acquisition.cs) releases the guide. Scheduled adoption can prove a connector to step zero. | [R3](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint) checks the current or next ordinary segment before advancing on accepted progress. |
 | Spatial Flow | A [covered field](../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.Recovery.cs) can rebase or lead back to an anchor. | Try the retained field after a shortcut. Check actual passage and body clearance. |
 | Top-down | [Opt-in Solid lookahead](../../src/Trailblazer/Navigation/Steering/Planar/NavSteering2D.Visibility.cs) previews one ordinary leg from the exact center with no connector. | Evaluate forward rejoin after deflection using circle sweeps and addressed centers. |
 | Side-view | [Ordered stages](../site/guides/Pathing.md#immediate-side-view-guides) preserve support, lift, crossing and descent. | Recover only at a compatible stage with proved support, capsule clearance and direction. |
@@ -572,81 +572,140 @@ Add a host setting only if workloads justify different choices.
 
 ## R3 — Rejoin an A* segment before searching for a waypoint
 
-A walker nudged sideways halfway down a corridor should be able to
-merge back into its line of travel. Sending it to the last corner can
-undo several steps. Aiming straight at the next corner can clip a post.
+A walker pushed into a side passage can find a wall between its new
+position and the corner it was approaching. **Recover on the active
+guide. Release it on a switch to direct travel.** The two decisions
+have different costs and different outcomes for a crowd.
 
-Start with an active guide after a dodge or push. Then replay the same
-decision with a temporarily retained guide after losing a shortcut.
-Use ordinary reacquisition as the control in both cases.
+### Return to the active route
 
-### Find a useful return in route order
+- A failed straight sweep triggers recovery. Continue ordinary steering
+  after a successful dodge, a clip or a physical veto alone.
+  Preserve [#183's gatepost correction](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg)
+  for a short sideways return to an axial final leg. Within one diameter
+  the walker can check each stride without retracing the entire leg.
+- For a bend, a larger displacement or a failed short correction,
+  [search from the accepted foot](../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Recovery.cs).
+  Prefer the next contiguous ordinary leg only with positive progress
+  beyond the bend. On each eligible level Solid leg try the nearest
+  interior point, one distinct point a radius ahead on a miss, then the
+  exact endpoint. If the successor fails, return to the current leg.
+  This bounds the search to two legs and permits necessary backtracking.
+- During a search, check the approach and the way out of an interior join. Require
+  neutral directed motion, the same map and matching addresses at the
+  join, and the exact downstream address. A transition ends the window.
+  Share one query budget and graph snapshot across the attempt. Recheck
+  freshness before use. Keep the lease cost and shared payload intact.
+- [Steering](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Motion.cs)
+  reserves a Scheduled validation turn on refusal when the sampled foot
+  already needs a search. Repeat from the actual foot. Waiting suspends
+  stuck checks. A proposal cannot advance the cursor. Confirm the join
+  on a later accepted sample before passing the bend. A valid miss or
+  budget exhaustion defers fresh work. Leave an unsupported body to the
+  host. Preserve the exact moved-origin connector even on a mode change.
 
-1. **Keep moving if the current approach still works.** Avoid a forced
-   correction for every small offset. Measure progress along the directed
-   route. A necessary bend can take the walker away from the final goal.
-2. **Try the current ordinary segment first.** Build on
-   [`TryReturnToLeg`](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Motion.cs)
-   and [the gatepost fix](done/issue-evidence.md#trb-issue-183---rejoining-a-simplified-leg).
-   Project the accepted foot onto the Solid leg using the existing XZ
-   math and exact axial clamp. Prove the approach and enough onward
-   clearance to leave the join. If the nearest point is blocked or
-   would send the walker back, test a bounded alternative farther along
-   the segment. Skip degenerate legs and zero-length corrections.
-3. **Check for a bend already passed.** If the old leg ends behind the
-   walker, test an interior point on the next contiguous ordinary leg
-   within the same allowance. Prove the connection from the actual foot.
-   A projection near a crossing or across a wall proves nothing by itself.
-4. **Fall back to waypoints, then ordinary acquisition.** Only after
-   segment recovery fails, test a small window at or ahead of the cursor.
-   Prefer useful onward progress over proximity. Allow a proved return
-   around an obstacle when necessary. Fix candidate bounds and tie order
-   before comparing trips.
+### Replay the displaced walker
 
-### Prove movement without changing the shared route
+Use [AStarReturnTests](../../tests/Trailblazer.Tests/Navigation/Steering/AStarReturnTests.cs)
+for standalone and Navigator acceptance, clips, refusal, a costly cell,
+point bodies, seams, shared cursors and work limits. The point-body
+fallback fits 22 intervals. Retrying the same projection took 28.
+[SpatialRecoveryTests](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
+covers both shoulders, sub-epsilon clearance and the larger Scheduled
+push that otherwise delayed walker 28 at the one-ray gate by one frame.
+The final [gate matrix](#reproduce-current-trips) matched all 96 R2
+Navigator trips and eight standalone controls by pose and status hash
+on Windows and Ubuntu in both profiles. Use the bend fixture to exercise
+the new behavior directly.
 
-- An interior join is a temporary steering target. Never snap the pose,
-  insert a waypoint or advance the cursor from a projection. Verify the
-  actual join location and onward leg without requiring the walker to
-  touch the bend. Check map identity, direction, policy, costs, body
-  clearance and current dependencies. Stop at required actions or medium
-  changes. Use the lease's current medium after a completed transition.
-  Test seams, one-way edges and equal positions on different maps.
-- Keep the connection local to that lease. Reprove after movement or
-  publication. A failed preview leaves the cursor and pending action
-  intact. Distinguish a stale local proof from an invalid endpoint or
-  route. Commit progress only on accepted evidence. Test clips, pushes,
-  vetoes, aborts and a second actor following the unchanged shared route.
-  Keep the original query cost distinct from any new connection cost.
-- Preserve [Scheduled moved-origin adoption](../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.Connector.cs)
-  at its exact ordinary index-zero anchor. For an already adopted route,
-  reuse the proof machinery without calling adoption per candidate. It
-  resets the meter and replaces the current proof. Share one bounded
-  allowance across all segment and waypoint checks per attempt.
-  Preserve fair Scheduled validation turns and query limits.
-  Test exact and one-below budgets. Distinguish waiting for work from
-  a proved miss. Fall back to ordinary acquisition when necessary.
-  Never spin on the same rejected anchor or bypass Scheduled ordering.
+For the one-way control, use a point footprint and three Solid cells at
+X = 2, 3, 4 and Z = 2. Charge one extra unit for entering the middle
+cell. An eastbound connection from X = 2 to the face at 3.5 can use the
+middle cell as a clearance witness. The exact waypoint check succeeded
+eastbound and required local recovery westbound.
 
-### Check whether the segment actually helps
+Two disposable checks extended the bend fixture. Aborting the first
+Navigator return left the walker in the bay and the next sample could
+still merge. Replacing the floor before that sample with just the bay
+column (X = 9, Z = 6 through 10) cleared the approach without movement
+or false arrival in both modes and through both public entry points.
 
-At the original 64-ray gate, none of eight losses with a previous A*
-guide had a clear waypoint closer to the goal. Six allowed a return.
-Replay Immediate walker 7 on frame 35. The bend at (9,5) was behind it,
-the goal at (16,5) blocked and a fresh route sent it back to the bend.
-Test whether any interior join is safe. Keep the fallback if none is.
-At zero or one ray the seven forward successes took at most three
-candidates and 40 lookups. Use these as controls for extra work.
+For the timing control, use the R1 22 × 12 floor at 32 Hz, steering only,
+⅜ radius, ⅛ stride and arrival radius, 64 rays and braking power 65,536.
+Open Z = 2 from X = 2 through 8, X = 8 throughout, and X = 9 from Z = 6.
+Go from (2,2) to (8,10). Accept (9,5 15/16) on the first guided step.
+The old waypoint (8,2) is blocked. The new join is (8,5 15/16).
+For the straight control use the original Z = 5 opening from (5,5) to
+(16,5) and accept (9 1/16,5½) on moving frame 33.
 
-Compare segment-first, waypoint-only and fresh acquisition through
-arrival on simplified and unsimplified legs. Count reversals, distance,
-holds, proof work and builds. Pair a mid-leg push with a clear interior
-return against one where only backtracking clears the obstacle. Require
-the first walker to merge without revisiting the previous corner and
-the second to take the legal detour. Match public standalone
-and Navigator results. Preserve the [gatepost regression](../../tests/Trailblazer.Tests/Navigation/Steering/SpatialRecoveryTests.cs)
-without tracing the full route per dodge. Judge extended ownership
-separately from improvements to recovery on an active guide.
+| Trip | `d4c4ecbd` | Rejoin | Reissue from the displaced foot |
+| --- | ---: | ---: | ---: |
+| Bend, Immediate | Still blocked at 130 | 43 | 40 |
+| Bend, Scheduled | Still blocked at 130 | 64 | 84 |
+| Gatepost, Immediate | 94 | 94 | 96 |
+| Gatepost, Scheduled | 115 | 115 | 144 |
+
+Reissue once after the refusal with a warmed exact origin. The Immediate
+bend hit took a shorter path. Scheduled reissue added 23 waiting frames
+at the bend and 27 at the gatepost, plus 360 B per trip. An arbitrary
+push need not hit a cached origin. Keep one behavior for both modes.
+
+On Windows .NET 10 Release, pin the R1 host to logical CPU 4 and
+alternate builds in ABBA then BAAB order. Take the median of launch
+medians, five warmups and 40 trips each. Include order submission
+through the last accepted frame. Retracing the full final leg on each
+correction originally cost 48–51% extra cycles per gatepost trip.
+The short correction brought that down to about 3% extra during
+moving frames 35–39 alone. Comparing lateral overlap on one axis
+instead of squaring a 3D distance reduced that cost further.
+
+| Gatepost, two eight-launch comparisons | Immediate | Scheduled |
+| --- | ---: | ---: |
+| Five-frame window, first run | +1.0% | −1.1% |
+| Five-frame window, final build | 100,260 → 102,420 cycles | 101,520 → 103,320 cycles |
+| Complete trip, final build | 2.578 → 2.532 million cycles | 2.797 → 2.767 million cycles |
+
+Keep the checks. The extra work during a push is small. Unpushed
+controls also ran 3–4% faster, so the whole-trip numbers do not
+establish a general speedup. Both corrections allocated 0 B. Trip
+allocations stayed at 0 B Immediate and 432 B Scheduled, including
+the ticket.
+
+An unrelated [Gas guide failure](issue-tracker.md#trb-issue-191---a-third-gas-cell-makes-a-static-a-guide-stale)
+also reproduced on the baseline. Check it before extending recovery to
+other media.
+
+### Keep release on shortcut
+
+Replay [the R2 losses](#replay-the-remaining-losses) over 72 A* crowds.
+Of 111 losses with a previous guide, 102 occurred within five frames of
+the switch and all within 53. Six had no reachable waypoint among the
+current and three successors. Only 22 offered a nearer waypoint.
+Two neutral traces found 106 interior joins, 104 at the projection and
+two a radius ahead. Only 40 were closer to the goal. A legal join alone
+says little about how soon the whole group will finish.
+
+| Experimental hold and return | Builds saved | Wait frames saved | Change in reversals | Crowds earlier / later | Worst delay |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Through arrival, waypoint only | 92 | 103 | +83 | 12 / 7 | 3 |
+| Through arrival, current segment first | 99 | 106 | +85 | 11 / 18 | 15 |
+| Five frames, passed bend first | 92 | 89 | −5 | 12 / 18 | 15 |
+| Five frames, prefer a radius ahead | 89 | 80 | −119 | 8 / 19 | 5 |
+
+The last variant covered the 39 affected crowds. These disposable probes
+gave reuse an advantage by omitting fair Scheduled revalidation and
+retained proof charges. Even a passive five-frame hold raised the sum of
+end-of-frame lease counts from 381,176 to 401,149. Holding through arrival
+raised it to 540,045. Per-trip peaks grew by up to one slot and 2,448 B
+or three slots and 6,224 B respectively. Passive holds matched all 72
+movement hashes.
+
+Immediate walker 7 on frame 35 could join the next segment at
+(9.13648,5) in 24 probes. That finished on 118 instead of 116. Joining a
+radius ahead at (9.51148,5) in 26 probes reduced travel from 9.486 to
+7.789 and finished on 99, yet the last walker arrived two frames later.
+Scheduled walker 27 could join at (9.11657,5) in 21 probes and finish
+on 144 instead of 145. Keep Flow's shared-field economics separate in R4.
 
 ## R4 — Resume Flow and prove planar recovery
 

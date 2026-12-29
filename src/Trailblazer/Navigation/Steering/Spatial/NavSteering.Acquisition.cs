@@ -30,7 +30,7 @@ public partial class NavSteering
         internal bool GraphOnlyRetry;
         internal bool DeferAcquisition;
         internal FlowAdoptionSample? AdoptionSample;
-        internal bool ConnectorWaiting;
+        internal bool ValidationWaiting;
     }
 
     // An adopted connector is registered before any host-visible boundary;
@@ -55,7 +55,7 @@ public partial class NavSteering
 
     /// <summary>Gets whether durable movement intent is waiting for acquisition or current-foot validation.</summary>
     public bool IsAwaitingGuidance => _currentQuery.HasValue && _shouldMove
-        && ((_acquisitionState != null && (_acquisitionState.ConnectorWaiting
+        && ((_acquisitionState != null && (_acquisitionState.ValidationWaiting
                 || _acquisitionState.DeferAcquisition || _acquisitionState.Request != null))
             || (_acquisitionMode == NavigationAcquisitionMode.Scheduled
             && _shouldRequestPathThisFrame && !HasNavigationGuidance && !_hasLineOfSightPath));
@@ -76,6 +76,8 @@ public partial class NavSteering
         _acquisitionMode = mode;
         if (mode == NavigationAcquisitionMode.Scheduled)
             (_acquisitionState ??= new AcquisitionState()).Lifetime = _context?.ClockLifetime;
+        if (_returnToLeg != LegReturn.None && mode == NavigationAcquisitionMode.Immediate)
+            CancelAcquisition();
         if (!pending || HasNavigationGuidance)
             return;
         CancelAcquisition();
@@ -306,7 +308,7 @@ public partial class NavSteering
         state.ValidationInterest?.Owner?.ReleaseValidation(state.ValidationInterest);
         if (state.AdoptionSample != null)
             state.AdoptionSample.Value = null;
-        state.ConnectorWaiting = false;
+        state.ValidationWaiting = false;
     }
 
     private bool ValidateConnectorHeading(Vector3d origin)
@@ -317,7 +319,7 @@ public partial class NavSteering
         var interest = state.ValidationInterest!;
         if (state.DeferAcquisition && AttemptedThisFrame())
             return false;
-        state.ConnectorWaiting = true;
+        state.ValidationWaiting = true;
         _targetDirection = Vector3d.Zero;
         TrailblazerWorldContext context = ResolveContext();
         if (ReferenceEquals(state.AdoptionLifetime, context.ClockLifetime) && state.AdoptionFrame == context.FrameCount)
@@ -331,7 +333,7 @@ public partial class NavSteering
         LastAcquisitionStatus = status;
         if (status == NavigationGuideStatus.Success)
         {
-            state.ConnectorWaiting = false;
+            state.ValidationWaiting = false;
             return true;
         }
         // A stale local segment gets a zero-heading frame before fresh bounded reproof.

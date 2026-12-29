@@ -6,7 +6,6 @@
 //=======================================================================
 
 using FixedMathSharp;
-using FixedMathSharp.Geometry;
 using Trailblazer.Pathing;
 
 namespace Trailblazer.Navigation.Steering;
@@ -20,13 +19,16 @@ public partial class NavSteering
     private long _sampleGraph;
     private ulong _sampleSequence;
     private bool _rejoining;
-    private bool _returnToLeg;
+    private enum LegReturn : byte { None, Project, Search }
+    private LegReturn _returnToLeg;
 
     /// <summary>Latest guide sample failure or bounded movement result. Null until either occurs.</summary>
     /// <remarks>Success includes a safe straight retry. A failed check holds voluntary travel only.
     /// If the straight step needs local recovery on a direct leg, the next eligible sample
     /// requests fresh guidance from the accepted foot. A walker blocked on an ordinary
-    /// A* leg can instead aim back at that segment on the next sample.</remarks>
+    /// A* leg can aim for a temporary point on that segment or the next one.
+    /// Check <see cref="IsAwaitingGuidance"/> while waiting for a Scheduled
+    /// validation turn. A proposed return alone never advances the guide.</remarks>
     public NavigationGuideStatus? LastMovementStatus { get; private set; }
 
     private void CaptureMotion(Vector3d foot)
@@ -80,37 +82,85 @@ public partial class NavSteering
                 _shouldRequestPathThisFrame = true;
                 _pathCheckCooldown = 0;
             }
-            else if (retry == default)
-            {
-                // If the return itself failed, let the next sample try the waypoint again.
-                _returnToLeg = _sampledLeg != AStarLeg.None;
-            }
+            else if (retry == default && _currentQuery!.Value.Traversal.StartMedium == TraversalMedium.Solid)
+                ScheduleLegReturn();
         }
         _straightHeading = default;
         _targetDirection = retry;
         return false;
     }
 
-    /// <summary>Finds a temporary horizontal target on the current ordinary A* leg.</summary>
-    internal static bool TryReturnToLeg(Vector3d foot, in NavigationAStarGuidePoint from,
-        in NavigationAStarGuidePoint to, out Vector3d target)
+    private void ScheduleLegReturn()
     {
-        // A transition landing has no ordinary segment back to its takeoff.
-        target = default;
-        if (from.HasTransition || to.Medium != TraversalMedium.Solid)
-            return false;
+        // A moved-origin connector must still prove its original anchor.
+        if (HasNavigationConnector)
+            return;
 
-        // Walking steers in XZ. Preserve the along-leg coordinate exactly on
-        // axial legs, even when a rounded segment parameter would drift into a post.
-        var start = from.Position.ToVector2d();
-        var end = to.Position.ToVector2d();
-        var current = foot.ToVector2d();
-        var closest = start.X == end.X || start.Y == end.Y
-            ? FixedBoundArea.FromMinMax(start, end).ClampPoint(current)
-            : Vector2d.ClosestPointOnLineSegment(current, start, end);
-        target = closest.ToVector3d(foot.Y);
-        // Even a sub-epsilon correction can decide clearance at a tight gate.
-        return closest != end && closest != current;
+        _returnToLeg = _sampledLeg switch
+        {
+            AStarLeg.Goal => LegReturn.Project,
+            AStarLeg.Waypoint => LegReturn.Search,
+            _ => _returnToLeg == LegReturn.Project ? LegReturn.Search : LegReturn.None
+        };
+        if (_returnToLeg == LegReturn.None || AcquisitionMode != NavigationAcquisitionMode.Scheduled)
+            return;
+
+        // Reserve a turn on refusal if this pose already needs a search.
+        // The next sample still decides from the actual accepted foot.
+        if (_returnToLeg == LegReturn.Search || !TryProjectReturn(_navigationGuideLease!.Value, out _))
+            RegisterReturn();
+    }
+
+    private bool TryProjectReturn(NavigationGuideLease guide, out Vector3d target)
+    {
+        guide.GetCurrentStage(out var from, out var to);
+        return TrailblazerGuideService.TryLocalReturn(_sampleFoot, from, to,
+            _currentQuery!.Value.Agent.Shape.Radius, out target);
+    }
+
+    private NavigationValidationInterest RegisterReturn()
+    {
+        var interest = _acquisitionState!.ValidationInterest ??= new NavigationValidationInterest();
+        ResolveContext().Guides.Scheduler.RegisterValidation(interest);
+        return interest;
+    }
+
+    private bool TryRecoverLeg(NavigationGuideLease guide, Vector3d foot, out Vector3d target, out bool passed)
+    {
+        target = default;
+        passed = false;
+        if (_returnToLeg == LegReturn.Project)
+        {
+            if (TryProjectReturn(guide, out target))
+                return true;
+            _returnToLeg = LegReturn.Search;
+        }
+        var context = ResolveContext();
+        if (AcquisitionMode == NavigationAcquisitionMode.Scheduled
+            && !context.Guides.Scheduler.TryConsumeValidationTurn(RegisterReturn()))
+        {
+            _acquisitionState!.ValidationWaiting = true;
+            return false;
+        }
+
+        // An override may ask for a heading from another origin. Only the
+        // accepted foot captured for this frame can justify passing a bend.
+        var status = context.Guides.FindAStarReturn(_currentQuery!.Value, guide, _sampleFoot, out target, out passed);
+        if (foot != _sampleFoot || !IsMotionCurrent(context))
+            status = NavigationGuideStatus.Stale;
+        if (status == NavigationGuideStatus.Success)
+            return true;
+
+        if (status == NavigationGuideStatus.InvalidStart)
+        {
+            _returnToLeg = LegReturn.None;
+            LastMovementStatus = NavigationGuideStatus.LocalRecoveryRequired;
+            return false;
+        }
+        if (status is NavigationGuideStatus.LocalRecoveryRequired or NavigationGuideStatus.BudgetExceeded)
+            PreparePathRetry();
+        LastMovementStatus = status;
+        return false;
     }
 
     private NavigationGuideStatus CheckProposal(TrailblazerWorldContext context, Vector3d step, ref GuideSampleWorkMeter meter)

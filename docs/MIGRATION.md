@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Replay pushes near spatial A* bends
+
+After a blocked step, a displaced walker can [rejoin the route past a corner](site/guides/NavSteering.md#rejoining-a-walking-route).
+Check hosts that interpret every `NavSteering.ApproachTarget` as a stored
+waypoint. Use the accepted pose for the next sample and expect temporary
+targets and arrival frames to change. Upgrade lockstep peers together.
+No API changes or saved-data conversion are required.
+
 ### Replay spatial A* detours
 
 Walkers can now take [shorter guides around walls](site/guides/PathGuides.md#going-around-a-wall).

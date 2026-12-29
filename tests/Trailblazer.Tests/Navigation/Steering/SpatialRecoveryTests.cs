@@ -18,8 +18,9 @@ public sealed class SpatialRecoveryTests
     [InlineData(NavigationAcquisitionMode.Scheduled, -1)]
     [InlineData(NavigationAcquisitionMode.Immediate, 1, true)]
     [InlineData(NavigationAcquisitionMode.Scheduled, 1, false, true)]
+    [InlineData(NavigationAcquisitionMode.Scheduled, 1, false, false, true)]
     public void DisplacedWalkerRejoinsTheSameSimplifiedLegBesideAGatepost(
-        NavigationAcquisitionMode mode, int side, bool blockReturn = false, bool tight = false)
+        NavigationAcquisitionMode mode, int side, bool blockReturn = false, bool tight = false, bool far = false)
     {
         using var context = PathTestFactory.CreateContextWithGrid(new Vector3d(-1, -1, -1), new Vector3d(22, 3, 12));
         context.SetFrameRate(32);
@@ -63,7 +64,10 @@ public sealed class SpatialRecoveryTests
             // In the tight case only 32 raw units fit on each side. Even a
             // correction as small as Epsilon matters when the shoulder enters.
             var center = root + Vector3d.Right * (tight ? Fixed64.FromFraction(4607, 1024) : Fixed64.FromFraction(65, 16));
-            var pushed = center + Vector3d.Forward * (tight ? Fixed64.Epsilon : Fixed64.Half) * side;
+            // A larger displacement needs a validation turn. Claim it on
+            // refusal so the next Scheduled sample can still move.
+            var offset = tight ? Fixed64.Epsilon : far ? Fixed64.One : Fixed64.Half;
+            var pushed = center + Vector3d.Forward * offset * side;
             Step(pushed);
             Assert.Equal(goal, steering.ApproachTarget);
             Step();
@@ -113,19 +117,13 @@ public sealed class SpatialRecoveryTests
     }
 
     [Fact]
-    public void WalkingReturnUsesTheAcceptedHeightAndStopsAtTheCurrentOrdinaryLeg()
+    public void WalkingProjectionUsesTheAcceptedHeight()
     {
-        var start = new NavigationAStarGuidePoint(default, Vector3d.Zero, TraversalMedium.Solid);
-        var end = new NavigationAStarGuidePoint(default, new Vector3d(2, 0, 2), TraversalMedium.Solid);
+        var start = Vector3d.Zero;
+        var end = new Vector3d(2, 0, 2);
         var foot = new Vector3d(2, 1, 0);
-        Assert.True(NavSteering.TryReturnToLeg(foot, start, end, out var target));
-        Assert.Equal(new Vector3d(1, 1, 1), target);
-        Assert.False(NavSteering.TryReturnToLeg(target, start, end, out _));
-        Assert.False(NavSteering.TryReturnToLeg(foot, start, start, out _));
-        var takeoff = new NavigationAStarGuidePoint(default, Vector3d.Zero, TraversalMedium.Solid, 0);
-        Assert.False(NavSteering.TryReturnToLeg(foot, takeoff, end, out _));
-        var flight = new NavigationAStarGuidePoint(default, end.Position, TraversalMedium.Gas);
-        Assert.False(NavSteering.TryReturnToLeg(foot, start, flight, out _));
+        Assert.Equal(new Vector3d(1, 1, 1), TrailblazerGuideService.ProjectOnLeg(foot, start, end));
+        Assert.Equal(Vector3d.Up, TrailblazerGuideService.ProjectOnLeg(foot, start, start));
     }
 
     [Theory]

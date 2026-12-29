@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-191`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-192`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,23 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-No active issues.
+### TRB-Issue-191 - A third Gas cell makes a static A* guide stale
+
+**High, reproduced on `d4c4ecbd` and R3.** Windows Release, pinned sources.
+On an unchanged map, `RequestGuide` returns `Stale` for a reachable
+neighbor. A ranged flight order can keep retrying without a heading.
+This occurs before walking recovery.
+
+Use [the bend fixture](../../tests/Trailblazer.Tests/Navigation/Steering/AStarReturnTests.cs)
+with only Gas cells at indices (3,1,3) and (4,1,3). From foot (2,−¼,2)
+request (3,−¼,2) with the flight test's profile, zero simplification
+rays and either exact arrival or radius ⅛. Both succeed. Add (4,1,4)
+to the initial bake. Both now return `Stale`, even without a publication
+or world change. The same happens for (3,−¼,3).
+
+Trace the first stale result through volume neighbor expansion and
+dependency validation. Check direct guide acquisition and Scheduled
+adoption, including a real invalidation as a control.
 
 ## Resolved Issues
 

@@ -22,11 +22,11 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-[Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r2--decide-when-a-shortcut-earns-the-switch)
-has completed R2. Spatial walkers avoid costly late formation reversals.
-Next, [rejoin an A* segment](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r3--rejoin-an-a-segment-before-searching-for-a-waypoint)
-after a dodge or push. Compare recovery with ordinary reacquisition before
-keeping any lease longer. Evaluate repair after publication separately.
+[Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r3--rejoin-an-a-segment-before-searching-for-a-waypoint)
+has completed R3. Spatial walkers can rejoin an active A* route past a
+bend. Keeping the guide after a shortcut delayed more crowds than it
+helped. Next, [check Flow and planar recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r4--resume-flow-and-prove-planar-recovery).
+Evaluate repair after publication separately.
 
 ### Other planned work
 

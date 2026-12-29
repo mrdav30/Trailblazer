@@ -326,11 +326,8 @@ For a spatial walker, the next check depends on the route.
   waypoint for up to one body diameter. This catches a turn into a nearby
   gatepost even when the walker moves slowly. On a long simplified leg,
   the walker can still reach a post several steps later. If the straight
-  step is blocked, the next sample can aim back at the current segment.
-  Watch `ApproachTarget` move to a point beside the walker and then back
-  to the original waypoint. Steering checks each return step from the
-  accepted foot, without advancing the guide or adding another dodge.
-  If the return is also blocked, the next sample tries the waypoint again.
+  step is blocked, watch `ApproachTarget`. It can move to a temporary
+  [point on the route](#rejoining-a-walking-route) beside the walker.
   A physical veto alone doesn't trigger a return.
 - **Flow.** The field checks that the proposed foot stays in the selected
   passage. A displaced walker can return to an anchor before moving on.
@@ -672,6 +669,31 @@ position does it surface the instruction and hold zero guidance.
 
 This preserves explicit in-cell point overrides. A transition is not published
 early merely because its source cell has been reached.
+
+### Rejoining a walking route
+
+Imagine a push carries a walker past a corner into a side passage. A wall
+now separates it from the old waypoint. Keep supplying the accepted pose
+each frame. After a blocked straight step, spatial A* can steer sideways
+onto the route and continue without walking back to the corner.
+
+On a straight final leg along X or Z, a correction within one body
+diameter can use the existing route and check each stride. For a blocked
+correction or a bend, steering checks a return from the accepted foot and
+the way ahead. It can use the next ordinary segment if the walker is
+already past the bend. A waypoint remains an option when the shorter
+return is blocked. Recovery cannot skip an action or a change of medium.
+
+Treat `ApproachTarget` as a steering aid. If physics clips the step,
+report where the walker actually stopped. Only a confirmed return can
+advance past the bend. Other actors keep their own progress on the guide.
+
+The search shares one query allowance across candidates. Scheduled
+walkers wait for a validation turn with `IsAwaitingGuidance` set.
+A miss from valid ground or an exhausted search budget defers fresh
+acquisition to a later sample. If the body is off the floor, the host
+still decides how to restore support. A shortcut to the destination
+releases the old guide as before.
 
 ## Flow Guidance
 

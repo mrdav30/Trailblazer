@@ -75,6 +75,16 @@ the same starting poses, stable actor IDs, fixed step and obstacle layout.
    prevents overlap and one shared Gravitas resolve. Report refused
    registrations, capacity limits and unfinished work. Avoid placing the
    whole crowd in one voxel.
+4. Replay [R2's reversed Immediate Flow gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r2--decide-when-a-shortcut-earns-the-switch)
+   with 64 walkers, the opening at Z = 5, 64 rays, default weights and
+   the default recheck countdown. Reversing the start assignments on
+   this layout exposed a tradeoff. From `3e0c0ddc` to `d4c4ecbd`, last
+   arrival improved from frame 215 to 162 while offset finishes fell
+   from 11 to six (12 to seven distinct endpoints). Keep the latter run
+   as the placement-disabled control. With placement enabled, check
+   distinct legal assignments, accepted spacing, unassigned actors,
+   field sharing and last arrival. Measure how much of the 53-frame
+   gain survives. Offset counts alone cannot prove exclusive use.
 
 Keep pursuit and ordinary rallies on the simplest successful path. If
 the problem is blocked recovery, scheduling or collision cost, route the

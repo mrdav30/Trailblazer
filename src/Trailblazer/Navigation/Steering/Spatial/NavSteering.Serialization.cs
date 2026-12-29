@@ -217,7 +217,7 @@ public partial class NavSteering
     {
         ApproachTarget = null;
         _closingThroughoutGrace = false;
-        _returnToLeg = false;
+        _returnToLeg = LegReturn.None;
         LastMovementStatus = null;
         // Repeated manual input also comes through here with no instruction to clear.
         if (PendingTransition.HasValue)

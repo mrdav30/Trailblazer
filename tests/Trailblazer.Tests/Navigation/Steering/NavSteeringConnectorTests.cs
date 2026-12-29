@@ -1143,7 +1143,13 @@ public class NavSteeringConnectorTests
         var cache = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         cache.AcquisitionDiagnostics.BuildStarts.Should().Be(1);
         cache.LeasedBytes.Should().BeGreaterThan(cache.CachedBytes, "the independently owned connector has a real charge");
+        // A rejected lateral stride still belongs to the connector, even
+        // when future requests switch to Immediate before the next heading.
+        var travel = steering.Travel;
+        travel.Allows(Vector3d.Forward * 3, out _).Should().BeFalse();
+        steering.LastMovementStatus.Should().Be(NavigationGuideStatus.LocalRecoveryRequired);
         steering.ConfigureAcquisitionMode(nextMode);
+        context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(1);
         steering.Simulate(moved, out _).Should().Be(Vector3d.Zero, "same-frame calls cannot repeat connector work");
         context.Simulate();
         steering.Simulate(moved, out _).X.Should().BeLessThan(Fixed64.Zero);

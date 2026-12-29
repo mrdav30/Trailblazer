@@ -224,6 +224,13 @@ Leases hold payload-cache ownership. Always use `using` or call `Dispose()`.
 Disposal is generation checked, so a copied stale struct cannot release a later
 acquisition.
 
+Two spatial orders can finish separate searches and still share identical
+map evidence or Flow field data in memory. Each search still checks its
+own route, and each result counts at full size toward storage limits.
+Two walkers approaching the same cell can have different arrival radii.
+Sample and complete actions through each walker's own lease, even
+when their arrows agree.
+
 Do not cache `NavigationGuideStep`, `NavigationFlowSample`, or a transition
 instruction as a replacement for the lease. Their completion authority is only
 valid while the producing lease/acquisition remains current.

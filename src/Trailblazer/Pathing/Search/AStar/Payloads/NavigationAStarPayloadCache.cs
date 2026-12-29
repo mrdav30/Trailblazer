@@ -32,6 +32,9 @@ internal sealed partial class NavigationAStarPayloadCache
     private NavigationAStarGuideLease? _freeGuides;
     private NavigationAStarPayloadReservationSlot? _freeReservationSlots;
 
+    internal NavigationAStarPayload? PeekStorageCandidate(long rows) =>
+        _index.PeekStorageCandidate(_sync, rows)?.Payload;
+
     internal NavigationAStarPayloadCache(
         GridWorld world,
         int maxEntries,

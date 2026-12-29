@@ -159,7 +159,7 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
         return Advance(ref remaining);
     }
 
-    internal NavigationSurfaceAStarStatus Advance(ref NavigationAcquisitionSlice remaining)
+    internal NavigationSurfaceAStarStatus Advance(ref NavigationAcquisitionSlice remaining, NavigationAStarPayloadCache? cache = null)
     {
         if (Status != NavigationSurfaceAStarStatus.Pending)
             return Status;
@@ -498,7 +498,7 @@ internal sealed partial class NavigationSurfaceAStarWork : IDisposable
 
             if (_stage == Stage.CaptureDependencies)
             {
-                if (!AdvanceDependencyCapture(ref lookupRemaining))
+                if (!AdvanceDependencyCapture(ref lookupRemaining, cache))
                     return Status;
                 long requiredPayloadBytes = NavigationAStarPayload.GetRetainedBytes(
                     _workspace.GuidePointCount,

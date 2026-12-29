@@ -235,7 +235,7 @@ internal sealed class NavigationAStarQueryWork : IDisposable
         if (_search == null)
             return Status;
 
-        NavigationSurfaceAStarStatus searchStatus = _search.Advance(ref remaining);
+        NavigationSurfaceAStarStatus searchStatus = _search.Advance(ref remaining, _cache);
         if (searchStatus != NavigationSurfaceAStarStatus.Pending)
             MarkReady(MapSearchStatus(searchStatus));
         return Status;

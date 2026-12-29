@@ -1,10 +1,10 @@
 # Deterministic Guide Cache Lifecycle and Reuse
 
-**C1–C4 complete.** Keep [the shared lookup mechanics](#c2--keep-lookups-bounded-under-churn)
+**C1–C5 complete.** Keep [the shared lookup mechanics](#c2--keep-lookups-bounded-under-churn)
 and [existing eviction policy](#c3--decide-what-earns-cache-space).
 [Nearby joins](#c4--join-a-nearby-a-route) hid search failures.
-Next, [test shared storage](#c5--share-the-common-steps-safely) after
-each request has found its own route.
+[C5](#c5--share-the-common-steps-safely) shares identical storage
+while preserving each search. Next, [verify complete trips](#c6--verify-the-payoff-and-hand-off-to-r6).
 Finish this plan before
 [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
@@ -637,51 +637,146 @@ can stand on its own.
 
 ## C5 — Share the common steps safely
 
-Start with [C1's largest duplicate](#what-could-actually-be-shared).
-Compare sharing identical immutable dependency stamps with sharing
-points on the wall and gate. Verify full ordered equality including
-versions. Keep world sequence and validation with each payload.
-Measure low-match maps, ownership overhead, lock duration and peak
-retention. Preserve logical admission and active charges while testing
-physical savings. Count the last detached owner too.
+**Decision.** Keep each A* route flat. Share verified map evidence
+across spatial searches and identical field arrays across Flow searches.
+A match saves memory. It cannot grant passage or finish a search early.
+[C4](#c4--join-a-nearby-a-route) still rules out taking a nearby route
+as the answer to a new order.
 
-For Flow, use the moving target as a storage control. Compare identical
-node and lookup arrays while retaining each order's exact destination,
-endpoint proof and final approach. Test offsets on opposite sides of a
-cell boundary, goal regions, actions and partial fields. A common cell
-alone cannot establish compatible guidance.
+### What we kept
 
-Compare three representations after both searches succeed independently.
-Keep separate results as the control, copy the identical suffix into
-B's flat result, then try B's private approach plus one immutable shared
-tail. Require unchanged search work. Include a six-point
-simplified wall route where bookkeeping may outweigh all the savings.
+- At dependency capture, peek at the most recently used entry in the
+  same cache without promoting it. Release the lock before comparing.
+  [Capture](../../src/Trailblazer/Pathing/Search/Dependencies/NavigationDependencyStampWork.cs)
+  checks policy, graph and transition versions, lengths and each ordered
+  component and page against this search's own graph. Charge every lookup.
+  On a mismatch, copy just the verified prefix into private arrays and
+  continue. No second index, hash shortcut or chain of owners.
+- After both metered Flow sorts, independently peek for a matching
+  [field](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs).
+  Require identical lookup ordinals, addresses, media, costs, selected
+  edges, goal flags and action ordinals. Each order keeps its exact
+  destination, arrival test, instructions, cutoff, endpoint proof and
+  publication checks. Each lease keeps its progress and action authority.
+- Skip each peek when caching is disabled or its input exceeds 256 rows.
+  That covers the wall's 155 dependencies and moving field's 237 nodes.
+  One slice could copy 255 verified rows (at most 14,280 B) and compare
+  256 lookup integers and 256 nodes. Larger inputs keep private storage.
+  No search credits, logical byte charges or eviction decisions change.
+  A donor can leave the cache during capture. The new owner only needs
+  the matching data, never a lease on the donor or its other arrays.
 
-Expose one logical guide per request through existing calls. B owns its
-start, total cost, cursor, current medium, endpoint proofs and pending
-instruction. Bind action completion to the correct acquisition. Never
-borrow A's cursor or build chains of leases. Compare retaining all of A's
-payload with storing only the common section. Charge any retained prefix,
-index, proof and reference until its last owner releases it.
+### What the memory saved
 
-Force opposite release orders, a copied stale handle, independent action
-completion, donor eviction and cancellation during storage matching
-or publication. Change the approach, shared section and an unrelated
-page independently. Revalidate
-before publication, transfer and use. A stale candidate cannot supply
-new guidance. [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
-owns rebuilding after invalidation.
+Repeat [C1](#repeat-the-same-orders) on `206cfa8d` and C5 with the
+pinned siblings, Windows x64 .NET 10 Release, 128 entries, serial orders,
+one cold pass per world. Read the first A* step or sample Flow at the
+origin, then dispose before the next request. Pump only to complete
+Scheduled work. Count each shared object once by reference
+using the existing x64 payload sizes. **Distinct** is the resulting
+storage estimate at the end of the pass. **Allocated** is measured
+current-thread allocation across Immediate orders, including the first
+request. Neither column estimates the whole managed heap.
 
-Compare top-down centers and circle sweeps, then side-view support,
-ordered stages and actions. Use live planar sharing first. Any cache
-beyond the final planar lease needs its own measured justification.
-Keep spatial Flow's field coverage and selected edges as the many-origin
-control. Preserve [cohort order and independent proofs](../site/guides/Pathing.md#ordering-capacity-and-latency).
+| Workload | Logical B | Distinct B | Allocated B before → after |
+| --- | ---: | ---: | ---: |
+| A* wall, 100 walkers | 950,400 | 81,576 | 994,152 → 125,328 |
+| A* gate, 64 walkers | 54,808 | 40,064 | 84,160 → 69,416 |
+| A* moving target, last 128 of 160 | 119,808 | 79,168 | 215,720 → 164,840 |
+| Flow moving target, last 128 of 160 | 2,397,184 | 73,368 | 3,073,760 → 3,013,976 |
+| Flow wall, 100 walkers | 761,192 | 761,192 | 776,672 → 776,672 |
+
+Sampling after every Immediate release, the moving Flow cache peaked
+at 91,432 distinct bytes on order 128. At that point three sets of field
+arrays were live. Eviction left two. The other rows peaked at their
+final values. These samples exclude in-flight search work.
+
+The wall shared all 99 duplicate stamps. The gate matched 48 of 62
+possible repeats. Looking beyond the newest entry there could save at
+most another 4,088 B. Flow kept two node/lookup pairs for 128 moving
+targets. During a matching build the private pair still costs 18,064 B
+until sorting finishes. [TRB-Benchmark-066](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
+tracks that allocation. The wall already used one covering field.
+
+### Separate first use from repeated cost
+
+Use .NET 10 x64 Release, affinity to logical CPU 2, tiering and
+concurrent GC off. Warm both modes and algorithms with two orders on
+a ten-step line. Run four paired launches in alternating order without
+storage inspection. Median Immediate cycles moved between −6.2% and
++5.1% across the five workloads and two algorithms. Each comparison
+changed sign between pairs. The wall A* pairs ranged from −0.8% to
++11.6%. Treat this as inconclusive for CPU time. Allocation deltas
+repeated. An uncontended cache peek including enter and exit measured
+about 23 ns (median of seven 500,000-call batches after warmup).
+Row and field comparisons run outside that lock.
+
+On the disjoint line, measure the first mismatch separately. In two
+instrumented launches `JitInfo` reported one newly compiled method each
+on the second A* and Flow orders (0.16–0.19 ms and 0.62–0.65 ms
+of compilation respectively). Neither baseline launch compiled one
+at that point. Subsequent comparisons did not repeat that cost.
+Combining lookup and node comparisons in one loop still produced the
+first-use spike. Four more fresh lines per process showed no consistent
+change across modes. Accept the one-time compilation cost for these
+memory savings. Separate cold start from warm throughput in C6.
+These measurements end after acquisition, one sample and release.
+
+### Why keep flat points
+
+In a disposable replay compare each completed A* route with its
+predecessor backwards by address, position, medium and transition
+ordinal. Copy matching suffixes of at least two points into fresh flat
+arrays. This reproduces the same points and saves **0 B**. Model a
+private prefix and one shared immutable tail instead. Allow the first
+donor to split retroactively, never split a shared tail again, count
+array headers and an extra 8 B reference per route. This estimates storage only. Both
+searches already finished before splitting.
+
+| First pass | Gate | Wall |
+| --- | ---: | ---: |
+| Estimated saving with 64 rays | 4,584 B | 26,896 B |
+| Estimated saving with zero rays | 47,872 B | 1,217,600 B |
+
+The simplified wall has six points. Retaining an entire 9,504 B
+payload for the five common points would couple eviction to just 280 B
+of step data. Even retaining only the tail adds a second representation
+for every cursor. With no matches, 64 routes cost 512 B more. Revisit
+split storage if long unsimplified guides dominate real retained bytes.
+
+### Check the boundary
+
+- Replay Immediate and Scheduled with both algorithms on the gate,
+  moving target, wall, varied destinations and short local trips. For
+  zero-based gate order `i`, use XZ (16 − i % 6, 2 + floor(i / 6) % 9)
+  or (1 + (i + 4) % 8, 2 + (floor(i / 8) + 3) % 8). Add both zero-ray
+  A* trips and a 4,096-cell line with 64 four-step trips starting at
+  X = 4 + 64i. All 2,392 statuses, costs, builds, hits, expansions,
+  edge counts, completion frames and logical byte records matched.
+  Neither algorithm shared anything on the line. The initial A* order
+  once allocated an extra 24,624 B before any donor existed. Eight
+  balanced launches with two fresh lines per case matched at 4,864 B
+  for that order. Recheck if the difference repeats.
+- [Storage tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.Storage.cs)
+  cancel at successive slice boundaries, force a final-page mismatch,
+  evict the first payload, release in both orders and check independent
+  prices, arrival radii and staleness. With one cached entry, a detached
+  owner stays fully charged until its own release.
+  [Action tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
+  cross a cohort with an independent field and reject foreign and stale
+  completion tokens, including removal during a climb.
+- Top-down and side-view already share compatible live results. Keep
+  native circle sweeps, supported stages and action cursors. Neither
+  retains idle payloads after the last release. There is no corresponding
+  spatial stamp or field array to recover by adding a planar cache.
 
 ## C6 — Verify the payoff and hand off to R6
 
-- Compare each candidate and the combined build with C1. Run 1, 2,
-  64, 500 and 1,000 requests with identical, overlapping and unrelated
+- Compare each candidate and the combined build with C1. Measure cold
+  first use separately from warmed repetitions. Include the disjoint
+  line, shifts across field boundaries and the zero-ray wall. Compare
+  distinct retained storage with logical charges throughout the trip.
+- Run 1, 2, 64, 500 and 1,000 requests with identical, overlapping and unrelated
   routes. Separate submission throughput from complete trips. Test tight
   and one-below storage and work limits, one active slot, one operation
   credit, cancellation, reset, save and restore, and publication mid-query.

@@ -262,7 +262,7 @@ internal sealed class NavigationFlowQueryWork : IDisposable
         if (_search == null)
             return Status;
 
-        NavigationFlowFieldStatus searchStatus = _search.Advance(ref remaining);
+        NavigationFlowFieldStatus searchStatus = _search.Advance(ref remaining, _cache);
         if (searchStatus != NavigationFlowFieldStatus.Pending)
             MarkReady(MapFlowStatus(searchStatus));
         return Status;

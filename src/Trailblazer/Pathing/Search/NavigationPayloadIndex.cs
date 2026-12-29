@@ -42,9 +42,22 @@ internal sealed class NavigationPayloadIndex<TKey, TEntry>
     }
 
     internal int Capacity => _slots.Length;
+
     internal int Count { get; private set; }
     internal int LeastRecent { get; private set; } = -1;
     internal TEntry this[int slot] => _slots[slot].Entry!;
+
+    // A late mismatch copies at most 255 verified dependency rows. Flow
+    // can also compare 256 lookup ordinals and nodes in the same slice.
+    // Peek without touching recency. Compare outside the owner's lock.
+    internal TEntry? PeekStorageCandidate(object sync, long rows)
+    {
+        const int maximumSharedRows = 256;
+        if (Capacity == 0 || rows > maximumSharedRows)
+            return null;
+        lock (sync)
+            return _mostRecent < 0 ? null : _slots[_mostRecent].Entry;
+    }
 
     // Fractional target changes can affect only high hash bits. Fibonacci hashing
     // spreads those keys without changing exact equality or public hash codes.

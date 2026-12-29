@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-066`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-067`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,6 +21,19 @@ correctness defects.
 
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
+
+### TRB-Benchmark-066 - Moving Flow field sort arrays
+
+**P2.** Replay [C5](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-the-memory-saved)
+on Windows x64 .NET 10 Release with pinned sources. From (1, 2) on
+the gate, issue 160 Immediate Flow orders to (16, 5 + i/64) in order,
+sample once and dispose each. With 128 entries C5 allocated 3,013,976 B
+versus 3,073,760 B at `206cfa8d`. Only two distinct field tables remained.
+Each build still creates a 237-node array and lookup (18,064 B) before
+sorting. Check whether a worker can reuse the private pair discarded
+after an exact match. Count its idle bytes, clear map references and
+compare unrelated sizes, cancellation and one-credit slices. Never
+recycle published storage. Keep both sort budgets and replay order.
 
 ### TRB-Benchmark-035 - Restore movement-group order preflight
 

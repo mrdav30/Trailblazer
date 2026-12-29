@@ -43,6 +43,9 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
     private readonly int _guideMapCapacity;
     private readonly NavigationImmediateRayWorkspace _immediateRayWorkspace;
 
+    internal NavigationFlowFieldPayload? PeekStorageCandidate(long rows) =>
+        _index.PeekStorageCandidate(_sync, rows)?.Payload;
+
     internal NavigationFlowFieldPayloadCache(
         GridWorld world,
         int maxEntries,

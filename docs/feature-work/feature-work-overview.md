@@ -29,8 +29,10 @@ Keep fresh A* on a miss and release leases on shortcuts.
 reuses rectangular portal geometry during independent searches.
 
 1. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
-   — Compare immutable storage across independently built guides
-   (C5), then verify the payoff (C6).
+   — [C5](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c5--share-the-common-steps-safely)
+   shares identical map evidence and Flow arrays across independent
+   searches. Next, verify the savings over complete trips and under
+   cache pressure (C6).
 2. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
    — Test whether one reverse Flow search can serve a crowd in actor
    order. Measure when walkers can leave and how much each frame costs.

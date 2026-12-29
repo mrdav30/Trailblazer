@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Trailblazer.Tests.Pathing.Graph;
 
-public sealed class NavigationGuideSchedulingTests
+public sealed partial class NavigationGuideSchedulingTests
 {
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
@@ -1448,16 +1448,16 @@ public sealed class NavigationGuideSchedulingTests
         }
     }
 
-    private static NavigationQueryLimits CohortLimits(int leases, bool reusable = true)
+    private static NavigationQueryLimits CohortLimits(int leases, bool reusable = true, int? entries = null)
     {
         NavigationQueryLimits d = NavigationQueryLimits.Default;
         return new NavigationQueryLimits(d.MaxBatchItems, d.MaxBatchDescriptorBytes, d.MaxConcurrentNavigationQueries,
             d.AStarWorkspaceMapCapacity, d.AStarWorkspaceEndpointPageCapacity, d.AStarWorkspaceComponentCapacity,
-            d.AStarWorkspaceNodeCapacity, reusable ? d.MaxAStarCacheEntries : 0, d.MaxAStarReusablePayloadBytes,
+            d.AStarWorkspaceNodeCapacity, reusable ? entries ?? d.MaxAStarCacheEntries : 0, d.MaxAStarReusablePayloadBytes,
             d.MaxAStarSinglePayloadBytes, d.MaxAStarActivePayloadBytes, leases, d.FlowWorkspaceMapCapacity,
             d.FlowWorkspaceEndpointPageCapacity, d.FlowWorkspaceComponentCapacity, d.FlowWorkspaceNodeCapacity,
             d.RayWorkspaceCoveredAddressCapacity, d.RayWorkspaceTraceIntervalCapacity, d.AStarWorkspaceGuidePointCapacity,
-            reusable ? d.MaxFlowCacheEntries : 0, d.MaxFlowReusablePayloadBytes, d.MaxFlowSinglePayloadBytes,
+            reusable ? entries ?? d.MaxFlowCacheEntries : 0, d.MaxFlowReusablePayloadBytes, d.MaxFlowSinglePayloadBytes,
             d.MaxFlowActivePayloadBytes, leases);
     }
 

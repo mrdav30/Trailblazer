@@ -38,6 +38,29 @@ internal sealed partial class NavigationFlowFieldPayloadCache
             : NavigationFlowFieldStatus.Pending;
     }
 
+    // Nodes contain values and instruction ordinals. The actual instructions,
+    // frontier, goal and lease state stay with each independently built field.
+    internal static void ShareStorage(NavigationFlowFieldPayload? previous,
+        ref NavigationFlowFieldNode[] nodes, ref int[] lookup)
+    {
+        if (previous == null || !lookup.AsSpan().SequenceEqual(previous.AddressLookupOrdinals))
+            return;
+        for (int i = 0; i < nodes.Length; i++)
+            if (!SameNode(nodes[i], previous.Nodes[i]))
+                return;
+        nodes = previous.Nodes;
+        lookup = previous.AddressLookupOrdinals;
+    }
+
+    private static bool SameNode(in NavigationFlowFieldNode left, in NavigationFlowFieldNode right) =>
+        left.Address == right.Address
+        && left.Medium == right.Medium
+        && left.IntegrationCost == right.IntegrationCost
+        && left.SelectedEdge.Equals(right.SelectedEdge)
+        && left.SelectedTargetIsGoal == right.SelectedTargetIsGoal
+        && left.TransitionInstructionOrdinal
+            == right.TransitionInstructionOrdinal;
+
     private static PrefixRelation ComparePrefixes(
         NavigationFlowFieldPayload existing,
         NavigationFlowFieldPayload candidate)
@@ -47,13 +70,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         {
             NavigationFlowFieldNode left = existing.Nodes[i];
             NavigationFlowFieldNode right = candidate.Nodes[i];
-            bool nodesEqual = left.Address == right.Address
-                && left.Medium == right.Medium
-                && left.IntegrationCost == right.IntegrationCost
-                && left.SelectedEdge.Equals(right.SelectedEdge)
-                && left.SelectedTargetIsGoal == right.SelectedTargetIsGoal
-                && left.TransitionInstructionOrdinal
-                    == right.TransitionInstructionOrdinal
+            bool nodesEqual = SameNode(left, right)
                 && NodeTransitionInstructionsAreEqual(
                     existing,
                     left,

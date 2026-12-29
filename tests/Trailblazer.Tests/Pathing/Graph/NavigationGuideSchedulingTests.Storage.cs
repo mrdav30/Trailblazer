@@ -1,0 +1,217 @@
+using System;
+using FixedMathSharp;
+using FluentAssertions;
+using GridForge.Spatial;
+using Trailblazer.Pathing;
+using Xunit;
+
+namespace Trailblazer.Tests.Pathing.Graph;
+
+public sealed partial class NavigationGuideSchedulingTests
+{
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void CancellingAtEachSliceLeavesTheFirstRouteIntact(PathAlgorithm algorithm)
+    {
+        using var context = CreateContext(algorithm, out var query,
+            new NavigationSchedulingSettings(operationStepLimit: 1, lookupStepLimit: 1));
+        Assert.Equal(NavigationGuideStatus.Success, RequestSynchronously(context, query));
+        var end = new NavigationEndpoint(query.End.Position - Vector3d.Right * Fixed64.Quarter, "scheduled");
+        var other = new PathQuery(query.Start, end, query.Agent, query.AreaPolicy, query.Traversal,
+            algorithm, query.Budget, false);
+
+        // Sweep the cancellation boundary through publication without relying
+        // on a particular number of slices for endpoint admission or sorting.
+        for (int stop = 1; stop <= 256; stop++)
+        {
+            using var ticket = Schedule(context, other);
+            for (int frame = 0; frame < stop && ticket.Status == NavigationGuideStatus.Pending; frame++)
+                context.Simulate();
+            var status = ticket.Status;
+            ticket.Dispose();
+            AssertDrained(context);
+            if (status == NavigationGuideStatus.Success)
+            {
+                Assert.True(stop > 1);
+                var diagnostics = Diagnostics(context, algorithm);
+                var hits = diagnostics.CacheCheckoutHits;
+                Assert.Equal(NavigationGuideStatus.Success, RequestSynchronously(context, query));
+                Assert.Equal(hits + 1, diagnostics.CacheCheckoutHits);
+                AssertDrained(context);
+                return;
+            }
+            Assert.Equal(NavigationGuideStatus.Pending, status);
+            Assert.Equal(NavigationGuideStatus.Cancelled, ticket.Status);
+        }
+        Assert.Fail("The independent order never reached publication.");
+    }
+
+    [Fact]
+    public void SharedStampChecksEveryRowAndVersionAcrossSlices()
+    {
+        using var context = CreateContext(PathAlgorithm.AStar, out var query, cells: 70);
+        var graph = context.Pathing.NavigationGraphStore.Current;
+        Assert.True(graph.AreaCatalog.TryGet(query.AreaPolicy, out var policy));
+        Assert.True(graph.TryGetSurfaceComponent(new NavigationCellAddress("scheduled", default),
+            TraversalMedium.Solid, out NavigationSurfaceComponentKey component, out _));
+        var components = new[] { component };
+        var pages = new[] { new GraphPageDependencyAddress("scheduled", 0), new GraphPageDependencyAddress("scheduled", 1) };
+
+        GraphDependencyStamp Capture(GraphDependencyStamp? candidate = null, bool rules = false, bool exact = false)
+        {
+            var work = new NavigationDependencyStampWork(graph, policy, components, 1, pages, 2, rules, exact, candidate);
+            var meter = new NavigationWorkMeter(query.Budget);
+            Assert.False(work.Advance(meter, 1));
+            Assert.False(work.Advance(meter, 1));
+            Assert.True(work.Advance(meter, 1));
+            Assert.Equal(3, meter.LookupProbes);
+            Assert.True(work.IsValid);
+            return work.Result;
+        }
+
+        var original = Capture();
+        Assert.Same(original, Capture(original));
+        var withRules = Capture(original, rules: true);
+        Assert.True(withRules.HasTransitionRuleDependency);
+        Assert.Same(withRules, Capture(withRules, rules: true));
+        var oldRules = new GraphDependencyStamp(policy.Key, withRules.Components, withRules.Pages,
+            true, withRules.TransitionRuleVersion + 1);
+        Assert.Equal(withRules.TransitionRuleVersion, Capture(oldRules, rules: true).TransitionRuleVersion);
+        Assert.Equal(graph.GraphVersion, Capture(original, exact: true).RequiredGraphVersion);
+
+        var changed = (GraphPageDependency[])original.Pages.Clone();
+        var tail = changed[1];
+        changed[1] = new GraphPageDependency(tail.MapId, tail.BakeVersion, tail.DynamicSlotGeneration,
+            tail.PageIndex, tail.SemanticVersion + 1, tail.PhysicalVersion, tail.TransitionVersion);
+        var different = new[] { new GraphComponentDependency(component, original.Components[0].Version + 1) };
+        foreach (var candidate in new[]
+        {
+            new GraphDependencyStamp(new NavigationAreaPolicyKey("scheduled", 2), original.Components, original.Pages),
+            new GraphDependencyStamp(policy.Key, Array.Empty<GraphComponentDependency>(), original.Pages),
+            new GraphDependencyStamp(policy.Key, original.Components, Array.Empty<GraphPageDependency>()),
+            new GraphDependencyStamp(policy.Key, different, original.Pages),
+            new GraphDependencyStamp(policy.Key, original.Components, changed)
+        })
+        {
+            var result = Capture(candidate);
+            Assert.NotSame(candidate, result);
+            Assert.Equal(original.AreaPolicy, result.AreaPolicy);
+            Assert.Equal(original.Components, result.Components);
+            Assert.Equal(original.Pages, result.Pages);
+        }
+        Assert.NotEqual(tail, changed[1]);
+        Assert.NotEqual(original.Components[0], different[0]);
+    }
+
+    [Fact]
+    public void SharedFieldRequiresIdenticalLookupAndSelectedSteps()
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var query);
+        var cache = context.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+        context.Guides.RequestFlowField(query, out var first).Should().Be(NavigationGuideStatus.Success);
+        using var lease = first!.Value;
+        var original = cache.PeekStorageCandidate(256)!;
+        Assert.Null(cache.PeekStorageCandidate(257));
+        var nodes = (NavigationFlowFieldNode[])original.Nodes.Clone();
+        var lookup = (int[])original.AddressLookupOrdinals.Clone();
+        (lookup[0], lookup[1]) = (lookup[1], lookup[0]);
+        NavigationFlowFieldPayloadCache.ShareStorage(original, ref nodes, ref lookup);
+        Assert.NotSame(original.Nodes, nodes);
+        Assert.NotSame(original.AddressLookupOrdinals, lookup);
+        (lookup[0], lookup[1]) = (lookup[1], lookup[0]);
+        var last = nodes[^1];
+        nodes[^1] = new NavigationFlowFieldNode(last.Address, last.Medium, last.IntegrationCost,
+            last.SelectedEdge, last.TransitionInstructionOrdinal, !last.SelectedTargetIsGoal);
+        NavigationFlowFieldPayloadCache.ShareStorage(original, ref nodes, ref lookup);
+        Assert.NotSame(original.Nodes, nodes);
+        Assert.NotSame(original.AddressLookupOrdinals, lookup);
+        Assert.Equal(last.SelectedTargetIsGoal, original.Nodes[^1].SelectedTargetIsGoal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedFieldStoragePreservesIndependentArrivalAfterEviction(bool releaseOlderFirst)
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var query,
+            new NavigationSchedulingSettings(operationStepLimit: 1, nodeStepLimit: 1),
+            limits: CohortLimits(2, entries: 1));
+        var cache = context.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+        PathQuery Region(Fixed64 radius) => new(query.Start, query.End, query.Agent, query.AreaPolicy,
+            query.Traversal, query.Algorithm, query.Budget, false, arrivalRadius: radius);
+
+        context.Guides.RequestFlowField(Region(Fixed64.Quarter), out var first).Should().Be(NavigationGuideStatus.Success);
+        using var wider = first!.Value;
+        var original = cache.PeekStorageCandidate(3)!;
+        using var ticket = Schedule(context, Region(Fixed64.FromFraction(1, 8)));
+        Complete(context, ticket);
+        ticket.TryTakeFlowField(out var second).Should().BeTrue();
+        using var narrower = second!.Value;
+        var current = cache.PeekStorageCandidate(3)!;
+        Assert.NotSame(original, current);
+        Assert.Same(original.Dependencies, current.Dependencies);
+        Assert.Same(original.Nodes, current.Nodes);
+        Assert.Same(original.AddressLookupOrdinals, current.AddressLookupOrdinals);
+        Assert.Equal(2, cache.AcquisitionDiagnostics.BuildStarts);
+        Assert.Equal(original.RetainedBytes, cache.DetachedBytes);
+        Assert.Equal(current.RetainedBytes, cache.CachedBytes);
+        Assert.Equal(original.RetainedBytes + current.RetainedBytes, cache.LeasedBytes);
+
+        var insideWideOnly = query.End.Position - Vector3d.Right * Fixed64.FromFraction(3, 16);
+        var budget = context.Settings.GuideSampleBudget;
+        foreach (var lease in new[] { wider, narrower })
+        {
+            Assert.Equal(NavigationGuideStatus.Success, lease.TrySample(query.Start.Position, budget, out var approach));
+            Assert.Equal(NavigationGuideStatus.Success, lease.TrySample(approach.Target, budget, out _));
+        }
+        Assert.Equal(NavigationGuideStatus.Success, wider.TrySample(insideWideOnly, budget, out var arrived));
+        Assert.Equal(NavigationGuideStatus.Success, narrower.TrySample(insideWideOnly, budget, out var moving));
+        Assert.True(arrived.IsGoalReached);
+        Assert.False(moving.IsGoalReached);
+        Assert.Equal(query.End.Position, moving.Target);
+
+        var released = releaseOlderFirst ? wider : narrower;
+        var survivor = releaseOlderFirst ? narrower : wider;
+        released.Dispose();
+        Assert.Equal(NavigationGuideStatus.Stale, released.Status);
+        Assert.Equal(releaseOlderFirst ? 0L : original.RetainedBytes, cache.DetachedBytes);
+        Assert.Equal(current.RetainedBytes, cache.LeasedBytes);
+        Assert.Equal(NavigationGuideStatus.Success, survivor.TrySample(query.End.Position, budget, out var last));
+        Assert.True(last.IsGoalReached);
+        survivor.Dispose();
+        ticket.Dispose();
+        AssertDrained(context);
+    }
+
+    [Fact]
+    public void IndependentAStarOrdersShareEvidenceButKeepTheirOwnStepsAndPrices()
+    {
+        using var context = CreateContext(PathAlgorithm.AStar, out var query, limits: CohortLimits(2, entries: 1));
+        var cache = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
+        context.Guides.RequestGuide(query, out var first).Should().Be(NavigationGuideStatus.Success);
+        using var longer = first!.Value;
+        var original = cache.PeekStorageCandidate(3)!;
+        var start = new NavigationEndpoint(query.Start.Position + Vector3d.Right, "scheduled");
+        var other = new PathQuery(start, query.End, query.Agent, query.AreaPolicy, query.Traversal,
+            query.Algorithm, query.Budget, false);
+        context.Guides.RequestGuide(other, out var second).Should().Be(NavigationGuideStatus.Success);
+        using var shorter = second!.Value;
+        var current = cache.PeekStorageCandidate(3)!;
+        Assert.Same(original.Dependencies, current.Dependencies);
+        Assert.NotSame(original.GuidePoints, current.GuidePoints);
+        Assert.Equal(original.RetainedBytes, cache.DetachedBytes);
+        Assert.Equal(2, cache.AcquisitionDiagnostics.BuildStarts);
+        Assert.Equal(shorter.TotalCost + Fixed64.One, longer.TotalCost);
+        Assert.Equal(NavigationGuideStatus.Success, longer.TryAdvanceStep());
+        Assert.Equal(NavigationGuideStatus.Success, shorter.TryGetCurrentStep(out var step));
+        Assert.Equal(start.Position, step.Position);
+        longer.Dispose();
+        Assert.Equal(0, cache.DetachedBytes);
+        Assert.Equal(NavigationGuideStatus.Success, shorter.Status);
+        Rebake(context);
+        Assert.Equal(NavigationGuideStatus.Stale, shorter.Status);
+        shorter.Dispose();
+        AssertDrained(context);
+    }
+}

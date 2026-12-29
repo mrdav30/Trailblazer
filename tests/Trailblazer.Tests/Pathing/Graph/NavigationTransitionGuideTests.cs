@@ -98,6 +98,22 @@ public sealed class NavigationTransitionGuideTests
             first.TrySample(start, GenerousSampleBudget, out NavigationFlowSample firstSample).Should().Be(NavigationGuideStatus.Success);
             second.TrySample(start, GenerousSampleBudget, out NavigationFlowSample secondSample).Should().Be(NavigationGuideStatus.Success);
             firstSample.HasTransition.Should().BeTrue();
+
+            // An independent order can share the field values without gaining
+            // authority to complete either cohort member's pending action.
+            var cache = context.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+            var original = cache.PeekStorageCandidate(2)!;
+            var other = new PathQuery(query.Start, query.End, query.Agent, query.AreaPolicy,
+                query.Traversal, algorithm, query.Budget, true, arrivalRadius: Fixed64.Quarter);
+            context.Guides.RequestFlowField(other, out var separate).Should().Be(NavigationGuideStatus.Success);
+            using var third = separate!.Value;
+            var current = cache.PeekStorageCandidate(2)!;
+            Assert.Same(original.Nodes, current.Nodes);
+            Assert.NotSame(original.TransitionInstructions, current.TransitionInstructions);
+            Assert.Equal(NavigationGuideStatus.Success, third.TrySample(start, GenerousSampleBudget, out var own));
+            Assert.Equal(NavigationGuideStatus.Stale, third.CompletePendingTransition(firstSample.Transition));
+            Assert.Equal(NavigationGuideStatus.Success, third.CompletePendingTransition(own.Transition));
+
             var copy = first;
             copy.TrySample(start, GenerousSampleBudget, out var action).Should().Be(NavigationGuideStatus.Success);
             action.Transition.Should().Be(firstSample.Transition);

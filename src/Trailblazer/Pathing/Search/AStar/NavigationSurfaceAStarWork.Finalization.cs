@@ -375,16 +375,17 @@ internal sealed partial class NavigationSurfaceAStarWork
         ApplyTerminalStatus(finalizationStatus);
     }
 
-    private bool AdvanceDependencyCapture(ref int lookupRemaining) =>
+    private bool AdvanceDependencyCapture(ref int lookupRemaining, NavigationAStarPayloadCache? cache) =>
         AdvanceDependencyCapture(
             NavigationSearchFinalizationRules.ResolveAStarEpochStatus(
                 NavigationSurfaceAStarStatus.Pending,
                 IsWorldCurrent()),
-            ref lookupRemaining);
+            ref lookupRemaining, cache);
 
     internal bool AdvanceDependencyCapture(
         NavigationSurfaceAStarStatus captureStatus,
-        ref int lookupRemaining)
+        ref int lookupRemaining,
+        NavigationAStarPayloadCache? cache = null)
     {
         bool complete = false;
         if (captureStatus == NavigationSurfaceAStarStatus.Pending)
@@ -397,7 +398,9 @@ internal sealed partial class NavigationSurfaceAStarWork
                 _workspace.EndpointPages,
                 _workspace.EndpointPageCount,
                 _workspace.EndpointWorkspace.Dependencies.HasTransitionDependency,
-                requireGraphVersion: _query.Goals.Count > 0);
+                requireGraphVersion: _query.Goals.Count > 0,
+                candidate: cache?.PeekStorageCandidate(
+                    (long)_workspace.EndpointComponentCount + _workspace.EndpointPageCount)?.Dependencies);
             int lookupBefore = _meter.LookupProbes;
             complete = _dependencyStamp.Advance(_meter, lookupRemaining);
             lookupRemaining -= _meter.LookupProbes - lookupBefore;

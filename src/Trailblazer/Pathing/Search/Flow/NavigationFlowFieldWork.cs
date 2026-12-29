@@ -118,7 +118,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         return Advance(ref remaining);
     }
 
-    internal NavigationFlowFieldStatus Advance(ref NavigationAcquisitionSlice remaining)
+    internal NavigationFlowFieldStatus Advance(ref NavigationAcquisitionSlice remaining, NavigationFlowFieldPayloadCache? cache = null)
     {
         if (Status != NavigationFlowFieldStatus.Pending)
             return Status;
@@ -264,7 +264,9 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                     _workspace.DependencyPageCount,
                     _workspace.EndpointWorkspace.Dependencies
                         .HasTransitionDependency,
-                    requireGraphVersion: _query.Goals.Count > 0);
+                    requireGraphVersion: _query.Goals.Count > 0,
+                    candidate: cache?.PeekStorageCandidate(
+                        (long)_workspace.DependencyComponentCount + _workspace.DependencyPageCount)?.Dependencies);
                 int lookupBefore = _meter.LookupProbes;
                 bool complete = _dependencyStamp.Advance(_meter, lookupRemaining);
                 lookupRemaining -= _meter.LookupProbes - lookupBefore;
@@ -345,6 +347,10 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             Fixed64 firstExcludedCost = _heap.TryPeek(out int nextSlot)
                 ? _workspace.GetRecord(nextSlot).IntegrationCost
                 : Fixed64.Zero;
+            // The two metered sorts still run. Compare only their finished values,
+            // outside the cache lock, and keep this field's own publication proof.
+            NavigationFlowFieldPayloadCache.ShareStorage(
+                cache?.PeekStorageCandidate(_payloadNodes!.Length), ref _payloadNodes!, ref _payloadLookup!);
             Result = new NavigationFlowFieldPayload(
                 new NavigationFlowFieldPayloadKey(
                     resolved.Query,

@@ -6,7 +6,7 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ### TRB-Benchmark-065 - Repeated Solid traversal checks across A* requests
 
-**Which work repeated?** In [C4's serial wall](../2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall),
+**Which work repeated?** In [C4's serial wall](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall),
 719,308 of 726,924 non-goal expansions repeated a source from the
 previous search. Just 21,696 of those repeats lay on its chosen path.
 The gate repeated 1,288 of 1,484. Three wall waves under
@@ -30,7 +30,7 @@ registrations need the actual portal points. For individual level
 axis-aligned legs, checked subtraction gives the exact ceiling, including
 when planar searches price a bend. All other legs keep the existing
 wide distance calculation. Every request still performs its own cost
-and heuristic additions, so [C4's failure cases](../2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts)
+and heuristic additions, so [C4's failure cases](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts)
 remain observable.
 
 **Alternatives.** In exploratory Release runs the wall took 15.42

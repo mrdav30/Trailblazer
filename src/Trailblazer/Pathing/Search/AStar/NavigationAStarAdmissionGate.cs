@@ -171,6 +171,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         active.Dispose();
         // Detached routes use the reserved worker without holding the admission lock.
         lock (_queries[0]) { }
+        _cache.RetireCachedPayloads();
     }
 
     internal void CancelActive()

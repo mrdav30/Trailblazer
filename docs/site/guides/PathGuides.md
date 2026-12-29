@@ -222,7 +222,9 @@ policy.
 
 Leases hold payload-cache ownership. Always use `using` or call `Dispose()`.
 Disposal is generation checked, so a copied stale struct cannot release a later
-acquisition.
+acquisition. Release leases before disposing the context. Permanent
+teardown retires the cache and makes any outstanding guide stale.
+You still own that lease until you dispose it.
 
 Two spatial orders can finish separate searches and still share identical
 map evidence or Flow field data in memory. Each search still checks its
@@ -241,6 +243,11 @@ Payloads record only the map pages, structural components, rules, area policy,
 and raw-world evidence they actually used, including blocked alternatives.
 Unrelated publication can preserve a payload; a relevant cell, ladder, seam, or
 rule change stales it.
+
+A spatial order with a positive arrival radius also depends on the
+published graph version. Even a distant map edit can make its guide
+stale because the search considered a region of possible endpoints.
+An exact order can stay current through that same edit.
 
 Status and sampling revalidate dependencies before exposing guidance and again
 around resumable work where publication could race.

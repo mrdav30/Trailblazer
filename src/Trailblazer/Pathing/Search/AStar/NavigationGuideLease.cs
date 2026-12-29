@@ -22,7 +22,10 @@ public readonly struct NavigationGuideLease : IDisposable
         _generation = inner.Generation;
     }
 
-    /// <summary>Gets the lease's current dependency-validated status.</summary>
+    /// <summary>
+    /// Gets the current dependency-validated status. Disposing the context makes
+    /// the guide <see cref="NavigationGuideStatus.Stale"/>. The caller still owns the lease.
+    /// </summary>
     public NavigationGuideStatus Status => NavigationGuideStatusMapper.ToPublic(
         _inner?.GetStatus(_generation) ?? NavigationAStarQueryStatus.Stale);
 
@@ -63,14 +66,15 @@ public readonly struct NavigationGuideLease : IDisposable
         return _inner?.TryGetNextOrdinaryPoint(_generation, out point) ?? false;
     }
 
-    internal NavigationGuideStatus BeginConnector(out NavigationGuideStep step)
+    internal NavigationGuideStatus BeginConnector(NavigationAStarPayloadCache owner, out NavigationGuideStep step)
     {
         step = default;
-        return _inner?.BeginConnector(_generation, out step) ?? NavigationGuideStatus.Stale;
+        return _inner?.BeginConnector(_generation, owner, out step) ?? NavigationGuideStatus.Stale;
     }
 
-    internal NavigationGuideStatus InstallConnector(NavigationAStarConnectorProof proof, ref long reservation) =>
-        _inner?.InstallConnector(_generation, proof, ref reservation) ?? NavigationGuideStatus.Stale;
+    internal NavigationGuideStatus InstallConnector(NavigationAStarPayloadCache owner,
+        NavigationAStarConnectorProof proof, ref long reservation) =>
+        _inner?.InstallConnector(_generation, owner, proof, ref reservation) ?? NavigationGuideStatus.Stale;
 
     /// <summary>Gets the current dependency-validated movement or action step.</summary>
     public NavigationGuideStatus TryGetCurrentStep(out NavigationGuideStep step)

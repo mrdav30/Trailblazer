@@ -473,6 +473,13 @@ A graph guide is transient. A walker that kept following its guide at
 a doorway before the save may choose a direct leg on load because it
 now needs a new route. Scheduled work may take time to reacquire.
 
+For lockstep replay, start peers with equivalent world and scheduler
+history. Loading an actor leaves the receiving world's cache in place.
+A familiar order can hit that cache while a fresh world must build a
+guide. This can change the frame when movement resumes. For a cold
+restart, create fresh contexts on every peer, replay the same map and
+policy publications, then load and resume actors in the same order.
+
 To resume with the full group,
 [prewarm each member](NavSteering.md#keep-the-group-current) before the
 first sample. Otherwise membership rebuilds as actors resume.

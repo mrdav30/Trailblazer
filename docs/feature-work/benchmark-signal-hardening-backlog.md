@@ -24,7 +24,7 @@ workloads, relevance to upcoming work and confidence in the signal.
 
 ### TRB-Benchmark-066 - Moving Flow field sort arrays
 
-**P2.** Replay [C5](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-the-memory-saved)
+**P2.** Replay [C5](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-the-memory-saved)
 on Windows x64 .NET 10 Release with pinned sources. From (1, 2) on
 the gate, issue 160 Immediate Flow orders to (16, 5 + i/64) in order,
 sample once and dispose each. With 128 entries C5 allocated 3,013,976 B

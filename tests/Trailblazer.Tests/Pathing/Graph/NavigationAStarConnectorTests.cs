@@ -333,6 +333,7 @@ public class NavigationAStarConnectorTests
     }
 
     [Theory]
+    [InlineData("ForeignGuide")]
     [InlineData("InstallPublication")]
     [InlineData("InstallRawMutation")]
     [InlineData("ServicePublication")]
@@ -346,7 +347,7 @@ public class NavigationAStarConnectorTests
         using var guide = acquired!.Value;
         var cache = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         long baseline = cache.LeasedBytes;
-        guide.BeginConnector(out var anchor).Should().Be(NavigationGuideStatus.Success);
+        guide.BeginConnector(cache, out var anchor).Should().Be(NavigationGuideStatus.Success);
         var store = context.Pathing.NavigationGraphStore;
         using var snapshot = store.TryAcquire()!;
         snapshot.Graph.AreaCatalog.TryGet(query.AreaPolicy, out NavigationAreaPolicy policy).Should().BeTrue();
@@ -376,9 +377,25 @@ public class NavigationAStarConnectorTests
                 NavigationGuideLease empty = default;
                 empty.HasConnector.Should().BeFalse();
                 long beforeEmpty = reservation;
-                empty.InstallConnector(proof, ref reservation).Should().Be(NavigationGuideStatus.Stale);
+                empty.InstallConnector(cache, proof, ref reservation).Should().Be(NavigationGuideStatus.Stale);
                 reservation.Should().Be(beforeEmpty, "an empty handle cannot take ownership of the caller's proof reservation");
                 ray.Reset();
+                if (scenario == "ForeignGuide")
+                {
+                    using var other = CreateLine(TraversalMedium.Solid, out var otherQuery);
+                    other.Guides.RequestGuide(otherQuery, out var result).Should().Be(NavigationGuideStatus.Success);
+                    using var foreign = result!.Value;
+                    var otherCache = other.Pathing.NavigationAStarAdmissionGate.PayloadCache;
+                    long otherBytes = otherCache.LeasedBytes;
+                    foreign.BeginConnector(cache, out _).Should().Be(NavigationGuideStatus.Stale);
+                    foreign.HasConnector.Should().BeFalse();
+                    foreign.BeginConnector(otherCache, out _).Should().Be(NavigationGuideStatus.Success);
+                    foreign.InstallConnector(cache, proof, ref reservation).Should().Be(NavigationGuideStatus.Stale);
+                    reservation.Should().Be(0);
+                    cache.LeasedBytes.Should().Be(baseline);
+                    otherCache.LeasedBytes.Should().Be(otherBytes);
+                    return;
+                }
                 if (scenario.EndsWith("RawMutation")) context.World.ActiveGrids[0].TryRemoveVoxel(default).Should().BeTrue();
                 else if (scenario != "ServiceFreshCapacity") PublishCost(context, 0, 3);
                 guide.Status.Should().Be(NavigationGuideStatus.Success, "the unchanged payload does not certify the connector");
@@ -397,7 +414,7 @@ public class NavigationAStarConnectorTests
                     }
                     (scenario.StartsWith("Service")
                         ? context.Guides.CompleteAStarConnectorProof(guide, proof, ref reservation)
-                        : guide.InstallConnector(proof, ref reservation)).Should().Be(scenario == "ServiceFreshCapacity"
+                        : guide.InstallConnector(cache, proof, ref reservation)).Should().Be(scenario == "ServiceFreshCapacity"
                             ? NavigationGuideStatus.CapacityExceeded : NavigationGuideStatus.Stale);
                     reservation.Should().Be(scenario.StartsWith("Service") && scenario != "ServiceFreshCapacity"
                         ? beforeEmpty : 0, "service precheck refusal leaves caller ownership; Install consumes and releases it");

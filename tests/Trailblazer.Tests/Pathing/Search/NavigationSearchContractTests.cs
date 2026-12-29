@@ -1471,17 +1471,7 @@ public sealed class NavigationSearchContractTests
     [Fact]
     public void AStarGuidePool_ShouldRetireOnlyAnExhaustedGeneration()
     {
-        using NavigationFlowFieldCacheTestHarness.LineFixture fixture =
-            NavigationFlowFieldCacheTestHarness.CreateLine(extraIntegrationCost: Fixed64.One);
-        NavigationAStarPayload payload = AStarPayload(fixture);
-        var cache = new NavigationAStarPayloadCache(
-            fixture.World,
-            maxEntries: 1,
-            maxReusableBytes: payload.RetainedBytes,
-            maxSinglePayloadBytes: payload.RetainedBytes,
-            maxActivePayloadBytes: payload.RetainedBytes,
-            maxActiveLeases: 1);
-        var guide = new NavigationAStarGuideLease(cache);
+        var guide = new NavigationAStarGuideLease();
         NavigationAStarGuideLease? freeGuides = null;
 
         NavigationAStarPayloadCache.RetainGuideIfReusable(

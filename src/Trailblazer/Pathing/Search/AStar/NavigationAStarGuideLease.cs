@@ -13,7 +13,6 @@ namespace Trailblazer.Pathing;
 /// <summary>Owns one immutable A* payload and a guide-local waypoint cursor.</summary>
 internal sealed class NavigationAStarGuideLease
 {
-    private readonly NavigationAStarPayloadCache _owner;
     private readonly object _sync = new();
     private NavigationWorldGraphStore? _store;
     private NavigationAStarPayloadLease? _payloadLease;
@@ -23,11 +22,6 @@ internal sealed class NavigationAStarGuideLease
     private long _generation;
     private NavigationAStarConnectorProof? _connector;
     private bool _connectorRequired;
-
-    internal NavigationAStarGuideLease(NavigationAStarPayloadCache owner)
-    {
-        _owner = owner;
-    }
 
     internal long Generation
     {
@@ -43,7 +37,7 @@ internal sealed class NavigationAStarGuideLease
         lock (_sync)
         {
             // The cache rents only detached guides and does not return one to its pool
-            // until TryDetach has cleared this complete ownership tuple.
+            // until Dispose has cleared this complete ownership tuple.
             Debug.Assert(_store == null && _payloadLease == null);
             _generation = NavigationGenerationCounter.Advance(
                 _generation,
@@ -115,18 +109,20 @@ internal sealed class NavigationAStarGuideLease
     {
         long released = 0;
         NavigationAStarQueryStatus status;
+        NavigationAStarPayloadCache owner;
         lock (_sync)
         {
-            status = IsGenerationActiveUnderLock(generation)
-                ? TryAdvanceWaypointUnderLock()
-                : NavigationAStarQueryStatus.Stale;
-            if (IsGenerationActiveUnderLock(generation) && _currentWaypointOrdinal != 0)
+            if (!IsGenerationActiveUnderLock(generation))
+                return NavigationAStarQueryStatus.Stale;
+            owner = _payloadLease!.Owner;
+            status = TryAdvanceWaypointUnderLock();
+            if (_currentWaypointOrdinal != 0)
             {
                 released = DropConnectorUnderLock();
                 _connectorRequired = false;
             }
         }
-        _owner.ReleaseConnectorProof(released);
+        owner.ReleaseConnectorProof(released);
         return status;
     }
 
@@ -136,14 +132,15 @@ internal sealed class NavigationAStarGuideLease
             return IsGenerationActiveUnderLock(generation) && _connectorRequired;
     }
 
-    internal NavigationGuideStatus BeginConnector(long generation, out NavigationGuideStep step)
+    internal NavigationGuideStatus BeginConnector(long generation, NavigationAStarPayloadCache owner,
+        out NavigationGuideStep step)
     {
         long released = 0;
         NavigationGuideStatus result;
         lock (_sync)
         {
             step = default;
-            if (!IsGenerationActiveUnderLock(generation))
+            if (!IsGenerationActiveUnderLock(generation) || _payloadLease!.Owner != owner)
                 return NavigationGuideStatus.Stale;
             result = NavigationGuideStatusMapper.ToPublic(TryGetCurrentStepUnderLock(out step));
             if (result != NavigationGuideStatus.Success)
@@ -153,29 +150,33 @@ internal sealed class NavigationAStarGuideLease
             _connectorRequired = true;
             NavigationAStarConnectorProof? prior = _connector;
             if (prior != null && (prior.Anchor != step.Address || prior.Position != step.Position
-                || prior.Medium != step.Medium || !prior.IsCurrent(_owner.World, _store!)))
+                || prior.Medium != step.Medium || !prior.IsCurrent(owner.World, _store!)))
                 result = NavigationGuideStatus.Stale;
             // Drop before replacement allocation; failure must produce no heading.
             released = DropConnectorUnderLock();
         }
-        _owner.ReleaseConnectorProof(released);
+        owner.ReleaseConnectorProof(released);
         return result;
     }
 
-    internal NavigationGuideStatus InstallConnector(long generation, NavigationAStarConnectorProof proof,
+    internal NavigationGuideStatus InstallConnector(long generation, NavigationAStarPayloadCache owner,
+        NavigationAStarConnectorProof proof,
         ref long reservation)
     {
-        _owner.CommitConnectorProof(ref reservation);
+        // The reservation belongs to the proving cache even if the guide was
+        // released or rented again while the connector ray was running.
+        owner.CommitConnectorProof(ref reservation);
         NavigationGuideStatus status = NavigationGuideStatus.Stale;
         lock (_sync)
         {
-            if (IsGenerationActiveUnderLock(generation) && _connectorRequired && _connector == null
+            if (IsGenerationActiveUnderLock(generation) && _payloadLease!.Owner == owner
+                && _connectorRequired && _connector == null
                 && _currentWaypointOrdinal == 0)
             {
                 status = NavigationGuideStatusMapper.ToPublic(TryGetCurrentStepUnderLock(out NavigationGuideStep step));
                 if (status == NavigationGuideStatus.Success && !step.HasTransition && step.Address == proof.Anchor
                     && step.Position == proof.Position && step.Medium == proof.Medium
-                    && proof.IsCurrent(_owner.World, _store!))
+                    && proof.IsCurrent(owner.World, _store!))
                 {
                     _connector = proof;
                     return NavigationGuideStatus.Success;
@@ -183,7 +184,7 @@ internal sealed class NavigationAStarGuideLease
                 if (status == NavigationGuideStatus.Success) status = NavigationGuideStatus.Stale;
             }
         }
-        _owner.ReleaseConnectorProof(proof.RetainedBytes);
+        owner.ReleaseConnectorProof(proof.RetainedBytes);
         return status;
     }
 
@@ -256,7 +257,7 @@ internal sealed class NavigationAStarGuideLease
             NavigationGuideStatus status = NavigationGuideStatusMapper.ToPublic(TryGetCurrentStepUnderLock(out step));
             if (status == NavigationGuideStatus.Success && _connectorRequired
                 && (_connector == null || _connector.Foot != connectorOrigin
-                    || !_connector.IsCurrent(_owner.World, _store!)))
+                    || !_connector.IsCurrent(_payloadLease!.Owner.World, _store!)))
             {
                 // A hook invalidated this heading's proof, not necessarily its shared route.
                 // Keep ownership until the next charged connector validation turn.
@@ -298,16 +299,14 @@ internal sealed class NavigationAStarGuideLease
         }
     }
 
-    internal bool TryDetach(
-        long generation,
-        out NavigationAStarPayloadLease payloadLease)
+    internal void Dispose(long generation)
     {
+        NavigationAStarPayloadLease payloadLease;
         long released;
         lock (_sync)
         {
-            payloadLease = null!;
             if (!IsGenerationActiveUnderLock(generation))
-                return false;
+                return;
             _store = null;
             payloadLease = _payloadLease!;
             _payloadLease = null;
@@ -317,11 +316,13 @@ internal sealed class NavigationAStarGuideLease
             released = DropConnectorUnderLock();
             _connectorRequired = false;
         }
-        _owner.ReleaseConnectorProof(released);
-        return true;
+        // Detached copies must not keep the cache or world alive. Release
+        // through the captured lease outside the guide lock before pooling.
+        var owner = payloadLease.Owner;
+        owner.ReleaseConnectorProof(released);
+        payloadLease.Dispose();
+        owner.ReturnGuide(this, generation);
     }
-
-    internal void Dispose(long generation) => _owner.ReturnGuide(this, generation);
 
     private bool IsGenerationActiveUnderLock(long generation) =>
         generation > 0
@@ -384,7 +385,7 @@ internal sealed class NavigationAStarGuideLease
         NavigationAStarPayloadLease payloadLease = _payloadLease!;
         NavigationWorldGraphLease? graphLease = store.TryAcquire();
         if (graphLease == null)
-            return payloadLease.Payload is NavigationPlanarGuidePayload && store.IsDisposed
+            return store.IsDisposed
                 ? MarkStaleUnderLock()
                 : NavigationAStarQueryStatus.CapacityExceeded;
         using (graphLease)
@@ -392,14 +393,14 @@ internal sealed class NavigationAStarGuideLease
             payload = payloadLease.Payload;
             if (payload is NavigationPlanarGuidePayload topDown)
             {
-                if (topDown.IsCurrent(_owner.World, store))
+                if (topDown.IsCurrent(payloadLease.Owner.World, store))
                     return NavigationAStarQueryStatus.Success;
                 payload = null!;
                 return MarkStaleUnderLock();
             }
             NavigationWorldGraph validatedGraph = graphLease.Graph;
             if (validatedGraph.IsDependencyCurrent(payload.Dependencies)
-                && _owner.IsWorldCurrent(payload))
+                && payloadLease.Owner.IsWorldCurrent(payload))
             {
                 // Read after the first world check: it can wait while a new root
                 // is published. Only an identical immutable root reuses this proof.
@@ -407,7 +408,7 @@ internal sealed class NavigationAStarGuideLease
                 if ((ReferenceEquals(currentGraph, validatedGraph)
                         || currentGraph.IsDependencyCurrent(payload.Dependencies))
                     && NavigationEndpointProofWork.IsCurrent(store, payloadLease.EndpointProof)
-                    && _owner.IsWorldCurrent(payload))
+                    && payloadLease.Owner.IsWorldCurrent(payload))
                 {
                     return NavigationAStarQueryStatus.Success;
                 }

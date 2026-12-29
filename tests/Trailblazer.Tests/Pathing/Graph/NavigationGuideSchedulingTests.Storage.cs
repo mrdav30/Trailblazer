@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using FixedMathSharp;
 using FluentAssertions;
 using GridForge.Spatial;
@@ -9,6 +10,76 @@ namespace Trailblazer.Tests.Pathing.Graph;
 
 public sealed partial class NavigationGuideSchedulingTests
 {
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void ReleasedCopyDoesNotKeepTheCacheAlive(PathAlgorithm algorithm)
+    {
+        var (copy, cache) = RetireWorld(algorithm);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(cache.IsAlive);
+        GC.KeepAlive(copy);
+    }
+
+    // Keep the caller's copy alive, but leave no stack roots from the world.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (object Copy, WeakReference Cache) RetireWorld(PathAlgorithm algorithm)
+    {
+        using var context = CreateContext(algorithm, out var query);
+        if (algorithm == PathAlgorithm.AStar)
+        {
+            context.Guides.RequestGuide(query, out var guide).Should().Be(NavigationGuideStatus.Success);
+            using var lease = guide!.Value;
+            return (lease, new WeakReference(context.Pathing.NavigationAStarAdmissionGate.PayloadCache));
+        }
+
+        context.Guides.RequestFlowField(query, out var field).Should().Be(NavigationGuideStatus.Success);
+        using var flow = field!.Value;
+        return (flow, new WeakReference(context.Pathing.NavigationFlowAdmissionGate.PayloadCache));
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+    public void DisposingWorldRetiresAllCachedRoutes(PathAlgorithm algorithm, bool releaseFirst)
+    {
+        using var context = CreateContext(algorithm, out var query);
+        var astar = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
+        var flow = context.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+        using var ticket = Schedule(context, query);
+        Complete(context, ticket);
+        NavigationGuideLease? guide = null;
+        NavigationFlowFieldLease? field = null;
+        if (algorithm == PathAlgorithm.AStar)
+            Assert.True(ticket.TryTakeGuide(out guide));
+        else
+            Assert.True(ticket.TryTakeFlowField(out field));
+        ticket.Dispose();
+        long charged = astar.LeasedBytes + flow.LeasedBytes;
+        Assert.True(charged > 0);
+        Assert.Equal(1, astar.Count + flow.Count);
+        if (releaseFirst)
+        {
+            guide?.Dispose();
+            field?.Dispose();
+        }
+        context.Dispose();
+
+        Assert.Equal(NavigationGuideStatus.Stale, guide?.Status ?? field!.Value.Status);
+        Assert.Equal(0, astar.Count + flow.Count);
+        Assert.Equal(0, astar.CachedBytes + flow.CachedBytes);
+        Assert.Equal(releaseFirst ? 0 : charged, astar.LeasedBytes + flow.LeasedBytes);
+        Assert.Equal(releaseFirst ? 0 : charged, astar.DetachedBytes + flow.DetachedBytes);
+        guide?.Dispose();
+        field?.Dispose();
+        Assert.Equal(0, astar.LeasedBytes + flow.LeasedBytes);
+        Assert.Equal(0, astar.DetachedBytes + flow.DetachedBytes);
+    }
+
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]

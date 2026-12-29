@@ -21,6 +21,8 @@ internal sealed class NavigationAStarPayloadLease : IDisposable
         _owner = owner;
     }
 
+    internal NavigationAStarPayloadCache Owner => _owner;
+
     internal NavigationAStarPayload Payload => _entry?.Payload
         ?? throw new ObjectDisposedException(nameof(NavigationAStarPayloadLease));
 

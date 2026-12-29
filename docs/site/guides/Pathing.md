@@ -380,6 +380,10 @@ cannot serve them. Followers admit their own endpoints and each lease owns its
 cursor. A graph publication or raw world change invalidates an active result
 before transfer.
 
+Top-down and side-view guides use active A* lease capacity for both
+algorithms. They can share a live result within a cohort. Once the last
+lease is released, there is no idle planar route for the next trip.
+
 ### Ordering, capacity and latency
 
 The scheduler is one FIFO with one active single-query continuation across A*
@@ -450,11 +454,16 @@ to keep actor order intact.
   dispose the lease too. The public request asks for a field even when
   a Navigator could go straight to the goal.
 
-Both approaches rely on a current, reusable field remaining in cache.
-Each walker still proves its own endpoints. Compare first movement,
-last arrival and peak frame cost with ordinary scheduling. An extra
-build can delay the first walker, especially if most could travel
-directly. When many start together, local steering can get busier.
+Walkers in the same frozen cohort can share the live field even with
+zero cache entries. A later cohort needs the field to remain current
+and cached. Each walker still proves its own endpoints.
+
+If one build serves the crowd but the last walker still waits, check
+the [allowance for endpoint checks](#shared-frame-allowances).
+Compare first movement, last arrival and peak frame cost with ordinary
+scheduling. An extra build can delay the first walker, especially if
+most could travel directly. When many start together, local steering
+can get busier.
 
 `ExtraIntegrationCost` asks for more coverage beyond **each** origin.
 Adding one unit to every query also raises what each follower needs by
@@ -622,12 +631,17 @@ the scheduler never silently restarts. Context or pathing reset cancels pending
 requests and releases unclaimed results. Request handles and continuations are
 runtime-only, not save data.
 
-A fresh scheduled Flow query can evict an unused dependency-stale cached
-incumbent and continue as a cache miss within the same admission and budget.
-This narrow case requires the admitted graph and request raw epoch still be
-current and the old payload's raw stamp still match. It does not retry a stale
-checked-out proof or publication failure. Immediate and existing batch
-acquisition keep their existing stale-incumbent behavior.
+After a gate closes, the next Immediate or batch Flow request can
+return `Stale` as it removes the old field. Submit a new order if the
+walker still needs that destination. A fresh Scheduled request can
+continue as a cache miss within its original budget when the admitted
+graph and GridForge change sequence are current and the old field's
+raw world evidence still matches. This applies only during checkout.
+It never retries a stale proof or failed publication.
+
+An old field removed from the cache still counts against active limits
+while a walker holds it. Dispose stale leases promptly. With one lease
+slot, the replacement may return `CapacityExceeded` until you do.
 
 ### What a slice does not guarantee
 

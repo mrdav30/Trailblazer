@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Release guides when retiring a world
+
+After context disposal, an outstanding spatial A* guide now reports
+`NavigationGuideStatus.Stale` where it could report `CapacityExceeded`.
+Dispose the lease even if the context has already shut down. Retry only
+in a live world against its current maps. Temporary capacity pressure
+in a live world still reports `CapacityExceeded`. No save conversion
+is needed. See [guide ownership](site/guides/PathGuides.md#lifetime).
+
 ### Rebuild spatial hex routes
 
 Upgrade GridForge and Trailblazer together on all lockstep peers and

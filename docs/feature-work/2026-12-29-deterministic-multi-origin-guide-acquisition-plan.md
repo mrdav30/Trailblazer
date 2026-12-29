@@ -1,6 +1,6 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Proposed after [guide cache lifecycle and reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md).**
+**Next after [cache verification](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6).**
 Can a host send 100 walkers around a wall in actor order and pay for
 one reverse Flow search, even when the nearest walker asks first?
 Start with compatible Scheduled requests. Keep one order and one
@@ -42,7 +42,15 @@ Increasing everyone's margin also increases everyone's requirement.
 
 ## M1 — Account for the work and the wait
 
-1. Repeat [the serial wall and gate](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall)
+Repeat [the 1,000-order line](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#a-thousand-orders)
+as an admission control. With one build and 999 followers, the last
+Scheduled result took 2,015 frames at one endpoint candidate per frame
+and 79 at 1,024. Both counts repeated on a warm cache. Hold search work
+constant while varying that allowance. Then track individual departures
+and peak frame time on the moving crowd. Report the cost of synchronized
+starts separately from the time spent building a field.
+
+1. Repeat [the serial wall and gate](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall)
    on the starting revision. Then schedule the same queries together
    before the first fixed step. Separate serial pumping from a real
    cohort. Report configured ticket, lease, cache and frame limits.
@@ -156,7 +164,7 @@ savings unavailable through existing calls.
 
 - **Spatial A*.** Preserve exact-request sharing. Compare destination-side
   work only if it can preserve independent cost, tie order, search failures,
-  dependencies and work limits. Replay [C4's counterexamples](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts).
+  dependencies and work limits. Replay [C4's counterexamples](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts).
   Never substitute Flow for a requested A* route.
 - **[Planar Flow](../site/guides/Pathing.md#planar-scheduling-rules).**
   Today the result follows a selected route. Compare retaining the live

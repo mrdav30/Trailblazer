@@ -141,6 +141,100 @@ public sealed class RouteCheckpointTests
         }
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, false)]
+    [InlineData(PathAlgorithm.FlowField, false)]
+#if !TRAILBLAZER_DISABLE_MEMORYPACK
+    [InlineData(PathAlgorithm.AStar, true)]
+    [InlineData(PathAlgorithm.FlowField, true)]
+#endif
+    public void RestoredOrderReacquiresFromTheReceivingWorld(PathAlgorithm algorithm, bool memoryPack)
+    {
+        foreach (var mode in new[] { NavigationAcquisitionMode.Immediate, NavigationAcquisitionMode.Scheduled })
+        {
+            using var source = CreateWorld(out var query);
+            var actor = Activate(source, query);
+            object saved;
+            try
+            {
+                actor.Steering!.ConfigureAcquisitionMode(mode);
+                actor.ApplyGuidedTrekRequest(query);
+                // Hold the accepted foot fixed so the original cache key stays eligible.
+                FirstProposal(source, actor);
+                Assert.True(actor.Steering.HasNavigationGuidance);
+                saved = SerializationUtility.SerializeRecord(actor, memoryPack);
+            }
+            finally
+            {
+                actor.Reset();
+            }
+
+            var warm = Restore(source, true);
+            using var first = CreateWorld(out _);
+            using var second = CreateWorld(out _);
+            var cold = Restore(first, false);
+            Assert.Equal(cold, Restore(second, false));
+            Assert.Equal(warm.Proposal, cold.Proposal);
+
+            (int Frames, Vector3d Proposal) Restore(TrailblazerWorldContext world, bool warmCache)
+            {
+                var shell = Activate(world, query);
+                try
+                {
+                    var astar = world.Pathing.NavigationAStarAdmissionGate.PayloadCache;
+                    var flow = world.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+                    var diagnostics = algorithm == PathAlgorithm.AStar ? astar.AcquisitionDiagnostics : flow.AcquisitionDiagnostics;
+                    long builds = diagnostics.BuildStarts;
+                    long hits = diagnostics.CacheCheckoutHits;
+                    SerializationUtility.PopulateRecord(shell, saved, memoryPack);
+                    Assert.Equal(warmCache ? 1 : 0, astar.Count + flow.Count);
+                    Assert.Equal(0, astar.ActiveLeaseCount + flow.ActiveLeaseCount);
+                    Assert.Equal(0, world.Guides.Scheduler.RetainedRequestCount);
+                    Assert.False(shell.Steering!.HasNavigationGuidance);
+                    Assert.Equal(mode, shell.Steering.AcquisitionMode);
+                    Assert.Equal(query.Start.Position, shell.FootPosition);
+                    var result = FirstProposal(world, shell);
+                    Assert.Equal(warmCache ? 0L : 1L, diagnostics.BuildStarts - builds);
+                    Assert.Equal(warmCache ? 1L : 0L, diagnostics.CacheCheckoutHits - hits);
+                    return result;
+                }
+                finally
+                {
+                    shell.Reset();
+                }
+            }
+        }
+
+        TrailblazerWorldContext CreateWorld(out PathQuery route) => algorithm == PathAlgorithm.AStar
+            ? AStarReturnTests.CreateBend(out route)
+            : SpatialRecoveryTests.CreateFlowLane(2, true, out route);
+
+        static TestNavigator Activate(TrailblazerWorldContext world, PathQuery query)
+        {
+            var actor = new TestNavigator(world);
+            actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid },
+                query.Start.Position + Vector3d.Up * Fixed64.Half, query.Agent,
+                globalId: new Guid(1, 0, 0, new byte[8]), modules: NavigatorModules.Steering);
+            actor.Steering!.BrakingPower = (Fixed64)65536;
+            return actor;
+        }
+
+        static (int Frames, Vector3d Proposal) FirstProposal(TrailblazerWorldContext world, TestNavigator actor)
+        {
+            for (int frame = 1; frame <= 32; frame++)
+            {
+                world.Simulate();
+                actor.Simulate(Fixed64.Eighth);
+                var proposal = actor.RequestedFramePosition;
+                actor.AcceptPosition(actor.Position);
+                world.LateSimulate();
+                if (proposal != actor.Position)
+                    return (frame, proposal);
+            }
+            throw new InvalidOperationException("The order never proposed movement.");
+        }
+    }
+
     private enum Load { None, Rejected, Valid }
 
     private readonly record struct Sample(Vector3d Position, Vector3d? Target, bool Guided,

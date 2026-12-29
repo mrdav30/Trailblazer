@@ -176,7 +176,7 @@ internal sealed partial class NavigationAStarPayloadCache
         {
             guide = _freeGuides;
             if (guide == null)
-                guide = new NavigationAStarGuideLease(this);
+                guide = new NavigationAStarGuideLease();
             else
             {
                 _freeGuides = guide.NextPooled;
@@ -576,13 +576,19 @@ internal sealed partial class NavigationAStarPayloadCache
         }
     }
 
+    // Permanent teardown retires reusable entries. Held payloads remain
+    // charged as detached until their final caller releases them.
+    internal void RetireCachedPayloads()
+    {
+        lock (_sync)
+        {
+            while (_index.LeastRecent >= 0)
+                RemoveAt(_index.LeastRecent);
+        }
+    }
+
     internal void ReturnGuide(NavigationAStarGuideLease guide, long generation)
     {
-        if (!guide.TryDetach(
-                generation,
-                out NavigationAStarPayloadLease payloadLease))
-            return;
-        payloadLease.Dispose();
         lock (_sync)
             RetainGuideIfReusable(generation, guide, ref _freeGuides);
     }

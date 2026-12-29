@@ -22,27 +22,21 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-[C4](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route)
-found that joining a cached path can hide budget and overflow failures.
-Keep fresh A* on a miss and release leases on shortcuts.
-[TRB-Benchmark-065](benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
-reuses rectangular portal geometry during independent searches.
+[C6](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6)
+found that a thousand walkers can share one build and still queue for
+individual endpoint checks. Measure startup alongside the remaining
+[temporary Flow allocations](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays).
 
-1. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
-   — [C5](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c5--share-the-common-steps-safely)
-   shares identical map evidence and Flow arrays across independent
-   searches. Next, verify the savings over complete trips and under
-   cache pressure (C6).
-2. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
+1. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
    — Test whether one reverse Flow search can serve a crowd in actor
    order. Measure when walkers can leave and how much each frame costs.
    Keep movement groups optional.
-3. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with the
    best verified shared rebuild on the new graph.
-4. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)
+3. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)
    — Restore the group order preflight once GridForge work settles.
-5. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+4. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
    — Start with an arrival radius for rallies and a moving objective for
    pursuit. Evaluate optional distinct assignments for limited places,
    including how to report a full formation and reuse a released place.
@@ -92,6 +86,11 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Deterministic Guide Cache Lifecycle and Reuse](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
+  - Keep independent searches on a miss. Sharing identical map evidence
+    saved 868,824 B of A* allocations on the 100-walker wall in C5.
+    Disposing a guide now releases its link to the world in both algorithms.
 
 - [Deterministic Path Simplification and Corridor Optimization](done/2026-12-26-deterministic-path-simplification-and-corridor-optimization-plan.md#s7--verify-the-whole-trip-and-hand-off)
   - Spatial A* can [shorten a detour around a wall](../site/guides/PathGuides.md#going-around-a-wall).

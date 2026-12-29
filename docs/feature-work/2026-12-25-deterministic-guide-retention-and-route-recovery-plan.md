@@ -1,7 +1,8 @@
 # Deterministic Guide Retention and Route Recovery
 
 **[R5 complete](#r5--verify-the-whole-journey-and-cost).**
-Measure [cache lifetime and reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
+[Cache verification](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6)
+is complete. Measure [shared rebuilding](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
 before [R6](#r6--repair-a-popular-route-after-publication).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
@@ -1059,10 +1060,16 @@ Leave this pacing choice with the host.
 
 ## R6 — Repair a popular route after publication
 
-After R5, complete [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
-before starting R6. Use its repeat-demand traces, storage costs and fresh
-search controls. Joining a current route from a new origin belongs to
-[C4](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route).
+First run [Multi-Origin M6](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd).
+Use its best verified shared rebuild for callers on both sides of the
+blocker. A hundred duplicate searches would overstate the savings.
+Replay [the cache controls](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#after-publication)
+with exact and regional orders. Include the first stale response,
+endpoint work, held charges and the first frame each walker can leave.
+Start with zero additional retention. Price any proposed repair state
+through idle frames, eviction and cancellation. Keep
+[nearby joins](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts)
+out of this comparison.
 
 Start only when a published change invalidates route evidence. A lost
 shortcut, a displaced cursor, a stuck retry or a wait behind a cohort

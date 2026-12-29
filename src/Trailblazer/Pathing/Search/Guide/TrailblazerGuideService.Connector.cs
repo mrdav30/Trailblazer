@@ -17,13 +17,13 @@ public sealed partial class TrailblazerGuideService
         NavigationGuideLease guide)
     {
         EnsureUsable();
-        NavigationGuideStatus begin = guide.BeginConnector(out NavigationGuideStep anchor);
+        NavigationAStarPayloadCache cache = _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
+        NavigationGuideStatus begin = guide.BeginConnector(cache, out NavigationGuideStep anchor);
         if (begin != NavigationGuideStatus.Success)
             return begin;
         if (anchor.Medium != query.Traversal.StartMedium)
             return NavigationGuideStatus.Unsupported;
         NavigationImmediateRayWorkspace immediate = _context.Pathing.ImmediateRayWorkspace;
-        NavigationAStarPayloadCache cache = _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         lock (immediate.SyncRoot)
         {
             NavigationWorldGraphStore store = _context.Pathing.NavigationGraphStore;
@@ -81,6 +81,6 @@ public sealed partial class TrailblazerGuideService
         // Preserve stale-proof precedence before installation's separately bounded route validation.
         if (!proof.IsCurrent(_context.World, _context.Pathing.NavigationGraphStore))
             return NavigationGuideStatus.Stale;
-        return guide.InstallConnector(proof, ref reservation);
+        return guide.InstallConnector(_context.Pathing.NavigationAStarAdmissionGate.PayloadCache, proof, ref reservation);
     }
 }

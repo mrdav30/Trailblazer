@@ -1,12 +1,12 @@
 # Deterministic Guide Cache Lifecycle and Reuse
 
-**C1–C5 complete.** Keep [the shared lookup mechanics](#c2--keep-lookups-bounded-under-churn)
-and [existing eviction policy](#c3--decide-what-earns-cache-space).
-[Nearby joins](#c4--join-a-nearby-a-route) hid search failures.
-[C5](#c5--share-the-common-steps-safely) shares identical storage
-while preserving each search. Next, [verify complete trips](#c6--verify-the-payoff-and-hand-off-to-r6).
-Finish this plan before
-[R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
+**Complete.** Keep [bounded lookup](#c2--keep-lookups-bounded-under-churn)
+and [the existing eviction policy](#c3--decide-what-earns-cache-space).
+On a miss, [search independently](#what-defeated-the-shortcuts) and
+[share identical storage](#what-the-memory-saved). [C6](#c6--verify-the-payoff-and-hand-off-to-r6)
+verified the journeys and fixed teardown. Measure
+[Multi-Origin acquisition](../2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
+before [repair after publication](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
 A worker already knows the way home through a gate. A second worker
 is one unit from that route. Can it find a short way onto the route
@@ -21,7 +21,7 @@ Worker B ── one unit ────┘
 Give B its own order, cost and progress. Investigate two savings
 independently. Finding a valid continuation may reduce search work.
 Storing the common steps once may reduce memory even when both searches
-must run. Compare both with [a single covering Flow field](../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow).
+must run. Compare both with [a single covering Flow field](../../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow).
 
 ## What we already know
 
@@ -29,17 +29,17 @@ must run. Compare both with [a single covering Flow field](../site/guides/Pathin
   described joining the first search at a common node. History shows
   declarations for `CombineTrailNodeCoordinates` and `CombinePathVersion`,
   removed in `69233f95`. No use of either field was found.
-- [Spatial A*](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadKey.cs)
+- [Spatial A*](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadKey.cs)
   matches the full query and resolved addresses and media. Changing the
   start can miss even in the same cell. Spatial Flow can serve different
   starts within its proven coverage. Both require independent endpoint
-  admission. [Planar routes](../site/guides/Pathing.md#planar-scheduling-rules)
+  admission. [Planar routes](../../site/guides/Pathing.md#planar-scheduling-rules)
   share within eligible cohorts but have no idle payload after final release.
-- [R2's gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#replay-the-remaining-losses)
+- [R2's gate](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#replay-the-remaining-losses)
   recorded 4,509 builds and 11 hits for A*, compared with 120 builds,
   981 hits and 776 followers for Flow. The matrices differ. These counts
   motivate a matched comparison. They do not predict a general hit rate.
-- [R3](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#keep-release-on-shortcut)
+- [R3](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#keep-release-on-shortcut)
   found legal interior returns for 106 of 111 losses involving a previous
   A* guide. Even a passive five-frame hold raised aggregate lease occupancy
   by 5.2%. Several reuse strategies delayed more crowds than they helped.
@@ -48,7 +48,7 @@ must run. Compare both with [a single covering Flow field](../site/guides/Pathin
 
 ## C1 — Follow a route from admission to last use
 
-**Complete on `e02fd272` after [#192](done/issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back).**
+**Complete on `e02fd272` after [#192](issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back).**
 Keep releasing leases on shortcuts. A returning worker can get the
 same route hundreds of frames later without keeping a lease. The main
 risk to that worker is how many other orders the cache has seen.
@@ -56,7 +56,7 @@ risk to that worker is how many other orders the cache has seen.
 ### What survives release
 
 Use the three-cell Solid line from the
-[scheduling tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+[scheduling tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
 in both directions, no transitions, Immediate and
 Scheduled. Vary reusable entries (0, 1, 128), keep eight active slots
 and set Scheduled node and operation limits to one. Submit two orders
@@ -66,8 +66,8 @@ or target. Release both, reacquire after one quiet frame, release and
 repeat after 300. A copied old handle stayed stale even after reuse of
 its guide object. Disposing that copy left the new lease usable.
 
-Read the [A*](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs)
-and [Flow](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.cs)
+Read the [A*](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs)
+and [Flow](../../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.cs)
 counters after each operation and fixed frame. Count unique payload
 charges as `CachedBytes + DetachedBytes`. Leased bytes overlap these
 and can also include private proofs. Reservations are ceilings. These
@@ -109,8 +109,8 @@ capacity, not the managed heap.
 
 ### Repeat the same orders
 
-Use [the gate and wall procedure](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
-with the [pins at C1](../../.github/workflows/build-and-test.yml), .NET 10,
+Use [the gate and wall procedure](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+with the [pins at C1](https://github.com/mrdav30/Trailblazer/blob/e02fd27251f324e327c258165fc9c854b5e6a8b4/.github/workflows/build-and-test.yml), .NET 10,
 `UseLocalLsfStack=true` and disposable observation hosts. Use the original
 gate at Z = 5, Solid radius ⅜, no transitions, 64 simplification rays
 unless specified. Vary entries per algorithm (0 / 8 / 128), keeping
@@ -188,7 +188,7 @@ size. Last arrival stayed at 179. Scheduled Flow went from 11 builds,
 
 For the 100-walker Scheduled wall, prime in actor order via Immediate,
 dispose each lease, then issue all Navigator orders in the same order.
-Use the [recovery fixture](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+Use the [recovery fixture](../../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
 with 100 active slots and its byte limits scaled by entry count. Allow
 intentional misses during priming checks. Count after priming through
 last arrival on the first trip.
@@ -230,7 +230,7 @@ Sharing five 56 B points across 99 repeats could avoid 27,720 B before
 overhead.
 
 **The larger wall opportunity is identical dependency evidence.** Compare
-[stamps](../../src/Trailblazer/Pathing/Graph/Dependencies/GraphDependencyStamp.cs)
+[stamps](../../../src/Trailblazer/Pathing/Graph/Dependencies/GraphDependencyStamp.cs)
 by policy, required graph version, transition flag and version, and
 ordered component and page values. All 100 had identical stamps with
 one component and 154 pages, but 100 distinct page arrays. Each stamp
@@ -246,7 +246,7 @@ is a measured heap saving or permission to skip validation.
 
 ### After publication
 
-Use [overlay transactions](../site/guides/MapPublication.md#overlay-transaction)
+Use [overlay transactions](../../site/guides/MapPublication.md#overlay-transaction)
 on two 12 × 12 unit floors at XZ (0, 0) and (100, 100). On the first omit
 X = 6 except Z = 5 and 11. Walk from (2, 5) to (10, 5), radius ¼,
 height one, zero step, no transitions or simplification. Use budget
@@ -294,12 +294,12 @@ per layout retained their movement hashes, arrival frames and work counts.
   queued before submission (zero-based actor 7 and 63 respectively).
 
 C2 and C3 repeated these controls on the integrated stack. Hold the
-[grid change buffer](../MIGRATION.md#rebuild-with-gridforge-layouts)
+[grid change buffer](../../MIGRATION.md#rebuild-with-gridforge-layouts)
 and scan layout fixed when comparing cache setup costs.
 
 ## C2 — Keep lookups bounded under churn
 
-**Use [one fixed-capacity index](../../src/Trailblazer/Pathing/Search/NavigationPayloadIndex.cs)
+**Use [one fixed-capacity index](../../../src/Trailblazer/Pathing/Search/NavigationPayloadIndex.cs)
 per spatial cache.** The old tables had two independent problems. The
 [moving target](#repeat-the-same-orders) used only five starting buckets
 in each table. Separately, enough evictions could leave no never-used
@@ -316,7 +316,7 @@ owns its entry independently of slot reuse.
 
 ### Reproduce lookup pressure
 
-Compare `1836dbf1` with C2 on the same [source pins](../../.github/workflows/build-and-test.yml)
+Compare `1836dbf1` with C2 on the same [source pins](https://github.com/mrdav30/Trailblazer/blob/1836dbf133c0ed68896d63b0707a12ae0c0e3a11/.github/workflows/build-and-test.yml)
 including Gravitas `8948e50b`. Use C1's gate, 128 entries, dispose after
 each request. Reconstruct visits from the populated tables outside timing.
 `LookupProbes` measures graph work. Old counts include the terminating
@@ -401,8 +401,8 @@ between identical copies. At 128 entries the Immediate A* circuit
 varied from +0.1% to +2.1% between paired runs. Treat small-circuit
 changes as inconclusive. Recheck with host traces if this dominates.
 
-[Collision and reuse tests](../../tests/Trailblazer.Tests/Pathing/Search/NavigationPayloadIndexTests.cs)
-compare victims against an ordered list. The [cache contracts](../../tests/Trailblazer.Tests/Pathing/Search/NavigationSearchContractTests.cs)
+[Collision and reuse tests](../../../tests/Trailblazer.Tests/Pathing/Search/NavigationPayloadIndexTests.cs)
+compare victims against an ordered list. The [cache contracts](../../../tests/Trailblazer.Tests/Pathing/Search/NavigationSearchContractTests.cs)
 cover exact hash collisions, byte pressure, detached leases and promoting
 a middle Flow prefix. Both caches keep their own dependency checks,
 lease accounting, publication and locks. Planar cohorts have no idle
@@ -461,7 +461,7 @@ Replaying [the publication controls](#after-publication) matched all
 immediately after each gate change. This freed 1,608 / 6,432 B during
 the quiet interval and saved no builds. Immediate Flow changed from
 `Stale` to a synchronous rebuild and success on both first requests.
-Keep [the current contract](../site/guides/Pathing.md#stale-requests-and-reset).
+Keep [the current contract](../../site/guides/Pathing.md#stale-requests-and-reset).
 Revisit bounded cleanup only with evidence of pressure from idle stale
 entries and a way to preserve the first caller's result. No periodic
 sweep, lease retention, new host option or serialized state.
@@ -491,7 +491,7 @@ B settles J immediately after its start. Via J costs 1 + 9 = 10.
 | 2 and 2 | 10 | Straight | Via J |
 | 4 and 0 | 10 | Via J | Via J |
 
-[A*](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+[A*](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
 keeps the first parent on equal cost. Both ties survived reversing the
 order of donors A and (2, 1) before B in Immediate and Scheduled, with
 0 and 64 rays. Preserve each algorithm's own choice. Even giving A*
@@ -506,10 +506,10 @@ took 12 and 88, then B needed zero of either. With 64 rays A's guide
 drops J and B turns there. Fill the surrounding 11 × 6 rectangle and
 B goes straight to the goal despite the same projection onto A's route.
 The
-[payload](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayload.cs)
+[payload](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayload.cs)
 has only a total. The experiments kept raw graph steps before
 simplification. Leave interior joins out until graph joins preserve
-fresh results. [Moved-origin adoption](../site/guides/PathGuides.md#a-steps)
+fresh results. [Moved-origin adoption](../../site/guides/PathGuides.md#a-steps)
 still needs B's own step zero.
 
 ### What defeated the shortcuts
@@ -557,7 +557,7 @@ lower either limit by one raw unit and B got `NoPath`.
 ### Replay the gate and wall
 
 Use the [C1 convergence wave](#repeat-the-same-orders) once and the
-[100 wall starts](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+[100 wall starts](../../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
 in actor order. For the wall omit X = 50 below Z = 95, start at
 (2 + i % 25, 2 + 2 × floor(i / 25)) and target (98, 50).
 Use 128 entries, eight active slots, one query at a time, four
@@ -624,7 +624,7 @@ outgoing edges in order with the preceding request at that source.
 On the wall, 719,308 of 726,924 expansions repeated a source, only
 21,696 of them on the previous route. The gate repeated 1,288 of
 1,484. All repeated rows matched on emitted target, ordinal and raw
-cost. [TRB-Benchmark-065](done/benchmark-signal-evidence.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+cost. [TRB-Benchmark-065](benchmark-signal-evidence.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
 found that a rectangular map already stores the reusable geometry.
 Recheck both cells and charge each directed edge on every search.
 Keep the post-#065 build as the immediate control for C5 so the
@@ -647,13 +647,13 @@ as the answer to a new order.
 
 - At dependency capture, peek at the most recently used entry in the
   same cache without promoting it. Release the lock before comparing.
-  [Capture](../../src/Trailblazer/Pathing/Search/Dependencies/NavigationDependencyStampWork.cs)
+  [Capture](../../../src/Trailblazer/Pathing/Search/Dependencies/NavigationDependencyStampWork.cs)
   checks policy, graph and transition versions, lengths and each ordered
   component and page against this search's own graph. Charge every lookup.
   On a mismatch, copy just the verified prefix into private arrays and
   continue. No second index, hash shortcut or chain of owners.
 - After both metered Flow sorts, independently peek for a matching
-  [field](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs).
+  [field](../../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs).
   Require identical lookup ordinals, addresses, media, costs, selected
   edges, goal flags and action ordinals. Each order keeps its exact
   destination, arrival test, instructions, cutoff, endpoint proof and
@@ -695,7 +695,7 @@ The wall shared all 99 duplicate stamps. The gate matched 48 of 62
 possible repeats. Looking beyond the newest entry there could save at
 most another 4,088 B. Flow kept two node/lookup pairs for 128 moving
 targets. During a matching build the private pair still costs 18,064 B
-until sorting finishes. [TRB-Benchmark-066](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
+until sorting finishes. [TRB-Benchmark-066](../benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
 tracks that allocation. The wall already used one covering field.
 
 ### Separate first use from repeated cost
@@ -719,7 +719,7 @@ at that point. Subsequent comparisons did not repeat that cost.
 Combining lookup and node comparisons in one loop still produced the
 first-use spike. Four more fresh lines per process showed no consistent
 change across modes. Accept the one-time compilation cost for these
-memory savings. Separate cold start from warm throughput in C6.
+memory savings. C6 measures warmed throughput separately.
 These measurements end after acquisition, one sample and release.
 
 ### Why keep flat points
@@ -757,12 +757,12 @@ split storage if long unsimplified guides dominate real retained bytes.
   once allocated an extra 24,624 B before any donor existed. Eight
   balanced launches with two fresh lines per case matched at 4,864 B
   for that order. Recheck if the difference repeats.
-- [Storage tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.Storage.cs)
+- [Storage tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.Storage.cs)
   cancel at successive slice boundaries, force a final-page mismatch,
   evict the first payload, release in both orders and check independent
   prices, arrival radii and staleness. With one cached entry, a detached
   owner stays fully charged until its own release.
-  [Action tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
+  [Action tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationTransitionGuideTests.cs)
   cross a cohort with an independent field and reject foreign and stale
   completion tokens, including removal during a climb.
 - Top-down and side-view already share compatible live results. Keep
@@ -772,27 +772,181 @@ split storage if long unsimplified guides dominate real retained bytes.
 
 ## C6 — Verify the payoff and hand off to R6
 
-- Compare each candidate and the combined build with C1. Measure cold
-  first use separately from warmed repetitions. Include the disjoint
-  line, shifts across field boundaries and the zero-ray wall. Compare
-  distinct retained storage with logical charges throughout the trip.
-- Run 1, 2, 64, 500 and 1,000 requests with identical, overlapping and unrelated
-  routes. Separate submission throughput from complete trips. Test tight
-  and one-below storage and work limits, one active slot, one operation
-  credit, cancellation, reset, save and restore, and publication mid-query.
-- Compare direct leases, standalone steering and Navigators. Measure
-  builds, exact hits, storage matches, rejected candidates, work per miss,
-  bytes retained and allocated, first movement, holds, distance, last
-  arrival, total cycles and frame p95, p99 and maximum. Use balanced
-  launches with diagnostics off for timing. Require deterministic
-  replay across peers and preserve existing warm allocation gates.
-- Run the [repository checks](../../AGENTS.md#testing-workflow) for both
-  profiles and Windows/Linux replays. Verify cold restore without
-  serializing caches or proof handles. Update the owning guides and
-  migration notes for any accepted behavior change. Leave unsuccessful
-  prototypes out of production.
-- Record which workloads justify maintenance, joining or shared storage,
-  including rejected alternatives. Give R6 measured reuse after edits,
-  candidate retention limits and the cost of fresh rebuilding. Repair
-  on demand must still beat a shared rebuild and preserve fresh-search
-  guarantees.
+**Keep the memory savings.** All walkers took the same steps. A* gained
+the most on the wall, Flow on a moving destination. Each order still pays
+for its own endpoint proof. A shared field alone cannot make a large
+crowd start together.
+
+### Follow the walkers
+
+Use [C1's gate](#repeat-the-same-orders), 128 entries, default local forces,
+one group and 1,024 endpoint candidates per frame. Use steering and
+motor at speed four with turning omitted. Repeat with a Navigator
+and with standalone spatial steering, motor and host occupancy. Take
+both fixed phases.
+Compare `65c569b1` (C1 sources), `1836dbf1` (layouts), `be0e0a6f` (index),
+`206cfa8d` (portal changes), `7bdcfc39` (storage) and C6 with each
+revision's CI siblings. Use .NET 10 Release, Windows x64, local sources
+and disposable hosts. Repeat C6 in ReleaseLean and both profiles on
+Linux under WSL.
+
+- Send one or two walkers from X = 7, Z = 4 then 6, then all 64 in
+  convergence order. Run both algorithms Immediate and Scheduled.
+  Repeat the 64-walker A* trips with zero and one ray. For Scheduled Flow,
+  reverse the 64 actors at Z = 5 and 6 gate openings, with and without
+  the covering request first. Advance until all arrive. Compare the
+  rolling hash of every accepted X/Z, check each sweep against the
+  posts and count waits separately from other holds.
+- All 1,560 arrivals per run matched on movement hashes, work, holds,
+  distance and timing in simulation frames. The table shows the ordinary
+  64-walker cases. Read the cache after each late step. Count references
+  [as in C5](#what-the-memory-saved). Detached payloads have a separate
+  charge. The three peaks can occur on different frames.
+
+| Order | First move / last arrival | Waits / holds | Distance | Builds / hits / followers | Peak cache B charged / distinct | Peak detached B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Immediate A* | 1 / 152 | 0 / 6 | 871.775 | 57 / 0 / 0 | 49,208 / 36,008 | 0 |
+| Scheduled A* | 3 / 171 | 1,106 / 3 | 876.072 | 62 / 0 / 0 | 53,216 / 38,696 | 0 |
+| Immediate Flow | 1 / 179 | 0 / 56 | 1,064.983 | 2 / 110 / 0 | 19,256 / 19,256 | 18,728 |
+| Scheduled Flow | 25 / 221 | 1,926 / 0 | 1,022.820 | 2 / 29 / 85 | 19,256 / 19,256 | 18,728 |
+
+With the shifted opening and reversed order, Scheduled Flow built nine
+fields, recorded 172 coverage misses and peaked at 100,128 B detached.
+Offering the covering origin first reduced those figures to one build,
+zero misses and zero detached bytes. First movement moved from frame
+18 to 25, last arrival from 376 to 190. Measure both ends of the trip.
+
+Repeat the [serial wall](#replay-the-gate-and-wall) and moving target
+at zero and 64 rays in both modes. On the 100-order A* wall, distinct
+cache storage fell from 3,375,200 to 2,506,376 B at zero rays and from
+950,400 to 81,576 B at 64. The same 99 shared stamps save 868,824 B
+even when the route lists are long. Flow still needs 761,192 B on the
+wall. Its last 128 moving orders need only 73,368 of 2,397,184 charged
+bytes at either ray limit. Temporary sorting remains
+[#066](../benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays).
+
+### A thousand orders
+
+Use a rectangular Solid line X = 0…4,095 at Z = 1 with one branch at
+(1, 0). Use radius ¼, height one, zero step, no transitions, 64 rays,
+one workspace, 128 entries, 1,024 active leases and 1,024 tickets with
+16 MiB of descriptor storage. Submit 1, 2, 64, 500 and 1,000 direct
+orders in index order. Hold the whole wave until ready. Check status,
+cost and the first step or sample, release in order, verify all active
+charges drain and repeat in the same world.
+
+| 1,000 Scheduled orders, zero-based i | Builds first / repeat | Frames at 1 / 1,024 endpoint candidates |
+| --- | ---: | ---: |
+| Both algorithms, 1 → 11 | 1 / 0 | 2,015 / 79 |
+| A*, 1 + i % 8 + floor(i / 8) / 512 → 11 | 1,000 / 1,000 | 2,992 / 161 |
+| Flow, same overlapping starts | 1 / 0 | 3,007 / 79 |
+| Both algorithms, 4i → 4i + 3 | 1,000 / 1,000 | 2,000 / 141 A*, 2,000 / 219 Flow |
+
+The columns measure when **all results are ready**. The repeat took
+the same frames. At the default allowance the 37,608 orders across both
+modes matched on cost and first-target hashes, completion frames,
+builds, hits, followers, expansions, edges and logical cache bytes.
+Windows Release allocated 31,335,216 B through the portal changes,
+27,788,384 B at C5 and 27,713,168 B at C6 from submission through
+release. The repeated identical Immediate wave allocated 0 B. Scheduled
+retained a ticket cost of 360 B per order.
+
+### Complete frame cost
+
+On Windows x64 .NET 10 Release, pin to logical CPU 2 with tiering and
+concurrent GC off. Load each build separately in the same process.
+Warm each case once, then rotate all six builds through six rounds.
+Reverse launch order in a second process. For each trip start with a
+fresh world. Time submission and both fixed phases through last arrival
+on the Navigator path. Keep setup, position hashing and counter reads
+outside the timer. Disable per-frame tracing. The [first comparison
+compilation costs](#separate-first-use-from-repeated-cost) stay separate.
+
+| 64 walkers | Median million cycles, C1 / layouts / index / portals / C5 / C6 | Frame B, C1 → C6 | Median trip p95 / p99 / max frame ms, C1 → C6 |
+| --- | ---: | ---: | ---: |
+| Immediate A* | 1,063 / 1,029 / 1,025 / 995 / 994 / 991 | 93,340 → 79,684 | 3.63 / 5.61 / 44.69 → 3.02 / 5.18 / 36.43 |
+| Scheduled A* | 1,125 / 1,105 / 1,101 / 1,045 / 1,061 / 1,055 | 128,696 → 113,696 | 3.28 / 4.51 / 7.48 → 2.97 / 3.52 / 4.51 |
+| Immediate Flow | 1,050 / 1,013 / 1,002 / 991 / 980 / 981 | 54,360 → 53,984 | 3.38 / 8.39 / 13.91 → 2.99 / 7.49 / 10.72 |
+| Scheduled Flow | 1,079 / 1,049 / 1,056 / 1,010 / 1,017 / 1,024 | 122,444 → 122,068 | 2.85 / 3.60 / 4.52 → 2.72 / 3.20 / 3.90 |
+
+Combined cycle savings were 5.1–6.8%. C6 alone moved −0.5% to +0.7%
+against C5 and changed sign between launches in every case. Treat that
+as inconclusive. Submission allocated 13,360 B in each case. Setup
+fell by 1,321,560 B at the layout migration and 129,672 B at the index
+change. C6 saved another eight bytes per new A* guide object, 456 B
+Immediate and 480 B Scheduled. Eleven Immediate A* pairs saved
+13,656 B each. The other C1 run included an extra 98,352 B. Use
+the medians above for comparison.
+
+Repeat the rotation with the 1,000-order waves. The second pass over
+1,000 overlapping origins still missed on A* as the keys cycled out.
+Immediate A* went from 309.17 to 242.98 million cycles and Scheduled
+from 353.59 to 287.36 million. Flow served the repeat without building.
+Its Scheduled submission took 0.37 million cycles and the entire wave
+took 54.38 million, including host polling of all tickets, one sample
+each and release. Disjoint orders took 14–24% fewer cycles across both
+algorithms and modes on the second pass.
+
+The repeated identical Immediate wave used 1.5% more cycles for A*
+and 2.3% more for Flow than C1. Isolating that line with two copies
+of each build and 12 rotations in each direction reversed both results
+(−1.7% and −0.6%). Scheduled A* still merited a closer look.
+
+With duplicate C5 and C6 builds, 18 rotations each way, Scheduled A*
+used 1.5–1.8% more cycles at C6 whether polling all tickets or just
+the last. Poll only the last ticket on this identical wave and verify
+all 1,000 transfers on frame 2,015. Rotate **load order** as well as
+execution across four launches of 12 rounds. The difference ranged
+from −0.5% to +0.9% (+0.5% pooled). Separating result transfer,
+sampling and disposal into three passes gave −0.2% overall. No
+consistent attribution to release. Recheck the identical wave in
+[M1](../2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m1--account-for-the-work-and-the-wait)
+if the wait changes. Keep host polling separate from scheduler work.
+
+### Leave a world safely
+
+On `7bdcfc39`, keep only a disposed A* lease copy alive after disposing
+the context. Weak references to its cache and GridWorld survived two
+collections around finalization. Flow released both. Keeping a live A*
+lease instead left one cached entry and reported `CapacityExceeded`.
+[Teardown tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.Storage.cs)
+now verify retirement in either order. A held guide reports `Stale` and
+keeps its detached charge until release. Neither released copy kept the
+world or cache alive. Connector reservations stay with the proving cache
+even when a rental changes during the check.
+
+[Restore](../../../tests/Trailblazer.Tests/Navigation/Navigator/RouteCheckpointTests.cs)
+the same guided order at a held foot in two fresh worlds and one warm
+world. Both cold peers built once and agreed on the frame and proposal.
+The warm peer hit once without building. A* and Flow passed both modes,
+JSON and standard-profile MemoryPack. Keep caches and proof handles out
+of saves. See [cold restart](../../site/guides/Serialization.md#standalone-steering-records) and
+[teardown guidance](../../MIGRATION.md#release-guides-when-retiring-a-world).
+
+The [scheduling tests](../../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+cover one-below descriptor, endpoint and node budgets, single-slot
+ownership, publication, cancellation and reset. Together with the
+[storage boundaries](#check-the-boundary), these passed on Windows
+and Linux under WSL. Each ran 5,515 core and 279 adapter tests in
+Release, 5,268 and 256 in ReleaseLean. Both assemblies passed the
+full line, branch and executable-method gates in every run.
+
+### What repair has to beat
+
+All 420 observations in [the publication replay](#after-publication)
+matched, including statuses, work, charges and replacement routes.
+Add an arrival radius of ¼. A distant edit now invalidates the regional
+order even when the winning cost stays eight. Separately, reset pathing
+and republish the same identifiers with the gate closed. The held guide
+goes stale and the bypass still costs 20. Keep the first Immediate Flow
+stale response and the one-slot refusal in the comparison.
+
+Give [Multi-Origin M6](../2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
+the covering-first and endpoint controls above. Give
+[R6](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+its best shared rebuild, including actual departure times on both sides
+of the gate. Budget zero extra bytes for speculative repair. During
+300 idle frames the cache did no rebuild work. On demand compare against
+93 A* or 106 Flow expansions on the bypass and include the cost of
+holding the old result. Reopen retention only if measured repeat demand
+pays for the additional state without weakening fresh-search guarantees.

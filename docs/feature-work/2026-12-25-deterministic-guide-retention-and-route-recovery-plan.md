@@ -1,7 +1,8 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R3 complete](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint).** Next,
-[R4 checks Flow and planar recovery](#r4--resume-flow-and-prove-planar-recovery).
+**[R3 complete](#r3--rejoin-an-a-segment-before-searching-for-a-waypoint).**
+Resolve [TRB-Issue-191](issue-tracker.md#trb-issue-191---a-third-gas-cell-makes-a-static-a-guide-stale)
+before [R4 checks Flow and planar recovery](#r4--resume-flow-and-prove-planar-recovery).
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -810,6 +811,11 @@ wait for Scheduled work. Preserve the live session on failed population.
 Test JSON and standard MemoryPack. Document any schema change and migration.
 
 ## R6 — Repair a popular route after publication
+
+After R5, complete [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
+before starting R6. Use its repeat-demand traces, storage costs and fresh
+search controls. Joining a current route from a new origin belongs to
+[C4](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route).
 
 Start only when a published change invalidates route evidence. A lost
 shortcut, a displaced cursor, a stuck retry or a wait behind a cohort

@@ -24,6 +24,8 @@ public partial class NavSteering
 
     /// <summary>Latest guide sample failure or bounded movement result. Null until either occurs.</summary>
     /// <remarks>Success includes a safe straight retry. A failed check holds voluntary travel only.
+    /// Within one body radius of a direct visibility check, a Solid dodge also checks the turn
+    /// back toward the goal for up to one diameter, sharing the stride's sample budget.
     /// If the straight step needs local recovery on a direct leg, the next eligible sample
     /// requests fresh guidance from the accepted foot. A walker blocked on an ordinary
     /// A* leg can line up just before it or aim for a temporary point on
@@ -180,17 +182,28 @@ public partial class NavSteering
 
         var query = _currentQuery!.Value;
         var status = context.Guides.CheckMotion(query, _sampleFoot, end, FlowConstraint(query), ref meter);
-        // A dodge can clear a post yet leave the walker unable to turn back toward
-        // its A* waypoint. Flow already checks its passage. Direct legs can reacquire.
-        if (status == NavigationGuideStatus.Success && bend && _navigationGuideLease.HasValue
-            && query.Traversal.StartMedium == TraversalMedium.Solid)
-        {
-            // Check until the two footprints separate. A single slow stride can miss
-            // the corner, while a simplified waypoint can be many cells away.
-            var toward = SpatialMotion.LimitVelocity(target - end, query.Agent.Shape.Radius * 2);
-            return context.Guides.CheckMotion(query, end, end + toward, null, ref meter);
-        }
-        return status;
+        if (status != NavigationGuideStatus.Success || !bend || !NeedsTurnCheck(query))
+            return status;
+
+        // A single slow stride can miss a post. Check until the two footprints
+        // separate, without tracing all the way to a distant waypoint or goal.
+        var toward = SpatialMotion.LimitVelocity(target - end, query.Agent.Shape.Radius * 2);
+        return context.Guides.CheckMotion(query, end, end + toward, null, ref meter);
+    }
+
+    private bool NeedsTurnCheck(in PathQuery query)
+    {
+        if (query.Traversal.StartMedium != TraversalMedium.Solid)
+            return false;
+
+        // A* protects each waypoint. Flow already checks its selected passage.
+        // Protect a direct departure while the body still covers the point
+        // that proved visibility. Later steps keep their own sweep and retry.
+        if (!HasLineOfSightPath)
+            return _navigationGuideLease.HasValue;
+
+        var radius = new Vector3d(query.Agent.Shape.Radius, default, default);
+        return Vector3d.CompareDistanceSquared(_sampleFoot, query.Start.Position, Vector3d.Zero, radius) <= 0;
     }
 
     private NavigationFlowFieldLease? FlowConstraint(in PathQuery query) =>

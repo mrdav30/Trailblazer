@@ -781,30 +781,9 @@ public class NavSteeringTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData(PathAlgorithm.AStar, false)]
-    [InlineData(PathAlgorithm.AStar, true)]
-    [InlineData(PathAlgorithm.FlowField, false)]
-    [InlineData(PathAlgorithm.FlowField, true)]
-    [InlineData(PathAlgorithm.AStar, true, true)]
-    [InlineData(PathAlgorithm.FlowField, true, true)]
-    [InlineData(PathAlgorithm.FlowField, false, true)]
-    // The blocked adjustment consumes two intervals. A straight retry needs one more.
-    [InlineData(PathAlgorithm.AStar, false, false, 2)]
-    [InlineData(PathAlgorithm.AStar, false, false, 3)]
-    [InlineData(PathAlgorithm.AStar, false, false, 2, true)]
-    [InlineData(PathAlgorithm.AStar, false, false, 3, true)]
-    // The open A* bend and the local return toward its waypoint share five intervals.
-    [InlineData(PathAlgorithm.AStar, true, true, 4)]
-    [InlineData(PathAlgorithm.AStar, true, true, 5)]
-    [InlineData(PathAlgorithm.FlowField, true, true, 32, true)]
-    [InlineData(PathAlgorithm.AStar, true, false, 32, false, true)]
-    public void SpatialDodgeChecksBodyClearanceBeforeSubmittingMotion(PathAlgorithm algorithm, bool open,
-        bool graph = false, int intervals = 32, bool motor = false, bool fullStride = false)
+    private static (PathQuery Query, VoxelGrid Grid) PublishDodgeLane(
+        TrailblazerWorldContext context, PathAlgorithm algorithm, int sideCells, bool graph)
     {
-        var budget = new GuideSampleWorkBudget(256, 128, 8, 32, 32, intervals, 1);
-        using var context = TrailblazerWorldContext.CreateOwned(settings:
-            PlanarSchedulingTestSettings.Create(guideSampleBudget: budget));
         Assert.True(context.World.TryAddGrid(new GridConfiguration(new Vector3d(-4, -4, -4), new Vector3d(8, 8, 8)), out _));
         context.Forces.GravityForce = Fixed64.Zero;
         context.SetFrameRate(16);
@@ -815,8 +794,10 @@ public class NavSteeringTests : IDisposable
         var end = new VoxelIndex(5, 4, 4);
         var ground = GuidedPathTestScene.Cell(TraversalMedia.Solid);
         var builder = new NavigationMapBuilder("lane", binding).AddCell(source, ground).AddCell(end, ground);
-        if (open)
+        if (sideCells >= 1)
             builder.AddCell(new VoxelIndex(4, 4, 5), ground);
+        if (sideCells == 2)
+            builder.AddCell(new VoxelIndex(5, 4, 5), ground);
         var map = builder.Build();
         var policy = new NavigationAreaPolicy(new NavigationAreaPolicyKey("road", 1),
             new[] { new NavigationAreaRule(true, Fixed64.Zero) });
@@ -831,11 +812,94 @@ public class NavSteeringTests : IDisposable
             new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), algorithm,
             new NavigationWorkBudget(8192, 32, 128, 1024, 1024, 1024, 1024, 0, 128, 1024, 0), allowTransitions: false,
             arrivalRadius: graph ? Fixed64.Eighth : null);
+        return (query, grid);
+    }
 
-        var root = start + Vector3d.Up * profile.Shape.RootToFootOffsetY;
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectDodgeChecksTheReturnWhileTheBodyCoversItsDeparture(bool beyondRadius)
+    {
+        var budget = new GuideSampleWorkBudget(256, 128, 8, 32, 32, 2, 1);
+        using var context = TrailblazerWorldContext.CreateOwned(settings:
+            PlanarSchedulingTestSettings.Create(guideSampleBudget: budget));
+        var (query, grid) = PublishDodgeLane(context, PathAlgorithm.AStar, 2, false);
+        var radius = query.Agent.Shape.Radius;
+        var root = query.Start.Position + Vector3d.Up * query.Agent.Shape.RootToFootOffsetY;
+        var actor = new TestNavigator(context);
+        actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid }, root, query.Agent,
+            globalId: new Guid(2, 0, 0, new byte[8]), modules: NavigatorModules.Steering);
+        try
+        {
+            actor.Steering!.BrakingPower = (Fixed64)64;
+            actor.Steering.BehaviorWeights = new() { Avoidance = Fixed64.Three };
+            actor.ApplyGuidedTrekRequest(query);
+            var stride = beyondRadius ? radius + Fixed64.MinIncrement : radius;
+            context.Simulate();
+            actor.Simulate(stride);
+            actor.AcceptPosition(actor.RequestedFramePosition);
+            context.LateSimulate();
+            Assert.Equal(root + Vector3d.Right * stride, actor.Position);
+
+            // The bend stays in the first cell. Only the return crosses into the second.
+            var peer = new Neighbor(actor.Position + Vector3d.Right * Fixed64.Quarter, radius);
+            Assert.True(grid.TryAddVoxelOccupant(new VoxelIndex(5, 4, 4), peer));
+            context.Simulate();
+            actor.Simulate(Fixed64.Quarter);
+            var step = actor.RequestedFramePosition - actor.Position;
+            actor.AcceptPosition(actor.RequestedFramePosition);
+            context.LateSimulate();
+            Assert.True(actor.Steering.HasLineOfSightPath);
+            Assert.Equal(beyondRadius ? NavigationGuideStatus.Success : NavigationGuideStatus.BudgetExceeded,
+                actor.Steering.LastMovementStatus);
+            if (beyondRadius)
+                Assert.True(step.Z > Fixed64.Eighth);
+            else
+                Assert.Equal(Vector3d.Zero, step);
+        }
+        finally
+        {
+            actor.Reset();
+        }
+    }
+
+    [Theory]
+    // Side cells: 0 = straight lane, 1 = L, 2 = open square. The L admits
+    // the first dodge but clips the disc on its way back to the direct goal.
+    [InlineData(PathAlgorithm.AStar, 0)]
+    [InlineData(PathAlgorithm.AStar, 1)]
+    [InlineData(PathAlgorithm.AStar, 2)]
+    [InlineData(PathAlgorithm.FlowField, 0)]
+    [InlineData(PathAlgorithm.FlowField, 1)]
+    [InlineData(PathAlgorithm.FlowField, 2)]
+    [InlineData(PathAlgorithm.AStar, 1, true)]
+    [InlineData(PathAlgorithm.FlowField, 1, true)]
+    [InlineData(PathAlgorithm.FlowField, 0, true)]
+    // The blocked adjustment consumes two intervals. A straight retry needs one more.
+    [InlineData(PathAlgorithm.AStar, 0, false, 2)]
+    [InlineData(PathAlgorithm.AStar, 0, false, 3)]
+    [InlineData(PathAlgorithm.AStar, 0, false, 2, true)]
+    [InlineData(PathAlgorithm.AStar, 0, false, 3, true)]
+    // Fitting the first stride alone cannot authorize the direct bend.
+    [InlineData(PathAlgorithm.AStar, 1, false, 2)]
+    [InlineData(PathAlgorithm.FlowField, 2, false, 2)]
+    // The open A* bend and the local return toward its waypoint share five intervals.
+    [InlineData(PathAlgorithm.AStar, 1, true, 4)]
+    [InlineData(PathAlgorithm.AStar, 1, true, 5)]
+    [InlineData(PathAlgorithm.FlowField, 1, true, 32, true)]
+    [InlineData(PathAlgorithm.AStar, 2, false, 32, false, true)]
+    public void SpatialDodgeChecksBodyClearanceBeforeSubmittingMotion(PathAlgorithm algorithm, int sideCells,
+        bool graph = false, int intervals = 32, bool motor = false, bool fullStride = false)
+    {
+        var budget = new GuideSampleWorkBudget(256, 128, 8, 32, 32, intervals, 1);
+        using var context = TrailblazerWorldContext.CreateOwned(settings:
+            PlanarSchedulingTestSettings.Create(guideSampleBudget: budget));
+        var (query, grid) = PublishDodgeLane(context, algorithm, sideCells, graph);
+        var profile = query.Agent;
+        var root = query.Start.Position + Vector3d.Up * profile.Shape.RootToFootOffsetY;
         var offset = Vector3d.Right * Fixed64.Quarter;
-        var lower = new Neighbor(root + offset, radius) { GlobalId = new Guid(1, 0, 0, new byte[8]) };
-        Assert.True(grid.TryAddVoxelOccupant(source, lower));
+        var lower = new Neighbor(root + offset, profile.Shape.Radius) { GlobalId = new Guid(1, 0, 0, new byte[8]) };
+        Assert.True(grid.TryAddVoxelOccupant(new VoxelIndex(4, 4, 4), lower));
         var actor = new TestNavigator(context);
         actor.Activate(new TrekCondition { Medium = TraversalMedium.Solid, GroundState = new GroundCondition { SurfaceNormal = Vector3d.Up } }, root, profile,
             velocity: Vector3d.Right, globalId: new Guid(2, 0, 0, new byte[8]), modules: motor
@@ -843,7 +907,8 @@ public class NavSteeringTests : IDisposable
         try
         {
             actor.Steering!.BrakingPower = (Fixed64)64;
-            actor.Steering.BehaviorWeights = new() { Avoidance = Fixed64.One };
+            // Request the same (1, 3) bend explicitly. Overlap no longer triples the dodge.
+            actor.Steering.BehaviorWeights = new() { Avoidance = Fixed64.Three };
             int selections = 0;
             if (motor)
             {
@@ -866,7 +931,7 @@ public class NavSteeringTests : IDisposable
             var step = actor.RequestedFramePosition - root;
             actor.AcceptPosition(actor.RequestedFramePosition);
             context.LateSimulate();
-            if (intervals < (open && graph ? 5 : 3))
+            if (intervals < (sideCells > 0 && graph ? 5 : 3))
             {
                 Assert.Equal(NavigationGuideStatus.BudgetExceeded, actor.Steering.LastMovementStatus);
                 Assert.Equal(Vector3d.Zero, step);
@@ -874,12 +939,13 @@ public class NavSteeringTests : IDisposable
             }
             Assert.Equal(NavigationGuideStatus.Success, actor.Steering.LastMovementStatus);
             Assert.True(step.X > Fixed64.Zero);
-            if (!fullStride && open && !(graph && algorithm == PathAlgorithm.FlowField))
+            bool canReturn = graph ? sideCells > 0 && algorithm == PathAlgorithm.AStar : sideCells == 2;
+            if (!fullStride && canReturn)
                 Assert.True(step.Z > Fixed64.Eighth);
             else
                 Assert.Equal(Vector3d.Right * stride, step);
 
-            if (open && graph && algorithm == PathAlgorithm.FlowField && !motor)
+            if (sideCells > 0 && graph && algorithm == PathAlgorithm.FlowField && !motor)
             {
                 // A physical push through a different open face leaves the selected passage.
                 // Rejoin the source without another dodge, then follow the same lease.

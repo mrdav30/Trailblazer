@@ -93,6 +93,34 @@ public class NavSteeringAcquisitionTests
     }
 
     [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void DirectTicketStartsAtTheFootThatPassedAdoption(PathAlgorithm algorithm)
+    {
+        using var context = CreateContext(algorithm, out var query, neutral: true);
+        var steering = new NavSteering(context) { CanPathfind = false };
+        ConfigureScheduled(steering);
+        var actor = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent };
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        steering.Simulate(actor, out _);
+        var ticket = GetTicket(steering)!;
+        for (int i = 0; i < 32 && ticket.Status == NavigationGuideStatus.Pending; i++)
+            context.Simulate();
+        Assert.True(ticket.IsDirect);
+
+        actor.Position += Vector3d.Right;
+        for (int i = 0; i < 4 && !steering.HasLineOfSightPath; i++)
+        {
+            steering.Simulate(actor, out _);
+            context.Simulate();
+        }
+        Assert.True(steering.HasLineOfSightPath);
+        Assert.Equal(actor.Position, steering.CurrentQuery!.Value.Start.Position);
+        Assert.Equal(query.End, steering.CurrentQuery.Value.End);
+        steering.StopMove();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void CompletedDirectTicket_AdoptionMustRetryCapacityOrUseGraphOnlyAfterBlockingPublication(bool blocked)

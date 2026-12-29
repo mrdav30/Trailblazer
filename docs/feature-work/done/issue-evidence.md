@@ -4,6 +4,117 @@ Detailed reproductions, fixes, and verification for entries in the [issue tracke
 
 ## Closed Investigations
 
+### TRB-Issue-192 - Spatial avoidance repeatedly turns away and snaps back
+
+**Reproduction.** On `ca458288` and `b7adf5ce`, run the
+[cached wall](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#three-walkers-beside-the-wall)
+with 100 actors, 64 rays, 32 Hz and no physical separation. Walker 0
+keeps targeting XZ (98, 50) across the switch to direct travel on frames
+1,034–1,045. The same overlapping neighbor (35) and zero group force
+produce 11 alternating turns over 30°, starting at −71° and +71°.
+A strong dodge changed the next velocity sample enough for the progress
+check to reject every other adjustment.
+
+The [spatial pair](../../../tests/Trailblazer.Tests/Navigation/Steering/SpatialAvoidanceTests.cs)
+starts apart and reproduces the zigzag by frame 10. Pushing the peer
+back to contact prevents it. The [top-down case](../../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Avoidance.cs)
+passes a parked peer with A* and Flow. Enabling avoidance previously
+gave 39 turns over 30°. The default route stays straight.
+
+**Decision.** Use accepted speed to gate guided forces, then sample
+the route heading before adjustment. Limit the distance factor to one.
+Behind the actor, use `c × (1 − c)` for the absolute approach cosine
+`c`. This preserves the passing side with at most a quarter of the
+head-on effect and none directly behind. Clamp the dot product first
+because fixed-point normalization accepts near-unit vectors. Keep the
+raw velocity sample, neighbor order, explicit weights, progress guard
+and swept checks. No previous-neighbor state or extra scan is needed.
+
+**Replay.** Use the [R5 procedure](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+with the pins at `b7adf5ce`. In a separate observation run, record each
+active center before its step. Count consecutive opposite turns each
+over 30° between nonzero XZ displacements. Count each active pair
+closer than its combined radius (½) once per frame. Exclude parked
+finishers. Use the ordinary build for timing.
+
+| Cached wall | Alternations | Turns over 90° | Overlapping pair-frames | Median / last arrival |
+| --- | ---: | ---: | ---: | ---: |
+| 60 | 2,671 → 388 | 334 → 62 | 25,375 → 22,962 | 1,522.5 / 1,749 → 1,542 / 1,740 |
+| 72 | 3,580 → 481 | 447 → 59 | 41,750 → 35,041 | 1,524 / 1,742 → 1,528 / 1,744 |
+| 80 | 3,405 → 666 | 367 → 59 | 40,561 → 54,029 | 1,519.5 / 1,760 → 1,518 / 1,747 |
+| 88 | 4,484 → 729 | 564 → 79 | 52,982 → 56,073 | 1,522.5 / 1,797 → 1,533.5 / 1,801 |
+| 90 | 4,755 → 747 | 634 → 92 | 56,873 → 41,337 | 1,540 / 1,797 → 1,554 / 1,801 |
+| 96 | 5,760 → 738 | 842 → 84 | 76,473 → 59,955 | 1,550.5 / 1,797 → 1,569 / 1,801 |
+| 99 | 6,396 → 782 | 824 → 86 | 92,047 → 51,782 | 1,538 / 1,797 → 1,551 / 1,801 |
+| 100 | 6,178 → 732 | 787 → 94 | 86,888 → 52,301 | 1,544 / 1,797 → 1,554 / 1,801 |
+
+Across the eight crowds, alternating turns fell from 37,229 to 5,263.
+Pair-frames below a quarter unit fell from 120,959 to 61,989. Contact
+resolution remains a host concern. At 80 walkers, 9,317 of the 13,468
+extra overlaps were before X = 49.5 and below Z = 90. Further damping
+rear influence inside contact helped at 80 but more than doubled
+quarter-unit overlaps at 100 (7,921 → 19,187).
+
+Walker 0's largest turn in the original window was 13° after the fix.
+In the 100-walker trip the distance fell from 17,002 to 16,605 units.
+Just capping overlap left 3,451 alternations. Using the route heading
+and cap without fading the rear left 1,906. Reducing the dodge further
+in deeper overlap introduced a stuck retry at the gate.
+
+**Leaving a direct start.** With smoothing alone, walker 48 of 90
+switched to direct travel on frame 973 from XZ (50.19907, 95.15247).
+On 975 its new line missed the post by 0.24942 for a radius of ¼.
+The center crossed the cell boundary too late to fix it. A refusal on
+977 cost 19 waiting frames and another 2,664 expansions. Check the turn
+while the accepted foot still covers the visibility origin. All eight
+cached trips then needed zero new builds. Checking every direct bend
+instead added about 9% cycles on identical 100-walker paths.
+
+In the [L-shaped lane](../../../tests/Trailblazer.Tests/Navigation/Steering/NavSteering.Tests.cs),
+a quarter step along (1, 3) fits. The return passes 0.3595 from the
+missing corner for a radius of ⅜. Go straight instead. Add the fourth
+cell and allow the bend. With two trace intervals, the open bend alone
+fits but its continuation exhausts work. Compare departure at one radius
+and one raw increment beyond. A [Scheduled direct ticket](../../../tests/Trailblazer.Tests/Navigation/Steering/NavSteeringAcquisitionTests.cs)
+must use the foot at successful adoption.
+
+Across 96 gate crowds all 6,144 arrived with no stuck retries or post
+intersections. Non-wait holds fell from 729 to 567. Last arrival across
+the matrix improved from 396 to 376. The largest delay was 34 frames
+for reversed Scheduled A* at 64 rays on Z = 5. Offset finishes
+fell from 61 to 33. Check spacing separately from steering in
+[F1](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
+All 114 replays including controls matched positions and work counters
+across Windows and Linux in Release and ReleaseLean.
+
+On reversed Scheduled Flow at Z = 5 with phased checks, actor 15
+acquired on 148 and previously stayed on the field until arrival on
+307. Smoothing alone lost two shortcuts and finished on 377. With the
+departure check it lost one and finished on 338. Actor 7 finished last
+on 364 (previously 340). Changing only actor 15's recheck interval to
+32 or 64 without the guard delayed the crowd to 404 or 381. Keep the
+host's recheck policy.
+
+**Cost.** On Windows x64 Release with tiering and concurrent GC off,
+run the cached wall twice per process in baseline, candidate, candidate,
+baseline order. Second trips retained 100 hits, zero new builds and
+10,200 waiting actor-frames. Frame allocations fell from 135,848 to
+100,744 B, entirely from occupancy. In a separate repeat after the test
+suites, baseline second trips took 17.81 and 18.36 billion cycles, the
+fix 19.18 and 17.83 billion. The cold second trip used 1,664 B more
+and 35.45 → 36.11 billion cycles in one comparison. Both cached and
+cold trips finished four frames later. These samples are too variable
+to establish a speed improvement.
+
+For the gate, compare both builds on the eight ordinary A* and Flow
+cases plus reversed Scheduled Flow on both layouts with and without
+a priming request.
+Across four rounds after two warmups, median total cycles for those 12
+trips were nearly unchanged (11.378 → 11.361 billion). Individual cases
+varied from −3.9% to +4.5%. With all top-down weights enabled, 120 frames
+at 64 actors moved +1.0% and −2.8% on repeat runs. Different trajectories
+change occupancy and work. Compare complete trips before tuning a step.
+
 ### TRB-Issue-191 - A third Gas cell makes a static A* guide stale
 
 **Reproduction.** On `d4c4ecbd` and `91c8f96c`, start with the

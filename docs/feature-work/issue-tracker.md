@@ -22,28 +22,17 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-### TRB-Issue-192 - Spatial avoidance repeatedly turns away and snaps back
-
-**Investigating (P2).** In the [cached wall replay](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#three-walkers-beside-the-wall)
-on `ca458288` and R5, walker 0 makes 11 consecutive left-right changes
-over 30° toward the same target. It still arrives. Check whether it can
-pass the same neighbor with fewer hard turns while maintaining progress.
-
-Use Windows x64 Release, 100 walkers, 64 rays and accepted proposals
-without contact resolution. On trip frames 1,034–1,045 walker 0 targets
-XZ (98, 50) across the switch from guidance to direct travel. Its
-nearest neighbor stays 35. The bodies overlap and the
-group force is zero. The first two accepted turns are −71° and +71°.
-[UpdateTargetDirection](../../src/Trailblazer/Navigation/Steering/Spatial/NavSteering.Simulation.cs)
-alternately accepts the dodge and discards it when the combined heading
-would point backward.
-
-Replay the pair separately with and without physical separation. Compare
-bounding the lateral influence with the straight fallback. Check top-down
-opt-in avoidance too. Preserve swept clearance, tie order, host input and
-blocked outcomes. Measure turns, spacing, progress and whole-frame cost.
+No active issues.
 
 ## Resolved Issues
+
+### TRB-Issue-192 - Spatial avoidance repeatedly turns away and snaps back
+
+**Fixed 2026-12-29.** [Spatial and top-down guided dodges](done/issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back)
+use the route heading and cap the effect of overlap. Spatial walkers
+also check the turn back toward a direct goal near departure. Reopen
+if the same neighbor repeatedly causes hard alternating turns on an
+open leg or the 90-walker wall requires a late search at the post.
 
 ### TRB-Issue-191 - A third Gas cell makes a static A* guide stale
 

@@ -63,7 +63,7 @@ public partial class NavSteering : IRecordable
 
     /// <summary>
     /// The current destination. During direct travel this is the proven common goal
-    /// or formation target. The original order stays in <see cref="CurrentQuery"/>.
+    /// or formation target. The requested destination stays in <see cref="CurrentQuery"/>.
     /// </summary>
     protected Vector3d _destination;
 
@@ -220,14 +220,14 @@ public partial class NavSteering : IRecordable
     /// <inheritdoc cref="_lastTargetDirection"/>
     public Vector3d LastTargetDirection => _lastTargetDirection;
 
-    /// <summary>
-    /// Gets the immutable graph-backed medium-state query owned by the current steering session.
-    /// </summary>
     private PathQuery? _currentQuery;
 
     private NavigationAreaPolicyKey? _pendingCommittedAreaPolicy;
 
-    /// <inheritdoc cref="_currentQuery"/>
+    /// <summary>
+    /// Gets the current session's query with the requested destination.
+    /// During direct travel its start is the foot that last proved visibility, including at Scheduled adoption.
+    /// </summary>
     public PathQuery? CurrentQuery => _currentQuery;
 
     internal NavigationAreaPolicyKey? AreaPolicyForCommit =>

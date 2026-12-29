@@ -48,16 +48,29 @@ internal struct LocalSteering
 
     // The signed approach uses the whole direction. Only the dodge tangent
     // is horizontal, including for a spatial swimmer or flyer.
-    internal static Vector3d Dodge(Vector3d velocity, Vector3d offset, Fixed64 squaredDistance,
-        Fixed64 combinedRadius, Fixed64 weight)
+    internal static Vector3d Dodge(Vector3d motion, Vector3d offset, Fixed64 squaredDistance,
+        Fixed64 combinedRadius, Fixed64 weight, bool guided)
     {
-        bool left = Vector3d.Dot(velocity, offset) >= Fixed64.Zero;
         Vector3d unit = offset.Normalized;
         Vector3d horizontal = offset.Y == Fixed64.Zero ? unit : new Vector3d(offset.X, Fixed64.Zero, offset.Z).Normalized;
-        Vector3d tangent = left
-            ? new(-horizontal.Z, Fixed64.Zero, horizontal.X)
-            : new(horizontal.Z, Fixed64.Zero, -horizontal.X);
-        Fixed64 approach = Vector3d.Dot(velocity.Normalized, unit);
-        return tangent * (combinedRadius / FixedMath.Sqrt(squaredDistance)) * (weight * approach);
+        Vector3d tangent = new(-horizontal.Z, Fixed64.Zero, horizontal.X);
+        Fixed64 distance = FixedMath.Sqrt(squaredDistance);
+        if (guided)
+        {
+            // Sample the unadjusted unit heading. Feeding the last dodge back into
+            // the next approach can alternate a hard turn with a straight fallback.
+            Fixed64 approach = FixedMath.Clamp(Vector3d.Dot(motion, unit), -Fixed64.One, Fixed64.One);
+            // Keep the same passing side, fading to zero directly behind.
+            // Overlap must not amplify the dodge beyond its contact strength.
+            if (approach < Fixed64.Zero)
+                approach = -approach * (Fixed64.One + approach);
+            Fixed64 gain = distance <= combinedRadius ? Fixed64.One : combinedRadius / distance;
+            return tangent * gain * (weight * approach);
+        }
+
+        // A standalone sample has only the host's accepted velocity.
+        if (Vector3d.Dot(motion, offset) < Fixed64.Zero)
+            tangent = -tangent;
+        return tangent * (combinedRadius / distance) * (weight * Vector3d.Dot(motion.Normalized, unit));
     }
 }

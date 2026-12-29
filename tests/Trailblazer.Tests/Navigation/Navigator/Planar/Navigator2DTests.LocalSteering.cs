@@ -235,6 +235,8 @@ public sealed partial class Navigator2DTests
         context.Simulate();
         // A full step along (1, 2) has positive forward projection yet ends farther from (1, 0).
         Assert.Equal(Vector2d.Forward * Fixed64.Two, actor.ComputeCombinedSteering(Vector2d.Right, Fixed64.One));
+        // The raw sample above includes overlap. Ask for the same bend on the guided leg.
+        actor.BehaviorWeights = new() { Avoidance = Fixed64.Two };
         var budget = fullStep ? Fixed64.One : Fixed64.One - Fixed64.MinIncrement;
         var target = actor.Simulate(budget, Vector2d.Right);
         Assert.Equal(Vector2d.Right * budget, target);
@@ -269,6 +271,7 @@ public sealed partial class Navigator2DTests
             host.Steering.ComputeCombinedSteering(host.Velocity, host.Velocity.Magnitude));
 
         // Both a complete step and a shorter step that would increase the distance go straight.
+        host.Steering.BehaviorWeights = new() { Avoidance = (Fixed64)4 };
         var speed = reachesWaypoint ? (Fixed64)4 : Fixed64.Three + Fixed64.Half;
         int selections = 0;
         host.SelectGuidedSpeed = (leg, _) =>

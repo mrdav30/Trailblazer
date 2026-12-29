@@ -166,6 +166,9 @@ public partial class NavSteering
                 _currentQuery!.Value, origin, _destination, out _destination, out _);
             if (direct == NavigationRayStatus.Success)
             {
+                // The direct departure starts where visibility was proved, even
+                // when the host moved the actor while its ticket was pending.
+                _currentQuery = _currentQuery.Value.WithStartState(origin, _currentQuery.Value.Traversal.StartMedium);
                 AcceptDirectPath(completesRequest: true);
                 return true;
             }

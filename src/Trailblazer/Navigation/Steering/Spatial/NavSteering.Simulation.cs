@@ -204,7 +204,7 @@ public partial class NavSteering
             Fixed64 speed = _navigator?.Speed ?? velocity.Magnitude;
             var previousFoot = _sampleFoot;
             CaptureMotion(pathPosition);
-            UpdateTargetDirection(vessel, pathPosition, shape.Radius, velocity, speed, out pendingTransition);
+            UpdateTargetDirection(vessel, pathPosition, shape.Radius, speed, out pendingTransition);
             if (_acquisitionState != null && (_acquisitionState.DeferAcquisition || _acquisitionState.ValidationWaiting))
             {
                 _targetDirection = Vector3d.Zero;
@@ -452,7 +452,6 @@ public partial class NavSteering
         ISteer vessel,
         Vector3d pathPosition,
         Fixed64 radius,
-        Vector3d velocity,
         Fixed64 speed,
         out NavigationTransitionInstruction? pendingTransition)
     {
@@ -466,10 +465,11 @@ public partial class NavSteering
         Vector3d pathDirection = _targetDirection;
         Vector3d localSteering = ComputeCombinedSteering(
             vessel.Position,
-            velocity,
+            pathDirection,
             speed,
             radius,
-            vessel.GlobalId);
+            vessel.GlobalId,
+            guided: true);
         if (localSteering == Vector3d.Zero)
             return;
 

@@ -47,8 +47,13 @@ public sealed partial class NavSteering2D
     /// <summary>Samples a top-down heading adjustment at the accepted pose without advancing the route.</summary>
     /// <remarks>Supply accepted world velocity and its magnitude in units per second. A nonpositive speed
     /// suppresses all forces. Avoidance works without a route. Group forces need a current shared destination.
+    /// This raw sample uses velocity direction and can grow in overlap. Guided movement instead
+    /// measures approach along the route and caps the distance factor at contact.
     /// Side-view returns zero. Sample serially before committing any actors. The vector does not certify clearance.</remarks>
-    public Vector2d ComputeCombinedSteering(Vector2d velocity, Fixed64 speed)
+    public Vector2d ComputeCombinedSteering(Vector2d velocity, Fixed64 speed) =>
+        ComputeCombinedSteering(velocity, speed, guided: false);
+
+    private Vector2d ComputeCombinedSteering(Vector2d motion, Fixed64 speed, bool guided)
     {
         EnsureLive();
         if (speed <= Fixed64.Zero || _binding.Mode != NavigationMode2D.TopDown)
@@ -63,19 +68,20 @@ public sealed partial class NavSteering2D
             return force;
 
         var offset = nearest.Body.Position.ToVector2d() - Pose.Center;
-        return force + LocalSteering.Dodge(Horizontal(velocity), Horizontal(offset), nearest.DistanceSquared,
-            radius + nearest.Body.Radius, BehaviorWeights.Avoidance).ToVector2d();
+        return force + LocalSteering.Dodge(Horizontal(motion), Horizontal(offset), nearest.DistanceSquared,
+            radius + nearest.Body.Radius, BehaviorWeights.Avoidance, guided).ToVector2d();
     }
 
     private Vector2d AdjustLeg(Vector2d delta, Fixed64 length, Vector2d velocity)
     {
-        var force = ComputeCombinedSteering(velocity, velocity.Magnitude);
+        var direction = delta.Normalized;
+        var force = ComputeCombinedSteering(direction, velocity.Magnitude, guided: true);
         if (force == Vector2d.Zero)
             return delta;
 
         // Preserve the original travel cap and aiming units. A cancelling or
         // reversing force cannot replace the route with an indefinite retreat.
-        var adjusted = delta.Normalized + force;
+        var adjusted = direction + force;
         if (Vector2d.CompareProjection(adjusted, Vector2d.Zero, delta) <= 0
             || !adjusted.TryGetMagnitudeCeiling(out var magnitude))
             return delta;

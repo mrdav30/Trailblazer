@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Replay close passes
+
+Spatial and opt-in top-down [guided avoidance](site/guides/NavSteering.md#passing-a-close-neighbor)
+now uses the route heading and limits the effect of overlapping bodies.
+Replay crowds and check arrival timing. If you relied on overlap for a
+sharper turn, tune `BehaviorWeights.Avoidance` explicitly.
+`ComputeCombinedSteering` still samples accepted velocity.
+
+Allow room in `GuideSampleWorkBudget` for the [turn back toward a direct goal](site/guides/NavSteering.md#read-the-result-of-a-step)
+near a spatial departure. Check `LastMovementStatus` for `BudgetExceeded`.
+When a Scheduled direct request completes after a push,
+`NavSteering.CurrentQuery.Start` now reflects the foot that passed the
+visibility check. Keep the original order separately if you need it.
+Upgrade all lockstep peers together. No API or saved-data conversion
+is required.
+
 ### Replay pushes during guided travel
 
 A displaced spatial Flow actor can turn toward a covered cell's anchor

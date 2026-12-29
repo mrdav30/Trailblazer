@@ -338,13 +338,20 @@ For a spatial walker, the next check depends on the route.
   A physical veto alone doesn't trigger a return.
 - **Flow.** The field checks that the proposed foot stays in the selected
   passage. A displaced walker can return to an anchor before moving on.
-- **Direct travel.** The full leg can span many cells. If the straight step
-  fails geometrically, steering retires that leg. The next eligible sample
+- **Direct travel.** While the accepted foot is within one body radius
+  of the point that proved visibility, a Solid walker checks the turn
+  back toward the goal for up to one diameter. This protects the first
+  steps around a post. Each successful visibility recheck renews that
+  point, including when you request a recheck every frame. A Scheduled
+  walker starts at the foot that passed adoption, even if it moved while
+  waiting. Farther along, every step still needs clearance. If the
+  straight step fails geometrically, steering retires that leg. The next eligible sample
   requests guidance from the accepted foot without waiting for the periodic
   visibility slot. Scheduled actors still wait their turn. A collision veto
   alone leaves the route intact.
 
-Read `NavSteering.LastMovementStatus` for a spatial refusal. `BudgetExceeded`
+The dodge, turn check and any straight retry share the same spatial
+sample budget. Read `NavSteering.LastMovementStatus` for a refusal. `BudgetExceeded`
 means the proof ran out of work. `LocalRecoveryRequired` means the route
 could not support the step. A stale sample needs a fresh heading. A successful
 retry updates `TargetDirection` before automatic turning.
@@ -804,6 +811,20 @@ negative assignment throws `ArgumentOutOfRangeException` and preserves the
 previous value. Spatial steering measures the full 3D distance and approach
 but dodges horizontally. Top-down steering uses the actor's plane.
 
+### Passing a close neighbor
+
+Guided spatial and top-down movement uses accepted speed to tell when
+the actor is moving. It measures the approach to the nearest neighbor
+against the **route heading**. That keeps the last dodge from steering
+the next one. A neighbor directly ahead has the strongest effect. A
+neighbor behind you has at most a quarter of that influence at the same
+distance, falling to zero directly behind you.
+
+Overlap gives no more leverage than touching. Increase `Avoidance` for a
+stronger bend. The step still has to make progress and pass clearance
+checks. A different nearest neighbor can change the heading on the next
+frame. Use host collision resolution if bodies must stay apart.
+
 ### Apply a manual adjustment once
 
 Manual input is unchanged even with steering installed. To shape your own
@@ -818,8 +839,9 @@ These calls need no route.
   force. A negative radius throws even at rest.
 
 Use accepted world velocity in both cases. Nonpositive speed suppresses all
-forces. Adding the adjustment again to a guided step that already includes
-it would scan twice and double the influence.
+forces. These raw samples use the velocity direction, can grow in overlap
+and still respond to a body directly behind. Applying one to a guided step
+would scan twice and add a second, potentially different adjustment.
 
 ### Keep the group current
 
@@ -895,8 +917,9 @@ wins. At three units behind, the walker tries to finish at the slot.
 Trying the slot still requires a clear route to the goal first and
 enough budget left to check the slot.
 
-Read `ApproachTarget` for the current leg. `CurrentQuery` keeps the original
-order. A new offset waits for the next visibility check. Leaving a group
+Read `ApproachTarget` for the current leg. `CurrentQuery` keeps the requested
+destination. During direct travel its start follows the last successful
+visibility check. A new offset waits for the next check. Leaving a group
 while heading to an offset requires a fresh leg. Several walkers can end up
 at the same goal, so hosts still resolve collisions and spacing. A direct
 check covers the chosen leg before any local forces or physical deflections.

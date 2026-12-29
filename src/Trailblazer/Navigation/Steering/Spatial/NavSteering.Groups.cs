@@ -24,6 +24,8 @@ public partial class NavSteering
     /// <remarks>
     /// The body radius is a non-negative world-space distance. Zero produces no local steering force.
     /// Pass the accepted velocity magnitude as speed. A nonpositive speed suppresses all local forces.
+    /// This raw sample uses velocity direction and can grow in overlap. Guided movement instead
+    /// measures approach along the route and caps the distance factor at contact.
     /// Avoidance needs no route. Group forces require an active trek with a matching group and destination.
     /// Sample grouped actors serially in a stable order within one context. Keep body getters
     /// side-effect free and finish all samples before committing movement.
@@ -38,7 +40,15 @@ public partial class NavSteering
         Vector3d velocity,
         Fixed64 speed,
         Fixed64 radius,
-        Guid id)
+        Guid id) => ComputeCombinedSteering(position, velocity, speed, radius, id, guided: false);
+
+    private Vector3d ComputeCombinedSteering(
+        Vector3d position,
+        Vector3d motion,
+        Fixed64 speed,
+        Fixed64 radius,
+        Guid id,
+        bool guided)
     {
         ChronicleGuard.ThrowIfArgumentOutOfRange(radius < Fixed64.Zero, null, nameof(radius));
 
@@ -53,8 +63,8 @@ public partial class NavSteering
         if (nearest.Body == null)
             return groupForce;
 
-        return groupForce + LocalSteering.Dodge(velocity, nearest.Body.Position - position, nearest.DistanceSquared,
-            radius + nearest.Body.Radius, BehaviorWeights.Avoidance);
+        return groupForce + LocalSteering.Dodge(motion, nearest.Body.Position - position, nearest.DistanceSquared,
+            radius + nearest.Body.Radius, BehaviorWeights.Avoidance, guided);
     }
 
     /// <summary>Finds the nearest registered spatial body strictly inside a local world-space range.</summary>

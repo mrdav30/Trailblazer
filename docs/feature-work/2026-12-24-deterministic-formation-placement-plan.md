@@ -85,6 +85,13 @@ the same starting poses, stable actor IDs, fixed step and obstacle layout.
    distinct legal assignments, accepted spacing, unassigned actors,
    field sharing and last arrival. Measure how much of the 53-frame
    gain survives. Offset counts alone cannot prove exclusive use.
+5. Repeat the [close passes from #192](done/issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back).
+   Across 96 gates the smoother approach reduced offset finishes from
+   61 to 33. The reversed Immediate Flow control above ended on 154
+   with no offset finishes. Compare 80, 88 and 100 walkers at
+   the wall. Separate overlap en route from spacing at arrival, then
+   repeat with contact resolution. A reserved destination cannot prevent
+   overlap on the way there.
 
 Keep pursuit and ordinary rallies on the simplest successful path. If
 the problem is blocked recovery, scheduling or collision cost, route the

@@ -909,8 +909,9 @@ The first recovery turn also softened at 80 and 99 walkers. The rest
 of the crowd can still change course. With 99 walkers and trip frames
 from 916 onward, turns over 90° rose from 587 to 622 and zigzags from
 3,528 to 3,601. The median and last arrival stayed at 1,538 and 1,797.
-[TRB-Issue-192](issue-tracker.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back)
-tracks the separate straight/dodge alternation on open ground.
+[TRB-Issue-192](done/issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back)
+addresses the separate straight/dodge alternation on open ground.
+Use its later wall and gate results when comparing recovery changes.
 
 ### What changed across the gates
 

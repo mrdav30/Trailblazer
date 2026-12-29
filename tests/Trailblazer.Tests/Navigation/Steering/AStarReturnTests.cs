@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using FixedMathSharp;
 using GridForge.Configuration;
+using GridForge.Grids;
 using GridForge.Spatial;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -263,7 +264,10 @@ public sealed class AStarReturnTests
             new NavigationEndpoint(start + Vector3d.Right * 2, "bend"), profile, ground.AreaPolicy,
             new TraversalIntent(TraversalMedium.Gas, TraversalMedia.Gas), PathAlgorithm.AStar, ground.Budget, false,
             arrivalRadius: ground.ArrivalRadius);
-        var body = new MockSteerAgent(new Vector3d(2, 0, 2)) { NavigationProfile = profile };
+        var body = new MockSteerAgent(new Vector3d(2, 0, 2)) { NavigationProfile = profile, Velocity = Vector3d.Right };
+        var peer = new MockSteerAgent(body.Position + Vector3d.Right * Fixed64.Half) { NavigationProfile = profile };
+        Assert.True(context.World.TryGetGrid(peer.Position, out var grid));
+        Assert.True(grid!.TryAddVoxelOccupant(peer));
         var steering = new NavSteering(context);
         try
         {
@@ -271,6 +275,18 @@ public sealed class AStarReturnTests
             context.Simulate();
             steering.Simulate(body, out _);
             Assert.True(steering.HasNavigationGuidance, steering.LastAcquisitionStatus.ToString());
+            // One trace interval fits the flight step alone. A walking return would exhaust it.
+            var step = steering.SuggestDisplacement(Fixed64.Eighth);
+            Assert.True(step.Z > Fixed64.Zero);
+            Assert.Equal(NavigationGuideStatus.Success, steering.LastMovementStatus);
+            var meter = new GuideSampleWorkMeter(new GuideSampleWorkBudget(256, 128, 8, 32, 32, 1, 1));
+            Assert.True(steering.CheckStep(step, ref meter, out _));
+            context.LateSimulate();
+
+            // The host held the flyer in place. Now refuse a step out of the volume.
+            body.Velocity = default;
+            context.Simulate();
+            steering.Simulate(body, out _);
             steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
             var travel = steering.Travel;
             Assert.False(travel.Allows(Vector3d.Forward, out _));

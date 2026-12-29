@@ -22,14 +22,15 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-[C2 and C3](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c2--keep-lookups-bounded-under-churn)
-removed repeated scans of evicted entries. Keep immediate admission
-and least-recently-used eviction. Protecting old routes slowed the
-switch to new destinations. Keep releasing leases on shortcuts.
+[C4](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route)
+found that joining a cached path can hide budget and overflow failures.
+Keep fresh A* on a miss and release leases on shortcuts. After C6,
+[TRB-Benchmark-065](benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+will measure the cost of repeated traversal checks across requests.
 
 1. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
-   — Next, compare nearby A* joins (C4) with a fresh search. Evaluate
-   sharing immutable data independently (C5), then verify the payoff (C6).
+   — Review C4 before comparing immutable storage across independently
+   built guides (C5), then verify the payoff (C6).
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with rebuilding it.
 3. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)

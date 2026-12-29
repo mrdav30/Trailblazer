@@ -1,8 +1,9 @@
 # Deterministic Guide Cache Lifecycle and Reuse
 
-**C1–C3 complete.** Keep [the shared lookup mechanics](#c2--keep-lookups-bounded-under-churn)
+**C1–C4 complete.** Keep [the shared lookup mechanics](#c2--keep-lookups-bounded-under-churn)
 and [existing eviction policy](#c3--decide-what-earns-cache-space).
-Review the findings before [testing nearby joins](#c4--join-a-nearby-a-route).
+[Nearby joins](#c4--join-a-nearby-a-route) hid search failures.
+Review the findings before [testing shared storage](#c5--share-the-common-steps-safely).
 Finish this plan before
 [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
@@ -466,46 +467,171 @@ sweep, lease retention, new host option or serialized state.
 
 ## C4 — Join a nearby A* route
 
-Start with two same-profile Solid walkers and one exact depot goal on
-a static map. Place B one unit from J on A's route. Run a fresh search
-from B in a cold world as the reference. Compare ordinary warm A*,
-a bounded join and spatial Flow. Repeat while A is active, after A
-releases the lease, after eviction and with no suitable candidate.
+**Observation complete on `be0e0a6f`. Keep fresh A* on a miss.** B can
+stand exactly on A's best path and still need a different answer.
+The experimental joins sometimes returned success where a cold search
+reported `BudgetExceeded` or `CostOverflow`. An unrelated worker ordering
+a route first must never decide whether B succeeds.
 
-Give the approach to J a cost of 1 and the rest of A's route a cost of
-9. Joining costs 10. Repeat with independent routes costing 12, 8 and
-10. The first case can save search work. The second must find the
-cheaper route. The tie must follow the same canonical choice regardless
-of which route entered the cache first.
+### A one-unit approach
 
-**First experiment.** During ordinary A* expansion, detect an exact
-address and medium on a compatible route to the same goal. Start with
-unsimplified routes and ordinary nodes. Use a bounded candidate set with
-stable ordering. Compare looking up settled nodes with searching a
-small goal-indexed set for a direct connection. Charge index construction,
-lookup misses and retention. Never scan every path for each request.
+Use a single static rectangular unit grid, Solid cells, radius ¼,
+height 1, zero step, no transitions, exact goal and zero simplification
+rays. Coordinates below are XZ at cell centers. Charge one per edge
+plus the destination cell's toll. Keep the perimeter of X = 1…7,
+Z = 1…3 and add A at (0, 2). J = (1, 2), B = (1, 1), goal = (7, 1).
+Entering B costs one extra. A always goes through J and around Z = 3.
+B settles J immediately after its start. Via J costs 1 + 9 = 10.
 
-- Verify the new origin, endpoint, profile, policy, capabilities, media,
-  action permissions, map identity and current dependencies. Include the
-  approach direction and swept footprint. A wall, a one-way gate or a
-  different floor at J can defeat a one-unit join.
-- Compute B's cost to J plus the exact remaining cost to the depot.
-  [The payload](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayload.cs)
-  stores a total. Its simplified points alone cannot recover every edge
-  charge. Compare retaining selected edges and remaining costs against
-  recomputing them. Charge the bytes even on routes nobody joins.
-- Use a proved complete candidate as an upper bound. Continue searching
-  wherever a cheaper or canonically preferred equal-cost result remains
-  possible. Test a nearby expensive bridge, a later better join, equal
-  detours, a loop back through B's approach and a cheaper independent
-  route. Compare selected steps, cost, action sequence and status against
-  fresh A*. A miss cannot consume work a successful ordinary request needs.
-  Start with observation only until bounded fallback is proved.
-- Only then try an interior join on a simplified segment. Reuse R3's
-  directional clearance checks where applicable. A geometric projection
-  cannot establish an A* graph cost. Preserve exact and ranged endpoint
-  rules. Keep [moved-origin adoption](../site/guides/PathGuides.md#a-steps)
-  anchored at the new guide's own step zero.
+| Tolls at (2, 1) and (6, 1) | Straight cost | Fresh B | Flow from B |
+| --- | ---: | --- | --- |
+| 2 and 4 | 12 | Via J | Via J |
+| 2 and 0 | 8 | Straight | Straight |
+| 2 and 2 | 10 | Straight | Via J |
+| 4 and 0 | 10 | Via J | Via J |
+
+[A*](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.cs)
+keeps the first parent on equal cost. Both ties survived reversing the
+order of donors A and (2, 1) before B in Immediate and Scheduled, with
+0 and 64 rays. Preserve each algorithm's own choice. Even giving A*
+the winning cost in advance and pruning heap inserts with higher
+estimated totals saved only 1, 2, 0 and 0 inserts respectively at zero
+rays. It saved **no expansions or edge evaluations**.
+
+On a straight row (0, 1)…(10, 1), put B at (1, 0) one step off
+J = (1, 1). A starts at (0, 1). At zero rays fresh B took 11 pops
+and 40 edge evaluations. Joining at J took 2 and 21. A's Flow build
+took 12 and 88, then B needed zero of either. With 64 rays A's guide
+drops J and B turns there. Fill the surrounding 11 × 6 rectangle and
+B goes straight to the goal despite the same projection onto A's route.
+The
+[payload](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayload.cs)
+has only a total. The experiments kept raw graph steps before
+simplification. Leave interior joins out until graph joins preserve
+fresh results. [Moved-origin adoption](../site/guides/PathGuides.md#a-steps)
+still needs B's own step zero.
+
+### What defeated the shortcuts
+
+In a disposable build, consider only the last successful cached route
+on the same graph. Allow only the start to differ in the query.
+Match the resolved goal and media, revalidate the donor's dependencies
+and admit B normally. Compare testing B's start against A's first
+successor with probing each settled non-goal cell for a match on
+A's raw path. For the latter, let R be the remaining
+cost from J and U be B's cost to J plus R. Try joining only if the
+remaining heap is empty or its best (estimated total, heuristic)
+exceeds (U, R) in lexicographic order. Also try requiring that gap
+at J in A's search using A's total. These are experimental filters.
+
+Copy the remaining nodes and edge ordinals into B's predecessor chain,
+merge A's dependency set and run ordinary finalization from B.
+Guard against loops. On the straight row with B at (1, 1), routing
+back to A would revisit B. Compare stored cumulative costs with
+replaying selected edges. The following failures occurred in both modes.
+
+- **One credit short.** On the sparse row start A at J. A needs ten
+  expansions. B needs eleven. At ten B must report `BudgetExceeded`.
+  Both heaps were empty at J and the join succeeded after two pops.
+  At eleven the two searches agreed on B's path and cost.
+- **An unexplored branch.** Keep only B = (0, 1), A = J = (1, 1),
+  goal (2, 1) and (1, 2). Charge `Fixed64.MaxValue − 3` extra at
+  (1, 2). B's extra step makes cost plus heuristic overflow there.
+  Both heap checks let the join skip the failure.
+- **Already on the route.** Keep (0, 0)…(3, 0), (0, 1), (1, 1) and
+  (0, 2). A and B start at X = 0 and 1 on Z = 0. Charge eight extra
+  at goal (3, 0) and `Fixed64.MaxValue − 6` at (0, 2). A succeeds
+  at 11. B reaches the side branch one step later and reports
+  `CostOverflow`. Even repricing every selected edge returned success
+  at 10. The failing edge lies outside the shared path.
+
+A held or released lease allowed reuse while the entry remained.
+Disabling retention or evicting the entry with a different route at
+capacity one prevented reuse even with the lease held. Changing radius,
+goal range, transition permission or suppressing (5, 1) also prevented it.
+On the row raised one level with B directly below J, only a forward
+connection with step 1 and clearance ¼ worked. Reverse it, omit it or
+lower either limit by one raw unit and B got `NoPath`.
+
+### Replay the gate and wall
+
+Use the [C1 convergence wave](#repeat-the-same-orders) once and the
+[100 wall starts](../../tests/Trailblazer.Benchmarks/Support/NavigationRecoveryScenario.cs)
+in actor order. For the wall omit X = 50 below Z = 95, start at
+(2 + i % 25, 2 + 2 × floor(i / 25)) and target (98, 50).
+Use 128 entries, eight active slots, one query at a time, four
+component slots and 64 rays. Allow 4,096 / 10,000 expansions and
+65,536 / 320,000 edge evaluations for gate / wall. Call
+`RequestGuide` or `RequestFlowField`, read the guide or sample the
+field and dispose before the next request. Repeat the gate with zero
+rays and via `Schedule`, pumping both phases to completion. No movement.
+
+| Serial acquisition | Gate joins or hits | Gate nodes / edges | Wall joins or hits | Wall nodes / edges |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary A* | 0 | 1,548 / 22,240 | 0 | 727,024 / 3,067,262 |
+| First successor | 56 | 335 / 17,671 | 96 | 29,256 / 311,938 |
+| Reprice that suffix | 56 | 335 / 20,289 | 96 | 29,256 / 378,466 |
+| Both heaps | 59 | 1,119 / 20,642 | 0 | 727,024 / 3,067,262 |
+| B's heap only | 63 | 286 / 17,489 | 96 | 29,256 / 311,938 |
+| Ordinary Flow | 62 | 481 / 10,216 | 99 | 9,895 / 232,278 |
+
+All four prototypes matched ordinary A* status, cost and XZ steps on
+these crowds. Scheduled gate pumps totaled 130 for A*, 129 for the
+first-successor shortcut and 171 for Flow. Serial pumps include
+independent admissions. See [C1](#repeat-the-same-orders) for batching.
+Bulk copies and index work had no scheduler charges. These are optimistic
+experiments, with no bounded fallback or concurrency guarantee.
+
+- **Which route to inspect.** Replay raw traces, indexing the newest
+  donor per non-goal cell. Probe the origin and each legal outgoing
+  neighbor, choosing lowest combined cost then probe order. In 315 / 495
+  probes, the origin won on all 56 / 96 qualifying requests. Probing
+  neighbors or four recent routes added no qualifying requests.
+  Taking the first settled match instead changed
+  three equal-cost gate paths and cost more on three wall paths.
+  From (2, 4) the first match at (26, 2) cost 236. Waiting for
+  (49, 4) recovered the fresh cost of 232.
+  Checking both heaps took 719,635 probes for zero wall joins.
+- **Cost of a miss.** Reverse either wave or visit index
+  `37 × i mod count` and first-successor hits fell to zero. Capturing
+  one array per route (24 B plus 16 B per raw node for slot, ordinal
+  and cost) still allocated 16,384 / 354,400 B per wave. The largest
+  single wall array was 3,784 B. The indexed experiment also used
+  210,096 B of workspace and cleared 10,000 slots per capture.
+  Merging whole donors widened page dependencies for 19 gate routes
+  with first-successor reuse. Logical cached bytes rose from 54,808
+  to 55,872. This can invalidate more results after an edit.
+- **Timing control.** Windows x64 .NET 10 Release, CI sibling pins,
+  one logical CPU, tiering and concurrent GC off. Warm on the row.
+  Include acquisition through first step or sample and disposal.
+  Exclude setup and tracing. In the same experimental build, median
+  Immediate gate thread cycles fell from 124 to 101 million with the
+  first-successor check, or 106 million with repricing (four launches
+  × three waves, alternating variant order). Reversed, 122 to 123
+  million. Two wall passes averaged 15.60 to 1.99 billion, or 2.15
+  with repricing. One Flow pass used 27 million / 0.61 billion.
+  These figures compare feasibility, with no runtime change.
+
+**Verification.** Replayed 856 A* requests per profile on unmodified
+Release and ReleaseLean builds. Both matched the instrumented control
+on status, cost, XZ steps, expansions, evaluated edges, frame counts
+and logical cached bytes. This included the sparse controls, changes
+to eligibility, lease and eviction cases, gate and wall.
+
+**Better lead.** Record each non-goal expansion and compare its
+outgoing edges in order with the preceding request at that source.
+On the wall, 719,308 of 726,924 expansions repeated a source, only
+21,696 of them on the previous route. The gate repeated 1,288 of
+1,484. All repeated rows matched on emitted target, ordinal and raw
+cost. Rejected candidates and dependency reads still need checking.
+[TRB-Benchmark-065](benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+owns measuring whether those checks are worth sharing while B runs
+its own search.
+
+Reopen joining only with bounded work that preserves cold failures,
+tie order, dependency validity and Scheduled accounting even on a
+miss. For C5 compare independent successful results. Storage sharing
+can stand on its own.
 
 ## C5 — Share the common steps safely
 
@@ -523,10 +649,10 @@ endpoint proof and final approach. Test offsets on opposite sides of a
 cell boundary, goal regions, actions and partial fields. A common cell
 alone cannot establish compatible guidance.
 
-Compare three representations on identical accepted routes. Keep separate
-results as the control, copy the verified remainder into B's flat result,
-then try B's private approach plus one immutable shared tail. Count
-search work saved separately from bytes saved. Include a six-point
+Compare three representations after both searches succeed independently.
+Keep separate results as the control, copy the identical suffix into
+B's flat result, then try B's private approach plus one immutable shared
+tail. Require unchanged search work. Include a six-point
 simplified wall route where bookkeeping may outweigh all the savings.
 
 Expose one logical guide per request through existing calls. B owns its
@@ -537,8 +663,9 @@ payload with storing only the common section. Charge any retained prefix,
 index, proof and reference until its last owner releases it.
 
 Force opposite release orders, a copied stale handle, independent action
-completion, donor eviction and cancellation during a join. Change the
-approach, shared section and an unrelated page independently. Revalidate
+completion, donor eviction and cancellation during storage matching
+or publication. Change the approach, shared section and an unrelated
+page independently. Revalidate
 before publication, transfer and use. A stale candidate cannot supply
 new guidance. [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
 owns rebuilding after invalidation.
@@ -557,7 +684,7 @@ control. Preserve [cohort order and independent proofs](../site/guides/Pathing.m
   and one-below storage and work limits, one active slot, one operation
   credit, cancellation, reset, save and restore, and publication mid-query.
 - Compare direct leases, standalone steering and Navigators. Measure
-  builds, exact hits, joins, rejected candidates, new work per miss,
+  builds, exact hits, storage matches, rejected candidates, work per miss,
   bytes retained and allocated, first movement, holds, distance, last
   arrival, total cycles and frame p95, p99 and maximum. Use balanced
   launches with diagnostics off for timing. Require deterministic

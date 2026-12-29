@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-065`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-066`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -46,6 +46,23 @@ matched every [C6](done/2026-12-22-controller-composition-and-actor-identity-pla
 frame hash over three 16-frame blocks per size. Churn allocations per
 block fell from 38,272 to 36,608 B at 100 actors and from 185,472 to
 177,408 B at 500. This workload repeatedly replaces members.
+
+### TRB-Benchmark-065 - Repeated Solid traversal checks across A* requests
+
+**Open 2026-12-29 (P2, after C6).** On `be0e0a6f`, Windows x64 .NET 10
+Release with CI sources, [C4's serial requests](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall)
+repeated 719,308 of 726,924 non-goal expansions on the wall and
+1,288 of 1,484 at the gate against the immediately preceding search.
+Only 21,696 wall repeats lay on its chosen route. Measure how much
+time goes to [directed traversal checks](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationTraversalEdgeEnumerator.cs)
+before adding storage. Compare cold, reversed and unrelated orders
+with ordinary A* and covering Flow.
+
+Use [#064](#trb-benchmark-064---repeated-volume-traces-within-one-flow-build)
+as a control for bounded replay. Include misses, edits, rejected
+edges, dependency reads, memory and contention. Preserve each search's
+own arithmetic, tie order, work charges, failure status and publication
+frame. Close if safe reuse costs more than repeating the checks.
 
 ## Resolved Signals
 

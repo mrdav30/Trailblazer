@@ -236,7 +236,9 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
                         return gap;
                     continue;
                 }
-                if (!IsShoulderPassable(map, index, node.CellSlot)
+                var address = new NavigationCellAddress(map.MapId, index);
+                if (!_graph.TryGetOpenSolidCell(map, node.CellSlot, address, out var shoulder)
+                    || !IsPassable(shoulder, TraversalMedia.Solid)
                     || !dependencies.TryRecordPage(map.MapId, node.CellSlot / NavigationSemanticPage.SlotCount))
                     return null;
                 // A higher priority grid can mask just the shoulder, even at a sparse hole.
@@ -264,15 +266,5 @@ internal readonly partial struct NavigationVolumeAnchorEvaluator
         return FixedConvex2dRelations.IntersectsSweptUprightCapsuleStrict(
             start.ToVector2d(), end.ToVector2d(), Fixed64.Zero, _profile.Shape.Radius, Vector2d.Zero, corners)
             ? NavigationVolumeAnchorStatus.Unavailable : NavigationVolumeAnchorStatus.Success;
-    }
-
-    private bool IsShoulderPassable(NavigationMapInstance map, VoxelIndex index, int slot)
-    {
-        // ValidateGridGeometry checks the extreme prisms of the rectangular lattice.
-        // Every valid neighbor fits, so we only need its state and clearance.
-        map.TryGetPhysicalState(slot, out bool present, out byte obstacles);
-        return present && obstacles == 0
-            && !_graph.IsSurfaceAddressClosed(new NavigationCellAddress(map.MapId, index), TraversalMedium.Solid)
-            && map.TryGetEffectiveCell(slot, out var cell) && IsPassable(cell, TraversalMedia.Solid);
     }
 }

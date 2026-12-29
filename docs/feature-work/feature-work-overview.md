@@ -24,13 +24,13 @@ instead of burying it in notes.
 
 [C4](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route)
 found that joining a cached path can hide budget and overflow failures.
-Keep fresh A* on a miss and release leases on shortcuts. After C6,
+Keep fresh A* on a miss and release leases on shortcuts.
 [TRB-Benchmark-065](benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
-will measure the cost of repeated traversal checks across requests.
+reuses rectangular portal geometry during independent searches.
 
 1. [Deterministic Guide Cache Lifecycle and Reuse](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
-   — Review C4 before comparing immutable storage across independently
-   built guides (C5), then verify the payoff (C6).
+   — Next, compare immutable storage across independently built guides
+   (C5), then verify the payoff (C6).
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with rebuilding it.
 3. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)

@@ -138,8 +138,7 @@ internal readonly struct NavigationVolumeEdgeEvaluator
             sourceAnchor,
             targetAnchor,
             out total)
-        && Fixed64.TryAdd(total, targetEnterCost, out total)
-        && Fixed64.TryAdd(total, additionalEnterCost, out total);
+        && TraversalEvaluator.TryAddEntryCosts(total, targetEnterCost, additionalEnterCost, out total);
 
     internal NavigationVolumeEdgeStatus CertifyRaySegment(
         NavigationMediumStateRef source,

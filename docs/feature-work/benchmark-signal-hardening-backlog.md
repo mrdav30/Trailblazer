@@ -47,26 +47,18 @@ frame hash over three 16-frame blocks per size. Churn allocations per
 block fell from 38,272 to 36,608 B at 100 actors and from 185,472 to
 177,408 B at 500. This workload repeatedly replaces members.
 
-### TRB-Benchmark-065 - Repeated Solid traversal checks across A* requests
-
-**Open 2026-12-29 (P2, after C6).** On `be0e0a6f`, Windows x64 .NET 10
-Release with CI sources, [C4's serial requests](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall)
-repeated 719,308 of 726,924 non-goal expansions on the wall and
-1,288 of 1,484 at the gate against the immediately preceding search.
-Only 21,696 wall repeats lay on its chosen route. Measure how much
-time goes to [directed traversal checks](../../src/Trailblazer/Pathing/Graph/Traversal/NavigationTraversalEdgeEnumerator.cs)
-before adding storage. Compare cold, reversed and unrelated orders
-with ordinary A* and covering Flow.
-
-Use [#064](#trb-benchmark-064---repeated-volume-traces-within-one-flow-build)
-as a control for bounded replay. Include misses, edits, rejected
-edges, dependency reads, memory and contention. Preserve each search's
-own arithmetic, tie order, work charges, failure status and publication
-frame. Close if safe reuse costs more than repeating the checks.
-
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-065 - Repeated Solid traversal checks across A* requests
+
+**Resolved locally 2026-12-29 (P2).** [Reusing existing portal geometry](done/benchmark-signal-evidence.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+cut acquisition cycles by 45% for A* and 38% for Flow on the
+100-walker wall in either order. Each search still checks both cells
+and pays the same work charges. Reopen if a representative workload
+shows substantial remaining traversal cost and a bounded alternative
+can preserve admission, failures and publication timing.
 
 ### TRB-Benchmark-064 - Repeated volume traces within one Flow build
 

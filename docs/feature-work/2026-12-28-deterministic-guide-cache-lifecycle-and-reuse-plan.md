@@ -3,7 +3,8 @@
 **C1–C4 complete.** Keep [the shared lookup mechanics](#c2--keep-lookups-bounded-under-churn)
 and [existing eviction policy](#c3--decide-what-earns-cache-space).
 [Nearby joins](#c4--join-a-nearby-a-route) hid search failures.
-Review the findings before [testing shared storage](#c5--share-the-common-steps-safely).
+Next, [test shared storage](#c5--share-the-common-steps-safely) after
+each request has found its own route.
 Finish this plan before
 [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
@@ -623,10 +624,11 @@ outgoing edges in order with the preceding request at that source.
 On the wall, 719,308 of 726,924 expansions repeated a source, only
 21,696 of them on the previous route. The gate repeated 1,288 of
 1,484. All repeated rows matched on emitted target, ordinal and raw
-cost. Rejected candidates and dependency reads still need checking.
-[TRB-Benchmark-065](benchmark-signal-hardening-backlog.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
-owns measuring whether those checks are worth sharing while B runs
-its own search.
+cost. [TRB-Benchmark-065](done/benchmark-signal-evidence.md#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+found that a rectangular map already stores the reusable geometry.
+Recheck both cells and charge each directed edge on every search.
+Keep the post-#065 build as the immediate control for C5 so the
+cost of storage sharing stays separate from traversal savings.
 
 Reopen joining only with bounded work that preserves cold failures,
 tie order, dependency validity and Scheduled accounting even on a

@@ -90,6 +90,17 @@ internal sealed partial class NavigationWorldGraph
         return true;
     }
 
+    // Map admission proves the extreme prisms of a rectangular lattice.
+    // Callers with a known slot and address can check the cell without rebuilding its prism.
+    internal bool TryGetOpenSolidCell(NavigationMapInstance map, int slot,
+        in NavigationCellAddress address, out NavigationCell cell)
+    {
+        cell = default;
+        map.TryGetPhysicalState(slot, out bool present, out byte obstacles);
+        return present && obstacles == 0 && !IsSurfaceAddressClosed(address, TraversalMedium.Solid)
+            && map.TryGetEffectiveCell(slot, out cell);
+    }
+
     internal bool TryGetRawNodeState(
         NavigationNodeRef node,
         out NavigationNodeState state)

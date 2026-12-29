@@ -72,7 +72,7 @@ internal partial class NavigationPlanarSearch
             return MapTraceFailure(status);
         targetMap.TryGetSlot(definition.Destination.Index, out int targetSlot);
         targetMap.TryGetEffectiveCell(targetSlot, out NavigationCell cell);
-        if (!NavigationTransitionEdgeEvaluator.TryAddEntryCosts(definition.ActionCost, cell.EnterCost,
+        if (!TraversalEvaluator.TryAddEntryCosts(definition.ActionCost, cell.EnterCost,
                 _policy.GetRequiredRule(cell.Area).AdditionalEnterCost, out cost))
             return NavigationTraversalEdgeAdvanceStatus.CostOverflow;
 

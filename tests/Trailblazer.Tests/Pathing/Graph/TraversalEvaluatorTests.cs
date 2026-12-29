@@ -37,6 +37,23 @@ public sealed class TraversalEvaluatorTests
     }
 
     [Fact]
+    public void LevelDistance_ShouldPreserveRawOffsetsAndRoundOnlyNonAxialLegs()
+    {
+        Fixed64 unit = Fixed64.MinIncrement;
+        Vector3d origin = new(-4, 3, -7);
+        Vector3d alongX = new(origin.X + unit, origin.Y, origin.Z);
+        Vector3d alongZ = new(origin.X, origin.Y, origin.Z - unit);
+        NavigationDistanceMath.TryCeiling(origin, alongX, out var x).Should().BeTrue();
+        NavigationDistanceMath.TryCeiling(origin, alongZ, out var z).Should().BeTrue();
+        x.Should().Be(unit);
+        z.Should().Be(unit);
+        NavigationDistanceMath.TryCeiling(alongX, alongZ, out var diagonal).Should().BeTrue();
+        diagonal.Should().Be(unit + unit);
+        var limit = new Vector3d(Fixed64.Zero, Fixed64.Zero, Fixed64.MinValue);
+        NavigationDistanceMath.TryCeiling(limit, Vector3d.Zero, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void NavigationDistanceMath_ShouldRejectUnrepresentableEndpointSeparation()
     {
         var start = new Vector3d(Fixed64.MinValue, Fixed64.Zero, Fixed64.Zero);
@@ -219,6 +236,65 @@ public sealed class TraversalEvaluatorTests
         forward.Cost.Should().Be((Fixed64)12);
         reverse.Cost.Should().Be((Fixed64)3);
         westToEast.NativePortal.IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NativeExpansion_ShouldMatchPortalReplayAtClearanceAndCostLimits(bool alongX)
+    {
+        Fixed64 width = Fixed64.FromFraction(3, 2);
+        Fixed64 length = Fixed64.FromFraction(9, 4);
+        var grid = new GridConfiguration(new Vector3d(-12, -2, -18), Vector3d.Zero,
+            topologyMetrics: GridTopologyMetrics.Rectangular(width, (Fixed64)2, length),
+            layout: new GridLayout(GridStorageKind.Sparse));
+        var a = new VoxelIndex(2, 0, 2);
+        var b = alongX ? new VoxelIndex(3, 0, 2) : new VoxelIndex(2, 0, 3);
+        var distance = alongX ? width : length;
+        var toll = Fixed64.MaxValue - distance - Fixed64.MinIncrement;
+        using var context = CreateContext(grid, a, b, Cell(enterCost: Fixed64.One),
+            Cell(area: new NavigationAreaId(1), enterCost: toll), targetPhysicallyPresent: true);
+        using var lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var graph = lease.Graph;
+        var source = Resolve(graph, a);
+        var target = Resolve(graph, b);
+        var edge = FindEdge(graph, source, target);
+        var limit = edge.NativePortal.MaximumHorizontalRadius;
+        var policy = CreatePolicy(default, new NavigationAreaRule(true, Fixed64.MinIncrement));
+        var meter = new NavigationWorkMeter(default);
+
+        Check(source, target, limit, policy, TraversalEvaluationStatus.Passable, Fixed64.MaxValue);
+        Check(target, source, limit, policy, TraversalEvaluationStatus.Passable, distance + Fixed64.One);
+        Check(source, target, limit + Fixed64.MinIncrement, policy, TraversalEvaluationStatus.Impassable);
+        Check(source, target, limit, CreatePolicy(default, new NavigationAreaRule(true, Fixed64.FromRaw(2))),
+            TraversalEvaluationStatus.CostOverflow);
+
+        void Check(NavigationNodeRef from, NavigationNodeRef to, Fixed64 radius, NavigationAreaPolicy area,
+            TraversalEvaluationStatus expected, Fixed64 expectedCost = default)
+        {
+            var evaluator = new TraversalEvaluator(graph, Profile(radius: radius), area, TraversalMedium.Solid);
+            var directed = FindEdge(graph, from, to);
+            graph.TryGetNodeAddress(from, out var start).Should().BeTrue();
+            graph.TryGetNodeAddress(to, out var end).Should().BeTrue();
+            evaluator.EvaluateNativeCost(from, start, directed, end, out var cost).Should().Be(expected);
+
+            // Replay has to reconstruct the portal and must reject the same
+            // overflow before it exposes any of the crossing points.
+            var replay = new NavigationSurfaceEdgeRouteWork();
+            replay.Begin(evaluator, from, directed, emitPoints: true).Should().Be(NavigationSurfaceEdgeRouteStatus.Pending);
+            int legs = 0;
+            replay.Advance(meter, ref legs).Should().Be(expected switch
+            {
+                TraversalEvaluationStatus.Passable => NavigationSurfaceEdgeRouteStatus.Point,
+                TraversalEvaluationStatus.Impassable => NavigationSurfaceEdgeRouteStatus.Impassable,
+                _ => NavigationSurfaceEdgeRouteStatus.CostOverflow
+            });
+            if (expected == TraversalEvaluationStatus.Passable)
+            {
+                cost.Should().Be(expectedCost);
+                cost.Should().Be(replay.Cost);
+            }
+        }
     }
 
     [Theory]

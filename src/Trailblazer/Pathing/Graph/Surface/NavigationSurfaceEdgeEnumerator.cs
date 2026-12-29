@@ -95,6 +95,16 @@ internal struct NavigationSurfaceEdgeEnumerator
 
     internal NavigationGraphEdge Current { get; private set; }
 
+    internal NavigationCellAddress Origin => _origin;
+
+    // The merge already resolved each endpoint to order the candidates.
+    internal NavigationCellAddress CurrentEndpoint => Current.Kind switch
+    {
+        NavigationGraphEdgeKind.Native => _nativeEndpoint,
+        NavigationGraphEdgeKind.Explicit => _explicitEndpoint,
+        _ => _seamEndpoint
+    };
+
     internal int CurrentOrdinal => _currentOrdinal;
 
     internal bool MoveNext()

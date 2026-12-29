@@ -4,6 +4,119 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-065 - Repeated Solid traversal checks across A* requests
+
+**Which work repeated?** In [C4's serial wall](../2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall),
+719,308 of 726,924 non-goal expansions repeated a source from the
+previous search. Just 21,696 of those repeats lay on its chosen path.
+The gate repeated 1,288 of 1,484. Three wall waves under
+`dotnet-trace collect --profile dotnet-sampled-thread-time` put 65%
+of sampled time inside A* search in outgoing edge evaluation, including
+35% in native evaluation. These times overlap.
+
+**Use what the map already stores.** GridForge validates rectangular
+spacing, and [map admission](../../../src/Trailblazer/Pathing/Map/NavigationMapBuilder.cs)
+checks the extreme prisms. A native crossing connects two centers on
+the same floor through the middle of a vertical face. Both half-steps
+are exact. [Expansion](../../../src/Trailblazer/Pathing/Graph/Traversal/TraversalEvaluator.cs)
+can read the clearance and axial distance from the existing portal
+template, even on the first request. A* and reverse Flow still debit
+each candidate and record its page before checking both cells, the
+profile, policy and destination charges. No additional storage, locks
+or invalidation rules.
+
+Keep the address-specific calculation on hexes. Replay and overlapping
+registrations need the actual portal points. For individual level
+axis-aligned legs, checked subtraction gives the exact ceiling, including
+when planar searches price a bend. All other legs keep the existing
+wide distance calculation. Every request still performs its own cost
+and heuristic additions, so [C4's failure cases](../2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts)
+remain observable.
+
+**Alternatives.** In exploratory Release runs the wall took 15.42
+billion A* thread cycles. Skipping route construction alone took 14.53,
+collapsing collinear portal costs alone took 13.48 and using the
+template while still building both prisms took 11.00. A disposable
+direct-mapped table of 65,536 source-slot/direction tags and costs
+took 8.20. That optimistic control used 768 KiB of array contents and
+assumed one immutable map, policy, profile and serial caller. It lost
+to template reuse on wall Flow (451 vs 384 million cycles). Retire
+the table. A production version would also need exact compatibility,
+lifetime and concurrency handling.
+
+**Reproduce.** Compare `e7d34911` with this change using the same CI
+pins and `UseLocalLsfStack=true`. Windows x64 .NET 10 Release, one
+logical CPU, tiering and concurrent GC off. Use the C4 wave settings,
+128 entries and 64 rays. Warm both algorithms and modes on the
+eleven-cell row. In a fresh world time request through first step or
+sample and disposal, including Scheduled pumping. Exclude world setup.
+Reverse the start order, then vary the gate destination per request
+using `j = 37 × i mod 64` and XZ (12 + j % 8, 2 + floor(j / 8)).
+
+**Million thread cycles per wave.** Baseline, candidate, candidate,
+baseline in separate processes. Report medians of three waves per
+launch for the gate and one per launch for the wall. Direct request
+allocations matched. A forward Immediate A* wave allocated 84,160 B
+at the gate and 994,152 B at the wall in both builds.
+
+| Orders | A* before → after | Flow before → after |
+| --- | ---: | ---: |
+| 64 gate, Immediate | 122.5 → 97.6 | 28.3 → 17.5 |
+| 64 gate, Scheduled | 123.2 → 98.5 | 29.1 → 18.5 |
+| Reversed gate, Immediate | 122.4 → 96.8 | 89.2 → 53.7 |
+| Reversed gate, Scheduled | 122.9 → 98.1 | 92.6 → 56.5 |
+| Varied targets, Immediate | 143.2 → 109.2 | 614.8 → 376.7 |
+| Varied targets, Scheduled | 145.8 → 109.3 | 631.6 → 383.5 |
+| 100 wall, Immediate | 15,521 → 8,551 | 690 → 430 |
+| Reversed wall, Immediate | 14,909 → 8,183 | 17,754 → 11,098 |
+
+Reversing the wall raised Flow builds from one to 31 in **both**
+versions. Choose a [high-cost start](../../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow)
+first when the host knows one. This matters more here than faster
+edge evaluation. Varied targets built 64 independent fields.
+
+On unit hexes keep the gate at X = 10, truncate the map at X = 16,
+use [the hex control bounds](../issue-tracker.md#trb-issue-193---unit-hex-portals-confine-walkers-to-one-axis),
+point walkers and zero rays. A short run showed 1.7% more cycles for
+pointy A*. Across eight balanced launches of eight waves per orientation
+and algorithm, all four Immediate medians improved by 5–6%. These
+searches still resolve actual faces.
+
+**Complete trips.** Repeat the [64-walker gate](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+at default weights with 128 entries. Use both modes at 0, 1 and 64
+rays for A* and 64 for Flow. Include the reversed Scheduled Flow
+orders on both gates with and without [priming](#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd).
+Warm one pass, measure two per process in the same balanced order.
+Across 48 trips per build, submission through last arrival took 2.6%
+fewer total thread cycles. All movement hashes, arrival frames, work
+counters and waits matched. Frame allocations varied across individual
+trips within each build but totaled 3,512,792 B per 24-trip block
+in all four processes.
+
+The first four samples per build showed higher median frame p99
+for Scheduled A* and Immediate Flow at 64 rays. Repeat just the
+ordinary gate in eight balanced launches, warming once and measuring
+four trips per case per launch. With 16 trips per build and case,
+those increases did not repeat. Individual trips still had outliers
+in both builds. Use these medians for comparison only.
+
+| 64 rays | Median trip cycles | Median frame p99 per trip |
+| --- | ---: | ---: |
+| Immediate A* | −3.0% | 4.94 → 4.64 ms |
+| Scheduled A* | −4.2% | 3.22 → 2.94 ms |
+| Immediate Flow | −2.4% | 7.44 → 6.89 ms |
+| Scheduled Flow | −1.5% | 3.18 → 3.03 ms |
+
+**Behavior controls.** Compare 1,724 orders with the same baseline
+on Windows and Linux in Release and ReleaseLean. Use the C4 sparse
+row, weighted ring, open floor, overflow, stair, lease and edit cases
+(500 requests), the forward and reversed gate with both algorithms,
+both modes and 0 / 64 rays (1,024), then Immediate wall A* and Flow
+(200). Status, raw cost, guide steps or Flow targets in XZ, build and
+hit counts, expansion and edge counters, Scheduled pumps and logical
+cache charges matched. A separate [seven-cell hex control](../issue-tracker.md#trb-issue-193---unit-hex-portals-confine-walkers-to-one-axis)
+reproduced an existing limitation in both builds.
+
 ### TRB-Benchmark-064 - Repeated volume traces within one Flow build
 
 **Why it repeated.** [Reverse Flow expansion](../../../src/Trailblazer/Pathing/Graph/Traversal/NavigationIncomingTraversalEdgeEnumerator.cs)
@@ -235,6 +348,11 @@ from there first](../../site/guides/Pathing.md#starting-a-crowd-with-spatial-flo
 It can cover a whole crowd in one build, though the first walker may
 wait longer and more walkers can then move together. Keep cold requests
 in the [R2 comparison](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2).
+
+The [#065 wall](#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
+also shows this effect without scheduling. The same 100 Immediate
+orders built one field in forward order and 31 in reverse. Check
+coverage before attributing the difference to per-edge costs.
 
 #### Where the frames went
 

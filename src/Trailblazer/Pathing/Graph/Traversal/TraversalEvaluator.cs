@@ -236,6 +236,38 @@ internal readonly struct TraversalEvaluator
             : TraversalExplicitEdgeStatus.Pending;
     }
 
+    internal TraversalEvaluationStatus EvaluateNativeCost(NavigationNodeRef source,
+        in NavigationCellAddress origin, in NavigationGraphEdge edge, in NavigationCellAddress target,
+        out Fixed64 cost)
+    {
+        NavigationMapInstance map = _graph.GetInstance(source.MapOrdinal);
+        if (map.Map.GridBinding.Configuration.TopologyKind != GridTopologyKind.RectangularPrism)
+        {
+            // Hex face positions can round differently at different addresses.
+            TraversalEvaluationStatus result = EvaluateNative(source, edge, out var evidence);
+            cost = evidence.Cost;
+            return result;
+        }
+
+        // Rectangular native neighbors share an axis-aligned vertical face. Its
+        // clearance and the sum of the two straight half-steps survive translation.
+        // Only those facts come from the template. Both cells and the toll are live.
+        cost = default;
+        ref readonly GridNavigationPortal portal = ref edge.NativePortal;
+        if (!portal.TryResolveProfile(_profile.Shape.Radius, _profile.Shape.Height, out _, out _)
+            || !_graph.TryGetOpenSolidCell(map, source.CellSlot, origin, out var from)
+            || !IsCellPassable(from, out _)
+            || !_graph.TryGetOpenSolidCell(map, edge.Target.CellSlot, target, out var to)
+            || !IsCellPassable(to, out var rule))
+            return TraversalEvaluationStatus.Impassable;
+
+        Vector3d delta = portal.SourceToTarget;
+        Fixed64 distance = FixedMath.Abs(delta.X != Fixed64.Zero ? delta.X : delta.Z);
+        return TryAddEntryCosts(distance, to.EnterCost, rule.AdditionalEnterCost, out cost)
+            ? TraversalEvaluationStatus.Passable
+            : TraversalEvaluationStatus.CostOverflow;
+    }
+
     private TraversalEvaluationStatus EvaluateNative(
         NavigationNodeRef source,
         in NavigationGraphEdge edge,
@@ -461,9 +493,12 @@ internal readonly struct TraversalEvaluator
             && Fixed64.TryAdd(sourceDistance, corridorCost, out total)
             && Fixed64.TryAdd(total, targetDistance, out total)
             && Fixed64.TryAdd(total, additionalCost, out total)
-            && Fixed64.TryAdd(total, targetEnterCost, out total)
-            && Fixed64.TryAdd(total, targetAreaEnterCost, out total);
+            && TryAddEntryCosts(total, targetEnterCost, targetAreaEnterCost, out total);
     }
+
+    internal static bool TryAddEntryCosts(Fixed64 cost, Fixed64 targetEnterCost, Fixed64 additionalEnterCost,
+        out Fixed64 total) => Fixed64.TryAdd(cost, targetEnterCost, out total)
+        && Fixed64.TryAdd(total, additionalEnterCost, out total);
 
     internal static bool TryGetPortalTraversalCost(
         bool useCeilingDistance,
@@ -497,8 +532,7 @@ internal readonly struct TraversalEvaluator
         return hasSourceDistance
             && hasTargetDistance
             && Fixed64.TryAdd(sourceDistance, targetDistance, out total)
-            && Fixed64.TryAdd(total, targetEnterCost, out total)
-            && Fixed64.TryAdd(total, targetAreaEnterCost, out total);
+            && TryAddEntryCosts(total, targetEnterCost, targetAreaEnterCost, out total);
     }
 
     private TraversalEvaluationStatus EvaluateVerticalDelta(

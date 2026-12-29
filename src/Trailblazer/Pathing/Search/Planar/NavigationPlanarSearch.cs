@@ -282,7 +282,7 @@ internal partial class NavigationPlanarSearch
         bool firstFits = NavigationDistanceMath.TryCeiling(start, bend, out Fixed64 first);
         bool secondFits = NavigationDistanceMath.TryCeiling(bend, end, out Fixed64 second);
         return firstFits & secondFits & Fixed64.TryAdd(first, second, out Fixed64 length)
-            & NavigationTransitionEdgeEvaluator.TryAddEntryCosts(length, enter, area, out cost);
+            & TraversalEvaluator.TryAddEntryCosts(length, enter, area, out cost);
     }
 
     private static NavigationTraversalEdgeAdvanceStatus MapTraceFailure(NavigationGuideStatus status) => status switch

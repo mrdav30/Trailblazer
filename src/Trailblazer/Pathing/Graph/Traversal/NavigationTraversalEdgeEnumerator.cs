@@ -270,9 +270,7 @@ internal struct NavigationTraversalEdgeEnumerator
 
         _surfaceOrdinal = _surfaceEdges.CurrentOrdinal;
         _surfaceEdge = _surfaceEdges.Current;
-        _graph!.TryGetNodeAddress(
-            _surfaceEdge.Target,
-            out NavigationCellAddress targetAddress);
+        NavigationCellAddress targetAddress = _surfaceEdges.CurrentEndpoint;
         if (!dependencies.TryRecordPage(
                 targetAddress.MapId,
                 _surfaceEdge.Target.CellSlot / NavigationSemanticPage.SlotCount))
@@ -283,6 +281,19 @@ internal struct NavigationTraversalEdgeEnumerator
         {
             if (_surfaceOrdinal < _emittedSurfaceOrdinal)
                 return NavigationTraversalEdgeAdvanceStatus.Pending;
+        }
+        else if (_surfaceEdge.Kind == NavigationGraphEdgeKind.Native
+            && !_world.MayHaveOverlappingRegistrations)
+        {
+            // Only expansion needs just a cost. Replay and overlapping grids need
+            // the actual portal points for guidance and visibility respectively.
+            TraversalEvaluationStatus result = _surfaceEvaluator.EvaluateNativeCost(
+                _source.Node, _surfaceEdges.Origin, _surfaceEdge, targetAddress, out Fixed64 cost);
+            if (result == TraversalEvaluationStatus.Passable)
+                return SetCurrent(cost);
+            return result == TraversalEvaluationStatus.CostOverflow
+                ? NavigationTraversalEdgeAdvanceStatus.CostOverflow
+                : NavigationTraversalEdgeAdvanceStatus.Pending;
         }
         if (_surfaceEdge.Kind == NavigationGraphEdgeKind.Explicit)
         {

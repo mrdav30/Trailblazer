@@ -23,6 +23,16 @@ internal static class NavigationDistanceMath
 
     internal static bool TryCeiling(Vector3d start, Vector3d end, out Fixed64 distance)
     {
+        // A level axis-aligned leg has an exact length. Subtract in descending
+        // order so even a separation of |Fixed64.MinValue| reports overflow.
+        if (start.Y == end.Y)
+        {
+            if (start.X == end.X)
+                return Fixed64.TrySubtract(FixedMath.Max(start.Z, end.Z), FixedMath.Min(start.Z, end.Z), out distance);
+            if (start.Z == end.Z)
+                return Fixed64.TrySubtract(FixedMath.Max(start.X, end.X), FixedMath.Min(start.X, end.X), out distance);
+        }
+
         if (!Vector3d.TryGetDistance(start, end, out distance))
             return false;
         var scalar = new Vector3d(distance, Fixed64.Zero, Fixed64.Zero);

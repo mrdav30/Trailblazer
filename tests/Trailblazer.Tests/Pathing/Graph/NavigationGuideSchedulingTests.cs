@@ -403,6 +403,45 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Fact]
+    public void FrozenCohort_ImmediateFlowBetweenPublicationsShouldLeaveBothOriginsUsable()
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var line,
+            new NavigationSchedulingSettings(operationStepLimit: 1), cells: 10,
+            limits: CohortLimits(4, entries: 1));
+        var middle = new NavigationEndpoint(line.Start.Position + new Vector3d(6, 0, 0), line.Start.MapId);
+        var near = new PathQuery(middle, line.End, line.Agent, line.AreaPolicy,
+            line.Traversal, line.Algorithm, line.Budget, false);
+        using var first = Schedule(context, near);
+        using var second = Schedule(context, line);
+
+        // One operation leaves the gate free after publication. Reverse the destination
+        // in the same workspace and evict the first field while its lease is live.
+        Complete(context, first);
+        second.Status.Should().Be(NavigationGuideStatus.Pending);
+        first.TryTakeFlowField(out var early).Should().BeTrue();
+        using var nearField = early!.Value;
+        var reverse = new PathQuery(line.End, line.Start, line.Agent, line.AreaPolicy,
+            line.Traversal, line.Algorithm, line.Budget, false);
+        context.Guides.RequestFlowField(reverse, out var other).Should().Be(NavigationGuideStatus.Success);
+        using var reverseField = other!.Value;
+
+        Complete(context, second);
+        second.TryTakeFlowField(out var late).Should().BeTrue();
+        using var farField = late!.Value;
+        Check(nearField, middle, 3, Vector3d.Right);
+        Check(reverseField, line.End, 9, -Vector3d.Right);
+        Check(farField, line.Start, 9, Vector3d.Right);
+
+        void Check(NavigationFlowFieldLease field, NavigationEndpoint start, int cost, Vector3d direction)
+        {
+            field.OriginIntegrationCost.Should().Be((Fixed64)cost);
+            field.TrySample(start.Position, context.Settings.GuideSampleBudget, out var step)
+                .Should().Be(NavigationGuideStatus.Success);
+            step.Heading.Should().Be(direction);
+        }
+    }
+
+    [Fact]
     public void FrozenCohort_LaterFlowPublicationsShouldPreserveEarlierSamplingBudgets()
     {
         using var context = CreateContext(PathAlgorithm.FlowField, out var line,

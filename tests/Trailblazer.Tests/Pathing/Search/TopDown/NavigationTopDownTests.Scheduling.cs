@@ -104,13 +104,12 @@ public sealed partial class NavigationTopDownTests
     {
         using var context = CreateScheduledPlanarContext();
         using var leader = SchedulePlanar(context, PathAlgorithm.FlowField);
-        context.Guides.ScheduleTopDownGuide(ScheduledCell(1), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
-            TraversalMedium.Solid, TraversalCapability.None, PathAlgorithm.FlowField, RouteBudget(), out var other)
-            .Should().Be(NavigationGuideStatus.Pending);
-        using var uncovered = TestRequire.NotNull(other);
+        using var uncovered = SchedulePlanar(context, PathAlgorithm.FlowField, start: 1);
+        using var invalid = SchedulePlanar(context, PathAlgorithm.FlowField, start: 5);
         using var covered = SchedulePlanar(context, PathAlgorithm.FlowField);
         CompleteScheduled(context, leader);
         CompleteScheduled(context, covered);
+        invalid.Status.Should().Be(NavigationGuideStatus.InvalidStart);
         uncovered.Status.Should().Be(NavigationGuideStatus.Pending);
         CompleteScheduled(context, uncovered);
         uncovered.TryTakeTopDownGuide(out var guide).Should().BeTrue();
@@ -119,6 +118,35 @@ public sealed partial class NavigationTopDownTests
             guide.TotalCost.Should().Be((Fixed64)3);
             guide.TryGetCurrentStep(out var origin, out _).Should().Be(NavigationGuideStatus.Success);
             origin.Should().Be(ScheduledCell(1));
+        }
+    }
+
+    [Fact]
+    public void ScheduledFlowRoute_CancellingPublisherShouldPreserveTheRemainingOrigin()
+    {
+        using var context = CreateScheduledPlanarContext(new NavigationSchedulingSettings(nodeStepLimit: 1));
+        using var first = SchedulePlanar(context, PathAlgorithm.FlowField, start: 3);
+        using var publisher = SchedulePlanar(context, PathAlgorithm.FlowField, start: 0);
+        using var remaining = SchedulePlanar(context, PathAlgorithm.FlowField, start: 2);
+        using var covered = SchedulePlanar(context, PathAlgorithm.FlowField, start: 3);
+
+        // Wait through the first fan-out so cancellation hits the promoted build.
+        CompleteScheduled(context, first);
+        CompleteScheduled(context, covered);
+        for (int frame = 0; frame < 128 && publisher.Phase != NavigationGuideRequestPhase.Publication; frame++)
+            SimulateScheduled(context);
+        publisher.Phase.Should().Be(NavigationGuideRequestPhase.Publication);
+        remaining.Status.Should().Be(NavigationGuideStatus.Pending);
+        publisher.Dispose();
+        publisher.Status.Should().Be(NavigationGuideStatus.Cancelled);
+
+        CompleteScheduled(context, remaining);
+        remaining.TryTakeTopDownGuide(out var guide).Should().BeTrue();
+        using (guide)
+        {
+            guide.TotalCost.Should().Be((Fixed64)2);
+            guide.TryGetCurrentStep(out var origin, out _).Should().Be(NavigationGuideStatus.Success);
+            origin.Should().Be(ScheduledCell(2));
         }
     }
 
@@ -434,13 +462,14 @@ public sealed partial class NavigationTopDownTests
     }
 
     private static NavigationGuideStatus RequestPlanar(TrailblazerWorldContext context, PathAlgorithm algorithm,
-        out NavigationTopDownGuideRequest? request) =>
-        context.Guides.ScheduleTopDownGuide(ScheduledCell(0), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
+        out NavigationTopDownGuideRequest? request, int start = 0) =>
+        context.Guides.ScheduleTopDownGuide(ScheduledCell(start), ScheduledCell(4), Fixed64.Quarter, Policy.Key,
             TraversalMedium.Solid, TraversalCapability.None, algorithm, RouteBudget(), out request);
 
-    private static NavigationTopDownGuideRequest SchedulePlanar(TrailblazerWorldContext context, PathAlgorithm algorithm)
+    private static NavigationTopDownGuideRequest SchedulePlanar(TrailblazerWorldContext context,
+        PathAlgorithm algorithm, int start = 0)
     {
-        RequestPlanar(context, algorithm, out var request).Should().Be(NavigationGuideStatus.Pending);
+        RequestPlanar(context, algorithm, out var request, start).Should().Be(NavigationGuideStatus.Pending);
         return TestRequire.NotNull(request);
     }
 

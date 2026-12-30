@@ -432,7 +432,56 @@ Remaining members use ordinary bounded acquisition/capacity outcomes. Cancelling
 one member does not cancel an already-started build while a frozen member is
 still interested; cancelling the last interested member releases it.
 
+Queueing a request does not guarantee a lease. An Immediate call
+can find the workspace busy or take the last free lease before a
+scheduled result is ready. Budget for results waiting to be collected,
+leases still in use and temporary pins. If space is tight, collect and
+release finished work before submitting more. Handle `CapacityExceeded`
+per request, even after successful queueing.
+
 ### Starting a crowd with spatial Flow
+
+Give each walker its own order in stable actor order. A
+[movement group](NavSteering.md#movement-groups) can shape the trip.
+Walkers can share a field with or without a group. A Scheduled Navigator
+can use a clear direct route to an eligible exact destination without
+building a field. Its visibility check still needs queue capacity.
+
+This host method assumes initialized spatial Navigators with steering
+and motors. Set each walker's
+`Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`
+once. For a rally or a new target, build one Flow query per walker
+from its current `FootPosition`, profile and traversal settings. Pass an
+empty span on ordinary frames so the current orders can progress.
+
+```csharp
+static void Step(TrailblazerWorldContext world, Navigator[] walkers,
+    ReadOnlySpan<PathQuery> orders, int groupId = -1)
+{
+    if (!orders.IsEmpty && orders.Length != walkers.Length)
+        throw new ArgumentException("Supply one order per walker.", nameof(orders));
+
+    for (int i = 0; i < orders.Length; i++)
+        walkers[i].ApplyGuidedTrekRequest(orders[i], TrekSpeed.Fast, groupId: groupId);
+
+    world.Simulate();
+    foreach (var walker in walkers) walker.Simulate();
+    // This host accepts all proposed motion.
+    foreach (var walker in walkers) walker.LateSimulate();
+    world.LateSimulate();
+}
+```
+
+With [Gravitas](Gravitas.md), resolve the shared world once between
+preparing and committing motion. Navigators own their requests and
+leases. Call `Reset()` on each spatial Navigator before disposing its
+context.
+
+If you [own the tickets](#spreading-acquisition-across-fixed-frames),
+poll each one and use ready fields while others wait. On retarget,
+dispose superseded tickets and any transferred leases you no longer use.
+
+#### When to build a covering field first
 
 When the first walker who needs a field is close to the goal, the field
 may stop short of the rest of the crowd. Each uncovered start can require

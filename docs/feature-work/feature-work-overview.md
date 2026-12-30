@@ -29,11 +29,12 @@ individual endpoint checks. Measure startup with
 in place.
 
 1. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
-   — [M3](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m3-measurements)
-   kept 31 publications for 100 wall walkers on one reverse search.
-   Faster finalization cut last delivery from frame 6,394 to 1,318.
-   Combining fields changed which requests succeeded. Review storage and
-   crowd costs before M4 and M5 address host calls and dimensional parity.
+   — [M4 and M5](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m4-measurements)
+   favor ordinary ordered requests and resuming Flow on demand. Spatial
+   walkers can leave with a field and planar walkers with individual
+   routes. Keep exact A* sharing. Decide
+   [who gets the last lease](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#who-gets-the-last-lease)
+   before integration and the M6 crowd replay.
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with the
    best verified shared rebuild on the new graph.

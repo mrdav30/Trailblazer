@@ -207,8 +207,12 @@ public sealed partial class NavigationSideViewTests
         context.Guides.ScheduleSideViewGuide(Cell(1), Cell(1), profile, Policy.Key, PathAlgorithm.FlowField,
             GuideBudget(), out var queued).Should().Be(NavigationGuideStatus.Pending);
         using var uncovered = TestRequire.NotNull(queued);
+        context.Guides.ScheduleSideViewGuide(Cell(2), Cell(1), profile, Policy.Key, PathAlgorithm.FlowField,
+            GuideBudget(), out var unsupported).Should().Be(NavigationGuideStatus.Pending);
+        using var invalid = TestRequire.NotNull(unsupported);
         using var covered = ScheduleStep(context, PathAlgorithm.FlowField, profile);
         RunScheduled(context, covered).Should().Be(NavigationGuideStatus.Success);
+        invalid.Status.Should().Be(NavigationGuideStatus.InvalidStart);
         uncovered.Status.Should().Be(NavigationGuideStatus.Pending);
         RunScheduled(context, uncovered).Should().Be(NavigationGuideStatus.Success);
         uncovered.TryTakeSideViewGuide(out var acquired).Should().BeTrue();

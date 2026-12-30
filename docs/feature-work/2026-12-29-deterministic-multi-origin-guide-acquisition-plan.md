@@ -1,6 +1,7 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**M3 experiments complete. Review before M4 and M5.** Follows
+**M4 and M5 experiments complete.** Decide how to handle competing
+callers before integration. M6 remains open. Follows
 [cache verification](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6).
 
 Can a host send 100 walkers around a wall in actor order and pay for
@@ -135,60 +136,68 @@ lease at the same position.
 
 ## M4 — Decide what a host needs to submit
 
-Start with M3's ordinary publications. Prove bounded ownership before
-choosing an API or integrating the optimization.
+**Keep [ordered requests](../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow)
+and independent results.** The [public host trial](#m4-measurements)
+needed no extra operation to share work. A wrapper around the same calls
+bought no earlier delivery. An atomic group reservation would offer a
+different guarantee. Reopen that option only if a host needs it enough
+to withhold slots from other callers. Keep Immediate synchronous.
 
-- Put retained state on the owning ticket and workspace. Account for
-  evidence, graph references, pinned rows and ordinals, array headers,
-  combined indexes and merge scratch, including the cost to unsplit
-  fields. Measure the default settings as well as fully provisioned
-  waves. Prefer falling back to a new build over denying an ordinary
-  request to keep optional state.
-- Test competing Immediate leases and new submissions **after** freeze.
-  Fill the last free slots with and without headroom for separate proofs.
-  Replay the slow collector, eviction, one slot, one operation and
-  disabled caching. Check cancellation of each role, publication and
-  raw-world races, single transfer, reset, reuse, disposal and cold
-  restore. Cancel immediately before and after the new completion step.
-  Verify actual release of every pin and graph reference.
-- Bound evidence merges, row checks and index writes across frames.
-  Preserve cold affordability, exact and one-below work limits, and
-  [#066's storage reuse](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays).
-  Compare repeated samples, held fields and first use. Include actions,
-  mixed Solid / Gas / Liquid targets and goal regions before extending
-  eligibility. Keep ordinary checkout available without a live frontier.
-
-Use public calls from outside the assembly. Start with ordinary
-`context.Guides.Schedule` calls and independent Navigator treks.
-Compare with an explicit ordered batch only where knowing the origins
-up front changes what the service can do. A synchronous
-`RequestFlowField` must return before the next serial call exists.
-Keep that path synchronous and measure its warm cost separately.
-
-For a batch prototype, show the entire host loop for a rally and a
-retargeted pursuit. Specify ownership of input storage, per-member
-admission failures, insufficient capacity, result ordering, cancellation
-and disposal. Compare the host code with [priming](../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow).
-Keep independent steering and group membership optional. Add a public
-operation only if it removes meaningful host work or unlocks measured
-savings unavailable through existing calls.
+The [capacity decision](#who-gets-the-last-lease) applies in every mode.
+Recommend checking actual availability at admission and preserving early
+delivery. Keep oldest-first builds, early checkout for covered followers,
+independent cancellation and per-member failures. Neither submission
+nor group membership guarantees a future lease. Faster work can
+change which call gets a slot on a particular frame. Require identical
+outcomes for peers on the same build with the same inputs and settings.
 
 ## M5 — Check parity and algorithm boundaries
 
-- **Spatial A*.** Preserve exact-request sharing. Compare destination-side
-  work only if it can preserve independent cost, tie order, search failures,
-  dependencies and work limits. Replay [C4's counterexamples](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts).
-  Never substitute Flow for a requested A* route.
-- **[Planar Flow](../site/guides/Pathing.md#planar-scheduling-rules).**
-  Today the result follows a selected route. Compare retaining the live
-  reverse search and extracting separate routes with a shared field.
-  Test top-down circle sweeps and side-view support, capsule profiles,
-  ordered actions and landings. Charge each route extraction. Preserve
-  final-release behavior unless measured reuse warrants a separate change.
-- Compare all modes through direct calls and composed controllers. Share
-  compatible scheduling and lifetime rules. Keep native proofs and route
-  representations where their contracts differ. Record the reason and
-  reopening condition for each rejected approach.
+- **Spatial Flow.** Carry forward M3's separate immutable publications,
+  with [bounded evidence and no additional pin](#who-owns-the-saved-work).
+  When uncertain, use ordinary admission, integration or publication.
+- **Top-down and side-view Flow.** [Resume the reverse search](#m5-measurements)
+  on demand, then extract and charge each selected route independently.
+  Keep both modes' native geometry, action ordering and final release.
+  Check every ticket's start before skipping a repeated mismatch. Bring
+  the same early rejection and live capacity checks to all three modes.
+- **A\*.** Keep exact-request sharing across modes. A common destination
+  alone does not preserve origin-specific work, failure, ties or dependencies.
+  [Reopen](#when-exact-sharing-matters) only with a proof of those properties
+  and measured savings over exact sharing. Never silently choose Flow.
+
+### Integration checkpoint before M6
+
+These are disposable trials against `da0ed1f3`. Only the host guidance
+and regression tests accompany the decision. Once agreed, implement and
+review the following in order.
+
+1. Give the scheduler one bounded continuation per compatible frozen
+   cohort. Recheck capacity under the owner's lock with the actual
+   reservation. Avoid callbacks from the gate to the scheduler. Fall
+   back under pressure without adding charges to the ordinary path.
+   Prove workspace identity, reuse and invalidation on every entry.
+2. Integrate spatial continuation and immutable publication. Use a
+   type-safe layout, meter evidence merges, row comparisons and index
+   writes, and account for every allocation including scratch and array
+   headers. Preserve [#066](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays).
+   Check exact and one-below cold affordability even on hits. Verify
+   ordinary and shared sampling, native actions, extra margins, goal
+   regions and all media. Keep flat fields cheap.
+3. Integrate the planar first-check rule and continuation together.
+   [Include action anchors](#charge-both-ends-of-a-side-view-jump) in
+   each ticket’s independent work budget.
+   [Retire saved state](#cancel-a-publisher-with-another-start-waiting)
+   before reset. Keep endpoint validation and extraction separate
+   from frontier storage. Share scheduling and lifetime rules only where they
+   match. Exercise both controllers and standalone steering on the same routes.
+4. Reproduce both competition cases below. Check delayed collection,
+   one slot, proof bytes, eviction, disabled caching, one operation,
+   cancellation around each publication, stale transfer, raw-world
+   changes, reset, reuse, disposal and cold JSON and MemoryPack restore.
+   Require actual release of graph references, scratch, pins and leases.
+   Verify first use, repeated sampling and warm Immediate allocations
+   in both profiles before the full crowd comparison.
 
 ## M6 — Verify the whole crowd
 
@@ -794,3 +803,325 @@ forces off these finished 14 and 22 frames earlier. With 16 candidates
 the push slipped 13 and the retarget improved 21. Keep both controls.
 Earlier departures change who meets at the opening. Leave pacing and
 local steering with their current owners.
+## M4 measurements
+
+Use the [pinned source stack](#separate-search-cost-from-crowd-work)
+on Windows x64 .NET 10 Release. Compare `da0ed1f3` with an experimental
+scheduler in a separate build. All frames below are simulation frames.
+The tracked runtime still has the original behavior.
+
+### Send a rally or replace it
+
+Drive the reversed 64-walker gate at Z = 5 from outside the assembly.
+Allow 65 retained tickets, 128 active leases, 1,024 endpoint candidates
+and 64 operations per frame. Accept proposed motion without physics or
+semantic actions. For the grouped Navigator, compare ordinary actor
+order with an extra request from the known costly start at index 7.
+
+| Observation | Current | Resume on demand | Resume with primer |
+| --- | ---: | ---: | ---: |
+| First / last direct ticket ready | 17 / 168 | 16 / 33 | 22 / 26 |
+| First / last walker moving | 19 / 171 | 18 / 36 | 25 / 30 |
+| Last arrival | 362 | 198 | 208 |
+| Last arrival after retarget before frame 5 | 367 | 221 | 212 |
+| Last arrival after retarget before frame 40 | 387 | 245 | 216 |
+
+Priming helped the grouped pursuit and delayed the grouped rally.
+Without a group, priming improved the rally from 236 to 229.
+Priming index 0 left ordinary ticket readiness unchanged. Across 48 trips per build
+all 3,072 walkers arrived. The 24 paired Navigator and standalone
+steering traces agreed within each build, with and without a group.
+A host wrapper over the ordered calls matched the loop in all 12
+paired trips. Keep [priming optional](../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow).
+
+The direct host passed a span of queries, cleared it immediately, and
+kept parallel ticket, status and lease slots per actor. It polled all
+members, took each success once and disposed old tickets and leases
+before replacing the wave. Retargeting before frame 5 cancelled all
+64 original requests. Before frame 30 the ordinary loop cancelled 40
+and released 24 fields on the current build, versus 12 and 52 in the
+trial. For the final orders, statuses, costs and first targets agreed across
+builds in all 15 waves, including three synchronous controls.
+With three ticket slots, a legal request, a default query,
+a blocked start and two legal requests yielded success, immediate
+`InvalidProfile`, deferred `InvalidStart`, success and immediate
+`CapacityExceeded`. This wrapper tested ownership and order. It made
+no atomic reservation.
+
+In a separate direct walk at ⅛ unit per step, the last walker arrived
+on frame 320 on the current build and 185 in the trial. Departing on
+readiness and waiting for all fields gave the same last arrival within
+each build. Both used 6,976 samples including terminal observations.
+Repeating each sample immediately at the same foot allocated 0 B total.
+
+### Who owns the saved work
+
+- **Ticket.** Save at most eight component and page identities in total.
+  Reserve 640 B per saved proof under a separate scratch ceiling set
+  to the descriptor limit in the trial. Keep descriptor admission
+  independent. Skip retention when full. Drop evidence on completion,
+  cancellation and teardown. Typical proofs used 392 B each, or 38,808 B
+  for 99. Recomputing descriptor size before clearing the request
+  recovered the extra 8 B per ticket in the first trial. Warm scheduling
+  allocated the original 360 B each for one, three and eight requests.
+- **Workspace.** Retain the live frontier and work counts for one cohort.
+  Match the owner, complete resolved key, graph version and raw-world
+  stamp. Reacquire the graph and resolve policy under lookup credit.
+  Never hold a graph open between builds for optional reuse. Invalidate
+  the continuation if another search takes the workspace. Keep inherited
+  charges in each request's affordability check.
+- **Cache and leases.** Borrow the first immutable rows from the current
+  validated cache entry only on an exact continuation. Match the previous
+  settled extent. Rebuild the private tail and merge its address ordinals
+  with just the first rows from the previous index under lookup slices.
+  Use [M3's sort bound](#spend-less-per-publication), no transitions and
+  room for another array header. Retain no extra pin. On eviction or
+  disabled caching, materialize rows from the available search. Preserve
+  the ordinary same-size storage reuse path.
+
+On the [reversed wall](#count-repeated-work-within-a-cohort) with one
+endpoint candidate per frame, tickets 1 / 50 / 100 finished on frames
+919 / 1,232 / 1,319. M3 finished on 1,318. The 31 publications still
+used one search, 9,895 settled states, 232,278 edges, 30,520 node
+credits and 2,684,700 B of row and ordinal contents. Lookup credits
+rose from 747,085 to 757,815. Estimated peak storage at scheduler
+boundaries fell from 2,266,640 B to 1,549,488 B including cache,
+detached and reserved storage, saved proofs and workspace bookkeeping.
+This estimate excludes transient peaks between observations and is
+not a heap measurement.
+
+On logical CPU 2 with tiering and concurrent GC off, reverse the launch
+order twice across four launches per build. After warmup, measure 15
+sets of 512 × 8 Immediate cache hits, first samples and disposals per
+launch. Median cycles per call were 25,485 and 25,383 with 0 B allocated.
+Repeated public sample timings overlapped. No clear warm speed change.
+
+### Who gets the last lease
+
+A capacity check at freeze went stale. Use four slots, X = 3, 5, 9, 3
+or 3, 5, 7, 9 toward 0 with a unit toll at 2. Allow eight lookups,
+one node and edge, one or 16 candidates and 1, 5, 6, 7 or 8 operations.
+After stepping, queue X = 12 → 14 and try one to three Immediate leases.
+Vary release across 17 delays from 42 to 120 frames and collect the
+first result promptly or seven frames late. With the first order, one
+candidate and five operations, holding two from frame 1 through the
+step on 43 denied the second walker on frame 43. It ordinarily succeeded
+on 118.
+
+Recheck free slots and worst-case payload and proof bytes for outstanding
+members when opening the gate. Drop acceleration under pressure. Checking
+only at freeze changed 37 of 2,040 waves. Rechecking matched all 2,040
+and all 1,680 with competition after first delivery, largely by falling
+back. With one to three spare slots, vary launch after zero, one or two
+observed completions, 1 / 5 / 8 / 64 operations and release after
+1 / 40 / 52 / 80 / 240 frames. All 4,320 matched. Of the 1,440 waves
+granting Immediate leases, 912 also expanded fewer nodes.
+
+**A live check cannot guarantee the old winner on a fixed frame.**
+
+- Spatial Flow, first three reversed gate starts, four slots. Before
+  frame 20, request an Immediate retarget then queue a copy of the
+  first order. Hold every result. The current workspace was busy and
+  all four scheduled orders succeeded. The trial accepted the retarget
+  and the fourth scheduled order hit `CapacityExceeded`. Prompt release
+  let all four succeed. Triggering competition by observed completions
+  instead matched all 48 public controls.
+- Planar Flow uses the A* lease pool. With four slots hold results for
+  24 frames, starts 17, 15, 11, 8 toward 18. Hold an Immediate A* route
+  from 1 to 2 after frame 13 through the step on 15. Ordinary delivery
+  succeeded on 2, 10, 16, 20. Skipping repeated mismatches moved the
+  last two checks to 12 and 14. The fourth **already queued** request
+  lost its slot. In a separate two-slot sweep, a live guard restored
+  all 17 differences across 360 trials.
+
+### Challenge the ownership boundaries
+
+- On the tolled line, dispose each of four tickets just before or after
+  its measured completion step. Vary cache entries 0 / 1 / 128, operations
+  1 / 64 and candidates 1 / 16. All 96 disposals per build gave
+  `Cancelled` before or unclaimed `Success` after, with no second take
+  or retained lease after drain. Six more runs interleaved a top-down
+  Flow query on a second map after the first publication. The
+  [spatial test](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
+  overwrites the workspace and evicts a live field with a reverse query.
+- Cross Solid, Gas and Liquid, single or mixed media, exact or unit
+  arrival region, zero or one cache entry, tiny or ordinary slices,
+  optional Immediate competition and 6 / 32 / 256 nodes with transitions
+  enabled. Across 288 waves status, cost and first targets matched.
+  Completion frames changed in 120 without reversing a strictly ordered
+  pair. With all media, 256 nodes and one cache entry, an exact trip
+  fell from 60 expansions to 30 and 14 frames to eight. The region
+  stayed at 60 expansions and 49 frames.
+- Repeat the M2 and M3 controls. Outcomes matched for 463 lifecycle,
+  1,485 turnover, 192 held-lease, 940 page and 528 budget cases.
+  Fixed-frame cancellation still observed earlier completions in six
+  of 349 corridor cases. Preserve both the host command frame and
+  observed request state when comparing builds.
+
+## M5 measurements
+
+### Keep planar routes independent
+
+Use X = 17, 15, 11, 8, 5, 3, 1, 0 toward 18 with one endpoint
+candidate per frame, radius ¼ and a side-view capsule axis of ½
+on a floor at Y = −½. Use `NavigationWorkBudget(65536, 128, 128,
+1024, 512, 128, 128, 128, 8192, 16384, 0)`. For jumps remove 6
+and 13 and add cost-three actions from 5 to 7 and 12 to 14. Compare the last result
+at one node per frame. Each column includes the preceding change.
+
+| Mode and route | Current | Skip repeated mismatches | Resume on demand |
+| --- | ---: | ---: | ---: |
+| Top-down, flat | 425 | 383 | 237 |
+| Top-down, jumps | 505 | 463 | 333 |
+| Side-view, flat | 517 | 475 | 329 |
+| Side-view, jumps | 467 | 425 | 295 |
+
+At 256 nodes per frame the first result stayed on frame 2. The last
+moved from 72 to 30 in all four cases. Skipping repeat checks of
+already admitted, different starts reduced admissions from 36 to 15.
+Resuming reduced settled states from 92 to 19 on the line and 82 to
+17 with jumps. Extraction still visited 92 and 82 states respectively.
+Keep charging extraction. Planar search stops **before** processing
+incoming edges at the reached start. Resume those edges first. Extraction
+can overwrite `SettledSlots`. Save the state needed to resume elsewhere.
+The final column charges the sliced workspace reset on last promotion.
+For an already settled start, bound lookup cost by prior integration
+plus up to one lookup per settled state top-down or three side-view.
+Restart when that proof cannot establish affordability.
+
+Finishing one shared search before extracting any route delayed the
+first answer by 17 frames on the line and 15 with jumps at one node
+per frame, with no earlier last answer. On a three-walker jump trip
+from 15, 8 and 3, the last arrival moved from 163 to 157 top-down and
+152 to 146 side-view with on-demand delivery. Revisit a retained planar
+field if enough later cohorts would reuse it to pay for its storage.
+
+The trials exercised circle clearance, capsule size and support,
+ordered jumps and rejection of early landing. In 336 budget cases the
+outcomes matched, with 268 waves finishing sooner and 68 tied.
+
+### Charge both ends of a side-view jump
+
+Repeat the two-jump map with endpoint budgets 2–9 and starts
+`[11, 3]`, `[3, 11]`, `[17, 3, 1]` and `[17, 11, 3, 8]`. For
+`[17, 3, 1]` also dispose the second ticket before step 12, 15, 18,
+20 through 32 by twos, 36, 40, 60 or 80. Run both modes.
+
+A side-view Solid jump spends two endpoint candidates on its
+[takeoff and landing](../../src/Trailblazer/Pathing/Search/Planar/NavigationPlanarSearch.Actions.cs).
+A start at 11 needs four candidates including ordinary endpoints.
+A start at 3 needs six. Reusing the first jump without its charges
+allowed an incorrect success at four and five. The prototype missed
+ten failures across 288 trials, including six after cancellation.
+
+Carry **all** integration charges from the work meter into the next
+ticket's affordability check, even for an already settled start.
+Separate those logical charges from physical work this frame. The
+corrected trial matched every surviving status. In 20 trials a result
+finished before disposal where the current build cancelled it.
+
+### Admit before filtering
+
+Run both modes with starts 17, 3, 13, 17 then 17, 3, 6, 3 and
+17, 3, 8, 17. Before step 5, 12, 16, 18, 22, 40 or 95, add a raw
+grid, remove the map or dispose one of four tickets. Include an
+unchanged control. Skipping **all** different starts changed 57 of 258
+outcomes. The gap at 13 failed on frame 90 instead of 12 top-down
+and 83 instead of 13 side-view. A raw grid addition before 16 turned
+`InvalidStart` into `Stale`. Removing the map gave `NoMap`.
+
+Check each ticket's start first. Skip only a repeated mismatch while
+graph and raw-world identity still agree. Recheck on promotion or an
+exact match. This filter alone matched all 258 outcomes. The
+[top-down](../../tests/Trailblazer.Tests/Pathing/Search/TopDown/NavigationTopDownTests.Scheduling.cs)
+and [side-view](../../tests/Trailblazer.Tests/Pathing/Search/SideView/NavigationSideViewTests.Scheduling.cs)
+tests require early rejection even when a covered peer can leave.
+
+Resuming the search also changed **when** decisions finished. Even
+after correcting cleanup, 16 outcomes differed at fixed command
+frames, four with raw edits, seven with map removals and five with
+cancellation. For example, top-down rejected 13 on frame 10 before
+a raw edit on 12, where the current build reported `Stale`.
+Keep first checks and compare both fixed command frames and equivalent
+request phases during integration.
+
+### Cancel a publisher with another start waiting
+
+With starts 17, 3, 8, 17, cancel the second ticket before step 16
+top-down. An early trial cleared the workspace then tried to resume
+from an invalid map ordinal. The [smaller regression](../../tests/Trailblazer.Tests/Pathing/Search/TopDown/NavigationTopDownTests.Scheduling.cs)
+sends 3, 0, 2, 3 toward 4 and cancels the second during publication
+after both matching starts finish. It passed on the current scheduler,
+failed on the trial and passed on the corrected trial.
+
+One pending request can be the **other** walker. Check whether the
+publisher still owns a ticket before treating it as the last. Invalidate
+the continuation before the first destructive reset slice. At teardown
+account for residual cleanup even when all remaining requests check
+out a matching route, cancel or fail without a new publication.
+
+### Hand off an unwanted route
+
+The fix still spent frames building a route that nobody could take.
+In the frame-16 example, the last remaining order finished on frame
+124 versus 70 on the current build. Dropping the unwanted work moved
+it to 74. Finishing the next settlement and resuming there reached 66.
+
+Repeat in both modes, targeting the second ticket for disposal before
+each frame from 1 through 120. Append `[8, 17]`, `[3]`, `[8]`, `[3, 8]`
+or `[8, 3]` to the first two starts `[17, 3]`. Stop once all tickets finish.
+Compare the last surviving result with the current scheduler.
+
+| Trial | Earlier | Later | Largest delay |
+| --- | ---: | ---: | ---: |
+| Finish the cancelled publisher's route | 1,192 | 8 | 54 frames |
+| Drop it for a known different start | 1,192 | 8 | 5 frames |
+| Hand off at the next settlement | 1,200 | 0 | None |
+
+All 3,120 surviving routes kept their starts and exact costs. The last
+trial saved a median 26 frames, range 2–84. Only 717 of the 1,200
+disposals still found the second ticket pending in that trial. In 180
+cases delivery beat a cancellation that had succeeded on the current
+build. Compare command timing separately from route correctness.
+
+Carry this **narrow handoff** into integration. Require a single
+identifiable, already admitted successor with a different start.
+If expanding, stop just after the next state settles, before its
+incoming edges. Skip unwanted extraction or publication. Keep serving
+an exact duplicate. Recheck graph version, raw world, key and workspace
+generation on resume, even if current at cancellation. On mismatch or
+failure before the next settlement, discard the continuation and admit
+the survivor independently. Use an explicit internal yield. Never
+report a failed route to signal handoff.
+
+### When exact sharing matters
+
+Submit eight requests toward X = 10 on a line with a spur, radius ¼,
+zero simplification rays and default scheduling. Digits denote starting
+X. All waves finished on frame 16.
+
+| Algorithm and order | Builds | Shared followers | Cache hits | Expansions |
+| --- | ---: | ---: | ---: | ---: |
+| A* 00000000 | 1 | 7 | 0 | 11 |
+| A* 00001111 | 2 | 6 | 0 | 21 |
+| A* 01010101 | 2 | 0 | 6 | 21 |
+| A* 01234567 | 8 | 0 | 0 | 60 |
+| Flow 01234567 | 1 | 7 | 0 | 12 |
+
+Replay [C4's counterexamples](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-defeated-the-shortcuts)
+across 13 scenarios, zero or 64 rays, repeated and interleaved starts,
+cancellation and disposal of ready results. For each algorithm 702
+retained outcomes agreed with its own Immediate status, cost and target
+sequence in XZ. With tolls 2 and 2, A* went straight and Flow went via
+the junction at cost 10. With tolls 4 and 0 both used the junction.
+One A* start needed 11 nodes, where Flow still failed. On a
+line to X = 200, changing the toll at 5 invalidated the route from 0
+but spared the one from 135. Suppressing the cell invalidated both.
+Check held and unclaimed results independently.
+
+Use the Z = 5 gate with 64 rays, 1,024 candidates and current feet on
+retarget. In 24 spatial A* trips all 1,536 walkers arrived across
+ordinary, pushed and retargeted runs. Per-frame XZ hashes matched
+between standalone steering and Navigator
+with and without groups. The last arrival ranged from frame 171 to 221.
+Keep A* as the exact-sharing control for M6.

@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-067`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-068`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -22,7 +22,25 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-No open signals.
+### TRB-Benchmark-067 - Spatial Flow sampling scratch
+
+**Medium.** On `076e3d9c`, [M5B’s reader wave](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#size-for-simultaneous-readers)
+allocated 55,956,712 B at setup for 1,300 Flow leases. Recreate that public
+host on Windows x64, .NET 10 with eight snapshot slots and four workspaces.
+The disposable probe used `dotnet run -c Release -- full`. A prototype
+assigned displaced-foot scratch per concurrent graph checkout while
+leaving progress per reader.
+Setup fell to 49,207,336 B. Burst frames and warm reuse stayed at 0 B. Two rounds
+of 2,048 displaced samples per parallel reader matched target hashes.
+Alternate X = 22 + i and 39 − i for readers i = 0…7 with independent
+leases. Dispose and reacquire between rounds. Each new graph lease grew 8 B.
+
+**Owned by [M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5h--size-defaults-for-readers-and-reduce-sampling-storage).**
+Repeat with fewer readers than snapshot slots. Prove exclusive borrowing,
+reset, publication, reentry and contention through `TryRebase`. Compare
+full frames with eager per-reader scratch at identical limits before
+changing defaults. Keep this signal open until M5H records the measured
+outcome and reopening condition.
 
 ## Resolved Signals
 

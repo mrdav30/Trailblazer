@@ -481,6 +481,32 @@ If you [own the tickets](#spreading-acquisition-across-fixed-frames),
 poll each one and use ready fields while others wait. On retarget,
 dispose superseded tickets and any transferred leases you no longer use.
 
+#### When orders keep arriving
+
+If a second wave stalls, check who still holds a guide. Eight walkers
+can share one field and still occupy eight leases. Increasing queue
+length lets more requests wait. It cannot free a place on that field.
+
+For a host that [owns the tickets](#spreading-acquisition-across-fixed-frames),
+keep one current order per actor and poll every accepted ticket each
+frame. If the queue fills, remember the next actor to try. Restarting
+at the first actor every frame can keep the last actor out indefinitely.
+
+If you control all eight Flow leases, for example, count each outstanding
+Flow request and each transferred lease once. At eight, wait for a release
+before submitting another. Transfer moves a request into the live count.
+It doesn't free a place. Leave room for other callers, pins and proof
+bytes when sharing the world. This pacing rule can't reserve capacity.
+
+A refused submission has no ticket. An accepted request can also finish
+with `CapacityExceeded`. Dispose it before deciding whether to retry.
+Check that the request fits the world's limits even when idle. Waiting
+for a new guide while holding the only lease can prevent your own progress.
+
+For a chasing Navigator, let the current order run between target updates.
+Choose a fixed simulation cadence for changes that can wait. Handle an
+urgent [stop or retreat](NavSteering.md#replace-a-route) immediately.
+
 #### When to build a covering field first
 
 When the first walker who needs a field is close to the goal, the field
@@ -549,9 +575,9 @@ Eligible Scheduled requests can still share a build in the same cohort.
 allowances from `PathQuery.Budget`, which remains the total-query limit.
 Configure it through the `scheduling` argument of
 `TrailblazerWorldContextSettings`. Retained request count and logical descriptor
-bytes include queued, active and completed-but- unclaimed requests. Take or
-dispose completed requests promptly: leaving them unclaimed can exhaust capacity
-even when no search is running.
+bytes include queued and active requests, plus completed results awaiting
+collection. Take or dispose completed requests promptly. Unclaimed results
+can exhaust capacity even when no search is running.
 
 Lookup, endpoint-candidate, node, edge and connection credits are shared across
 all phases, requests and algorithms in a frame; they are never refilled by a

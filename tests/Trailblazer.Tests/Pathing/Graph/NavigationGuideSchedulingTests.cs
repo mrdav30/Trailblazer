@@ -228,12 +228,8 @@ public sealed partial class NavigationGuideSchedulingTests
             new NavigationSchedulingSettings(operationStepLimit: 1), limits: CohortLimits(1), expensiveCell: 1);
         var actor = new MockSteerAgent(query.Start.Position) { NavigationProfile = query.Agent };
         var steering = new NavSteering(context);
-        steering.ConfigureAcquisitionMode(mode);
-        // Crossing the costly middle cell needs a guide. Starting the next
-        // step there allows the clear final leg to replace that guide.
-        var trek = new PathQuery(query.Start, query.End, query.Agent, query.AreaPolicy, query.Traversal, algorithm,
-            new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0), false);
-        steering.ApplyGuidedTrekRequest(trek, actor, TraversalMedium.Solid);
+        // From the middle cell the walker can replace its guide with the clear final leg.
+        StartLineTrek(steering, actor, query, mode);
         try
         {
             var middle = query.Start.Position + Vector3d.Right;
@@ -268,6 +264,69 @@ public sealed partial class NavigationGuideSchedulingTests
         Assert.Equal(NavigationGuideStatus.Success, RequestSynchronously(context, query));
         Assert.Equal(0, context.Guides.Scheduler.RetainedValidationInterestCount);
         AssertDrained(context);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void ScheduledDirectTravelCanStartBehindAWalkerWaitingForTheOnlyLease(PathAlgorithm algorithm)
+    {
+        using var context = CreateContext(algorithm, out var line,
+            new NavigationSchedulingSettings(operationStepLimit: 1), limits: CohortLimits(1), expensiveCell: 1);
+        // Leave a completed ticket unclaimed. Crossing the toll requires a guide,
+        // but the walker starting on the toll can go straight to the goal.
+        using var holder = Schedule(context, line);
+        Complete(context, holder);
+        Assert.Equal(NavigationGuideStatus.CapacityExceeded, RequestSynchronously(context, line));
+
+        var far = new MockSteerAgent(line.Start.Position) { NavigationProfile = line.Agent };
+        var near = new MockSteerAgent(far.Position + Vector3d.Right) { NavigationProfile = line.Agent };
+        var waiting = new NavSteering(context);
+        var direct = new NavSteering(context);
+        try
+        {
+            StartLineTrek(waiting, far, line, NavigationAcquisitionMode.Scheduled);
+            StartLineTrek(direct, near, line, NavigationAcquisitionMode.Scheduled);
+            for (int frame = 0; frame < 64 && !direct.HasLineOfSightPath; frame++)
+            {
+                context.Simulate();
+                Assert.Equal(Vector3d.Zero, waiting.Simulate(far, out _));
+                direct.Simulate(near, out _);
+                near.Position += direct.SuggestDisplacement(Fixed64.Half);
+                context.LateSimulate();
+            }
+            Assert.True(direct.HasLineOfSightPath);
+            Assert.Equal(line.End.Position - Vector3d.Right * Fixed64.Half, near.Position);
+            Assert.True(waiting.IsAwaitingGuidance);
+
+            direct.StopMove();
+            holder.Dispose();
+            for (int frame = 0; frame < 64 && !waiting.HasNavigationGuidance; frame++)
+            {
+                context.Simulate();
+                waiting.Simulate(far, out _);
+                far.Position += waiting.SuggestDisplacement(Fixed64.Half);
+                context.LateSimulate();
+            }
+            Assert.True(waiting.HasNavigationGuidance);
+            Assert.Equal(line.Start.Position + Vector3d.Right * Fixed64.Half, far.Position);
+        }
+        finally
+        {
+            waiting.StopMove();
+            direct.StopMove();
+        }
+        AssertDrained(context);
+    }
+
+    private static void StartLineTrek(
+        NavSteering steering, MockSteerAgent actor, PathQuery line, NavigationAcquisitionMode mode)
+    {
+        steering.ConfigureAcquisitionMode(mode);
+        var start = new NavigationEndpoint(actor.Position, line.Start.MapId);
+        var trek = new PathQuery(start, line.End, line.Agent, line.AreaPolicy, line.Traversal, line.Algorithm,
+            new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0), false);
+        steering.ApplyGuidedTrekRequest(trek, actor, TraversalMedium.Solid);
     }
 
     private static void AssertDrained(TrailblazerWorldContext context)

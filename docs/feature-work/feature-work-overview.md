@@ -29,11 +29,13 @@ individual endpoint checks. Measure startup with
 in place.
 
 1. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
-   — [M5B](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5b--deterministic-scheduling-under-sustained-demand)
-   tests whether new orders can keep arriving without starving earlier
-   walkers. Compare queueing, lease availability and fair scheduling
-   by time to first committed movement. Review the policy before
-   integrating Flow continuation and running the M6 crowd replay.
+   — Start production work with [M5C](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5c--start-long-cohorts-earlier).
+   Deliver guides earlier, reuse endpoint proofs and continue spatial
+   and planar Flow searches. [M5G](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5g--give-every-waiting-navigator-a-fair-turn)
+   makes Navigator retries fair even before ticket admission.
+   [M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5h--size-defaults-for-readers-and-reduce-sampling-storage)
+   sizes default worlds and resolves [#067](benchmark-signal-hardening-backlog.md#trb-benchmark-067---spatial-flow-sampling-scratch).
+   Verify and harden the integrated runtime in M6 before R6.
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with the
    best verified shared rebuild on the new graph.

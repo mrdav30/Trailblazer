@@ -167,9 +167,10 @@ actor still owns.
 - `Success` hands over immediately. `Pending` on scheduled submission means the
   queue accepted the new order. A later search failure belongs to it.
 - If admission fails, the old journey keeps its cursor, group and outstanding
-  work. Allow room for another ticket or lease during this handoff. Call
-  `CancelGuidance()` first only if you want to abandon the old route even on
-  failure.
+  work. Allow room for another ticket or lease during this handoff. A
+  refused retreat can leave a one-way jump on the old route ready to run.
+  If the old order must stop, call `CancelGuidance()` before submitting
+  the retreat. Discard any old action instruction.
 - Without a previous journey, a transient shortage can retry. A terminal refusal
   leaves the reason visible and no route to resume.
 

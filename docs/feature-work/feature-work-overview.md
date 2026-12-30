@@ -29,8 +29,9 @@ individual endpoint checks. Measure startup with
 in place.
 
 1. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
-   — Start production work with [M5C](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5c--start-long-cohorts-earlier).
-   Deliver guides earlier, reuse endpoint proofs and continue spatial
+   — Long queues can deliver guides during discovery. Next,
+   [M5D](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5d--reuse-endpoint-proofs-within-a-cohort)
+   reuses endpoint proofs. M5E and M5F continue spatial
    and planar Flow searches. [M5G](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5g--give-every-waiting-navigator-a-fair-turn)
    makes Navigator retries fair even before ticket admission.
    [M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5h--size-defaults-for-readers-and-reduce-sampling-storage)

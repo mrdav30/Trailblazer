@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Collect scheduled guides independently
+
+In a long queue, the first scheduled A* or Flow guide can now arrive
+before the scheduler finishes scanning compatible orders. Poll each
+request after `context.Simulate()` and take or dispose each result once.
+Earlier delivery can change movement and which requests find a free
+lease. Use the same build, settings and command order on all lockstep
+peers. No API or save conversion is required. See
+[scheduled ordering](site/guides/Pathing.md#ordering-capacity-and-latency).
+
 ### Release guides when retiring a world
 
 After context disposal, an outstanding spatial A* guide now reports

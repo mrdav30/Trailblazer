@@ -16,6 +16,8 @@ internal sealed partial class NavigationGuideScheduler
     private NavigationGuideRequest? _first;
     private NavigationGuideRequest? _last;
     private NavigationGuideRequest? _active;
+    // First unvisited ticket. Only visited tickets can complete, and Release
+    // unlinks a cancelled ticket under the same lock before we can visit it.
     private NavigationGuideRequest? _scan;
     private NavigationAcquisitionSlice _frameRemaining;
     private int _count;
@@ -116,20 +118,17 @@ internal sealed partial class NavigationGuideScheduler
             GrantValidationTurns();
             while (LastFrameOperationCount < _settings.OperationStepLimit)
             {
-                if (_grouping)
+                if (_grouping && ShouldDiscoverMember())
                 {
                     LastFrameOperationCount++;
                     NavigationGuideRequest? candidate = _scan;
-                    if (candidate == null || candidate.SubmissionSequence > _freezeSequence
-                        || (candidate.Status == NavigationGuideStatus.Pending
-                            && (candidate.Flavor != _cohortFlavor || !MatchesCohort(candidate))))
+                    if (candidate == null || !CanJoin(candidate))
                     {
                         _grouping = false;
                         continue;
                     }
                     _scan = candidate.Next;
-                    if (candidate.Status == NavigationGuideStatus.Pending)
-                        AddMember(candidate);
+                    AddMember(candidate);
                     continue;
                 }
                 if (_active == null)
@@ -171,20 +170,17 @@ internal sealed partial class NavigationGuideScheduler
                     // Every inspected ticket costs one operation. Never restart at a retained prefix.
                     LastFrameOperationCount++;
                     _scan = queued.Next;
-                    if (queued.Status == NavigationGuideStatus.Pending)
+                    _cohortQuery = queued.Query;
+                    if (queued is INavigationPlanarGuideRequest planarQuery)
                     {
-                        _cohortQuery = queued.Query;
-                        if (queued is INavigationPlanarGuideRequest planarQuery)
-                        {
-                            _cohortPlanarQuery = planarQuery.PlanarQuery;
-                            _cohortSideViewProfile = planarQuery.SideViewProfile;
-                        }
-                        _cohortFlavor = queued.Flavor;
-                        _cohortWorldSequence = _context.World.ChangeSequence;
-                        _freezeSequence = _submissionSequence;
-                        AddMember(queued);
-                        _grouping = true;
+                        _cohortPlanarQuery = planarQuery.PlanarQuery;
+                        _cohortSideViewProfile = planarQuery.SideViewProfile;
                     }
+                    _cohortFlavor = queued.Flavor;
+                    _cohortWorldSequence = _context.World.ChangeSequence;
+                    _freezeSequence = _submissionSequence;
+                    AddMember(queued);
+                    _grouping = true;
                     continue;
                 }
 
@@ -262,6 +258,32 @@ internal sealed partial class NavigationGuideScheduler
             }
         }
     }
+
+    private bool ShouldDiscoverMember()
+    {
+        // Confirm a follower before starting, and look ahead before the last
+        // known reader can take the source pin. Cancellation can remove either.
+        if (_cohortPending < 2)
+            return true;
+
+        // Keep short waves together even at one operation per frame. Use the
+        // minimum cold spatial build (activation, admission, search, publication)
+        // as the floor. Gaps can overestimate the tail. Late orders cannot.
+        if (_nextBuild == 0)
+        {
+            const int coldBuildOperations = 4;
+            return _scan == null || _freezeSequence - _scan.SubmissionSequence
+                < System.Math.Max(coldBuildOperations, _settings.OperationStepLimit);
+        }
+
+        // A coverage miss is still pending. Offer the current field to the
+        // rest of the frozen cohort before promoting the oldest miss.
+        return _sharing && _fanout == _cohortCount && !_source.IsEmpty;
+    }
+
+    private bool CanJoin(NavigationGuideRequest candidate) =>
+        candidate.SubmissionSequence <= _freezeSequence
+        && candidate.Flavor == _cohortFlavor && MatchesCohort(candidate);
 
     private void Activate(NavigationGuideRequest request, bool shared = false)
     {
@@ -573,7 +595,9 @@ internal sealed partial class NavigationGuideScheduler
             request.Previous = null;
             request.Next = null;
             request.Query = default;
-            if (_cohortPending == 0 && !_grouping)
+            // An unfinished scan may still have a reader for a cancelled
+            // leader's build. Otherwise release its gate and pin immediately.
+            if (_cohortPending == 0 && (!_grouping || _scan == null || !CanJoin(_scan)))
             {
                 ReleaseActiveWork();
                 ClearCohort();

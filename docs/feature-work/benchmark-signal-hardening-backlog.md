@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-068`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-070`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,6 +21,16 @@ correctness defects.
 
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
+
+### TRB-Benchmark-068 - Cold Flow crowd starts
+
+**High.** In the [1,000-walker M5C replay](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#how-much-of-the-crowd-has-moved)
+on Windows x64, .NET 10 Release, the first guided step moved from frame
+197 on `845b45b8` to 182. Starting near the opening gave one actor a
+step on 17 but left 999 waiting through 512. A covering field got 663
+moving by then. Repeat the linked disposable host after M5D and M5E.
+Separate first search, follower admission and promotion. Compare starts
+at fixed frames and peak work at equal budgets before raising limits.
 
 ### TRB-Benchmark-067 - Spatial Flow sampling scratch
 
@@ -41,6 +51,16 @@ reset, publication, reentry and contention through `TryRebase`. Compare
 full frames with eager per-reader scratch at identical limits before
 changing defaults. Keep this signal open until M5H records the measured
 outcome and reopening condition.
+
+### TRB-Benchmark-069 - Late arrivals after earlier reacquisition
+
+**Medium.** In [M5C’s reversed gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-changed-after-the-first-start)
+on Windows x64, .NET 10 Release, all 128 started two frames sooner
+than `845b45b8`. Serving the next 69 requests earlier changed dodges.
+The last arrival moved from 757 to 782 and frame allocations grew
+1,408 B. Eleven other crowds finished earlier. Recheck in M6 after
+search reuse and retry ordering. Align by first step, trace actors
+97 and 31 and compare the full distribution before changing policy.
 
 ## Resolved Signals
 

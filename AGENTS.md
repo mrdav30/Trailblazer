@@ -244,9 +244,11 @@ medium, and pending transition state belong to each lease acquisition. Never
 cross an action by advancing an ordinary step; execute the host action once and
 complete its exact `NavigationTransitionInstruction`.
 
-Scheduled acquisition is one bounded FIFO across both algorithms. Preserve
-frozen contiguous cohorts, oldest-first builds, independently admitted follower
-endpoint proofs, and capacity-accounted source-pin/lease ownership. Covered
+Scheduled acquisition is one bounded FIFO across both algorithms. Freeze
+the submission horizon and world sequence at the first member. Long scans
+can pause for the oldest build. Resume at the saved cursor and keep the
+first incompatible pending order as the boundary. Preserve independent
+follower endpoint proofs and capacity-accounted source-pin/lease ownership. Covered
 followers may finish before uncovered members within that frozen cohort.
 Preserve deterministic submission order, query total budgets, exactly-once
 result transfer and cancellation before pathing reset/disposal. Completed

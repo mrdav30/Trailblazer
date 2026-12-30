@@ -386,15 +386,21 @@ lease is released, there is no idle planar route for the next trip.
 
 ### Ordering, capacity and latency
 
-The scheduler is one FIFO with one active single-query continuation across A*
-and Flow. It freezes a bounded contiguous cohort of compatible requests before
-beginning the oldest build. Formation has a fixed submission horizon; arrivals
-cannot keep extending it across frames. An unrelated pending query ends the
-cohort. Queued entries retain query intent only; each admission observes its
-acquired graph. Submit and cancel in deterministic host order. A request
-submitted from a simulation hook first advances on a later fixed frame. A large
-request delays unrelated requests; there are no priority overrides, automatic
-retries or worker threads.
+A* and Flow share one FIFO queue and one active search. When the scheduler
+selects the oldest pending request, it records which submissions already
+exist. Consecutive compatible requests form a cohort. The first unrelated
+pending request ends it. Later submissions cannot extend it.
+
+**Collect each guide as soon as it's ready.** In a long queue the scheduler
+can start the oldest build after finding one compatible follower. It resumes
+the scan where it left off and offers the result to the remaining members.
+The first walker can leave while others still wait for admission. A small
+frame budget, a long search or a full lease pool can still delay delivery.
+
+Submit and cancel in deterministic host order. Each admission observes its
+acquired graph. A request submitted from a simulation hook first advances
+on a later fixed frame. Large requests can delay unrelated work. There are
+no priority overrides, automatic retries or worker threads.
 
 A* sharing requires the exact admitted request. Flow sharing requires the
 complete destination payload key, including resolved destination, profile,
@@ -509,9 +515,17 @@ urgent [stop or retreat](NavSteering.md#replace-a-route) immediately.
 
 #### When to build a covering field first
 
+Decide how quickly you need the crowd to start moving. Count how many
+walkers have taken a guided step after a few frames. Time the first
+walker and the middle of the crowd separately. A single early departure
+can hide a long wait for everyone else.
+
 When the first walker who needs a field is close to the goal, the field
 may stop short of the rest of the crowd. Each uncovered start can require
-a larger field. Even a cache hit can wait behind these builds.
+a larger field. Even a cache hit can wait behind these builds. A larger
+first field can take longer to build and still get more walkers moving
+sooner. Compare [frame budgets](#shared-frame-allowances) on your
+map before choosing an order.
 
 When you know a start with a high **route cost** to the goal, try building
 from there first. Walls and terrain can make a nearby start expensive.
@@ -698,11 +712,12 @@ claims.
 
 ### Stale requests and reset
 
-Scheduled acquisition fails `Stale` if the raw GridWorld change sequence changes
-from cohort activation through result transfer, including followers admitted
-later, even for an unrelated change. Exact published dependency validation also
-remains in place. Decide in the host whether and when to submit fresh intent;
-the scheduler never silently restarts. Context or pathing reset cancels pending
+The scheduler records the raw GridWorld change sequence when it selects
+the first cohort member. A change before transfer makes the request
+`Stale`, even for an unrelated edit or a follower discovered after the
+edit. The scheduler still validates published dependencies. The host
+decides whether and when to submit fresh intent. The scheduler never
+silently restarts. Context or pathing reset cancels pending
 requests and releases unclaimed results. Request handles and continuations are
 runtime-only, not save data.
 

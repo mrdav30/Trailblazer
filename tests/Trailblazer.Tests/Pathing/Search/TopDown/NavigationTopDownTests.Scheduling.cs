@@ -43,6 +43,46 @@ public sealed partial class NavigationTopDownTests
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
+    public void ScheduledRoute_ServesLeaderDuringDiscoveryAndExcludesMatchingLateArrival(PathAlgorithm algorithm)
+    {
+        const int count = 8;
+        using var context = CreateScheduledPlanarContext(new NavigationSchedulingSettings(
+            maxRetainedRequests: count, endpointCandidateStepLimit: 8, operationStepLimit: 1));
+        using var leader = SchedulePlanar(context, algorithm);
+        var followers = new NavigationTopDownGuideRequest[count - 1];
+        for (int i = 0; i < followers.Length; i++)
+            followers[i] = SchedulePlanar(context, algorithm);
+
+        // With one operation per frame the full scan alone needs eight frames.
+        for (int frame = 1; frame < count && leader.Status == NavigationGuideStatus.Pending; frame++)
+            SimulateScheduled(context);
+        leader.TryTakeTopDownGuide(out var acquired).Should().BeTrue();
+        using var first = acquired;
+        first.TryAdvanceStep().Should().Be(NavigationGuideStatus.Success);
+
+        // Reuse the released ticket slot while still discovering the original followers.
+        using var late = SchedulePlanar(context, algorithm);
+        var cache = context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
+        long bytes = NavigationPlanarGuidePayload.MeasureBytes(5);
+        foreach (var follower in followers)
+        {
+            using (follower)
+            {
+                CompleteScheduled(context, follower);
+                follower.TryTakeTopDownGuide(out var guide).Should().BeTrue();
+                using var reader = guide;
+                reader.CurrentStepIndex.Should().Be(0);
+                cache.LeasedBytes.Should().Be(bytes);
+            }
+        }
+        CompleteScheduled(context, late);
+        cache.LeasedBytes.Should().Be(2 * bytes);
+        first.CurrentStepIndex.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
     public void ScheduledRoute_CancelledLeaderPreservesBuildAndSharesOnePayload(PathAlgorithm algorithm)
     {
         using var context = CreateScheduledPlanarContext();

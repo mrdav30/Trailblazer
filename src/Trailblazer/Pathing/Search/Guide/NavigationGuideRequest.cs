@@ -10,8 +10,10 @@ using System;
 namespace Trailblazer.Pathing;
 
 /// <summary>Owns one scheduled acquisition and any successful lease until taken or disposed.</summary>
-/// <remarks>Runtime-only. Submit and cancel in deterministic host order; no background work is performed.
-/// Any raw GridWorld change between activation and transfer invalidates this acquisition, even if unrelated.
+/// <remarks>Runtime-only. Submit and cancel in deterministic host order. Poll each request independently.
+/// A guide can be ready while the scheduler is still discovering compatible requests.
+/// Any raw GridWorld change between selection of the cohort's first request and transfer invalidates
+/// this acquisition, even if unrelated.
 /// After transfer, the existing lease's normal dependency-validation rules apply.</remarks>
 public class NavigationGuideRequest : IDisposable
 {

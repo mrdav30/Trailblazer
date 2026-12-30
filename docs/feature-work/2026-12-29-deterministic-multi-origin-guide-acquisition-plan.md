@@ -1,8 +1,8 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Next up is [M5C](#m5c--start-long-cohorts-earlier), the first runtime change.**
-[M5B](#m5b--deterministic-scheduling-under-sustained-demand) completed
-the experiments. M5C–M5F implement early delivery and Flow reuse.
+**Next up is [M5D](#m5d--reuse-endpoint-proofs-within-a-cohort).**
+[M5C](#m5c--start-long-cohorts-earlier) delivers guides during discovery.
+M5D–M5F tackle repeated admission and Flow search work.
 [M5G](#m5g--give-every-waiting-navigator-a-fair-turn) handles admission
 and retries. [M5H](#m5h--size-defaults-for-readers-and-reduce-sampling-storage)
 sets capacity and storage policy. [M6](#m6--verify-the-whole-crowd)
@@ -243,8 +243,8 @@ same gate together.
 
 ## Production implementation
 
-M5C starts runtime work. M2–M5B used disposable trials. Capture the
-commit immediately before M5C and keep its settings for the M6 comparison.
+M2–M5B used disposable trials. Compare the integrated M6 build with
+`845b45b8`, the last commit before M5C, using the same settings.
 Each phase delivers a working path through the existing public calls,
 behavior tests and a measured comparison with its starting commit.
 Review each ownership change independently. Run focused Release and
@@ -261,29 +261,124 @@ positions transient on [restore](../site/guides/Serialization.md#navigator-path-
 
 ## M5C — Start long cohorts earlier
 
-**Deliver the first usable guide while discovery continues.** Change
-[the scheduler](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
-for A* and Flow in all three modes. Keep the ordinary single-order path.
+**Implemented for A* and Flow in all three modes.** The
+[scheduler](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs)
+freezes the submission horizon and world sequence when it selects the
+oldest request. After finding a compatible follower it starts the build
+if the remaining submission range exceeds both a full frame’s operation
+allowance and four operations. With 64 operations
+and no cancellations that means 67 orders. Gaps can overestimate the
+range. Later submissions and unclaimed results behind the cursor cannot
+extend it. The first incompatible pending order still ends the cohort.
 
-- Freeze the submission sequence and world evidence once. Preserve the
-  first incompatible pending request as the boundary. When discovery
-  would consume the frame, start the oldest build after confirming a
-  compatible follower. Use actual scan progress and remaining credits.
-  The retained count includes completed tickets.
-- Resume from the saved cursor. Charge discovery, activation, fan-out,
-  cancellation cleanup and validation against the same frame. Preserve
-  independent endpoint checks and exactly-once transfer. Keep access to
-  the source for undiscovered followers bounded by the existing pin rules.
-- Cancel the leader before and during its build, remove the next scanned
-  ticket and change the raw world mid-scan. With caching off, require
-  one build for identical orders, two for a matching late arrival and
-  three for matching, incompatible, matching within the horizon.
+Look ahead before serving the last known reader. A full lease pool
+can still force early transfer of the source pin. While the source is
+available, offer the field past coverage misses before promoting the
+oldest miss.
+Each visit, activation and checkout still spends an operation. Explicit
+disposal can synchronously release work and drop already visited
+references when the last interested reader leaves. No new storage,
+reservation or search budget. See [the guide](../site/guides/Pathing.md#ordering-capacity-and-latency).
 
-**Exit.** Reproduce [the 1,000-order line](#start-before-discovery-finishes).
-Target first transfer on frame 1 at 64 operations and eight candidates,
-and no later last transfer than the baseline. At one operation prove
-forward progress through cleanup. Compare single requests, small waves
-and slow collectors before changing any search algorithm.
+**Why a full allowance?** Triggering on leftover credits moved four
+small reacquisitions a frame earlier in the 64-walker gate. All starts
+were unchanged and the last arrival slipped from 362 to 376. At one
+operation per frame, interleaving even a four-order wave moved the last
+transfer from 306 to 312 in the [periodic release test](#what-to-do-when-leases-run-out).
+The full allowance and four-operation floor restored both controls.
+All 28 capacity cases and sustained demand replays matched the baseline.
+
+**Verification against `845b45b8`.** On the
+[1,000-order line](#start-before-discovery-finishes), A* and Flow
+both moved first / last transfer from 16 / 265 to **1 / 250** at
+64 operations and eight candidates. Flow’s median moved from 140
+to 125. Collecting only every eighth frame moved first / last
+transfer from 16 / 272 to 8 / 256 for both algorithms. With one
+operation per frame and collection every frame, Flow’s first transfer
+moved from 1,005 to 6 and last stayed at 5,001. With caching off the
+Flow wave built once, twice with a late match and three times with an
+incompatible order between matches. Cancelled owners, removed cursors,
+world edits, independent endpoint checks and one-slot transfer are
+covered in [the tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.Discovery.cs).
+
+**Cost.** On Windows x64, .NET 10 Release, pin one core, disable
+tiering and concurrent GC, and time submission through the final
+late step. Alternate builds in eight process pairs with six warm
+rounds per launch. Across 24 line cases, median cycle change was
++0.39% (−1.02% to +1.90%). At 1,000 orders and eight candidates,
+warm Flow moved −0.31% and A* +0.74%. Slower polling gave similar
+results. Setup and wave allocations matched, including 360 B per
+warm ticket. No consistent CPU speedup. The gain is earlier service.
+
+### How much of the crowd has moved?
+
+Count each actor’s first committed displacement from the command frame.
+Also count distinct starters at fixed frames. One early departure can
+hide a stationary crowd. Use arrival, path shape and resource costs as
+checks. Let hosts decide whether to wait for the rest of the group.
+
+For these disposable public replays use Windows x64, .NET 10 Release,
+32 Hz and Scheduled spatial Flow. Use a unit rectangular Solid floor,
+no transitions, radius ⅜, height 1, root offset ½, speed 4, acceleration
+1,024, braking 64 and zero waypoint tolerance. Use steering and motor
+with occupancy, no physics. Prepare everyone before committing. Allow
+N + 8 tickets and leases per pool, 1 MiB descriptors, 96 MiB active per
+pool, eight workspaces and 4,096 nodes per workspace. Use 64 operations,
+eight endpoint candidates and 256 nodes and edges per frame unless
+varied. Give each query 1,048,576 lookups, 1,024 candidates, 4,096 nodes,
+65,536 edges and connection legs, 65,536 trace and covered intervals and
+64 rays. These are scaled test settings.
+
+**1,000 registered walkers.** Use `dotnet PublicHost.dll samewide`
+with a 44 × 40 floor, wall X = 34 open at Z = 3, and target (41, 3).
+Send actor i from (1 + i % 32, 37 − floor(i / 32)), i = 0…999.
+Disable local forces, omit groups and retire on arrival. Move order
+991 to the front for `samewidenear`. For `samewidewarm`, request and
+dispose the first field before frame 1. Priming moves work into setup.
+
+| Order and budget | First / median / last start | Started by frame 64 | Last arrival |
+| --- | ---: | ---: | ---: |
+| First row first, before M5C | 197 / 446 / 696 | 0 | 1,036 |
+| Same, M5C | 182 / 431 / 681 | 0 | 1,021 |
+| Near opening first | 17 / 943 / 1,193 | 1 | 1,534 |
+| First row first, 4,096 edges | 39 / 288 / 538 | 53 | 878 |
+| Also 4,096 nodes | 20 / 269 / 519 | 91 | 859 |
+| Also 64 endpoint candidates | 20 / 74 / 129 | 413 | 612 |
+| First field primed, original allowances | 3 / 252 / 502 | 124 | 843 |
+
+M5C saved 15 frames per walker at the original settings. By frame 512,
+663 had moved, up from 633. Putting the near origin first left **999**
+waiting even then. Observe [#068](benchmark-signal-hardening-backlog.md#trb-benchmark-068---cold-flow-crowd-starts)
+through M5D and M5E. Raising limits shifts work into fewer frames.
+Measure peak cost before recommending any setting.
+
+### What changed after the first start?
+
+Use `dotnet PublicHost.dll fwd` and `rev` with a 22 × 20 floor,
+wall X = 10 open at Z = 5, goal (16, 5), group 7 and default local
+forces. Take the first 96, 112, 120, 124, 127 or 128 actors. For
+j = 127 − i, start at (1 + j % 8, 2 + floor(j / 8)). Reverse orders
+and the first prepare only. Keep actor IDs and commit order fixed.
+
+All 1,414 started one or two frames earlier. Median and p95 arrivals
+improved in all 12 trips. 1,361 arrived earlier, nine tied and 44
+arrived later. Nine trips preserved every moving position. No holds
+or failures. Across all trips, waiting fell from 437,681 to 435,277
+actor-frames and frame allocations fell by 2,336 B.
+
+Only the reversed 128 had a later last arrival. First / median / last
+starts moved from 37 / 65 / 515 to 35 / 63 / 513. Median / p95 / last
+arrivals moved from 653 / 694 / 757 to 650 / 691 / 782. The next 69
+requests started sooner too. The first difference after aligning starts
+was actor 97 getting a guide on frame 516 while still pending at the
+corresponding old frame 518. Actor 31 dodged differently next. The trip
+used 65 more moving steps and 1,408 B more in frames. Two extra idle
+frames and scanning while search credits ran out did not fix it.
+
+A control using early discovery only on the initial 128 finished on
+755 but added 138 actor-frames of waiting versus M5C. Keep one rule
+for all orders. Revisit [#069](benchmark-signal-hardening-backlog.md#trb-benchmark-069---late-arrivals-after-earlier-reacquisition)
+in M6 once search reuse and retry ordering are in place.
 
 ## M5D — Reuse endpoint proofs within a cohort
 
@@ -467,7 +562,9 @@ ordinary and tuned public hosts in the guides before adding any new API.
 ## M6 — Verify the whole crowd
 
 **Harden the production changes from M5C–M5H.** Fix regressions here
-before handing off to R6. Repeat B1 and B5 against the pre-M5C commit
+before handing off to R6. Recheck [how many walkers have moved](#how-much-of-the-crowd-has-moved)
+and [the reversed gate](#what-changed-after-the-first-start) after M5D–M5H.
+Repeat B1 and B5 against the pre-M5C commit
 at matched limits, then compare old and new defaults. Include overload,
 slow collection and recovery. Replay [M4's competition cases](#who-gets-the-last-lease)
 with individual and batch calls around publication. Reconcile live
@@ -1562,8 +1659,8 @@ descriptors, 256 MiB for live Flow payloads and 64 operations. Freeze
 the submission sequence once. After finding two compatible requests,
 advance the leader and discover more followers as needed. Charge each
 inspection. The trial used retained count above the operation allowance
-as a trigger. Completed results can inflate that count. Base integration
-on actual discovery work and remaining credits.
+as a trigger. Completed results can inflate that count.
+[M5C](#m5c--start-long-cohorts-earlier) uses the remaining frozen range instead.
 
 | Candidates | First / median / last on develop | Same with incremental discovery |
 | ---: | --- | --- |

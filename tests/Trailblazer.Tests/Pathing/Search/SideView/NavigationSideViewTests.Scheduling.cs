@@ -147,6 +147,43 @@ public sealed partial class NavigationSideViewTests
     [Theory]
     [InlineData(PathAlgorithm.AStar)]
     [InlineData(PathAlgorithm.FlowField)]
+    public void ScheduledCohort_KeepsBuildingForUnscannedFollowersAfterCancellation(PathAlgorithm algorithm)
+    {
+        using var context = ScheduledStepScene(new NavigationSchedulingSettings(
+            operationStepLimit: 1, nodeStepLimit: 1));
+        var profile = Profile(Fixed64.Half, up: Fixed64.Quarter);
+        using var leader = ScheduleStep(context, algorithm, profile);
+        using var first = ScheduleStep(context, algorithm, profile);
+        using var cancelled = ScheduleStep(context, algorithm, profile);
+        using var fourth = ScheduleStep(context, algorithm, profile);
+        using var fifth = ScheduleStep(context, algorithm, profile);
+        using var sixth = ScheduleStep(context, algorithm, profile);
+        using var remaining = ScheduleStep(context, algorithm, profile);
+
+        for (int frame = 0; frame < 32 && leader.Phase != NavigationGuideRequestPhase.Search; frame++)
+            TickScheduledSideView(context);
+        leader.Phase.Should().Be(NavigationGuideRequestPhase.Search);
+        cancelled.InCohort.Should().BeFalse();
+        leader.Dispose();
+        cancelled.Dispose();
+        context.Pathing.NavigationGraphStore.ActiveLeaseCount.Should().Be(1);
+
+        RunScheduled(context, remaining).Should().Be(NavigationGuideStatus.Success);
+        first.Status.Should().Be(NavigationGuideStatus.Success);
+        fourth.Status.Should().Be(NavigationGuideStatus.Success);
+        fifth.Status.Should().Be(NavigationGuideStatus.Success);
+        sixth.Status.Should().Be(NavigationGuideStatus.Success);
+        context.Pathing.NavigationAStarAdmissionGate.PayloadCache.LeasedBytes.Should()
+            .Be(NavigationPlanarGuidePayload.MeasureBytes(3));
+        remaining.TryTakeSideViewGuide(out var acquired).Should().BeTrue();
+        using var guide = acquired;
+        guide.TryAdvanceStep().Should().Be(NavigationGuideStatus.Success);
+        context.Pathing.NavigationGraphStore.ActiveLeaseCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
     public void ScheduledCohortSharesExactProfilesAndRejectsAnIncompatibleStepLimit(PathAlgorithm algorithm)
     {
         using var context = ScheduledStepScene();

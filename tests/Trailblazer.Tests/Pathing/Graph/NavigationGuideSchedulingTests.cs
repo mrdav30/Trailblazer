@@ -403,6 +403,51 @@ public sealed partial class NavigationGuideSchedulingTests
     }
 
     [Fact]
+    public void FrozenCohort_LaterFlowPublicationsShouldPreserveEarlierSamplingBudgets()
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var line,
+            new NavigationSchedulingSettings(nodeStepLimit: 1, maxRetainedDescriptorBytes: 1_048_576), cells: 10);
+        PathQuery From(int x) => new(
+            new NavigationEndpoint(line.Start.Position + new Vector3d(x, 0, 0), line.Start.MapId),
+            line.End, line.Agent, line.AreaPolicy, line.Traversal, line.Algorithm, line.Budget, false);
+
+        PathQuery near = From(8);
+        PathQuery middle = From(6);
+        using var first = Schedule(context, near);
+        using var second = Schedule(context, middle);
+        using var last = Schedule(context, line);
+        Complete(context, first);
+        second.Status.Should().Be(NavigationGuideStatus.Pending);
+        first.TryTakeFlowField(out var early).Should().BeTrue();
+        using var earlyLease = early!.Value;
+        earlyLease.TrySample(near.Start.Position, context.Settings.GuideSampleBudget, out var initial)
+            .Should().Be(NavigationGuideStatus.Success);
+
+        Complete(context, second);
+        last.Status.Should().Be(NavigationGuideStatus.Pending);
+        second.TryTakeFlowField(out var result).Should().BeTrue();
+        using var middleLease = result!.Value;
+        Complete(context, last);
+
+        // Looking up X = 6 probes 7 then 6 in the middle field. The full line takes four probes.
+        static GuideSampleWorkBudget Budget(int probes) => new(probes, 64, 64, 64, 64, 64, 64);
+        middleLease.TrySample(middle.Start.Position, Budget(2), out var step)
+            .Should().Be(NavigationGuideStatus.Success);
+        step.Heading.Should().Be(Vector3d.Right);
+        context.Guides.RequestFlowField(middle, out var covered).Should().Be(NavigationGuideStatus.Success);
+        using var fromFullField = covered!.Value;
+        fromFullField.TrySample(middle.Start.Position, Budget(2), out _)
+            .Should().Be(NavigationGuideStatus.BudgetExceeded);
+        fromFullField.TrySample(middle.Start.Position, Budget(4), out var retry)
+            .Should().Be(NavigationGuideStatus.Success);
+        retry.Heading.Should().Be(step.Heading);
+
+        earlyLease.TrySample(near.Start.Position, context.Settings.GuideSampleBudget, out var repeated)
+            .Should().Be(NavigationGuideStatus.Success);
+        repeated.Heading.Should().Be(initial.Heading);
+    }
+
+    [Fact]
     public void FrozenCohort_PresentButInsufficientExtraCost_ShouldFinishCoveredFollowerBeforePromotion()
     {
         using TrailblazerWorldContext context = CreateContext(PathAlgorithm.FlowField, out PathQuery baseQuery,

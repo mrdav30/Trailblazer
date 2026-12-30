@@ -163,6 +163,12 @@ exact pages, components, policy revision, transition-rule generation, and world
 sequence it used. Relevant changes make that proof stale; unrelated pages can
 remain reusable.
 
+Dispose stale leases promptly. A caller holding one still occupies
+capacity, even if another walker needs a replacement. Request a fresh
+guide for a direct query. Compatible [Scheduled Flow requests](Pathing.md#stale-requests-and-reset)
+can share a rebuild. A Navigator can retry its existing order from
+the accepted pose, including a [grounded side-view step](NavSteering.md#follow-a-supported-or-airborne-route).
+
 Spatial volume queries exclude materialized planar grid generations before
 selecting prism coverage. They retain dependencies for excluded grids that the
 trace encounters. Removing an intersecting planar map can therefore invalidate

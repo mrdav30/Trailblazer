@@ -24,6 +24,8 @@ public sealed partial class NavSteering2D
     /// <remarks>
     /// Solid starts require the exact supported anchor. Liquid and Gas start in the cell containing the accepted center.
     /// A scheduled guide can return from a moved, grounded center on the source support before advancing.
+    /// If publication interrupts a grounded partial step, the same order can rejoin a freshly
+    /// proved support anchor. A new order still requires an exact start.
     /// A positive arrival radius allows reachable support anchors within the inclusive range on the
     /// destination map. The accepted pose can complete the final proved leg within that range with walkable support.
     /// </remarks>
@@ -58,6 +60,13 @@ public sealed partial class NavSteering2D
 
     private NavigationGuideStatus ResolveSideViewSource(ref PlanarTrek trek, bool initial, out Vector2d center)
     {
+        // A stale guide can be released before the host commits the interrupted frame.
+        // Only a retry can use its final, grounded pose to find a fresh support.
+        if (!initial && _sideViewContinuesStage)
+        {
+            _sideViewContinuesStage = false;
+            _resumeSideView = IsGrounded && LastStepOutcome != NavigationStepOutcome.Deflected;
+        }
         bool resume = !initial && _resumeSideView;
         center = Pose.Center;
         if (_actor.Medium != TraversalMedium.Solid)
@@ -229,6 +238,13 @@ public sealed partial class NavSteering2D
     {
         if (!_mayAdvance || LastStepOutcome != NavigationStepOutcome.Accepted)
         {
+            // Even the first partial step can go stale between preparation and commit.
+            // Record accepted progress before either lease check.
+            if (_sideViewStagePrepared)
+                _sideViewContinuesStage = LastStepOutcome != NavigationStepOutcome.Deflected;
+            else if (Pose.Center != previousCenter)
+                _sideViewContinuesStage = false;
+
             if (_sideViewStagePrepared && IsGrounded && IsAcceptedRegionalArrival(guide, acceptedMapId))
             {
                 var arrivalStatus = guide.TryAdvanceStep();
@@ -240,21 +256,11 @@ public sealed partial class NavSteering2D
             var current = guide.Status;
             if (current != NavigationGuideStatus.Success)
                 ApplyGuideStatus(current);
-            if (current == NavigationGuideStatus.Stale)
-                return;
-            // Snapshot pressure can delay validation without invalidating an accepted clip.
-            if (_sideViewStagePrepared)
-            {
-                _sideViewContinuesStage = LastStepOutcome != NavigationStepOutcome.Deflected;
-                if (!_sideViewContinuesStage)
-                    RejectPlanarStage(NavigationGuideStatus.InvalidStart);
-            }
-            else if (Pose.Center != previousCenter)
-                _sideViewContinuesStage = false;
+            if (current != NavigationGuideStatus.Stale && _sideViewStagePrepared && !_sideViewContinuesStage)
+                RejectPlanarStage(NavigationGuideStatus.InvalidStart);
             return;
         }
 
-        _sideViewContinuesStage = false;
         string? supportMap = _preparedDestinationMap;
         if (supportMap != null && !IsGrounded)
         {
@@ -263,6 +269,8 @@ public sealed partial class NavSteering2D
         }
         // Accepted support is a candidate for a fresh proof even if the old route became stale.
         bool reachedCanonicalSupport = supportMap != null && _sideViewPreparedSupport.HasValue;
+        // A grounded valley bend still lies between anchors. An airborne bend has no support map.
+        _sideViewContinuesStage = supportMap != null && !reachedCanonicalSupport;
         if (reachedCanonicalSupport)
         {
             VoxelIndex support = _sideViewPreparedSupport!.Value;

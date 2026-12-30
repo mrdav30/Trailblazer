@@ -22,10 +22,7 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-1. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
-   — Use observed demand to compare repairing a popular route with the
-   [shared rebuild on the new graph](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#shared-rebuild-after-publication).
-2. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+1. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
    — Start with an arrival radius for rallies and a moving objective for
    pursuit. Evaluate optional distinct assignments for limited places,
    including how to report a full formation and reuse a released place.
@@ -78,6 +75,12 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Deterministic Guide Retention and Route Recovery](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+  - Walkers can rejoin an active route after a displacement. After a
+    relevant publication, request a fresh route and share compatible
+    Scheduled Flow work. [#072](benchmark-signal-hardening-backlog.md#trb-benchmark-072---large-flow-fields-after-publication)
+    tracks when repairing a large field might pay off.
 
 - [Deterministic Multi-Origin Guide Acquisition](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
   - Scheduled Flow shares a search across compatible origins while

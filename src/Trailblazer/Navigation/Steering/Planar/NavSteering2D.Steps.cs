@@ -238,7 +238,13 @@ public sealed partial class NavSteering2D
     {
         GuidanceStatus = status;
         if (status == NavigationGuideStatus.Stale)
+        {
+            // Keep eligibility to recheck a partial step or a return connector, never its proof.
+            bool interrupted = (_sideViewContinuesStage || _resumeSideView) && IsGrounded;
             ReleaseGuide();
+            _resumeSideView = false;
+            _sideViewContinuesStage = interrupted;
+        }
     }
 
     private void ReleaseGuide()

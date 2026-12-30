@@ -75,7 +75,7 @@ the same starting poses, stable actor IDs, fixed step and obstacle layout.
    prevents overlap and one shared Gravitas resolve. Report refused
    registrations, capacity limits and unfinished work. Avoid placing the
    whole crowd in one voxel.
-4. Replay [R2's reversed Immediate Flow gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r2--decide-when-a-shortcut-earns-the-switch)
+4. Replay [R2's reversed Immediate Flow gate](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r2--decide-when-a-shortcut-earns-the-switch)
    with 64 walkers, the opening at Z = 5, 64 rays, default weights and
    the default recheck countdown. Reversing the start assignments on
    this layout exposed a tradeoff. From `3e0c0ddc` to `d4c4ecbd`, last
@@ -86,10 +86,14 @@ the same starting poses, stable actor IDs, fixed step and obstacle layout.
    field sharing and last arrival. Measure how much of the 53-frame
    gain survives. Offset counts alone cannot prove exclusive use.
 5. Repeat the [close passes from #192](done/issue-evidence.md#trb-issue-192---spatial-avoidance-repeatedly-turns-away-and-snaps-back).
-   Across 96 gates the smoother approach reduced offset finishes from
-   61 to 33. The reversed Immediate Flow control above ended on 154
-   with no offset finishes. Compare 80, 88 and 100 walkers at
-   the wall. Separate overlap en route from spacing at arrival, then
+   Across 96 gates the last approach targeted an offset 61 times before
+   the change and 33 times after. Counting the accepted positions at
+   arrival gives 57 and 29. Record both separately. The reversed Immediate
+   Flow control above ended on 154 with no off-center arrivals.
+   [R6 under the original limits](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#compare-the-whole-journey-with-r1)
+   found 56 offset approaches and 52 off-center arrivals. Repeat with
+   current defaults before comparing placement. Compare 80, 88 and 100
+   walkers at the wall. Separate overlap en route from spacing at arrival, then
    repeat with contact resolution. A reserved destination cannot prevent
    overlap on the way there.
 6. Compare [M6’s shared and distinct goals](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#recovery-and-spacing).

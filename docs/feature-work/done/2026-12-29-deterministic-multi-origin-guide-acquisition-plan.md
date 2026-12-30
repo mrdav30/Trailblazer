@@ -11,7 +11,7 @@ Can a host send 100 walkers around a wall in actor order and pay for
 one reverse Flow search, even when the nearest walker asks first?
 Build on [C6](../done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6)
 with compatible Scheduled requests. Keep one order and one
-independently usable result per walker. Give [R6](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+independently usable result per walker. Give [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
 the best verified shared rebuild to compare with repair.
 
 ## What the host should be able to do
@@ -1138,8 +1138,8 @@ still waited behind the earlier orders. An arrival radius of ¼ required
 all 64 graph answers and 640 endpoint candidates instead of 64.
 A* built 64, Flow built one. An edit on a distant map left the exact
 leases valid with no rebuild. Regional endpoints depend on the world
-stamp and went stale even then. [R6](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
-should compare repair against that single Flow build and the exact A*
+stamp and went stale even then. [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+compared repair against that single Flow build and the exact A*
 routes still in demand.
 
 ### Verification

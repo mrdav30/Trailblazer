@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Keep reporting side-view contact after a map edit
+
+A grounded walker between support anchors can now resume its current
+order after publication. Give `NavSteering2D` or `Navigator2D` the actual
+support point on commit, even on a waiting frame. Allow a [checked return
+to the anchor](site/guides/Navigator.md#side-view-navigator2d) before
+forward motion. Update all peers together for matching replays. Public
+signatures and save records are unchanged.
+
 ### Check your crowd settings before resuming lockstep
 
 The [default world](site/guides/Pathing.md#sizing-a-crowd) now has 65

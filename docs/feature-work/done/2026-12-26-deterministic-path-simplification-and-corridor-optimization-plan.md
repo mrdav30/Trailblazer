@@ -34,7 +34,7 @@ miss. After a successful shortcut it started again from the new anchor.
   Measure accepted movement even when every guide looks correct.
 
 Keep #054 closed. This record covers how a new guide is built.
-[Guide retention and route recovery](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
+[Guide retention and route recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
 owns the decision to leave, rejoin or repair a guide in use.
 
 ## What can change?
@@ -780,7 +780,7 @@ swept-disc check against both posts in separate replays.
 All 64 walkers arrived in every case. At 64 rays Scheduled A*,
 waiting fell from 1,247 to 1,149 actor-frames and other holds from 49
 to 5. Immediate Flow still took 16 frames longer despite fewer holds
-(131 → 88). See [the Flow controls in R2](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
+(131 → 88). See [the Flow controls in R2](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
 for the effects of leaving a field near a bottleneck.
 
 In Immediate A*, frame 81 set the one-ray p99 in all eight candidate
@@ -1023,7 +1023,7 @@ then started three builds and ended on frame 2,603. The final trip
 started one and ended on 1,797. Walker 9 waited at (47.51, 92.49)
 on frame 921, requested from that foot on 922 and started the build
 on 927. Walker 2 waited near (51.45, 94.47) on 1,004 and headed
-directly for the goal by 1,007. [R1](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r1--account-for-every-lost-route)
+directly for the goal by 1,007. [R1](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r1--account-for-every-lost-route)
 owns the choice to keep or replace these guides.
 
 On the second trip in fresh worlds, Scheduled thread cycles fell

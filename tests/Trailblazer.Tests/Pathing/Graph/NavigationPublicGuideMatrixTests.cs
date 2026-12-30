@@ -66,6 +66,91 @@ public sealed class NavigationPublicGuideMatrixTests
         sparseReversed.TotalCost.Should().Be(dense.TotalCost);
     }
 
+    [Theory]
+    [InlineData(GridStorageKind.Dense)]
+    [InlineData(GridStorageKind.Sparse)]
+    public void ReopeningAnEqualCostRouteRestoresTheColdChoice(GridStorageKind storage)
+    {
+        var cells = RingCells();
+        using var context = CreateContextAndPublishMap(storage, cells, out var binding);
+        var path = CreateQuery(binding, cells[0], cells[4]);
+        var field = new PathQuery(path.Start, path.End, path.Agent, path.AreaPolicy,
+            path.Traversal, PathAlgorithm.FlowField, path.Budget, path.AllowTransitions);
+
+        using var originalPath = AcquirePath();
+        using var originalField = AcquireField();
+        var cold = ReadRoute(originalPath);
+        var heading = FirstHeading(originalField);
+
+        // Close the preferred side of the ring. The opposite side costs exactly as much.
+        Publish(NavigationCellOverlayOperation.Suppress(cells[2]), 3);
+        using var detour = AcquirePath();
+        using var alternate = AcquireField();
+        Assert.Equal(NavigationGuideStatus.Stale, originalPath.Status);
+        Assert.Equal(NavigationGuideStatus.Stale, originalField.Status);
+        Assert.Equal(cold.TotalCost, detour.TotalCost);
+        Assert.Equal(cold.TotalCost, alternate.OriginIntegrationCost);
+        Assert.DoesNotContain(new NavigationCellAddress("storage-matrix", cells[2]), ReadRoute(detour).Addresses);
+        Assert.NotEqual(heading, FirstHeading(alternate));
+
+        // The detour remains legal, but a new search must settle the original tie again.
+        Publish(NavigationCellOverlayOperation.RevertToBake(cells[2]), 4);
+        using var reopenedPath = AcquirePath();
+        using var reopenedField = AcquireField();
+        Assert.Equal(cold.TotalCost, reopenedPath.TotalCost);
+        Assert.Equal(cold.TotalCost, reopenedField.OriginIntegrationCost);
+        Assert.Equal(cold.Addresses, ReadRoute(reopenedPath).Addresses);
+        Assert.Equal(heading, FirstHeading(reopenedField));
+        Assert.Equal(NavigationGuideStatus.Stale, detour.Status);
+        Assert.Equal(NavigationGuideStatus.Stale, alternate.Status);
+        Assert.Equal(NavigationGuideStatus.Stale, originalPath.Status);
+        Assert.Equal(NavigationGuideStatus.Stale, originalField.Status);
+
+        void Publish(NavigationCellOverlayOperation edit, long sequence)
+        {
+            var delta = new NavigationMapOverlayDelta("storage-matrix", cells: new[] { edit });
+            var transaction = new NavigationOverlayTransaction(new[] { delta });
+            var operation = new NavigationOverlayCommitOperation(
+                new PreparedNavigationOverlay(transaction), sequence, context.FrameCount + 1);
+            Assert.True(context.Pathing.Admit(operation));
+            GuidedPathTestScene.AdvanceUntilApplied(context, operation.Receipt);
+        }
+
+        NavigationGuideRequest Complete(PathQuery query)
+        {
+            Assert.Equal(NavigationGuideStatus.Pending, context.Guides.Schedule(query, out var ticket));
+            var request = TestRequire.NotNull(ticket);
+            for (int i = 0; i < 64 && request.Status == NavigationGuideStatus.Pending; i++)
+            {
+                context.Simulate();
+                context.LateSimulate();
+            }
+            Assert.Equal(NavigationGuideStatus.Success, request.Status);
+            return request;
+        }
+
+        NavigationGuideLease AcquirePath()
+        {
+            using var ticket = Complete(path);
+            Assert.True(ticket.TryTakeGuide(out var result));
+            return TestRequire.NotNull(result);
+        }
+
+        NavigationFlowFieldLease AcquireField()
+        {
+            using var ticket = Complete(field);
+            Assert.True(ticket.TryTakeFlowField(out var result));
+            return TestRequire.NotNull(result);
+        }
+
+        Vector3d FirstHeading(NavigationFlowFieldLease lease)
+        {
+            Assert.Equal(NavigationGuideStatus.Success,
+                lease.TrySample(path.Start.Position, context.Settings.GuideSampleBudget, out var sample));
+            return sample.Heading;
+        }
+    }
+
     [Fact]
     public void AuthoredGeometryFollowsSparseEditsAcrossIndependentLayoutBoundaries()
     {

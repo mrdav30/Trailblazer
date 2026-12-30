@@ -160,7 +160,7 @@ pointy A*. Across eight balanced launches of eight waves per orientation
 and algorithm, all four Immediate medians improved by 5–6%. These
 searches still resolve actual faces.
 
-**Complete trips.** Repeat the [64-walker gate](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+**Complete trips.** Repeat the [64-walker gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
 at default weights with 128 entries. Use both modes at 0, 1 and 64
 rays for A* and 64 for Flow. Include the reversed Scheduled Flow
 orders on both gates with and without [priming](#trb-benchmark-061---scheduled-flow-recovery-waits-behind-the-first-crowd).
@@ -425,7 +425,7 @@ For repeated spatial trips with a known expensive start, [request a field
 from there first](../../site/guides/Pathing.md#starting-a-crowd-with-spatial-flow).
 It can cover a whole crowd in one build, though the first walker may
 wait longer and more walkers can then move together. Keep cold requests
-in the [R2 comparison](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2).
+in the [R2 comparison](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#before-r2).
 
 The [#065 wall](#trb-benchmark-065---repeated-solid-traversal-checks-across-a-requests)
 also shows this effect without scheduling. The same 100 Immediate
@@ -434,7 +434,7 @@ coverage before attributing the difference to per-edge costs.
 
 #### Where the frames went
 
-Repeat [R1](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+Repeat [R1](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
 on `288cf706`, after #189. Use the [64-walker gate](#reproduce-the-crowd),
 Scheduled Flow, 64 rays, default weights and countdown. Keep the 1,024
 endpoint allowance and default 256 edges, 256 nodes and 64 operations.
@@ -533,7 +533,7 @@ reduced p99 but delayed last arrival to 248 / 214. Without the extra
 request, that limit delayed last arrival to 428 / 444.
 
 Earlier runs under competing load reached 1,020 ms on a cold trip.
-Use the quieter repeat above for comparison. [R5](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
+Use the quieter repeat above for comparison. [R5](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost)
 should repeat the split with matched motion. ReleaseLean matched
 Release on all 24 replays across the four layouts with cold, prime,
 schedule, lead and both extra costs, including pose and status checksums.
@@ -853,7 +853,7 @@ Each arrow compares default and 16 slots on the original layout.
 | A*, 1 ray, frame 81 | 57 → 4 | 53 → 4 | 40 → 0 | 3,276 → 3,180 | 11 → 6 | 6.54 → 2.03 |
 | Flow, frame 17 | 64 → 4 | 61 → 4 | 26 → 1 | 2,571 → 2,764 | 0 → 0 | 7.88 → 2.13 |
 
-[Staying on Flow](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
+[Staying on Flow](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#flow-at-the-gate-after-186)
 while guided left eight attempts, six goal and three slot traces on
 frame 17, with the same 2,571 candidates. It removed opportunities to
 switch to a formation position. R2 owns that choice. In a separate

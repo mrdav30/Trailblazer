@@ -6,7 +6,7 @@ On a miss, [search independently](#what-defeated-the-shortcuts) and
 [share identical storage](#what-the-memory-saved). [C6](#c6--verify-the-payoff-and-hand-off-to-r6)
 verified the journeys and fixed teardown. Measure
 [Multi-Origin acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
-before [repair after publication](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
+before [repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
 A worker already knows the way home through a gate. A second worker
 is one unit from that route. Can it find a short way onto the route
@@ -35,11 +35,11 @@ must run. Compare both with [a single covering Flow field](../../site/guides/Pat
   starts within its proven coverage. Both require independent endpoint
   admission. [Planar routes](../../site/guides/Pathing.md#planar-scheduling-rules)
   share within eligible cohorts but have no idle payload after final release.
-- [R2's gate](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#replay-the-remaining-losses)
+- [R2's gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#replay-the-remaining-losses)
   recorded 4,509 builds and 11 hits for A*, compared with 120 builds,
   981 hits and 776 followers for Flow. The matrices differ. These counts
   motivate a matched comparison. They do not predict a general hit rate.
-- [R3](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#keep-release-on-shortcut)
+- [R3](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#keep-release-on-shortcut)
   found legal interior returns for 106 of 111 losses involving a previous
   A* guide. Even a passive five-frame hold raised aggregate lease occupancy
   by 5.2%. Several reuse strategies delayed more crowds than they helped.
@@ -109,7 +109,7 @@ capacity, not the managed heap.
 
 ### Repeat the same orders
 
-Use [the gate and wall procedure](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+Use [the gate and wall procedure](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
 with the [pins at C1](https://github.com/mrdav30/Trailblazer/blob/e02fd27251f324e327c258165fc9c854b5e6a8b4/.github/workflows/build-and-test.yml), .NET 10,
 `UseLocalLsfStack=true` and disposable observation hosts. Use the original
 gate at Z = 5, Solid radius ⅜, no transitions, 64 simplification rays
@@ -943,7 +943,7 @@ stale response and the one-slot refusal in the comparison.
 
 Give [Multi-Origin M6](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
 the covering-first and endpoint controls above. Give
-[R6](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+[R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
 its best shared rebuild, including actual departure times on both sides
 of the gate. Budget zero extra bytes for speculative repair. During
 300 idle frames the cache did no rebuild work. On demand compare against

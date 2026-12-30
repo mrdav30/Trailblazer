@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-196`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-197`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -25,6 +25,22 @@ and host contracts ahead of local tooling for ties.
 No active issues.
 
 ## Resolved Issues
+
+### TRB-Issue-196 - Publication between side-view supports
+
+**Fixed 2026-12-30 (P1).** On `48e7fe91` a grounded walker moving from
+X = 0 to 1 stopped at ¼ after a rebake. A* and Flow returned `Stale`
+then `InvalidStart` in both acquisition modes. Releasing the route lost
+the evidence that the same order had made an accepted partial step.
+
+Steering now checks the committed contact and proves a return to a
+fresh anchor. See [R6](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#recover-from-accepted-support).
+The [standalone regressions](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Admission.cs)
+also interrupt the first commit and a return already in progress. The
+[Navigator replay](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DSupportTests.Joins.cs)
+covers both directions at a grounded valley bend. Reopen if a supported
+walker loses the order again or an unsupported or deflected walker
+inherits permission to return.
 
 ### TRB-Issue-195 - A full direct ray workspace can strand a Scheduled walker
 

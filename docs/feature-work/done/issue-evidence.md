@@ -69,7 +69,7 @@ The new body routes had no successful baseline on the four sloping faces.
 ### TRB-Issue-192 - Spatial avoidance repeatedly turns away and snaps back
 
 **Reproduction.** On `ca458288` and `b7adf5ce`, run the
-[cached wall](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#three-walkers-beside-the-wall)
+[cached wall](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#three-walkers-beside-the-wall)
 with 100 actors, 64 rays, 32 Hz and no physical separation. Walker 0
 keeps targeting XZ (98, 50) across the switch to direct travel on frames
 1,034–1,045. The same overlapping neighbor (35) and zero group force
@@ -92,7 +92,7 @@ because fixed-point normalization accepts near-unit vectors. Keep the
 raw velocity sample, neighbor order, explicit weights, progress guard
 and swept checks. No previous-neighbor state or extra scan is needed.
 
-**Replay.** Use the [R5 procedure](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+**Replay.** Use the [R5 procedure](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
 with the pins at `b7adf5ce`. In a separate observation run, record each
 active center before its step. Count consecutive opposite turns each
 over 30° between nonzero XZ displacements. Count each active pair
@@ -143,8 +143,10 @@ must use the foot at successful adoption.
 Across 96 gate crowds all 6,144 arrived with no stuck retries or post
 intersections. Non-wait holds fell from 729 to 567. Last arrival across
 the matrix improved from 396 to 376. The largest delay was 34 frames
-for reversed Scheduled A* at 64 rays on Z = 5. Offset finishes
-fell from 61 to 33. Check spacing separately from steering in
+for reversed Scheduled A* at 64 rays on Z = 5. Offset approach targets
+fell from 61 to 33. [R6](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#compare-the-whole-journey-with-r1)
+checked accepted positions separately. Off-center arrivals fell from
+57 to 29. Check spacing separately from steering in
 [F1](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
 All 114 replays including controls matched positions and work counters
 across Windows and Linux in Release and ReleaseLean.
@@ -307,7 +309,7 @@ the first speed can round below its threshold. Exercise zero or one
 grace sample as well as alternating Z without progress and an explicit
 minimum of 8 while moving forward.
 
-**Whole trips.** Repeat the [R1 matrix](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
+**Whole trips.** Repeat the [R1 matrix](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#reproduce-current-trips)
 at the same source pins through last arrival. On the primed wall all
 100 initial checkouts hit cache. Later waiting fell from 23 actor-frames
 to zero and extra builds from one to zero. Walker 9 arrived on 1,527
@@ -322,7 +324,7 @@ holds from 1,006 to 729. All 32 zero-weight replays matched the baseline.
 Last arrival improved on 21 trips, tied on 61 and slipped on 14.
 Keeping group membership can
 change late offset choices. [R2 records the three largest delays and
-the alternative policies](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#late-formation-switches-after-189).
+the alternative policies](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#late-formation-switches-after-189).
 
 **Cost.** Original gate, pinned Windows x64 Release, CPU 4, tiering
 and concurrent GC off. Alternate baseline, fix, fix, baseline with

@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-072`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-073`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -37,6 +37,9 @@ Separate discovery and endpoint checks from the 1,715 expansions and
 39,024 edges to reach the first distant origin. Compare both orders,
 fixed frame percentiles and the number actually moving by 64 and 512.
 Preserve early transfer, per-order budgets and competition outcomes.
+Keep [R6’s split crowd](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-needs-rebuilding)
+as a queue control. The 32 walkers past the gate needed no graph search
+but waited until frames 13–14 for Flow and 46–48 for A* behind the others.
 
 ### TRB-Benchmark-071 - Busy crowd frames
 
@@ -60,6 +63,22 @@ frames before pursuing [registration-aware queries](feature-work-overview.md#def
 Preserve fixed-point rounding, heading, neighbor order, spacing,
 registration identity and early movement. Repeat the free-running
 trips and the separate Gravitas control.
+
+### TRB-Benchmark-072 - Large Flow fields after publication
+
+**Medium.** On `48e7fe91`, Windows x64 .NET 10 Release, the
+[R6 experiment](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#when-flow-repair-helped)
+cut a 44 × 44 gate rebuild from 17.30 to 11.29 ms and a side edit
+from 17.26 to 4.63 ms. Near the goal it added 0.62 ms. The 12 × 12 gate
+also got slower. The prototype needed the old field plus 129,928 B of
+scratch on the larger map.
+
+Repeat those edits against one shared Scheduled build. Measure the
+fraction of invalidated fields requested again before eviction. Try a
+bounded choice using only changed pages and available storage before
+spending any query credits. Count retained bytes, cancellation, first
+movement and full frame peaks. Reject different exits, weaker dependency
+checks or a failure at a budget where rebuilding succeeds.
 
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
 
@@ -293,7 +312,7 @@ Reuse current floor visibility for short spatial Solid steps. Immediate
 A* needed 89 fresh visibility queries instead of 10,592, with identical
 charges and no added storage. Whole-trip gains with default forces
 were inconclusive. Keep body sweeps and Flow passage checks. Reopen if
-repeated full sweeps dominate [route recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost).
+repeated full sweeps dominate [route recovery](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r5--verify-the-whole-journey-and-cost).
 The simplified gate hold is tracked in [#183](issue-tracker.md#trb-issue-183---a-walker-keeps-aiming-through-a-gatepost-after-a-simplification).
 
 ### TRB-Benchmark-049 - Repeated spatial direct checks
@@ -318,12 +337,15 @@ a representative crowd frame. Track repeated direct checks under #049.
 
 ### TRB-Benchmark-050 - Spatial crowd reacquisition
 
-**Promoted 2026-12-25 (P2).** [Deterministic Guide Retention and Route Recovery](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md)
-owns the next comparison. The [accepted recovery fix](done/issue-evidence.md#crowd-recovery-and-cost)
+**Promoted 2026-12-25 (P2).** The [original fix](done/issue-evidence.md#crowd-recovery-and-cost)
 raised later Immediate A* acquisitions from 35 to 50 and trip cycles
-by 3.22%. R1 separates lost shortcuts, cache hits and new searches.
-Reopen if the plan closes without accounting for the extra acquisitions,
-Flow waits or [open-floor detours](done/issue-evidence.md#open-floor-detours).
+by 3.22%. [R1](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r1--account-for-every-lost-route)
+separated lost shortcuts from displaced cursors. [The final replay](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#compare-the-whole-journey-with-r1)
+reduced waits and eliminated stuck retries across the 96 crowds.
+Keep the active guide when recovery succeeds. Rebuild on demand after
+invalidation. [#072](#trb-benchmark-072---large-flow-fields-after-publication)
+tracks large fields. Reopen #050 if repeated reacquisition returns on
+a still-valid route.
 
 ### TRB-Benchmark-046 - Separate spatial crowd density from steering cost
 

@@ -230,6 +230,12 @@ swimming, report water at the accepted pose on commit or use `RefreshSupport`
 there. Wet contact lasts through the next fixed step. Supply `canFly` for
 flight.
 
+If a map edit interrupts a grounded step, keep the order active and
+report the accepted support point on that frame. The session releases
+the stale guide and can [return to a newly checked anchor](Navigator.md#side-view-navigator2d)
+before continuing. A new Solid order between anchors can fail with
+`InvalidStart`.
+
 If a platform will move a side-view rider, pass `carried: true` to `Simulate`.
 Supply the platform travel yourself. A live static floor route loses its source
 when carried. A queued request can still return through a validated connector.

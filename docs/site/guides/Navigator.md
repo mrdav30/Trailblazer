@@ -1052,9 +1052,16 @@ contact a footprint owned by one of the route's two support cells. A rounded
 step that fails the proof releases guidance and reports the proof status.
 
 A graph publication or raw world change invalidates the guide before any cursor
-advance. Ordinary reacquisition starts at an accepted canonical support anchor.
-After population or posture replacement, a fresh support witness can also
-identify an anchor for a bounded return connector.
+advance. At a support anchor the same order can start again there. If the
+walker was partway through a grounded step, at a grounded valley bend or
+returning to an anchor, keep reporting the actual contact point. Steering
+can use it to find a support on the new map and check a short return to
+its anchor. That can mean walking back a little before continuing.
+
+A deflection or lost support on the interrupted frame rules out this
+return. An airborne bend supplies no ground contact. New Solid orders
+still start at an exact anchor. After population or posture replacement,
+a fresh support witness can also identify an anchor for a bounded return.
 
 ### Replacing a planar profile
 

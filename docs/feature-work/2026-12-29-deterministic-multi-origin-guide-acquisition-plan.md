@@ -1,6 +1,8 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Next after [cache verification](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6).**
+**M2 complete. Awaiting alignment before M3.** Follows
+[cache verification](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6).
+
 Can a host send 100 walkers around a wall in actor order and pay for
 one reverse Flow search, even when the nearest walker asks first?
 Start with compatible Scheduled requests. Keep one order and one
@@ -42,86 +44,84 @@ Increasing everyone's margin also increases everyone's requirement.
 
 ## M1 — Account for the work and the wait
 
-Repeat [the 1,000-order line](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#a-thousand-orders)
-as an admission control. With one build and 999 followers, the last
-Scheduled result took 2,015 frames at one endpoint candidate per frame
-and 79 at 1,024. Both counts repeated on a warm cache. Hold search work
-constant while varying that allowance. Then track individual departures
-and peak frame time on the moving crowd. Report the cost of synchronized
-starts separately from the time spent building a field.
+On `8213edac` the scheduler already sees all 100 wall orders together.
+In reverse order it built 31 fields. A single covering search could avoid
+**96.7% of the edge work**. The [measurements](#m1-measurements) also
+show two costs that remain even with one search.
 
-1. Repeat [the serial wall and gate](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall)
-   on the starting revision. Then schedule the same queries together
-   before the first fixed step. Separate serial pumping from a real
-   cohort. Report configured ticket, lease, cache and frame limits.
-   Compare both orders, a fixed permutation, repeated origins, a known
-   covering request first, and unrelated destinations. Use cold, partly
-   covered and warm worlds. Include one caller as the overhead control.
-2. Trace each request from submission to first sample. Record cohort
-   boundaries, admission attempts, cache hits, builds, settled states,
-   repeated edge work, first excluded cost, coverage misses, publication
-   and transfer frames. Separate endpoint proof, integration, payload
-   copying and waits behind unrelated work. Use existing
-   [diagnostics](../../src/Trailblazer/Pathing/Search/NavigationAcquisitionDiagnostics.cs)
-   and disposable probes. Time separately with tracing off.
-3. Repeat [both gate openings](done/benchmark-signal-evidence.md#where-the-frames-went)
-   through standalone steering and Navigators, grouped and ungrouped.
-   Count direct starters, moved origins, first committed motion and later
-   recovery waits. Include a changed target while tickets are pending.
-
-**Review before M2.** Identify how much repeated work is visible within
-one frozen cohort. Estimate the best possible savings from one integration
-using the measured covering build. Separate opportunities that require the
-host to supply several origins together.
+- **Repeated admission.** The same ticket proved its endpoints up to
+  31 times. A separate limit remained even with a warm covering field.
+  At one endpoint candidate per frame, 1,000 identical orders took
+  2,015 frames to complete.
+- **Crowd movement.** On both reversed grouped gates, priming delayed
+  the first departure by six or seven frames and brought the last
+  arrival forward by 154 or 186 frames. Total CPU cycles rose.
+  Both primed Navigator crowds peaked after the last departure.
 
 ## M2 — Continue one spatial Flow search
 
-Start with two origins on a weighted corridor. Put the cheaper one first,
-then reverse them. Compare today's rebuild with keeping the
-[reverse search](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
-alive at the first valid cutoff. Try admitting the remaining origins
-up front versus admitting them as each cutoff is reached. Keep cache
-hits and already covered followers as controls. Measure the admission
-delay before the first search, including a cohort of duplicate starts.
+The [combined trial](#m2-measurements) delivered the first result on
+the same frame in every Scheduled Flow wave from M1. At the reversed
+wall the last walker got a usable lease on frame 6,394 instead of
+37,021. Repeated publication now consumes 99% of the node credits there.
 
-- Keep the finite submission horizon, FIFO boundaries and oldest-first
-  ownership. Never sort actors by distance or look past an incompatible
-  request. Match the [full resolved key](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadKey.cs)
-  on one current graph. Prove each start, medium and destination. Keep
-  private endpoint dependencies out of shared coverage.
-- Track outstanding origins by admitted state in bounded storage. Compare
-  lookup cost with scanning at each cutoff. Avoid a pass over every
-  walker per expanded node. Stop when all live eligible requests have
-  answers or the applicable work limit is reached. Include duplicates,
-  cancellation and an unreachable origin that would drain the frontier.
-- Reuse the [coverage rule](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs).
-  A settled origin at cost 4 with margin ½ fits before excluded cost 5.
-  Margin 1 requires the entire cost-5 layer. Check addition overflow,
-  equal-cost ties, weighted gaps, transitions and exhausted frontiers.
-  A missing origin in a partial field cannot prove `NoPath`.
-- Meter actual work once against shared frame allowances. Account for
-  each query's own admissible work, including proof, reconstruction and
-  publication. Compare with independent cold requests and existing warm
-  checkout rules. Never pool budgets, refill a failed query or spend the
-  leader's remaining credits on another origin. Test exact and one-below
-  limits. A distant origin hitting `BudgetExceeded` or `CostOverflow`
-  must leave a nearer success deliverable.
+**Recommendation for review.** Start the oldest request immediately
+after freezing the cohort. Publish its ordinary immutable result and
+serve covered followers in order. Keep two things privately until the
+next eligible build.
 
-**Decision.** Show which state can survive the first cutoff and how to
-retain a publishable answer if further work fails. Keep ordinary acquisition
-where continuation cannot preserve those guarantees. The current
-[contract](../site/guides/Pathing.md#ordering-capacity-and-latency) explicitly
-limits the original build to its own request. Review any proposed change
-to that contract or to observable completion order before adopting it.
+- **Per pending ticket**, keep successful admission evidence after a
+  coverage miss. Include both resolved endpoints, medium, policy, original
+  dependency order, world evidence and actual admission charges. Recheck
+  ownership and currency. Certify against each new payload and pay for
+  any separate proof as today. Each ticket still proves its own start.
+- **Per search workspace**, keep the heap, slot index, records, settled
+  order, reverse traversal evidence and cumulative integration charges.
+  Stop [after a complete cost layer](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs),
+  before counting transitions. Finalize the current answer independently.
+  Keep the frontier private. The old lease must need none of this storage.
+
+The next oldest uncovered request still tries ordinary checkout and
+reservation. On a miss, resume only inside that frozen cohort on the same
+graph, world sequence, intact workspace and [full resolved key](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadKey.cs).
+Repeat component checks. If the start already settled, compute its own
+inclusive margin immediately. Otherwise let the search reach it. A missing
+start in a partial field proves nothing. Keep ordinary acquisition when
+reuse cannot be proved, including when [#066](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
+has repurposed settled slots. A cache hit alone supplies no frontier.
+
+**Keep two accounts.** Charge physical frame work once, including copying
+evidence. A promoted builder must afford its own admission, the entire
+integration through its cutoff and its own finalization. Exclude earlier
+publications and other starts' charges. Covered followers keep checkout
+rules. Never reset a failed budget. Preserve first-touch dependency order
+before certification capture or sorting can change lookup costs. Merge
+only search evidence into the next builder's private admission evidence.
+
+This is a feasibility result. No runtime or host contract changed.
+The [current scheduler](../site/guides/Pathing.md#ordering-capacity-and-latency)
+repeats endpoint admission after a follower coverage miss. A Navigator's
+direct check stays complete. Review retained state, capacity and any
+change in delivery order before adopting the new design.
 
 ## M3 — Let ready walkers leave safely
 
-Compare waiting for one final immutable field with publishing a completed
-prefix while continuing privately. Also try a bounded number of publication
-points if copying every cost layer repeats the original work. Measure
-first movement, simultaneous starts, bytes copied, peak retained bytes
-and time holding the scheduler lock. Include one near walker ahead of
-many distant ones and the reverse.
+**Early delivery is required.** Keep M2's first publication and ordered
+fan-out. Test one final field for the survivors against M2's publication
+at every oldest uncovered cutoff. Also try bounded intermediate releases
+where waiting for the final field delays useful movement. Use final-only
+as a cost control. Preserve each survivor's individually affordable cutoff
+before advancing past it. Never bill a nearer walker for the farthest
+one. If a later request is cancelled, unreachable, over budget or out
+of capacity, earlier answers must still be publishable.
+
+Start with the [existing state lookup](#find-outstanding-origins).
+Keep a monotone cursor over live tickets for a final pass. Test a
+separate index only if frequent intermediate releases justify it.
+Measure first movement, simultaneous starts, bytes copied, peak retained
+bytes and scheduler lock time. Include one near walker ahead of many
+distant ones and the reverse. Replay the [moving gates](#when-earlier-guidance-changes-travel)
+before choosing a cadence.
 
 - Never expose a growing field. Sample an early lease before and after
   expansion, move off its route and try to rejoin. Check selected edges,
@@ -139,9 +139,11 @@ many distant ones and the reverse.
   integration and transfer. Verify exactly-once handoff, stale rejection,
   independent action completion, reset, disposal and cold restore.
 
-Keep progressive publication only if earlier useful movement justifies
-the extra work and storage. Reject any design that strands a successful
-near request behind an invalid, cancelled or unreachable peer.
+Prove that the new state fits before retaining it. Bound evidence copies
+and release graph references on cancellation, reset, workspace reuse
+and cohort teardown. Verify mixed Solid / Gas / Liquid target seeding,
+goal regions and publication races before broadening the tested scope.
+If independent early results cannot fit, use ordinary acquisition.
 
 ## M4 — Decide what a host needs to submit
 
@@ -205,3 +207,409 @@ the accepted behavior, remaining differences, upgrade implications and
 host examples in the owning guides. Remove unsuccessful prototypes.
 Give R6 the measured shared rebuild after publication and formation
 placement the cost of shared goals versus distinct destinations.
+
+## M1 measurements
+
+### Separate readiness from movement
+
+Repeat [C6's line](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#a-thousand-orders)
+with 1,000 identical Scheduled orders from X = 1 to 11. Hold results
+until all are ready, sample or read the first step, release and repeat.
+Allow 1,024 tickets, 16 MiB of descriptors and 1,024 leases. Use one
+workspace, 128 entries, 64 queue operations and the default frame limits
+apart from the column varied below. Frames start at one. These are
+ticket completion ranks, before any actor moves.
+
+| Endpoint candidates per frame | First | 500th | 950th | Last | Most ready in one frame |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 17 | 1,015 | 1,915 | 2,015 | 1 |
+| 8 | 16 | 140 | 253 | 265 | 4 |
+| 16 | 16 | 78 | 134 | 141 | 9 |
+| 31 | 16 | 48 | 77 | 81 | 16 |
+| 32, 33, 40, 64, 128, 1,024 | 16 | 47 | 76 | 79 | 16 |
+
+Cold A* expanded 11 nodes and evaluated 63 edges. Flow needed 21 and
+171. Both built once with 999 followers. Warm waves hit once with no
+expansions. All four runs had the same readiness distribution at each
+allowance. A single request took two frames at one candidate and one
+frame at two or more.
+
+The first 15 frames went to scanning the queue. The first endpoint
+check ran on frame 16. Every wave used 2,000 candidates. Even with ample
+candidates, 1,000 queue inspections, a boundary check and at least four
+operations per ticket (activate, admit, search and publish) require
+at least 79 frames. At 1,024 candidates, raising only operations to
+128 / 256 / 1,024 gave 40 / 20 / 5 frames and peaks of 32 / 64 / 256
+ready at once. Cleanup can continue after readiness.
+
+The crossover depends on the inputs. C6's fractional starts needed
+2,992 candidates. Flow still built once but took 110 frames at 32
+candidates and 79 at 64. A* built 1,000 times. Disjoint orders also
+built 1,000 times per wave for each algorithm. Keep these controls
+when measuring any new per-origin bookkeeping.
+
+### Count repeated work within a cohort
+
+Repeat [the gate and wall](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#replay-the-gate-and-wall)
+with 64 and 100 callers respectively. Run Immediate serially, pump
+one Scheduled ticket to completion at a time, then submit the entire
+wave before the first step. Use public graph queries without a direct
+travel check. After `Simulate`, take ready tickets in submission order,
+sample once at the origin, dispose and call `LateSimulate`. Record the
+first sample on that frame. Immediate callers sample on return.
+
+Keep C6's budgets, 64 rays, one workspace and 128 cache entries.
+Serial uses eight tickets, 64 KiB of descriptors and eight active
+leases. Give waves 128 tickets, 16 MiB and 128 leases. Start with one
+endpoint candidate, 8,192 lookups, 256 nodes, 256 edges, 64 connection
+legs and 64 operations per frame. Repeat waves at 1,024 candidates.
+Cross the ten order patterns below with cold, partial and covering
+cache states in the three modes plus the higher wave allowance. Add the
+A* and zero-ray controls. All 252 cases completed (16,668 orders).
+
+| Cold Flow order | Builds, all three modes | Wave follower misses | Serial Scheduled last | Wave first / median / last | Wave last at 1,024 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gate, actor order | 2 | 1 | 171 | 24 / 86 / 173 | 49 |
+| Gate, reversed | 8 | 126 | 281 | 18 / 244 / 527 | 168 |
+| Gate, covering first | 1 | 0 | 150 | 25 / 87 / 150 | 27 |
+| Wall, actor order | 1 | 0 | 1,279 | 1,082 / 1,180 / 1,279 | 1,087 |
+| Wall, reversed | 31 | 1,500 | 34,050 | 1,020 / 19,667 / 37,021 | 33,950 |
+| Wall, covering first | 1 | 0 | 1,279 | 1,082 / 1,180 / 1,279 | 1,087 |
+
+Move only (1, 9) at the gate or (2, 2) at the wall to the front of the
+reversed list. This uses hindsight. The first sample costs another seven
+or 62 frames. A single covering caller took 24 or 1,081 frames.
+Also run one near caller at the partial primer origin below. Repeating
+the covering origin for the entire wave matched covering-first results.
+The permutation `37 × i mod count` also started at index zero and
+matched actor order on builds and last frames at one candidate.
+
+Each cold reversed wave formed **one** frozen cohort. Every earlier
+cutoff matched the corresponding prefix signature in the last build.
+Hash ordered X/Z, whole integration cost and cumulative edge count at
+each settlement. These checks compare search work on the two flat maps.
+The first excluded cost advanced from 13 to 20 at the gate and from
+205 to 235 at the wall, by one per build. The following estimates use
+the observed covering build once. They exclude the overhead of tracking
+additional origins and publishing intermediate answers.
+
+| Reversed → covering first | Gate | Wall |
+| --- | ---: | ---: |
+| Settled states | 1,674 → 244 | 299,925 → 9,895 |
+| Evaluated edges | 35,793 → 5,168 | 7,049,028 → 232,278 |
+| Admission attempts | 190 → 64 | 1,600 → 100 |
+| Endpoint candidates | 380 → 128 | 3,200 → 200 |
+| Frame node credits | 8,201 → 976 | 1,490,315 → 39,580 |
+
+The [diagnostics](../../src/Trailblazer/Pathing/Search/NavigationAcquisitionDiagnostics.cs)
+count a completed attempt even when an uncovered follower stays pending.
+A wall ticket went through admission **31 times**. The scheduler checked
+both endpoints on each attempt. Serial requests missed no shared
+checkouts because they had no peers. This explains why batching the
+same searches can take longer.
+
+Node credits include workspace clearing and three further passes per
+settled state for transition counting, replay and payload construction.
+In the covering wall run, admission started on frame 2, search on 3,
+transition counting on 910, row copying on 987 and sorting on 1,025.
+The field published and the first caller sampled on 1,082. Stage
+boundaries can share a frame. All 44 detailed traces matched the clean
+runs on sample hashes and work charges. Every Scheduled success transferred on
+its publication frame.
+
+### Try to break sharing
+
+- Prime a partial field synchronously from (8, 5) or (26, 8) and
+  dispose it. In reverse order the gate still built eight fields. The
+  wall hit once and built 30 more, with all 1,500 follower misses.
+  Priming the covering origin instead gave zero builds and 63 / 99
+  followers. Last samples took 129 / 201 frames, or 6 / 8 at 1,024
+  candidates. These counts exclude priming.
+- Alternate the near and covering starts, near first. Two builds
+  caused 32 / 50 misses. Even with the near field cached those misses
+  repeated. Identical starts still need independent results.
+- Change only the middle reversed order's target by −1 X. The gate
+  split into 32 / 1 / 31 tickets. The unrelated order first ran on
+  frame 358 and finished on 369. The wall split 50 / 1 / 49 and that
+  order waited until 30,760, finishing on 31,830. Alternating the two
+  targets eliminated fan-out entirely. Preserve both FIFO boundaries
+  and later cache reuse.
+- Ordinary A* repeated C6's 64 / 100 builds and 22,240 / 3,067,262
+  edges in all three modes. At zero gate rays it used 8,721 edges.
+  Flow still used 10,216. Immediate calls returned before any future
+  origin was observable. Combining those orders would need advance
+  knowledge from the host.
+
+### Measure the whole trip
+
+Repeat [#061](done/benchmark-signal-evidence.md#where-the-frames-went) on
+both openings at 32 Hz, 64 walkers, 64 rays, default local forces,
+Fast at four units/s, zero gravity, accepted motion and no contact solver.
+Compare standalone spatial steering plus motor with the same two
+Navigator modules. Use 64 tickets, 1 MiB of descriptors, eight query
+workspaces, 128 Flow entries / 32 MiB, 128 active leases / 96 MiB and
+1,024 endpoint candidates. Other frame limits match the direct probe.
+Check every accepted segment against both posts.
+
+**Prime** schedules one extra public Flow ticket from (1, 9) at Z = 5
+or (1, 2) at Z = 6 before submitting any actors. Allow 65 tickets and
+include that work. It gets its own turn ahead of the Navigator cohort.
+Actors still try direct travel first. Eight started directly at Z = 5
+and one at Z = 6, leaving 56 or 63 initial graph requests. This is why
+the reversed gate above had 126 follower misses and the walkers had 120.
+
+| Opening and order | Builds / misses | First motion, earliest / median / latest | Peak starts in 1 / 4 frames | Later waits, grouped / ungrouped | Last arrival, grouped / ungrouped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 forward | 2 / 1 | 25 / 27 / 53 | 16 / 48 | 228 / 81 | 221 / 215 |
+| 5 forward, prime | 1 / 0 | 25 / 27 / 30 | 15 / 47 | 189 / 63 | 195 / 229 |
+| 5 reversed | 8 / 120 | 19 / 42.5 / 171 | 13 / 25 | 2,896 / 1,650 | 362 / 350 |
+| 5 reversed, prime | 1 / 0 | 25 / 27 / 30 | 14 / 48 | 168 / 108 | 208 / 229 |
+| 6 forward | 1 / 0 | 26 / 28 / 31 | 13 / 45 | 6 / 3 | 183 / 227 |
+| 6 forward, prime | 1 / 0 | 25 / 27 / 30 | 11 / 44 | 6 / 6 | 180 / 217 |
+| 6 reversed | 9 / 172 | 18 / 69 / 188 | 6 / 17 | 212 / 154 | 376 / 369 |
+| 6 reversed, prime | 1 / 0 | 25 / 27 / 30 | 12 / 44 | 6 / 6 | 190 / 233 |
+
+The last two columns compare the same crowd with and without a group.
+Count the first nonzero committed step per walker. Later waits are
+actor-frames awaiting guidance after first obtaining a guide or direct
+leg. At Z = 5 reversed, priming increased grouped wait episodes from
+37 to 56 but shortened the longest from 136 frames to three. At the same
+gate in forward ungrouped travel, last arrival slipped by 14 frames.
+
+On separate unprimed trips, push everyone +⅛ X on frame 4 or change the
+target from (16, 5) to (16, 6) before frame 5. All 64 original checkouts
+in each push case saw moved feet. Exclude the push from first motion.
+Each retarget cancelled all 64 pending tickets and submitted 64 replacements.
+The reversed Z = 6 grouped retarget took 2,517 later waiting frames
+and finished on 388. Across 32 paired scenarios, standalone and Navigator
+matched on departure histograms, XZ trajectory hashes, waits, counters
+and arrival frames. All 4,096 walkers arrived without stuck retries.
+
+### Separate search cost from crowd work
+
+On Windows x64 .NET 10 Release use `UseLocalLsfStack=true` and the
+[CI pins](../../.github/workflows/build-and-test.yml) at `8213edac`
+(Chronicler `9cf9296f`, FixedMathSharp `f038d792`, SwiftCollections
+`a2e6b27f`, GridForge `7efa4337`, Gravitas `8948e50b`).
+Use disposable hosts and separate traces from timing. Record cohort
+membership, activation, admission, field cutoff, copying, publication,
+transfer and first sample. Compare against unmodified binaries using
+the scheduler counters and raw costs and targets. For timing, disable
+tiering and concurrent GC. Pin the direct host to logical CPU 2 and the
+moving host to 4. Warm each scenario once per launch. Reverse the initial
+order on the second launch and alternate order within launches.
+
+For the direct timing subset, take four measured passes per case from
+submission through polling, sample and disposal. Median million thread cycles for
+reversed → covering first at one candidate were **57.9 → 10.0** at
+the gate and **11,443 → 401** at the wall in one Scheduled wave.
+The serial Scheduled wall took 11,266 → 395 and Immediate 10,968 → 372.
+One Scheduled covering request alone took 371. Absolute wall frame
+maxima were noisy (7–92 ms reversed). Use work counts for repeatability.
+
+For ordinary and primed trips take six passes per case. Include the
+primer when present and submission in trip totals. Split each fixed frame into context simulation
+(including primer collection), all actor prepares and commits, and late
+simulation. Use the median of each run's nearest-rank frame p99 and max.
+Times below are milliseconds on reversed Navigator trips.
+
+| Opening | Primer | Context total | Actor total | Trip total | Busiest departure frame | Frame p99 / max |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 5 grouped | No | 23.8 | 229.2 | 253.6 | 1.28 | 1.79 / 1.91 |
+| 5 grouped | Yes | 9.5 | 277.6 | 287.3 | 1.70 | 2.87 / 3.66 |
+| 6 grouped | No | 24.8 | 199.5 | 224.2 | 1.04 | 1.36 / 1.65 |
+| 6 grouped | Yes | 7.0 | 251.4 | 258.5 | 1.07 | 2.48 / 2.67 |
+| 5 ungrouped | No | 23.7 | 127.7 | 151.4 | 0.74 | 1.01 / 1.34 |
+| 5 ungrouped | Yes | 8.6 | 122.2 | 130.8 | 0.96 | 1.44 / 1.56 |
+| 6 ungrouped | No | 24.1 | 128.2 | 152.2 | 0.87 | 0.90 / 0.94 |
+| 6 ungrouped | Yes | 6.9 | 127.2 | 134.3 | 0.82 | 1.23 / 1.34 |
+
+Priming raised peak simultaneous movement from 52 / 51 to 64 in the
+two reversed grouped cases. Every primed grouped Navigator run
+peaked **after** its final departure. At Z = 5 it peaked on frame 57
+in five of six runs. Standalone grouped p99 also rose, from 1.67 to
+2.69 ms and 1.25 to 2.23 ms. Median grouped Navigator trip cycles rose
+from 906 to 1,028 million and from 805 to 922 million. The actors
+followed different trajectories. Measure acquisition and whole-trip
+changes separately when comparing M2 with this baseline.
+
+### Vary the pace without changing the scheduler
+
+On the two reversed grouped gates, change only the endpoint allowance.
+The pairs below are Z = 5 / Z = 6. Each primed trip still built one
+field. All start and arrival frames repeated between hosts.
+
+| Candidates | Last first motion, primed | Last arrival, primed | Last arrival, unprimed |
+| ---: | ---: | ---: | ---: |
+| 1 | 251 / 279 | 860 / 484 | 1,271 / 1,283 |
+| 4 | 80 / 87 | 329 / 260 | 555 / 577 |
+| 8 | 52 / 56 | 212 / 211 | 420 / 468 |
+| 16 | 38 / 40 | 196 / 200 | 389 / 416 |
+| 32 | 31 / 32 | 181 / 194 | 368 / 388 |
+| 1,024 | 30 / 30 | 208 / 190 | 362 / 376 |
+
+The initial 1,024-frame observation window missed late arrivals at
+one candidate. Extending it to 8,192 confirmed completion. At Z = 5
+even the primed case accumulated 14,947 later waiting frames at one
+candidate. Lowering this shared limit also slows recovery.
+
+At eight candidates the first Z = 5 timing series had p99 outliers up
+to 19.2 ms. Repeat the four higher allowances in opposite orders with
+four primed passes per launch. Median p99 was 2.41 / 2.23 ms at eight,
+2.60 / 2.28 at 16, 3.09 / 2.93 at 32 and 2.88 / 2.54 at 1,024.
+One repeat at 32 still hit 18.5 ms at Z = 6. Keep 16 as a pacing
+control. The two openings favor different arrival schedules and the
+timing spread rules out a universal tuning claim.
+
+## M2 measurements
+
+### Separate admission from integration
+
+Use [M1's direct waves](#count-repeated-work-within-a-cohort) on
+`8213edac` and the same pinned sibling sources. In disposable Release
+copies, change only spatial Scheduled Flow. Freeze and visit the same
+tickets. Keep ordinary reservation, checkout, publication, sampling and
+release at **every** original cutoff. Try retaining admission after a
+follower miss, resuming integration on the next build, then both. The
+last row also retains both but admits everyone before searching.
+
+| Reversed cold wave | Gate at 1 candidate, first / 32nd / last | Wall at 1 candidate, first / 50th / last | Last at 1,024 candidates, gate / wall |
+| --- | ---: | ---: | ---: |
+| Existing scheduler | 18 / 229 / 527 | 1,020 / 19,655 / 37,021 | 168 / 33,950 |
+| Admission only | 18 / 162 / 290 | 1,020 / 17,462 / 34,142 | 168 / 33,950 |
+| Continuation only | 18 / 215 / 406 | 1,020 / 5,989 / 9,273 | 47 / 6,202 |
+| Both, oldest first | **18 / 148 / 169** | **1,020 / 3,796 / 6,394** | **47 / 6,202** |
+| Both, everyone up front | 144 / 153 / 174 | 1,218 / 3,803 / 6,401 | 49 / 6,205 |
+
+At one endpoint candidate per frame, the first node work moved from
+frame 3 to 129 / 201 with up-front admission. Even a warm gate delayed
+its first sample from 3 to 129. On [1,000 identical tickets](#separate-readiness-from-movement),
+both cold and warm, oldest first preserved frames 17–2,015. Up front
+gave 2,015–2,077. At 1,024 candidates the ranges were 16–79 and 47–110.
+An early version of that control leaked admission graph leases and failed
+the second wave. Disposing each resolved query immediately after copying
+its evidence fixed the repeat.
+
+**Both, oldest first** matched M1's first sample in all 121 Scheduled
+Flow waves. Of 7,960 samples, 1,421 came earlier and 6,539 tied. No pair
+reversed strict readiness order. Compared whole integration cost and
+raw first target X/Z. These flat maps do not test fractional cost ties.
+Every ticket still needed independent checkout. At one candidate the
+peak number ready together rose from one to five at the gate and three
+at the wall.
+
+| Work at one candidate, existing → both | Gate | Wall |
+| --- | ---: | ---: |
+| Endpoint candidates | 380 → 128 | 3,200 → 200 |
+| Settled states | 1,674 → 244 | 299,925 → 9,895 |
+| Evaluated edges | 35,793 → 5,168 | 7,049,028 → 232,278 |
+| Frame node credits | 8,201 → 5,266 | 1,490,315 → 909,670 |
+| Frame lookups including restores | 45,272 → 44,803 | 14,246,295 → 14,244,975 |
+| Median thread cycles, millions | 59.4 → 14.1 | 11,762 → 1,367 |
+| Allocated bytes per wave | 163,208 → 191,488 | 22,867,928 → 22,940,952 |
+
+**One search still paid for eight or 31 publications.** The wall spent
+899,775 node credits on three finalization passes over 299,925 rows.
+A covering start first took 1,279 frames, 39,580 node credits and about
+416 million cycles on the baseline. It delayed the first sample by
+62 frames. Test fewer publications before tuning individual lookups.
+
+Windows .NET 10 x64, tiering and concurrent GC off. Time from submission
+through the last late step without tracing. Pin to logical CPU 2, warm
+once per launch and reverse launch and case order for four observations
+per variant. The prototype allocated ticket records, dependency arrays
+and a second dependency workspace. The warm gate hit took 2.54 vs 2.55
+million cycles and 23,072 vs 23,584 B. Treat timings as directional.
+These disposable single-world trials did not enforce a retained-byte
+limit on the new state or slice every capture. They establish feasibility,
+not a production capacity or latency guarantee.
+
+### Prove each caller can afford its answer
+
+Use a Solid corridor X = 0…10, destination 0, a unit toll at X = 2,
+radius ¼, height 1. Schedule X = 3 then 8. Costs are 4 and 9. The
+combined trial delivered on frames 2 and 4 instead of 2 and 6, with
+9 expansions and 65 edges instead of 13 and 90. Far first gave 2 and
+4 in both. In the combined near-first run 106 new query lookups plus
+four frame credits for restoring evidence gave 110 physical lookups.
+The far builder still needed its full 9 nodes, 65 edges and 79 lookups.
+One below any limit failed only that builder. Shifting its start by
+¼ cell raised the lookup requirement to 80. Shifting only the near
+start left it at 79.
+
+- **Inclusive margin.** Add a branch beside X = 3. Margin ½ or one
+  raw unit below 1 stopped at four states. Margin 1 settled both cost-5
+  ties. On the line, a second start already settled at cost 5 still
+  needed cost 6 with margin 1. Check [coverage](../../src/Trailblazer/Pathing/Search/Flow/Payloads/NavigationFlowFieldPayloadCache.Coverage.cs)
+  before waiting for another heap pop.
+- **Failure after delivery.** With transitions enabled, a disconnected
+  X = 12 required draining all 11 reachable states for `NoPath`.
+  A high toll at X = 6 overflowed during continuation. A separate
+  oversized margin overflowed at checkout on a complete field. All
+  preserved the earlier success. With the disconnected start first,
+  draining the frontier left a complete cached field for the near
+  walker. Replacing X = 6 with an action from 7 to 5 allowed completion
+  and a next sample toward 4.
+- **Dependency order.** Extend the line to X = 200. Start at 3, 65 and
+  128. The leases carried pages 0, then 0–1, then 0–2. Frames 2 / 10 / 18
+  became 2 / 7 / 10. The last needed 2,968 lookups, or 2,969 with
+  its own quarter-cell shift. Capture the original page order before
+  sorting a private proof, even if the set of pages would be identical.
+
+Each of the three oldest-first variants matched the baseline outcomes in
+349 corridor cases and 940 multi-page cases. Compare status, cost, sample,
+action completion where present and page IDs in the second suite. Vary
+order, warm starts, duplicates, exact and one-below work limits. Include
+small slices and cancellation in the first suite. Check single transfer
+and drain. A result delivered earlier can beat a later cancellation.
+These cases do not establish equivalence for every cancellation frame.
+
+### Find outstanding origins
+
+Replay the 39 reversed cutoffs with real state keys, whole costs and
+zero margin. Mask a complete workspace by settled cost. Its hash table
+can be denser than a live prefix. A stable scan of live tickets at each
+cutoff took 190 / 1,600 probes and 280 / 424 B at the gate / wall.
+Indexing unresolved states after the first pass with a `SwiftDictionary`
+sized for twice the ticket count and duplicate links cost 3,472 / 6,688 B.
+Median classification times were 1.88 / 14.35 µs for
+scanning and 2.15 / 7.26 µs for indexing. Skip every third ticket and
+the wall times nearly tied. On a synthetic line with 1,000 starts in
+ascending cost order, one per layer, the scan grew to 500,500 probes.
+Indexing cut the time from 4,233 µs to 40 µs.
+
+With only a first and a final publication, scan once, then check each
+survivor once in FIFO order. Pause at the first uncovered origin and
+continue until it qualifies. This took 104 / 199 probes and 0.94 / 1.81 µs
+in the model. It defers intermediate answers. These eight warmed batches
+on CPU 4 measured classification alone, excluding admission, expansion
+and delivery. Compare actual publication schedules in M3.
+
+### When earlier guidance changes travel
+
+Repeat [M1's 64 trips](#measure-the-whole-trip) with both changes.
+All 4,096 walkers arrived. No segment crossed a post and no stuck retry
+fired. Position hashes repeated and agreed between standalone steering
+and Navigator. First motion per crowd stayed fixed. The last walker
+started earlier in 36 trips and tied in 28. Last arrival improved in
+30, tied in 28 and slipped in six.
+
+| Reversed grouped Navigator | First / last start | Last arrival | Later waiting frames | Trip cycles, millions | Frame p99, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Z = 5 | 19 / 171 → 19 / 50 | 362 → 225 | 2,896 → 241 | 938 → 917 | 3.50 → 2.80 |
+| Z = 6 | 18 / 188 → 18 / 54 | 376 → 215 | 212 → 23 | 843 → 877 | 2.93 → 3.40 |
+
+Six timed trips per variant across two opposite-order launches on CPU 4.
+Median allocations rose by 118,872 / 111,480 B. At Z = 6 the slowest
+frames were dominated by actor work. Combined p99 varied from 2.39 to
+14.11 ms. Do not infer smoother frames from faster acquisition.
+
+All six later finishes came from the forward, ungrouped Z = 5 gate in
+both hosts. The ordinary order slipped 14 frames, the push three and
+the retarget five. Only the last departure changed in the ordinary run.
+The walker from (1, 9) started on 33 instead of 53, waited on frames
+97–99 and 132–134 and travelled about 22.41 units instead of 20.11.
+It reached the gate centerline on 167 instead of 156 and arrived on
+229 instead of 215. With local forces off it followed a 19-unit route
+in both and improved from 205 to 185. Keep this travel control alongside
+the reversed gates. Leave local behavior and host pacing unchanged.

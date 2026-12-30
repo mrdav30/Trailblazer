@@ -29,9 +29,11 @@ individual endpoint checks. Measure startup with
 in place.
 
 1. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
-   — Test whether one reverse Flow search can serve a crowd in actor
-   order. Measure when walkers can leave and how much each frame costs.
-   Keep movement groups optional.
+   — [M2](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m2-measurements)
+   reused one reverse search across 31 wall publications. Review retaining
+   each ticket's admission evidence alongside that search. M3 must keep
+   early delivery while testing fewer publications, bounded storage and
+   the effects on moving crowds. Keep movement groups optional.
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with the
    best verified shared rebuild on the new graph.

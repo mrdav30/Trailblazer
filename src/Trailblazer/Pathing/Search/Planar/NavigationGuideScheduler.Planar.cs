@@ -22,18 +22,20 @@ internal sealed partial class NavigationGuideScheduler
         _flowReuseDisabled || _planarContinuation?.GraphVersion == 0 ? null : _planarContinuation;
 
     internal NavigationGuideStatus SchedulePlanar(in NavigationPlanarRouteRequest query, PathAlgorithm algorithm,
-        out NavigationGuideRequest? request, in NavigationAgentProfile2D sideViewProfile = default)
+        out NavigationGuideRequest? request, in NavigationAgentProfile2D sideViewProfile,
+        ref NavigationAdmissionAttempt attempt)
     {
         request = null;
         long bytes = query.GetLogicalRetainedBytes(sideViewProfile);
         lock (_sync)
         {
             ChronicleGuard.ThrowIfDisposed(_closed, nameof(TrailblazerWorldContext));
-            if (!HasRequestCapacity(bytes))
+            if (!TryAdmit(bytes, ref attempt))
                 return NavigationGuideStatus.CapacityExceeded;
             NavigationGuideRequest candidate = sideViewProfile.Mode == NavigationMode2D.SideView
                 ? new NavigationSideViewGuideRequest(this, algorithm, query, sideViewProfile)
                 : new NavigationTopDownGuideRequest(this, algorithm, query);
+            candidate.IsSteering = attempt.Steering;
             Enqueue(candidate, bytes);
             request = candidate;
             return NavigationGuideStatus.Pending;
@@ -68,7 +70,7 @@ internal sealed partial class NavigationGuideScheduler
         if (skipped)
             DeferPlanar(request);
         else if (_planarWork == null)
-            Complete(request, NavigationGuideStatus.CapacityExceeded);
+            RejectGraphAdmission(request, NavigationGuideStatus.CapacityExceeded);
         else
             SetPhase(NavigationGuideRequestPhase.Admission);
     }
@@ -149,7 +151,8 @@ internal sealed partial class NavigationGuideScheduler
         if (_phase == NavigationGuideRequestPhase.Publication)
             return PublishPlanar(request, planar, work);
         var continuation = PlanarContinuation;
-        work.Advance(ref _frameRemaining, endpointOnly: _sharedAdmission, continuation);
+        work.Advance(ref _frameRemaining, out long blockedBytes, endpointOnly: _sharedAdmission, continuation,
+            request.IsSteering ? _context.Pathing.NavigationAStarAdmissionGate.PayloadCache : null);
         if (continuation?.YieldRequested == true && (continuation.HasStop || work.Status != NavigationGuideStatus.Pending))
         {
             continuation.YieldRequested = false;
@@ -160,7 +163,7 @@ internal sealed partial class NavigationGuideScheduler
             SetPhase(NavigationGuideRequestPhase.Publication);
         else if (work.Status != NavigationGuideStatus.Pending)
         {
-            Complete(request, work.Status);
+            FinishPublication(request, work.Status, blockedBytes);
             return false;
         }
         else if (work.AdmissionComplete)
@@ -182,12 +185,12 @@ internal sealed partial class NavigationGuideScheduler
         }
         var cache = _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         bool retain = PlanarContinuation?.HasStop == true && (_cohortPending > 1 || request.Owner != this);
-        var status = work.PublishPin(cache, ref _frameRemaining, out var pin, retain);
+        var status = work.PublishPin(cache, ref _frameRemaining, out var pin, out long blockedBytes, retain);
         if (status == NavigationGuideStatus.Pending)
             return true;
         if (status != NavigationGuideStatus.Success)
         {
-            Complete(request, status);
+            FinishPublication(request, status, blockedBytes);
             return false;
         }
         if (!retain)

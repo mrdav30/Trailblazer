@@ -13,9 +13,19 @@ delivered. [Top-down and side-view Flow](site/guides/Pathing.md#planar-schedulin
 can also continue a search for an exact destination. Keep one request per
 walker and budget each for its whole route.
 
+Scheduled steering now gives waiting walkers turns to submit and keeps
+their tickets through temporary guide shortages. Issue the trek once
+and keep stepping. Use `NavSteering2D.IsAwaitingGuidance` as in 3D to
+distinguish a pending order from a terminal capacity refusal. Release
+finished guides before asking for more.
+[Direct ticket callers](site/guides/Pathing.md#when-a-walker-has-to-wait)
+still handle refusals explicitly. A ticket may be unavailable during a
+frame because a waiting walker has first use. Check fixed workspace
+limits if an order stops with `CapacityExceeded`.
+
 Earlier delivery can change formation targets, cancellation timing and
 which requests find a free lease. Use the same build, settings and command
-order on all lockstep peers. No API or save conversion is required. See
+order on all lockstep peers. Existing callers and saves need no conversion. See
 [scheduled ordering](site/guides/Pathing.md#ordering-capacity-and-latency).
 
 ### Release guides when retiring a world

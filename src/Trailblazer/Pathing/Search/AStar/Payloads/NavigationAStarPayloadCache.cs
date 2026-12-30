@@ -213,24 +213,44 @@ internal sealed partial class NavigationAStarPayloadCache
         return NavigationGuideStatus.Success;
     }
 
+    internal long GetPayloadShortfall(long bytes)
+    {
+        lock (_sync)
+            return ClassifyReservation(bytes, _maximumSinglePayloadBytes);
+    }
+
+    internal bool CanReservePayload(long bytes, out bool hasSlot)
+    {
+        lock (_sync)
+        {
+            hasSlot = _activeLeaseCount + _reservedLeaseCount < _maximumActiveLeases;
+            return ClassifyReservation(bytes, _maximumActivePayloadBytes) == 0;
+        }
+    }
+
+    private long ClassifyReservation(long bytes, long maximum)
+    {
+        int issued = _activeLeaseCount + _reservedLeaseCount;
+        return NavigationPayloadShortfall.Classify(bytes, maximum,
+            _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes, _maximumActiveLeases - issued, issued);
+    }
+
+    internal bool TryReservePayload(long maximumBytes, out NavigationAStarPayloadReservation reservation) =>
+        TryReservePayload(maximumBytes, out reservation, out _);
+
     internal bool TryReservePayload(
         long maximumBytes,
-        out NavigationAStarPayloadReservation reservation)
+        out NavigationAStarPayloadReservation reservation,
+        out long blockedPayloadBytes)
     {
         if (maximumBytes < 0)
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
         reservation = default;
-        if (maximumBytes > _maximumSinglePayloadBytes)
-            return false;
         lock (_sync)
         {
-            if (_activeLeaseCount + _reservedLeaseCount >= _maximumActiveLeases
-                || maximumBytes > _maximumActivePayloadBytes
-                - _leasedBytes
-                - _reservedPayloadBytes)
-            {
+            blockedPayloadBytes = ClassifyReservation(maximumBytes, _maximumSinglePayloadBytes);
+            if (blockedPayloadBytes != 0)
                 return false;
-            }
             _reservedPayloadBytes = checked(_reservedPayloadBytes + maximumBytes);
             _reservedLeaseCount++;
             NavigationAStarPayloadReservationSlot? slot = _freeReservationSlots;
@@ -316,10 +336,19 @@ internal sealed partial class NavigationAStarPayloadCache
 
     internal bool TryReserveEndpointProof(long bytes)
     {
+        NavigationPayloadShortfall shortfall = default;
+        return TryReserveEndpointProof(bytes, ref shortfall);
+    }
+
+    internal bool TryReserveEndpointProof(long bytes, ref NavigationPayloadShortfall shortfall)
+    {
         lock (_sync)
         {
             if (bytes > _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes)
+            {
+                shortfall.RejectProof(bytes, _maximumActivePayloadBytes);
                 return false;
+            }
             _reservedPayloadBytes += bytes;
             return true;
         }
@@ -375,7 +404,7 @@ internal sealed partial class NavigationAStarPayloadCache
         NavigationWorldGraphStore store, NavigationWorldGraph expectedGraph,
         NavigationAStarPayloadKey key, NavigationCohortSource source,
         GraphDependencyStamp? endpointProof, out NavigationAStarPayloadLease? lease,
-        long reservedEndpointProofBytes = 0, bool preserveSourceProof = false)
+        long reservedEndpointProofBytes = 0, bool preserveSourceProof = false, bool transferIfProofFull = false)
     {
         lease = null;
         lock (_sync)
@@ -393,9 +422,11 @@ internal sealed partial class NavigationAStarPayloadCache
                 || !NavigationEndpointProofWork.IsCurrent(store, endpointProof))
                 return NavigationAStarQueryStatus.Stale;
             long proofBytes = endpointProof?.RetainedBytes ?? 0;
-            bool transfer = source.Transfer || _activeLeaseCount + _reservedLeaseCount >= _maximumActiveLeases;
+            long spare = _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes + reservedEndpointProofBytes;
+            bool transfer = source.Transfer || _activeLeaseCount + _reservedLeaseCount >= _maximumActiveLeases
+                || NavigationPayloadShortfall.NeedsProofTransfer(preserveSourceProof, transferIfProofFull, proofBytes, spare);
             long replacedBytes = transfer ? source.AStar!.EndpointProof?.RetainedBytes ?? 0 : 0;
-            if (proofBytes - replacedBytes > _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes + reservedEndpointProofBytes)
+            if (proofBytes - replacedBytes > spare)
                 return NavigationAStarQueryStatus.CapacityExceeded;
             if (transfer)
             {

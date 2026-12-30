@@ -72,6 +72,7 @@ public sealed partial class Navigator2DTests
             context.LateSimulate();
         }
         navigator.GuidanceStatus.Should().Be(expected);
+        navigator.Steering!.IsAwaitingGuidance.Should().Be(!exhausted);
         navigator.HasArrived.Should().BeFalse();
         context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(0);
         if (exhausted)

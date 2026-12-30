@@ -72,6 +72,13 @@ internal sealed partial class NavigationGuideScheduler
     internal NavigationGuideStatus Schedule(PathQuery query, out NavigationGuideRequest? request,
         NavigationGuideRequestFlavor flavor = NavigationGuideRequestFlavor.PublicGraph)
     {
+        NavigationAdmissionAttempt direct = default;
+        return Schedule(query, out request, flavor, ref direct);
+    }
+
+    internal NavigationGuideStatus Schedule(PathQuery query, out NavigationGuideRequest? request,
+        NavigationGuideRequestFlavor flavor, ref NavigationAdmissionAttempt attempt)
+    {
         request = null;
         if (!query.Agent.IsValid)
             return NavigationGuideStatus.InvalidProfile;
@@ -79,9 +86,9 @@ internal sealed partial class NavigationGuideScheduler
         lock (_sync)
         {
             ChronicleGuard.ThrowIfDisposed(_closed, nameof(TrailblazerWorldContext));
-            if (!HasRequestCapacity(bytes))
+            if (!TryAdmit(bytes, ref attempt))
                 return NavigationGuideStatus.CapacityExceeded;
-            var candidate = new NavigationGuideRequest(this, query) { Flavor = flavor };
+            var candidate = new NavigationGuideRequest(this, query) { Flavor = flavor, IsSteering = attempt.Steering };
             Enqueue(candidate, bytes);
             request = candidate;
             return NavigationGuideStatus.Pending;
@@ -116,6 +123,7 @@ internal sealed partial class NavigationGuideScheduler
                 _settings.EdgeStepLimit, _settings.ConnectionStepLimit);
             LastFrameOperationCount = 0;
             GrantValidationTurns();
+            GrantAdmissionTurns();
             while (LastFrameOperationCount < _settings.OperationStepLimit)
             {
                 if (_grouping && ShouldDiscoverMember())
@@ -139,7 +147,8 @@ internal sealed partial class NavigationGuideScheduler
                         if (_sharing && _fanout < _cohortCount && !_source.IsEmpty)
                         {
                             NavigationGuideRequest member = _cohort[_fanout++]!;
-                            if (member.Owner == this && member.Status == NavigationGuideStatus.Pending)
+                            if (member.Owner == this && member.Status == NavigationGuideStatus.Pending
+                                && member.Phase != NavigationGuideRequestPhase.WaitingForCapacity)
                                 Activate(member, shared: true);
                             continue;
                         }
@@ -151,7 +160,8 @@ internal sealed partial class NavigationGuideScheduler
                         if (_nextBuild < _cohortCount)
                         {
                             NavigationGuideRequest member = _cohort[_nextBuild++]!;
-                            if (member.Owner == this && member.Status == NavigationGuideStatus.Pending)
+                            if (member.Owner == this && member.Status == NavigationGuideStatus.Pending
+                                && member.Phase != NavigationGuideRequestPhase.WaitingForCapacity)
                                 Activate(member);
                             continue;
                         }
@@ -164,6 +174,9 @@ internal sealed partial class NavigationGuideScheduler
                         ResetCohortState();
                         continue;
                     }
+                    if (ProbeCapacity())
+                        continue;
+                    _checkedFlow = _checkedAStar = false;
                     NavigationGuideRequest? queued = _scan;
                     if (queued == null)
                     {
@@ -183,7 +196,9 @@ internal sealed partial class NavigationGuideScheduler
                     _cohortWorldSequence = _context.World.ChangeSequence;
                     _freezeSequence = _submissionSequence;
                     AddMember(queued);
-                    _grouping = true;
+                    // The frozen tail cannot grow. When it starts empty
+                    // there is no candidate to inspect on the next turn.
+                    _grouping = _scan != null;
                     continue;
                 }
 
@@ -211,7 +226,7 @@ internal sealed partial class NavigationGuideScheduler
                         : _context.Guides.TryGetDirectHeading(request.Query, request.Query.Start.Position, out _);
                     if (direct == NavigationRayStatus.Success)
                     {
-                        request.IsDirect = true;
+                        request.MarkDirect();
                         Complete(request, NavigationGuideStatus.Success);
                     }
                     else if (direct == NavigationRayStatus.Blocked && request.Flavor != NavigationGuideRequestFlavor.NavigatorDirectOnly)
@@ -319,24 +334,34 @@ internal sealed partial class NavigationGuideScheduler
         {
             NavigationFlowQueryStatus status = _context.Pathing.NavigationFlowAdmissionGate.Begin(request.Query, out _flowWork,
                 scheduled: true, sharedSource: _sharedAdmission ? _source : null,
-                ticket: _cohortCount > 1 && !_flowReuseDisabled && !request.Query.ArrivalRadius.HasValue ? request : null);
+                ticket: _cohortCount > 1 && !_flowReuseDisabled && !request.Query.ArrivalRadius.HasValue ? request : null,
+                controller: request.IsSteering ? request : null);
             if (status != NavigationFlowQueryStatus.Pending)
             {
-                Complete(request, NavigationGuideStatusMapper.ToPublic(status));
+                RejectGraphAdmission(request, NavigationGuideStatusMapper.ToPublic(status));
                 return;
             }
         }
         else
         {
             NavigationAStarQueryStatus status = _context.Pathing.NavigationAStarAdmissionGate.Begin(request.Query, out _aStarWork,
-                _sharedAdmission ? _source : null);
+                _sharedAdmission ? _source : null, request.IsSteering ? request : null);
             if (status != NavigationAStarQueryStatus.Pending)
             {
-                Complete(request, NavigationGuideStatusMapper.ToPublic(status));
+                RejectGraphAdmission(request, NavigationGuideStatusMapper.ToPublic(status));
                 return;
             }
         }
         SetPhase(NavigationGuideRequestPhase.Admission);
+    }
+
+    private void RejectGraphAdmission(NavigationGuideRequest request, NavigationGuideStatus status)
+    {
+        // A direct ray can run without batch storage. Only diagnose an
+        // oversized descriptor when a graph gate actually refused it.
+        if (DescriptorBytes(request) > _context.Settings.QueryLimits.MaxBatchDescriptorBytes)
+            request.MarkImpossible();
+        Complete(request, status);
     }
 
     private void Publish(NavigationGuideRequest request, bool flow)
@@ -381,7 +406,9 @@ internal sealed partial class NavigationGuideScheduler
             PublishLeader(request);
             return;
         }
-        Complete(request, status);
+        long blocked = status == NavigationGuideStatus.CapacityExceeded
+            ? flow ? _flowWork.BlockedReservation : _aStarWork.BlockedPayloadBytes : 0;
+        FinishPublication(request, status, blocked);
     }
 
     private void Complete(NavigationGuideRequest request, NavigationGuideStatus status)
@@ -422,14 +449,14 @@ internal sealed partial class NavigationGuideScheduler
             if (_source.Flow.TryGetPayload(out NavigationFlowFieldPayload payload) != NavigationFlowFieldStatus.Success)
                 return NavigationGuideStatus.Stale;
             NavigationFlowFieldStatus status = cache.TryCheckoutShared(store, store.Current, payload.Key,
-                _source.Origin, _source, null, out NavigationFlowFieldPayloadLease lease, out _, preserveSourceProof: true);
+                _source.Origin, _source, null, out NavigationFlowFieldPayloadLease lease, out _, preserveSourceProof: true, transferIfProofFull: request.IsSteering);
             return status == NavigationFlowFieldStatus.Success
                 ? CreateFlowGuide(request, new NavigationFlowQueryResult(_source.Origin, lease))
                 : NavigationGuideStatusMapper.ToPublic(status);
         }
         NavigationAStarPayloadCache aStarCache = _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         NavigationAStarQueryStatus aStarStatus = aStarCache.TryCheckoutShared(store, store.Current,
-            _source.AStar!.Payload.Key, _source, null, out NavigationAStarPayloadLease? aStarLease, preserveSourceProof: true);
+            _source.AStar!.Payload.Key, _source, null, out NavigationAStarPayloadLease? aStarLease, preserveSourceProof: true, transferIfProofFull: request.IsSteering);
         return aStarStatus == NavigationAStarQueryStatus.Success
             ? CreateAStarGuide(request, aStarLease!) : NavigationGuideStatusMapper.ToPublic(aStarStatus);
     }
@@ -502,7 +529,7 @@ internal sealed partial class NavigationGuideScheduler
         _multiplePlanarStarts = false;
         _cohortPlanarQuery = default;
         _cohortSideViewProfile = default;
-        _grouping = _sharing = false;
+        _grouping = _sharing = _resuming = false;
         _source.Dispose();
     }
 
@@ -574,14 +601,25 @@ internal sealed partial class NavigationGuideScheduler
         }
     }
 
+    private static long DescriptorBytes(NavigationGuideRequest request) =>
+        request is INavigationPlanarGuideRequest planar
+            ? planar.PlanarQuery.GetLogicalRetainedBytes(planar.SideViewProfile)
+            : PathQueryBatchItem.GetLogicalRetainedBytes(request.Query);
+
     internal void Release(NavigationGuideRequest request)
     {
         lock (_sync)
         {
             if (request.Owner != this)
                 return;
-            if (request.InCohort && request.Status == NavigationGuideStatus.Pending)
-                _cohortPending--;
+            if (request.Phase == NavigationGuideRequestPhase.WaitingForCapacity)
+                UnlinkBlocked(request);
+            else
+            {
+                Unlink(request, ref _first, ref _last);
+                if (request.InCohort && request.Status == NavigationGuideStatus.Pending)
+                    _cohortPending--;
+            }
             if (_active == request && (_sharedAdmission
                 || _phase is NavigationGuideRequestPhase.Direct or NavigationGuideRequestPhase.Admission))
                 ReleaseActiveWork();
@@ -592,27 +630,18 @@ internal sealed partial class NavigationGuideScheduler
             if (request.Status == NavigationGuideStatus.Pending)
                 request.Status = NavigationGuideStatus.Cancelled;
             request.Phase = NavigationGuideRequestPhase.Completed;
+            _descriptorBytes -= DescriptorBytes(request);
             request.Guide?.Dispose();
             request.FlowField?.Dispose();
             if (request is INavigationPlanarGuideRequest planar)
             {
-                _descriptorBytes -= planar.PlanarQuery.GetLogicalRetainedBytes(planar.SideViewProfile);
                 planar.PlanarGuide?.Dispose();
                 planar.PlanarGuide = null;
                 planar.PlanarQuery = default;
             }
-            else
-                _descriptorBytes -= PathQueryBatchItem.GetLogicalRetainedBytes(request.Query);
+
             request.Guide = null;
             request.FlowField = null;
-            if (request.Previous == null)
-                _first = request.Next;
-            else
-                request.Previous.Next = request.Next;
-            if (request.Next == null)
-                _last = request.Previous;
-            else
-                request.Next.Previous = request.Previous;
             _count--;
             DropProof(request);
             request.Owner = null;
@@ -639,6 +668,16 @@ internal sealed partial class NavigationGuideScheduler
                 ReleaseValidation(_validationFirst);
             }
             _validationTurn = true;
+            while (_admissionFirst != null)
+                ReleaseAdmission(_admissionFirst);
+            _offeredSlots = 0;
+            _offeredBytes = 0;
+            _grantFirst = true;
+            while (_aStarFirst != null)
+                Release(_aStarFirst);
+            while (_flowFirst != null)
+                Release(_flowFirst);
+            _preferFlow = _checkedAStar = _checkedFlow = false;
             for (NavigationGuideRequest? request = _first; request != null; request = _first)
                 Release(request);
             ReleaseActiveWork();

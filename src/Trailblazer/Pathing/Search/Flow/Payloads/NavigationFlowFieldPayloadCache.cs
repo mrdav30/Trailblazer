@@ -37,6 +37,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
     private long _leasedBytes;
     private long _detachedBytes;
     private long _reservedPayloadBytes;
+    private long _availability;
     private bool _disposed;
     private NavigationFlowFieldGuideLease?[] _freeGuides;
     private int _freeGuideCount;
@@ -250,25 +251,50 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
                 && (_maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes) / (maximum + proof) >= readers;
     }
 
+    // A cold miss may now be covered by another origin. A live field
+    // needs only a reader and any incremental proof bytes. Reconsider
+    // once after a release or publication, never on every unchanged frame.
+    internal bool CanResume(long observed)
+    {
+        lock (_sync)
+            return _freeLeaseCount > 0
+                ? observed != AvailabilityVersion(_availability)
+                : _activeLeaseCount + _reservedLeaseCount == 0; // The last reader slot retired.
+    }
+
+    // Reserve zero and negative values for non-waiting outcomes, including
+    // across wrap. The version is compared for equality only.
+    private static long AvailabilityVersion(long counter) => (counter & (long.MaxValue >> 1)) + 1;
+
+    private void SignalAvailability() => _availability = unchecked(_availability + 1);
+
+    private long ClassifyReservation(long bytes)
+    {
+        if (_disposed)
+            return NavigationPayloadShortfall.Impossible;
+        long missing = NavigationPayloadShortfall.Classify(bytes, _maximumSinglePayloadBytes,
+            _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes,
+            _freeLeaseCount, _activeLeaseCount + _reservedLeaseCount);
+        return missing is 0 or NavigationPayloadShortfall.Impossible ? missing : AvailabilityVersion(_availability);
+    }
+
+    internal bool TryReservePayload(long maximumBytes, out NavigationFlowFieldReservation reservation) =>
+        TryReservePayload(maximumBytes, out reservation, out _);
+
     internal bool TryReservePayload(
         long maximumBytes,
-        out NavigationFlowFieldReservation reservation)
+        out NavigationFlowFieldReservation reservation,
+        out long blockedReservation)
     {
         if (maximumBytes < 0)
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
         reservation = default;
-        if (maximumBytes > _maximumSinglePayloadBytes)
-            return false;
         lock (_sync)
         {
-            if (_disposed
-                || maximumBytes > _maximumActivePayloadBytes
-                    - _leasedBytes
-                    - _reservedPayloadBytes
-                || !TryIssueLeaseSlot(out int slot, out ulong generation))
-            {
+            blockedReservation = ClassifyReservation(maximumBytes);
+            if (blockedReservation != 0)
                 return false;
-            }
+            IssueLeaseSlot(out int slot, out ulong generation);
             ref LeaseSlot leaseSlot = ref _leaseSlots[slot];
             leaseSlot.State = LeaseSlotState.Reserved;
             leaseSlot.MaximumBytes = maximumBytes;
@@ -306,12 +332,25 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         out NavigationFlowFieldPayloadLease lease,
         out NavigationFlowFieldPayload? proof,
         bool scheduled = false,
-        ulong requestWorldChangeSequence = 0)
+        ulong requestWorldChangeSequence = 0) =>
+        TryCheckout(store, expectedGraph, key, requiredOrigin, out lease, out proof, out _, scheduled, requestWorldChangeSequence);
+
+    internal NavigationFlowFieldStatus TryCheckout(
+        NavigationWorldGraphStore store,
+        NavigationWorldGraph expectedGraph,
+        NavigationFlowFieldPayloadKey key,
+        NavigationCellAddress requiredOrigin,
+        out NavigationFlowFieldPayloadLease lease,
+        out NavigationFlowFieldPayload? proof,
+        out long blockedReservation,
+        bool scheduled,
+        ulong requestWorldChangeSequence)
     {
         ChronicleGuard.ThrowIfNull(store, nameof(store));
         ChronicleGuard.ThrowIfNull(expectedGraph, nameof(expectedGraph));
         lease = default;
         proof = null;
+        blockedReservation = 0;
         NavigationFlowFieldPayload? checkedPayload = null;
         NavigationWorldGraph? validatedGraph = null;
         NavigationFlowFieldStatus status;
@@ -345,7 +384,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             status = ClassifyCoverage(checkedPayload, requiredOrigin);
             if (status == NavigationFlowFieldStatus.Success)
             {
-                if (!TryCheckout(entry, out lease))
+                if (!TryCheckout(entry, out lease, out blockedReservation))
                     return NavigationFlowFieldStatus.CapacityExceeded;
                 _index.Touch(slot);
             }
@@ -382,10 +421,21 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     internal bool TryReserveEndpointProof(long bytes)
     {
+        NavigationPayloadShortfall shortfall = default;
+        return TryReserveEndpointProof(bytes, ref shortfall);
+    }
+
+    internal bool TryReserveEndpointProof(long bytes, ref NavigationPayloadShortfall shortfall)
+    {
         lock (_sync)
         {
             if (_disposed || bytes > _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes)
+            {
+                shortfall.RejectProof(bytes, _maximumActivePayloadBytes);
+                if (shortfall.BlockedReservation > 0)
+                    shortfall.BlockedReservation = AvailabilityVersion(_availability);
                 return false;
+            }
             _reservedPayloadBytes += bytes;
             return true;
         }
@@ -393,10 +443,13 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     internal void ReleaseEndpointProof(ref long bytes)
     {
+        if (bytes == 0)
+            return;
         lock (_sync)
         {
             _reservedPayloadBytes -= bytes;
             bytes = 0;
+            SignalAvailability();
         }
     }
 
@@ -424,7 +477,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         NavigationFlowFieldPayloadKey key, NavigationCellAddress origin,
         NavigationCohortSource source, GraphDependencyStamp? endpointProof,
         out NavigationFlowFieldPayloadLease lease, out NavigationFlowFieldPayload? proof,
-        long reservedEndpointProofBytes = 0, bool preserveSourceProof = false)
+        long reservedEndpointProofBytes = 0, bool preserveSourceProof = false, bool transferIfProofFull = false)
     {
         lease = default;
         proof = null;
@@ -452,23 +505,29 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             if (status == NavigationFlowFieldStatus.Success)
             {
                 long proofBytes = endpointProof?.RetainedBytes ?? 0;
-                bool transfer = source.Transfer || _freeLeaseCount == 0;
+                long spare = _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes + reservedEndpointProofBytes;
+                bool transfer = source.Transfer || _freeLeaseCount == 0
+                    || NavigationPayloadShortfall.NeedsProofTransfer(preserveSourceProof, transferIfProofFull, proofBytes, spare);
                 long replacedBytes = transfer ? pin.EndpointProof?.RetainedBytes ?? 0 : 0;
-                if (proofBytes - replacedBytes > _maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes + reservedEndpointProofBytes)
+                if (proofBytes - replacedBytes > spare)
                 {
                     proof = null;
                     return NavigationFlowFieldStatus.CapacityExceeded;
                 }
-                if (source.Transfer || !TryCheckout(entry, out lease))
+                if (transfer)
                 {
                     lease = source.Flow;
                     source.Flow = default;
                     source.HasFlow = false;
                 }
+                else
+                    lease = Checkout(entry);
                 lease.IsOwnedBy(this, out int targetSlot, out _);
                 _leasedBytes -= _leaseSlots[targetSlot].EndpointProof?.RetainedBytes ?? 0;
                 _leaseSlots[targetSlot].EndpointProof = endpointProof;
                 _leasedBytes += proofBytes;
+                if (replacedBytes > proofBytes)
+                    SignalAvailability();
             }
         }
         return CompleteSharedCheckoutValidation(store, endpointProof, status, ref lease, ref proof);
@@ -637,7 +696,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         return NavigationFlowFieldStatus.Stale;
     }
 
-    internal void Return(int slot, ulong generation)
+    internal void Return(int slot, ulong generation, bool signal = true)
     {
         lock (_sync)
         {
@@ -659,7 +718,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
                 if (!entry.IsCached)
                     _detachedBytes = checked(_detachedBytes - entry.Payload.RetainedBytes);
             }
-            RecycleLeaseSlot(slot);
+            RecycleLeaseSlot(slot, signal);
         }
     }
 
@@ -816,25 +875,26 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     private bool TryCheckout(
         CacheEntry entry,
-        out NavigationFlowFieldPayloadLease lease)
+        out NavigationFlowFieldPayloadLease lease,
+        out long blockedReservation)
     {
         lease = default;
-        if (entry.LeaseCount == 0
-            && entry.Payload.RetainedBytes > _maximumActivePayloadBytes
-                - _leasedBytes
-                - _reservedPayloadBytes)
-        {
+        blockedReservation = ClassifyReservation(entry.LeaseCount == 0 ? entry.Payload.RetainedBytes : 0);
+        if (blockedReservation != 0)
             return false;
-        }
-        if (!TryIssueLeaseSlot(out int slot, out ulong generation))
-            return false;
+        lease = Checkout(entry);
+        return true;
+    }
+
+    private NavigationFlowFieldPayloadLease Checkout(CacheEntry entry)
+    {
+        IssueLeaseSlot(out int slot, out ulong generation);
         ActivateEntry(entry);
         ref LeaseSlot leaseSlot = ref _leaseSlots[slot];
         leaseSlot.State = LeaseSlotState.ActivePayload;
         leaseSlot.Entry = entry;
         _activeLeaseCount++;
-        lease = new NavigationFlowFieldPayloadLease(this, slot, generation);
-        return true;
+        return new NavigationFlowFieldPayloadLease(this, slot, generation);
     }
 
     private NavigationFlowFieldPayloadLease ConvertReservation(
@@ -854,6 +914,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             this,
             reservationSlot,
             leaseSlot.Generation);
+        SignalAvailability();
         reservation = default;
         return lease;
     }
@@ -923,20 +984,12 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         return NavigationFlowFieldStatus.Stale;
     }
 
-    private bool TryIssueLeaseSlot(out int slot, out ulong generation)
+    private void IssueLeaseSlot(out int slot, out ulong generation)
     {
-        if (_freeLeaseCount > 0)
-        {
-            slot = _freeLeaseSlots[--_freeLeaseCount];
-            ref LeaseSlot leaseSlot = ref _leaseSlots[slot];
-            // RecycleLeaseSlot never returns retired generations to the free stack.
-            leaseSlot.Generation++;
-            generation = leaseSlot.Generation;
-            return true;
-        }
-        slot = -1;
-        generation = 0;
-        return false;
+        // ClassifyReservation and issuance share the cache lock. Retired
+        // generations never return to the free stack.
+        slot = _freeLeaseSlots[--_freeLeaseCount];
+        generation = ++_leaseSlots[slot].Generation;
     }
 
     private bool TryGetReservationSlot(
@@ -958,8 +1011,10 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         RecycleLeaseSlot(slot);
     }
 
-    private void RecycleLeaseSlot(int slot)
+    private void RecycleLeaseSlot(int slot, bool signal = true)
     {
+        if (signal)
+            SignalAvailability();
         ref LeaseSlot leaseSlot = ref _leaseSlots[slot];
         leaseSlot.Entry = null;
         leaseSlot.EndpointProof = null;

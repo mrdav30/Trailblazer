@@ -74,11 +74,11 @@ internal sealed class NavigationAStarQueryWork : IDisposable
         PathQuery query,
         NavigationWorldGraphLease lease,
         ref NavigationAStarPayloadReservation reservation,
-        NavigationCohortSource? sharedSource = null)
+        NavigationCohortSource? sharedSource = null, bool deferReservation = false)
     {
         ChronicleGuard.ThrowIfNull(lease, nameof(lease));
         ChronicleGuard.ThrowIfArgument(
-            !reservation.HasLeaseSlot && sharedSource == null,
+            !reservation.HasLeaseSlot && sharedSource == null && !deferReservation,
             paramName: nameof(reservation),
             message: "A batch query requires one payload reservation.");
         ChronicleGuard.ThrowIfTrue(
@@ -114,9 +114,19 @@ internal sealed class NavigationAStarQueryWork : IDisposable
 
     internal NavigationAStarQueryStatus PrepareSearchOrCheckout(ref NavigationAcquisitionSlice remaining)
     {
+        NavigationPayloadShortfall shortfall = default;
+        return PrepareSearchOrCheckout(ref remaining, ref shortfall, 0);
+    }
+
+    internal NavigationAStarQueryStatus PrepareSearchOrCheckout(ref NavigationAcquisitionSlice remaining,
+        ref NavigationPayloadShortfall shortfall, long deferredMaximum)
+    {
         if (!_started || Status != NavigationAStarQueryStatus.Pending || IsPrepared)
             return Status;
 
+        if (_admission.Status == NavigationQueryAdmissionStatus.Pending && shortfall.Controller?.FlowProof is { } saved
+            && !_admission.Restore(saved, ref remaining))
+            return Status;
         NavigationQueryAdmissionStatus admissionStatus = _admission.Advance(ref remaining);
         if (admissionStatus == NavigationQueryAdmissionStatus.Pending)
             return Status;
@@ -127,6 +137,9 @@ internal sealed class NavigationAStarQueryWork : IDisposable
         }
 
         NavigationResolvedPathQuery resolved = _admission.Result;
+        if (shortfall.BlockedReservation != 0 || (shortfall.Controller != null && _sharedSource == null
+            && _pendingLease == null && !_cache.TryReservePayload(deferredMaximum, out _payloadReservation, out shortfall.BlockedReservation)))
+            return FinishBlocked(resolved, ref shortfall, ref remaining);
         var key = new NavigationAStarPayloadKey(
             resolved.Query,
             resolved.Start.Address,
@@ -156,6 +169,7 @@ internal sealed class NavigationAStarQueryWork : IDisposable
                 }
                 _endpointProofWork = new NavigationEndpointProofWork(_workspace.EndpointWorkspace, resolved,
                     sourceEntry.Payload.Dependencies);
+                shortfall.PayloadBytes = sourceEntry.Payload.RetainedBytes;
                 _endpointProofActive = true;
             }
             NavigationQueryAdmissionStatus proofStatus = _endpointProofWork.AdvanceCertification(ref remaining);
@@ -165,7 +179,7 @@ internal sealed class NavigationAStarQueryWork : IDisposable
                 {
                     long bytes = GraphDependencyStamp.GetRetainedBytes(_workspace.EndpointWorkspace.ComponentCount,
                         _workspace.EndpointWorkspace.PageCount);
-                    if (_cache.TryReserveEndpointProof(bytes)) _endpointProofReservation = bytes;
+                    if (_cache.TryReserveEndpointProof(bytes, ref shortfall)) _endpointProofReservation = bytes;
                     else proofStatus = NavigationQueryAdmissionStatus.CapacityExceeded;
                 }
                 if (proofStatus == NavigationQueryAdmissionStatus.Success)
@@ -196,6 +210,8 @@ internal sealed class NavigationAStarQueryWork : IDisposable
             _cache.ReleaseEndpointProof(ref _endpointProofReservation);
             _endpointProofWork = default;
             _endpointProofActive = false;
+            // Certification already spent lookups. Do not capture that
+            // reduced meter as a fresh post-admission allowance on retry.
             if (_sharedSource != null && sharedStatus == NavigationAStarQueryStatus.Success)
                 _cache.AcquisitionDiagnostics.RecordSharedFollowerCheckout();
             else if (_sharedSource != null && sharedStatus == NavigationAStarQueryStatus.Pending)
@@ -215,6 +231,17 @@ internal sealed class NavigationAStarQueryWork : IDisposable
             _workspace,
             rayWork,
             _payloadReservation.MaximumBytes);
+        return Status;
+    }
+
+    private NavigationAStarQueryStatus FinishBlocked(NavigationResolvedPathQuery resolved,
+        ref NavigationPayloadShortfall shortfall, ref NavigationAcquisitionSlice remaining)
+    {
+        if (!shortfall.SaveAdmission(resolved, _workspace.EndpointWorkspace.Dependencies, ref remaining))
+            return Status;
+        resolved.Dispose();
+        DisposeAdmission();
+        MarkReady(NavigationAStarQueryStatus.CapacityExceeded);
         return Status;
     }
 
@@ -240,6 +267,11 @@ internal sealed class NavigationAStarQueryWork : IDisposable
             MarkReady(MapSearchStatus(searchStatus));
         return Status;
     }
+
+    // Once the snapshot is held, endpoint and search buffers have fixed
+    // sizes. Returning another reader cannot enlarge either.
+    internal bool WorkspaceLimitReached => _readyStatus == NavigationAStarQueryStatus.CapacityExceeded
+        && (_search != null || _admission.Status == NavigationQueryAdmissionStatus.CapacityExceeded);
 
     internal NavigationAStarQueryStatus Publish()
     {
@@ -290,7 +322,7 @@ internal sealed class NavigationAStarQueryWork : IDisposable
     {
         RecordDiagnostics();
         _cache.ReleaseEndpointProof(ref _endpointProofReservation);
-        if (_sharedSource != null || _endpointProofActive)
+        if (_admissionActive && _admission.Status == NavigationQueryAdmissionStatus.Success)
             _admission.Result.Dispose();
         _sharedSource = null;
         _endpointProofWork = default;

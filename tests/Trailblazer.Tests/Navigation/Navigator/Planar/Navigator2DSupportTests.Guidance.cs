@@ -373,6 +373,7 @@ public sealed partial class Navigator2DSupportTests
         host.HasArrived.Should().BeFalse();
         host.LastStepOutcome.Should().Be(deflect ? NavigationStepOutcome.Deflected : NavigationStepOutcome.Accepted);
         host.GuidanceStatus.Should().Be(deflect ? NavigationGuideStatus.InvalidStart : NavigationGuideStatus.InvalidEnd);
+        host.Steering!.IsAwaitingGuidance.Should().BeFalse();
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
         context.Simulate();
         host.Simulate();

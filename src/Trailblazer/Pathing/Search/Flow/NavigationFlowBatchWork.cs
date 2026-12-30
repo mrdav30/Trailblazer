@@ -26,6 +26,9 @@ internal readonly struct NavigationFlowBatchWork : IDisposable
 
     internal int AdmittedCount => Owner.GetAdmittedCount(this);
 
+    /// <summary>Positive availability version, zero for no shortage, or a permanent refusal.</summary>
+    internal long BlockedReservation => Owner.GetBlockedReservation(this);
+
     internal bool IsAdmissionComplete => Owner.IsAdmissionComplete(this);
 
     internal NavigationFlowQueryStatus GetStatus(int inputIndex) =>

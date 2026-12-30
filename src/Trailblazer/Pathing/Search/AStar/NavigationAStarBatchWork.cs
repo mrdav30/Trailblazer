@@ -26,6 +26,8 @@ internal readonly struct NavigationAStarBatchWork : IDisposable
 
     internal int AdmittedCount => Owner.GetAdmittedCount(this);
 
+    internal long BlockedPayloadBytes => Owner.GetBlockedPayloadBytes(this);
+
     internal bool IsAdmissionComplete => Owner.IsAdmissionComplete(this);
 
     internal NavigationAStarQueryStatus GetStatus(int inputIndex) =>

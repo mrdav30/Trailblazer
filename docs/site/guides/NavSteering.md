@@ -430,7 +430,26 @@ If spatial walkers share a destination but face different travel costs,
 compare [building a Flow field from a high-cost start](Pathing.md#starting-a-crowd-with-spatial-flow)
 with letting the first walker that needs a guide set its extent.
 
-Do not skip simulation or commit while `IsAwaitingGuidance`: only new guided
+For a planar controller, call
+`navigator2D.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`
+on the controller. A standalone steering session accepts the same
+configuration directly in either dimension.
+
+If the crowd fills the queue, [leave each order in place](Pathing.md#when-a-walker-has-to-wait).
+Repeatedly replacing a spatial order gives up its place. A refused planar
+replacement leaves the previous journey active. On a first planar order,
+a temporary `CapacityExceeded` can leave the destination active for retry.
+
+Both steering modules expose `IsAwaitingGuidance`. On a controller,
+read it through `Steering`. Check `LastAcquisitionStatus` in 3D or
+`GuidanceStatus` in 2D. If the current trek reports `CapacityExceeded`
+while waiting, check for a full queue, held graph snapshots or guides
+to release. If acquisition
+stopped with that status, check the descriptor, endpoint, search and
+payload limits. Returning another walker's lease cannot enlarge a fixed
+workspace. A refused replacement reports its own status directly.
+
+Keep simulating and committing while `IsAwaitingGuidance` is true. Only new guided
 heading is zero. Gravity, platform displacement, host collision/contact
 correction, velocity, occupancy and committed-cell reporting continue. Waiting
 neither arrives nor escalates stuck recovery. `CanMove = false` delays adoption;

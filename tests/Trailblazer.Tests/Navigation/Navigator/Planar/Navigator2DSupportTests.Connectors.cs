@@ -42,6 +42,7 @@ public sealed partial class Navigator2DSupportTests
         host.Simulate(default(TrekRequest2D).WithSpeed(TrekSpeed.Stationary));
         Assert.Equal(moved, host.Request.Target.Center);
         Assert.Equal(-moved, host.Steering!.PreparedHeading);
+        Assert.False(host.Steering.IsAwaitingGuidance);
         host.Accept(moved, Ground);
         host.LateSimulate();
         context.LateSimulate();
@@ -118,6 +119,7 @@ public sealed partial class Navigator2DSupportTests
             host.Facing.Should().Be(Vector2d.Right);
             host.Pose.Center.Should().Be(moved);
             host.GuidanceStatus.Should().Be(NavigationGuideStatus.CapacityExceeded);
+            host.Steering!.IsAwaitingGuidance.Should().BeTrue();
             context.Guides.Scheduler.RetainedValidationInterestCount.Should().Be(1);
         }
         finally

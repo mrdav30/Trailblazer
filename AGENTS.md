@@ -244,7 +244,11 @@ medium, and pending transition state belong to each lease acquisition. Never
 cross an action by advancing an ordinary step; execute the host action once and
 complete its exact `NavigationTransitionInstruction`.
 
-Scheduled acquisition is one bounded FIFO across both algorithms. Freeze
+Scheduled acquisition uses a bounded FIFO across both algorithms.
+Give each waiting steering session one place for its current order.
+Keep direct ticket refusal explicit. A temporarily blocked steering
+ticket keeps its capacity charge and releases its workspace. Count
+offers and probes, and let runnable work pass. Freeze
 the submission horizon and world sequence at the first member. Long scans
 can pause for the oldest build. Resume at the saved cursor and keep the
 first incompatible pending order as the boundary. Preserve independent

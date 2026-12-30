@@ -15,5 +15,6 @@ internal enum NavigationGuideRequestPhase : byte
     Admission,
     Search,
     Publication,
+    WaitingForCapacity,
     Completed
 }

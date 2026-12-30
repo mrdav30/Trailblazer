@@ -70,6 +70,13 @@ public sealed partial class NavSteering2D : IDisposable
     /// <summary>Gets the exact selected route cost, excluding the initial approach to its first center.</summary>
     public Fixed64 GuideCost { get; private set; }
 
+    /// <summary>Gets whether a live trek is waiting for a guide or a moved-origin connector.</summary>
+    /// <remarks>Continue stepping while waiting. A terminal capacity refusal leaves this false
+    /// and keeps <see cref="GuidanceStatus"/> available for diagnosis.</remarks>
+    public bool IsAwaitingGuidance => _hasIntent && !HasArrived
+        && (!_guide.HasValue ? CanRetry(GuidanceStatus.GetValueOrDefault())
+            : _requiresConnector && (_waitingForTurn || GuidanceStatus == NavigationGuideStatus.CapacityExceeded));
+
     /// <summary>Gets the latest acquisition or movement proof status.</summary>
     public NavigationGuideStatus? GuidanceStatus { get; private set; }
 

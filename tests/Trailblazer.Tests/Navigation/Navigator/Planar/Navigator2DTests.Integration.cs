@@ -95,7 +95,12 @@ public sealed partial class Navigator2DTests
             context.Simulate();
             navigator.Simulate();
             if (!switched && scheduler.RetainedValidationInterestCount > 0)
+            {
                 navigator.Request.Target.Center.Should().Be(moved);
+                navigator.Steering!.IsAwaitingGuidance.Should().BeTrue();
+            }
+            if (navigator.Request.Target.Center != navigator.Pose.Center)
+                navigator.Steering!.IsAwaitingGuidance.Should().BeFalse();
             navigator.Accept(navigator.Request.Target.Center);
             navigator.LateSimulate();
             context.LateSimulate();

@@ -94,7 +94,7 @@ internal sealed partial class NavigationGuideScheduler
 
     private void GrantValidationTurns()
     {
-        bool queueWork = _active != null || _scan != null || _cohortCount != 0 || _grouping;
+        bool queueWork = HasBuildWork || (_admissionFirst != null && _count < _settings.MaxRetainedRequests);
         int allowance = queueWork ? (int)(((long)_settings.OperationStepLimit + 1) / 2)
             : _settings.OperationStepLimit;
         if (_settings.OperationStepLimit == 1 && queueWork && _validationCount != 0)

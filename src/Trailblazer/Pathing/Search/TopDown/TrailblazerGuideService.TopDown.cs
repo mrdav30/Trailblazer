@@ -79,7 +79,8 @@ public sealed partial class TrailblazerGuideService
             budget, allowTransitions, out var query, arrivalRadius);
         if (status != NavigationGuideStatus.Success)
             return status;
-        status = _scheduler.SchedulePlanar(query, algorithm, out var queued);
+        NavigationAdmissionAttempt direct = default;
+        status = _scheduler.SchedulePlanar(query, algorithm, out var queued, default, ref direct);
         request = (NavigationTopDownGuideRequest?)queued;
         return status;
     }

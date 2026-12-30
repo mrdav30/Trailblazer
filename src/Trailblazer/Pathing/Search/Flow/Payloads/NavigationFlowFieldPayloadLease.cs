@@ -43,6 +43,8 @@ internal readonly struct NavigationFlowFieldPayloadLease : IDisposable
 
     public void Dispose() => _owner?.Return(_slot, _generation);
 
+    internal void ReleaseCheckout(bool signal) => _owner?.Return(_slot, _generation, signal);
+
     private static NavigationFlowFieldStatus ReturnStale(
         out NavigationFlowFieldPayload payload)
     {

@@ -37,12 +37,23 @@ public sealed partial class TrailblazerGuideService
         TraversalMedium startMedium, TraversalMedium endMedium, TraversalMedia allowedMedia, PathAlgorithm algorithm,
         NavigationWorkBudget budget, out NavigationGuideRequest? request, bool allowTransitions, Fixed64? arrivalRadius)
     {
+        NavigationAdmissionAttempt direct = default;
+        return SchedulePlanarGuide(start, end, profile, areaPolicy, mode, startMedium, endMedium, allowedMedia,
+            algorithm, budget, out request, allowTransitions, arrivalRadius, ref direct);
+    }
+
+    internal NavigationGuideStatus SchedulePlanarGuide(NavigationCellAddress start, NavigationCellAddress end,
+        in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, NavigationMode2D mode,
+        TraversalMedium startMedium, TraversalMedium endMedium, TraversalMedia allowedMedia, PathAlgorithm algorithm,
+        NavigationWorkBudget budget, out NavigationGuideRequest? request, bool allowTransitions, Fixed64? arrivalRadius,
+        ref NavigationAdmissionAttempt attempt)
+    {
         EnsureUsable();
         request = null;
         var status = NavigationPlanarRouteRequest.TryCreate(start, end, profile, areaPolicy, mode, startMedium,
             endMedium, allowedMedia, algorithm, budget, allowTransitions, out var query, arrivalRadius);
         return status == NavigationGuideStatus.Success
-            ? _scheduler.SchedulePlanar(query, algorithm, out request, profile)
+            ? _scheduler.SchedulePlanar(query, algorithm, out request, profile, ref attempt)
             : status;
     }
 }

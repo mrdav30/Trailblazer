@@ -17,9 +17,11 @@ public sealed partial class NavSteering2D
     private bool _hasIntent;
     private long _lastAcquisitionFrame = -1;
     private NavigationGuideRequest? _guideRequest;
+    private NavigationAdmissionInterest? _admission;
     private Vector2d _queuedOrigin;
     private NavigationValidationInterest? _connectorValidation;
     private bool _requiresConnector;
+    private bool _waitingForTurn;
 
     /// <summary>Gets the policy used for future guide acquisition.</summary>
     public NavigationAcquisitionMode AcquisitionMode { get; private set; }
@@ -38,7 +40,7 @@ public sealed partial class NavSteering2D
         if (AcquisitionMode == mode)
             return;
         AcquisitionMode = mode;
-        if (_guideRequest != null)
+        if (_guideRequest != null || _admission?.Owner != null)
         {
             ReleaseRequest();
             _lastAcquisitionFrame = -1;
@@ -49,6 +51,7 @@ public sealed partial class NavSteering2D
     /// <remarks>
     /// The destination defaults to the current medium. Changing medium requires an authored action and allowTransitions.
     /// The supplied budget bounds acquisition and each separate guided movement proof.
+    /// A first Scheduled order can wait for capacity. Keep stepping without resubmitting it.
     /// A positive arrival radius allows reachable centers within the inclusive range of the requested
     /// destination center on its map. The accepted pose can complete the final proved leg within that range.
     /// </remarks>
@@ -111,20 +114,23 @@ public sealed partial class NavSteering2D
         var graph = pathing.NavigationGraphStore.Current;
         var world = _context.World;
         var epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
-        var status = RequestRoute(ref trek, goal, initial, out var center, out var guide, out var request);
+        // A replacement cannot borrow the active journey's priority.
+        var attempt = new NavigationAdmissionAttempt(_admission, initial && _hasIntent);
+        var status = RequestRoute(ref trek, goal, initial, ref attempt, out var center, out var guide, out var request);
         status = TrailblazerPathingService.ResolvePlanarSnapshotStatus(status, graph, pathing.NavigationGraphStore.Current,
             epoch, (world.SpawnToken, world.Version, world.ChangeSequence));
         if (status is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
         {
             guide.Dispose();
             ReleaseRequest(ref request);
-            if (initial && _hasIntent)
+            if (attempt.Replacement)
                 return status;
         }
         if (initial)
         {
             // A first order can retry transient failure. For a replacement, the
             // new lease or FIFO ticket must already belong to this actor.
+            _admission = null; // The new order may have reused the session's node.
             ResetGuidance();
             InstallTrek(trek);
             _routeGoal = goal;
@@ -132,6 +138,9 @@ public sealed partial class NavSteering2D
         }
 
         _lastAcquisitionFrame = _context.FrameCount;
+        _admission = attempt.Interest;
+        if (_admission?.Owner != null && _binding.Mode == NavigationMode2D.SideView)
+            _resumeSideView = true;
         _guideRequest = request;
         _queuedOrigin = center;
         if (status == NavigationGuideStatus.Success)
@@ -144,14 +153,15 @@ public sealed partial class NavSteering2D
             else
                 AdoptGuide(guide);
         }
-        status = RecordAcquisitionStatus(status);
+        status = RecordAcquisitionStatus(status, attempt.Impossible);
         if (initial && MovementGroupId >= 0)
             UpdateGroup(_trek);
         return status;
     }
 
     private NavigationGuideStatus RequestRoute(ref PlanarTrek trek, NavigationCellAddress goal, bool initial,
-        out Vector2d center, out NavigationGuideLease guide, out NavigationGuideRequest? request)
+        ref NavigationAdmissionAttempt attempt, out Vector2d center, out NavigationGuideLease guide,
+        out NavigationGuideRequest? request)
     {
         guide = default;
         request = null;
@@ -172,13 +182,15 @@ public sealed partial class NavSteering2D
         var profile = GuideProfile();
         if (AcquisitionMode == NavigationAcquisitionMode.Scheduled)
             return _context.Guides.SchedulePlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _actor.Medium,
-                trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out request, trek.AllowTransitions, trek.Range);
+                trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out request, trek.AllowTransitions,
+                trek.Range, ref attempt);
         return _context.Guides.RequestPlanarGuide(start, goal, profile, trek.Policy, _binding.Mode, _actor.Medium,
             trek.DestinationMedium, profile.AllowedMedia, trek.Algorithm, trek.Budget, out guide, trek.AllowTransitions, trek.Range);
     }
 
     internal void AdvanceAcquisition()
     {
+        _waitingForTurn = false;
         if (!_hasIntent || HasArrived || _heldTransition.HasValue)
             return;
         if (RefreshGroupTarget())
@@ -191,13 +203,19 @@ public sealed partial class NavSteering2D
         {
             NavigationGuideStatus status = request.Status;
             if (status == NavigationGuideStatus.Pending)
+            {
+                GuidanceStatus = request.Phase == NavigationGuideRequestPhase.WaitingForCapacity
+                    ? NavigationGuideStatus.CapacityExceeded : NavigationGuideStatus.Pending;
                 return;
+            }
             status = request is NavigationSideViewGuideRequest sideView
                 ? AdoptScheduledSideView(sideView) : AdoptScheduledTopDown((NavigationTopDownGuideRequest)request);
             ReleaseRequest();
-            RecordAcquisitionStatus(status);
+            RecordAcquisitionStatus(status, request.Impossible);
             _lastAcquisitionFrame = _context.FrameCount;
         }
+        if (_admission is { Owner: not null } waiting && waiting.GrantedFrame != _context.FrameCount)
+            return;
         if (!_guide.HasValue && _lastAcquisitionFrame != _context.FrameCount && CanRetry(GuidanceStatus.GetValueOrDefault()))
             Acquire(ref _trek, _routeGoal);
     }
@@ -229,7 +247,7 @@ public sealed partial class NavSteering2D
         status is NavigationGuideStatus.Stale or NavigationGuideStatus.CapacityExceeded
             or NavigationGuideStatus.Pending or NavigationGuideStatus.Cancelled;
 
-    private NavigationGuideStatus RecordAcquisitionStatus(NavigationGuideStatus status)
+    private NavigationGuideStatus RecordAcquisitionStatus(NavigationGuideStatus status, bool impossible = false)
     {
         if ((status is NavigationGuideStatus.NoPath or NavigationGuideStatus.InvalidEnd) && _routeGoal != _trek.Destination)
         {
@@ -238,7 +256,7 @@ public sealed partial class NavSteering2D
         }
         // A terminal refusal has no resumable intent or membership. Keep the
         // diagnosis visible until another command. Failed replacements return earlier.
-        if (status != NavigationGuideStatus.Success && !CanRetry(status))
+        if (impossible || (status != NavigationGuideStatus.Success && !CanRetry(status)))
             ResetGuidance();
         GuidanceStatus = status;
         return status;
@@ -270,6 +288,8 @@ public sealed partial class NavSteering2D
     {
         if (_context.Guides.Scheduler.TryConsumeValidationTurn(_connectorValidation!))
             return true;
+        // Pending can also mean a stationary command or a held action.
+        _waitingForTurn = true;
         GuidanceStatus = NavigationGuideStatus.Pending;
         return false;
     }
@@ -288,7 +308,11 @@ public sealed partial class NavSteering2D
         LeaveGroup();
     }
 
-    internal void ReleaseRequest() => ReleaseRequest(ref _guideRequest);
+    internal void ReleaseRequest()
+    {
+        _admission?.Cancel();
+        ReleaseRequest(ref _guideRequest);
+    }
 
     private static void ReleaseRequest(ref NavigationGuideRequest? request)
     {

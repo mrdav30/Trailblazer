@@ -109,14 +109,14 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         {
             var unlimited = new NavigationAcquisitionSlice(int.MaxValue, int.MaxValue, int.MaxValue,
                 int.MaxValue, int.MaxValue);
-            work.Advance(ref unlimited);
+            work.Advance(ref unlimited, out _);
         }
         if (work.Status != NavigationGuideStatus.Success)
             return work.Status;
         if (retention != null)
         {
             var unlimited = new NavigationAcquisitionSlice(int.MaxValue, int.MaxValue, int.MaxValue);
-            var status = work.PublishPin(retention, ref unlimited, out var pin);
+            var status = work.PublishPin(retention, ref unlimited, out var pin, out _);
             if (status == NavigationGuideStatus.Success)
                 guide = retention.BindGuide(store, pin!);
             return status;
@@ -132,9 +132,10 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         return NavigationGuideStatus.Success;
     }
 
-    internal void Advance(ref NavigationAcquisitionSlice remaining, bool endpointOnly = false,
-        NavigationPlanarFlowContinuation? continuation = null)
+    internal void Advance(ref NavigationAcquisitionSlice remaining, out long blockedBytes, bool endpointOnly = false,
+        NavigationPlanarFlowContinuation? continuation = null, NavigationAStarPayloadCache? retention = null)
     {
+        blockedBytes = 0;
         if (Status != NavigationGuideStatus.Pending)
             return;
         Status = ResolveSnapshotStatus(Status);
@@ -143,11 +144,23 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         if (!AdmissionComplete)
         {
             Status = AdvanceAdmission(ref remaining);
+            if (Status == NavigationGuideStatus.CapacityExceeded)
+                blockedBytes = NavigationPayloadShortfall.Impossible;
             if (Status != NavigationGuideStatus.Success || endpointOnly)
                 return;
+            // Both planar algorithms publish through the A* pool. Resolve
+            // the anchors before checking the minimum possible reservation.
+            if (retention != null && (blockedBytes = retention.GetPayloadShortfall(
+                NavigationPlanarGuidePayload.MeasureBytes(1, 0))) != 0)
+            {
+                Status = NavigationGuideStatus.CapacityExceeded;
+                return;
+            }
         }
 
         Status = ResolveSnapshotStatus(_aStar != null ? AdvanceAStar(ref remaining) : AdvanceFlow(ref remaining, continuation));
+        if (Status == NavigationGuideStatus.CapacityExceeded)
+            blockedBytes = NavigationPayloadShortfall.Impossible;
     }
 
     private NavigationGuideStatus AdvanceAdmission(ref NavigationAcquisitionSlice remaining)
@@ -248,8 +261,10 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     }
 
     internal NavigationGuideStatus PublishPin(NavigationAStarPayloadCache retention,
-        ref NavigationAcquisitionSlice remaining, out NavigationAStarPayloadLease? pin, bool retainSearch = false)
+        ref NavigationAcquisitionSlice remaining, out NavigationAStarPayloadLease? pin, out long blockedBytes,
+        bool retainSearch = false)
     {
+        blockedBytes = 0;
         pin = null;
         if (ResolveSnapshotStatus(NavigationGuideStatus.Success) == NavigationGuideStatus.Stale)
             return NavigationGuideStatus.Stale;
@@ -280,7 +295,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
             long bytes = NavigationPlanarGuidePayload.MeasureBytes(pointCount, _actionCount);
             if (_goalCount != 0)
                 bytes += NavigationPlanarRegionGuidePayload.GoalCenterBytes;
-            if (!retention.TryReservePayload(bytes, out _payloadReservation))
+            if (!retention.TryReservePayload(bytes, out _payloadReservation, out blockedBytes))
                 return NavigationGuideStatus.CapacityExceeded;
             _points = new NavigationAStarGuidePoint[pointCount];
             if (sideView != null)

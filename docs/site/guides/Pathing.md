@@ -399,7 +399,7 @@ It can also restart a search if another query uses the workspace.
 ### Ordering, capacity and latency
 
 A* and Flow share one FIFO queue and one active search. When the scheduler
-selects the oldest pending request, it records which submissions already
+selects the oldest runnable request, it records which submissions already
 exist. Consecutive compatible requests form a cohort. The first unrelated
 pending request ends it. Later submissions cannot extend it.
 
@@ -412,7 +412,8 @@ frame budget, a long search or a full lease pool can still delay delivery.
 Submit and cancel in deterministic host order. Each admission observes its
 acquired graph. A request submitted from a simulation hook first advances
 on a later fixed frame. Large requests can delay unrelated work. There are
-no priority overrides, automatic retries or worker threads.
+no worker threads. A direct ticket reports its own outcome. Only
+[Scheduled steering](#when-a-walker-has-to-wait) manages retries for the host.
 
 A* sharing requires the exact admitted request. Flow sharing requires the
 complete destination payload key, including resolved destination, profile,
@@ -476,6 +477,34 @@ scheduled result is ready. Budget for results waiting to be collected,
 leases still in use and temporary pins. If space is tight, collect and
 release finished work before submitting more. Handle `CapacityExceeded`
 per request, even after successful queueing.
+
+### When a walker has to wait
+
+Give a Scheduled Navigator or standalone steering session its order once.
+Keep stepping actors in your usual order. There are two places to wait.
+
+- **No ticket yet.** Each waiting session keeps one place for its current
+  order. The scheduler offers free tickets in turn at the start of a frame.
+  An unclaimed offer expires. The next walker can go first next time.
+  A direct ticket request can use spare room. It can still be refused.
+- **No room for a guide.** A walker denied a temporary payload reservation
+  keeps its ticket and releases the search workspace. Spatial Flow has its
+  own reader pool. Both planar algorithms use the spatial A* pool. An
+  admitted direct check or a search that fits can pass a blocked walker.
+  The scheduler checks for room again within the operation allowance.
+  A new Flow field can make a previously expensive order cheaper.
+
+A waiting ticket still counts toward the request and descriptor limits.
+For a single spatial goal, the scheduler can keep the admitted endpoints
+and remaining work budget within the existing proof allowance. It checks
+the graph and raw world before reuse. Planar starts and goal regions get
+checked again. Adoption still checks the walker's current position.
+
+Release unused guides and collect completed tickets promptly. If you
+hold the only lease, or refill it before every Scheduled opportunity,
+the walker can stay blocked. A queue full of retained tickets also
+prevents another search from entering. Increasing the operation limit
+cannot free a lease.
 
 ### Starting a crowd with spatial Flow
 
@@ -621,7 +650,7 @@ Eligible Scheduled requests can still share a build in the same cohort.
 allowances from `PathQuery.Budget`, which remains the total-query limit.
 Configure it through the `scheduling` argument of
 `TrailblazerWorldContextSettings`. Retained request count and logical descriptor
-bytes include queued and active requests, plus completed results awaiting
+bytes include queued, active and capacity-blocked tickets, plus completed results awaiting
 collection. Take or dispose completed requests promptly. Unclaimed results
 can exhaust capacity even when no search is running.
 
@@ -661,8 +690,9 @@ takes at least 200 frames. More request slots won't shorten the wait.
 Try increasing `endpointCandidateStepLimit` in `NavigationSchedulingSettings`
 and measure the busiest frame as well as the last request.
 
-`OperationStepLimit` (default 64) separately caps FIFO inspection/activation and
-cohort formation, follower admission/checkout, search and publication
+`OperationStepLimit` (default 64) separately caps admission offers, capacity
+probes, FIFO inspection and activation, cohort formation, follower admission
+and checkout, search and publication
 operations, including cache-hit completion. Scanning retains its place across
 frames; completed, unclaimed tickets cannot force an endless prefix rescan. A
 pending operation with no counted or phase progress yields until the next frame.
@@ -684,9 +714,10 @@ does not bypass these ceilings to make progress.
 
 ### Navigator adoption and validation
 
-Navigator steering defaults to `NavigationAcquisitionMode.Immediate`. Opt in
-with
-`navigator.Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`.
+Navigator steering defaults to `NavigationAcquisitionMode.Immediate`. Use
+`navigator2D.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`
+in 2D or `navigator.Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled)`
+in 3D.
 Both A* and Flow then queue mandatory initial/recovery acquisition, including
 the initial direct-heading check; public `Guides.Schedule` still returns graph
 leases. `IsAwaitingGuidance` reports waiting intent and `LastAcquisitionStatus`
@@ -748,8 +779,8 @@ The scheduler records the raw GridWorld change sequence when it selects
 the first cohort member. A change before transfer makes the request
 `Stale`, even for an unrelated edit or a follower discovered after the
 edit. The scheduler still validates published dependencies. The host
-decides whether and when to submit fresh intent. The scheduler never
-silently restarts. Context or pathing reset cancels pending
+decides whether to resubmit a direct ticket. Steering can request a
+fresh route for a still-active order. Context or pathing reset cancels pending
 requests and releases unclaimed results. Request handles and continuations are
 runtime-only, not save data.
 

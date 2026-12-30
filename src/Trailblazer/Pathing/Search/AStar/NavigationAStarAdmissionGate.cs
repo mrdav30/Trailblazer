@@ -27,6 +27,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
     private ulong _generation;
     private ulong _activeGeneration;
     private NavigationQueryCapacityReservation _capacityReservation;
+    private NavigationPayloadShortfall _shortfall;
+    private long _deferredMaximum;
     private int _activeCount;
     private int _activeAdmittedCount;
     private int _nextAdmission;
@@ -122,7 +124,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
     internal NavigationAStarQueryStatus Begin(
         PathQuery query,
         out NavigationAStarBatchWork work,
-        NavigationCohortSource? sharedSource = null)
+        NavigationCohortSource? sharedSource = null, NavigationGuideRequest? controller = null)
     {
         lock (_sync)
         {
@@ -132,7 +134,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
                 return NavigationAStarQueryStatus.CapacityExceeded;
             }
             _descriptors[0] = new BatchDescriptor(0, 0, query);
-            return BeginCore(1, out work, sharedSource);
+            return BeginCore(1, out work, sharedSource, controller);
         }
     }
 
@@ -204,7 +206,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
     private NavigationAStarQueryStatus BeginCore(
         int count,
         out NavigationAStarBatchWork work,
-        NavigationCohortSource? sharedSource = null)
+        NavigationCohortSource? sharedSource = null, NavigationGuideRequest? controller = null)
     {
         int candidateCount = _coordinator.TryReservePrefix(
             PathAlgorithm.AStar,
@@ -213,6 +215,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         int leased = _store.TryAcquirePrefix(_leases.AsSpan(0, candidateCount));
         _capacityReservation = _coordinator.Trim(_capacityReservation, leased);
 
+        _shortfall.Controller = controller;
         int admitted = 0;
         for (; admitted < leased; admitted++)
         {
@@ -226,7 +229,14 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
                     _limits.AStarWorkspaceComponentCapacity,
                     _limits.AStarWorkspaceEndpointPageCapacity),
                 _limits.MaxAStarSinglePayloadBytes);
-            if (sharedSource == null && !_cache.TryReservePayload(maximumBytes, out _reservations[admitted]))
+            // Diagnose invalid controller orders even while every reader is
+            // busy. Explicit batches retain their up-front prefix contract.
+            if (controller != null)
+            {
+                NavigationPayloadShortfall.ValidateProof(controller, _leases[admitted]!, _cache.World);
+                _deferredMaximum = maximumBytes;
+            }
+            else if (sharedSource == null && !_cache.TryReservePayload(maximumBytes, out _reservations[admitted]))
                 break;
         }
         for (int i = admitted; i < leased; i++)
@@ -241,7 +251,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
             _queries[i].BeginReserved(
                 _descriptors[i].Query,
                 _leases[i]!,
-                ref _reservations[i], sharedSource);
+                ref _reservations[i], sharedSource, deferReservation: controller != null);
             _leases[i] = null;
         }
         _generation = unchecked(_generation + 1UL);
@@ -265,6 +275,15 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         while (_descriptors[descriptorOrdinal].InputIndex != inputIndex)
             descriptorOrdinal++;
         return _descriptors[descriptorOrdinal];
+    }
+
+    internal long GetBlockedPayloadBytes(NavigationAStarBatchWork work)
+    {
+        lock (_sync)
+        {
+            EnsureActive(work);
+            return _shortfall.BlockedReservation;
+        }
     }
 
     internal int GetAdmittedCount(NavigationAStarBatchWork work)
@@ -331,7 +350,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
             while (_nextAdmission < _activeAdmittedCount)
             {
                 NavigationAStarQueryWork query = _queries[_nextAdmission];
-                query.PrepareSearchOrCheckout(ref remaining);
+                query.PrepareSearchOrCheckout(ref remaining, ref _shortfall, _deferredMaximum);
                 if (!query.IsPrepared)
                     return;
                 _nextAdmission++;
@@ -395,6 +414,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
                 {
                     if (!query.IsReadyToPublish)
                         break;
+                    if (_shortfall.Controller != null && query.WorkspaceLimitReached)
+                        _shortfall.BlockedReservation = NavigationPayloadShortfall.Impossible;
                     query.Publish();
                 }
                 _nextPublication++;
@@ -432,6 +453,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
             }
             _coordinator.Release(_capacityReservation);
             _capacityReservation = default;
+            _shortfall = default;
+            _deferredMaximum = 0;
             if (_activeCount > 0)
                 Array.Clear(_descriptors, 0, _activeCount);
             _active = false;

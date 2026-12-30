@@ -43,11 +43,11 @@ public sealed class NavigationSchedulingSettings
         OperationStepLimit = operationStepLimit;
     }
 
-    /// <summary>Gets the maximum queued, active and completed-but-unclaimed requests combined.</summary>
+    /// <summary>Gets the maximum queued, active, capacity-blocked and completed-but-unclaimed requests combined.</summary>
     public int MaxRetainedRequests { get; }
     /// <summary>Gets the logical query descriptor-byte ceiling across all retained requests.</summary>
     /// <remarks>The scheduler also uses this value as an independent ceiling for optional
-    /// spatial Flow admission proofs. Filling that space does not reject new requests.</remarks>
+    /// spatial endpoint proofs. Filling that space does not reject new requests.</remarks>
     public long MaxRetainedDescriptorBytes { get; }
     /// <summary>Gets the shared lookup allowance per context frame; one atomic evaluation may overrun it.</summary>
     public int LookupStepLimit { get; }
@@ -59,7 +59,7 @@ public sealed class NavigationSchedulingSettings
     public int EdgeStepLimit { get; }
     /// <summary>Gets the shared connection-leg allowance per context frame.</summary>
     public int ConnectionStepLimit { get; }
-    /// <summary>Gets the shared frame ceiling on queue operations, mandatory direct checks and granted Navigator validation turns.</summary>
+    /// <summary>Gets the shared frame ceiling on queue operations, admission offers, capacity probes, direct checks and validation turns.</summary>
     /// <remarks>A validation turn includes constant-time owner selection and one atomic validation; unused turns expire without refill.</remarks>
     public int OperationStepLimit { get; }
 }

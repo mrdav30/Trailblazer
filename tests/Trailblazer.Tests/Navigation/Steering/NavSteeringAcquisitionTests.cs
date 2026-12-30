@@ -1801,7 +1801,8 @@ public class NavSteeringAcquisitionTests
     }
 
     internal static TrailblazerWorldContext CreateContext(PathAlgorithm algorithm, out PathQuery query,
-        bool neutral = false, NavigationSchedulingSettings? scheduling = null, GuideSampleWorkBudget? sampleBudget = null)
+        bool neutral = false, NavigationSchedulingSettings? scheduling = null, GuideSampleWorkBudget? sampleBudget = null,
+        NavigationQueryLimits? limits = null)
     {
         var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 1, 1));
         var world = new GridWorld();
@@ -1812,7 +1813,7 @@ public class NavSteeringAcquisitionTests
             d.MaxIngressBytes, d.MaxActiveSnapshots, d.MaxActiveSnapshotBytes, d.MaxRetiredSnapshots,
             d.MaxRetiredSnapshotBytes, d.MaxPersistentGraphPages, d.MaxDynamicCellSlotsPerMap,
             d.MaxDynamicCellSlots, d.NavigationAreaCount, d.MaxAreaPolicies, d.MaxAreaRulesPerPolicy,
-            d.MaxAreaRules, d.MaxConcurrentSnapshotLeases, d.QueryLimits, scheduling);
+            d.MaxAreaRules, d.MaxConcurrentSnapshotLeases, limits ?? d.QueryLimits, scheduling);
         var context = TrailblazerWorldContext.Attach(world, takeOwnership: true, settings: settings);
         NormalizedGridConfiguration binding = PublishAcquisitionMap(context, neutral);
         var key = new NavigationAreaPolicyKey("acquisition", 1);

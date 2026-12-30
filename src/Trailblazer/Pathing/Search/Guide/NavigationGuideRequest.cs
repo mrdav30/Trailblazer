@@ -65,10 +65,29 @@ public class NavigationGuideRequest : IDisposable
     internal NavigationGuideRequestPhase Phase { get; set; }
     internal NavigationGuideLease? Guide { get; set; }
     internal NavigationFlowFieldLease? FlowField { get; set; }
-    internal long SubmissionSequence { get; set; }
+    // Discovery uses the sequence only until selection. A parked ticket
+    // resumes alone, so the same storage can then describe its reservation.
+    private long _queueValue;
+    internal long SubmissionSequence { get => _queueValue; set => _queueValue = value; }
+    internal long BlockedReservation { get => _queueValue; set => _queueValue = value; }
     internal bool PlanarStartAdmitted { get; set; }
     internal bool InCohort { get; set; }
     internal NavigationGuideRequestFlavor Flavor { get; set; }
     internal bool DirectChecked { get; set; }
-    internal bool IsDirect { get; set; }
+
+    // These flags fit in the existing ticket, including the two planar subtypes.
+    [Flags]
+    private enum RequestFlags : byte { None = 0, Steering = 1, Direct = 2, Impossible = 4 }
+
+    private RequestFlags _flags;
+    internal bool IsSteering
+    {
+        get => (_flags & RequestFlags.Steering) != 0;
+        set => _flags = value ? RequestFlags.Steering : RequestFlags.None;
+    }
+
+    internal bool IsDirect => (_flags & RequestFlags.Direct) != 0;
+    internal bool Impossible => (_flags & RequestFlags.Impossible) != 0;
+    internal void MarkDirect() => _flags |= RequestFlags.Direct;
+    internal void MarkImpossible() => _flags |= RequestFlags.Impossible;
 }

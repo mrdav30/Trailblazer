@@ -33,7 +33,8 @@ in place.
    each origin’s admission and continue one search across publications.
    [M5F](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5f--continue-top-down-and-side-view-flow)
    continues planar Flow across starts with independent routes. [M5G](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5g--give-every-waiting-navigator-a-fair-turn)
-   makes Navigator retries fair even before ticket admission.
+   gives both steering modules and Navigators fair turns before admission
+   and keeps their tickets through temporary reader shortages. Next,
    [M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5h--size-defaults-for-readers-and-reduce-sampling-storage)
    sizes default worlds and resolves [#067](benchmark-signal-hardening-backlog.md#trb-benchmark-067---spatial-flow-sampling-scratch).
    Verify and harden the integrated runtime in M6 before R6.

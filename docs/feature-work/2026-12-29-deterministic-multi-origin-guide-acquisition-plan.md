@@ -1,6 +1,6 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Next up is [M5G](#m5g--give-every-waiting-navigator-a-fair-turn).**
+**Next up is [M5H](#m5h--size-defaults-for-readers-and-reduce-sampling-storage).**
 [M5C](#m5c--start-long-cohorts-earlier) delivers guides during discovery.
 [M5D](#m5d--reuse-endpoint-proofs-within-a-cohort) and
 [M5E](#m5e--continue-spatial-flow-and-publish-independent-answers)
@@ -600,60 +600,116 @@ used 32.0–53.7% fewer cycles.
 
 ## M5G — Give every waiting Navigator a fair turn
 
-**Issue a crowd order once and keep the host's normal actor order.**
-A host using Scheduled steering should not need its own retry manager.
-Implement this in the shared scheduler and steering sessions so direct
-module users and both Navigators get the same guarantee. Keep standalone
-ticket submission explicit and Immediate synchronous.
+**Implemented on develop.** Give a Scheduled walker one order and keep
+the usual actor order. The [host contract](../site/guides/Pathing.md#when-a-walker-has-to-wait)
+applies to standalone steering and both Navigators. Direct tickets
+still report refusals and Immediate remains synchronous.
 
-1. **Before admission**, give each retrying session at most one bounded
-   retry entry for its current order. Keep it with the session so a full
-   ticket queue cannot hide a waiter. Resume admission after the last
-   successful grant in stable order, even across quiet frames.
-   Charge visits and storage. Do not allocate a ticket per failed attempt,
-   scan every actor each frame or rotate the world's simulation order.
-   A cancelled, paused or disposed actor cannot hold the next turn.
-   Preserve explicit refusal for a direct ticket caller and for a
-   rejected planar replacement that leaves the old journey active.
-2. **After admission**, preserve the place and spent work of a controller
-   blocked by a confirmed temporary shortage. Identify the cause on the
-   actual reservation and work generation. Release idle workspaces and
-   unneeded pins. Retry on a relevant availability change and revalidate
-   the graph, medium and current foot. Keep stale, invalid, unreachable,
-   exhausted and impossible requests distinguishable. Never wait silently
-   for a lease the caller must release.
-3. **While blocked**, keep FIFO for runnable builds and validation turns.
-   Allow a counted [direct check](#when-walkers-start) or an
-   [independent search](#which-orders-can-pass) to pass when it can
-   proceed. Check actual shared resources, including the A* pool used by
-   both planar algorithms. Keep gravity, platform motion and commits
-   running. A capacity wait cannot consume stuck retries.
-4. **On replacement**, keep only the latest accepted intent. Preserve
-   [planar refusal and explicit retreat](#when-the-target-changes).
-   Retargeting cannot inherit unrelated priority, execute an obsolete
-   action or claim the old arrival. Drop retry interest on cancellation,
-   mode change, load, reset and disposal.
+Before admission a session keeps one reusable place, without copying a
+moving origin. Count each visit. Offer seats and descriptor bytes for
+one frame in registration order. Pass a paused owner, allow smaller
+orders beside a slow collector and let surplus serve new requests.
+A spatial replacement loses its place. A refused planar replacement
+leaves the previous journey and its place intact.
 
-**Exit.** Repeat [the 64-actor workload](#who-gets-to-submit) for 10,000
-frames with 16 tickets, eight leases and 24-frame holds. Keep the direct
-host as a control. Exercise automatic retries through both steering
-modules and Navigators with fixed, reversed and rotating order. Give
-1,000 actors one order each without host retries. Separately pit a
-rapidly retargeting actor against one steady peer with a single ticket.
-Count waits from command, including frames before a ticket exists.
+After admission a confirmed temporary reservation failure keeps the
+ticket, drops the workspace and waits for the relevant pool. Spatial
+A* and both planar searches share a pool. Spatial Flow can also wake
+on a new publication. A rejected proof returns its provisional reader
+without waking another waiter. Reuse a bounded single-goal spatial
+admission only with the same graph and raw world. Recheck the foot at
+adoption. A fixed workspace or envelope refusal ends the order.
+Both steering modules expose `IsAwaitingGuidance` to distinguish an
+active wait from a terminal refusal. See the
+[spatial tests](../../tests/Trailblazer.Tests/Navigation/Steering/ScheduledSteeringAdmissionTests.cs)
+and [planar tests](../../tests/Trailblazer.Tests/Navigation/Navigator/Planar/Navigator2DTests.Admission.cs)
+for cancellation, replacement, reset and pressure.
 
-Require every continuously eligible actor to get service when the host
-keeps stepping and collecting and capacity regularly becomes available
-to Scheduled work. Define eligibility independently of selection.
-Require zero unserved actors in the sustained case and compare service
-counts per actor with the paced host. Derive the maximum useful turn
-gap under stated bounds on work and resource availability. Report
-blocked time and unfinished orders separately.
-Test a slow collector, paused actor, one credit, mixed algorithms,
-Immediate refills and a host holding all leases. Preserve cancellation
-and clean drain after release. Do not promise a deadline under permanent
-exhaustion or reserve every future lease. Keep the [direct walker](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs)
-moving behind a waiting peer.
+### Who moved under sustained demand
+
+Replay [the direct host control](#who-gets-to-submit) against the M5F
+baseline `bf71592d`. Use 16 tickets, eight leases, eight endpoint
+candidates, 64 operations and 64 actors. Hold each success 24 frames
+and reissue on release through frame 10,000. Direct callers still
+left 44 unserved in either fixed order and four with rotation. The
+paced direct host got 52–53 transfers per actor. For steering count
+from command to first committed movement, including the wait for a
+ticket. Keep the spatial detour so a ray cannot skip the search.
+
+| Flow steering | Services | Per actor | Longest wait / gap | Waiting actor-frames before ticket / blocked after / other |
+| --- | ---: | ---: | ---: | ---: |
+| Spatial | 3,200 | 50 | 179 / 200 | 406,412 / 153,544 / 3,256 |
+| Top-down or side-view | 3,336 | 52–53 | 170 / 192 | 403,340 / 153,288 / 3,376 |
+
+All 18 combinations of mode, entry point and fixed, reversed or
+rotating order served every actor. At cutoff eight held guides,
+40 waited for admission and 16 held blocked tickets. All drained
+within 178 more frames including holds. A paced host with the same
+spatial detour got 48–49 per actor and a worst gap of 208.
+
+A continuously eligible walker keeps one valid order, steps and
+collects each frame and can fit the available resources. For this
+homogeneous wave assume eight places open together and a full batch
+can start every 25 spatial or 24 planar frames including the hold.
+Eight batches bound the return gap at 200 or 192 frames. With other
+workloads use the number of preceding eligible walkers plus one,
+divide by guaranteed useful starts per window, round up and multiply
+by the window length. Include the hold before reissue. There is no
+deadline if releases, work or collection can stall indefinitely.
+
+With one ticket and a new target each frame, a steady spatial peer
+previously got no service for all 128 frames. It now moves on frame 4.
+At one operation with two tickets, 12 alternating A*/Flow orders
+gave 112 spatial and 204 planar services in 1,024 frames, matching
+M5F. The longest waits rose one frame to 121 and 61. Skipping an
+empty frozen tail recovered the extra turn spent on admission.
+
+### First movement from one command per actor
+
+Cycle origins X = 10–13 to keep occupancy within each voxel's limit.
+Release on first movement. All 1,000 started without host retries,
+with identical module and controller traces.
+
+| Case | Median | p95 | p99 | Last |
+| --- | ---: | ---: | ---: | ---: |
+| Spatial A* | 128 | 240 | 250 | 253 |
+| Spatial Flow | 133 | 246 | 256 | 258 |
+| Both planar A* modes | 126 | 239 | 249 | 251 |
+| Both planar Flow modes | 306 | 580 | 605 | 610 |
+
+Planar Flow previously finished starting on 595. Offering tickets at
+the frame boundary changes which origins share a build. Preventing
+same-frame seat reuse on M5F reproduced all 1,000 new starts.
+Grouping 250 orders per origin instead gave 256 on both builds.
+Keep host order stable. Recheck the interleaved wave in M5H.
+
+On .NET 10 x64, setup grew by 152 B per world and 8 B per actor.
+The first ticket shortage adds a reusable 56 B node per session.
+Rejected planar replacements allocated 0 B. Tickets stayed at
+360 B spatial, 536 B top-down and 592 B side-view.
+These storage and start-time tradeoffs were accepted for M5G.
+
+### Cost of waiting
+
+Compare the same 10,000 fixed-order Flow frames with M5F. Time the
+standalone host from issuing orders through committing movement,
+excluding setup and drain. Use three paired launches (AB, BA, AB)
+on Windows x64, .NET 10 Release, one pinned thread and tiering off.
+Under sustained pressure a blocked order can now sleep until a
+reader returns instead of repeatedly rebuilding its request.
+
+| Mode | Median change in CPU cycles | Allocated bytes M5F → M5G |
+| --- | ---: | ---: |
+| Spatial | −77.6% | 14,438,112 → 2,377,120 |
+| Top-down | −78.5% | 64,353,496 → 11,843,872 |
+| Side-view | −85.9% | 71,714,520 → 12,886,624 |
+
+The one-operation mix used similar cycles in spatial and 21% and
+29% fewer in top-down and side-view. It allocated an extra 672 B
+spatial or 432 B planar over the whole run. With eight walkers and
+no pressure, allocations across 2,944 frames after 128 warmup
+frames matched M5F in all three modes. The small top-down warm change
+reversed on six additional pairs (−0.07% median cycles across nine).
 
 ## M5H — Size defaults for readers and reduce sampling storage
 
@@ -661,6 +717,13 @@ moving behind a waiting peer.
 guided walkers as a sizing target. Keep explicit tuning for larger
 hosts. Distinguish requests waiting to build, searches in flight and
 walkers still reading guides after the search completes.
+
+Repeat the [M5G interleaved origins](#first-movement-from-one-command-per-actor).
+With 16 tickets and eight readers, increasing just the endpoint
+allowance from 8 to 16, 32 and 64 changed the last top-down Flow
+start from 610 to 288, 251 and 251. M5F gave 595, 302, 253 and 253.
+Measure busy-frame cost before choosing defaults. Keep the one-credit
+and sustained controls alongside the 64-reader target.
 
 | Resource | Current default | What to verify |
 | --- | --- | --- |

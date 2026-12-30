@@ -21,6 +21,7 @@ public partial class NavSteering
     private sealed class AcquisitionState
     {
         internal NavigationGuideRequest? Request;
+        internal NavigationAdmissionInterest? Admission;
         internal NavigationValidationInterest? ValidationInterest;
         internal object? Lifetime;
         internal object? AttemptLifetime;
@@ -61,6 +62,8 @@ public partial class NavSteering
             && _shouldRequestPathThisFrame && !HasNavigationGuidance && !_hasLineOfSightPath));
 
     /// <summary>Gets the latest mandatory acquisition or adoption outcome, if attempted.</summary>
+    /// <remarks>While the trek remains active, CapacityExceeded can mean it is waiting for a ticket
+    /// or a guide lease. Continue stepping and release unused leases.</remarks>
     public NavigationGuideStatus? LastAcquisitionStatus { get; private set; }
 
     /// <summary>Changes mandatory acquisition policy, preserving already usable guidance.</summary>
@@ -132,13 +135,20 @@ public partial class NavSteering
             if (AttemptedThisFrame())
                 return true;
             MarkAcquisitionAttempt();
+            if (state.Admission is { Owner: not null } waiting && waiting.GrantedFrame != ResolveContext().FrameCount)
+                return true;
             PathQuery query = _currentQuery!.Value.WithStartState(origin, _currentQuery.Value.Traversal.StartMedium);
             _currentQuery = query;
+            var attempt = new NavigationAdmissionAttempt(state.Admission);
             LastAcquisitionStatus = ResolveContext().Guides.Scheduler.Schedule(query, out state.Request,
                 !CanPathfind ? NavigationGuideRequestFlavor.NavigatorDirectOnly
                     : state.GraphOnlyRetry || query.ArrivalRadius.HasValue ? NavigationGuideRequestFlavor.NavigatorGraphOnly
-                    : NavigationGuideRequestFlavor.NavigatorDirectFirst);
-            state.GraphOnlyRetry = false;
+                    : NavigationGuideRequestFlavor.NavigatorDirectFirst, ref attempt);
+            state.Admission = attempt.Interest;
+            if (state.Request != null)
+                state.GraphOnlyRetry = false;
+            else if (attempt.Impossible)
+                return false;
             return IsRetryableAcquisition(LastAcquisitionStatus.Value);
         }
 
@@ -148,9 +158,13 @@ public partial class NavSteering
         if (request.Owner != scheduler)
             return FinishAcquisitionFailure(NavigationGuideStatus.Cancelled);
         if (request.Status == NavigationGuideStatus.Pending)
+        {
+            LastAcquisitionStatus = request.Phase == NavigationGuideRequestPhase.WaitingForCapacity
+                ? NavigationGuideStatus.CapacityExceeded : NavigationGuideStatus.Pending;
             return true;
+        }
         if (request.Status != NavigationGuideStatus.Success)
-            return FinishAcquisitionFailure(request.Status);
+            return FinishAcquisitionFailure(request.Status) && !request.Impossible;
         NavigationValidationInterest interest = state.ValidationInterest ??= new NavigationValidationInterest();
         if (!scheduler.RegisterValidation(interest)
             || !scheduler.TryConsumeValidationTurn(interest))
@@ -306,6 +320,7 @@ public partial class NavSteering
         AcquisitionState? state = _acquisitionState;
         if (state == null)
             return;
+        state.Admission?.Cancel();
         state.Request?.Dispose();
         state.Request = null;
         state.ValidationInterest?.Owner?.ReleaseValidation(state.ValidationInterest);

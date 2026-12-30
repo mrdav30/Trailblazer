@@ -6,19 +6,19 @@ internal static class PlanarSchedulingTestSettings
 {
     internal static TrailblazerWorldContextSettings Create(NavigationSchedulingSettings? scheduling = null,
         long? maxBatchDescriptorBytes = null, GuideSampleWorkBudget? guideSampleBudget = null,
-        int? goalNodeCapacity = null)
+        int? goalNodeCapacity = null, long? singlePayloadBytes = null)
     {
         var defaults = TrailblazerWorldContextSettings.Default;
         var d = defaults.QueryLimits;
-        var limits = maxBatchDescriptorBytes.HasValue || goalNodeCapacity.HasValue
+        var limits = maxBatchDescriptorBytes.HasValue || goalNodeCapacity.HasValue || singlePayloadBytes.HasValue
             ? new NavigationQueryLimits(d.MaxBatchItems, maxBatchDescriptorBytes ?? d.MaxBatchDescriptorBytes, d.MaxConcurrentNavigationQueries,
                 d.AStarWorkspaceMapCapacity, d.AStarWorkspaceEndpointPageCapacity, d.AStarWorkspaceComponentCapacity,
                 goalNodeCapacity ?? d.AStarWorkspaceNodeCapacity, d.MaxAStarCacheEntries, d.MaxAStarReusablePayloadBytes,
-                d.MaxAStarSinglePayloadBytes, d.MaxAStarActivePayloadBytes, d.MaxAStarActivePayloadLeases,
+                singlePayloadBytes ?? d.MaxAStarSinglePayloadBytes, d.MaxAStarActivePayloadBytes, d.MaxAStarActivePayloadLeases,
                 d.FlowWorkspaceMapCapacity, d.FlowWorkspaceEndpointPageCapacity, d.FlowWorkspaceComponentCapacity,
                 goalNodeCapacity ?? d.FlowWorkspaceNodeCapacity, d.RayWorkspaceCoveredAddressCapacity, d.RayWorkspaceTraceIntervalCapacity,
                 d.AStarWorkspaceGuidePointCapacity, d.MaxFlowCacheEntries, d.MaxFlowReusablePayloadBytes,
-                d.MaxFlowSinglePayloadBytes, d.MaxFlowActivePayloadBytes, d.MaxFlowActivePayloadLeases)
+                singlePayloadBytes ?? d.MaxFlowSinglePayloadBytes, d.MaxFlowActivePayloadBytes, d.MaxFlowActivePayloadLeases)
             : d;
         scheduling ??= new NavigationSchedulingSettings(lookupStepLimit: 1, endpointCandidateStepLimit: 1,
             nodeStepLimit: 1, edgeStepLimit: 1, connectionStepLimit: 1);

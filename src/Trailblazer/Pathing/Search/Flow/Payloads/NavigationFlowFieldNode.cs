@@ -42,4 +42,18 @@ internal readonly struct NavigationFlowFieldNode
     internal int TransitionInstructionOrdinal { get; }
 
     internal bool SelectedTargetIsGoal => (_mediumAndGoal & GoalFlag) != 0;
+
+    internal int CompareAddress(in NavigationFlowFieldNode other) => CompareAddress(other.Address, other.Medium);
+
+    internal int CompareAddress(in NavigationCellAddress address, TraversalMedium medium)
+    {
+        int comparison = Address.CompareTo(address);
+        return comparison != 0 ? comparison : ((int)Medium).CompareTo((int)medium);
+    }
+
+    internal int CompareCost(in NavigationFlowFieldNode other)
+    {
+        int cost = IntegrationCost.CompareTo(other.IntegrationCost);
+        return cost != 0 ? cost : CompareAddress(other);
+    }
 }

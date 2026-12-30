@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-194`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-195`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -25,6 +25,18 @@ and host contracts ahead of local tooling for ties.
 No open issues.
 
 ## Resolved Issues
+
+### TRB-Issue-194 - Extra start evidence blocked Flow promotion
+
+**Fixed 2026-12-30 (P1).** On `9bc2d3cd`, project the near start past
+a touching map, then publish a wider field from an exact start.
+Both worked alone. Together, prefix validation threw because only
+the near start read the touching map. Validate shared rows and retain
+independent evidence where needed. The five
+[publication cases](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationEndpointResolutionTests.cs)
+in `FlowPublication_OnlyTheNearestStartDependsOnTheTouchingMap` failed
+before the fix. Reopen if Immediate, Scheduled or batch publication
+throws or removing that map also invalidates the exact reader.
 
 ### TRB-Issue-193 - Unit hex portals confine walkers to one axis
 

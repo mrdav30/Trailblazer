@@ -43,7 +43,8 @@ internal sealed partial class NavigationFlowFieldPayloadCache
     internal static void ShareStorage(NavigationFlowFieldPayload? previous,
         ref NavigationFlowFieldNode[] nodes, ref int[] lookup)
     {
-        if (previous == null || !lookup.AsSpan().SequenceEqual(previous.AddressLookupOrdinals))
+        if (previous == null || previous.Nodes.Length != nodes.Length
+            || !lookup.AsSpan().SequenceEqual(previous.AddressLookupOrdinals))
             return;
         for (int i = 0; i < nodes.Length; i++)
             if (!SameNode(nodes[i], previous.Nodes[i]))
@@ -61,15 +62,20 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         && left.TransitionInstructionOrdinal
             == right.TransitionInstructionOrdinal;
 
-    private static PrefixRelation ComparePrefixes(
+    private static void VerifyCanonicalRows(
         NavigationFlowFieldPayload existing,
         NavigationFlowFieldPayload candidate)
     {
-        int common = Math.Min(existing.Nodes.Length, candidate.Nodes.Length);
-        for (int i = 0; i < common; i++)
+        int common = Math.Min(existing.NodeCount, candidate.NodeCount);
+        // Equal immutable row references say nothing about separately owned
+        // transition instructions. Only skip action-free rows.
+        int shared = ReferenceEquals(existing.Nodes, candidate.Nodes)
+            && (existing.TransitionInstructions.Length | candidate.TransitionInstructions.Length) == 0
+            ? existing.Nodes.Length : 0;
+        for (int i = shared; i < common; i++)
         {
-            NavigationFlowFieldNode left = existing.Nodes[i];
-            NavigationFlowFieldNode right = candidate.Nodes[i];
+            ref readonly var left = ref existing.GetNode(i);
+            ref readonly var right = ref candidate.GetNode(i);
             bool nodesEqual = SameNode(left, right)
                 && NodeTransitionInstructionsAreEqual(
                     existing,
@@ -80,21 +86,32 @@ internal sealed partial class NavigationFlowFieldPayloadCache
                 !nodesEqual,
                 message: "Same-key flow payloads do not share one canonical node prefix.");
         }
+    }
 
-        if (existing.Nodes.Length == candidate.Nodes.Length)
+    private static PrefixRelation ComparePrefixes(
+        NavigationWorldGraph graph,
+        NavigationFlowFieldPayload existing,
+        NavigationFlowFieldPayload candidate)
+    {
+        VerifyCanonicalRows(existing, candidate);
+        if (existing.NodeCount == candidate.NodeCount)
         {
+            const string conflicting = "Equal flow prefixes do not share exact completion dependencies.";
             bool completionEqual = existing.FirstExcludedCost == candidate.FirstExcludedCost
                 && existing.WorldChangeSequence == candidate.WorldChangeSequence
                 && existing.TransitionInstructions.Length
                     == candidate.TransitionInstructions.Length
-                && DependenciesAreEqual(existing.Dependencies, candidate.Dependencies);
-            ChronicleGuard.ThrowIfTrue(
-                !completionEqual,
-                message: "Equal flow prefixes do not share exact completion dependencies.");
-            return PrefixRelation.Equal;
+                && existing.Dependencies.HasTransitionRuleDependency == candidate.Dependencies.HasTransitionRuleDependency;
+            ChronicleGuard.ThrowIfTrue(!completionEqual, message: conflicting);
+            if (DependenciesAreEqual(existing.Dependencies, candidate.Dependencies))
+                return PrefixRelation.ReuseExisting;
+            VerifyCommonRows(graph, existing, candidate.Dependencies, conflicting);
+            VerifyCommonRows(graph, candidate, existing.Dependencies, conflicting);
+            return PrefixRelation.KeepSeparate;
         }
 
-        NavigationFlowFieldPayload shorter = existing.Nodes.Length < candidate.Nodes.Length
+        const string incompatible = "A complete or dependency-incompatible flow payload cannot be a strict prefix.";
+        NavigationFlowFieldPayload shorter = existing.NodeCount < candidate.NodeCount
             ? existing
             : candidate;
         NavigationFlowFieldPayload longer = ReferenceEquals(shorter, existing)
@@ -103,12 +120,47 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         ChronicleGuard.ThrowIfTrue(
             shorter.IsComplete
             || !WorldDependencyIsSubset(shorter, longer)
-            || longer.Nodes[shorter.Nodes.Length].IntegrationCost != shorter.FirstExcludedCost
-            || !DependenciesAreSubset(shorter.Dependencies, longer.Dependencies),
-            message: "A complete or dependency-incompatible flow payload cannot be a strict prefix.");
-        return ReferenceEquals(longer, candidate)
-            ? PrefixRelation.CandidateLonger
-            : PrefixRelation.ExistingLonger;
+            || longer.GetNode(shorter.NodeCount).IntegrationCost != shorter.FirstExcludedCost
+            || (shorter.Dependencies.HasTransitionRuleDependency && !longer.Dependencies.HasTransitionRuleDependency),
+            message: incompatible);
+        bool covered = DependenciesAreSubset(shorter.Dependencies, longer.Dependencies);
+        if (!covered)
+            VerifyCommonRows(graph, shorter, longer.Dependencies, incompatible);
+        if (ReferenceEquals(longer, candidate))
+            return PrefixRelation.CandidateLonger;
+        return covered ? PrefixRelation.ReuseExisting : PrefixRelation.KeepSeparate;
+    }
+
+    // A start ray can touch pages and components outside the reverse search.
+    // Only on a mismatch, verify that the other proof still covers every
+    // settled row. Both stamps have already passed version checks on this graph.
+    private static void VerifyCommonRows(NavigationWorldGraph graph,
+        NavigationFlowFieldPayload shorter, GraphDependencyStamp proof, string message)
+    {
+        for (int i = 0; i < shorter.NodeCount; i++)
+        {
+            var row = new SettledRow(graph, shorter.GetNode(i));
+            ChronicleGuard.ThrowIfTrue(
+                proof.Components.AsSpan().BinarySearch(row) < 0 || proof.Pages.AsSpan().BinarySearch(row) < 0,
+                message: message);
+        }
+    }
+
+    private readonly struct SettledRow : IComparable<GraphComponentDependency>, IComparable<GraphPageDependency>
+    {
+        private readonly NavigationSurfaceComponentKey _component;
+        private readonly GraphPageDependencyAddress _page;
+
+        internal SettledRow(NavigationWorldGraph graph, in NavigationFlowFieldNode node)
+        {
+            bool found = graph.TryGetSurfaceComponent(node.Address, node.Medium, out _component, out _);
+            bool resolved = graph.TryGetNodeRef(node.Address, out var address);
+            System.Diagnostics.Debug.Assert(found && resolved);
+            _page = new GraphPageDependencyAddress(node.Address.MapId, address.CellSlot / NavigationSemanticPage.SlotCount);
+        }
+
+        public int CompareTo(GraphComponentDependency other) => _component.CompareTo(other.Key);
+        public int CompareTo(GraphPageDependency other) => ComparePageAddress(_page.MapId, _page.PageIndex, other);
     }
 
     // Both operands are current against the same graph before prefix comparison,
@@ -118,7 +170,6 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         GraphDependencyStamp right) =>
         left.Components.Length == right.Components.Length
         && left.Pages.Length == right.Pages.Length
-        && left.HasTransitionRuleDependency == right.HasTransitionRuleDependency
         && DependenciesAreSubset(left, right);
 
     internal static bool DependenciesAreSubset(
@@ -198,7 +249,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache
         {
             GraphPageDependency expected = shorter[i];
             while (longerIndex < longer.Length
-                && ComparePageAddress(longer[longerIndex], expected) < 0)
+                && ComparePageAddress(longer[longerIndex].MapId, longer[longerIndex].PageIndex, expected) < 0)
             {
                 longerIndex++;
             }
@@ -213,12 +264,13 @@ internal sealed partial class NavigationFlowFieldPayloadCache
     }
 
     private static int ComparePageAddress(
-        GraphPageDependency left,
+        string mapId,
+        int pageIndex,
         GraphPageDependency right)
     {
-        int mapComparison = string.CompareOrdinal(left.MapId, right.MapId);
+        int mapComparison = string.CompareOrdinal(mapId, right.MapId);
         return mapComparison != 0
             ? mapComparison
-            : left.PageIndex.CompareTo(right.PageIndex);
+            : pageIndex.CompareTo(right.PageIndex);
     }
 }

@@ -81,8 +81,8 @@ internal sealed partial class NavigationGuideScheduler
             ChronicleGuard.ThrowIfDisposed(_closed, nameof(TrailblazerWorldContext));
             if (!HasRequestCapacity(bytes))
                 return NavigationGuideStatus.CapacityExceeded;
-            var candidate = new NavigationGuideRequest(this, query, bytes) { Flavor = flavor };
-            Enqueue(candidate);
+            var candidate = new NavigationGuideRequest(this, query) { Flavor = flavor };
+            Enqueue(candidate, bytes);
             request = candidate;
             return NavigationGuideStatus.Pending;
         }
@@ -91,7 +91,7 @@ internal sealed partial class NavigationGuideScheduler
     private bool HasRequestCapacity(long bytes) => _count < _settings.MaxRetainedRequests
         && bytes <= _settings.MaxRetainedDescriptorBytes - _descriptorBytes;
 
-    private void Enqueue(NavigationGuideRequest request)
+    private void Enqueue(NavigationGuideRequest request, long bytes)
     {
         _submissionSequence = NavigationGenerationCounter.Advance(_submissionSequence,
             "The scheduled request sequence is exhausted.");
@@ -104,7 +104,7 @@ internal sealed partial class NavigationGuideScheduler
         _last = request;
         _scan ??= request;
         _count++;
-        _descriptorBytes += request.DescriptorBytes;
+        _descriptorBytes += bytes;
     }
 
     internal void Advance()
@@ -315,7 +315,8 @@ internal sealed partial class NavigationGuideScheduler
         if (request.Algorithm == PathAlgorithm.FlowField)
         {
             NavigationFlowQueryStatus status = _context.Pathing.NavigationFlowAdmissionGate.Begin(request.Query, out _flowWork,
-                scheduled: true, sharedSource: _sharedAdmission ? _source : null);
+                scheduled: true, sharedSource: _sharedAdmission ? _source : null,
+                ticket: _cohortCount > 1 && !_flowReuseDisabled && !request.Query.ArrivalRadius.HasValue ? request : null);
             if (status != NavigationFlowQueryStatus.Pending)
             {
                 Complete(request, NavigationGuideStatusMapper.ToPublic(status));
@@ -391,6 +392,7 @@ internal sealed partial class NavigationGuideScheduler
     {
         if (request.Owner != this)
             return;
+        DropProof(request);
         request.Status = status;
         request.Phase = NavigationGuideRequestPhase.Completed;
         _cohortPending--;
@@ -481,6 +483,10 @@ internal sealed partial class NavigationGuideScheduler
     private void ResetCohortState()
     {
         _cohortCount = _cohortPending = _nextBuild = _fanout = _clearIndex = 0;
+        _flowContinuation?.InvalidateFrontier();
+        _flowReuseDisabled = false;
+        if (_proofSlots != null)
+            System.Array.Clear(_proofSlots, 0, _proofSlots.Length);
         _cohortQuery = default;
         _cohortPlanarQuery = default;
         _cohortSideViewProfile = default;
@@ -575,10 +581,13 @@ internal sealed partial class NavigationGuideScheduler
             request.FlowField?.Dispose();
             if (request is INavigationPlanarGuideRequest planar)
             {
+                _descriptorBytes -= planar.PlanarQuery.GetLogicalRetainedBytes(planar.SideViewProfile);
                 planar.PlanarGuide?.Dispose();
                 planar.PlanarGuide = null;
                 planar.PlanarQuery = default;
             }
+            else
+                _descriptorBytes -= PathQueryBatchItem.GetLogicalRetainedBytes(request.Query);
             request.Guide = null;
             request.FlowField = null;
             if (request.Previous == null)
@@ -590,7 +599,7 @@ internal sealed partial class NavigationGuideScheduler
             else
                 request.Next.Previous = request.Previous;
             _count--;
-            _descriptorBytes -= request.DescriptorBytes;
+            DropProof(request);
             request.Owner = null;
             request.Previous = null;
             request.Next = null;

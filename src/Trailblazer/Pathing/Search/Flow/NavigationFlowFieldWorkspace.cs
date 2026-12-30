@@ -87,6 +87,13 @@ internal sealed class NavigationFlowFieldWorkspace
 
     internal int[] SettledSlots { get; }
 
+    internal long MaximumPayloadBytes(in PathQuery query)
+    {
+        int nodes = Math.Min(NodeCapacity, query.Budget.MaxExpandedNodes);
+        return NavigationFlowFieldPayload.GetMaximumRetainedBytes(nodes,
+            query.AllowTransitions ? Math.Max(0, nodes - 1) : 0, DependencyComponentCapacity, DependencyPageCapacity);
+    }
+
     internal int NodeCapacity => _keys.Length;
 
     internal int DependencyPageCapacity => DependencyPages.Length;
@@ -97,6 +104,10 @@ internal sealed class NavigationFlowFieldWorkspace
 
     internal NavigationSurfaceComponentKey[] DependencyComponents =>
         EndpointWorkspace.Components;
+
+    // A different spatial or planar search replaces this association before
+    // it can touch the heap, settled order or reverse edge cache.
+    internal NavigationFlowContinuation? Continuation { get; set; }
 
     internal int HeapCount { get; set; }
 
@@ -120,8 +131,9 @@ internal sealed class NavigationFlowFieldWorkspace
     }
 
     /// <summary>Releases prior search records within the supplied node slice.</summary>
-    internal bool AdvanceResetSearch(ref int nodeRemaining)
+    internal bool AdvanceResetSearch(ref int nodeRemaining, NavigationFlowContinuation? continuation = null)
     {
+        Continuation = continuation;
         // Newest first keeps probe chains intact between reset slices.
         while (_nodeCount > 0 && nodeRemaining > 0)
         {

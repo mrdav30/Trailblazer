@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-070`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-071`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -28,9 +28,12 @@ workloads, relevance to upcoming work and confidence in the signal.
 on Windows x64, .NET 10 Release, the first guided step moved from frame
 197 on `845b45b8` to 182. Starting near the opening gave one actor a
 step on 17 but left 999 waiting through 512. A covering field got 663
-moving by then. Repeat the linked disposable host after M5D and M5E.
-Separate first search, follower admission and promotion. Compare starts
-at fixed frames and peak work at equal budgets before raising limits.
+moving by then. [M5D and M5E](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-still-delays-a-crowd)
+cut the last start from 1,193 to 739 with 512 MiB active headroom,
+but the second still waited until 662. At 96 MiB this wave falls back.
+In M5H and M6 compare time to second movement and starts by frame 512.
+Separate first-pass admission of all followers from the next promotion.
+Preserve early transfer, deterministic order and capacity outcomes.
 
 ### TRB-Benchmark-067 - Spatial Flow sampling scratch
 
@@ -61,6 +64,26 @@ The last arrival moved from 757 to 782 and frame allocations grew
 1,408 B. Eleven other crowds finished earlier. Recheck in M6 after
 search reuse and retry ordering. Align by first step, trace actors
 97 and 31 and compare the full distribution before changing policy.
+
+### TRB-Benchmark-070 - Identical warm spatial Flow orders
+
+**Low.** Compared with `9bc2d3cd`, [M5E](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-each-phase-saved)
+used 1.52% more median thread cycles for 64 warm readers and 1.56%
+more for 1,000. Transfer frames and allocations matched. Windows x64,
+.NET 10 Release, logical CPU 2, tiering and concurrent GC off.
+Use the disposable line host with `dotnet Trailblazer.Benchmarks.dll line`.
+Schedule identical X = 10 to 0 orders on Solid X = 0…16, unit toll
+at 2, radius zero, height one, 256 nodes, eight endpoint candidates
+and 64 operations. Give tickets and leases four spare slots. Collect
+and dispose immediately. Warm up, then measure nine rounds of 80 or
+five waves respectively. Reverse launch order across four pairs.
+
+Passing the descriptor by readonly reference gave no consistent gain.
+Skipping the opening check on fresh followers changed Immediate
+admission in 204 of 2,040 competition cases and shifted 33 turnover
+timings without a reliable speedup. Keep the guard and accept the
+measured cost through M6. In M6 isolate admission, checkout and release on an idle host. Preserve
+the live capacity check when testing reuse of constant byte bounds.
 
 ## Resolved Signals
 

@@ -36,6 +36,10 @@ internal sealed class NavigationFlowQueryWork : IDisposable
     private NavigationEndpointProofWork _endpointProofWork;
     private bool _endpointProofActive;
     private NavigationFlowFieldStatus _checkoutStatus;
+    private NavigationGuideRequest? _ticket;
+    private NavigationWorkBudget _admissionRemaining;
+    private int _copyCredits;
+    private bool _coverageMiss;
 
     internal NavigationFlowFieldWorkspace Workspace => _workspace;
     private long _endpointProofReservation;
@@ -72,7 +76,7 @@ internal sealed class NavigationFlowQueryWork : IDisposable
     internal bool ReservationRejected { get; private set; }
 
     internal void Begin(PathQuery query, NavigationWorldGraphLease lease, bool scheduled = false,
-        NavigationCohortSource? sharedSource = null)
+        NavigationCohortSource? sharedSource = null, NavigationGuideRequest? ticket = null)
     {
         ChronicleGuard.ThrowIfNull(lease, nameof(lease));
         ChronicleGuard.ThrowIfTrue(
@@ -81,6 +85,12 @@ internal sealed class NavigationFlowQueryWork : IDisposable
         _started = true;
         _scheduled = scheduled;
         _sharedSource = sharedSource;
+        _ticket = ticket;
+        _copyCredits = 0;
+        _coverageMiss = false;
+        if (ticket?.FlowProof is { } saved
+            && (saved.Reads.GraphVersion != lease.Graph.GraphVersion || saved.Reads.WorldSequence != _cache.World.ChangeSequence))
+            ticket.Owner!.DropProof(ticket);
         _endpointProofWork = default;
         _endpointProofActive = false;
         _diagnosticsRecorded = false;
@@ -112,6 +122,9 @@ internal sealed class NavigationFlowQueryWork : IDisposable
         if (!_started || Status != NavigationFlowQueryStatus.Pending || IsPrepared)
             return Status;
 
+        if (_admission.Status == NavigationQueryAdmissionStatus.Pending && _ticket?.FlowProof is { } saved
+            && !_admission.Restore(saved, ref remaining))
+            return Status;
         NavigationQueryAdmissionStatus admissionStatus = _admission.Advance(ref remaining);
         if (admissionStatus == NavigationQueryAdmissionStatus.Pending)
             return Status;
@@ -129,9 +142,13 @@ internal sealed class NavigationFlowQueryWork : IDisposable
             resolved.StartMedium,
             resolved.TargetMedia);
         NavigationFlowFieldStatus checkout = _checkoutStatus;
+        NavigationFlowFieldPayload? payload = null;
+        if (_coverageMiss)
+            return FinishCoverageMiss(resolved, ref remaining);
         if (!_endpointProofActive)
         {
-            NavigationFlowFieldPayload? payload;
+            if (_ticket != null && _sharedSource != null)
+                _admissionRemaining = resolved.Meter.RemainingBudget;
             if (_sharedSource != null)
             {
                 checkout = _sharedSource.Flow.TryGetPayload(out payload);
@@ -142,6 +159,10 @@ internal sealed class NavigationFlowQueryWork : IDisposable
             _hasPendingLease = _sharedSource == null && checkout == NavigationFlowFieldStatus.Success;
             if (checkout is NavigationFlowFieldStatus.Success or NavigationFlowFieldStatus.NoPath or NavigationFlowFieldStatus.CostOverflow)
             {
+                // A complete source cannot miss for this resolved key.
+                // No later promotion can benefit from copying this proof.
+                if (_sharedSource != null && payload!.IsComplete)
+                    _ticket = null;
                 _pendingProof = payload;
                 _endpointProofWork = new NavigationEndpointProofWork(_workspace.EndpointWorkspace, resolved, payload!.Dependencies);
                 _endpointProofActive = true;
@@ -150,19 +171,7 @@ internal sealed class NavigationFlowQueryWork : IDisposable
         }
         if (_endpointProofActive)
         {
-            NavigationQueryAdmissionStatus proofStatus = _endpointProofWork.AdvanceCertification(ref remaining);
-            if (proofStatus == NavigationQueryAdmissionStatus.Success && !_endpointProofWork.IsCertified)
-            {
-                if (_endpointProofReservation == 0)
-                {
-                    long bytes = GraphDependencyStamp.GetRetainedBytes(_workspace.EndpointWorkspace.ComponentCount,
-                        _workspace.EndpointWorkspace.PageCount);
-                    if (_cache.TryReserveEndpointProof(bytes)) _endpointProofReservation = bytes;
-                    else proofStatus = NavigationQueryAdmissionStatus.CapacityExceeded;
-                }
-                if (proofStatus == NavigationQueryAdmissionStatus.Success)
-                    proofStatus = _endpointProofWork.AdvanceCapture(ref remaining);
-            }
+            var proofStatus = AdvanceEndpointProof(resolved, ref remaining);
             if (proofStatus == NavigationQueryAdmissionStatus.Pending)
                 return Status;
             if (proofStatus != NavigationQueryAdmissionStatus.Success)
@@ -197,12 +206,15 @@ internal sealed class NavigationFlowQueryWork : IDisposable
             if (_sharedSource != null && checkout == NavigationFlowFieldStatus.Success)
                 _cache.AcquisitionDiagnostics.RecordSharedFollowerCheckout();
             else if (_sharedSource != null && checkout == NavigationFlowFieldStatus.Pending)
+            {
                 _cache.AcquisitionDiagnostics.RecordSharedCoverageMiss();
+                _coverageMiss = true;
+                return FinishCoverageMiss(resolved, ref remaining);
+            }
         }
-        if (checkout != NavigationFlowFieldStatus.Pending || _sharedSource != null)
+        // Every shared miss returned through FinishCoverageMiss above.
+        if (checkout != NavigationFlowFieldStatus.Pending)
         {
-            if (checkout == NavigationFlowFieldStatus.Pending)
-                _pendingProof = null;
             _hasPendingLease = checkout == NavigationFlowFieldStatus.Success;
             if (_hasPendingLease && _sharedSource == null)
                 _cache.AcquisitionDiagnostics.RecordCacheCheckoutHit();
@@ -214,17 +226,36 @@ internal sealed class NavigationFlowQueryWork : IDisposable
             return Status;
         }
 
-        int maximumNodes = Math.Min(
-            _workspace.NodeCapacity,
-            resolved.Query.Budget.MaxExpandedNodes);
-        int maximumTransitions = resolved.Query.AllowTransitions
-            ? Math.Max(0, maximumNodes - 1)
-            : 0;
-        long maximumBytes = NavigationFlowFieldPayload.GetMaximumRetainedBytes(
-            maximumNodes,
-            maximumTransitions,
-            _workspace.DependencyComponentCapacity,
-            _workspace.DependencyPageCapacity);
+        return StartBuild(resolved, payload);
+    }
+
+    private NavigationQueryAdmissionStatus AdvanceEndpointProof(
+        NavigationResolvedPathQuery resolved, ref NavigationAcquisitionSlice remaining)
+    {
+        NavigationQueryAdmissionStatus proofStatus = _endpointProofWork.AdvanceCertification(ref remaining);
+        if (proofStatus == NavigationQueryAdmissionStatus.Success && !_endpointProofWork.IsCertified)
+        {
+            // Capturing a lease-local proof sorts the dependency arrays.
+            // Preserve first-touch order before that in-place operation.
+            if (_sharedSource != null && (_workspace.DependencyPageCount > 1
+                || _workspace.DependencyComponentCount > 1) && !SaveAdmission(resolved, ref remaining))
+                return NavigationQueryAdmissionStatus.Pending;
+            if (_endpointProofReservation == 0)
+            {
+                long bytes = GraphDependencyStamp.GetRetainedBytes(_workspace.EndpointWorkspace.ComponentCount,
+                    _workspace.EndpointWorkspace.PageCount);
+                if (_cache.TryReserveEndpointProof(bytes)) _endpointProofReservation = bytes;
+                else proofStatus = NavigationQueryAdmissionStatus.CapacityExceeded;
+            }
+            if (proofStatus == NavigationQueryAdmissionStatus.Success)
+                proofStatus = _endpointProofWork.AdvanceCapture(ref remaining);
+        }
+        return proofStatus;
+    }
+
+    private NavigationFlowQueryStatus StartBuild(NavigationResolvedPathQuery resolved, NavigationFlowFieldPayload? candidate)
+    {
+        long maximumBytes = _workspace.MaximumPayloadBytes(resolved.Query);
         if (!_cache.TryReservePayload(maximumBytes, out _payloadReservation))
         {
             ReservationRejected = true;
@@ -238,11 +269,47 @@ internal sealed class NavigationFlowQueryWork : IDisposable
             _cache.World,
             resolved,
             _workspace,
-            _cache.MaximumSinglePayloadBytes);
+            _cache.MaximumSinglePayloadBytes,
+            _ticket?.Owner!.GetContinuation(_workspace), candidate);
         DisposeAdmission();
         if (_search.Status != NavigationFlowFieldStatus.Pending)
             MarkReady(MapFlowStatus(_search.Status));
         return Status;
+    }
+
+    private NavigationFlowQueryStatus FinishCoverageMiss(NavigationResolvedPathQuery resolved,
+        ref NavigationAcquisitionSlice remaining)
+    {
+        if (!SaveAdmission(resolved, ref remaining))
+            return Status;
+        _pendingProof = null;
+        resolved.Dispose();
+        DisposeAdmission();
+        MarkReady(NavigationFlowQueryStatus.Pending);
+        return Status;
+    }
+
+    private bool SaveAdmission(NavigationResolvedPathQuery resolved, ref NavigationAcquisitionSlice remaining)
+    {
+        var deps = _workspace.EndpointWorkspace.Dependencies;
+        int count = deps.ComponentCount + deps.PageCount;
+        if (_ticket == null || _ticket.FlowProof != null)
+            return true;
+        if (!_ticket.Owner!.CanSaveFlowProof(count))
+        {
+            // A cancellation can free space after proof sorting has begun.
+            // The original first-touch order would then be lost for this pass.
+            _ticket = null;
+            return true;
+        }
+
+        int charge = Math.Min(count - _copyCredits, remaining.LookupRemaining);
+        _copyCredits += charge;
+        remaining.LookupRemaining -= charge;
+        if (_copyCredits < count)
+            return false;
+        _ticket.Owner.SaveProof(_ticket, resolved, _admissionRemaining, deps);
+        return true;
     }
 
     internal NavigationFlowQueryStatus AdvanceSearch(
@@ -333,6 +400,7 @@ internal sealed class NavigationFlowQueryWork : IDisposable
         if (_sharedSource != null || _endpointProofActive)
             _admission.Result.Dispose();
         _sharedSource = null;
+        _ticket = null;
         _endpointProofWork = default;
         _endpointProofActive = false;
         DisposeAdmission();

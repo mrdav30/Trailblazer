@@ -17,17 +17,16 @@ namespace Trailblazer.Pathing;
 /// After transfer, the existing lease's normal dependency-validation rules apply.</remarks>
 public class NavigationGuideRequest : IDisposable
 {
-    internal NavigationGuideRequest(NavigationGuideScheduler owner, PathQuery query, long descriptorBytes)
-        : this(owner, query.Algorithm, descriptorBytes)
+    internal NavigationGuideRequest(NavigationGuideScheduler owner, PathQuery query)
+        : this(owner, query.Algorithm)
     {
         Query = query;
     }
 
-    internal NavigationGuideRequest(NavigationGuideScheduler owner, PathAlgorithm algorithm, long descriptorBytes)
+    internal NavigationGuideRequest(NavigationGuideScheduler owner, PathAlgorithm algorithm)
     {
         Owner = owner;
         Algorithm = algorithm;
-        DescriptorBytes = descriptorBytes;
     }
 
     /// <summary>Gets the requested search family.</summary>
@@ -61,7 +60,7 @@ public class NavigationGuideRequest : IDisposable
     internal NavigationGuideRequest? Previous { get; set; }
     internal NavigationGuideRequest? Next { get; set; }
     internal PathQuery Query { get; set; }
-    internal long DescriptorBytes { get; }
+    internal NavigationFlowAdmissionProof? FlowProof { get; set; }
     internal ulong WorldChangeSequence { get; set; }
     internal NavigationGuideRequestPhase Phase { get; set; }
     internal NavigationGuideLease? Guide { get; set; }

@@ -215,9 +215,9 @@ internal sealed class ColdGuideBenchmarkScenario : IDisposable
 
     private void ValidatePayload(NavigationFlowFieldPayload payload)
     {
-        ChronicleGuard.ThrowIfTrue(payload.Nodes.Length != NodeCount
+        ChronicleGuard.ThrowIfTrue(payload.NodeCount != NodeCount
             || payload.TransitionInstructions.Length != (_ladder ? 1 : 0),
-            $"Payload nodes={payload.Nodes.Length}/{NodeCount}, actions={payload.TransitionInstructions.Length}.");
+            $"Payload nodes={payload.NodeCount}/{NodeCount}, actions={payload.TransitionInstructions.Length}.");
         PayloadBytes = payload.RetainedBytes;
     }
 

@@ -418,6 +418,18 @@ with a margin of ½ can reuse the field without expanding another node.
 A walker that needs coverage through 5 requires the entire group at
 cost 5, even if its own start already appears in the field.
 
+If a second walker needs a longer field, the first can start moving
+right away. For an exact destination the scheduler can resume the
+reverse search where it stopped and publish a new field. Earlier leases
+keep their rows and their original coverage. Each new builder still
+needs enough query budget to reach that cost from scratch. Goal regions
+and planar routes use ordinary acquisition after a miss.
+
+The scheduler can remember a waiting walker's own resolved endpoints
+across misses. It checks each field independently. A graph change,
+workspace reuse or tight storage can mean doing work again. Switching
+off the reusable cache still allows a live cohort to continue a search.
+
 Every successful member has an independent lease, cursor, medium and pending
 action. Ordinary A*/Flow cache hits and pinned followers certify their
 independently admitted endpoints against the immutable payload's exact
@@ -437,6 +449,13 @@ eligible member takes the original source slot and pinned fan-out ends.
 Remaining members use ordinary bounded acquisition/capacity outcomes. Cancelling
 one member does not cancel an already-started build while a frozen member is
 still interested; cancelling the last interested member releases it.
+
+For large waves, check both the Flow lease count and active byte limit.
+The scheduler checks room for a worst-case field and proof per outstanding
+reader, including the possible remaining members of the frozen queue.
+It skips these optimizations under pressure. The check reserves no slots.
+Saved admissions use a separate scratch allowance equal to
+`MaxRetainedDescriptorBytes`. They never take space from new orders.
 
 Queueing a request does not guarantee a lease. An Immediate call
 can find the workspace busy or take the last free lease before a

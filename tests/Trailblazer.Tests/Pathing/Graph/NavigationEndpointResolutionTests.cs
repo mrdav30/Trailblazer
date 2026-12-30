@@ -3333,6 +3333,99 @@ public sealed class NavigationEndpointResolutionTests
     }
 
     [Theory]
+    [InlineData("Immediate")]
+    [InlineData("Scheduled")]
+    [InlineData("BatchShorter")]
+    [InlineData("BatchEqual")]
+    [InlineData("BatchEqualReverse")]
+    public void FlowPublication_OnlyTheNearestStartDependsOnTheTouchingMap(string order)
+    {
+        using var world = new GridWorld();
+        NavigationMapInstance overlap = CreateEdgeNeighbor(world);
+        GridConfiguration configuration = CreateCandidateOverlapConfiguration();
+        VoxelIndex[] row = { default, new(1, 0, 0), new(2, 0, 0) };
+        var candidate = CreateInstance(world, "z-candidate", configuration, row, row, Cell);
+        using var context = TrailblazerWorldContext.Attach(world);
+        GuidedPathTestScene.PublishMapAndPolicy(context, candidate.Map, 1, OverlayReplacementPolicy.Clear, 1, Policy, 2);
+        var publish = new NavigationMapCommitOperation(new PreparedNavigationMap(overlap.Map, 1),
+            OverlayReplacementPolicy.Clear, 3, context.FrameCount + 1);
+        context.Pathing.Admit(publish).Should().BeTrue();
+        GuidedPathTestScene.AdvanceUntilApplied(context, publish.Receipt);
+
+        // Only the ray from the nearest start to its anchor touches the second map.
+        configuration.TryNormalize(out var binding).Should().BeTrue();
+        var goal = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, default) - Vector3d.Right, "z-candidate");
+        var far = new NavigationEndpoint(GuidedPathTestScene.Anchor(binding, row[2]), "z-candidate");
+        PathQuery Query(NavigationEndpoint start) => new(start, goal, PointProfile(), Policy.Key,
+            new TraversalIntent(TraversalMedium.Solid, TraversalMedia.Solid), PathAlgorithm.FlowField,
+            new NavigationWorkBudget(4096, 4096, 4096, 4096, 4096, 0, 0, 0, 4096, 4096, 0), false);
+        var nearest = Query(new NavigationEndpoint(goal.Position, goal.MapId,
+            EndpointResolutionPolicy.NearestNavigable, (Fixed64)4));
+        bool equal = order is "BatchEqual" or "BatchEqualReverse";
+        var strict = Query(equal ? goal : far);
+        NavigationFlowFieldLease? touching;
+        NavigationFlowFieldLease? ordinary;
+        if (order == "Immediate")
+        {
+            context.Guides.RequestFlowField(nearest, out touching).Should().Be(NavigationGuideStatus.Success);
+            context.Guides.RequestFlowField(strict, out ordinary).Should().Be(NavigationGuideStatus.Success);
+        }
+        else if (order == "Scheduled")
+        {
+            context.Guides.Schedule(nearest, out var first).Should().Be(NavigationGuideStatus.Pending);
+            context.Guides.Schedule(strict, out var second).Should().Be(NavigationGuideStatus.Pending);
+            using var leader = first!;
+            using var follower = second!;
+            for (int i = 0; i < 4096 && follower.Status == NavigationGuideStatus.Pending; i++)
+                context.Simulate();
+            leader.TryTakeFlowField(out touching).Should().BeTrue();
+            follower.TryTakeFlowField(out ordinary).Should().BeTrue();
+        }
+        else
+        {
+            // Independent builds can finish together. Publish the shorter or
+            // equally long answer second without losing the caller's evidence.
+            int index = order == "BatchEqualReverse" ? 0 : 1;
+            var queries = new[] { new PathQueryBatchItem(index, nearest), new PathQueryBatchItem(1 - index, strict) };
+            var gate = context.Pathing.NavigationFlowAdmissionGate;
+            gate.Begin(new PathQueryBatch(queries, queries.Length), out var batch)
+                .Should().Be(NavigationFlowQueryStatus.Pending);
+            using (batch)
+            {
+                DrainFlowQuery(batch, queries.Length);
+                using var nearResult = batch.TakeResult(0);
+                using var strictResult = batch.TakeResult(1);
+                var store = context.Pathing.NavigationGraphStore;
+                gate.PayloadCache.TryCreateGuide(store, nearResult, out var nearLease).Should().Be(NavigationGuideStatus.Success);
+                gate.PayloadCache.TryCreateGuide(store, strictResult, out var strictLease).Should().Be(NavigationGuideStatus.Success);
+                touching = nearLease;
+                ordinary = strictLease;
+            }
+        }
+        using (touching)
+        using (ordinary)
+        {
+            touching!.Value.OriginIntegrationCost.Should().Be(Fixed64.Zero);
+            ordinary!.Value.OriginIntegrationCost.Should().Be(equal ? Fixed64.Zero : (Fixed64)4);
+            var remove = new NavigationMapRemoveOperation("a-overlap", 4, context.FrameCount + 1);
+            context.Pathing.Admit(remove).Should().BeTrue();
+            GuidedPathTestScene.AdvanceUntilApplied(context, remove.Receipt);
+            touching.Value.Status.Should().Be(NavigationGuideStatus.Stale);
+            ordinary.Value.Status.Should().Be(NavigationGuideStatus.Success);
+        }
+        var cache = context.Pathing.NavigationFlowAdmissionGate.PayloadCache;
+        cache.LeasedBytes.Should().Be(0);
+        cache.DetachedBytes.Should().Be(0);
+        cache.ReservedPayloadBytes.Should().Be(0);
+    }
+
+    private static NavigationMapInstance CreateEdgeNeighbor(GridWorld world) =>
+        CreateInstance(world, "a-overlap",
+            new GridConfiguration(new Vector3d(-2, -2, 0), new Vector3d(-2, -2, 0),
+                topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
+                layout: new GridLayout(GridStorageKind.Sparse)), physicallyPresent: true);
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
@@ -3342,10 +3435,7 @@ public sealed class NavigationEndpointResolutionTests
         // A shared edge supplies an endpoint page dependency without a face seam.
         const int proofBytes = 304;
         using var world = new GridWorld();
-        NavigationMapInstance overlap = CreateInstance(world, "a-overlap",
-            new GridConfiguration(new Vector3d(-2, -2, 0), new Vector3d(-2, -2, 0),
-                topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)2, (Fixed64)2, (Fixed64)4),
-                layout: new GridLayout(GridStorageKind.Sparse)), physicallyPresent: true);
+        NavigationMapInstance overlap = CreateEdgeNeighbor(world);
         GridConfiguration configuration = CreateCandidateOverlapConfiguration();
         NavigationMapInstance candidate = CreateInstance(world, "z-candidate", configuration, physicallyPresent: true);
         TrailblazerWorldContextSettings d = TrailblazerWorldContextSettings.Default;
@@ -3918,14 +4008,16 @@ public sealed class NavigationEndpointResolutionTests
         store.ActiveLeaseCount.Should().Be(0);
     }
 
-    private static void DrainFlowQuery(NavigationFlowBatchWork work)
+    private static void DrainFlowQuery(NavigationFlowBatchWork work, int count = 1)
     {
         for (int i = 0; i < 4096 && !work.IsAdmissionComplete; i++)
             work.AdvanceAdmission(4096, 4096);
-        for (int i = 0; i < 4096 && !work.IsReadyToPublish(0); i++)
-            work.AdvanceSearch(0, 4096, 4096, 4096, 4096);
-        work.PublishReadyPrefix(1);
-        work.GetStatus(0).Should().Be(NavigationFlowQueryStatus.Success);
+        for (int j = 0; j < count; j++)
+            for (int i = 0; i < 4096 && !work.IsReadyToPublish(j); i++)
+                work.AdvanceSearch(j, 4096, 4096, 4096, 4096);
+        work.PublishReadyPrefix(count).Should().Be(count);
+        for (int j = 0; j < count; j++)
+            work.GetStatus(j).Should().Be(NavigationFlowQueryStatus.Success);
     }
 
     private static NavigationMapInstance CreateInstance(

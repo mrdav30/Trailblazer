@@ -15,8 +15,8 @@ public sealed class NavigationSideViewGuideRequest : NavigationGuideRequest, INa
     private NavigationGuideLease? _guide;
 
     internal NavigationSideViewGuideRequest(NavigationGuideScheduler owner, PathAlgorithm algorithm,
-        in NavigationPlanarRouteRequest query, in NavigationAgentProfile2D profile, long descriptorBytes)
-        : base(owner, algorithm, descriptorBytes)
+        in NavigationPlanarRouteRequest query, in NavigationAgentProfile2D profile)
+        : base(owner, algorithm)
     {
         _query = query;
         _profile = profile;

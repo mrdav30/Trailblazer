@@ -25,9 +25,9 @@ internal sealed partial class NavigationGuideScheduler
             if (!HasRequestCapacity(bytes))
                 return NavigationGuideStatus.CapacityExceeded;
             NavigationGuideRequest candidate = sideViewProfile.Mode == NavigationMode2D.SideView
-                ? new NavigationSideViewGuideRequest(this, algorithm, query, sideViewProfile, bytes)
-                : new NavigationTopDownGuideRequest(this, algorithm, query, bytes);
-            Enqueue(candidate);
+                ? new NavigationSideViewGuideRequest(this, algorithm, query, sideViewProfile)
+                : new NavigationTopDownGuideRequest(this, algorithm, query);
+            Enqueue(candidate, bytes);
             request = candidate;
             return NavigationGuideStatus.Pending;
         }

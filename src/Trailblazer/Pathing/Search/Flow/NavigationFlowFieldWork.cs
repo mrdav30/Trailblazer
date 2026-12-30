@@ -12,7 +12,7 @@ using GridForge.Grids;
 namespace Trailblazer.Pathing;
 
 /// <summary>Builds one bounded weighted destination-centric flow-field prefix.</summary>
-internal sealed class NavigationFlowFieldWork : IDisposable
+internal sealed partial class NavigationFlowFieldWork : IDisposable
 {
     private enum Stage : byte
     {
@@ -25,7 +25,8 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         SortPayloadNodes = 6,
         SortPayloadLookup = 7,
         ResetSearch = 8,
-        SeedGoals = 9
+        SeedGoals = 9,
+        RestoreSearch = 10
     }
 
     private NavigationResolvedPathQuery? _query;
@@ -33,6 +34,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
     private NavigationWorldGraph? _graph;
     private readonly NavigationFlowFieldWorkspace _workspace;
     private readonly NavigationWorkMeter _meter;
+    private NavigationFlowContinuation? _continuation => _workspace.Continuation;
     private readonly long _maximumPayloadBytes;
     private NavigationFlowFieldOpenHeap _heap;
     private NavigationDependencySortWork _dependencySort;
@@ -59,7 +61,9 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         GridWorld world,
         NavigationResolvedPathQuery query,
         NavigationFlowFieldWorkspace workspace,
-        long maximumPayloadBytes = long.MaxValue)
+        long maximumPayloadBytes = long.MaxValue,
+        NavigationFlowContinuation? continuation = null,
+        NavigationFlowFieldPayload? candidate = null)
     {
         ChronicleGuard.ThrowIfNull(world, nameof(world));
         ChronicleGuard.ThrowIfNull(query, nameof(query));
@@ -69,6 +73,8 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         _world = world;
         _graph = query.Graph;
         _workspace = workspace;
+        bool intact = workspace.Continuation == continuation;
+        workspace.Continuation = continuation;
         _stage = Stage.ResetSearch;
         _meter = query.Meter;
         _maximumPayloadBytes = maximumPayloadBytes;
@@ -100,8 +106,15 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             }
         }
 
+        if (continuation != null && intact && continuation.TryResume(query, workspace, candidate)
+            && CanExtend(query))
+        {
+            _stage = Stage.RestoreSearch;
+            return;
+        }
+
         int nodeRemaining = 0;
-        if (_workspace.AdvanceResetSearch(ref nodeRemaining))
+        if (_workspace.AdvanceResetSearch(ref nodeRemaining, continuation))
             TryBeginSearch();
     }
 
@@ -130,9 +143,11 @@ internal sealed class NavigationFlowFieldWork : IDisposable
 
         while (IsWorldCurrent())
         {
+            if (_stage == Stage.RestoreSearch && !RestoreSearch(ref lookupRemaining))
+                return Status;
             if (_stage == Stage.ResetSearch)
             {
-                if (!_workspace.AdvanceResetSearch(ref nodeRemaining)
+                if (!_workspace.AdvanceResetSearch(ref nodeRemaining, _continuation)
                     || !TryBeginSearch())
                 {
                     return Status;
@@ -284,32 +299,16 @@ internal sealed class NavigationFlowFieldWork : IDisposable
 
             if (_stage == Stage.BuildPayload)
             {
-                while (_postNodeOrdinal < _workspace.SettledCount && nodeRemaining > 0)
-                {
-                    int slot = _workspace.SettledSlots[_postNodeOrdinal];
-                    ref NavigationFlowFieldSearchNode record =
-                        ref _workspace.GetRecord(slot);
-                    var node = new NavigationFlowFieldNode(
-                        record.Address,
-                        _workspace.GetNode(slot).Medium,
-                        record.IntegrationCost,
-                        record.SelectedEdge,
-                        record.SelectedIsTransition
-                            ? _transitionOrdinal++
-                            : -1,
-                        record.SelectedTargetIsGoal);
-                    StoreNode(_postNodeOrdinal, node);
-                    _postNodeOrdinal++;
-                    nodeRemaining--;
-                }
-                if (_postNodeOrdinal < _workspace.SettledCount)
+                if (!AdvancePayloadRows(ref nodeRemaining, ref lookupRemaining))
                     return Status;
+                bool ordered = _continuation?.VerifyCostOrder == true;
                 _payloadSort = new NavigationFlowPayloadSortWork(
                     _payloadNodes!,
                     SortOrdinals,
-                    sortByCost: true,
-                    sharedNodes: _sharedNodes);
-                _stage = Stage.SortPayloadNodes;
+                    sortByCost: !ordered,
+                    sharedNodes: _sharedNodes,
+                    copiedRows: ordered ? CopiedRows : 0);
+                _stage = ordered ? Stage.SortPayloadLookup : Stage.SortPayloadNodes;
                 continue;
             }
 
@@ -324,7 +323,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 // A verified match started in canonical cost order. Each
                 // address/medium is unique, so the first sort restores identity.
                 _payloadSort = new NavigationFlowPayloadSortWork(
-                    _payloadNodes!, SortOrdinals, sortByCost: false);
+                    _payloadNodes!, SortOrdinals, sortByCost: false, copiedRows: CopiedRows);
                 _stage = Stage.SortPayloadLookup;
                 continue;
             }
@@ -335,6 +334,10 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                     ? Finish(NavigationFlowFieldStatus.BudgetExceeded)
                     : Status;
             }
+            NavigationFlowFieldPayload? prefix = _continuation?.Prefix;
+            if (prefix != null
+                && !_continuation!.Merge.Advance(prefix, _payloadNodes!, _payloadLookup!, _meter, ref lookupRemaining))
+                return Status;
             NavigationResolvedPathQuery resolved = _query!;
             // Finalization never changes the open heap. The cheapest remaining
             // cost proves the whole gap above the last settled group without
@@ -344,10 +347,10 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 : Fixed64.Zero;
             // Equal-cost nodes can settle in a different order. Even a
             // private build may match after both metered sorts finish.
-            if (!_sharedNodes)
+            if (!_sharedNodes && prefix == null)
                 NavigationFlowFieldPayloadCache.ShareStorage(
                     cache?.PeekStorageCandidate(_payloadNodes!.Length), ref _payloadNodes!, ref _payloadLookup!);
-            System.Diagnostics.Debug.Assert(SortOrdinals.AsSpan(0, _payloadNodes!.Length).SequenceEqual(_payloadLookup));
+            System.Diagnostics.Debug.Assert(SortOrdinals.AsSpan(0, _workspace.SettledCount).SequenceEqual(_payloadLookup));
             Result = new NavigationFlowFieldPayload(
                 new NavigationFlowFieldPayloadKey(
                     resolved.Query,
@@ -359,7 +362,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
                 _payloadTransitionInstructions!,
                 _dependencyStamp!.Result,
                 firstExcludedCost,
-                _requiresWorldStamp ? _worldChangeSequence : null, _worldChangeSequence);
+                _requiresWorldStamp ? _worldChangeSequence : null, _worldChangeSequence, prefix?.Nodes);
             NavigationFlowFieldPayload? result = Result;
             NavigationFlowFieldStatus resultStatus = ResolveFinalPublication(
                 IsWorldCurrent(),
@@ -369,38 +372,6 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             return Finish(resultStatus);
         }
         return Finish(NavigationFlowFieldStatus.Stale);
-    }
-
-    private int[] SortOrdinals => _sharedNodes ? _workspace.SettledSlots : _payloadLookup!;
-
-    private void BeginPayload(NavigationFlowFieldPayload? candidate)
-    {
-        int count = _workspace.SettledCount;
-        _sharedNodes = candidate?.Nodes.Length == count;
-        _payloadNodes = _sharedNodes ? candidate!.Nodes : new NavigationFlowFieldNode[count];
-        _payloadLookup = _sharedNodes ? candidate!.AddressLookupOrdinals : new int[count];
-    }
-
-    private void StoreNode(int index, in NavigationFlowFieldNode node)
-    {
-        if (_sharedNodes)
-        {
-            if (NavigationFlowFieldPayloadCache.SameNode(node, _payloadNodes![index]))
-            {
-                // Transition replay is complete and this slot was just read.
-                // Both sorts may now move its ordinal, never the cached node.
-                _workspace.SettledSlots[index] = index;
-                return;
-            }
-
-            // Copy only the verified prefix (at most 255 rows) on divergence.
-            var matched = _payloadNodes;
-            BeginPayload(null);
-            matched.AsSpan(0, index).CopyTo(_payloadNodes);
-            _workspace.SettledSlots.AsSpan(0, index).CopyTo(_payloadLookup);
-        }
-        _payloadNodes![index] = node;
-        _payloadLookup![index] = index;
     }
 
     public void Dispose()
@@ -418,6 +389,13 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         _graph = null;
         _world = null;
         _workspace.ClearEdges();
+        if (_continuation != null)
+        {
+            _continuation.EndCapture(_workspace.EndpointWorkspace.Dependencies);
+            _continuation.Prefix = null;
+            if (Status != NavigationFlowFieldStatus.Success)
+                _continuation.InvalidateFrontier();
+        }
         _dependencySort = default;
         _dependencyStamp = null;
         _payloadNodes = null;
@@ -691,6 +669,17 @@ internal sealed class NavigationFlowFieldWork : IDisposable
 
     private bool TryBeginTransitionCount()
     {
+        if (_continuation != null)
+        {
+            _continuation.EndCapture(_workspace.EndpointWorkspace.Dependencies);
+            if (_heap.TryPeek(out _))
+                _continuation.Save(_meter);
+        }
+        if (_continuation != null && !_query!.Query.AllowTransitions)
+        {
+            _payloadTransitionInstructions = Array.Empty<NavigationTransitionInstruction>();
+            return TryBeginDependencySort();
+        }
         _stage = Stage.CountTransitions;
         return true;
     }
@@ -749,6 +738,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
             _stage = Stage.SeedGoals;
             return true;
         }
+        _continuation?.Begin(_query, _workspace.EndpointWorkspace.Dependencies);
         if (!TrySeedGoal(_query.End))
         {
             Finish(NavigationFlowFieldStatus.CapacityExceeded);
@@ -768,7 +758,7 @@ internal sealed class NavigationFlowFieldWork : IDisposable
         if (medium is TraversalMedium.Gas or TraversalMedium.Liquid)
         {
             if ((_query!.TargetMedia & NavigationCell.ToMedia(medium)) != 0)
-                _requiresWorldStamp = true;
+                CaptureWorldDependency(true);
         }
         if ((goal.Media & NavigationCell.ToMedia(medium)) == 0)
             return true;
@@ -796,8 +786,11 @@ internal sealed class NavigationFlowFieldWork : IDisposable
 
     private void CaptureWorldDependency(bool requiresWorldStamp)
     {
-        if (requiresWorldStamp)
-            _requiresWorldStamp = true;
+        if (!requiresWorldStamp)
+            return;
+        _requiresWorldStamp = true;
+        if (_continuation != null && _stage is Stage.Search or Stage.ResetSearch)
+            _continuation.RequiresWorldStamp = true;
     }
 
     private bool IsWorldCurrent() =>

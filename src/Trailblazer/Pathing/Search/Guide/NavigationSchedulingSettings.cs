@@ -46,6 +46,8 @@ public sealed class NavigationSchedulingSettings
     /// <summary>Gets the maximum queued, active and completed-but-unclaimed requests combined.</summary>
     public int MaxRetainedRequests { get; }
     /// <summary>Gets the logical query descriptor-byte ceiling across all retained requests.</summary>
+    /// <remarks>The scheduler also uses this value as an independent ceiling for optional
+    /// spatial Flow admission proofs. Filling that space does not reject new requests.</remarks>
     public long MaxRetainedDescriptorBytes { get; }
     /// <summary>Gets the shared lookup allowance per context frame; one atomic evaluation may overrun it.</summary>
     public int LookupStepLimit { get; }

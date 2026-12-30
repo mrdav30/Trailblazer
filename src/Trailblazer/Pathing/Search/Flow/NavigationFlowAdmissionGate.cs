@@ -122,7 +122,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         PathQuery query,
         out NavigationFlowBatchWork work,
         bool scheduled = false,
-        NavigationCohortSource? sharedSource = null)
+        NavigationCohortSource? sharedSource = null, NavigationGuideRequest? ticket = null)
     {
         lock (_sync)
         {
@@ -132,7 +132,9 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
                 return NavigationFlowQueryStatus.CapacityExceeded;
             }
             _descriptors[0] = new BatchDescriptor(0, 0, query);
-            return BeginCore(1, out work, scheduled, sharedSource);
+            if (ticket != null && !ticket.Owner!.CanReuseFlow(_cache, _queries[0].Workspace))
+                ticket = null;
+            return BeginCore(1, out work, scheduled, sharedSource, ticket);
         }
     }
 
@@ -203,7 +205,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         int count,
         out NavigationFlowBatchWork work,
         bool scheduled = false,
-        NavigationCohortSource? sharedSource = null)
+        NavigationCohortSource? sharedSource = null, NavigationGuideRequest? ticket = null)
     {
         int candidateCount = _coordinator.TryReservePrefix(
             PathAlgorithm.FlowField,
@@ -214,7 +216,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         for (int i = 0; i < leased; i++)
         {
             _descriptors[i].SlotIndex = i;
-            _queries[i].Begin(_descriptors[i].Query, _leases[i]!, scheduled, sharedSource);
+            _queries[i].Begin(_descriptors[i].Query, _leases[i]!, scheduled, sharedSource, ticket);
             _leases[i] = null;
         }
         _generation = unchecked(_generation + 1UL);

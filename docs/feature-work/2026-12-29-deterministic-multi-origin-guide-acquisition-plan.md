@@ -1,8 +1,10 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Next up is [M5D](#m5d--reuse-endpoint-proofs-within-a-cohort).**
+**Next up is [M5F](#m5f--continue-top-down-and-side-view-flow).**
 [M5C](#m5c--start-long-cohorts-earlier) delivers guides during discovery.
-M5D–M5F tackle repeated admission and Flow search work.
+[M5D](#m5d--reuse-endpoint-proofs-within-a-cohort) and
+[M5E](#m5e--continue-spatial-flow-and-publish-independent-answers)
+let spatial Flow reuse admission and continue one reverse search.
 [M5G](#m5g--give-every-waiting-navigator-a-fair-turn) handles admission
 and retries. [M5H](#m5h--size-defaults-for-readers-and-reduce-sampling-storage)
 sets capacity and storage policy. [M6](#m6--verify-the-whole-crowd)
@@ -348,8 +350,8 @@ dispose the first field before frame 1. Priming moves work into setup.
 
 M5C saved 15 frames per walker at the original settings. By frame 512,
 663 had moved, up from 633. Putting the near origin first left **999**
-waiting even then. Observe [#068](benchmark-signal-hardening-backlog.md#trb-benchmark-068---cold-flow-crowd-starts)
-through M5D and M5E. Raising limits shifts work into fewer frames.
+waiting even then. Follow [#068](benchmark-signal-hardening-backlog.md#trb-benchmark-068---cold-flow-crowd-starts)
+through [the later comparison](#what-still-delays-a-crowd). Raising limits shifts work into fewer frames.
 Measure peak cost before recommending any setting.
 
 ### What changed after the first start?
@@ -382,55 +384,116 @@ in M6 once search reuse and retry ordering are in place.
 
 ## M5D — Reuse endpoint proofs within a cohort
 
-**Remove repeated admission work for a real spatial Flow follower.**
-Start with a coverage miss followed by promotion on the same graph.
-Keep each pending ticket's own [endpoint evidence](#who-owns-the-saved-work).
-Keep the workspace responsible for reusable search state.
+**Implemented for scheduled spatial Flow.** Every follower resolves
+its own start and destination. A miss can keep the original first-touch
+order and remaining budget before certification or proof sorting. On
+promotion, reacquire the graph and policy and replay the reads under
+frame credits. Certify each result. See [proof ownership](#who-owns-the-saved-work).
 
-- On a coverage miss, retain bounded evidence of successful admission,
-  including identity, dependency order and charges. Check the cohort,
-  resolved key, policy, graph, raw world and workspace generation before
-  reuse. Certify the endpoints against each published result. Keep any
-  extra lease proof private to that reader.
-- Validate and reserve under the owning gate's lock. Keep the
-  [conservative capacity check](#who-gets-the-last-lease) at each opening.
-  Account for descriptors, saved evidence and lease proofs explicitly.
-  If optional evidence will not fit or has expired, use ordinary admission
-  within the original budget. Never keep a graph lease just to accelerate
-  a future request.
-- Invalidate saved work on completion, cancellation, replacement, reset
-  and teardown. Let M5E add frontier storage with its first consumer.
+Each ticket owns its start. Probe one previous reader by start page
+through at most 64 integer indices. Only identical destination evidence,
+ordered reads, world, graph and remaining allowances can share storage.
+The directory owns no proof. Cancel either ticket independently. Charge
+640 B per proof even when shared, at most eight identities, under a
+separate ceiling equal to the descriptor allowance. On shortage or
+expiration, resolve again. No snapshot lease spans two builds.
 
-**Exit.** Show fewer endpoint charges on the [mixed burst](#what-limits-throughput)
-without changing which starts qualify. Test exact and one-below budgets,
-proof space, unrelated and relevant edits, a competing Immediate call
-and a cancelled owner. Require clean release and unchanged warm hits.
+[Rechecking capacity](#who-gets-the-last-lease) includes the possible
+undiscovered tail of the frozen queue. An interrupted scan otherwise
+stored 244 proofs it could never use. Charging just one maximum field
+plus all reader proofs lost two outcomes in 1,152 delayed-release cases.
+With the conservative bound all matched, as did 1,944 byte boundaries.
+Immediate calls can still compete for a lease. Six timed cancellations
+in 349 controls came after successful delivery on the faster build.
 
 ## M5E — Continue spatial Flow and publish independent answers
 
-**Resume one reverse search for the next uncovered origin.** Extend
-[Flow work](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
-using M5D's ownership checks. Keep the heap, settled order, records and
-cumulative charges private to one workspace and frozen cohort. Keep
-the prototype's [extra 472 B](#what-the-whole-trip-costs) off lone searches.
+**Implemented for exact spatial destinations.** Try normal checkout
+first. Resume only the intact heap for this cohort, workspace, graph,
+raw world and resolved key. Account for inherited integration once
+against each builder’s query budget. Frame counters measure new work.
+Restore search reads in order, including identities the previous
+origin also read. Recheck an already settled start’s inclusive margin.
 
-- Try ordinary checkout first. On a miss, resume only an intact frontier.
-  Check [cold affordability](#prove-each-caller-can-afford-its-answer)
-  for every caller, including already settled origins. Publish each
-  complete cost layer with its own margin, first excluded cost and
-  dependencies. Let covered followers leave immediately.
-- Use [M3's layout](#spend-less-per-publication) for eligible fields.
-  Share only immutable first rows, with a private tail and complete index
-  per answer. Charge comparisons, merges, index writes and storage
-  including array headers. Preserve [#066](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
-  and independent use after eviction, workspace reuse or later failure.
-  Keep the ordinary path for unsupported layouts and transitions.
+Keep one immutable first block and a private tail. Copy earlier tail
+rows under node credits. Merge the previous complete address index with
+new ordinals from the back, charging comparisons and writes. Binary
+insertion helps sparse additions. The extra array header costs 24 B.
+Use contiguous rows for transitions, tight budgets or no matching cache
+entry. A cohort can continue even with caching disabled. Goal regions
+keep their own seed sets. A* still requires an exact match.
 
-**Exit.** Target one reverse search and 31 independently usable answers
-on the [100-walker wall](#m3-measurements). Compare the first and last
-transfer, samples, costs and invalidation against separate cold queries.
-Cover all media, transitions, margins, goal regions, disabled caching
-and competition for the last slot. Keep A* exact sharing unchanged.
+[TRB-Issue-194](issue-tracker.md#trb-issue-194---extra-start-evidence-blocked-flow-promotion)
+showed that a projected origin can touch a map outside the reverse search. Before
+this change that could throw on promotion in Immediate and Scheduled.
+Verify that the new proof covers the common rows when evidence differs.
+Keep an equal or shorter concurrent answer separate if it needs its own
+proof. Removing the touching map now invalidates only affected leases.
+
+### What each phase saved
+
+Replay the [mixed burst](#what-limits-throughput) and
+[reversed orders](#count-repeated-work-within-a-cohort) against
+`9bc2d3cd` on Windows x64, .NET 10 Release. Allow one endpoint
+candidate per frame. These are **transfer frames**, before motion.
+
+| Workload | M5C | Admission alone | Combined |
+| --- | ---: | ---: | ---: |
+| 1 + 2 + 10, first / last | 1 / 16 | 1 / 9 | 1 / 7 |
+| 64 gate, first / median / last | 18 / 229 / 527 | 18 / 162 / 290 | 17 / 145 / 155 |
+| 100 wall, first / median / last | 1,019 / 19,654 / 37,020 | 1,019 / 17,461 / 34,141 | 918 / 1,231 / 1,304 |
+| Wall endpoint candidates | 3,200 | 200 | 200 |
+| Wall expansions | 299,925 | 299,925 | 9,895 |
+| Wall evaluated edges | 7,049,028 | 7,049,028 | 232,278 |
+| Wall lookup credits | 14,246,295 | 14,242,092 | 616,697 |
+
+One wall search produced 31 independent answers. All 299,925 rows
+matched separate cold queries. All 100 held leases became stale after
+the edit. Across 121 waves, 7,960 first samples matched, 4,488 came
+earlier and none later. The [three-page limit](#prove-each-caller-can-afford-its-answer)
+still distinguishes 2,968 probes from 2,969 on a shifted start.
+Warm gate transfers held at 3 / 65 / 129 and 23,072 B.
+The cold wall allocated about 2.8 MB, down from 22.9 MB. On logical
+CPU 2 with tiering and concurrent GC off, alternate launch order across
+two pairs with one warmup and two measured acquisitions each. Cold wall
+cycles fell 95.5–95.8% and gate cycles fell 80.9–82.6%. Warm wall and gate
+timings were noisy. A quieter identical-origin comparison found a
+[small repeatable cost](benchmark-signal-hardening-backlog.md#trb-benchmark-070---identical-warm-spatial-flow-orders).
+Keep the live headroom check. Skipping it for fresh followers changed
+which Immediate calls could run during competition.
+
+With caching disabled the wall transfers were 918 / 2,153 / 3,162.
+One intermediate run failed in the separate Immediate comparison
+world after field 16. The host did not print the returned status.
+Two diagnostic repeats on that build and seven runs on the final
+build passed, including three with the original host. In M6 keep the
+order index and status on failure. Reproduce with 128 lease slots,
+zero cache entries and all 100 independent leases held through the edit.
+No cause established.
+
+### What still delays a crowd
+
+Repeat the [1,000-walker replay](#how-much-of-the-crowd-has-moved).
+A 96 MiB Flow ceiling covers 245 worst-case readers at 410,160 B each
+for these settings. With 1,000 pending, both orders kept the original
+timing. At 512 MiB, far first started on 164 / 413 / 663 and finished
+on 1,003. Near first started on 16 / 700 / 739 and finished on 1,254.
+Only one moved by 512 under either ceiling near first. The second
+started on 662 instead of 695. Both waves used up to 256 nodes, 256
+edges, 8 candidates, 8,192 lookups and 64 operations in a frame.
+See [#068](benchmark-signal-hardening-backlog.md#trb-benchmark-068---cold-flow-crowd-starts).
+
+A full duplicate read workspace cost 86,752 B on the first covering
+build. Start with up to 32 pages and four components and grow once to
+the configured limits if necessary. The same trip added about 3 KB.
+Near first, sharing only adjacent proofs left 295,632 B of the original
+458,240 B increase. One page-indexed comparison reduced the extra trip
+allocation to 117,056 B with identical motion. The 96 MiB case skips
+these buffers for this wave. Raising the ceiling alone allocates no
+fields. Keep these measured storage costs and revisit sizing in M5H.
+The line host added 136 B at setup and the first same-start gate
+wave added 2,976 B. Lone cold requests and warm tickets held at
+2,112 B and 360 B respectively in the line control.
 
 ## M5F — Continue top-down and side-view Flow
 
@@ -564,6 +627,8 @@ ordinary and tuned public hosts in the guides before adding any new API.
 **Harden the production changes from M5C–M5H.** Fix regressions here
 before handing off to R6. Recheck [how many walkers have moved](#how-much-of-the-crowd-has-moved)
 and [the reversed gate](#what-changed-after-the-first-start) after M5D–M5H.
+Repeat [#070](benchmark-signal-hardening-backlog.md#trb-benchmark-070---identical-warm-spatial-flow-orders)
+and the [cache-disabled control](#what-each-phase-saved) with status logging.
 Repeat B1 and B5 against the pre-M5C commit
 at matched limits, then compare old and new defaults. Include overload,
 slow collection and recovery. Replay [M4's competition cases](#who-gets-the-last-lease)

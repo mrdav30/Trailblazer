@@ -219,6 +219,42 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
         return Status;
     }
 
+    // The caller has revalidated this ticket against the new immutable
+    // lease. Never borrow another origin's admission or a sorted read set.
+    internal bool Restore(NavigationFlowAdmissionProof saved, ref NavigationAcquisitionSlice remaining)
+    {
+        var proof = saved.Reads;
+        NavigationWorldGraphLease lease = _lease!;
+        if (_areaPolicy == null)
+        {
+            if (remaining.LookupRemaining == 0)
+                return false;
+            remaining.LookupRemaining--;
+            bool found = lease.Graph.AreaCatalog.TryGet(_query.AreaPolicy, out _areaPolicy);
+            System.Diagnostics.Debug.Assert(found);
+        }
+        var deps = _workspace.Dependencies;
+        while (deps.PageCount < proof.Pages.Length && remaining.LookupRemaining > 0)
+        {
+            remaining.LookupRemaining--;
+            var page = proof.Pages[deps.PageCount];
+            deps.TryRecordPage(page.MapId, page.PageIndex);
+        }
+        while (deps.ComponentCount < proof.Components.Length && remaining.LookupRemaining > 0)
+        {
+            remaining.LookupRemaining--;
+            deps.TryRecordComponent(proof.Components[deps.ComponentCount]);
+        }
+        if (deps.PageCount < proof.Pages.Length || deps.ComponentCount < proof.Components.Length)
+            return false;
+        Meter.Reset(proof.Remaining);
+        Result.Bind(lease, _query, saved.Start, proof.End, _areaPolicy!, _startMedium,
+            _targetMedia, Meter, proof.WorldSequence, proof.RequiresWorldStamp);
+        _lease = null;
+        Status = NavigationQueryAdmissionStatus.Success;
+        return true;
+    }
+
     public void Dispose()
     {
         NavigationWorldGraphLease? lease = _lease;

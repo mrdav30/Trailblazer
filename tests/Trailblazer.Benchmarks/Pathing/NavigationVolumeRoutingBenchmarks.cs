@@ -424,12 +424,12 @@ public class NavigationVolumeRoutingBenchmarks
             NavigationFlowFieldPayload payload = work.Result;
             Capture(_admission.Meter, payload.Dependencies);
             Status = "Success";
-            FlowPayloadNodes = payload.Nodes.Length;
+            FlowPayloadNodes = payload.NodeCount;
             PayloadBytes = payload.RetainedBytes;
             _flowPayloadKey = payload.Key;
             _traversalCost = payload.LastSettledCost;
             CaptureTransition(payload.TransitionInstructions);
-            return payload.LastSettledCost.m_rawValue ^ payload.Nodes.Length;
+            return payload.LastSettledCost.m_rawValue ^ payload.NodeCount;
         }
 
         internal void ValidatePreflight()

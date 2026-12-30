@@ -150,9 +150,9 @@ public class NavigationFlowFieldBenchmarks
             _endpointCandidates = meter.EndpointCandidates;
             _settledNodes = meter.ExpandedNodes;
             _evaluatedEdges = meter.EvaluatedEdges;
-            _heapWork = checked(_settledNodes + payload.Nodes.Length);
+            _heapWork = checked(_settledNodes + payload.NodeCount);
             _payloadBytes = payload.RetainedBytes;
-            return payload.Nodes[payload.Nodes.Length - 1].IntegrationCost.m_rawValue;
+            return payload.LastSettledCost.m_rawValue;
         }
         finally
         {
@@ -162,15 +162,15 @@ public class NavigationFlowFieldBenchmarks
 
     private static int ValidateReverseChain(NavigationFlowFieldPayload payload)
     {
-        for (int i = 1; i < payload.Nodes.Length; i++)
+        for (int i = 1; i < payload.NodeCount; i++)
         {
-            if (payload.Nodes[i].SelectedEdge.Target != payload.Nodes[i - 1].Address)
+            if (payload.GetNode(i).SelectedEdge.Target != payload.GetNode(i - 1).Address)
             {
                 throw new InvalidOperationException(
                     $"Cold Flow selected edge {i} does not target the previous canonical node.");
             }
         }
-        return Math.Max(0, payload.Nodes.Length - 1);
+        return Math.Max(0, payload.NodeCount - 1);
     }
 }
 
@@ -256,8 +256,8 @@ public class NavigationFlowFieldPromotionBenchmarks
                 throw new InvalidOperationException("The far Flow payload was stale.");
             }
             NavigationFlowFieldPayloadCache cache = _gate.PayloadCache;
-            _nearNodes = nearPayload.Nodes.Length;
-            _farNodes = farPayload.Nodes.Length;
+            _nearNodes = nearPayload.NodeCount;
+            _farNodes = farPayload.NodeCount;
             _payloadBytes = farPayload.RetainedBytes;
             _detachedPeakBytes = Math.Max(_detachedPeakBytes, cache.DetachedBytes);
             if (!NavigationGraphBenchmarkScenario.IsStrictPrefix(nearPayload, farPayload)
@@ -536,10 +536,8 @@ public class NavigationFlowFieldMutationBenchmarks
             unaffectedBefore = NavigationGraphBenchmarkScenario.ExecuteFlow(_gate, _unaffectedQuery);
             RequirePayload(affectedBefore, "affected-before", out NavigationFlowFieldPayload affectedOriginal);
             RequirePayload(unaffectedBefore, "unaffected-before", out NavigationFlowFieldPayload unaffectedOriginal);
-            _affectedOriginalCost = affectedOriginal.Nodes[affectedOriginal.Nodes.Length - 1]
-                .IntegrationCost.m_rawValue;
-            _unaffectedCost = unaffectedOriginal.Nodes[unaffectedOriginal.Nodes.Length - 1]
-                .IntegrationCost.m_rawValue;
+            _affectedOriginalCost = affectedOriginal.LastSettledCost.m_rawValue;
+            _unaffectedCost = unaffectedOriginal.LastSettledCost.m_rawValue;
 
             ApplyOverlay(NavigationCellOverlayOperation.Set(MutationIndex, MutatedCell));
             NavigationFlowQueryStatus stale = NavigationGraphBenchmarkScenario.ExecuteFlow(
@@ -561,8 +559,7 @@ public class NavigationFlowFieldMutationBenchmarks
             unaffectedAfter = NavigationGraphBenchmarkScenario.ExecuteFlow(_gate, _unaffectedQuery);
             RequirePayload(affectedAfter, "affected-after", out NavigationFlowFieldPayload affectedRebuilt);
             RequirePayload(unaffectedAfter, "unaffected-after", out NavigationFlowFieldPayload unaffectedReused);
-            _affectedRebuiltCost = affectedRebuilt.Nodes[affectedRebuilt.Nodes.Length - 1]
-                .IntegrationCost.m_rawValue;
+            _affectedRebuiltCost = affectedRebuilt.LastSettledCost.m_rawValue;
             _unaffectedReuses = ReferenceEquals(unaffectedOriginal, unaffectedReused) ? 1 : 0;
             if (_unaffectedReuses != 1
                 || unaffectedBefore.PayloadLease.TryGetPayload(out _)
@@ -748,7 +745,7 @@ public class NavigationFlowFieldArticulationBenchmarks
         {
             if (initial.PayloadLease.TryGetPayload(out NavigationFlowFieldPayload payload)
                 != NavigationFlowFieldStatus.Success
-                || payload.Nodes.Length != NodeCount)
+                || payload.NodeCount != NodeCount)
             {
                 throw new InvalidOperationException("The million-node baseline Flow route was incomplete.");
             }

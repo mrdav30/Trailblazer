@@ -11,8 +11,8 @@ namespace Trailblazer.Pathing;
 public sealed class NavigationTopDownGuideRequest : NavigationGuideRequest, INavigationPlanarGuideRequest
 {
     internal NavigationTopDownGuideRequest(NavigationGuideScheduler owner, PathAlgorithm algorithm,
-        in NavigationPlanarRouteRequest query, long descriptorBytes)
-        : base(owner, algorithm, descriptorBytes)
+        in NavigationPlanarRouteRequest query)
+        : base(owner, algorithm)
     {
         _query = query;
         Flavor = NavigationGuideRequestFlavor.TopDown;

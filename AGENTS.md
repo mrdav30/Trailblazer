@@ -250,6 +250,11 @@ can pause for the oldest build. Resume at the saved cursor and keep the
 first incompatible pending order as the boundary. Preserve independent
 follower endpoint proofs and capacity-accounted source-pin/lease ownership. Covered
 followers may finish before uncovered members within that frozen cohort.
+A scheduled spatial Flow miss may reuse its own endpoint reads in original
+order. Continue only an intact reverse frontier for the same cohort, resolved
+key, graph and raw world. Charge inherited integration to query totals once,
+keep frame counters physical and publish independent answers at whole cost
+layers. Never hold an extra graph lease between builds.
 Preserve deterministic submission order, query total budgets, exactly-once
 result transfer and cancellation before pathing reset/disposal. Completed
 unclaimed results consume retention capacity. Counted slices do not bound atomic

@@ -7,8 +7,10 @@
 In a long queue, the first scheduled A* or Flow guide can now arrive
 before the scheduler finishes scanning compatible orders. Poll each
 request after `context.Simulate()` and take or dispose each result once.
-Earlier delivery can change movement and which requests find a free
-lease. Use the same build, settings and command order on all lockstep
+For compatible spatial Flow orders, a later walker can also reuse
+endpoint work and continue a reverse search after the first field is
+delivered. Earlier delivery can change movement, cancellation timing
+and which requests find a free lease. Use the same build, settings and command order on all lockstep
 peers. No API or save conversion is required. See
 [scheduled ordering](site/guides/Pathing.md#ordering-capacity-and-latency).
 

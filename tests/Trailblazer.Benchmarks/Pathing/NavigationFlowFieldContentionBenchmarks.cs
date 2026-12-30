@@ -200,7 +200,7 @@ public class NavigationFlowFieldContentionBenchmarks
                 {
                     throw new InvalidOperationException($"Flow worker {i} returned a stale payload.");
                 }
-                if (canonical == null || payload.Nodes.Length > canonical.Nodes.Length)
+                if (canonical == null || payload.NodeCount > canonical.NodeCount)
                     canonical = payload;
             }
             for (int i = 0; i < WorkerCount; i++)
@@ -208,7 +208,7 @@ public class NavigationFlowFieldContentionBenchmarks
                 _results[i].PayloadLease.TryGetPayload(out NavigationFlowFieldPayload payload);
                 if (ReferenceEquals(canonical, payload))
                     duplicates++;
-                if (payload.Nodes.Length == canonical.Nodes.Length)
+                if (payload.NodeCount == canonical.NodeCount)
                     _farPayloads++;
                 else if (NavigationGraphBenchmarkScenario.IsStrictPrefix(payload, canonical))
                     _nearPayloads++;
@@ -247,7 +247,7 @@ public class NavigationFlowFieldContentionBenchmarks
             {
                 throw new InvalidOperationException("Flow contention leases or reservations did not drain.");
             }
-            return canonical.Nodes.Length + _duplicateDiscards + _nearPayloads + 1L;
+            return canonical.NodeCount + _duplicateDiscards + _nearPayloads + 1L;
         }
         finally
         {

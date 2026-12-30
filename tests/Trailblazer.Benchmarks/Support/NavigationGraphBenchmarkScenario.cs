@@ -344,15 +344,15 @@ internal static class NavigationGraphBenchmarkScenario
         NavigationFlowFieldPayload prefix,
         NavigationFlowFieldPayload longer)
     {
-        if (prefix.Nodes.Length >= longer.Nodes.Length
+        if (prefix.NodeCount >= longer.NodeCount
             || prefix.Dependencies.Components.Length > longer.Dependencies.Components.Length
             || prefix.Dependencies.Pages.Length > longer.Dependencies.Pages.Length)
         {
             return false;
         }
-        for (int i = 0; i < prefix.Nodes.Length; i++)
+        for (int i = 0; i < prefix.NodeCount; i++)
         {
-            if (!prefix.Nodes[i].Equals(longer.Nodes[i]))
+            if (!prefix.GetNode(i).Equals(longer.GetNode(i)))
                 return false;
         }
         for (int i = 0; i < prefix.Dependencies.Components.Length; i++)

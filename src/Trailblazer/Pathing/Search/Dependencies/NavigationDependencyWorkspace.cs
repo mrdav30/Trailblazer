@@ -37,6 +37,13 @@ internal sealed class NavigationDependencyWorkspace
 
     internal int ComponentCount { get; private set; }
 
+    // Track search reads even when the current origin already contributed
+    // the same identity. A different origin may not have read it.
+    internal NavigationDependencyWorkspace? SearchReads { get; set; }
+
+    internal bool Contains(NavigationSurfaceComponentKey component) => _componentSet.Contains(component);
+    internal bool Contains(GraphPageDependencyAddress page) => _pageSet.Contains(page.MapId, page.PageIndex);
+
     internal bool HasTransitionDependency { get; private set; }
 
     internal void Reset()
@@ -54,25 +61,47 @@ internal sealed class NavigationDependencyWorkspace
 
     internal bool TryRecordComponent(NavigationSurfaceComponentKey component)
     {
-        if (ComponentCount >= Components.Length)
-            return _componentSet.Contains(component);
-        if (!_componentSet.Add(component))
-            return true;
-        Components[ComponentCount++] = component;
+        if (ComponentCount == Components.Length)
+        {
+            if (!_componentSet.Contains(component))
+                return false;
+        }
+        else if (_componentSet.Add(component))
+            Components[ComponentCount++] = component;
+        if (SearchReads?.TryRecordComponent(component) == false)
+            ExpandReads().TryRecordComponent(component);
         return true;
     }
 
     internal bool TryRecordPage(string mapId, int pageIndex)
     {
-        if (PageCount >= Pages.Length)
-            return _pageSet.Contains(mapId, pageIndex);
-        if (!_pageSet.Add(mapId, pageIndex))
-            return true;
-        Pages[PageCount++] = new GraphPageDependencyAddress(mapId, pageIndex);
+        if (PageCount == Pages.Length)
+        {
+            if (!_pageSet.Contains(mapId, pageIndex))
+                return false;
+        }
+        else if (_pageSet.Add(mapId, pageIndex))
+            Pages[PageCount++] = new GraphPageDependencyAddress(mapId, pageIndex);
+        if (SearchReads?.TryRecordPage(mapId, pageIndex) == false)
+            ExpandReads().TryRecordPage(mapId, pageIndex);
         return true;
     }
 
-    internal void RecordTransitionDependency() => HasTransitionDependency = true;
+    private NavigationDependencyWorkspace ExpandReads()
+    {
+        // A successful primary insert proves the mirror can fit that
+        // identity at full capacity. Grow once, copying at most 36 keys.
+        var full = new NavigationDependencyWorkspace(Pages.Length, Components.Length);
+        full.CommitMerge(SearchReads!);
+        SearchReads = full;
+        return full;
+    }
+
+    internal void RecordTransitionDependency()
+    {
+        SearchReads?.RecordTransitionDependency();
+        HasTransitionDependency = true;
+    }
 
     internal bool TryCountMissing(
         NavigationDependencyWorkspace source,

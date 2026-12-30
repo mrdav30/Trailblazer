@@ -5,6 +5,7 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
+using System;
 using System.Runtime.CompilerServices;
 using FixedMathSharp;
 
@@ -34,6 +35,10 @@ internal sealed class NavigationFlowFieldPayload
     private const long WorldStampFlag = long.MinValue;
     private readonly long _frontierAndStamp;
 
+    // Only fields without actions may share an earlier cost prefix. Their
+    // private tail can use the instruction slot without growing every field.
+    private readonly Array _instructionsOrTail;
+
     internal NavigationFlowFieldPayload(
         NavigationFlowFieldPayloadKey key,
         NavigationFlowFieldNode[] nodes,
@@ -41,7 +46,8 @@ internal sealed class NavigationFlowFieldPayload
         NavigationTransitionInstruction[] transitionInstructions,
         GraphDependencyStamp dependencies,
         Fixed64 firstExcludedCost,
-        ulong? worldChangeSequence, ulong compositionReadSequence = 0)
+        ulong? worldChangeSequence, ulong compositionReadSequence = 0,
+        NavigationFlowFieldNode[]? prefix = null)
     {
         ChronicleGuard.ThrowIfNull(nodes, nameof(nodes));
         ChronicleGuard.ThrowIfNull(addressLookupOrdinals, nameof(addressLookupOrdinals));
@@ -50,17 +56,21 @@ internal sealed class NavigationFlowFieldPayload
             nameof(transitionInstructions));
         ChronicleGuard.ThrowIfNull(dependencies, nameof(dependencies));
         ChronicleGuard.ThrowIfArgument(
-            nodes.Length == 0 || addressLookupOrdinals.Length != nodes.Length,
+            nodes.Length == 0 || addressLookupOrdinals.Length - nodes.Length != (prefix?.Length ?? 0),
             paramName: null,
             message: "Flow payload arrays must be non-empty and aligned.");
+        ChronicleGuard.ThrowIfArgument(
+            prefix != null && transitionInstructions.Length != 0,
+            nameof(prefix),
+            "Shared Flow rows cannot contain transition instructions.");
         ChronicleGuard.ThrowIfArgument(
             firstExcludedCost != Fixed64.Zero && firstExcludedCost <= nodes[^1].IntegrationCost,
             nameof(firstExcludedCost),
             "A partial field must exclude a higher cost than its last settled group.");
         Key = key;
-        Nodes = nodes;
+        Nodes = prefix ?? nodes;
         AddressLookupOrdinals = addressLookupOrdinals;
-        TransitionInstructions = transitionInstructions;
+        _instructionsOrTail = prefix == null ? transitionInstructions : nodes;
         Dependencies = dependencies;
         _frontierAndStamp = firstExcludedCost.m_rawValue
             | (worldChangeSequence.HasValue ? WorldStampFlag : 0L);
@@ -68,9 +78,21 @@ internal sealed class NavigationFlowFieldPayload
     }
 
     internal NavigationFlowFieldPayloadKey Key { get; }
+    /// <summary>First immutable block. Read logical ordinals through <see cref="GetNode"/>.</summary>
     internal NavigationFlowFieldNode[] Nodes { get; }
+    internal int NodeCount => AddressLookupOrdinals.Length;
+    internal ReadOnlySpan<NavigationFlowFieldNode> PrivateTail =>
+        _instructionsOrTail as NavigationFlowFieldNode[];
+    internal ref readonly NavigationFlowFieldNode GetNode(int ordinal)
+    {
+        if (ordinal < Nodes.Length)
+            return ref Nodes[ordinal];
+        return ref ((NavigationFlowFieldNode[])_instructionsOrTail)[ordinal - Nodes.Length];
+    }
+
     internal int[] AddressLookupOrdinals { get; }
-    internal NavigationTransitionInstruction[] TransitionInstructions { get; }
+    internal NavigationTransitionInstruction[] TransitionInstructions =>
+        _instructionsOrTail as NavigationTransitionInstruction[] ?? Array.Empty<NavigationTransitionInstruction>();
     internal GraphDependencyStamp Dependencies { get; }
 
     // Zero means exhaustion. A partial field stops strictly above the requested cost.
@@ -78,13 +100,12 @@ internal sealed class NavigationFlowFieldPayload
     internal bool IsComplete => FirstExcludedCost == Fixed64.Zero;
     internal ulong CompositionReadSequence { get; }
     internal ulong? WorldChangeSequence => (_frontierAndStamp & WorldStampFlag) != 0 ? CompositionReadSequence : null;
-    internal Fixed64 LastSettledCost => Nodes[Nodes.Length - 1].IntegrationCost;
-    internal NavigationCellAddress LastSettledAddress => Nodes[Nodes.Length - 1].Address;
+    internal Fixed64 LastSettledCost => GetNode(NodeCount - 1).IntegrationCost;
+    internal NavigationCellAddress LastSettledAddress => GetNode(NodeCount - 1).Address;
 
-    internal long RetainedBytes => GetRetainedBytes(
-        Nodes.Length,
-        TransitionInstructions.Length,
-        Dependencies);
+    // Charge the whole field to each owner, including both array headers.
+    internal long RetainedBytes => GetRetainedBytes(NodeCount, TransitionInstructions.Length, Dependencies)
+        + (NodeCount == Nodes.Length ? 0 : ArrayHeaderBytes);
 
     internal bool TryGetNode(
         NavigationCellAddress address,
@@ -96,10 +117,8 @@ internal sealed class NavigationFlowFieldPayload
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            NavigationFlowFieldNode candidate = Nodes[AddressLookupOrdinals[middle]];
-            int comparison = candidate.Address.CompareTo(address);
-            if (comparison == 0)
-                comparison = ((int)candidate.Medium).CompareTo((int)medium);
+            ref readonly var candidate = ref GetNode(AddressLookupOrdinals[middle]);
+            int comparison = candidate.CompareAddress(address, medium);
             if (comparison == 0)
             {
                 node = candidate;

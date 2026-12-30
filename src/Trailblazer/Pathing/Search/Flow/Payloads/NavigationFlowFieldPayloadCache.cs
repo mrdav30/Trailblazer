@@ -17,9 +17,9 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     private enum PrefixRelation : byte
     {
-        Equal = 0,
+        ReuseExisting = 0,
         CandidateLonger = 1,
-        ExistingLonger = 2
+        KeepSeparate = 2
     }
 
     private readonly object _sync = new();
@@ -241,6 +241,15 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         return NavigationGuideStatus.Stale;
     }
 
+    // An optional speedup must yield to ordinary reservation under pressure.
+    // The subsequent checkout or reservation is still authoritative.
+    internal bool HasHeadroom(int readers, long maximum, long proof)
+    {
+        lock (_sync)
+            return readers <= _freeLeaseCount && maximum <= _maximumSinglePayloadBytes
+                && (_maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes) / (maximum + proof) >= readers;
+    }
+
     internal bool TryReservePayload(
         long maximumBytes,
         out NavigationFlowFieldReservation reservation)
@@ -355,6 +364,12 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
                 ref lease,
                 validatedGraph);
             proof = ResolveValidatedProof(status, checkedPayload);
+        }
+        else if (scheduled)
+        {
+            // The candidate carries no lease. Only a validated continuation
+            // of this exact field may use its immutable first rows.
+            proof = checkedPayload;
         }
         return status;
     }
@@ -537,9 +552,12 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             status = ClassifyCoverage(payload, requiredOrigin);
 
             CacheEntry? incumbent = currentSlot >= 0 ? _index[currentSlot] : null;
-            if (incumbent != null && ComparePrefixes(incumbent.Payload, payload) != PrefixRelation.CandidateLonger)
+            PrefixRelation relation = incumbent == null
+                ? PrefixRelation.CandidateLonger
+                : ComparePrefixes(graph, incumbent.Payload, payload);
+            if (relation == PrefixRelation.ReuseExisting)
             {
-                canonical = incumbent.Payload;
+                canonical = incumbent!.Payload;
                 status = ClassifyCoverage(canonical, requiredOrigin);
                 if (!TryFinishExisting(currentSlot, incumbent, status, reservationSlot, ref reservation, out lease))
                     return NavigationFlowFieldStatus.CapacityExceeded;
@@ -547,8 +565,11 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             else
             {
                 canonical = payload;
-                PublishCandidate(payload, status, currentSlot, hash, reservationSlot, ref reservation, out lease);
-                if (incumbent != null)
+                // A simultaneous build may need its own start proof. Use its
+                // reservation without evicting a field with equal or wider coverage.
+                bool keepSeparate = relation == PrefixRelation.KeepSeparate;
+                PublishCandidate(payload, status, currentSlot, hash, reservationSlot, ref reservation, out lease, keepSeparate);
+                if (!keepSeparate && incumbent != null)
                     AcquisitionDiagnostics.RecordPromotion();
             }
         }
@@ -753,10 +774,11 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         int hash,
         int reservationSlot,
         ref NavigationFlowFieldReservation reservation,
-        out NavigationFlowFieldPayloadLease lease)
+        out NavigationFlowFieldPayloadLease lease,
+        bool keepSeparate)
     {
         lease = default;
-        bool reusable = _index.Capacity > 0
+        bool reusable = !keepSeparate && _index.Capacity > 0
             && payload.RetainedBytes <= _maximumReusableBytes;
         if (!reusable && status != NavigationFlowFieldStatus.Success)
         {

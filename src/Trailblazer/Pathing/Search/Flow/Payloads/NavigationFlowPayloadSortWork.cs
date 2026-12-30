@@ -35,16 +35,17 @@ internal struct NavigationFlowPayloadSortWork
         NavigationFlowFieldNode[] nodes,
         int[] lookup,
         bool sortByCost,
-        bool sharedNodes = false)
+        bool sharedNodes = false,
+        int copiedRows = 0)
     {
         _nodes = nodes;
         _lookup = lookup;
         _sortByCost = sortByCost;
         _moveNodes = sortByCost && !sharedNodes;
         _siftStage = SiftStage.None;
-        _heapSize = nodes.Length;
-        _buildIndex = (nodes.Length / 2) - 1;
-        _sortEnd = nodes.Length - 1;
+        _heapSize = nodes.Length - copiedRows;
+        _buildIndex = (_heapSize / 2) - 1;
+        _sortEnd = _heapSize - 1;
         _siftRoot = 0;
         _siftCandidate = 0;
         _building = true;
@@ -137,16 +138,7 @@ internal struct NavigationFlowPayloadSortWork
         }
         ref readonly var leftNode = ref _nodes[left];
         ref readonly var rightNode = ref _nodes[right];
-        if (_sortByCost)
-        {
-            int cost = leftNode.IntegrationCost.CompareTo(rightNode.IntegrationCost);
-            if (cost != 0)
-                return cost;
-        }
-        int comparison = leftNode.Address.CompareTo(rightNode.Address);
-        return comparison != 0
-            ? comparison
-            : ((int)leftNode.Medium).CompareTo((int)rightNode.Medium);
+        return _sortByCost ? leftNode.CompareCost(rightNode) : leftNode.CompareAddress(rightNode);
     }
 
     private void Swap(int left, int right)

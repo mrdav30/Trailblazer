@@ -458,7 +458,9 @@ public sealed partial class NavigationGuideSchedulingTests
         counts.SharedFollowerCheckouts.Should().Be(atBoundary ? 0 : 1);
         counts.SharedCoverageMisses.Should().Be(atBoundary ? 1 : 0);
         counts.Promotions.Should().Be(atBoundary ? 1 : 0);
-        counts.ExpandedNodes.Should().Be(atBoundary ? 7 : 3);
+        // The first three states stay settled when the follower needs cost 6.
+        counts.ExpandedNodes.Should().Be(atBoundary ? 4 : 3);
+        counts.EndpointCandidates.Should().Be(4);
     }
 
     [Fact]
@@ -1591,14 +1593,14 @@ public sealed partial class NavigationGuideSchedulingTests
         }
     }
 
-    private static NavigationQueryLimits CohortLimits(int leases, bool reusable = true, int? entries = null)
+    private static NavigationQueryLimits CohortLimits(int leases, bool reusable = true, int? entries = null, int? pages = null)
     {
         NavigationQueryLimits d = NavigationQueryLimits.Default;
         return new NavigationQueryLimits(d.MaxBatchItems, d.MaxBatchDescriptorBytes, d.MaxConcurrentNavigationQueries,
             d.AStarWorkspaceMapCapacity, d.AStarWorkspaceEndpointPageCapacity, d.AStarWorkspaceComponentCapacity,
             d.AStarWorkspaceNodeCapacity, reusable ? entries ?? d.MaxAStarCacheEntries : 0, d.MaxAStarReusablePayloadBytes,
             d.MaxAStarSinglePayloadBytes, d.MaxAStarActivePayloadBytes, leases, d.FlowWorkspaceMapCapacity,
-            d.FlowWorkspaceEndpointPageCapacity, d.FlowWorkspaceComponentCapacity, d.FlowWorkspaceNodeCapacity,
+            pages ?? d.FlowWorkspaceEndpointPageCapacity, d.FlowWorkspaceComponentCapacity, d.FlowWorkspaceNodeCapacity,
             d.RayWorkspaceCoveredAddressCapacity, d.RayWorkspaceTraceIntervalCapacity, d.AStarWorkspaceGuidePointCapacity,
             reusable ? entries ?? d.MaxFlowCacheEntries : 0, d.MaxFlowReusablePayloadBytes, d.MaxFlowSinglePayloadBytes,
             d.MaxFlowActivePayloadBytes, leases);

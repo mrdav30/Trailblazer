@@ -49,6 +49,36 @@ internal sealed class NavigationWorkMeter
 
     internal int SimplificationRays { get; private set; }
 
+    // Replayed Flow work reduces the remaining cold-query allowance. It
+    // must never appear as new work in physical frame or diagnostic counts.
+    internal NavigationWorkBudget RemainingBudget => new(
+        RemainingLookupProbes, RemainingEndpointCandidates, RemainingExpandedNodes,
+        RemainingEvaluatedEdges, RemainingConnectionLegs, RemainingTransitionCandidates,
+        RemainingTransitionPairs, _budget.MaxStagedLegAttempts, RemainingTraceIntervals,
+        RemainingCoveredVoxelIntervals, RemainingSimplificationRays);
+
+    internal bool CanAffordFlowIntegration(in NavigationWorkBudget integration) =>
+        integration.MaxLookupProbes <= RemainingLookupProbes
+        && integration.MaxEndpointCandidates <= RemainingEndpointCandidates
+        && integration.MaxExpandedNodes <= RemainingExpandedNodes
+        && integration.MaxEvaluatedEdges <= RemainingEvaluatedEdges
+        && integration.MaxConnectionLegs <= RemainingConnectionLegs
+        && integration.MaxTransitionCandidates <= RemainingTransitionCandidates
+        && integration.MaxTransitionPairs <= RemainingTransitionPairs
+        && integration.MaxTraceIntervals <= RemainingTraceIntervals
+        && integration.MaxCoveredVoxelIntervals <= RemainingCoveredVoxelIntervals;
+
+    internal void DeductFlowIntegration(in NavigationWorkBudget integration) =>
+        _budget = Difference(_budget, integration);
+
+    internal static NavigationWorkBudget Difference(in NavigationWorkBudget before, in NavigationWorkBudget after) => new(
+        before.MaxLookupProbes - after.MaxLookupProbes, before.MaxEndpointCandidates - after.MaxEndpointCandidates,
+        before.MaxExpandedNodes - after.MaxExpandedNodes, before.MaxEvaluatedEdges - after.MaxEvaluatedEdges,
+        before.MaxConnectionLegs - after.MaxConnectionLegs, before.MaxTransitionCandidates - after.MaxTransitionCandidates,
+        before.MaxTransitionPairs - after.MaxTransitionPairs, before.MaxStagedLegAttempts - after.MaxStagedLegAttempts,
+        before.MaxTraceIntervals - after.MaxTraceIntervals, before.MaxCoveredVoxelIntervals - after.MaxCoveredVoxelIntervals,
+        before.MaxSimplificationRays - after.MaxSimplificationRays);
+
     internal int RemainingLookupProbes => IsGuideSampleBridge
         ? Math.Min(
             _budget.MaxLookupProbes - LookupProbes - _lookupReservationFloor,

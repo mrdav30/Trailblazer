@@ -640,11 +640,8 @@ internal static partial class NavigationSelectedEdgeProgressWork
                 return NavigationFlowNodeLookupStatus.BudgetExceeded;
             }
             int middle = low + ((high - low) >> 1);
-            NavigationFlowFieldNode candidate =
-                payload.Nodes[payload.AddressLookupOrdinals[middle]];
-            int comparison = candidate.Address.CompareTo(address);
-            if (comparison == 0)
-                comparison = ((int)candidate.Medium).CompareTo((int)medium);
+            ref readonly var candidate = ref payload.GetNode(payload.AddressLookupOrdinals[middle]);
+            int comparison = candidate.CompareAddress(address, medium);
             if (comparison == 0)
             {
                 node = candidate;

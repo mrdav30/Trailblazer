@@ -22,34 +22,42 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
+No open signals.
+
+## Resolved Signals
+
+<a id="closed-signals"></a>
+
 ### TRB-Benchmark-035 - Restore movement-group order preflight
 
-**Reopened 2026-12-28 (P2).** On `d4c4ecbd`, Windows x64 .NET 10
-Release, `group-capture 1 Ungrouped` aborts before sampling.
-[TRB-Issue-177](issue-tracker.md#trb-issue-177---formation-centers-saturate-far-from-the-origin)
-changed formation averaging. After non-tail removal, X values
-`MaxValue, MaxValue, -MaxValue` now average to `Fixed64.MaxValue / 3`
-(raw 3074457345618258602). The preflight still requires zero.
-Correct the expected center and its log, retain the three-member check
-and rerun both profiles. A temporary corrected Release copy completed
-the 100- and 500-actor captures during GridForge scan-order validation.
+**Resolved 2026-12-29 (P2).** On `d4c4ecbd` and `b9d67080`, Windows x64
+.NET 10 Release, `group-capture 1 Ungrouped` stopped before sampling.
+The zero-center check depended on saturation. Since
+[TRB-Issue-177](issue-tracker.md#trb-issue-177---formation-centers-saturate-far-from-the-origin),
+the average is independent of member order. The
+[preflight](../benchmarking.md#movement-group-storage-frames) now checks
+survivors 0, 2 and 3 by identity, then refreshes the first offset through
+`UpdateTarget`. The center is `Fixed64.MaxValue / 3` on X (raw
+`3074457345618258602`) and zero on Y and Z. Swapping the two equal-position
+members or keeping the original pair's offset failed separate checks.
+
+With the CI source pins, `group-capture 2` in Release and `group-capture 1`
+in ReleaseLean each exported 42 complete records across seven cases at
+100 and 500 actors. Frame hashes matched across repeats and profiles.
+Each launch allocated 0 B inside its 672 timed frames. Reopen if
+order, center or replay diverges, or a full launch loses samples.
 
 **Previous resolution · 2026-12-22.** On Windows x64 .NET 10, `group-capture 1 Churn8`
 on `4a383fb8` threw `TargetParameterCountException` before sampling. The
 [order control](../../tests/Trailblazer.Benchmarks/Pathing/NavigationMovementGroupFrameBenchmarks.cs)
-now passes null for the previous member and reads the shifted results.
-The previous control required all three survivors and a zero saturated
-center after non-tail removal. That expectation predates the averaging fix.
+then passed null for the previous member and read the shifted results.
+The current check no longer invokes `TryGetFormationMetrics` by reflection.
 
 With that same fixture correction in both arms, Release and ReleaseLean
 matched every [C6](done/2026-12-22-controller-composition-and-actor-identity-plan.md#c6--prove-the-complete-host-lifecycle)
 frame hash over three 16-frame blocks per size. Churn allocations per
 block fell from 38,272 to 36,608 B at 100 actors and from 185,472 to
 177,408 B at 500. This workload repeatedly replaces members.
-
-## Resolved Signals
-
-<a id="closed-signals"></a>
 
 ### TRB-Benchmark-066 - Moving Flow field sort arrays
 

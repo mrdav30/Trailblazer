@@ -206,16 +206,26 @@ dotnet <candidate-host>/Trailblazer.Benchmarks.dll group-capture 7
 dotnet <baseline-host>/Trailblazer.Benchmarks.dll group-capture 8
 ```
 
-The candidate host is an identical copy with only the intended core DLL
-replaced. The isolated prototype and source/build identities are described in
-the
-[adoption plan](feature-work/done/swiftCollectionsV9AdoptionPlan.md#phase-2--decide-dense-members-without-forcing-stores).
-Omit the prototype when measuring the retained runtime. An optional final case
-name, such as `Small8`, selects that smoke subset; it is not a full capture.
+Use identical hosts with only the intended core DLL replaced. For a single
+build, run `group-capture 1` and reverse case order with `group-capture 2`.
+An optional final case name such as `Small8` selects a smoke subset.
 
-Each process runs a production saturated-order preflight, then per-case replay,
-at least three warmup blocks spanning at least 750 ms, and three exported
-blocks. Even launch numbers reverse case order. Require zero exit and all **42
+Each direct capture first checks the movement group's live member order and
+formation center. Remove the second member from X positions
+`[MaxValue, 0, MaxValue, -MaxValue]`. The three survivors must enumerate in
+original slot order **0, 2, 3**. Check identity because two positions coincide
+and the mean is independent of order. Refresh the first survivor's offset to
+read the new center. Expect `Fixed64.MaxValue / 3` on X (raw
+`3074457345618258602`) and zero on Y and Z.
+
+The coordinator currently scans `Members` directly. For a storage experiment
+that introduces an ordered view, check the order the coordinator actually
+scans in each build. The [historical dense-storage pilot](feature-work/done/swiftCollectionsV9AdoptionPlan.md#phase-2--decide-dense-members-without-forcing-stores)
+used a separate ordered view over its backing collection.
+
+Each case runs a replay check, at least three warmup blocks spanning at
+least 750 ms, and three exported blocks. Even launch numbers reverse
+case order. Require zero exit and all **42
 records / 672 timed frames per full launch**, complete 16-element arrays and
 equal frame hashes across repeats and arms. Timings include context simulation,
 group churn, controller simulation/heading, commit and late simulation. The
@@ -225,11 +235,9 @@ power plan.
 `MOVEMENT_GROUP_SAMPLES` includes full-frame timing, allocation, GC masks,
 destinations/motion/committed-cell hashes, admission cost and array-element-byte
 snapshots. Untimed checks require actual occupancy tickets, correct fresh group
-membership and motion from every controller during the block. A saturated
-fixed-point sum after non-tail removal must retain center zero with three
-members. Session allocation size is measured once before warmup and kept alive,
-not repeated between timed blocks. Array-element bytes exclude array headers and
-other objects; they are not a total retained-heap measurement. These direct
+membership and motion from every controller during the block. The capture
+measures session allocation size once before warmup and keeps the sessions
+alive. Array-element bytes exclude array headers and other objects. These direct
 captures do not launch BenchmarkDotNet children.
 
 ## Accepting a capture

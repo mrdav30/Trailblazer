@@ -35,9 +35,7 @@ in place.
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with the
    best verified shared rebuild on the new graph.
-3. [TRB-Benchmark-035](benchmark-signal-hardening-backlog.md#trb-benchmark-035---restore-movement-group-order-preflight)
-   — Restore the group order preflight once GridForge work settles.
-4. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+3. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
    — Start with an arrival radius for rallies and a moving objective for
    pursuit. Evaluate optional distinct assignments for limited places,
    including how to report a full formation and reuse a released place.

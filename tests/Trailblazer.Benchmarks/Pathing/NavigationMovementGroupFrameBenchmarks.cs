@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -208,18 +209,20 @@ public class NavigationMovementGroupFrameBenchmarks
     }
 
     // Reflection stays outside timing and reads the actual runtime arrays in either frozen arm.
+    private static SwiftDictionary<int, MovementGroupState> ReadGroups(MovementGroupCoordinatorState coordinator) =>
+        (SwiftDictionary<int, MovementGroupState>)typeof(MovementGroupCoordinatorState)
+            .GetField("_movementGroups", BindingFlags.Instance | BindingFlags.NonPublic)
+            .GetValue(coordinator);
+
+    // Storage experiments can change the concrete Members type between the two builds.
+    private static IEnumerable<MovementGroupMember> ReadMembers(MovementGroupState group) =>
+        (IEnumerable<MovementGroupMember>)group.GetType().GetProperty("Members").GetValue(group);
+
     private long BackingArrayBytes()
     {
-        var groups = (SwiftDictionary<int, MovementGroupState>)typeof(MovementGroupCoordinatorState)
-            .GetField("_movementGroups", BindingFlags.Instance | BindingFlags.NonPublic)
-            .GetValue(_fixture.Context.Navigation.MovementGroups);
         long bytes = 0;
-        foreach (var pair in groups)
-        {
-            object group = pair.Value;
-            object members = group.GetType().GetProperty("Members").GetValue(group);
-            bytes += ArrayBytes(group) + ArrayBytes(members);
-        }
+        foreach (var pair in ReadGroups(_fixture.Context.Navigation.MovementGroups))
+            bytes += ArrayBytes(pair.Value) + ArrayBytes(ReadMembers(pair.Value));
         return bytes;
     }
 
@@ -248,7 +251,7 @@ public class NavigationMovementGroupFrameBenchmarks
         return bytes / sessions.Length;
     }
 
-    private static void VerifySaturatedOrder()
+    private static void VerifyMemberOrderAndCenter()
     {
         using var context = TrailblazerWorldContext.CreateOwned();
         var coordinator = context.Navigation.MovementGroups;
@@ -260,16 +263,26 @@ public class NavigationMovementGroupFrameBenchmarks
             coordinator.UpdateTarget(sessions[i], Vector3d.Zero,
                 new Vector3d(x[i], Fixed64.Zero, Fixed64.Zero), Fixed64.Zero);
         }
+        // The exact mean is independent of order, and two survivors share a position.
+        var expected = new[] { sessions[0].Member, sessions[2].Member, sessions[3].Member };
         coordinator.Remove(sessions[1]);
-        var groups = (SwiftDictionary<int, MovementGroupState>)typeof(MovementGroupCoordinatorState)
-            .GetField("_movementGroups", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(coordinator);
-        // Measure the committed group. Only a replacement preview excludes a previous member.
-        object[] arguments = { groups[17], Vector3d.Zero, null, context.FrameCount - 1, null, Vector3d.Zero, Fixed64.Zero, 0 };
-        bool valid = (bool)typeof(MovementGroupCoordinatorState).GetMethod("TryGetFormationMetrics",
-            BindingFlags.Instance | BindingFlags.NonPublic).Invoke(coordinator, arguments);
-        Require(valid && (Vector3d)arguments[5] == Vector3d.Zero && (int)arguments[7] == 3,
-            "Saturated formation sum lost baseline slot order after non-tail removal.");
-        Console.WriteLine("MOVEMENT_GROUP_ORDER_CONTROL center=0 members=3 passed=true");
+        int count = 0;
+        foreach (var member in ReadMembers(ReadGroups(coordinator)[17]))
+        {
+            Require(count < expected.Length && ReferenceEquals(member, expected[count]),
+                $"Unexpected movement-group member at ordinal {count} after non-tail removal.");
+            count++;
+        }
+        Require(count == expected.Length, $"Expected three surviving members, found {count}.");
+
+        // The first offset froze when the initial pair joined. Recompute it for the survivors.
+        var first = sessions[0].Member;
+        coordinator.UpdateTarget(sessions[0], Vector3d.Zero, first.Position, Fixed64.Zero, resetFormationOffset: true);
+        Require(first.HasFormationOffset, "The first survivor did not receive a formation offset.");
+        Vector3d center = first.Position - first.FormationOffset;
+        var expectedCenter = new Vector3d(Fixed64.MaxValue / 3, Fixed64.Zero, Fixed64.Zero);
+        Require(center == expectedCenter, $"Expected formation center {expectedCenter}, found {center}.");
+        Console.WriteLine($"MOVEMENT_GROUP_ORDER_CONTROL centerXRaw={center.X.m_rawValue} members={count} passed=true");
     }
 
     [IterationCleanup]
@@ -310,7 +323,7 @@ public class NavigationMovementGroupFrameBenchmarks
         using Process process = Process.GetCurrentProcess();
         process.PriorityClass = ProcessPriorityClass.BelowNormal;
         _sessionAllocationBytes = SessionAllocationSize();
-        VerifySaturatedOrder();
+        VerifyMemberOrderAndCenter();
         Console.WriteLine($"MOVEMENT_GROUP_RUNTIME launch={launch} benchmark={typeof(NavigationMovementGroupFrameBenchmarks).Assembly.Location} core={typeof(Navigation.Navigator).Assembly.Location}");
         string[] workloads = (string[])Workloads.Clone();
         if (launch % 2 == 0) Array.Reverse(workloads);

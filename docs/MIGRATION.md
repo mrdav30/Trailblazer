@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Check your crowd settings before resuming lockstep
+
+The [default world](site/guides/Pathing.md#sizing-a-crowd) now has 65
+Scheduled tickets, 128 KiB for descriptors and 128 active slots per pool.
+Each pool can grow to 80 MiB of active data. The scheduler can check 32
+endpoint candidates and perform 96 counted operations per frame. More
+walkers can start together. Recheck peak frame costs and replay timings.
+The eight concurrent query slots, eight snapshot checkouts and cache
+limits are unchanged.
+
+`TrailblazerWorldContext.CreateOwned()` and the static `Default` properties
+use the loaded library's settings. C# embeds omitted optional arguments
+at the call site. Rebuild callers of `new NavigationSchedulingSettings(...)`
+to adopt the new defaults. Roll out matching builds and settings to all
+peers. Saves need no conversion.
+
+To keep the previous limits, use the
+[host helper](site/guides/Pathing.md#sizing-a-crowd) with these inputs.
+
+```csharp
+var previous = SizeForCrowd(
+    readersPerPool: 8,
+    activeBytesPerPool: 4L * 1024 * 1024,
+    scheduling: new NavigationSchedulingSettings(
+        maxRetainedRequests: 8, maxRetainedDescriptorBytes: 65_536,
+        endpointCandidateStepLimit: 1, operationStepLimit: 64));
+using var world = TrailblazerWorldContext.CreateOwned(settings: previous);
+```
+
 ### Collect scheduled guides independently
 
 In a long queue, the first scheduled A* or Flow guide can now arrive

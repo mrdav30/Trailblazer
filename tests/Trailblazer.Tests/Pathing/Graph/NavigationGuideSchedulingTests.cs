@@ -986,7 +986,7 @@ public sealed partial class NavigationGuideSchedulingTests
         PathAlgorithm algorithm, int phase)
     {
         using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query,
-            new NavigationSchedulingSettings(maxRetainedRequests: 1));
+            new NavigationSchedulingSettings(maxRetainedRequests: 1, endpointCandidateStepLimit: 1));
         NavigationGuideRequest request = Schedule(context, query);
         if (phase == 1)
             context.Simulate();
@@ -1012,7 +1012,8 @@ public sealed partial class NavigationGuideSchedulingTests
     [Fact]
     public void CompletedUnclaimedRequest_ShouldNotBlockLaterMixedFifoWork()
     {
-        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query);
+        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         using NavigationGuideRequest first = Schedule(context, query);
         using NavigationGuideRequest second = Schedule(context, WithAlgorithm(query, PathAlgorithm.FlowField));
         using NavigationGuideRequest third = Schedule(context, query);
@@ -1071,7 +1072,8 @@ public sealed partial class NavigationGuideSchedulingTests
     [InlineData(PathAlgorithm.FlowField)]
     public void ActiveRequest_ShouldHoldItsSynchronousGateUntilDisposed(PathAlgorithm algorithm)
     {
-        using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query);
+        using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         using NavigationGuideRequest request = Schedule(context, query);
         context.Simulate();
         RequestSynchronously(context, query).Should().Be(NavigationGuideStatus.CapacityExceeded);
@@ -1146,7 +1148,8 @@ public sealed partial class NavigationGuideSchedulingTests
     [InlineData(PathAlgorithm.FlowField)]
     public void PublicationWhileActive_ShouldFailStaleInsteadOfRestarting(PathAlgorithm algorithm)
     {
-        using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query);
+        using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         using NavigationGuideRequest request = Schedule(context, query);
         context.Simulate();
         var remove = new NavigationMapRemoveOperation("scheduled", 3, context.FrameCount + 1);
@@ -1163,7 +1166,8 @@ public sealed partial class NavigationGuideSchedulingTests
     [InlineData(true)]
     public void ResetOrDispose_ShouldReleaseCompletedActiveAndQueuedOwnership(bool dispose)
     {
-        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query);
+        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         using NavigationGuideRequest completed = Schedule(context, query);
         Complete(context, completed);
         using NavigationGuideRequest active = Schedule(context, WithAlgorithm(query, PathAlgorithm.FlowField));
@@ -1185,7 +1189,8 @@ public sealed partial class NavigationGuideSchedulingTests
     [Fact]
     public void WorkSubmittedByHostHook_ShouldNotActivateUntilTheFollowingFrame()
     {
-        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query);
+        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         NavigationGuideRequest? request = null;
         using IDisposable hook = context.RegisterOnSimulate("scheduler-test", 0, () =>
         {
@@ -1268,7 +1273,8 @@ public sealed partial class NavigationGuideSchedulingTests
     [InlineData(PathAlgorithm.FlowField)]
     public void DirectPathingReset_ShouldCancelScheduledWorkBeforeInvalidatingItsGate(PathAlgorithm algorithm)
     {
-        using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query);
+        using TrailblazerWorldContext context = CreateContext(algorithm, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         using NavigationGuideRequest active = Schedule(context, query);
         using NavigationGuideRequest queued = Schedule(context, query);
         context.Simulate();
@@ -1298,6 +1304,60 @@ public sealed partial class NavigationGuideSchedulingTests
         request.Status.Should().Be(NavigationGuideStatus.Stale);
         context.Pathing.NavigationAStarAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
         context.Pathing.NavigationFlowAdmissionGate.PayloadCache.ActiveLeaseCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void DefaultWorldHoldsAnEntireCrowdAndOneReplacement(PathAlgorithm algorithm)
+    {
+        using var context = CreateContext(algorithm, out var query);
+        var crowd = new NavigationGuideRequest[64];
+        var otherWave = new IDisposable?[64];
+        try
+        {
+            for (int i = 0; i < crowd.Length; i++)
+                crowd[i] = Schedule(context, query);
+
+            // Keep the old order until the replacement has a ticket of its own.
+            using var replacement = Schedule(context, query);
+            context.Guides.Schedule(query, out var refused).Should().Be(NavigationGuideStatus.CapacityExceeded);
+            refused.Should().BeNull();
+            crowd[0].Dispose();
+            for (int frame = 0; frame < 32 && replacement.Status == NavigationGuideStatus.Pending; frame++)
+            {
+                context.Simulate();
+                context.LateSimulate();
+            }
+
+            // Completed tickets retain their guides until collected or disposed.
+            replacement.Status.Should().Be(NavigationGuideStatus.Success);
+            for (int i = 1; i < crowd.Length; i++)
+                crowd[i].Status.Should().Be(NavigationGuideStatus.Success);
+            // The ticket queue remains occupied while a second wave takes leases directly.
+            for (int i = 0; i < otherWave.Length; i++)
+            {
+                if (algorithm == PathAlgorithm.AStar)
+                {
+                    context.Guides.RequestGuide(query, out var guide).Should().Be(NavigationGuideStatus.Success);
+                    otherWave[i] = guide;
+                }
+                else
+                {
+                    context.Guides.RequestFlowField(query, out var flow).Should().Be(NavigationGuideStatus.Success);
+                    otherWave[i] = flow;
+                }
+            }
+            RequestSynchronously(context, query).Should().Be(NavigationGuideStatus.CapacityExceeded);
+        }
+        finally
+        {
+            foreach (var reader in otherWave)
+                reader?.Dispose();
+            foreach (var ticket in crowd)
+                ticket?.Dispose();
+        }
+        AssertDrained(context);
     }
 
     [Theory]
@@ -1487,7 +1547,8 @@ public sealed partial class NavigationGuideSchedulingTests
     [Fact]
     public void InactiveHostWorld_ShouldCancelScheduledOwnershipBeforeRejectingSimulation()
     {
-        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query);
+        using TrailblazerWorldContext context = CreateContext(PathAlgorithm.AStar, out PathQuery query,
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1));
         using NavigationGuideRequest active = Schedule(context, query);
         using NavigationGuideRequest queued = Schedule(context, query);
         context.Simulate();

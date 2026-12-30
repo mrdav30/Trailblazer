@@ -61,6 +61,10 @@ public sealed class TrailblazerWorldContextSettingsTests
         settings.MaxAreaRulesPerPolicy.Should().Be(4_096);
         settings.MaxAreaRules.Should().Be(65_536);
         settings.MaxConcurrentSnapshotLeases.Should().Be(8);
+        settings.Scheduling.MaxRetainedRequests.Should().Be(65);
+        settings.Scheduling.MaxRetainedDescriptorBytes.Should().Be(131_072);
+        settings.Scheduling.EndpointCandidateStepLimit.Should().Be(32);
+        settings.Scheduling.OperationStepLimit.Should().Be(96);
         settings.QueryLimits.MaxBatchItems.Should().Be(8);
         settings.QueryLimits.MaxBatchDescriptorBytes.Should().Be(65_536);
         settings.QueryLimits.MaxConcurrentNavigationQueries.Should().Be(8);
@@ -71,8 +75,8 @@ public sealed class TrailblazerWorldContextSettingsTests
         settings.QueryLimits.MaxAStarCacheEntries.Should().Be(128);
         settings.QueryLimits.MaxAStarReusablePayloadBytes.Should().Be(16_777_216);
         settings.QueryLimits.MaxAStarSinglePayloadBytes.Should().Be(1_163_576);
-        settings.QueryLimits.MaxAStarActivePayloadBytes.Should().Be(4_194_304);
-        settings.QueryLimits.MaxAStarActivePayloadLeases.Should().Be(8);
+        settings.QueryLimits.MaxAStarActivePayloadBytes.Should().Be(80L * 1024 * 1024);
+        settings.QueryLimits.MaxAStarActivePayloadLeases.Should().Be(128);
         settings.QueryLimits.FlowWorkspaceMapCapacity.Should().Be(16);
         settings.QueryLimits.FlowWorkspaceEndpointPageCapacity.Should().Be(512);
         settings.QueryLimits.FlowWorkspaceComponentCapacity.Should().Be(512);
@@ -92,8 +96,8 @@ public sealed class TrailblazerWorldContextSettingsTests
         settings.QueryLimits.MaxFlowCacheEntries.Should().Be(128);
         settings.QueryLimits.MaxFlowReusablePayloadBytes.Should().Be(33_554_432);
         settings.QueryLimits.MaxFlowSinglePayloadBytes.Should().Be(1_016_120);
-        settings.QueryLimits.MaxFlowActivePayloadBytes.Should().Be(4_194_304);
-        settings.QueryLimits.MaxFlowActivePayloadLeases.Should().Be(8);
+        settings.QueryLimits.MaxFlowActivePayloadBytes.Should().Be(80L * 1024 * 1024);
+        settings.QueryLimits.MaxFlowActivePayloadLeases.Should().Be(128);
     }
 
     [Fact]

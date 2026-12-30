@@ -66,9 +66,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         TraversalMedium medium,
         Vector3d actualFootPosition,
         ref GuideSampleWorkMeter meter,
-        GridCoveredAddressCursor coveredAddressCursor,
-        GridCoveredAddressGeneration[] coveredAddressGenerations,
-        GridCoveredAddress[] coveredAddressOutput,
+        NavigationFlowRecoveryWorkspace recovery,
         NavigationImmediateRayWorkspace immediateRayWorkspace,
         NavigationCellAddress sourceAddress,
         NavigationNodeState sourceState,
@@ -92,7 +90,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         // attempt at its anchor without searching for another cell.
         var rebase = mode == RecoveryMode.ReturnToAnchor ? NavigationGuideStatus.Success : TryRebase(
             world, graph, payload, medium, actualFootPosition, ref meter,
-            coveredAddressCursor, coveredAddressGenerations, coveredAddressOutput, out rebased);
+            recovery, out rebased);
         if (rebase == NavigationGuideStatus.Success && rebased == sourceAddress)
         {
             graph.AreaCatalog.TryGet(payload.Key.AreaPolicy, out var policy);
@@ -218,9 +216,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         TraversalMedium medium,
         Vector3d actualFootPosition,
         ref GuideSampleWorkMeter meter,
-        GridCoveredAddressCursor cursor,
-        GridCoveredAddressGeneration[] generations,
-        GridCoveredAddress[] output,
+        NavigationFlowRecoveryWorkspace recovery,
         out NavigationCellAddress rebased)
     {
         rebased = default;
@@ -229,6 +225,9 @@ internal static partial class NavigationSelectedEdgeProgressWork
         {
             return NavigationGuideStatus.BudgetExceeded;
         }
+        var generations = recovery.Generations;
+        var cursor = recovery.Cursor;
+        Span<GridCoveredAddress> output = stackalloc GridCoveredAddress[1];
         int generationCount = 0;
         for (int i = 0; i < graph.MapCount; i++)
         {

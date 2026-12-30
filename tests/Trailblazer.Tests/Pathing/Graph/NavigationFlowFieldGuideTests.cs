@@ -1233,6 +1233,91 @@ public sealed class NavigationFlowFieldGuideTests
     }
 
     [Fact]
+    public void NestedSamplesBorrowDistinctCursorsUntilTheirSnapshotsReturn()
+    {
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.Zero, snapshots: 2);
+        long bytes = fixture.Far.RetainedBytes;
+        using var cache = new NavigationFlowFieldPayloadCache(fixture.World, 1, bytes, bytes, 3 * bytes,
+            3, 8, NavigationFlowFieldCacheTestHarness.CreateImmediateRayWorkspace(), fixture.Store.MaxConcurrentLeases);
+        using var outer = TestRequire.NotNull(fixture.Store.TryAcquire());
+        var first = cache.GetRecoveryWorkspace(0, outer);
+        using (var nested = TestRequire.NotNull(fixture.Store.TryAcquire()))
+        {
+            var second = cache.GetRecoveryWorkspace(2, nested);
+            second.Cursor.Should().NotBeSameAs(first.Cursor);
+            second.Generations.Should().NotBeSameAs(first.Generations);
+        }
+        using var next = TestRequire.NotNull(fixture.Store.TryAcquire());
+        cache.GetRecoveryWorkspace(1, next).Cursor.Should().NotBeSameAs(first.Cursor);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void DisplacedReadersRetryIndependentlyAcrossSnapshotReuse(int snapshots)
+    {
+        using var fixture = NavigationFlowFieldCacheTestHarness.CreateLine(Fixed64.Zero, snapshots);
+        long bytes = fixture.Far.RetainedBytes;
+        using var cache = new NavigationFlowFieldPayloadCache(fixture.World, 1, bytes, bytes, 2 * bytes,
+            2, 8, NavigationFlowFieldCacheTestHarness.CreateImmediateRayWorkspace(), snapshots);
+        var store = fixture.Store;
+        fixture.Graph.TryGetNodeRef(fixture.FarOrigin, out var start).Should().BeTrue();
+        fixture.Graph.TryGetNodeState(start, out var source).Should().BeTrue();
+        fixture.Graph.TryGetNodeRef(fixture.Far.Key.DestinationAddress, out var end).Should().BeTrue();
+        fixture.Graph.TryGetNodeState(end, out var destination).Should().BeTrue();
+
+        NavigationFlowFieldLease Acquire()
+        {
+            var result = new NavigationFlowQueryResult(fixture.FarOrigin, Publish(cache, fixture));
+            cache.TryCreateGuide(store, result, out var guide).Should().Be(NavigationGuideStatus.Success);
+            guide.TrySampleHeading(destination.FootAnchor, GenerousSampleBudget, out var heading)
+                .Should().Be(NavigationGuideStatus.Success);
+            heading.Should().Be(Vector3d.Zero);
+            return guide;
+        }
+
+        using var first = Acquire();
+        using var second = Acquire();
+        // Leave a partially processed covered-address query. The next sample must
+        // start from scratch even when it borrows the very same graph checkout.
+        var partial = new GuideSampleWorkBudget(4, 128, 8, 32, 32, 32, 1);
+        first.TrySampleHeading(source.FootAnchor, partial, out _).Should().Be(NavigationGuideStatus.BudgetExceeded);
+        store.TryPublish(fixture.Graph.WithGraphVersion(fixture.Graph.GraphVersion + 1))
+            .Should().Be(NavigationCandidatePublication.Published);
+        var held = new NavigationWorldGraphLease?[snapshots];
+        store.TryAcquirePrefix(held).Should().Be(snapshots);
+        try
+        {
+            second.TrySampleHeading(source.FootAnchor, GenerousSampleBudget, out _)
+                .Should().Be(NavigationGuideStatus.CapacityExceeded);
+            // With three snapshots the highest checkout has no matching reader index.
+            held[^1]!.Dispose();
+            second.TrySampleHeading(source.FootAnchor, GenerousSampleBudget, out var resumed)
+                .Should().Be(NavigationGuideStatus.Success);
+            resumed.Should().NotBe(Vector3d.Zero);
+            first.TrySampleHeading(source.FootAnchor, GenerousSampleBudget, out var retried)
+                .Should().Be(NavigationGuideStatus.Success);
+            retried.Should().Be(resumed);
+        }
+        finally
+        {
+            for (int i = 0; i < held.Length - 1; i++)
+                held[i]!.Dispose();
+        }
+
+        cache.Reset();
+        first.Status.Should().Be(NavigationGuideStatus.Stale);
+        second.Dispose();
+        using var replacement = Acquire();
+        second.TrySampleHeading(source.FootAnchor, GenerousSampleBudget, out _)
+            .Should().Be(NavigationGuideStatus.Stale);
+        replacement.TrySampleHeading(source.FootAnchor, GenerousSampleBudget, out _)
+            .Should().Be(NavigationGuideStatus.Success);
+        cache.Dispose();
+        replacement.Status.Should().Be(NavigationGuideStatus.Stale);
+    }
+
+    [Fact]
     public void Sample_ExhaustedGraphLeaseCapacity_ShouldRetryWithoutCursorMutation()
     {
         using NavigationFlowFieldCacheTestHarness.LineFixture fixture =
@@ -1432,9 +1517,7 @@ public sealed class NavigationFlowFieldGuideTests
                 source.FootAnchor,
                 ref meter,
                 ref selectedEdgeResolver,
-                new GridCoveredAddressCursor(1),
-                new GridCoveredAddressGeneration[1],
-                new GridCoveredAddress[8],
+                new NavigationFlowRecoveryWorkspace(1),
                 NavigationFlowFieldCacheTestHarness.CreateImmediateRayWorkspace(),
                 out NavigationFlowFieldNode currentNode,
                 out NavigationCellAddress nextSource,

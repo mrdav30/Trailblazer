@@ -42,6 +42,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
     private NavigationFlowFieldGuideLease?[] _freeGuides;
     private int _freeGuideCount;
     private readonly int _guideMapCapacity;
+    private NavigationFlowRecoveryWorkspace[] _recovery;
     private readonly NavigationImmediateRayWorkspace _immediateRayWorkspace;
 
     internal NavigationFlowFieldPayload? PeekStorageCandidate(long rows) =>
@@ -55,7 +56,8 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         long maxActivePayloadBytes,
         int maxActiveLeases,
         int guideMapCapacity,
-        NavigationImmediateRayWorkspace immediateRayWorkspace)
+        NavigationImmediateRayWorkspace immediateRayWorkspace,
+        int snapshotCapacity = int.MaxValue)
     {
         ChronicleGuard.ThrowIfNull(world, nameof(world));
         ChronicleGuard.ThrowIfNegative(maxEntries, nameof(maxEntries));
@@ -88,7 +90,10 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             ? Array.Empty<NavigationFlowFieldGuideLease?>()
             : new NavigationFlowFieldGuideLease[maxActiveLeases];
         for (int i = 0; i < _freeGuides.Length; i++)
-            _freeGuides[i] = new NavigationFlowFieldGuideLease(guideMapCapacity);
+            _freeGuides[i] = new NavigationFlowFieldGuideLease();
+        _recovery = new NavigationFlowRecoveryWorkspace[Math.Min(maxActiveLeases, snapshotCapacity)];
+        for (int i = 0; i < _recovery.Length; i++)
+            _recovery[i] = new NavigationFlowRecoveryWorkspace(guideMapCapacity);
         _freeGuideCount = _freeGuides.Length;
         _guideMapCapacity = guideMapCapacity;
         _immediateRayWorkspace = immediateRayWorkspace;
@@ -96,6 +101,12 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
         _maximumSinglePayloadBytes = maxSinglePayloadBytes;
         _maximumActivePayloadBytes = maxActivePayloadBytes;
     }
+
+    // A sample owns both slots until it returns. Use the smaller pool without
+    // a second checkout or lock. Reset invalidates a live guide but cannot
+    // recycle its payload slot until the reader releases its lock and detaches.
+    internal NavigationFlowRecoveryWorkspace GetRecoveryWorkspace(int payloadSlot, NavigationWorldGraphLease snapshot) =>
+        _recovery[_recovery.Length == _leaseSlots.Length ? payloadSlot : snapshot.Slot];
 
     internal int Count
     {
@@ -191,10 +202,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
                     else
                     {
                         validatedGraph = current;
-                        inner = RentGuide(
-                            _freeGuides,
-                            ref _freeGuideCount,
-                            _guideMapCapacity);
+                        inner = RentGuide(_freeGuides, ref _freeGuideCount);
                         leaseSlot.State = LeaseSlotState.ActiveGuide;
                         originIntegrationCost = origin.IntegrationCost;
                         status = NavigationGuideStatus.Success;
@@ -796,7 +804,16 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             _freeGuides = Array.Empty<NavigationFlowFieldGuideLease?>();
             _freeGuideCount = 0;
             _disposed = true;
+            ReleaseIdleRecovery();
         }
+    }
+
+    // Disposal can invalidate a sample already using a workspace. The final
+    // live slot returns only after its owner leaves the sample's critical section.
+    private void ReleaseIdleRecovery()
+    {
+        if (_disposed && _activeLeaseCount == 0)
+            _recovery = Array.Empty<NavigationFlowRecoveryWorkspace>();
     }
 
     private bool TryFinishExisting(
@@ -932,11 +949,10 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     internal static NavigationFlowFieldGuideLease RentGuide(
         NavigationFlowFieldGuideLease?[] freeGuides,
-        ref int freeGuideCount,
-        int coveredAddressGenerationCapacity)
+        ref int freeGuideCount)
     {
         if (freeGuideCount == 0)
-            return new NavigationFlowFieldGuideLease(coveredAddressGenerationCapacity);
+            return new NavigationFlowFieldGuideLease();
         int index = --freeGuideCount;
         NavigationFlowFieldGuideLease guide = freeGuides[index]!;
         freeGuides[index] = null;
@@ -1013,6 +1029,7 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
 
     private void RecycleLeaseSlot(int slot, bool signal = true)
     {
+        ReleaseIdleRecovery();
         if (signal)
             SignalAvailability();
         ref LeaseSlot leaseSlot = ref _leaseSlots[slot];

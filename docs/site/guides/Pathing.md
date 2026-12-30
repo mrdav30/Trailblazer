@@ -559,8 +559,8 @@ keep one current order per actor and poll every accepted ticket each
 frame. If the queue fills, remember the next actor to try. Restarting
 at the first actor every frame can keep the last actor out indefinitely.
 
-If you control all eight Flow leases, for example, count each outstanding
-Flow request and each transferred lease once. At eight, wait for a release
+For example, if you budget eight Flow leases for this group, count each
+outstanding Flow request and each transferred lease once. At eight, wait for a release
 before submitting another. Transfer moves a request into the live count.
 It doesn't free a place. Leave room for other callers, pins and proof
 bytes when sharing the world. This pacing rule can't reserve capacity.
@@ -644,6 +644,77 @@ Set `maxAStarCacheEntries` or `maxFlowCacheEntries` to zero when
 constructing the limits to disable retention for that algorithm.
 Eligible Scheduled requests can still share a build in the same cohort.
 
+### Sizing a crowd
+
+Start with `TrailblazerWorldContext.CreateOwned()` for a group of 64.
+Size each limit for the job it does.
+
+| Resource | Default | What uses it |
+| --- | --- | --- |
+| Scheduled requests | 65 tickets, 128 KiB of descriptors | Orders waiting, building or ready to collect. A replacement may need a ticket before the old one is released. Long map and policy IDs cost more bytes. |
+| Search workspaces | 8 concurrent queries | A batch or an in-flight search. Keeping a guide after the search finishes frees its workspace. |
+| Active guides | 128 places and 80 MiB per pool | A walker reading a route, a reservation or a pin holding a shared result. Spatial Flow has one pool. Spatial A* and both planar algorithms share the other. |
+| Graph snapshots | 8 concurrent checkouts | Queries and readers sampling at the same instant. Each walker keeps its own progress. Spatial Flow reuses temporary recovery buffers after each sample. |
+
+The extra places are available to any caller. Nothing reserves the last
+ticket for a replacement. The byte limits bound active data and do not
+allocate that much memory at startup. The [reusable cache](#reusing-a-route-on-the-next-trip)
+has its own limits.
+
+For a larger crowd, try increasing **readers first**. For example, 1,000
+walkers following a few fields can keep 1,000 leases long after their
+tickets have been collected. A shorter queue can get the next walkers
+moving sooner because fewer starts need checking in the first wave.
+Leave room for a shared field while its readers collect their results.
+For large or transition-heavy searches, Flow checks that the whole wave
+could fit before reusing a search. If it cannot, more searches may run
+even when the finished guides look small.
+
+<details>
+<summary>Example showing how to size a world for 1,000 readers</summary>
+
+This host helper keeps the standard map, query and batch settings.
+The example uses short IDs and a separate allowance for 65 tickets.
+Validate both active pools against your routes, especially if each
+walker has a different destination.
+
+```csharp
+static TrailblazerWorldContextSettings SizeForCrowd(
+    int readersPerPool, long activeBytesPerPool, NavigationSchedulingSettings scheduling)
+{
+    var d = TrailblazerWorldContextSettings.Default;
+    var q = d.QueryLimits;
+    var limits = new NavigationQueryLimits(
+        q.MaxBatchItems, q.MaxBatchDescriptorBytes, q.MaxConcurrentNavigationQueries,
+        q.AStarWorkspaceMapCapacity, q.AStarWorkspaceEndpointPageCapacity,
+        q.AStarWorkspaceComponentCapacity, q.AStarWorkspaceNodeCapacity,
+        q.MaxAStarCacheEntries, q.MaxAStarReusablePayloadBytes, q.MaxAStarSinglePayloadBytes,
+        activeBytesPerPool, readersPerPool,
+        q.FlowWorkspaceMapCapacity, q.FlowWorkspaceEndpointPageCapacity,
+        q.FlowWorkspaceComponentCapacity, q.FlowWorkspaceNodeCapacity,
+        q.RayWorkspaceCoveredAddressCapacity, q.RayWorkspaceTraceIntervalCapacity,
+        q.AStarWorkspaceGuidePointCapacity, q.MaxFlowCacheEntries,
+        q.MaxFlowReusablePayloadBytes, q.MaxFlowSinglePayloadBytes,
+        activeBytesPerPool, readersPerPool);
+
+    return new TrailblazerWorldContextSettings(
+        d.OperationLimits, d.MaintenanceBudget, d.GuideSampleBudget, d.MovementGroupPadding,
+        d.MaxIngressEntries, d.MaxIngressBytes, d.MaxActiveSnapshots, d.MaxActiveSnapshotBytes,
+        d.MaxRetiredSnapshots, d.MaxRetiredSnapshotBytes, d.MaxPersistentGraphPages,
+        d.MaxDynamicCellSlotsPerMap, d.MaxDynamicCellSlots, d.NavigationAreaCount,
+        d.MaxAreaPolicies, d.MaxAreaRulesPerPolicy, d.MaxAreaRules, d.MaxConcurrentSnapshotLeases,
+        limits, scheduling);
+}
+
+var settings = SizeForCrowd(
+    readersPerPool: 1_008,
+    activeBytesPerPool: 96L * 1024 * 1024,
+    scheduling: NavigationSchedulingSettings.Default);
+using var world = TrailblazerWorldContext.CreateOwned(settings: settings);
+```
+
+</details>
+
 ### Shared frame allowances
 
 `NavigationSchedulingSettings` separates shared per-frame counted-work
@@ -678,19 +749,15 @@ shared queue. It does not cap the number of walkers that start together.
 Measure the last arrival and the busiest frames as well as total CPU
 time. A lower limit can improve one and worsen another.
 
-For a burst of A* orders, check capacity first. The defaults allow eight
-retained requests and eight active A* leases. Batch submissions or size
-both limits for the number the host needs to hold at once.
-
 Try the same orders twice in a stable world. If even the second burst
-waits, check `EndpointCandidateStepLimit` first. The default allows one
-candidate per frame. A cached guide still needs its endpoints checked.
-For 100 admitted orders with one start and one goal each, that alone
-takes at least 200 frames. More request slots won't shorten the wait.
-Try increasing `endpointCandidateStepLimit` in `NavigationSchedulingSettings`
-and measure the busiest frame as well as the last request.
+waits, check `EndpointCandidateStepLimit`. The default allows 32
+candidates per frame. A cached guide still needs endpoint checks.
+At two checks per order, 64 orders need at least four frames just for
+endpoints. Lower this limit to spread the work and measure the busiest
+frames as well as the last start. Walkers that start together can also
+spend more time avoiding each other.
 
-`OperationStepLimit` (default 64) separately caps admission offers, capacity
+`OperationStepLimit` (default 96) separately caps admission offers, capacity
 probes, FIFO inspection and activation, cohort formation, follower admission
 and checkout, search and publication
 operations, including cache-hit completion. Scanning retains its place across

@@ -1,6 +1,7 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Next up is [M5H](#m5h--size-defaults-for-readers-and-reduce-sampling-storage).**
+**Next up is [#195](issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker)
+before [M6](#m6--verify-the-whole-crowd).**
 [M5C](#m5c--start-long-cohorts-earlier) delivers guides during discovery.
 [M5D](#m5d--reuse-endpoint-proofs-within-a-cohort) and
 [M5E](#m5e--continue-spatial-flow-and-publish-independent-answers)
@@ -713,64 +714,186 @@ reversed on six additional pairs (−0.07% median cycles across nine).
 
 ## M5H — Size defaults for readers and reduce sampling storage
 
-**Make a useful crowd fit a default world.** Start with 64 simultaneous
-guided walkers as a sizing target. Keep explicit tuning for larger
-hosts. Distinguish requests waiting to build, searches in flight and
-walkers still reading guides after the search completes.
+**Implemented on develop.** Leave room for walkers using yesterday’s
+guides alongside new orders. Keep each cohort small enough to start
+delivering early. See [host sizing](../site/guides/Pathing.md#sizing-a-crowd)
+and [migration](../MIGRATION.md#check-your-crowd-settings-before-resuming-lockstep).
 
-Repeat the [M5G interleaved origins](#first-movement-from-one-command-per-actor).
-With 16 tickets and eight readers, increasing just the endpoint
-allowance from 8 to 16, 32 and 64 changed the last top-down Flow
-start from 610 to 288, 251 and 251. M5F gave 595, 302, 253 and 253.
-Measure busy-frame cost before choosing defaults. Keep the one-credit
-and sustained controls alongside the 64-reader target.
+| Resource | M5G | M5H | Deciding control |
+| --- | ---: | ---: | --- |
+| Concurrent queries / snapshots | 8 / 8 | 8 / 8 | One query slot excluded an opposite-family Immediate request during Scheduled work. Two or four slots truncated an eight-item batch. |
+| Tickets / descriptor bytes | 8 / 64 KiB | 65 / 128 KiB | 64 orders and a replacement. With 91-character map and policy IDs, 64 side-view orders used 65,664 B. One byte less admitted 63. |
+| Active places per pool | 8 | 128 | A pin can occupy place 64 before delivery. A second wave may start before the first releases. |
+| Active bytes per pool | 4 MiB | 80 MiB | 32 MiB held long routes but prevented continuation with transitions enabled. Both pools can cover 65 simultaneous default-sized reservations. |
+| Candidates / operations per frame | 1 / 64 | 32 / 96 | Retain early delivery while limiting the cost of larger batches. Keep 256 nodes and 256 edges. |
 
-| Resource | Current default | What to verify |
-| --- | --- | --- |
-| Concurrent queries | 8 shared across A* and Flow | Both gates preallocate workspaces. Measure actual concurrency and admitted batch size. |
-| Retained requests | 8 and 65,536 descriptor bytes | Include completed results awaiting collection, long IDs and replacement overlap. |
-| Active leases | 8 per pool and 4 MiB per pool | Spatial Flow has its own pool. Spatial A* and both planar algorithms compete for the other. Count pins and proof bytes. |
-| Frame allowances | 1 endpoint candidate and 64 operations | Measure start latency and busiest frames separately from storage changes. |
+These are independent ceilings. Explicit limits still apply. On Windows
+x64 .NET 10 Release with the pinned siblings and `b5ed8c37` as baseline,
+changing the defaults added about 127 kB to 78.19 MB of world setup.
+Higher active byte ceilings allocate nothing until used. Retaining data
+for that many readers can grow memory substantially. No cache, save,
+batch or per-query budget changed. A public client compiled against M5G
+picked up the new default world immediately but kept 8 / 65,536 / 1 / 64
+when calling the constructor with omitted arguments until rebuilt.
 
-1. **Resolve [TRB-Benchmark-067](benchmark-signal-hardening-backlog.md#trb-benchmark-067---spatial-flow-sampling-scratch).**
-   Move only temporary [displaced-foot sampling storage](../../src/Trailblazer/Pathing/Search/Flow/NavigationSelectedEdgeProgressWork.Recovery.cs)
-   to exclusive graph checkouts if the lifetime proof holds. Keep
-   lease progress and proof state private. Prove reentry, concurrency,
-   stale handles, reset, publication, disposal and reuse. Test snapshot
-   limits above and below reader count. Compare retained memory,
-   first use and full frames with eager per-reader storage. Keep eager
-   provisioning and zero warm allocations. Record the verified outcome
-   or rejection and reopening condition in the backlog.
-2. **Choose the defaults on the integrated build.** Vary one limit at
-   a time before combining changes. Compare 1, 2, 4 and 8 query slots
-   and larger reader pools. Test A*, spatial Flow, both planar modes
-   and mixed worlds. Hold all 64 results at once on a shared field
-   and on distinct routes. Identify whether slots, descriptor bytes,
-   payload bytes or frame credits limit each case. Include idle worlds,
-   the 64-walker gate, 100-walker wall and [1,300-reader overlap](#size-for-simultaneous-readers).
-   M5B's 55.96 MB versus 78.19 MB changed multiple limits. It does not
-   establish a universal four-slot default.
-3. **Protect existing hosts.** Test an eight-item batch and simultaneous
-   Immediate and Scheduled work. A lower concurrency limit can admit
-   fewer items even when the batch fits. Verify snapshot capacity, active
-   bytes, descriptor limits and exact and one-below boundaries. Preserve
-   explicitly configured ceilings. Check callers compiled with optional
-   constructor arguments if any defaults change. Verify the documented
-   way to retain the previous limits. Recheck replay on matching builds.
+### Sampling and lifetime
 
-**Exit.** Ship the measured default choice through
-[query limits](../../src/Trailblazer/Pathing/Query/NavigationQueryLimits.cs),
-[scheduling settings](../../src/Trailblazer/Pathing/Search/Guide/NavigationSchedulingSettings.cs)
-and the default world. Compare setup, peak retained bytes, release,
-throughput, start distribution and frame tails with the original defaults.
-Document any accepted loss of concurrency or changed replay timing.
-If a limit stays unchanged, show the limiting workload. Demonstrate
-ordinary and tuned public hosts in the guides before adding any new API.
+Use the [M5B overlap host](#size-for-simultaneous-readers), including
+the five-character IDs and 83,400 descriptor bytes. With one, two, four
+and eight workspaces, setup dropped from 33.19 / 40.78 / 55.96 / 86.31 MB
+to 26.44 / 34.03 / 49.21 / 79.56 MB. At four workspaces, forced collection
+after submission found 49,432,368 B above the pre-world baseline. After
+release it was 49,324,368 B and after disposal 47,874,120 B with the
+context rooted. Release the context too. First / median / p95 / p99 /
+last transfers stayed at 1 / 15 / 29 / 30 / 30. Submission cost 108,000 B.
+Collection frames, first 1,000 primed leases and warm reuse allocated 0 B.
+
+Alternate X = 22 + i and 39 − i on the same line toward 0. Compare
+2,048 samples on each independent reader with parallel execution, dispose
+and repeat. Snapshot / reader limits 8/1,300, 8/8, 8/2 and 1/8 matched
+target hashes. First displaced sample in a fresh process cost 840 B on
+both builds, then 0 B. Three paired launches (AB, BA, AB, tiering off,
+one pinned core) measured 256 complete frames per run, sampling up to
+64 leases. At 8/1,300 the median frame averaged about 143 → 138 µs.
+Smaller controls overlapped. Warm frames allocated 0 B.
+
+[Slot reuse](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationWorldGraphStoreTests.cs)
+survives nested acquisition, publication and out-of-order returns.
+[Reader tests](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationFlowFieldGuideTests.cs)
+interrupt a rebase, borrow a different checkout, exhaust snapshots,
+reset the cache and retry with a recycled handle. Only temporary covered
+addresses move between readers. A partial cursor restarts on the next
+lookup. Disposal releases the buffers once all active leases detach.
+
+### How much to hold
+
+On a 96-cell Solid line, use the [burst budget](#m5b-burst-baseline)
+and five-character IDs. Hold 64 results from 95 to 0 or to 0…63.
+Both algorithms in all three modes and a mixed rotation succeeded.
+The mixed case used 53 spatial A* or planar places and 11 spatial Flow
+places. Keep completed tickets until collection in the
+[replacement control](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.cs).
+For eight transition-enabled Immediate requests the 4 MiB limit admitted
+three A* or four Flow requests. At 16 MiB all eight fit.
+
+For a 4,096-cell line from 4,095 to 0…63, allow 4,096 expansions,
+131,072 edges, two million lookups and no transitions. With 4 / 8 /
+16 / 32 MiB active, spatial A* without simplification held 8 / 18 /
+36 / 64 guides. Spatial Flow held 13 / 26 / 53 / 64. Top-down A* and
+side-view Flow each held 18 / 36 / 64 / 64. Peak active plus reserved
+bytes were 29,447,528 / 20,229,080 / 14,597,888 respectively.
+
+The [reversed gate](#what-changed-after-the-first-start) also needs
+room for worst-case proofs. At 64 reader slots, 32 MiB and 32 candidates,
+the last Flow walker moved on 174. Adding one reader slot let the
+scheduler reuse work and cut expansions from 1,674 to 244. Adding only
+a ticket did nothing. Enabling transitions in the query, even without
+adding any links, raised the worst-case reservation. At 65 MiB the last
+start was 175, at 66 MiB it was 51 (64 operations). Keep 80 MiB to fit
+a full 65-order wave including the larger A* reservations.
+
+### Starting and moving together
+
+Replay the [M5G cyclic line](#first-movement-from-one-command-per-actor)
+with `CreateOwned()` and release on first motion. Standalone and
+Navigator traces matched through all six combinations. Each actor got
+one order. Holding the old 16 tickets, eight readers and eight candidates
+reproduced the original frame 610 planar Flow result.
+
+| Last start | 64 walkers, M5G defaults | 64 walkers, M5H | 1,000 walkers, M5H |
+| --- | ---: | ---: | ---: |
+| Spatial A* | 130 | 10 | 117 |
+| Spatial Flow | 154 | 12 | 99 |
+| Top-down A* | 129 | 14 | 197 |
+| Side-view A* | 129 | 17 | 246 |
+| Both planar Flow modes | 221 | 9 | 129 |
+
+Keep 32 candidates. In the 64-ticket, 64-reader control, doubling
+32 to 64 bought one frame on planar Flow and none elsewhere. With the
+chosen storage, 64 / 96 / 128 operations moved the last of 1,000
+spatial A* walkers on 169 / 117 / 89, spatial Flow on 143 / 99 / 83
+and planar Flow on 161 / 129 / 119. The 96 setting kept most of the
+total CPU savings. Directional A* frame p99 at 1,000 measured 6.06 /
+6.20 / 8.77 million thread cycles. At 64, side-view Flow rose from
+1.68 to 2.62 to 2.91 million. Do not assume a lower peak.
+
+In the [10,000-frame hold test](#who-moved-under-sustained-demand),
+64 actors each took 385 spatial or 417 planar turns. Longest return
+gaps were 28 and 24 frames. No actor missed a turn or lost a hold.
+Both algorithms matched between controllers and modules. Explicit
+one-operation controls retained their throughput.
+
+For [#068](benchmark-signal-hardening-backlog.md#trb-benchmark-068---cold-flow-crowd-starts),
+keep the [wide gate](#how-much-of-the-crowd-has-moved), group settings
+and commands constant. Count the first two starts separately.
+
+| Settings | First / second, far first | First / second, near first | Moving by 512, far / near |
+| --- | ---: | ---: | ---: |
+| Default world | 164 / 164 | 16 / 170 | 256 / 257 |
+| Same queue, 1,008 readers and 96 MiB | 164 / 164 | 16 / 170 | 1,000 / 1,000 |
+
+With 65 tickets, 128 KiB of descriptors, 32 candidates and 96 operations,
+the larger pool moved everyone by frame 298 / 300. All arrived on
+756 / 762. With 64 operations instead of 96, increasing tickets from
+65 to 1,008 delayed near-first second movement from 171 to 320.
+Keep the smaller queue when scaling readers.
+
+On the reversed 100-walker wall, first size the map work. Use 10,000
+nodes, 10,098 candidate addresses and 4,096 trace intervals, one query
+slot, group 7 and the [wall inputs](issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker).
+The unscaled ray can strand a walker even with a cached field.
+With 65 tickets, 128 readers, 80 MiB and 96 operations the first /
+median / last starts were 919 / 1,010 / 2,055, arrival 3,907 and
+19,764 expansions. Fitting the entire cohort at 100 tickets, 101 readers
+and 96 MiB gave 919 / 1,023 / 1,086, arrival 2,955 and 9,895 expansions.
+At 64 operations and 100 tickets, 32 MiB forced 299,925 expansions
+despite just 2.33 MB peak live and reserved. The scheduler needs room
+for worst-case readers before it can safely continue a search.
+
+### Busy frames at the gate
+
+Run [the reversed gate](#what-changed-after-the-first-start) with
+group 7, a spatial Navigator per walker and no physics. For N walkers
+use eight per row, depth max(12, 4 + N / 8) and the same one-cell opening.
+Only the larger scenes extend the approach. Beyond 128 increase the active
+reader count to N. Compare whole fixed steps through last arrival, including
+controller work. Use a pinned Windows thread, tiering off, one warmup and
+medians of three runs. P99 is a frame statistic within each trip.
+
+| Walkers | Last start A* / Flow | Last arrival A* / Flow | Frame p99, million cycles A* / Flow | Frame p99, ms A* / Flow |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 8 / 22 | 180 / 225 | 4.02 / 1.15 | 1.12 / 0.67 |
+| 16 | 12 / 23 | 161 / 196 | 5.00 / 2.50 | 1.68 / 1.15 |
+| 32 | 15 / 24 | 174 / 169 | 7.49 / 4.41 | 3.05 / 2.70 |
+| 64 | 34 / 32 | 184 / 192 | 11.08 / 9.53 | 5.61 / 5.57 |
+| 128 | 126 / 56 | 281 / 299 | 27.70 / 22.50 | 10.40 / 9.54 |
+| 192 | 291 / 80 | 437 / 402 | 40.97 / 31.78 | 13.96 / 11.82 |
+
+Each group cleared the gate in three identical replays. At 64 the
+M5G defaults started the last walker on 787 / 622 and finished on
+926 / 1,049. Frame p99 was 3.96 / 2.91 million cycles. The new
+defaults spend more on busy frames and less across the trip (1,167 →
+1,038 and 1,255 → 985 million cycles). Allocations during the trip
+fell from 149,280 to 128,400 B for A* and 240,064 to 155,976 B for Flow.
+Keep the earlier starts and the extra world storage. Recheck the
+[busy frames](benchmark-signal-hardening-backlog.md#trb-benchmark-071---busy-crowd-frames)
+in M6. These measurements include no collisions, game logic or rendering.
+
+At 32 Hz each tick has 31.25 ms for the whole simulation. Repeating
+on a second logical processor gave the same starts and arrivals.
+Across both runs p99 elapsed time took 15–19% of a tick at 64 walkers,
+29–34% at 128 and 38–46% at 192. Measure elapsed time separately from
+thread cycles. The deeper scenes also change travel distance and how
+walkers queue at the opening, so these ratios describe this gate only.
 
 ## M6 — Verify the whole crowd
 
 **Harden the production changes from M5C–M5H.** Fix regressions here
-before handing off to R6. Recheck [how many walkers have moved](#how-much-of-the-crowd-has-moved)
+before handing off to R6. Repeat the [M5H busy frames](#busy-frames-at-the-gate)
+with and without group forces at matching concurrency. Separate the world
+step from the controller loop and check how many actors are actually
+moving on each expensive frame. Retain the one-operation control.
+Recheck [how many walkers have moved](#how-much-of-the-crowd-has-moved)
 and [the reversed gate](#what-changed-after-the-first-start) after M5D–M5H.
 Replay [top-down group 7](#what-changed-for-planar-walkers) with the
 same commands. Compare formation retargets separately from first motion.

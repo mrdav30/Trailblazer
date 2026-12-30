@@ -80,6 +80,22 @@ public sealed class NavigationWorldGraphStoreTests
     }
 
     [Fact]
+    public void NestedCheckoutsKeepDistinctSlotsAcrossPublicationAndOutOfOrderReturns()
+    {
+        using var store = CreateStore(maxConcurrentLeases: 3);
+        var readers = new NavigationWorldGraphLease?[2];
+        store.TryAcquirePrefix(readers).Should().Be(2);
+        using var held = readers[1]!;
+        readers[0]!.Dispose();
+        store.TryPublish(NavigationWorldGraph.CreateEmpty(1)).Should().Be(NavigationCandidatePublication.Published);
+        using var reused = store.TryAcquire()!;
+        using var nested = store.TryAcquire()!;
+        new[] { held.Slot, reused.Slot, nested.Slot }.Should().BeEquivalentTo(new[] { 0, 1, 2 });
+        held.Graph.Should().NotBeSameAs(reused.Graph);
+        store.TryAcquire().Should().BeNull();
+    }
+
+    [Fact]
     public void TryAcquirePrefix_ShouldReturnOneRootAndCapacitySuffix()
     {
         using var store = CreateStore(maxConcurrentLeases: 2);

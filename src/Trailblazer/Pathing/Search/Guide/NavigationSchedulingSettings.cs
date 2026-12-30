@@ -12,18 +12,21 @@ namespace Trailblazer.Pathing;
 public sealed class NavigationSchedulingSettings
 {
     /// <summary>Gets the default bounded scheduler settings.</summary>
+    /// <remarks>Retain up to 65 requests within 128 KiB of descriptors and check
+    /// up to 32 endpoint candidates per frame across all scheduled orders. The queue
+    /// fits 64 orders and one overlapping replacement. No slot is reserved.</remarks>
     public static NavigationSchedulingSettings Default { get; } = new();
 
     /// <summary>Creates positive retention ceilings and per-frame continuation limits.</summary>
     public NavigationSchedulingSettings(
-        int maxRetainedRequests = 8,
-        long maxRetainedDescriptorBytes = 65_536,
+        int maxRetainedRequests = 65,
+        long maxRetainedDescriptorBytes = 131_072,
         int lookupStepLimit = 8192,
-        int endpointCandidateStepLimit = 1,
+        int endpointCandidateStepLimit = 32,
         int nodeStepLimit = 256,
         int edgeStepLimit = 256,
         int connectionStepLimit = 64,
-        int operationStepLimit = 64)
+        int operationStepLimit = 96)
     {
         ChronicleGuard.ThrowIfArgumentOutOfRange(maxRetainedRequests <= 0, maxRetainedRequests, nameof(maxRetainedRequests));
         ChronicleGuard.ThrowIfArgumentOutOfRange(maxRetainedDescriptorBytes <= 0, null, nameof(maxRetainedDescriptorBytes));

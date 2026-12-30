@@ -59,7 +59,8 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
             limits.MaxFlowActivePayloadBytes,
             limits.MaxFlowActivePayloadLeases,
             limits.FlowWorkspaceMapCapacity,
-            immediateRayWorkspace);
+            immediateRayWorkspace,
+            store.MaxConcurrentLeases);
         _queries = new NavigationFlowQueryWork[limits.MaxConcurrentNavigationQueries];
         _leases = new NavigationWorldGraphLease[limits.MaxConcurrentNavigationQueries];
         for (int i = 0; i < _queries.Length; i++)

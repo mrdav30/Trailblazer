@@ -5,11 +5,9 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using System;
 using System.Diagnostics;
 using FixedMathSharp;
 using GridForge.Grids;
-using GridForge.Grids.Topology;
 
 namespace Trailblazer.Pathing;
 
@@ -17,9 +15,6 @@ namespace Trailblazer.Pathing;
 internal sealed class NavigationFlowFieldGuideLease
 {
     private readonly object _sync = new();
-    private readonly GridCoveredAddressCursor _coveredAddressCursor;
-    private readonly GridCoveredAddressGeneration[] _coveredAddressGenerations;
-    private readonly GridCoveredAddress[] _coveredAddressOutput;
     private NavigationFlowFieldPayloadCache? _owner;
     private NavigationWorldGraphStore? _store;
     private GraphDependencyStamp? _endpointProof;
@@ -27,24 +22,13 @@ internal sealed class NavigationFlowFieldGuideLease
     private TraversalMedium _currentMedium;
     private Fixed64 _originIntegrationCost;
     private NavigationGuideStatus _status;
-    private int _payloadSlot;
+    private int _payloadSlot = -1;
     private ulong _payloadGeneration;
     private ulong _generation;
     private long _sampleOrdinal;
     private long _validatedGraphVersion = -1;
     private NavigationSelectedEdgeResolver _selectedEdgeResolver;
     private bool _hasPendingTransition;
-
-    internal NavigationFlowFieldGuideLease(int coveredAddressGenerationCapacity)
-    {
-        _coveredAddressCursor = new GridCoveredAddressCursor(
-            coveredAddressGenerationCapacity);
-        _coveredAddressGenerations = coveredAddressGenerationCapacity == 0
-            ? Array.Empty<GridCoveredAddressGeneration>()
-            : new GridCoveredAddressGeneration[coveredAddressGenerationCapacity];
-        _coveredAddressOutput = new GridCoveredAddress[1];
-        _payloadSlot = -1;
-    }
 
     internal ulong Generation
     {
@@ -157,9 +141,7 @@ internal sealed class NavigationFlowFieldGuideLease
                         actualFootPosition,
                         ref meter,
                         ref _selectedEdgeResolver,
-                        _coveredAddressCursor,
-                        _coveredAddressGenerations,
-                        _coveredAddressOutput,
+                        owner.GetRecoveryWorkspace(_payloadSlot, graphLease),
                         owner.ImmediateRayWorkspace,
                         out currentNode,
                         out candidateSource,

@@ -34,10 +34,11 @@ in place.
    [M5F](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5f--continue-top-down-and-side-view-flow)
    continues planar Flow across starts with independent routes. [M5G](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5g--give-every-waiting-navigator-a-fair-turn)
    gives both steering modules and Navigators fair turns before admission
-   and keeps their tickets through temporary reader shortages. Next,
+   and keeps their tickets through temporary reader shortages.
    [M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5h--size-defaults-for-readers-and-reduce-sampling-storage)
    sizes default worlds and resolves [#067](benchmark-signal-hardening-backlog.md#trb-benchmark-067---spatial-flow-sampling-scratch).
-   Verify and harden the integrated runtime in M6 before R6.
+   Address [#195](issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker)
+   before verifying the integrated runtime and busy crowd frames in M6. Then resume R6.
 2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with the
    best verified shared rebuild on the new graph.

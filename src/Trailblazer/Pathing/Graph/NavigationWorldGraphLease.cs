@@ -18,12 +18,16 @@ internal sealed class NavigationWorldGraphLease : IDisposable
 
     internal NavigationWorldGraphLease(
         NavigationWorldGraphStore owner,
-        NavigationWorldGraph graph)
+        NavigationWorldGraph graph,
+        int slot)
     {
+        Slot = slot;
         _owner = owner;
         _graph = graph;
         graph.Checkout();
     }
+
+    internal int Slot { get; }
 
     internal NavigationWorldGraph Graph => Volatile.Read(ref _graph)!;
 

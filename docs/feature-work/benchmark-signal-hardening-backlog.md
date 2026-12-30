@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-071`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-072`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -31,29 +31,25 @@ step on 17 but left 999 waiting through 512. A covering field got 663
 moving by then. [M5D and M5E](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-still-delays-a-crowd)
 cut the last start from 1,193 to 739 with 512 MiB active headroom,
 but the second still waited until 662. At 96 MiB this wave falls back.
-In M5H and M6 compare time to second movement and starts by frame 512.
-Separate first-pass admission of all followers from the next promotion.
-Preserve early transfer, deterministic order and capacity outcomes.
+[M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#starting-and-moving-together)
+moved the second near-first walker on 170 with the default queue.
+At frame 512, 257 had moved with 128 readers and all 1,000 with 1,008
+readers and 96 MiB. In M6 verify both orders across the integrated
+competition and recovery cases. Separate first-pass admission from the
+next promotion. Preserve early transfer and capacity outcomes.
 
-### TRB-Benchmark-067 - Spatial Flow sampling scratch
+### TRB-Benchmark-071 - Busy crowd frames
 
-**Medium.** On `076e3d9c`, [M5B’s reader wave](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#size-for-simultaneous-readers)
-allocated 55,956,712 B at setup for 1,300 Flow leases. Recreate that public
-host on Windows x64, .NET 10 with eight snapshot slots and four workspaces.
-The disposable probe used `dotnet run -c Release -- full`. A prototype
-assigned displaced-foot scratch per concurrent graph checkout while
-leaving progress per reader.
-Setup fell to 49,207,336 B. Burst frames and warm reuse stayed at 0 B. Two rounds
-of 2,048 displaced samples per parallel reader matched target hashes.
-Alternate X = 22 + i and 39 − i for readers i = 0…7 with independent
-leases. Dispose and reacquire between rounds. Each new graph lease grew 8 B.
-
-**Owned by [M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5h--size-defaults-for-readers-and-reduce-sampling-storage).**
-Repeat with fewer readers than snapshot slots. Prove exclusive borrowing,
-reset, publication, reentry and contention through `TryRebase`. Compare
-full frames with eager per-reader scratch at identical limits before
-changing defaults. Keep this signal open until M5H records the measured
-outcome and reopening condition.
+**High.** Replay the [M5H reversed gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#busy-frames-at-the-gate)
+on Windows x64, .NET 10 Release. Against `b5ed8c37` all 64 walkers
+started hundreds of frames earlier and the trip used fewer cycles.
+Frame p99 rose from 3.96 to 11.08 million cycles for A* and 2.91 to
+9.53 million for Flow. Removing group 7 gave 9.98 and 4.69 million,
+but changed the routes. At 128 grouped walkers the world step used
+under 1% of the cycles in the sampled p99 frames. In M6 replay matched
+positions and active counts. Separate acquisition, occupancy scans,
+avoidance and approach corrections. Preserve early starts, clearance
+and replay order. Check contact cost separately with physics enabled.
 
 ### TRB-Benchmark-069 - Late arrivals after earlier reacquisition
 
@@ -88,6 +84,20 @@ the live capacity check when testing reuse of constant byte bounds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-067 - Spatial Flow sampling scratch
+
+**Resolved 2026-12-30 (medium).** [M5B’s prototype](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#size-for-simultaneous-readers)
+saved 6,749,376 B from 55,956,712 B at setup on `076e3d9c`. On
+`b5ed8c37`, the [same 1,300-reader wave](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#sampling-and-lifetime)
+went from 55,957,360 to 49,206,832 B. The last transfer stayed on
+frame 30. Warmed sampling, collection frames and reacquisition allocated
+0 B. Each new graph checkout costs 8 B more once.
+
+Keep eager buffers for the smaller of the snapshot and Flow reader
+limits. Guide state stays private. Reopen if independent displaced
+samples interfere, warm reuse allocates, or concurrent checkout storage
+dominates a measured workload.
 
 ### TRB-Benchmark-035 - Restore movement-group order preflight
 

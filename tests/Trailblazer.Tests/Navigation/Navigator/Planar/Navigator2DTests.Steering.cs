@@ -520,7 +520,8 @@ public sealed partial class Navigator2DTests
     [InlineData(PathAlgorithm.FlowField)]
     public void ReplacementKeepsOneTicketAndRechecksTheLatestAcceptedOrigin(PathAlgorithm algorithm)
     {
-        using var context = CreateScene(false);
+        using var context = CreateScene(false, settings: PlanarSchedulingTestSettings.Create(
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 1)));
         var profile = new NavigationAgentProfile2D(NavigationMode2D.TopDown, Fixed64.Quarter,
             default, default, default, default, TraversalMedia.Solid, TraversalCapability.None);
         using var steering = new NavSteering2D(context, "plane", Guid.Parse("9771dc1c-74cd-40c5-9808-67f64bb85d09"),

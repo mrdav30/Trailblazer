@@ -14,6 +14,8 @@ public readonly struct NavigationQueryLimits
     public const int MaximumBatchItems = 256;
 
     /// <summary>Gets the recommended finite navigation query limits.</summary>
+    /// <remarks>Eight concurrent queries share snapshot capacity. Each active pool allows
+    /// 128 readers and reservations combined, subject to its own 80 MiB byte limit.</remarks>
     public static NavigationQueryLimits Default { get; } = new(
         maxBatchItems: 8,
         maxBatchDescriptorBytes: 65_536,
@@ -25,8 +27,8 @@ public readonly struct NavigationQueryLimits
         maxAStarCacheEntries: 128,
         maxAStarReusablePayloadBytes: 16_777_216,
         maxAStarSinglePayloadBytes: 1_163_576,
-        maxAStarActivePayloadBytes: 4_194_304,
-        maxAStarActivePayloadLeases: 8,
+        maxAStarActivePayloadBytes: 80L * 1024 * 1024,
+        maxAStarActivePayloadLeases: 128,
         flowWorkspaceMapCapacity: 16,
         flowWorkspaceEndpointPageCapacity: 512,
         flowWorkspaceComponentCapacity: 512,
@@ -37,8 +39,8 @@ public readonly struct NavigationQueryLimits
         maxFlowCacheEntries: 128,
         maxFlowReusablePayloadBytes: 33_554_432,
         maxFlowSinglePayloadBytes: 1_016_120,
-        maxFlowActivePayloadBytes: 4_194_304,
-        maxFlowActivePayloadLeases: 8);
+        maxFlowActivePayloadBytes: 80L * 1024 * 1024,
+        maxFlowActivePayloadLeases: 128);
 
     /// <summary>Initializes explicit finite navigation query limits.</summary>
     public NavigationQueryLimits(

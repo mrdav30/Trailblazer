@@ -1508,7 +1508,7 @@ public sealed class NavigationSearchContractTests
     [Fact]
     public void FlowGuidePool_ShouldRespectDisposalCapacityAndGenerationRetirement()
     {
-        var guide = new NavigationFlowFieldGuideLease(0);
+        var guide = new NavigationFlowFieldGuideLease();
         var freeGuides = new NavigationFlowFieldGuideLease?[1];
 
         NavigationFlowFieldPayloadCache.RetainGuideIfReusable(
@@ -1544,16 +1544,14 @@ public sealed class NavigationSearchContractTests
         int freeGuideCount = 1;
         NavigationFlowFieldPayloadCache.RentGuide(
                 freeGuides,
-                ref freeGuideCount,
-                coveredAddressGenerationCapacity: 0)
+                ref freeGuideCount)
             .Should().BeSameAs(guide);
         freeGuideCount.Should().Be(0);
         freeGuides[0].Should().BeNull();
 
         NavigationFlowFieldPayloadCache.RentGuide(
                 freeGuides,
-                ref freeGuideCount,
-                coveredAddressGenerationCapacity: 0)
+                ref freeGuideCount)
             .Should().NotBeSameAs(guide);
         freeGuideCount.Should().Be(0);
 

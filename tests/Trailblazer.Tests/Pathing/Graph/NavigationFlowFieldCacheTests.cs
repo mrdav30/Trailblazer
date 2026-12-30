@@ -2821,7 +2821,7 @@ internal static class NavigationFlowFieldCacheTestHarness
         }
     }
 
-    internal static LineFixture CreateLine(Fixed64 extraIntegrationCost)
+    internal static LineFixture CreateLine(Fixed64 extraIntegrationCost, int snapshots = 8)
     {
         var world = new GridWorld();
         VoxelIndex[] cells =
@@ -2839,7 +2839,7 @@ internal static class NavigationFlowFieldCacheTestHarness
                 cells,
                 "flow-cache");
         NavigationWorldGraphStore store =
-            NavigationAStarExitTestHarness.CreateStore(graphFixture.Graph, 8);
+            NavigationAStarExitTestHarness.CreateStore(graphFixture.Graph, snapshots);
         PathQuery nearQuery = ToFlowField(
             graphFixture.CreateQuery(cells[1], cells[0], graphFixture.DefaultProfile),
             extraIntegrationCost);

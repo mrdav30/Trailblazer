@@ -59,6 +59,8 @@ internal sealed class NavigationWorldGraphStore : System.IDisposable
         get { lock (_sync) return _disposed; }
     }
 
+    internal int MaxConcurrentLeases => _maxConcurrentLeases;
+
     internal int ActiveLeaseCount
     {
         get { lock (_sync) return _activeLeaseCount; }
@@ -237,8 +239,10 @@ internal sealed class NavigationWorldGraphStore : System.IDisposable
         NavigationWorldGraph current)
     {
         _activeLeaseCount++;
+        // An empty pool means all previously created checkouts are in use.
+        // Preserve each slot across out-of-order returns and graph publications.
         if (_leasePool.Count == 0)
-            return new NavigationWorldGraphLease(this, current);
+            return new NavigationWorldGraphLease(this, current, _activeLeaseCount - 1);
         NavigationWorldGraphLease lease = _leasePool[_leasePool.Count - 1];
         _leasePool.RemoveAt(_leasePool.Count - 1);
         lease.Reinitialize(this, current);

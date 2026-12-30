@@ -173,7 +173,7 @@ public partial class NavSteering
         RefreshLineOfSightState(position, preferredTarget);
         if (_movementGroupSession.Member is { } member)
             member.ResumeDirect = false;
-        return true;
+        return ShouldMove;
     }
 
     private void RefreshLineOfSightState(Vector3d position, Vector3d preferredTarget)
@@ -208,6 +208,12 @@ public partial class NavSteering
             _currentQuery = query;
             // For Immediate direct-only travel this ray also fulfills the pending request.
             AcceptDirectPath(_shouldRequestPathThisFrame);
+            return;
+        }
+        if (status == NavigationRayStatus.CapacityExceeded && !CanPathfind && !HasNavigationGuidance)
+        {
+            LastAcquisitionStatus = NavigationGuideStatus.CapacityExceeded;
+            HandleInvalidPath("The direct route exceeds the ray workspace.");
             return;
         }
         if (status == NavigationRayStatus.Stale || wasDirect)

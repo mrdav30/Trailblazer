@@ -17,5 +17,6 @@ internal enum NavigationRayStatus : byte
     CostOverflow,
     CapacityExceeded,
     Stale,
-    CertifiedObstruction
+    CertifiedObstruction,
+    SnapshotUnavailable
 }

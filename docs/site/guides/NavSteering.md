@@ -420,11 +420,12 @@ conservative defaults bound counted work; they are not a responsiveness target
 for a large crowd. Increasing request capacity alone does not increase the work
 allowed per frame.
 
-For example, 64 supported side-view actors restarted a two-cell A* route at 32
-Hz. With room for all tickets and the default work limits, half first moved by
-frame 65. Allowing eight endpoint candidates per frame brought that to frame 9.
-Check the slowest actors and the cost of a full frame on your own maps before
-adopting those limits.
+For example, 64 grounded side-view actors restarted a two-cell A* route
+at 32 Hz. With room for all tickets, 64 operations and one endpoint
+candidate per frame, half first moved by frame 65. Allowing eight
+candidates brought that to frame 9. The [current defaults](Pathing.md#sizing-a-crowd)
+allow 96 operations and 32 candidates.
+Check the slowest actors and the cost of a full frame on your own maps.
 
 If spatial walkers share a destination but face different travel costs,
 compare [building a Flow field from a high-cost start](Pathing.md#starting-a-crowd-with-spatial-flow)
@@ -444,10 +445,10 @@ Both steering modules expose `IsAwaitingGuidance`. On a controller,
 read it through `Steering`. Check `LastAcquisitionStatus` in 3D or
 `GuidanceStatus` in 2D. If the current trek reports `CapacityExceeded`
 while waiting, check for a full queue, held graph snapshots or guides
-to release. If acquisition
-stopped with that status, check the descriptor, endpoint, search and
-payload limits. Returning another walker's lease cannot enlarge a fixed
-workspace. A refused replacement reports its own status directly.
+to release. If acquisition stopped with that status, check the descriptor,
+endpoint, search, [direct ray](#direct-travel) and payload limits.
+Returning another walker's lease cannot enlarge a fixed workspace.
+A refused replacement reports its own status directly.
 
 Keep simulating and committing while `IsAwaitingGuidance` is true. Only new guided
 heading is zero. Gravity, platform displacement, host collision/contact
@@ -580,10 +581,16 @@ direct route does not discard an independently valid guide. If the agent was
 already travelling directly, it leaves direct mode and retries acquisition on
 the next heading call instead.
 
-Observed stale data is different: steering releases guidance, yields zero
-heading, and prepares a retry rather than acquiring against that stale result in
-the same call. Internal ray capacity and dependency details are not part of the
-public steering contract.
+A long diagonal can touch more candidate cells than the direct check can
+store. In Immediate and Scheduled modes, a walker with pathfinding enabled
+can still take shorter steps along an A* or Flow guide. The same rule applies
+if the walker moves while waiting and the new direct leg no longer fits.
+A failed periodic shortcut leaves a current guide in place. Every proposed
+step still needs clearance.
+
+If all graph snapshots are busy, a Scheduled walker can retry after one
+is released. If the data is stale, steering releases guidance, yields zero
+heading and prepares a fresh request.
 
 `CanPathfind = false` disables graph-guide acquisition; it does not disable
 direct line-of-sight checks. Direct-only steering still applies the query's
@@ -591,6 +598,12 @@ profile, policy, medium, budget, and current published graph. It reports
 `Unsupported` for a positive arrival radius. A new direct-only order checks its
 own route immediately. It can finish on the accepted foot even when there is no
 graph guide.
+
+If the required direct check exceeds fixed storage, a direct-only trek
+stops with `LastAcquisitionStatus` set to `CapacityExceeded`. Waiting
+cannot enlarge that buffer. Enable pathfinding and issue a new order, or
+size `RayWorkspaceCoveredAddressCapacity` and
+`RayWorkspaceTraceIntervalCapacity` for the longest direct leg you need.
 
 Allow enough trace work for the initial check. With `MaxTraceIntervals` set to
 zero, Scheduled direct-first acquisition can end with `BudgetExceeded`.

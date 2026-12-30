@@ -1,7 +1,6 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Next up is [#195](issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker)
-before [M6](#m6--verify-the-whole-crowd).**
+**Next up is [M6](#m6--verify-the-whole-crowd).**
 [M5C](#m5c--start-long-cohorts-earlier) delivers guides during discovery.
 [M5D](#m5d--reuse-endpoint-proofs-within-a-cohort) and
 [M5E](#m5e--continue-spatial-flow-and-publish-independent-answers)
@@ -841,7 +840,9 @@ Keep the smaller queue when scaling readers.
 On the reversed 100-walker wall, first size the map work. Use 10,000
 nodes, 10,098 candidate addresses and 4,096 trace intervals, one query
 slot, group 7 and the [wall inputs](issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker).
-The unscaled ray can strand a walker even with a cached field.
+These measurements predate the direct-ray fix. In M6 repeat with
+4,096 addresses too. If the direct trace exceeds its buffer, the walker
+can now request a guide.
 With 65 tickets, 128 readers, 80 MiB and 96 operations the first /
 median / last starts were 919 / 1,010 / 2,055, arrival 3,907 and
 19,764 expansions. Fitting the entire cohort at 100 tickets, 101 readers
@@ -885,6 +886,13 @@ Across both runs p99 elapsed time took 15–19% of a tick at 64 walkers,
 29–34% at 128 and 38–46% at 192. Measure elapsed time separately from
 thread cycles. The deeper scenes also change travel distance and how
 walkers queue at the opening, so these ratios describe this gate only.
+
+After [#195](issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker),
+repeat the 64-walker gate against `35b877c9` with the same runner and
+four paired launches, reversing the order twice. Across 16 warm trips
+per algorithm and build, frame-by-frame position hashes, allocation
+counts, search work and arrivals matched. Median trip cycles moved
++0.1% for A* and +0.4% for Flow. Both signs occurred across launches.
 
 ## M6 — Verify the whole crowd
 

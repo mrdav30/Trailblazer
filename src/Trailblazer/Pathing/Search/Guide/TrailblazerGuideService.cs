@@ -92,8 +92,10 @@ public sealed partial class TrailblazerGuideService
         {
             NavigationWorldGraphStore store = _context.Pathing.NavigationGraphStore;
             using NavigationWorldGraphLease? lease = store.TryAcquire();
+            // A later turn can borrow a snapshot. Repeating the same trace
+            // cannot enlarge its fixed workspace.
             if (lease == null)
-                return NavigationRayStatus.CapacityExceeded;
+                return NavigationRayStatus.SnapshotUnavailable;
             NavigationWorldGraph graph = lease.Graph;
             if (graph.IsPlanarMap(query.Start.MapId) || graph.IsPlanarMap(query.End.MapId))
                 return NavigationRayStatus.Blocked;

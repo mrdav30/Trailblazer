@@ -53,12 +53,22 @@ internal static class NavigationGuideStatusMapper
         _ => NavigationGuideStatus.Stale
     };
 
+    // Submission and current-foot adoption must make the same fallback decision.
+    // A full trace can still leave room for the shorter steps of a graph route.
+    internal static NavigationGuideStatus DirectFailure(NavigationRayStatus status, bool canPathfind)
+    {
+        if (canPathfind && status is NavigationRayStatus.Blocked or NavigationRayStatus.CapacityExceeded)
+            return NavigationGuideStatus.LocalRecoveryRequired;
+        return status == NavigationRayStatus.Blocked ? NavigationGuideStatus.NoPath : ToPublic(status);
+    }
+
     internal static NavigationGuideStatus ToPublic(NavigationRayStatus status)
     {
         System.Diagnostics.Debug.Assert(status is
             NavigationRayStatus.Blocked or
             NavigationRayStatus.BudgetExceeded or
             NavigationRayStatus.CostOverflow or
+            NavigationRayStatus.SnapshotUnavailable or
             NavigationRayStatus.CapacityExceeded or
             NavigationRayStatus.Stale,
             "Ray recovery maps only terminal statuses not handled by its caller.");
@@ -67,7 +77,7 @@ internal static class NavigationGuideStatusMapper
             NavigationRayStatus.Blocked => NavigationGuideStatus.LocalRecoveryRequired,
             NavigationRayStatus.BudgetExceeded => NavigationGuideStatus.BudgetExceeded,
             NavigationRayStatus.CostOverflow => NavigationGuideStatus.CostOverflow,
-            NavigationRayStatus.CapacityExceeded => NavigationGuideStatus.CapacityExceeded,
+            NavigationRayStatus.SnapshotUnavailable or NavigationRayStatus.CapacityExceeded => NavigationGuideStatus.CapacityExceeded,
             _ => NavigationGuideStatus.Stale
         };
     }

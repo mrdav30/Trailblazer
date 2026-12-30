@@ -228,12 +228,19 @@ internal sealed partial class NavigationGuideScheduler
                     {
                         request.MarkDirect();
                         Complete(request, NavigationGuideStatus.Success);
+                        continue;
                     }
-                    else if (direct == NavigationRayStatus.Blocked && request.Flavor != NavigationGuideRequestFlavor.NavigatorDirectOnly)
+
+                    var failure = NavigationGuideStatusMapper.DirectFailure(direct,
+                        request.Flavor != NavigationGuideRequestFlavor.NavigatorDirectOnly);
+                    if (failure == NavigationGuideStatus.LocalRecoveryRequired)
                         BeginGraph(request);
                     else
-                        Complete(request, direct == NavigationRayStatus.Blocked
-                            ? NavigationGuideStatus.NoPath : NavigationGuideStatusMapper.ToPublic(direct));
+                    {
+                        if (direct == NavigationRayStatus.CapacityExceeded)
+                            request.MarkImpossible();
+                        Complete(request, failure);
+                    }
                     continue;
                 }
                 if (phase == NavigationGuideRequestPhase.Admission)

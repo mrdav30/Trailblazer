@@ -227,7 +227,7 @@ public sealed class TrailblazerGuideServiceTests
                 leases[i] = TestRequire.NotNull(store.TryAcquire());
 
             context.Guides.TryGetDirectHeading(query, query.Start.Position, out Vector3d heading)
-                .Should().Be(NavigationRayStatus.CapacityExceeded);
+                .Should().Be(NavigationRayStatus.SnapshotUnavailable);
             heading.Should().Be(Vector3d.Zero);
         }
         finally

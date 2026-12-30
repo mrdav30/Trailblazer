@@ -38,6 +38,117 @@ public sealed class ScheduledSteeringAdmissionTests
         Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
     }
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.AStar, NavigationAcquisitionMode.Scheduled)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Immediate)]
+    [InlineData(PathAlgorithm.FlowField, NavigationAcquisitionMode.Scheduled)]
+    public void FullRayWorkspaceStillAllowsGuidedMovement(PathAlgorithm algorithm, NavigationAcquisitionMode mode)
+    {
+        using var context = CreateContext(algorithm, out var query, neutral: true, limits: ShortRayLimits());
+        var steering = new NavSteering(context);
+        steering.ConfigureAcquisitionMode(mode);
+        steering.ConfigurePathRechecks(1);
+        var actor = Agent(query);
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        var heading = Vector3d.Zero;
+        for (int frame = 0; frame < 16 && heading == Vector3d.Zero; frame++)
+        {
+            context.Simulate();
+            heading = steering.Simulate(actor, out _);
+            context.LateSimulate();
+        }
+        Assert.Equal(Vector3d.Right, heading);
+        Assert.True(steering.HasNavigationGuidance);
+        Assert.False(steering.HasLineOfSightPath);
+        Assert.Equal(NavigationGuideStatus.Success, steering.LastAcquisitionStatus);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+
+        // A failed optional recheck must keep the guide, even if new searches are disabled.
+        for (int frame = 0; frame < 2; frame++)
+        {
+            steering.CanPathfind = frame == 0;
+            context.Simulate();
+            Assert.Equal(heading, steering.Simulate(actor, out _));
+            Assert.Equal(Vector3d.Right * Fixed64.Quarter, steering.SuggestDisplacement(Fixed64.Quarter));
+            Assert.True(steering.HasNavigationGuidance);
+            context.LateSimulate();
+        }
+        steering.StopMove();
+    }
+
+    [Theory]
+    [InlineData(NavigationAcquisitionMode.Immediate)]
+    [InlineData(NavigationAcquisitionMode.Scheduled)]
+    public void DirectOnlyOrderStopsOnFullRayWorkspace(NavigationAcquisitionMode mode)
+    {
+        using var context = CreateContext(PathAlgorithm.FlowField, out var query, neutral: true, limits: ShortRayLimits());
+        var steering = new NavSteering(context) { CanPathfind = false };
+        steering.ConfigureAcquisitionMode(mode);
+        var actor = Agent(query);
+        steering.ApplyGuidedTrekRequest(query, actor, TraversalMedium.Solid);
+        int invalid = 0;
+        steering.Events.OnInvalidPath += () => invalid++;
+        for (int frame = 0; frame < 8; frame++)
+        {
+            context.Simulate();
+            Assert.Equal(Vector3d.Zero, steering.Simulate(actor, out _));
+            context.LateSimulate();
+        }
+        Assert.Equal(1, invalid);
+        Assert.False(steering.ShouldMove);
+        Assert.False(steering.IsAwaitingGuidance);
+        Assert.Equal(NavigationGuideStatus.CapacityExceeded, steering.LastAcquisitionStatus);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FullRayWorkspaceAtAdoptionDiscardsTheShorterDirectProof(bool canPathfind)
+    {
+        using var context = CreateContext(PathAlgorithm.AStar, out var query, neutral: true, limits: ShortRayLimits());
+        var actor = Agent(query);
+        actor.Position += Vector3d.Right * 2;
+        var steering = new NavSteering(context) { CanPathfind = canPathfind };
+        steering.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        steering.ApplyGuidedTrekRequest(query.WithStartState(actor.Position, TraversalMedium.Solid), actor, TraversalMedium.Solid);
+        context.Simulate();
+        Assert.Equal(Vector3d.Zero, steering.Simulate(actor, out _));
+        context.LateSimulate();
+
+        context.Simulate();
+        Assert.True(GetTicket(steering)!.IsDirect);
+        Assert.Equal(Vector3d.Zero, steering.Simulate(actor, out _));
+        context.LateSimulate();
+
+        // Move between publication and the next validation turn.
+        actor.Position = query.Start.Position;
+        context.Simulate();
+        Assert.Equal(Vector3d.Zero, steering.Simulate(actor, out _));
+        context.LateSimulate();
+        Assert.Equal(canPathfind, steering.ShouldMove);
+        Assert.Equal(canPathfind ? NavigationGuideStatus.LocalRecoveryRequired : NavigationGuideStatus.CapacityExceeded,
+            steering.LastAcquisitionStatus);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+        if (canPathfind)
+        {
+            for (int frame = 0; frame < 16 && !steering.HasNavigationGuidance; frame++)
+            {
+                context.Simulate();
+                steering.Simulate(actor, out _);
+                context.LateSimulate();
+            }
+            Assert.True(steering.HasNavigationGuidance);
+            Assert.Equal(actor.Position, steering.CurrentQuery!.Value.Start.Position);
+            steering.StopMove();
+        }
+    }
+
+    // The direct leg spans four cells. A single graph step still fits.
+    private static NavigationQueryLimits ShortRayLimits() =>
+        PlanarSchedulingTestSettings.Create(rayIntervals: 3).QueryLimits;
+
     [Fact]
     public void SmallerOrderFitsBesideASlowCollectorEvenWithAPausedHead()
     {

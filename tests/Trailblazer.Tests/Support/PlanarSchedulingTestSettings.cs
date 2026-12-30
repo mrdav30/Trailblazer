@@ -6,17 +6,17 @@ internal static class PlanarSchedulingTestSettings
 {
     internal static TrailblazerWorldContextSettings Create(NavigationSchedulingSettings? scheduling = null,
         long? maxBatchDescriptorBytes = null, GuideSampleWorkBudget? guideSampleBudget = null,
-        int? goalNodeCapacity = null, long? singlePayloadBytes = null)
+        int? goalNodeCapacity = null, long? singlePayloadBytes = null, int? rayIntervals = null)
     {
         var defaults = TrailblazerWorldContextSettings.Default;
         var d = defaults.QueryLimits;
-        var limits = maxBatchDescriptorBytes.HasValue || goalNodeCapacity.HasValue || singlePayloadBytes.HasValue
+        var limits = maxBatchDescriptorBytes.HasValue || goalNodeCapacity.HasValue || singlePayloadBytes.HasValue || rayIntervals.HasValue
             ? new NavigationQueryLimits(d.MaxBatchItems, maxBatchDescriptorBytes ?? d.MaxBatchDescriptorBytes, d.MaxConcurrentNavigationQueries,
                 d.AStarWorkspaceMapCapacity, d.AStarWorkspaceEndpointPageCapacity, d.AStarWorkspaceComponentCapacity,
                 goalNodeCapacity ?? d.AStarWorkspaceNodeCapacity, d.MaxAStarCacheEntries, d.MaxAStarReusablePayloadBytes,
                 singlePayloadBytes ?? d.MaxAStarSinglePayloadBytes, d.MaxAStarActivePayloadBytes, d.MaxAStarActivePayloadLeases,
                 d.FlowWorkspaceMapCapacity, d.FlowWorkspaceEndpointPageCapacity, d.FlowWorkspaceComponentCapacity,
-                goalNodeCapacity ?? d.FlowWorkspaceNodeCapacity, d.RayWorkspaceCoveredAddressCapacity, d.RayWorkspaceTraceIntervalCapacity,
+                goalNodeCapacity ?? d.FlowWorkspaceNodeCapacity, d.RayWorkspaceCoveredAddressCapacity, rayIntervals ?? d.RayWorkspaceTraceIntervalCapacity,
                 d.AStarWorkspaceGuidePointCapacity, d.MaxFlowCacheEntries, d.MaxFlowReusablePayloadBytes,
                 singlePayloadBytes ?? d.MaxFlowSinglePayloadBytes, d.MaxFlowActivePayloadBytes, d.MaxFlowActivePayloadLeases)
             : d;

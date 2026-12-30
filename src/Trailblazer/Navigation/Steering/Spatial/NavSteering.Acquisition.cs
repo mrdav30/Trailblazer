@@ -63,7 +63,8 @@ public partial class NavSteering
 
     /// <summary>Gets the latest mandatory acquisition or adoption outcome, if attempted.</summary>
     /// <remarks>While the trek remains active, CapacityExceeded can mean it is waiting for a ticket
-    /// or a guide lease. Continue stepping and release unused leases.</remarks>
+    /// or a guide lease. Continue stepping and release unused leases. A direct-only trek stops
+    /// with CapacityExceeded if its required ray cannot fit the configured workspace.</remarks>
     public NavigationGuideStatus? LastAcquisitionStatus { get; private set; }
 
     /// <summary>Changes mandatory acquisition policy, preserving already usable guidance.</summary>
@@ -186,14 +187,13 @@ public partial class NavSteering
                 AcceptDirectPath(completesRequest: true);
                 return true;
             }
-            if (direct == NavigationRayStatus.Blocked && CanPathfind)
+            var failure = NavigationGuideStatusMapper.DirectFailure(direct, CanPathfind);
+            if (failure == NavigationGuideStatus.LocalRecoveryRequired)
             {
-                FinishAcquisitionFailure(NavigationGuideStatus.LocalRecoveryRequired);
                 state.GraphOnlyRetry = true;
-                return true;
+                return FinishAcquisitionFailure(failure);
             }
-            return FinishAcquisitionFailure(direct == NavigationRayStatus.Blocked
-                ? NavigationGuideStatus.NoPath : NavigationGuideStatusMapper.ToPublic(direct));
+            return FinishAcquisitionFailure(failure) && direct != NavigationRayStatus.CapacityExceeded;
         }
 
         if (request.Algorithm == PathAlgorithm.FlowField)

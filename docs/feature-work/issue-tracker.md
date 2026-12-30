@@ -22,9 +22,20 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
+No active issues.
+
+## Resolved Issues
+
 ### TRB-Issue-195 - A full direct ray workspace can strand a Scheduled walker
 
-**High, reproduced on `b5ed8c37`, Windows x64 Release, .NET 10.** A single
+**Fixed 2026-12-30 (P1).** When the direct trace exceeds its buffer,
+steering can request A* or Flow, including from a moved foot. A
+direct-only order stops with `CapacityExceeded` in either mode.
+A busy snapshot remains retryable.
+The [regression tests](../../tests/Trailblazer.Tests/Navigation/Steering/ScheduledSteeringAdmissionTests.cs)
+also check that a failed shortcut preserves a usable guide.
+
+On `b5ed8c37` (Windows x64 Release, .NET 10) a single
 spatial Navigator with pathfinding enabled stayed still for 1,200 frames.
 It alternated `Pending` and `CapacityExceeded` 600 times without starting
 Flow. The exact Immediate Flow order succeeded (9,895 expansions, 232,278
@@ -47,13 +58,14 @@ only at Z = 5. Travel from (1, 2) to (16, 5) in XZ with the
 candidates and 44 intervals. At 128 a warm Flow walker still alternated
 for all 24 frames. At 256 it moved on frame 3.
 
-Before M6, distinguish a full trace buffer from temporary snapshot pressure
-in [direct acquisition](../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs).
-Check a graph fallback for pathfinding orders and a terminal result for
-direct-only orders. Compare Immediate and Scheduled A* and Flow. Keep
-movement clearance mandatory and verify that snapshot contention recovers.
-
-## Resolved Issues
+Reproduced on `35b877c9`. After the fix, at 32 Hz, 96 operations and
+256 edge steps per frame, the 4,096-address wall walker first moved /
+arrived on 1,082 / 2,761 for cold Flow, 3 / 1,682 for primed Flow and
+121 / 1,797 for cold A*. All 45 Scheduled graph-enabled replays matched
+Immediate committed XZ movement hashes at identical limits, including
+215 vs 216 candidate addresses and 43 vs 44 intervals at the gate.
+Reopen if fixed storage alone strands a viable graph order, or releasing
+a snapshot no longer lets a waiting direct order resume.
 
 ### TRB-Issue-194 - Extra start evidence blocked Flow promotion
 

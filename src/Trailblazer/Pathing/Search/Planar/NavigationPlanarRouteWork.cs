@@ -49,7 +49,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     internal NavigationPlanarRouteWork(GridWorld world, NavigationWorldGraphStore store,
         in NavigationPlanarRouteRequest request, NavigationAStarWorkspace? aStar, NavigationRayWork? ray,
         NavigationFlowFieldWorkspace? flow, NavigationQueryCapacityReservation lane = default,
-        in NavigationAgentProfile2D sideViewProfile = default)
+        in NavigationAgentProfile2D sideViewProfile = default, NavigationWorldGraphLease? snapshot = null)
     {
         _world = world;
         _store = store;
@@ -60,7 +60,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         var endpoints = aStar?.EndpointWorkspace ?? flow!.EndpointWorkspace;
         _query = endpoints.Result;
         _epoch = (world.SpawnToken, world.Version, world.ChangeSequence);
-        _graphLease = store.TryAcquire();
+        _graphLease = snapshot ?? store.TryAcquire();
         if (_graphLease == null)
         {
             Status = NavigationGuideStatus.CapacityExceeded;
@@ -90,6 +90,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     }
 
     internal NavigationGuideStatus Status { get; private set; } = NavigationGuideStatus.Pending;
+    internal NavigationCellAddress Start => _planar!.Request.Start;
+    internal long GraphVersion => _graphLease!.Graph.GraphVersion;
     internal bool AdmissionComplete => _query.Planar != null;
 
     internal static NavigationGuideStatus Find(GridWorld world, NavigationWorldGraphStore store,
@@ -130,7 +132,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         return NavigationGuideStatus.Success;
     }
 
-    internal void Advance(ref NavigationAcquisitionSlice remaining, bool endpointOnly = false)
+    internal void Advance(ref NavigationAcquisitionSlice remaining, bool endpointOnly = false,
+        NavigationPlanarFlowContinuation? continuation = null)
     {
         if (Status != NavigationGuideStatus.Pending)
             return;
@@ -144,7 +147,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
                 return;
         }
 
-        Status = ResolveSnapshotStatus(_aStar != null ? AdvanceAStar(ref remaining) : AdvanceFlow(ref remaining));
+        Status = ResolveSnapshotStatus(_aStar != null ? AdvanceAStar(ref remaining) : AdvanceFlow(ref remaining, continuation));
     }
 
     private NavigationGuideStatus AdvanceAdmission(ref NavigationAcquisitionSlice remaining)
@@ -204,10 +207,11 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
         return NavigationGuideStatus.Success;
     }
 
-    private NavigationGuideStatus AdvanceFlow(ref NavigationAcquisitionSlice remaining)
+    private NavigationGuideStatus AdvanceFlow(ref NavigationAcquisitionSlice remaining,
+        NavigationPlanarFlowContinuation? continuation)
     {
         var workspace = _flow!;
-        _flowWork ??= new NavigationFlowFieldWork(_world, _query, workspace);
+        _flowWork ??= new NavigationFlowFieldWork(_world, _query, workspace, planar: continuation);
         NavigationFlowFieldStatus status = _flowWork.Advance(ref remaining);
         if (status != NavigationFlowFieldStatus.Success)
             return NavigationGuideStatusMapper.ToPublic(status);
@@ -244,7 +248,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     }
 
     internal NavigationGuideStatus PublishPin(NavigationAStarPayloadCache retention,
-        ref NavigationAcquisitionSlice remaining, out NavigationAStarPayloadLease? pin)
+        ref NavigationAcquisitionSlice remaining, out NavigationAStarPayloadLease? pin, bool retainSearch = false)
     {
         pin = null;
         if (ResolveSnapshotStatus(NavigationGuideStatus.Success) == NavigationGuideStatus.Stale)
@@ -313,9 +317,9 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
                     FillActionAt(_points, _instructions!, point, ordinal, _actionWrite++);
             }
         }
-        if (_flow != null && !_flowCleared)
+        if (_flow != null && !_flowCleared && !retainSearch)
         {
-            _flowCleared = _flow.AdvanceResetSearch(ref remaining.NodeRemaining);
+            _flowCleared = _flow.AdvanceResetSearch(ref remaining.NodeRemaining, planar: _flow.PlanarContinuation);
             if (!_flowCleared)
                 return NavigationGuideStatus.Pending;
         }

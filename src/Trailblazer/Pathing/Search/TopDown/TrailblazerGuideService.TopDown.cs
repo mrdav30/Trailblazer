@@ -63,8 +63,8 @@ public sealed partial class TrailblazerGuideService
     /// <remarks>
     /// Pending returns an owned request. The shared FIFO admits both endpoints and advances search within
     /// context frame allowances. Contiguous compatible requests share a build with independently admitted endpoints
-    /// and lease cursors. Flow cohorts may share destination intent across origins and promote uncovered origins in
-    /// queue order. A positive arrival radius allows reachable centers within the inclusive range of the
+    /// and lease cursors. For an exact destination, Flow can resume the reverse search for another start.
+    /// Each request needs its full route budget. A positive arrival radius allows reachable centers within the inclusive range of the
     /// destination center on its map. Null and zero require the destination center itself. Dispose the request
     /// or take its result once.
     /// </remarks>

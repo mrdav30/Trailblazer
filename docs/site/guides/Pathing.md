@@ -373,16 +373,28 @@ step per pass. Emission writes a support's optional bend and anchor together.
 
 Contiguous planar A* requests with identical route intent share a build. Both
 modes require matching start, destination and allowed media. Side-view sharing
-also requires an identical capsule profile. Planar Flow cohorts share
-destination intent across origins. The retained result covers its selected
-origin, so other origins re-admit and build in order when the available result
-cannot serve them. Followers admit their own endpoints and each lease owns its
-cursor. A graph publication or raw world change invalidates an active result
-before transfer.
+also requires an identical capsule profile.
+
+Suppose two walkers use Flow to reach the same doorway. The nearer
+walker asks first. Once its route is ready, it can start moving. The
+farther walker can continue the search from the doorway outwards,
+picking up where the first search stopped. Each gets a route from its
+own start, with its own cursor and any jumps in travel order.
+
+This works for compatible top-down or side-view orders with an exact
+destination. Give each walker enough budget to find its route alone,
+including both anchors of a side-view jump. Each start is checked before
+sharing. A different start gets checked again when its turn to build
+arrives. A graph publication or raw world change invalidates an active
+result before transfer. A positive arrival radius keeps the ordinary
+per-start search.
 
 Top-down and side-view guides use active A* lease capacity for both
 algorithms. They can share a live result within a cohort. Once the last
 lease is released, there is no idle planar route for the next trip.
+Collect results promptly. With every slot occupied by readers and the
+shared result, the scheduler can spend more frames checking starts.
+It can also restart a search if another query uses the workspace.
 
 ### Ordering, capacity and latency
 
@@ -423,7 +435,8 @@ right away. For an exact destination the scheduler can resume the
 reverse search where it stopped and publish a new field. Earlier leases
 keep their rows and their original coverage. Each new builder still
 needs enough query budget to reach that cost from scratch. Goal regions
-and planar routes use ordinary acquisition after a miss.
+use ordinary acquisition after a miss. [Planar Flow](#planar-scheduling-rules)
+can resume at an individual start because it returns a route to one walker.
 
 The scheduler can remember a waiting walker's own resolved endpoints
 across misses. It checks each field independently. A graph change,

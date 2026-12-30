@@ -166,7 +166,10 @@ internal sealed partial class NavigationGuideScheduler
                     }
                     NavigationGuideRequest? queued = _scan;
                     if (queued == null)
+                    {
+                        ClearPlanarRemainder();
                         break;
+                    }
                     // Every inspected ticket costs one operation. Never restart at a retained prefix.
                     LastFrameOperationCount++;
                     _scan = queued.Next;
@@ -462,6 +465,9 @@ internal sealed partial class NavigationGuideScheduler
 
     private void AddMember(NavigationGuideRequest request)
     {
+        if (_cohortFlavor is NavigationGuideRequestFlavor.TopDown or NavigationGuideRequestFlavor.SideView
+            && !_multiplePlanarStarts && _cohortCount > 0 && request.Algorithm == PathAlgorithm.FlowField)
+            _multiplePlanarStarts = ((INavigationPlanarGuideRequest)request).PlanarQuery.Start != _cohortPlanarQuery.Start;
         _cohort[_cohortCount++] = request;
         _cohortPending++;
         request.InCohort = true;
@@ -484,10 +490,16 @@ internal sealed partial class NavigationGuideScheduler
     {
         _cohortCount = _cohortPending = _nextBuild = _fanout = _clearIndex = 0;
         _flowContinuation?.InvalidateFrontier();
+        if (_planarContinuation?.GraphVersion > 0)
+        {
+            _clearPlanarRemainder = true;
+            _planarContinuation.Reset();
+        }
         _flowReuseDisabled = false;
         if (_proofSlots != null)
             System.Array.Clear(_proofSlots, 0, _proofSlots.Length);
         _cohortQuery = default;
+        _multiplePlanarStarts = false;
         _cohortPlanarQuery = default;
         _cohortSideViewProfile = default;
         _grouping = _sharing = false;
@@ -518,6 +530,7 @@ internal sealed partial class NavigationGuideScheduler
         _flowWork = default;
         _planarWork?.Dispose();
         _planarWork = null;
+        _cancelCheck = 0;
         _active = null;
     }
 
@@ -572,6 +585,8 @@ internal sealed partial class NavigationGuideScheduler
             if (_active == request && (_sharedAdmission
                 || _phase is NavigationGuideRequestPhase.Direct or NavigationGuideRequestPhase.Admission))
                 ReleaseActiveWork();
+            else if (_active == request && PlanarContinuation != null && !_grouping && _fanout == _cohortCount)
+                _cancelCheck = _nextBuild;
             if (_scan == request)
                 _scan = request.Next;
             if (request.Status == NavigationGuideStatus.Pending)

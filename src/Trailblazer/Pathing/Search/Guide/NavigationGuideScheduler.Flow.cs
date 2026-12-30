@@ -27,11 +27,16 @@ internal sealed partial class NavigationGuideScheduler
         long maximum = workspace.MaximumPayloadBytes(_cohortQuery);
         long proof = GraphDependencyStamp.GetRetainedBytes(
             workspace.DependencyComponentCapacity, workspace.DependencyPageCapacity);
+        _flowReuseDisabled = !cache.HasHeadroom(FrozenReaderCount(), maximum, proof);
+        return !_flowReuseDisabled;
+    }
+
+    private int FrozenReaderCount()
+    {
         int readers = _cohortPending;
         if (_grouping && _scan != null && _scan.SubmissionSequence <= _freezeSequence)
             readers += (int)System.Math.Min(_count - readers, _freezeSequence - _scan.SubmissionSequence + 1);
-        _flowReuseDisabled = !cache.HasHeadroom(readers, maximum, proof);
-        return !_flowReuseDisabled;
+        return readers;
     }
 
     internal bool CanSaveFlowProof(int identities) =>

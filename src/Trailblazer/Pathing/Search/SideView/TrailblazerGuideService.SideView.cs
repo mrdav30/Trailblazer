@@ -65,7 +65,8 @@ public sealed partial class TrailblazerGuideService
     /// <summary>Schedules an ordinary Solid side-view guide between two authored support anchors.</summary>
     /// <remarks>
     /// Pending returns an owned request. The shared FIFO advances admission, search and waypoint publication
-    /// within context frame allowances. A positive arrival radius allows reachable support anchors within the inclusive
+    /// within context frame allowances. Flow can resume a search for another start at the same exact destination.
+    /// Each request needs its full route budget. A positive arrival radius allows reachable support anchors within the inclusive
     /// range on the destination map. Dispose the request or take its result once.
     /// </remarks>
     public NavigationGuideStatus ScheduleSideViewGuide(NavigationCellAddress start, NavigationCellAddress end,
@@ -75,7 +76,8 @@ public sealed partial class TrailblazerGuideService
             arrivalRadius: arrivalRadius);
 
     /// <summary>Schedules a Solid side-view guide with optional authored actions between supported anchors.</summary>
-    /// <remarks>A positive arrival radius affects only the final destination.</remarks>
+    /// <remarks>Allow budget for both anchors of each jump even when Flow resumes another search.
+    /// A positive arrival radius affects only the final destination.</remarks>
     public NavigationGuideStatus ScheduleSideViewGuide(NavigationCellAddress start, NavigationCellAddress end,
         in NavigationAgentProfile2D profile, NavigationAreaPolicyKey areaPolicy, PathAlgorithm algorithm,
         NavigationWorkBudget budget, out NavigationSideViewGuideRequest? request, bool allowTransitions,

@@ -64,6 +64,14 @@ internal sealed partial class NavigationAStarPayloadCache
         _maximumActiveLeases = maxActiveLeases;
     }
 
+    internal bool HasPlanarHeadroom(int readers, long maximum)
+    {
+        lock (_sync)
+            return readers <= _maximumActiveLeases - _activeLeaseCount - _reservedLeaseCount
+                && maximum <= _maximumSinglePayloadBytes
+                && (_maximumActivePayloadBytes - _leasedBytes - _reservedPayloadBytes) / maximum >= readers;
+    }
+
     internal long CachedBytes
     {
         get

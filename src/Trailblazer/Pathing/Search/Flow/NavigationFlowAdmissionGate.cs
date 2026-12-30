@@ -78,15 +78,43 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
     internal NavigationFlowFieldPayloadCache PayloadCache => _cache;
 
     internal NavigationPlanarRouteWork? BeginScheduledPlanar(GridWorld world, in NavigationPlanarRouteRequest request,
-        in NavigationAgentProfile2D sideViewProfile = default)
+        out bool skipped, in NavigationAgentProfile2D sideViewProfile = default, long mismatchVersion = 0)
     {
         lock (_sync)
         {
+            skipped = false;
             if (!CanBegin() || request.GetLogicalRetainedBytes(sideViewProfile) > _limits.MaxBatchDescriptorBytes
                 || _coordinator.TryReservePrefix(PathAlgorithm.FlowField, 1, out var reservation) == 0)
                 return null;
+
+            // Even a known mismatch must respect a busy lane, a pending
+            // safety edit and the live graph lease ceiling.
+            var snapshot = _store.TryAcquire();
+            if (snapshot == null || (mismatchVersion != 0 && snapshot.Graph.GraphVersion == mismatchVersion))
+            {
+                skipped = snapshot != null;
+                snapshot?.Dispose();
+                _coordinator.Release(reservation);
+                return null;
+            }
             return new NavigationPlanarRouteWork(world, _store, request, null, null, _queries[0].Workspace,
-                reservation, sideViewProfile);
+                reservation, sideViewProfile, snapshot);
+        }
+    }
+
+    // Use only otherwise idle credits. Another consumer can take the lane
+    // between slices and owns its own reset from that point on.
+    internal bool ClearPlanarRemainder(NavigationPlanarFlowContinuation continuation, ref int nodes)
+    {
+        lock (_sync)
+        {
+            if (_coordinator.TryReservePrefix(PathAlgorithm.FlowField, 1, out var reservation) == 0)
+                return false;
+            var workspace = _queries[0].Workspace;
+            bool cleared = workspace.PlanarContinuation != continuation
+                || workspace.AdvanceResetSearch(ref nodes, planar: continuation);
+            _coordinator.Release(reservation);
+            return cleared;
         }
     }
 

@@ -9,9 +9,13 @@ before the scheduler finishes scanning compatible orders. Poll each
 request after `context.Simulate()` and take or dispose each result once.
 For compatible spatial Flow orders, a later walker can also reuse
 endpoint work and continue a reverse search after the first field is
-delivered. Earlier delivery can change movement, cancellation timing
-and which requests find a free lease. Use the same build, settings and command order on all lockstep
-peers. No API or save conversion is required. See
+delivered. [Top-down and side-view Flow](site/guides/Pathing.md#planar-scheduling-rules)
+can also continue a search for an exact destination. Keep one request per
+walker and budget each for its whole route.
+
+Earlier delivery can change formation targets, cancellation timing and
+which requests find a free lease. Use the same build, settings and command
+order on all lockstep peers. No API or save conversion is required. See
 [scheduled ordering](site/guides/Pathing.md#ordering-capacity-and-latency).
 
 ### Release guides when retiring a world

@@ -10,6 +10,57 @@ namespace Trailblazer.Tests.Pathing.Graph;
 public sealed partial class NavigationSideViewTests
 {
     [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void ScheduledFlow_ContinuationChargesBothAnchorsOfEachJump(int candidates)
+    {
+        using var context = Scene(out _, settings: PlanarSchedulingTestSettings.Create());
+        var builder = SideView("side", Grid);
+        for (int x = 0; x <= 4; x += 2)
+            AddFloor(builder, x, -Fixed64.Half);
+        for (int x = 0; x < 4; x += 2)
+            builder.AddTransition(new TraversalTransitionDefinition($"jump{x}", TraversalTransitionType.Jump,
+                Cell(x).Index, TraversalMedium.Solid, Cell(x + 2), TraversalMedium.Solid, TraversalCapability.Jump, (Fixed64)3));
+        Publish(context, builder.Build());
+        var profile = Profile(Fixed64.Half, capabilities: TraversalCapability.Jump);
+        var budget = new NavigationWorkBudget(4096, candidates, 64, 128, 0, 16, 0, 0, 0, 4096, 0);
+        NavigationSideViewGuideRequest Schedule(int x)
+        {
+            context.Guides.ScheduleSideViewGuide(Cell(x), Cell(4), profile, Policy.Key, PathAlgorithm.FlowField,
+                budget, out var ticket, allowTransitions: true).Should().Be(NavigationGuideStatus.Pending);
+            return TestRequire.NotNull(ticket);
+        }
+
+        using var near = Schedule(2);
+        using var far = Schedule(0);
+        RunScheduled(context, near).Should().Be(NavigationGuideStatus.Success);
+        near.TryTakeSideViewGuide(out var first).Should().BeTrue();
+        using var single = first;
+        single.TotalCost.Should().Be((Fixed64)3);
+        single.TryGetPendingTransition(out var held).Should().Be(NavigationGuideStatus.Success);
+        if (candidates < 6)
+        {
+            RunScheduled(context, far).Should().Be(NavigationGuideStatus.BudgetExceeded);
+            return;
+        }
+        RunScheduled(context, far).Should().Be(NavigationGuideStatus.Success);
+        far.TryTakeSideViewGuide(out var second).Should().BeTrue();
+        using var pair = second;
+        pair.TotalCost.Should().Be((Fixed64)6);
+        for (int x = 0; x < 4; x += 2)
+        {
+            pair.TryGetPendingTransition(out var action).Should().Be(NavigationGuideStatus.Success);
+            action.SourceAddress.Should().Be(Cell(x));
+            action.DestinationAddress.Should().Be(Cell(x + 2));
+            pair.TryAdvanceStep().Should().Be(NavigationGuideStatus.Pending);
+            pair.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Success);
+            pair.CompletePendingTransition(action).Should().Be(NavigationGuideStatus.Stale);
+        }
+        single.CompletePendingTransition(held).Should().Be(NavigationGuideStatus.Success);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ArrivalRegionUsesTheAuthoredSupportEvenWhenTheDestinationIsBlocked(bool representableMidpoint)

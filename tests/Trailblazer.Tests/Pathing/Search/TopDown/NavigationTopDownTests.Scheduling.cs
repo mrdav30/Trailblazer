@@ -324,7 +324,7 @@ public sealed partial class NavigationTopDownTests
         {
             owner = TestRequire.NotNull(algorithm == PathAlgorithm.AStar
                 ? pathing.NavigationAStarAdmissionGate.BeginScheduledPlanar(context.World, query)
-                : pathing.NavigationFlowAdmissionGate.BeginScheduledPlanar(context.World, query));
+                : pathing.NavigationFlowAdmissionGate.BeginScheduledPlanar(context.World, query, out _));
         }
         else if (algorithm == PathAlgorithm.AStar)
         {

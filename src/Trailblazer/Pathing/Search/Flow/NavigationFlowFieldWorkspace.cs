@@ -109,6 +109,8 @@ internal sealed class NavigationFlowFieldWorkspace
     // it can touch the heap, settled order or reverse edge cache.
     internal NavigationFlowContinuation? Continuation { get; set; }
 
+    internal NavigationPlanarFlowContinuation? PlanarContinuation { get; set; }
+
     internal int HeapCount { get; set; }
 
     internal int SettledCount { get; set; }
@@ -131,9 +133,13 @@ internal sealed class NavigationFlowFieldWorkspace
     }
 
     /// <summary>Releases prior search records within the supplied node slice.</summary>
-    internal bool AdvanceResetSearch(ref int nodeRemaining, NavigationFlowContinuation? continuation = null)
+    internal bool AdvanceResetSearch(ref int nodeRemaining, NavigationFlowContinuation? continuation = null,
+        NavigationPlanarFlowContinuation? planar = null)
     {
         Continuation = continuation;
+        // A partial reset still owns its dirty slots but can never resume.
+        planar?.InvalidateStop();
+        PlanarContinuation = planar;
         // Newest first keeps probe chains intact between reset slices.
         while (_nodeCount > 0 && nodeRemaining > 0)
         {

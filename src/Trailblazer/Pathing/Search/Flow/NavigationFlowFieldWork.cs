@@ -63,7 +63,8 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
         NavigationFlowFieldWorkspace workspace,
         long maximumPayloadBytes = long.MaxValue,
         NavigationFlowContinuation? continuation = null,
-        NavigationFlowFieldPayload? candidate = null)
+        NavigationFlowFieldPayload? candidate = null,
+        NavigationPlanarFlowContinuation? planar = null)
     {
         ChronicleGuard.ThrowIfNull(world, nameof(world));
         ChronicleGuard.ThrowIfNull(query, nameof(query));
@@ -85,6 +86,21 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
         _heap = new NavigationFlowFieldOpenHeap(workspace);
         _resultStatus = NavigationFlowFieldStatus.Success;
 
+        if (planar != null && workspace.PlanarContinuation == planar
+            && planar.TryResume(query, workspace, out _currentSlot))
+        {
+            if (_currentSlot < 0)
+                Finish(NavigationFlowFieldStatus.Success);
+            else
+            {
+                query.Planar!.BeginEdges(workspace.GetNode(_currentSlot), incoming: true);
+                _hasCurrent = true;
+                _stage = Stage.Search;
+            }
+            return;
+        }
+        planar?.BeginExpansion(_meter);
+        workspace.PlanarContinuation = planar;
         if (query.Planar == null)
         {
             _workspace.PrepareSpatialTraversal();
@@ -114,7 +130,7 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
         }
 
         int nodeRemaining = 0;
-        if (_workspace.AdvanceResetSearch(ref nodeRemaining, continuation))
+        if (_workspace.AdvanceResetSearch(ref nodeRemaining, continuation, planar))
             TryBeginSearch();
     }
 
@@ -147,7 +163,7 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
                 return Status;
             if (_stage == Stage.ResetSearch)
             {
-                if (!_workspace.AdvanceResetSearch(ref nodeRemaining, _continuation)
+                if (!_workspace.AdvanceResetSearch(ref nodeRemaining, _continuation, _workspace.PlanarContinuation)
                     || !TryBeginSearch())
                 {
                     return Status;
@@ -444,16 +460,18 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
         current.Closed = true;
         _workspace.SettledSlots[_workspace.SettledCount++] = _currentSlot;
         NavigationMediumStateRef currentState = _workspace.GetNode(_currentSlot);
-        if (currentState.Equals(new NavigationMediumStateRef(
-                query.Start.Node,
-                query.StartMedium)))
+        bool reached = currentState.Equals(new NavigationMediumStateRef(query.Start.Node, query.StartMedium));
+        if (planar != null && (reached || _workspace.PlanarContinuation?.YieldRequested == true))
         {
-            if (planar != null)
-            {
-                // Positive leg costs ensure every selected successor has already settled.
+            _workspace.PlanarContinuation?.Save(_currentSlot, _meter);
+            // An unwanted search yields while still pending. Only a real
+            // arrival at this reader's start may proceed to extraction.
+            if (_workspace.PlanarContinuation?.YieldRequested != true)
                 Finish(NavigationFlowFieldStatus.Success);
-                return false;
-            }
+            return false;
+        }
+        if (reached)
+        {
             if (!Fixed64.TryAdd(
                     current.IntegrationCost,
                     query.Query.FlowField.ExtraIntegrationCost,

@@ -1,10 +1,12 @@
 # Deterministic Multi-Origin Guide Acquisition
 
-**Next up is [M5F](#m5f--continue-top-down-and-side-view-flow).**
+**Next up is [M5G](#m5g--give-every-waiting-navigator-a-fair-turn).**
 [M5C](#m5c--start-long-cohorts-earlier) delivers guides during discovery.
 [M5D](#m5d--reuse-endpoint-proofs-within-a-cohort) and
 [M5E](#m5e--continue-spatial-flow-and-publish-independent-answers)
 let spatial Flow reuse admission and continue one reverse search.
+[M5F](#m5f--continue-top-down-and-side-view-flow) does the same for
+planar search while each walker extracts its own route.
 [M5G](#m5g--give-every-waiting-navigator-a-fair-turn) handles admission
 and retries. [M5H](#m5h--size-defaults-for-readers-and-reduce-sampling-storage)
 sets capacity and storage policy. [M6](#m6--verify-the-whole-crowd)
@@ -497,24 +499,104 @@ wave added 2,976 B. Lone cold requests and warm tickets held at
 
 ## M5F — Continue top-down and side-view Flow
 
-**Give planar walkers the same early delivery with native routes.**
-Share scheduling, ownership and budget checks with spatial where they
-match. Keep endpoint admission, action anchors and extraction native.
+**Integrated against `a869f7a6`.** [Planar Flow](../site/guides/Pathing.md#planar-scheduling-rules)
+can continue the same reverse search for distinct starts. Each walker
+still needs the budget for a cold route. A spatial field finishes an
+inclusive cost layer. A planar route can stop at one settled state. Save
+its slot before extraction overwrites the settled order and resume its
+incoming edges first. A reader already inside the frontier pays for its
+own extraction. Restart if the known prefix and an upper bound on the
+remaining probes do not fit.
 
-- [Admit every start](#admit-before-filtering) before filtering a repeated
-  mismatch. Recheck on promotion or exact match. Resume the reached
-  start's incoming edges first. Protect frontier state from extraction
-  writes to settled slots and charge each reader for its own route.
-- [Charge both jump anchors](#charge-both-ends-of-a-side-view-jump).
-  Preserve action order, exact completion and rejection of stale tokens.
-  [Retire cancelled work](#cancel-a-publisher-with-another-start-waiting)
-  before workspace reset. Bound clearing and fallback at one credit.
+Admit each start before skipping a repeat mismatch. Recheck a match or
+promotion. Require the same graph, world and workspace. Keep ordinary
+pacing when the shared pin fills the pool. Use ordinary acquisition for
+regions and for identical starts. If the scheduler only discovers a
+different start after a build begins, reuse can start with a later build.
 
-**Exit.** Replay [flat and jump routes](#keep-planar-routes-independent)
-through public tickets, standalone steering and Navigator2D. Compare
-first motion, costs, committed poses, actions and arrival. Replay the
-258 admission cases, including raw edits and cancellation. Explain
-timing changes separately from invalid starts or incorrect paths.
+### What changed for planar walkers
+
+Repeat [the eight starts](#keep-planar-routes-independent) with public
+tickets and one node per frame. Compare the last delivery. Release each
+result promptly or allow a ninth slot to leave room for a pin.
+
+| Route | Baseline | Hold all eight in eight slots | Prompt release or spare slot |
+| --- | ---: | ---: | ---: |
+| Top-down flat | 425 | 279 | 237 |
+| Top-down jumps | 505 | 375 | 333 |
+| Side-view flat | 517 | 371 | 329 |
+| Side-view jumps | 467 | 337 | 295 |
+
+Flat searches settled 19 states instead of 92. Jump searches settled 17
+instead of 82. At 256 nodes, the first result stayed on frame 2. Holding
+all eight still took 72 frames. With room for the pin, endpoint candidates
+fell from 72 to 30 and the last result arrived on frame 30. Warm allocation
+fell by 17,304 B top-down and 19,992 B side-view in that case. The default
+world added 80 B on x64, plus 80 B once for distinct planar Flow starts.
+Identical starts kept their original wave allocations. In eight alternating
+Release launches on Windows x64 (ABBA BAAB, 60 measured waves per
+case per launch), median acquisition time fell 47–58% holding all
+eight, 58–71% with prompt release and 44–55% alternating identical
+and distinct orders in one world.
+
+One mixed timing run suggested a 5.2% cost on a lone top-down jump
+order at 256 nodes. Isolating X = 0 brought that back to 113.1 versus
+113.2 µs. Repeat X = 0 and 17 alone, eight identical starts at 17 and
+a lone A* with the same launch order, 261 rehearsal waves, 11 warmups
+in a fresh world and 200 measured waves. The near top-down jump at
+256 nodes went from 16.3 to 16.9 µs with tiering off and 11.4 to
+11.1 µs with default tiering. Treat that difference as inconclusive.
+Frame counts and cold and warm wave allocations matched.
+
+Repeat [the public journeys](#when-walkers-start) with both steering and
+steering-only Navigator2D, accepting every step or declining each first
+move. All 312 trips matched between hosts. A* timing, ungrouped routes,
+costs, poses and jump order held. Early and duplicate landings still
+failed. Measure from command through final late commit in .NET 10
+Release on Windows x64, CPU 2, tiering and concurrent GC off. Alternate
+builds in ABBA order with one warmup and six fresh worlds per launch.
+
+| Flow trip | First / median / last movement | Last arrival | Median Navigator2D cycles |
+| --- | --- | --- | ---: |
+| Top-down flat | 2 / 8 / 15 → 2 / 5 / 6 | 52 → 43 | −31.4% |
+| Side-view flat | 2 / 8 / 15 → 2 / 5 / 6 | 52 → 43 | −57.9% |
+| Top-down jumps | 20 / 73 / 151 → 20 / 63 / 131 | 177 → 157 | −9.6% |
+| Side-view jumps | 21 / 70 / 140 → 21 / 60 / 120 | 166 → 146 | −16.7% |
+| Top-down group 7 | 2 / 3 / 9 → 2 / 3 / 6 | 46 → 50 | −13.3% |
+
+**Keep the earlier starts.** Group 7 changed formation targets four
+times instead of three. At frame 35 the walker from X = 3 headed back
+from 17 toward 13. Refusing displacement for starts 4, 3, 2, 1 and 0
+through frames 7, 8, 9, 10 and 10 restored all individual arrival frames
+and final costs. Recheck the free-running group in M6. The repeated
+group trip still saved 10,744 B. The eight-origin Navigator2D trips
+used 32.0–53.7% fewer cycles.
+
+### What happens under pressure and cancellation
+
+- [Admission replay](#admit-before-filtering). Of 258 fixed-frame cases,
+  earlier decisions changed 16 outcomes around four raw edits, seven
+  map removals and five cancellations. All 168 phase-aligned comparisons
+  matched. The 336 budget and 560 region controls kept their outcomes.
+  The 288 [jump-anchor cases](#charge-both-ends-of-a-side-view-jump)
+  kept every surviving status. Twenty results beat disposal.
+- [Pool competition](#who-gets-the-last-lease). Counting the pin as
+  available during fan-out let the fourth order lose its lease to an
+  Immediate claim. Counting it as occupied preserved all 412 outcomes,
+  including the four-slot claim on frame 13. This check reserves no slots.
+- [Cancellation](#hand-off-an-unwanted-route). A single remembered
+  successor missed duplicates behind completed or cancelled tickets.
+  After a complete fan-out, inspect one remaining reader per operation.
+  Keep an exact duplicate's route. Otherwise yield at the next settlement
+  or skip unwanted extraction and publication. Across 1,200 original,
+  1,680 reordered and 270 double disposals, the last surviving reader
+  finished earlier in every case. No survivor changed route. The extra
+  controls include `17, 3, 17, 3`, `17, 3, 6, 8` and `17, 3, 8, 1`
+  with the last ticket cancelled before the second.
+- Charge final clearing to the last publisher. If cancellation interrupts
+  it or no build follows, use idle node credits while the workspace still
+  belongs to this search. Another owner pays for any remaining reset.
+  The 32 duplicate and cleanup controls matched the baseline.
 
 ## M5G — Give every waiting Navigator a fair turn
 
@@ -627,6 +709,8 @@ ordinary and tuned public hosts in the guides before adding any new API.
 **Harden the production changes from M5C–M5H.** Fix regressions here
 before handing off to R6. Recheck [how many walkers have moved](#how-much-of-the-crowd-has-moved)
 and [the reversed gate](#what-changed-after-the-first-start) after M5D–M5H.
+Replay [top-down group 7](#what-changed-for-planar-walkers) with the
+same commands. Compare formation retargets separately from first motion.
 Repeat [#070](benchmark-signal-hardening-backlog.md#trb-benchmark-070---identical-warm-spatial-flow-orders)
 and the [cache-disabled control](#what-each-phase-saved) with status logging.
 Repeat B1 and B5 against the pre-M5C commit
@@ -1523,8 +1607,9 @@ disposals still found the second ticket pending in that trial. In 180
 cases delivery beat a cancellation that had succeeded on the current
 build. Compare command timing separately from route correctness.
 
-Carry this **narrow handoff** into integration. Require a single
-identifiable, already admitted successor with a different start.
+This trial required a single identifiable, already admitted successor
+with a different start. [Integration](#what-happens-under-pressure-and-cancellation)
+also covers multiple survivors after a complete fan-out.
 If expanding, stop just after the next state settles, before its
 incoming edges. Skip unwanted extraction or publication. Keep serving
 an exact duplicate. Recheck graph version, raw world, key and workspace

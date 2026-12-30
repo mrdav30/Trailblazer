@@ -66,6 +66,7 @@ public class NavigationGuideRequest : IDisposable
     internal NavigationGuideLease? Guide { get; set; }
     internal NavigationFlowFieldLease? FlowField { get; set; }
     internal long SubmissionSequence { get; set; }
+    internal bool PlanarStartAdmitted { get; set; }
     internal bool InCohort { get; set; }
     internal NavigationGuideRequestFlavor Flavor { get; set; }
     internal bool DirectChecked { get; set; }

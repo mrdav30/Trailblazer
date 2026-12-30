@@ -399,26 +399,26 @@ certified.
 
 ## Scheduled Acquisition And Moving Origins
 
-Immediate acquisition remains the default. This partial host fragment assumes an
-initialized Navigator, a published query matching its current
-foot/profile/medium, and a host fixed-frame loop that advances the context
-before its Navigators:
+Immediate acquisition remains the default. This host fragment assumes an
+initialized Navigator and a published query matching its current foot,
+profile and medium. Configure the mode once and issue the order once.
 
 ```csharp
 navigator.Steering!.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
 navigator.ApplyGuidedTrekRequest(query);
-// On each fixed host frame:
+
+// Repeat this part once per fixed frame.
 context.Simulate();
 navigator.Simulate();
+// Resolve motion after preparing every actor.
 navigator.LateSimulate();
+context.LateSimulate(); // Once, after every actor has committed.
 ```
 
-Opting in does not choose a workload-appropriate budget. Configure
-`NavigationSchedulingSettings` through the context settings for the expected
-request burst, then measure both frame cost and time to usable guidance. The
-conservative defaults bound counted work; they are not a responsiveness target
-for a large crowd. Increasing request capacity alone does not increase the work
-allowed per frame.
+Measure the first, middle and last walker to **commit a step**. Check how
+much frame time remains when they move together. Tune
+`NavigationSchedulingSettings` for the expected burst. A larger queue
+alone leaves the work allowed per frame unchanged.
 
 For example, 64 grounded side-view actors restarted a two-cell A* route
 at 32 Hz. With room for all tickets, 64 operations and one endpoint

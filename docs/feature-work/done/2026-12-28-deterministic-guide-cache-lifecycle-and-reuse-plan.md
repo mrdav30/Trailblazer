@@ -5,7 +5,7 @@ and [the existing eviction policy](#c3--decide-what-earns-cache-space).
 On a miss, [search independently](#what-defeated-the-shortcuts) and
 [share identical storage](#what-the-memory-saved). [C6](#c6--verify-the-payoff-and-hand-off-to-r6)
 verified the journeys and fixed teardown. Measure
-[Multi-Origin acquisition](../2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
+[Multi-Origin acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
 before [repair after publication](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication).
 
 A worker already knows the way home through a gate. A second worker
@@ -900,7 +900,7 @@ execution across four launches of 12 rounds. The difference ranged
 from −0.5% to +0.9% (+0.5% pooled). Separating result transfer,
 sampling and disposal into three passes gave −0.2% overall. No
 consistent attribution to release. Recheck the identical wave in
-[M1](../2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m1--account-for-the-work-and-the-wait)
+[M1](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m1--account-for-the-work-and-the-wait)
 if the wait changes. Keep host polling separate from scheduler work.
 
 ### Leave a world safely
@@ -941,7 +941,7 @@ and republish the same identifiers with the gate closed. The held guide
 goes stale and the bypass still costs 20. Keep the first Immediate Flow
 stale response and the one-slot refusal in the comparison.
 
-Give [Multi-Origin M6](../2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
+Give [Multi-Origin M6](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
 the covering-first and endpoint controls above. Give
 [R6](../2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
 its best shared rebuild, including actual departure times on both sides

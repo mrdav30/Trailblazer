@@ -22,27 +22,10 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-[C6](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6)
-found that a thousand walkers can share one build and still queue for
-individual endpoint checks. Measure startup with
-[#066's Flow storage reuse](benchmark-signal-hardening-backlog.md#trb-benchmark-066---moving-flow-field-sort-arrays)
-in place.
-
-1. [Deterministic Multi-Origin Guide Acquisition](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md)
-   — Long queues deliver guides during discovery. Spatial Flow can reuse
-   each origin’s admission and continue one search across publications.
-   [M5F](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5f--continue-top-down-and-side-view-flow)
-   continues planar Flow across starts with independent routes. [M5G](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5g--give-every-waiting-navigator-a-fair-turn)
-   gives both steering modules and Navigators fair turns before admission
-   and keeps their tickets through temporary reader shortages.
-   [M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m5h--size-defaults-for-readers-and-reduce-sampling-storage)
-   sizes default worlds and resolves [#067](benchmark-signal-hardening-backlog.md#trb-benchmark-067---spatial-flow-sampling-scratch).
-   With [#195](issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker)
-   resolved, verify the integrated runtime and busy crowd frames in M6. Then resume R6.
-2. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
+1. [R6 — Repair after publication](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#r6--repair-a-popular-route-after-publication)
    — Use observed demand to compare repairing a popular route with the
-   best verified shared rebuild on the new graph.
-3. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
+   [shared rebuild on the new graph](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#shared-rebuild-after-publication).
+2. [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md)
    — Start with an arrival radius for rallies and a moving objective for
    pursuit. Evaluate optional distinct assignments for limited places,
    including how to report a full formation and reuse a released place.
@@ -64,7 +47,10 @@ in place.
 to evaluate [GF-Benchmark-018](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).
 [TRB-Benchmark-044](benchmark-signal-hardening-backlog.md#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
 attributed about 3% of the 64-actor ungrouped spatial frame to checking
-registration tickets. GridForge could return the exact registration with
+registration tickets. The [grouped M6 replay](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
+also found substantial work in group forces. Isolate that shared math
+under [#071](benchmark-signal-hardening-backlog.md#trb-benchmark-071---busy-crowd-frames)
+before changing query ownership. GridForge could return the exact registration with
 each hit. Navigator would still verify ownership and steering would still
 select eligible neighbors. Adopt only if complete frames improve without
 changing replay, stale-ticket rejection or warm allocations.
@@ -92,6 +78,12 @@ during simultaneous guided starts.
 [Scheduled crowd measurement](benchmark-signal-hardening-backlog.md#trb-benchmark-012---scheduled-crowd-bursts-need-first-motion-measurements).
 
 ## Recently Completed
+
+- [Deterministic Multi-Origin Guide Acquisition](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
+  - Scheduled Flow shares a search across compatible origins while
+    walkers can leave independently. [Size the reader pools](../site/guides/Pathing.md#sizing-a-crowd)
+    separately from the queue. The [benchmark backlog](benchmark-signal-hardening-backlog.md#active-signals)
+    tracks cold starts, crowded steering frames and warm orders.
 
 - [Deterministic Guide Cache Lifecycle and Reuse](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md)
   - Keep independent searches on a miss. Sharing identical map evidence

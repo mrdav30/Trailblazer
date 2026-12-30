@@ -92,6 +92,14 @@ the same starting poses, stable actor IDs, fixed step and obstacle layout.
    the wall. Separate overlap en route from spacing at arrival, then
    repeat with contact resolution. A reserved destination cannot prevent
    overlap on the way there.
+6. Compare [M6’s shared and distinct goals](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#recovery-and-spacing).
+   One Flow field per place delayed the last start from 44 to 1,143.
+   Try a shared approach with a short individual finish. On the
+   13-walker top-down group 7 replay, count occupied positions and
+   turnbacks after passing a slot. Both builds used six positions.
+   The walkers from X = 3 and 1 turned back from 17 toward 13 and 12.
+   Preserve early movement and check whether assigning places sooner
+   prevents those reversals.
 
 Keep pursuit and ordinary rallies on the simplest successful path. If
 the problem is blocked recovery, scheduling or collision cost, route the

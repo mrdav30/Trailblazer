@@ -149,6 +149,54 @@ public sealed class ScheduledSteeringAdmissionTests
     private static NavigationQueryLimits ShortRayLimits() =>
         PlanarSchedulingTestSettings.Create(rayIntervals: 3).QueryLimits;
 
+    [Theory]
+    [InlineData(PathAlgorithm.AStar)]
+    [InlineData(PathAlgorithm.FlowField)]
+    public void NearWalkerCanFinishWhileTheFartherOrderStillNeedsWork(PathAlgorithm algorithm)
+    {
+        using var context = CreateContext(algorithm, out var far,
+            scheduling: new NavigationSchedulingSettings(nodeStepLimit: 1, edgeStepLimit: 1, operationStepLimit: 1));
+        var near = far.WithStartState(far.End.Position - Vector3d.Right, TraversalMedium.Solid);
+        var leader = Agent(near);
+        var follower = Agent(far);
+        var first = new NavSteering(context);
+        var second = new NavSteering(context);
+        first.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        second.ConfigureAcquisitionMode(NavigationAcquisitionMode.Scheduled);
+        first.ApplyGuidedTrekRequest(near, leader, TraversalMedium.Solid);
+        second.ApplyGuidedTrekRequest(far, follower, TraversalMedium.Solid);
+
+        // Toll cells require graph travel. Each actor commits only its own checked step.
+        bool finishedWhileWaiting = false;
+        for (int frame = 0; frame < 256 && !second.IsAtDestination; frame++)
+        {
+            context.Simulate();
+            first.Simulate(leader, out _);
+            second.Simulate(follower, out _);
+            var earlyStep = first.SuggestDisplacement(Fixed64.Half);
+            var laterStep = second.SuggestDisplacement(Fixed64.Half);
+            leader.Position += earlyStep;
+            follower.Position += laterStep;
+            context.LateSimulate();
+
+            Assert.InRange(context.Guides.Scheduler.LastFrameOperationCount, 0, 1);
+            if (first.IsAtDestination && second.IsAwaitingGuidance)
+            {
+                Assert.Equal(near.End.Position, leader.Position);
+                Assert.Equal(far.Start.Position, follower.Position);
+                finishedWhileWaiting = true;
+            }
+        }
+
+        Assert.True(finishedWhileWaiting);
+        Assert.True(second.IsAtDestination);
+        Assert.Equal(far.End.Position, follower.Position);
+        first.StopMove();
+        second.StopMove();
+        Assert.Equal(0, context.Guides.Scheduler.RetainedRequestCount);
+        Assert.Equal(0, context.Guides.Scheduler.RetainedFlowProofBytes);
+    }
+
     [Fact]
     public void SmallerOrderFitsBesideASlowCollectorEvenWithAPausedHead()
     {

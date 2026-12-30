@@ -24,46 +24,46 @@ workloads, relevance to upcoming work and confidence in the signal.
 
 ### TRB-Benchmark-068 - Cold Flow crowd starts
 
-**High.** In the [1,000-walker M5C replay](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#how-much-of-the-crowd-has-moved)
-on Windows x64, .NET 10 Release, the first guided step moved from frame
-197 on `845b45b8` to 182. Starting near the opening gave one actor a
-step on 17 but left 999 waiting through 512. A covering field got 663
-moving by then. [M5D and M5E](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-still-delays-a-crowd)
-cut the last start from 1,193 to 739 with 512 MiB active headroom,
-but the second still waited until 662. At 96 MiB this wave falls back.
-[M5H](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#starting-and-moving-together)
-moved the second near-first walker on 170 with the default queue.
-At frame 512, 257 had moved with 128 readers and all 1,000 with 1,008
-readers and 96 MiB. In M6 verify both orders across the integrated
-competition and recovery cases. Separate first-pass admission from the
-next promotion. Preserve early transfer and capacity outcomes.
+**High.** Repeat the [M6 wide gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#start-the-second-walker-too)
+on Windows x64, .NET 10 Release. With 1,000 near-first orders, 1,008
+readers and 96 MiB, 65 tickets moved the first two walkers on 16 and
+170. At 1,008 tickets it was 17 and 320. At 64 operations and eight
+candidates, the latter waited until 695. A short queue helps, but 170
+frames still costs over five seconds at 32 Hz. The previous
+[512 MiB control](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-still-delays-a-crowd)
+also showed that more headroom alone cannot solve endpoint pacing.
+
+Separate discovery and endpoint checks from the 1,715 expansions and
+39,024 edges to reach the first distant origin. Compare both orders,
+fixed frame percentiles and the number actually moving by 64 and 512.
+Preserve early transfer, per-order budgets and competition outcomes.
 
 ### TRB-Benchmark-071 - Busy crowd frames
 
-**High.** Replay the [M5H reversed gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#busy-frames-at-the-gate)
-on Windows x64, .NET 10 Release. Against `b5ed8c37` all 64 walkers
-started hundreds of frames earlier and the trip used fewer cycles.
-Frame p99 rose from 3.96 to 11.08 million cycles for A* and 2.91 to
-9.53 million for Flow. Removing group 7 gave 9.98 and 4.69 million,
-but changed the routes. At 128 grouped walkers the world step used
-under 1% of the cycles in the sampled p99 frames. In M6 replay matched
-positions and active counts. Separate acquisition, occupancy scans,
-avoidance and approach corrections. Preserve early starts, clearance
-and replay order. Check contact cost separately with physics enabled.
+**High.** On the [M6 gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes),
+new defaults finish sooner and use fewer cycles than old defaults.
+At equal capacity and 96 operations / 32 candidates, 64 grouped Flow
+walkers started by 32 versus 174 but cost 6.5% more total cycles.
+At 64 / 16 they cost 2.1% more. We accepted both costs for earlier
+movement. Zero weights saved 33% at that pacing.
+With at least three quarters moving, the scan alone took a median 0.94 ms
+for 64 and 3.15 ms for 128 in the instrumented runs. Compare A*
+separately. The world step still accounted for nearly half its 64-walker
+p99 frame by cycles.
 
-### TRB-Benchmark-069 - Late arrivals after earlier reacquisition
-
-**Medium.** In [M5C’s reversed gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-changed-after-the-first-start)
-on Windows x64, .NET 10 Release, all 128 started two frames sooner
-than `845b45b8`. Serving the next 69 requests earlier changed dodges.
-The last arrival moved from 757 to 782 and frame allocations grew
-1,408 B. Eleven other crowds finished earlier. Recheck in M6 after
-search reuse and retry ordering. Align by first step, trace actors
-97 and 31 and compare the full distribution before changing policy.
+In a discarded second calculation for 128 Flow walkers, omitting
+the group sum including peer direction cut the median from 3,230 to
+1,592 µs. Omitting registration checks alone gave 2,570 µs. First
+isolate separation math in [LocalSteering.Add](../../src/Trailblazer/Navigation/Steering/LocalSteering.cs)
+from direction and center accumulation. Compare spatial and top-down
+frames before pursuing [registration-aware queries](feature-work-overview.md#deferred--evidence-gated).
+Preserve fixed-point rounding, heading, neighbor order, spacing,
+registration identity and early movement. Repeat the free-running
+trips and the separate Gravitas control.
 
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
 
-**Low.** Compared with `9bc2d3cd`, [M5E](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-each-phase-saved)
+**Low.** Compared with `9bc2d3cd`, [M5E](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-each-phase-saved)
 used 1.52% more median thread cycles for 64 warm readers and 1.56%
 more for 1,000. Transfer frames and allocations matched. Windows x64,
 .NET 10 Release, logical CPU 2, tiering and concurrent GC off.
@@ -78,18 +78,32 @@ Passing the descriptor by readonly reference gave no consistent gain.
 Skipping the opening check on fresh followers changed Immediate
 admission in 204 of 2,040 competition cases and shifted 33 turnover
 timings without a reliable speedup. Keep the guard and accept the
-measured cost through M6. In M6 isolate admission, checkout and release on an idle host. Preserve
-the live capacity check when testing reuse of constant byte bounds.
+measured cost. [M6](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
+found 1.203 → 1.230 and 18.874 → 19.037 million median cycles.
+Individual pairs changed sign. With phase clocks all four pairs
+cost more, mostly inside the world step. Next isolate retained-byte
+calculation from live capacity reads on matched warm checkouts. Keep
+admission, timings and disposal checks in the competition replay.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
 
+### TRB-Benchmark-069 - Late arrivals after earlier reacquisition
+
+**Resolved 2026-12-30 (medium).** [M5C’s reversed gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-changed-after-the-first-start)
+delayed the last of 128 walkers from 757 to 782 and added 1,408 B.
+[After integration](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#recovery-and-spacing)
+the last arrived on 391, median 243 versus 653. Allocations across the first
+trip fell from 543,024 to 337,416 B. Eighteen individuals still took
+longer. Reopen if the tail grows on the same reversed orders.
+Compare moving steps for actors 31 and 97 before changing policy.
+
 ### TRB-Benchmark-067 - Spatial Flow sampling scratch
 
-**Resolved 2026-12-30 (medium).** [M5B’s prototype](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#size-for-simultaneous-readers)
+**Resolved 2026-12-30 (medium).** [M5B’s prototype](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#size-for-simultaneous-readers)
 saved 6,749,376 B from 55,956,712 B at setup on `076e3d9c`. On
-`b5ed8c37`, the [same 1,300-reader wave](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#sampling-and-lifetime)
+`b5ed8c37`, the [same 1,300-reader wave](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#sampling-and-lifetime)
 went from 55,957,360 to 49,206,832 B. The last transfer stayed on
 frame 30. Warmed sampling, collection frames and reacquisition allocated
 0 B. Each new graph checkout costs 8 B more once.

@@ -41,7 +41,7 @@ It alternated `Pending` and `CapacityExceeded` 600 times without starting
 Flow. The exact Immediate Flow order succeeded (9,895 expansions, 232,278
 edge checks). Even priming that field did not unblock the direct check.
 
-Use the [100 × 100 wall](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m1-measurements)
+Use the [100 × 100 wall](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m1-measurements)
 with unit Solid cells at (x + 1, 1, z + 1) in a grid starting at (−1, −1, −1).
 For x and z from 0 through 99 omit x = 50 below z = 95. Walk from (2, 2)
 to (98, 50) in XZ, radius ¼, height 1, no transitions or tolls. Use one
@@ -53,7 +53,7 @@ GridForge exhausted even 10,000 candidate addresses. At 20,000 it used
 
 For a shorter regression, use a 22 × 12 floor with wall X = 10 open
 only at Z = 5. Travel from (1, 2) to (16, 5) in XZ with the
-[gate profile](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-changed-after-the-first-start),
+[gate profile](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-changed-after-the-first-start),
 4,096 nodes and 128 ray addresses and intervals. The trace needs 216
 candidates and 44 intervals. At 128 a warm Flow walker still alternated
 for all 24 frames. At 256 it moved on frame 3.

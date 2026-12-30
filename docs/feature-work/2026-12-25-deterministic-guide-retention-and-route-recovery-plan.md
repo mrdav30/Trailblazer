@@ -1,9 +1,9 @@
 # Deterministic Guide Retention and Route Recovery
 
-**[R5 complete](#r5--verify-the-whole-journey-and-cost).**
+**Next up is [R6](#r6--repair-a-popular-route-after-publication).**
 [Cache verification](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c6--verify-the-payoff-and-hand-off-to-r6)
-is complete. Measure [shared rebuilding](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
-before [R6](#r6--repair-a-popular-route-after-publication).
+and [shared rebuilding](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#shared-rebuild-after-publication)
+are complete.
 This plan takes over
 [TRB-Benchmark-050](benchmark-signal-hardening-backlog.md#trb-benchmark-050---spatial-crowd-reacquisition).
 
@@ -1060,9 +1060,14 @@ Leave this pacing choice with the host.
 
 ## R6 — Repair a popular route after publication
 
-First run [Multi-Origin M6](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd).
-Use its best verified shared rebuild for callers on both sides of the
-blocker. A hundred duplicate searches would overstate the savings.
+Start from [M6’s shared rebuild](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#shared-rebuild-after-publication).
+After closing the gate all 64 old exact leases were stale, but 32 actors
+could walk directly. Scheduled Flow rebuilt once for the rest. Those
+walkers moved on frames 12–13. Direct walkers queued until 13–14.
+Compare repair with that single 127-expansion rebuild and with the
+32 separate A* builds. Record the wait for direct movers separately.
+Keep the distant edit and regional destinations as controls. A regional
+order can lose its evidence even when an exact order stays valid.
 Replay [the cache controls](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#after-publication)
 with exact and regional orders. Include the first stale response,
 endpoint work, held charges and the first frame each walker can leave.

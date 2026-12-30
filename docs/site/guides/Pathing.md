@@ -670,6 +670,14 @@ For large or transition-heavy searches, Flow checks that the whole wave
 could fit before reusing a search. If it cannot, more searches may run
 even when the finished guides look small.
 
+For example, 1,000 walkers approached one opening in a wall on
+a 44 × 40 floor at 32 Hz, with local forces off. The walker nearest the
+opening went first. With the defaults, one walker moved on frame 16,
+257 had moved by frame 512 and the last started on 1,372. With the
+settings below, the first still moved on 16 and everyone had moved by
+300. The queue stayed at 65. Try sending a distant walker first too and budget
+for the extra walkers steering together.
+
 <details>
 <summary>Example showing how to size a world for 1,000 readers</summary>
 

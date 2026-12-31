@@ -25,14 +25,12 @@ internal sealed class NavigationSurfaceComponentBuildWork
     private readonly int[] _queue;
     private NavigationPagedSequence<NavigationCellAddress>.Builder? _memberBuilder;
     private NavigationSurfaceComponent? _sealingComponent;
-    private NavigationPagedSequence<NavigationCellAddress>.Enumerator _sealingMembers;
     private NavigationSurfaceComponentIndex _result = NavigationSurfaceComponentIndex.Empty;
     private NavigationSurfaceEdgeEnumerator _outgoing;
     private NavigationIncomingSurfaceEdgeEnumerator _incoming;
     private EndpointEnumerator _volumeSeams;
     private int _queueRead;
     private int _queueWrite;
-    private int _memberCount;
     private NavigationCellAddress _representative;
     private bool _componentActive;
     private bool _nodeActive;
@@ -57,8 +55,6 @@ internal sealed class NavigationSurfaceComponentBuildWork
     private int _newComponentPayloadPages;
     private bool _ownsResultRoot;
     private bool _sealingRecordAdded;
-    private bool _hasPendingSealingMember;
-    private NavigationCellAddress _pendingSealingMember;
 
     internal NavigationSurfaceComponentBuildWork(
         NavigationWorldGraph graph,
@@ -152,8 +148,7 @@ internal sealed class NavigationSurfaceComponentBuildWork
                     return false;
                 NavigationCellAddress currentAddress = _roots[_queue[_queueRead++]];
                 _memberBuilder!.Append(currentAddress);
-                _memberCount++;
-                if (_memberCount == 1 || currentAddress.CompareTo(_representative) < 0)
+                if (_queueRead == 1 || currentAddress.CompareTo(_representative) < 0)
                     _representative = currentAddress;
                 bool found = _graph.TryGetNodeRef(currentAddress, out NavigationNodeRef current);
                 System.Diagnostics.Debug.Assert(found);
@@ -253,14 +248,13 @@ internal sealed class NavigationSurfaceComponentBuildWork
                 // A split can reuse the old representative for its first fragment.
                 // Only the previous snapshot can identify unaffected roots.
                 if ((_remainingMedia[root] & NavigationCell.ToMedia(_medium)) == 0
-                    || (_previousGraph.SurfaceComponents.TryGet(address, _medium, out var prior)
-                        && !_affectedKeys.Contains(prior.Key)))
+                    || (_previousGraph.SurfaceComponents.TryGetMembership(address, _medium, out var prior)
+                        && !_affectedKeys.Contains(prior)))
                 {
                     continue;
                 }
                 _queueRead = 0;
                 _queueWrite = 0;
-                _memberCount = 0;
                 _memberBuilder = new NavigationPagedSequence<NavigationCellAddress>.Builder(
                     NavigationCellAddressBytes);
                 _certified = true;
@@ -443,9 +437,10 @@ internal sealed class NavigationSurfaceComponentBuildWork
             _graph.GraphVersion,
             sequence,
             _certified);
-        _sealingMembers = sequence.GetEnumerator();
+        // The queue still holds every member in the order appended to the
+        // sequence. Rewind it for sealing, including across budget yields.
+        _queueRead = 0;
         _sealingRecordAdded = false;
-        _hasPendingSealingMember = false;
         _newComponentPayloadBytes = checked(
             _newComponentPayloadBytes + _sealingComponent.RetainedBytes);
         _newComponentPayloadPages = checked(
@@ -464,33 +459,74 @@ internal sealed class NavigationSurfaceComponentBuildWork
             RecordPersistentCopies(copiedPersistentNodes);
             _sealingRecordAdded = true;
         }
-        while (_hasPendingSealingMember || _sealingMembers.MoveNext())
-        {
-            if (!_hasPendingSealingMember)
-            {
-                _pendingSealingMember = _sealingMembers.Current;
-                _hasPendingSealingMember = true;
-            }
-            if (!meter.TryConsumeDependencyEntries(1))
-                return false;
-            if (!_previousGraph.SurfaceComponents.TryGet(_pendingSealingMember, _medium, out var previous)
-                || !previous.Key.Equals(_sealingComponent!.Key))
-            {
-                _result = _result.AddMembership(
-                    _pendingSealingMember,
-                    _sealingComponent!.Key,
-                    out int copiedPersistentNodes);
-                RecordPersistentCopies(copiedPersistentNodes);
-            }
-            _hasPendingSealingMember = false;
-        }
+        if (!AdvanceMemberships(meter))
+            return false;
         _sealingComponent = null;
         _componentActive = false;
         _nodeActive = false;
         _queueRead = 0;
         _queueWrite = 0;
-        _memberCount = 0;
         return true;
+    }
+
+    private bool AdvanceMemberships(MaintenanceWorkMeter meter)
+    {
+        // Keep edits local to this slice. At every yield the candidate owns
+        // immutable roots and the retained ledger includes every copied path.
+        PersistentVoxelIndexMap<NavigationSurfaceComponentKey>.ValueEditor? edits = null;
+        NavigationCellAddress? first = null;
+        var key = _sealingComponent!.Key;
+        while (_queueRead < _queueWrite && meter.TryConsumeDependencyEntries(1))
+        {
+            var address = _roots[_queue[_queueRead++]];
+            bool existing = _previousGraph.SurfaceComponents.TryGetMembership(address, _medium, out var previous);
+            if (existing && previous.Equals(key))
+                continue;
+
+            // An insertion can rebalance the tree, invalidating the editor's
+            // correspondence with its source. Finish before changing shape or map.
+            if (first is { } pending && (!existing || address.MapId != pending.MapId))
+                Flush(pending);
+            if (!existing)
+                SetSingle(address);
+            else if (first is { } start)
+            {
+                if (edits == null)
+                {
+                    edits = _result.EditMemberships(start.MapId, _medium);
+                    edits.Replace(start.Index, key);
+                }
+                edits.Replace(address.Index, key);
+            }
+            else
+            {
+                // Wait for a second change. A lone replacement or a single
+                // dependency credit should not allocate an editor.
+                first = address;
+            }
+        }
+        if (first is { } last)
+            Flush(last);
+        return _queueRead == _queueWrite;
+
+        void SetSingle(NavigationCellAddress address)
+        {
+            _result = _result.AddMembership(address, key, out int copied);
+            RecordPersistentCopies(copied);
+        }
+
+        void Flush(NavigationCellAddress start)
+        {
+            first = null;
+            if (edits == null)
+            {
+                SetSingle(start);
+                return;
+            }
+            _result = _result.ReplaceMemberships(start.MapId, _medium, edits, out int copied);
+            RecordPersistentCopies(copied);
+            edits = null;
+        }
     }
 
     private static long GetArrayBytes(int count, int elementBytes) => count == 0

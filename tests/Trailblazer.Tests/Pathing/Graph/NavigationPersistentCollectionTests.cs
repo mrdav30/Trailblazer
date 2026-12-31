@@ -11,6 +11,39 @@ namespace Trailblazer.Tests.Pathing.Graph;
 public sealed class NavigationPersistentCollectionTests
 {
     [Fact]
+    public void VoxelValueEdits_ShouldCopySharedAncestorsOncePerSnapshot()
+    {
+        VoxelIndex left = new(-1, 0, 0);
+        VoxelIndex right = new(1, 0, 0);
+        var source = PersistentVoxelIndexMap<int>.Empty.Set(default, 0).Set(left, 1).Set(right, 2);
+        var edits = new PersistentVoxelIndexMap<int>.ValueEditor(source);
+        edits.Replace(left, 10);
+        edits.Replace(right, 20);
+        var first = edits.Snapshot(out int copies);
+        copies.Should().Be(3, "the two paths share the root");
+
+        edits.Replace(left, 11);
+        var second = edits.Snapshot(out copies);
+        copies.Should().Be(2, "the first snapshot now owns both paths");
+        AssertValues(source, 1, 2);
+        AssertValues(first, 10, 20);
+        AssertValues(second, 11, 20);
+        second.RetainedBytes.Should().Be(source.RetainedBytes);
+
+        Action insert = () => edits.Replace(new VoxelIndex(2, 0, 0), 3);
+        insert.Should().Throw<InvalidOperationException>();
+
+        void AssertValues(PersistentVoxelIndexMap<int> map, int firstValue, int lastValue)
+        {
+            map.Count.Should().Be(3);
+            map.TryGetValue(left, out int a).Should().BeTrue();
+            map.TryGetValue(right, out int b).Should().BeTrue();
+            a.Should().Be(firstValue);
+            b.Should().Be(lastValue);
+        }
+    }
+
+    [Fact]
     public void MediumSlots_ShouldKeepIndependentExactValuesAndReportMissingSlots()
     {
         NavigationMediumSlots<string> empty = default;

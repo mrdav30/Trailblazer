@@ -419,6 +419,106 @@ public sealed class NavigationSurfaceComponentTests
     }
 
     [Fact]
+    public void SplitThenRemoveRepresentative_ShouldKeepEveryHeldGenerationIntactAcrossYields()
+    {
+        // Five dependency credits force each fragment to seal across multiple frames.
+        using var context = TrailblazerWorldContext.CreateOwned(
+            settings: TrailblazerTimingBoundaryTests.PublicationSettings());
+        var configuration = new GridConfiguration(Vector3d.Zero, new Vector3d(64, 0, 0));
+        context.World.TryAddGrid(configuration, out _).Should().BeTrue();
+        configuration.TryNormalize(out var binding).Should().BeTrue();
+        var builder = new NavigationMapBuilder("map", binding);
+        for (int x = 0; x <= 64; x++)
+            builder.AddCell(Address(x).Index, SolidCell);
+        AdmitMaps(context, builder.Build());
+
+        using var original = context.Pathing.TryAcquireNavigationGraph()!;
+        Suppress(32, sequence: 2, original.Graph, priorRightStart: 0);
+        using var split = context.Pathing.TryAcquireNavigationGraph()!;
+        Suppress(33, sequence: 3, split.Graph, priorRightStart: 33);
+        AssertRows(original.Graph, rightStart: 0);
+        AssertRows(split.Graph, rightStart: 33);
+        AssertRows(context.Pathing.NavigationGraphStore.Current, rightStart: 34);
+
+        void Suppress(int x, long sequence, NavigationWorldGraph prior, int priorRightStart)
+        {
+            var delta = new NavigationMapOverlayDelta("map", new[]
+            {
+                NavigationCellOverlayOperation.Suppress(Address(x).Index)
+            });
+            var operation = new NavigationOverlayCommitOperation(
+                new PreparedNavigationOverlay(new NavigationOverlayTransaction(new[] { delta })),
+                sequence, context.FrameCount + 1);
+            context.Pathing.Admit(operation).Should().BeTrue();
+            int frames = 0;
+            while (frames < 512 && operation.Receipt.Status == NavigationOperationStatus.Pending)
+            {
+                context.Simulate();
+                context.LateSimulate();
+                frames++;
+                AssertRows(prior, priorRightStart);
+            }
+            operation.Receipt.Status.Should().Be(NavigationOperationStatus.Applied);
+            frames.Should().BeGreaterThan(1);
+        }
+
+        static NavigationCellAddress Address(int x) => new("map", new VoxelIndex(x, 0, 0));
+
+        static void AssertRows(NavigationWorldGraph graph, int rightStart)
+        {
+            for (int x = 0; x <= 64; x++)
+            {
+                bool found = graph.TryGetSurfaceComponent(Address(x), TraversalMedium.Solid, out var key, out _);
+                found.Should().Be(x < 32 || x >= rightStart);
+                if (found)
+                    key.Representative.Should().Be(Address(x < 32 ? 0 : rightStart));
+            }
+        }
+    }
+
+    [Fact]
+    public void ReassignmentAcrossASeam_ShouldKeepInsertedAndReplacedRows()
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var left = new GridConfiguration(Vector3d.Zero, new Vector3d(4, 0, 0));
+        var right = new GridConfiguration(new Vector3d(5, 0, 0), new Vector3d(7, 0, 0));
+        context.World.TryAddGrid(left, out _).Should().BeTrue();
+        context.World.TryAddGrid(right, out _).Should().BeTrue();
+        var first = new NavigationMapBuilder("a", left);
+        var second = new NavigationMapBuilder("b", right);
+        for (int x = 0; x < 3; x++)
+        {
+            first.AddCell(new VoxelIndex(x, 0, 0), SolidCell);
+            second.AddCell(new VoxelIndex(x, 0, 0), SolidCell);
+        }
+        first.AddCell(new VoxelIndex(4, 0, 0), SolidCell);
+        AdmitMaps(context, first.Build(), second.Build());
+
+        // Reassign a:1 and a:2, insert the bridge at a:3, then continue onto b.
+        var delta = new NavigationMapOverlayDelta("a", new[]
+        {
+            NavigationCellOverlayOperation.Suppress(default),
+            NavigationCellOverlayOperation.Set(new VoxelIndex(3, 0, 0), SolidCell)
+        });
+        var operation = new NavigationOverlayCommitOperation(
+            new PreparedNavigationOverlay(new NavigationOverlayTransaction(new[] { delta })),
+            3, context.FrameCount + 1);
+        context.Pathing.Admit(operation).Should().BeTrue();
+        SimulateUntilTerminal(context, operation.Receipt);
+        using var lease = context.Pathing.TryAcquireNavigationGraph()!;
+        var expected = new NavigationCellAddress("a", new VoxelIndex(1, 0, 0));
+        for (int x = 1; x <= 7; x++)
+        {
+            var address = x < 5
+                ? new NavigationCellAddress("a", new VoxelIndex(x, 0, 0))
+                : new NavigationCellAddress("b", new VoxelIndex(x - 5, 0, 0));
+            lease.Graph.TryGetSurfaceComponent(address, TraversalMedium.Solid, out var key, out _)
+                .Should().BeTrue();
+            key.Representative.Should().Be(expected);
+        }
+    }
+
+    [Fact]
     public void MultiFrameSplit_ShouldCloseOnlyAffectedExactComponentUntilAtomicPublication()
     {
         using TrailblazerWorldContext context = TrailblazerWorldContext.CreateOwned(

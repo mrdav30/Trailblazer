@@ -11,7 +11,7 @@ using GridForge.Spatial;
 namespace Trailblazer.Pathing;
 
 /// <summary>Stores topology-local address values in an immutable balanced tree.</summary>
-internal sealed class PersistentVoxelIndexMap<T>
+internal sealed partial class PersistentVoxelIndexMap<T>
 {
     private readonly Node? _root;
 
@@ -370,9 +370,10 @@ internal sealed class PersistentVoxelIndexMap<T>
         }
 
         internal VoxelIndex Key { get; }
-        internal T Value { get; }
-        internal Node? Left { get; }
-        internal Node? Right { get; }
+        // Only the value editor writes these, and only on its private copies.
+        internal T Value;
+        internal Node? Left;
+        internal Node? Right;
         internal int Height { get; }
         internal int Count { get; }
     }

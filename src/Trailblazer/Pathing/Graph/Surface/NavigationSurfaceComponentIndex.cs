@@ -87,21 +87,22 @@ internal sealed class NavigationSurfaceComponentIndex
         TraversalMedium medium,
         out NavigationSurfaceComponent component)
     {
-        if (!NavigationCell.IsKnownMedium(medium))
-        {
-            component = null!;
-            return false;
-        }
-        _membership.TryGet(medium, out var membership);
-        if (membership.TryGetValue(
-                address.MapId,
-                out PersistentVoxelIndexMap<NavigationSurfaceComponentKey> membershipMap)
-            && membershipMap.TryGetValue(address.Index, out NavigationSurfaceComponentKey key)
-            && TryGet(key, out component))
-        {
-            return true;
-        }
+        if (TryGetMembership(address, medium, out var key))
+            return TryGet(key, out component);
         component = null!;
+        return false;
+    }
+
+    internal bool TryGetMembership(
+        NavigationCellAddress address, TraversalMedium medium, out NavigationSurfaceComponentKey key)
+    {
+        if (NavigationCell.IsKnownMedium(medium))
+        {
+            _membership.TryGet(medium, out var membership);
+            if (membership.TryGetValue(address.MapId, out var map))
+                return map.TryGetValue(address.Index, out key);
+        }
+        key = default;
         return false;
     }
 
@@ -175,7 +176,6 @@ internal sealed class NavigationSurfaceComponentIndex
         NavigationSurfaceComponentKey key,
         out int copiedPersistentNodes)
     {
-        copiedPersistentNodes = 0;
         _membership.TryGet(key.Medium, out var membership);
         bool hadMembershipMap = membership.TryGetValue(
             address.MapId,
@@ -185,14 +185,43 @@ internal sealed class NavigationSurfaceComponentIndex
             - (hadMembershipMap ? membershipMap.RetainedBytes : 0L);
         int membershipMapPages = _membershipMapPages
             - (hadMembershipMap ? membershipMap.PersistentNodeCount : 0);
-        membershipMap = membershipMap.Set(address.Index, key, out int copied);
-        copiedPersistentNodes = checked(copiedPersistentNodes + copied);
+        membershipMap = membershipMap.Set(address.Index, key, out copiedPersistentNodes);
         membershipMapBytes = checked(membershipMapBytes + membershipMap.RetainedBytes);
         membershipMapPages = checked(membershipMapPages + membershipMap.PersistentNodeCount);
-        membership = membership.Set(address.MapId, membershipMap, out copied);
+        return WithMembershipMap(membership, address.MapId, key.Medium, membershipMap,
+            membershipMapBytes, membershipMapPages, ref copiedPersistentNodes);
+    }
+
+    internal PersistentVoxelIndexMap<NavigationSurfaceComponentKey>.ValueEditor EditMemberships(
+        string mapId, TraversalMedium medium)
+    {
+        _membership.TryGet(medium, out var membership);
+        bool found = membership.TryGetValue(mapId, out var map);
+        System.Diagnostics.Debug.Assert(found);
+        return new(map);
+    }
+
+    internal NavigationSurfaceComponentIndex ReplaceMemberships(
+        string mapId, TraversalMedium medium,
+        PersistentVoxelIndexMap<NavigationSurfaceComponentKey>.ValueEditor edits,
+        out int copiedPersistentNodes)
+    {
+        // Reassigning existing addresses preserves both size and tree shape.
+        var map = edits.Snapshot(out copiedPersistentNodes);
+        _membership.TryGet(medium, out var membership);
+        return WithMembershipMap(membership, mapId, medium, map,
+            _membershipMapBytes, _membershipMapPages, ref copiedPersistentNodes);
+    }
+
+    private NavigationSurfaceComponentIndex WithMembershipMap(
+        PersistentStringMap<PersistentVoxelIndexMap<NavigationSurfaceComponentKey>> membership,
+        string mapId, TraversalMedium medium, PersistentVoxelIndexMap<NavigationSurfaceComponentKey> map,
+        long membershipMapBytes, int membershipMapPages, ref int copiedPersistentNodes)
+    {
+        membership = membership.Set(mapId, map, out int copied);
         copiedPersistentNodes = checked(copiedPersistentNodes + copied);
         return new NavigationSurfaceComponentIndex(
-            _membership.Set(key.Medium, membership),
+            _membership.Set(medium, membership),
             _components,
             membershipMapBytes,
             _componentMapBytes,

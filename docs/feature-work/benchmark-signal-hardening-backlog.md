@@ -22,20 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-075 - Reassigning large components after a split
-
-**Medium.** On the [#074 publication replay](done/benchmark-signal-evidence.md#trb-benchmark-074---publishing-one-cell-on-a-large-solid-floor)
-with Windows x64 .NET 10 Release, sealing the new memberships still
-allocated 1,004,544 B after closing the only door and 2,111,632 B
-after removing the representative. The same 44 × 44 closure with
-another door open needed 288 B for sealing. At 88 × 88, removing
-the representative allocated 10,476,880 B over the whole edit.
-
-Compare updating changed rows together with the current path copies.
-Keep the ordinary gate as a control. Preserve canonical keys, bounded
-scratch, exact work charges, held snapshots and atomic publication.
-Measure peak frame time as well as total bytes.
-
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
 
 **Low.** Compared with `9bc2d3cd`, [M5E](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-each-phase-saved)
@@ -63,6 +49,15 @@ admission, timings and disposal checks in the competition replay.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-075 - Reassigning large components after a split
+
+**Resolved 2026-12-31 (medium).** Copy shared tree paths once per
+batch of replacement keys. On the [44 × 44 replay](done/benchmark-signal-evidence.md#trb-benchmark-075---reassigning-large-components-after-a-split),
+the split fell from 1,164,368 to 242,144 B and removing the
+representative from 2,271,320 to 326,752 B. Both still took four
+frames. Reopen if frequent map changes or small work allowances
+make repeated path copies dominate publication again.
 
 ### TRB-Benchmark-073 - Separate periodic checks from Flow guide sampling
 

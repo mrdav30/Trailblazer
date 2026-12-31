@@ -4,6 +4,67 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-075 - Reassigning large components after a split
+
+Closing the only door gives one fragment a new representative.
+Removing the representative of a connected floor changes every
+surviving key. Each replacement used to copy its entire path through
+the voxel tree, including ancestors just copied for nearby cells.
+
+Reuse the traversal queue in member order. Charge each member even
+when its key survives. On the second replacement in a map, start
+copying only the nodes still shared with the source tree. Finish
+the batch before inserting a new key, switching maps, ending the
+component or yielding. A single replacement uses the ordinary write.
+No mutable editor survives the slice. Fewer copied nodes can let a
+candidate fit under a previously binding snapshot limit. Keep all
+peers on the same build.
+
+#### Allocation and frame cost
+
+Compare `bba19456` with #075 using its pinned siblings on Windows
+x64, .NET 10 Release. Repeat the [#074 publication replay](#replay-the-publication)
+with the same command, timing boundaries and CPU settings. The table
+shows medians of 12 warm edits per build with the old field released.
+At 88 × 88 skip the initial field and run seven rounds of `close,split,root`
+in reversed launch order. Frame counts matched throughout.
+
+| Floor and edit | Frames | Total allocated B | Peak frame ms | Total cycles saved |
+| --- | ---: | ---: | ---: | ---: |
+| 12 × 12 split | 1 | 81,168 → 38,616 | 0.265 → 0.261 | 1.2% |
+| 44 × 44 close one of two doors | 4 | 159,888 → 159,816 | 3.70 → 3.70 | 0.1% |
+| 44 × 44 split | 4 | 1,164,368 → 242,144 | 4.26 → 3.75 | 9.9% |
+| 44 × 44 remove representative | 4 | 2,271,320 → 326,752 | 4.59 → 3.79 | 16.6% |
+| 88 × 88 split | 23 | 5,431,848 → 912,096 | 6.78 → 6.66 | 6.1% |
+| 88 × 88 remove representative | 24 | 10,476,880 → 1,252,336 | 7.91 → 6.82 | 19.8% |
+
+Separate counters around `AdvanceSealComponent` on the 44 × 44 floor
+showed 1,004,544 → 82,392 B for the split and 2,111,632 → 167,136 B
+for representative removal. The ordinary closure stayed at 288 B.
+Rewinding the queue removed another 72 B from the work object.
+Holding the old lease across the split gave the same bytes and
+saved 4.6% of cycles.
+
+With tiering on and unrestricted affinity, ten warm splits saved
+6.6% of cycles. First-use peak time went from 25.90 to 26.73 ms in
+two launches per build, then 24.88 to 24.67 ms across 12 fresh
+launches each. Ordinary closure at 88 × 88 moved from −0.6% to
++1.5% cycles between runs. Neither control showed a consistent change.
+
+#### Work limits and reader safety
+
+- Hold the 44 × 44 field. Use the #074 sliced limits with five or
+  64 dependency entries per frame and area limits of 1, 2, 1, 2.
+  Wait for spatial coverage before the initial query. At five credits
+  the split took 827 frames and 1,164,752 → 735,768 B. At 64 it took
+  127 frames and 1,164,624 → 369,384 B. Shorter batches copy more paths.
+- All 718 #074 frame records matched. Repeat the 16 edits at size 12
+  with `MaintenanceWorkBudget(1, 4, 1, 3, 8, 2, 8, 8)` and the same
+  reduced area limits. All 19,022 records matched across dense and
+  sparse rectangles and both hex orientations, including work debits,
+  member order, held snapshots and publication. The 80 Scheduled
+  Flow controls also matched in results, delivery, work and storage.
+
 ### TRB-Benchmark-074 - Publishing one cell on a large Solid floor
 
 A closed gate can leave a floor connected. Rebuilding the component

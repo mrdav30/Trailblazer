@@ -19,10 +19,10 @@ internal sealed class NavigationSurfaceComponentBuildWork
     private readonly NavigationWorldGraph _previousGraph;
     private readonly NavigationSurfaceComponentKeySet _affectedKeys;
     private readonly NavigationCellAddressSet _seedAddresses;
-    private readonly NavigationAddressStampSet _visited;
-    private readonly NavigationAddressStampSet _domain;
-    private readonly NavigationCellAddress[] _queue;
-    private readonly NavigationCellAddress[] _rootScratch;
+    private readonly NavigationCellAddress[] _roots;
+    private readonly int[] _rootBuckets;
+    private readonly TraversalMedia[] _remainingMedia;
+    private readonly int[] _queue;
     private NavigationPagedSequence<NavigationCellAddress>.Builder? _memberBuilder;
     private NavigationSurfaceComponent? _sealingComponent;
     private NavigationPagedSequence<NavigationCellAddress>.Enumerator _sealingMembers;
@@ -81,15 +81,14 @@ internal sealed class NavigationSurfaceComponentBuildWork
             affectedAddressCapacity,
             nameof(affectedAddressCapacity));
         int capacity = affectedAddressCapacity;
-        int stampCapacity = Math.Max(1, capacity);
-        _visited = new NavigationAddressStampSet(stampCapacity);
-        _domain = new NavigationAddressStampSet(stampCapacity);
-        _queue = capacity == 0
-            ? Array.Empty<NavigationCellAddress>()
-            : new NavigationCellAddress[capacity];
-        _rootScratch = capacity == 0
-            ? Array.Empty<NavigationCellAddress>()
-            : new NavigationCellAddress[capacity];
+        int buckets = 1;
+        int required = checked(capacity * 2);
+        while (buckets < required)
+            buckets = checked(buckets * 2);
+        _rootBuckets = new int[buckets];
+        _roots = capacity == 0 ? Array.Empty<NavigationCellAddress>() : new NavigationCellAddress[capacity];
+        _remainingMedia = capacity == 0 ? Array.Empty<TraversalMedia>() : new TraversalMedia[capacity];
+        _queue = capacity == 0 ? Array.Empty<int>() : new int[capacity];
         _result = previousGraph.SurfaceComponents;
     }
 
@@ -99,10 +98,10 @@ internal sealed class NavigationSurfaceComponentBuildWork
 
     internal long RetainedBytes => checked(
         152L
-        + GetArrayBytes(_queue.Length, NavigationCellAddressBytes)
-        + GetArrayBytes(_rootScratch.Length, NavigationCellAddressBytes)
-        + GetStampSetBytes(Math.Max(1, _queue.Length))
-        + GetStampSetBytes(Math.Max(1, _queue.Length))
+        + GetArrayBytes(_roots.Length, NavigationCellAddressBytes)
+        + GetArrayBytes(_rootBuckets.Length, sizeof(int))
+        + GetArrayBytes(_remainingMedia.Length, sizeof(int))
+        + GetArrayBytes(_queue.Length, sizeof(int))
         + (_memberBuilder?.RetainedBytes ?? 0L)
         + (_ownsResultRoot ? 64L : 0L)
         + ((long)GetRetainedCopiedPersistentNodes() * 64L)
@@ -151,7 +150,7 @@ internal sealed class NavigationSurfaceComponentBuildWork
                 }
                 if (!meter.TryConsumeComponentNodes(1))
                     return false;
-                NavigationCellAddress currentAddress = _queue[_queueRead++];
+                NavigationCellAddress currentAddress = _roots[_queue[_queueRead++]];
                 _memberBuilder!.Append(currentAddress);
                 _memberCount++;
                 if (_memberCount == 1 || currentAddress.CompareTo(_representative) < 0)
@@ -201,7 +200,7 @@ internal sealed class NavigationSurfaceComponentBuildWork
                         _certified &= edge.AutomaticSeam.Portal.FaceKind
                             == GridForge.Grids.Topology.VoxelContactFaceKind.Vertical;
                     }
-                    AddNeighbor(edge.Target);
+                    AddNeighbor(_outgoing.CurrentEndpoint);
                     continue;
                 }
                 _outgoingComplete = true;
@@ -225,7 +224,7 @@ internal sealed class NavigationSurfaceComponentBuildWork
                     _certified &= edge.ForwardEdge.AutomaticSeam.Portal.FaceKind
                         == GridForge.Grids.Topology.VoxelContactFaceKind.Vertical;
                 }
-                AddNeighbor(edge.Predecessor);
+                AddNeighbor(_incoming.CurrentEndpoint);
                 continue;
             }
             _outgoing = default;
@@ -242,7 +241,6 @@ internal sealed class NavigationSurfaceComponentBuildWork
             if (medium != _medium)
             {
                 _medium = medium;
-                _visited.Reset();
                 _rootOrdinal = 0;
                 unmeteredRootProbes = 0;
             }
@@ -250,24 +248,23 @@ internal sealed class NavigationSurfaceComponentBuildWork
             {
                 if (unmeteredRootProbes++ == MaximumUnmeteredRootProbes)
                     return false;
-                NavigationCellAddress address = _rootScratch[_rootOrdinal++];
-                bool exists = _graph.TryGetStructuralMediumStateRef(
-                    address,
-                    _medium,
-                    out _);
-                if (!exists
-                    || _result.TryGet(address, _medium, out _)
-                    || !_visited.Add(address))
+                int root = _rootOrdinal++;
+                NavigationCellAddress address = _roots[root];
+                // A split can reuse the old representative for its first fragment.
+                // Only the previous snapshot can identify unaffected roots.
+                if ((_remainingMedia[root] & NavigationCell.ToMedia(_medium)) == 0
+                    || (_previousGraph.SurfaceComponents.TryGet(address, _medium, out var prior)
+                        && !_affectedKeys.Contains(prior.Key)))
                 {
                     continue;
                 }
                 _queueRead = 0;
-                _queueWrite = 1;
+                _queueWrite = 0;
                 _memberCount = 0;
                 _memberBuilder = new NavigationPagedSequence<NavigationCellAddress>.Builder(
                     NavigationCellAddressBytes);
                 _certified = true;
-                _queue[0] = address;
+                Enqueue(root);
                 _componentActive = true;
                 return true;
             }
@@ -276,22 +273,29 @@ internal sealed class NavigationSurfaceComponentBuildWork
         return false;
     }
 
-    private void AddNeighbor(NavigationNodeRef neighbor)
+    private void Enqueue(int root)
     {
-        bool found = _graph.TryGetNodeAddress(neighbor, out NavigationCellAddress address);
-        System.Diagnostics.Debug.Assert(found);
-        if (!_graph.TryGetStructuralMediumStateRef(
-                address,
-                TraversalMedium.Solid,
-                out _)
-            || !_visited.Add(address))
+        // Each address can be visited once per medium. Clearing on enqueue
+        // prevents duplicate incoming and outgoing edges from filling the queue.
+        _remainingMedia[root] &= ~NavigationCell.ToMedia(_medium);
+        _queue[_queueWrite++] = root;
+    }
+
+    private void AddNeighbor(NavigationCellAddress address)
+    {
+        int root = _rootBuckets[FindBucket(address)] - 1;
+        if (root < 0)
         {
+            // A structural edge may lead to a cell supporting only another medium.
+            ChronicleGuard.ThrowIfTrue(
+                _graph.TryGetStructuralMediumStateRef(address, _medium, out _),
+                message: _medium == TraversalMedium.Solid
+                    ? "Surface-component closure omitted a structurally adjacent prior component."
+                    : "Medium-component closure omitted a positive-face neighbor.");
             return;
         }
-        ChronicleGuard.ThrowIfTrue(
-            !_domain.Contains(address),
-            message: "Surface-component closure omitted a structurally adjacent prior component.");
-        _queue[_queueWrite++] = address;
+        if ((_remainingMedia[root] & NavigationCell.ToMedia(_medium)) != 0)
+            Enqueue(root);
     }
 
     private bool AdvanceVolumeNode(MaintenanceWorkMeter meter)
@@ -301,7 +305,7 @@ internal sealed class NavigationSurfaceComponentBuildWork
             if (!meter.TryConsumeSurfaceComponentEdges(1))
                 return false;
             int ordinal = _primaryDirectionOrdinal++;
-            NavigationCellAddress current = _queue[_queueRead - 1];
+            NavigationCellAddress current = _roots[_queue[_queueRead - 1]];
             bool found = _graph.TryGetStructuralMediumStateRef(
                 current,
                 _medium,
@@ -316,7 +320,7 @@ internal sealed class NavigationSurfaceComponentBuildWork
                     neighbor.Node,
                     out NavigationCellAddress address);
                 System.Diagnostics.Debug.Assert(found);
-                AddVolumeNeighbor(address);
+                AddNeighbor(address);
             }
         }
 
@@ -330,20 +334,9 @@ internal sealed class NavigationSurfaceComponentBuildWork
             }
             meter.TryConsumeSurfaceComponentEdges(1);
             NavigationCellAddress destination = _volumeSeams.Current.Destination;
-            if (_graph.TryGetStructuralMediumStateRef(destination, _medium, out _))
-                AddVolumeNeighbor(destination);
+            AddNeighbor(destination);
         }
         return false;
-    }
-
-    private void AddVolumeNeighbor(NavigationCellAddress address)
-    {
-        if (!_visited.Add(address))
-            return;
-        ChronicleGuard.ThrowIfTrue(
-            !_domain.Contains(address),
-            message: "Medium-component closure omitted a positive-face neighbor.");
-        _queue[_queueWrite++] = address;
     }
 
     private bool AdvanceIncrementalPreparation(MaintenanceWorkMeter meter)
@@ -384,12 +377,17 @@ internal sealed class NavigationSurfaceComponentBuildWork
                 }
                 if (!meter.TryConsumeDependencyEntries(1))
                     return false;
-                _result = _result.RemoveMembership(
-                    _pendingRemovedMember,
-                    _removedComponent.Key,
-                    out int copiedPersistentNodes);
-                RecordPersistentCopies(copiedPersistentNodes);
-                AddDomainRoot(_pendingRemovedMember);
+                // Surviving addresses can keep their immutable key until sealing
+                // determines which of them actually changed components.
+                TraversalMedia media = AddDomainRoot(_pendingRemovedMember);
+                if ((media & NavigationCell.ToMedia(_removedComponent.Key.Medium)) == 0)
+                {
+                    _result = _result.RemoveMembership(
+                        _pendingRemovedMember,
+                        _removedComponent.Key,
+                        out int copiedPersistentNodes);
+                    RecordPersistentCopies(copiedPersistentNodes);
+                }
                 _hasPendingRemovedMember = false;
             }
             _removedComponent = null;
@@ -406,11 +404,33 @@ internal sealed class NavigationSurfaceComponentBuildWork
         return true;
     }
 
-    private void AddDomainRoot(NavigationCellAddress address)
+    private TraversalMedia AddDomainRoot(NavigationCellAddress address)
     {
-        if (!_domain.Add(address))
-            return;
-        _rootScratch[_rootCount++] = address;
+        int bucket = FindBucket(address);
+        int existing = _rootBuckets[bucket] - 1;
+        if (existing >= 0)
+            return _remainingMedia[existing];
+
+        // Preparation finishes before the first walk. Until then this is the
+        // full structural mask, independent of physical presence and closures.
+        TraversalMedia media = _graph.TryGetMap(address.MapId, out NavigationMapInstance map)
+            ? map.GetSpatialEffectiveMedia(address.Index)
+            : TraversalMedia.None;
+        int root = _rootCount++;
+        _roots[root] = address;
+        _remainingMedia[root] = media;
+        _rootBuckets[bucket] = root + 1;
+        return media;
+    }
+
+    private int FindBucket(NavigationCellAddress address)
+    {
+        // One-based ordinals keep zero empty. At most half the buckets are used.
+        int mask = _rootBuckets.Length - 1;
+        int bucket = address.GetHashCode() & mask;
+        while (_rootBuckets[bucket] != 0 && !_roots[_rootBuckets[bucket] - 1].Equals(address))
+            bucket = (bucket + 1) & mask;
+        return bucket;
     }
 
     private void BeginSealComponent()
@@ -453,11 +473,15 @@ internal sealed class NavigationSurfaceComponentBuildWork
             }
             if (!meter.TryConsumeDependencyEntries(1))
                 return false;
-            _result = _result.AddMembership(
-                _pendingSealingMember,
-                _sealingComponent!.Key,
-                out int copiedPersistentNodes);
-            RecordPersistentCopies(copiedPersistentNodes);
+            if (!_previousGraph.SurfaceComponents.TryGet(_pendingSealingMember, _medium, out var previous)
+                || !previous.Key.Equals(_sealingComponent!.Key))
+            {
+                _result = _result.AddMembership(
+                    _pendingSealingMember,
+                    _sealingComponent!.Key,
+                    out int copiedPersistentNodes);
+                RecordPersistentCopies(copiedPersistentNodes);
+            }
             _hasPendingSealingMember = false;
         }
         _sealingComponent = null;
@@ -472,18 +496,6 @@ internal sealed class NavigationSurfaceComponentBuildWork
     private static long GetArrayBytes(int count, int elementBytes) => count == 0
         ? 0L
         : Align8(checked(24L + ((long)count * elementBytes)));
-
-    private static long GetStampSetBytes(int capacity)
-    {
-        int tableSize = 1;
-        int required = checked(capacity * 2);
-        while (tableSize < required)
-            tableSize = checked(tableSize * 2);
-        return checked(
-            48L
-            + GetArrayBytes(tableSize, NavigationCellAddressBytes)
-            + GetArrayBytes(tableSize, 8));
-    }
 
     private static long Align8(long value) => checked((value + 7L) & ~7L);
 

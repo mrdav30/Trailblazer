@@ -879,7 +879,9 @@ public sealed class NavigationStructuralCompositionCarryoverTests
                 2)
         };
 
-        const long exactPeak = 23_188L;
+        // Three members plus three seeds reserve six slots and sixteen buckets.
+        // The four scratch arrays account for 352 B of the seam peak.
+        const long exactPeak = 21_988L;
         const long oneBelowPeak = exactPeak - 1;
 
         RunSeamWork(world, candidate, changes, exactPeak, out bool exactExceeded)

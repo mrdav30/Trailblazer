@@ -61,6 +61,8 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
 
     internal NavigationIncomingSurfaceEdge Current { get; private set; }
 
+    internal NavigationCellAddress CurrentEndpoint => _incomingCandidates.CurrentEndpoint;
+
     internal bool MoveNext()
     {
         int unbounded = int.MaxValue;
@@ -112,19 +114,18 @@ internal struct NavigationIncomingSurfaceEdgeEnumerator
     {
         _hasIncomingCandidate = true;
         NavigationGraphEdge incoming = _incomingCandidates.Current;
-        if (_structural)
+        if ((_structural || queryMeter != null) && incoming.Kind == NavigationGraphEdgeKind.Native
+            && _graph!.TryResolveNativeIncoming(_destination, incoming, _structural,
+                out _nativeForward, out _nativeOrdinal))
         {
-            _outgoingEdges = _graph!.EnumerateStructuralSurfaceEdges(incoming.Target);
+            // Maintenance visits every direction, including empty slots.
+            // Queries charge only emitted neighbors. The ordinal always counts neighbors.
+            _nativeDebits = (queryMeter == null ? _nativeForward.NativeDirectionOrdinal : _nativeOrdinal) + 1;
             return;
         }
-
-        if (queryMeter != null && incoming.Kind == NavigationGraphEdgeKind.Native
-            && _graph!.TryResolveNativeIncoming(_destination, incoming, out _nativeForward, out _nativeOrdinal))
-        {
-            _nativeDebits = _nativeOrdinal + 1;
-            return;
-        }
-        _outgoingEdges = _graph!.EnumerateSurfaceEdges(incoming.Target);
+        _outgoingEdges = _structural
+            ? _graph!.EnumerateStructuralSurfaceEdges(incoming.Target)
+            : _graph!.EnumerateSurfaceEdges(incoming.Target);
     }
 
     private NavigationSurfaceEdgeAdvanceStatus AdvanceNative(

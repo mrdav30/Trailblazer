@@ -4,6 +4,125 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-074 - Publishing one cell on a large Solid floor
+
+A closed gate can leave a floor connected. Rebuilding the component
+used to remove every address from the persistent index and insert
+every survivor again. Each write copied a path through the index.
+Keep the old address-to-key mapping while the cell supports that
+medium. Replace it only if the rebuilt component has a different
+representative. The component record, version and dependencies still
+refresh. Old readers retain their own graph.
+
+The rebuild stores one address per affected location. Queue entries
+and hash buckets refer to that array by index. A mask tracks remaining
+visits for Solid, Gas and Liquid separately. Native incoming edges
+reuse their endpoints and rank in the structural view. Missing
+directions still consume maintenance credits.
+
+#### Replay the publication
+
+The original #072 capture on `e9ad1c26` and `faedfbec` measured
+4,961,512 → 4,954,440 B and 9.60 → 6.67 ms for the peak closure
+frame. Reopening peaked at 7.52 ms with #072. Use the paired
+measurements below for #074 since absolute times vary between runs.
+
+Compare `faedfbec` with #074 using the sibling revisions in `a448720b`
+on Windows x64, .NET 10 Release. Use the [Scheduled Flow gate](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
+in a disposable benchmark host. Set up a fresh world per case.
+On a 44 × 44 rectangular Solid floor, leave gaps at Z = 21 and 43
+in the wall at X = 22. Request a field from (1, 2) to (42, 21)
+and dispose the lease. For reopen, suppress the first gate before
+building that field. For split, omit the second gate from the bake.
+
+Measure each frame from admission of a prepared one-cell overlay
+through `Simulate` and `LateSimulate` until the receipt applies.
+Exclude setup, console output and subsequent orders. Record
+`Stopwatch` ticks, thread cycles and current-thread allocation in
+the same interval. Alternate released and held leases, reversing
+case order each round. Use logical CPU 6 with tiering and concurrent
+GC disabled. Run baseline, candidate, candidate, baseline and discard
+round zero of seven in each process. Report medians of 12 trips for
+each case. Peak time is the median of each trip's slowest frame.
+The disposable host used the following invocation, with arguments
+for rounds, reader lifetimes, reader count, sizes and edits.
+
+```text
+dotnet Trailblazer.Benchmarks.dll 7 released,held 1 12,44 close,side,reopen,cost,split,root
+```
+
+| Edit with old lease released | Allocated B | Peak frame ms | Total cycles saved |
+| --- | ---: | ---: | ---: |
+| Close first gate | 4,954,440 → 159,888 | 7.76 → 3.73 | 52.9% |
+| Reopen it | 4,974,976 → 160,120 | 8.51 → 3.79 | 52.8% |
+| Suppress (3, 41) | 5,080,896 → 160,064 | 8.11 → 3.76 | 52.1% |
+| Split the floor | 5,070,704 → 1,164,368 | 7.53 → 4.37 | 44.4% |
+| Remove (0, 0), the representative | 5,177,344 → 2,271,320 | 7.55 → 5.08 | 37.9% |
+
+These edits took four frames on both builds. Holding the old lease
+through closure saved 51.3% of cycles with the same allocation as
+release. The lease became stale. On a 12 × 12 floor with openings
+at (6, 5) and (6, 11) the single-frame closure fell from 289,168 to
+32,392 B and 489 to 260 µs. With tiering on and unrestricted affinity,
+the 44 × 44 closure saved 50% of cycles over ten warm samples.
+The first closure in two fresh processes per build also improved,
+but those runs include startup and are too few for a timing claim.
+
+#### What changed in the index
+
+In separate instrumented builds, bracket the overlay fold,
+`ApplySemanticOperation`, component build and store publication
+with current-thread allocation counters. Subtract preparation and
+sealing from the component advance. Do not time the hot loop with
+those counters installed.
+
+| 44 × 44 closure | Before, B | After, B |
+| --- | ---: | ---: |
+| Fold overlay | 1,160 | 1,160 |
+| Apply semantic page | 3,408 | 3,408 |
+| Prepare affected members | 1,961,112 | 1,184 |
+| Walk and build member pages | 60,832 | 60,832 |
+| Seal records and membership | 2,558,672 | 288 |
+| Store publication | 0 | 0 |
+| Remaining steps including scratch construction | 369,256 | 93,016 |
+
+The retained graph budget counts scratch separately from GC allocation.
+At the global overlay limit the active peak fell from 50,855,768 to
+48,758,464 B with the same page ceiling. The small seam case admits
+21,988 B and rejects one byte below. A previously refused publication
+can now fit under a tight cap. Run the same build on every peer.
+
+#### Controls and limits
+
+- Set the entry cost at (3, 41) to one without changing media. The
+  component builder did no work. Both builds used one frame and
+  15,464 B. The mixed run rose from 25.55 to 27.85 µs with the old
+  lease released. Alternating held and released cost-only cases gave
+  +4.6% cycles, then −1.5% with launch order reversed (136 edits per
+  build per run). Released-only trials gave 21.7 → 21.3 µs across
+  136 fresh worlds. Alternating costs one and two on one map gave
+  52,920 → 51,840 cycles over four launches of 1,000 changes after
+  200 warmups each. No consistent timing change.
+- Double the side length to 88, keeping the first opening at Z = 21
+  and the second at the far edge. Skip the initial field. In six
+  warm trials per build, closing the first gate took 24 frames on
+  both, 22,429,408 → 578,328 B and 53% fewer cycles. A true split
+  still allocated 5,431,848 B. Removing the representative used
+  10,476,880 B. At 44 × 44, sealing alone accounted for 1,004,544
+  and 2,111,632 B respectively. See [#075](../benchmark-signal-hardening-backlog.md#trb-benchmark-075---reassigning-large-components-after-a-split).
+- Hold the original and preceding graph snapshots across 16 edits
+  including repeated suppressions, reversions, costs, splits, merges,
+  representative changes and a dynamic cell. Compare dense and sparse
+  rectangles and both sparse hex orientations at 12 and 44. Repeat
+  size 12 with 128 component nodes, 512 edge credits, two overlay
+  slots, 256 baseline addresses and one envelope per frame. All 718
+  frame records matched, including work charges, receipts, member
+  order, revisions, page dependencies, closure state and old leases.
+- Repeat the 80 Scheduled Flow cases from #072 with one and 32 orders,
+  including cancellation and exact and one-below budgets. The same
+  fields, statuses, delivery frames, search work and guide storage
+  survived the publication change.
+
 ### TRB-Benchmark-066 - Moving Flow field sort arrays
 
 **Where did the bytes go?** [C5](2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#what-the-memory-saved)

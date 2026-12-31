@@ -450,12 +450,7 @@ internal sealed class NavigationMaterializedComponentWork
                 return true;
             if (status == NavigationSurfaceEdgeAdvanceStatus.Edge)
             {
-                bool found = _componentGraph!.TryGetNodeAddress(
-                    _outgoing.Current.Target,
-                    out NavigationCellAddress address);
-                System.Diagnostics.Debug.Assert(found,
-                    "A published outgoing surface edge targets a node in the same graph.");
-                _pendingNeighbor = address;
+                _pendingNeighbor = _outgoing.CurrentEndpoint;
                 return true;
             }
             _outgoingComplete = true;
@@ -469,12 +464,7 @@ internal sealed class NavigationMaterializedComponentWork
             return true;
         if (incoming == NavigationSurfaceEdgeAdvanceStatus.Edge)
         {
-            bool found = _componentGraph!.TryGetNodeAddress(
-                _incoming.Current.Predecessor,
-                out NavigationCellAddress address);
-            System.Diagnostics.Debug.Assert(found,
-                "A published incoming surface edge originates at a node in the same graph.");
-            _pendingNeighbor = address;
+            _pendingNeighbor = _incoming.CurrentEndpoint;
             return true;
         }
         CompleteState();

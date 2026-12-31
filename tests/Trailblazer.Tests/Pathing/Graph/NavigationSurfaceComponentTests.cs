@@ -644,12 +644,21 @@ public sealed class NavigationSurfaceComponentTests
             int.MaxValue,
             int.MaxValue,
             int.MaxValue,
-            int.MaxValue,
-            int.MaxValue));
+            maxDependencyEntries: 1,
+            maxSurfaceComponentEdges: int.MaxValue));
 
-        work.Advance(meter).Should().BeTrue();
+        // Review the old record and its three members, visit one seed, then
+        // seal two records with one member each, including the retained key.
+        int nodes = 0;
+        for (int frame = 1; frame <= 9; frame++)
+        {
+            meter.Reset();
+            work.Advance(meter).Should().Be(frame == 9);
+            meter.DependencyEntries.Should().Be(1);
+            nodes += meter.ComponentNodes;
+        }
 
-        meter.ComponentNodes.Should().Be(2,
+        nodes.Should().Be(2,
             "the unrelated two-node island is outside the affected domain");
         work.Result.TryGet(
                 unrelatedAddress,
@@ -664,6 +673,17 @@ public sealed class NavigationSurfaceComponentTests
                 out NavigationSurfaceComponent split)
             .Should().BeTrue();
         split.Should().NotBeSameAs(affected);
+        split.Version.Should().Be(next.GraphVersion);
+        split.Key.Should().Be(affected.Key);
+
+        var rightAddress = new NavigationCellAddress("map", new VoxelIndex(2, 0, 0));
+        work.Result.TryGet(rightAddress, TraversalMedium.Solid, out var right).Should().BeTrue();
+        right.Key.Representative.Should().Be(rightAddress);
+        right.Version.Should().Be(next.GraphVersion);
+        source.SurfaceComponents.TryGet(rightAddress, TraversalMedium.Solid, out var original)
+            .Should().BeTrue();
+        original.Should().BeSameAs(affected);
+        original.Members.Count.Should().Be(3);
     }
 
     [Fact]

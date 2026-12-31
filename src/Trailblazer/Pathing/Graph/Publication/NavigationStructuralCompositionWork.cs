@@ -606,12 +606,7 @@ internal sealed class NavigationStructuralCompositionWork
                     continue;
                 if (status == NavigationSurfaceEdgeAdvanceStatus.Edge)
                 {
-                    bool found = PreparedGraph.TryGetNodeAddress(
-                        _incidentOutgoing.Current.Target,
-                        out NavigationCellAddress address);
-                    System.Diagnostics.Debug.Assert(found,
-                        "A structural outgoing edge targets a node in the prepared graph.");
-                    _pendingIncidentAddress = address;
+                    _pendingIncidentAddress = _incidentOutgoing.CurrentEndpoint;
                     continue;
                 }
                 _incidentOutgoingComplete = true;
@@ -624,12 +619,7 @@ internal sealed class NavigationStructuralCompositionWork
                 continue;
             if (incomingStatus == NavigationSurfaceEdgeAdvanceStatus.Edge)
             {
-                bool found = PreparedGraph.TryGetNodeAddress(
-                    _incidentIncoming.Current.Predecessor,
-                    out NavigationCellAddress address);
-                System.Diagnostics.Debug.Assert(found,
-                    "A structural incoming edge originates at a node in the prepared graph.");
-                _pendingIncidentAddress = address;
+                _pendingIncidentAddress = _incidentIncoming.CurrentEndpoint;
                 continue;
             }
             _incidentOutgoing = default;

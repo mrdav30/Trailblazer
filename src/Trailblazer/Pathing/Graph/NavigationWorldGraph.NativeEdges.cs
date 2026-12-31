@@ -350,6 +350,7 @@ internal sealed partial class NavigationWorldGraph
     internal bool TryResolveNativeIncoming(
         NavigationNodeRef destination,
         in NavigationGraphEdge incoming,
+        bool structural,
         out NavigationGraphEdge forward,
         out int ordinal)
     {
@@ -367,11 +368,11 @@ internal sealed partial class NavigationWorldGraph
         int direction = map.NativePortalTemplateCount - 1 - incoming.NativeDirectionOrdinal;
         forward = new NavigationGraphEdge(destination, direction);
 
-        // The destination is known present. Only earlier physical neighbors
-        // affect its rank. Agent traversal keeps its own structural ordinal.
+        // Rank counts earlier neighbors in this view. Structural walks include
+        // effective cells even when physically absent or temporarily closed.
         for (int i = 0; i < direction; i++)
         {
-            if (TryGetNativeSurfaceSlot(instance, source, i, structural: false, out _))
+            if (TryGetNativeSurfaceSlot(instance, source, i, structural, out _))
                 ordinal++;
         }
         return true;

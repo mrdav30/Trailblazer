@@ -131,6 +131,12 @@ the overlay decision and reveals the bake/default.
 Changing a map default requires a map replacement. A default is deliberately not
 an overlay-wide mutable flag because it is immutable authoring truth.
 
+Closing a doorway can take several frames even when the overlay changes
+one cell. The graph must check whether the rooms still connect through
+another door. A change to the cost of entering the same cell can leave
+connectivity untouched. Wait for the receipt to report `Applied` before
+relying on the new route, and check the status of any guide you still hold.
+
 ## Host Materialization
 
 Terrain, fluids, doors, damage, construction, and other gameplay systems remain

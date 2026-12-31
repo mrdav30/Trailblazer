@@ -9,7 +9,7 @@ namespace Trailblazer.Tests.Pathing.Map;
 public sealed class NavigationAddressStampSetTests
 {
     [Fact]
-    public void AddContainsAndReset_ShouldProvideBoundedGenerationScopedDeduplication()
+    public void AddAndReset_ShouldProvideBoundedGenerationScopedDeduplication()
     {
         Action invalid = () => _ = new NavigationAddressStampSet(0);
         var set = new NavigationAddressStampSet(2);
@@ -21,14 +21,12 @@ public sealed class NavigationAddressStampSetTests
         set.Add(first).Should().BeTrue();
         set.Add(first).Should().BeFalse();
         set.Add(second).Should().BeTrue();
-        set.Contains(first).Should().BeTrue();
-        set.Contains(second).Should().BeTrue();
+        set.Add(second).Should().BeFalse();
 
         set.Reset();
 
-        set.Contains(first).Should().BeFalse();
-        set.Contains(second).Should().BeFalse();
         set.Add(first).Should().BeTrue();
+        set.Add(second).Should().BeTrue();
     }
 
     [Fact]

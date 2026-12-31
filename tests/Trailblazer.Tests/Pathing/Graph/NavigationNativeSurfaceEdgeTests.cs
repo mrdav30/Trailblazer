@@ -189,6 +189,34 @@ public sealed class NavigationNativeSurfaceEdgeTests
     }
 
     [Fact]
+    public void StructuralIncoming_ShouldChargeMissingDirectionsAndRankDormantNeighbors()
+    {
+        VoxelIndex source = default;
+        VoxelIndex east = new(1, 0, 0);
+        VoxelIndex dormant = new(0, 0, 1);
+        using TrailblazerWorldContext context = CreateContext(
+            CreateRectangularConfiguration(GridStorageKind.Sparse),
+            new[] { source, dormant, east },
+            new[] { source, east });
+        using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
+        NavigationWorldGraph graph = lease.Graph;
+        var incoming = graph.EnumerateIncomingStructuralSurfaceEdges(Resolve(graph, east));
+        var meter = new MaintenanceWorkMeter(TrailblazerWorldContextSettings.Default.MaintenanceBudget);
+
+        // One westward candidate, then all four directions from the source.
+        // Only the dormant northern neighbor precedes east in the structural row.
+        for (int step = 1; step <= 5; step++)
+        {
+            int credit = 1;
+            var status = incoming.AdvanceOne(meter, ref credit);
+            meter.SurfaceComponentEdges.Should().Be(step);
+            (status == NavigationSurfaceEdgeAdvanceStatus.Edge).Should().Be(step == 5);
+        }
+        incoming.Current.Predecessor.Should().Be(Resolve(graph, source));
+        incoming.Current.SelectedEdge.CanonicalOutgoingOrdinal.Should().Be(1);
+    }
+
+    [Fact]
     public void NativeSurfaceEdgeStep_ShouldRetryTheSameDirectionAfterEitherBudgetBlocks()
     {
         GridConfiguration configuration = CreateRectangularConfiguration(GridStorageKind.Dense);

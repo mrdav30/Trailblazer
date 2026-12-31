@@ -1353,13 +1353,9 @@ public sealed class NavigationGraphCapacityTests
         }
 
         NavigationGraphDiagnosticsSnapshot diagnostics = context.Pathing.GetNavigationGraphDiagnostics();
-        maximumObservedActiveSnapshotBytes.Should().Be(50_855_768,
-            "the active envelope includes the published root plus retained operation, "
-            + "composition, the exact unpublished materialized candidate, and affected-component "
-            + "work at the largest overlay boundary "
-            + "with one retained 104-byte portal certificate, immutable transition pages, "
-            + "and no duplicate waypoint sequence per explicit corridor leg; exact batch bounds "
-            + "also omit the former three 64-byte phantom-map tree nodes");
+        maximumObservedActiveSnapshotBytes.Should().Be(48_758_464,
+            "the peak includes the published graph, retained operation, composition, unpublished "
+            + "candidate and component work with 8,193 root slots and 32,768 index buckets");
         maximumObservedPersistentGraphPages.Should().Be(527_612,
             "the conservative page envelope counts shared persistent ownership at every "
             + "unpublished work boundary, including exact materialized candidate ownership "

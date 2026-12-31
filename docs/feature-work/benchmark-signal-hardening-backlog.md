@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-075`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-076`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -21,31 +21,6 @@ correctness defects.
 
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
-
-### TRB-Benchmark-072 - Large Flow fields after publication
-
-**In review (medium).** Against `e9ad1c26`, [four 44 × 44 edits](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
-used 28–31% fewer cycles with 32 Scheduled readers and unchanged
-allocations. A lone walker started 19 frames earlier. With 32, start
-frames held. Dense repair met the exact gate budget but missed a
-dependency when a new start needed just five rows. Keep fresh rebuilds. Review the
-[short burst during tiered startup](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#tiered-startup)
-before closing. Revisit repair only with matching frontier reads,
-bounded work for the new start and earlier movement under cache pressure.
-
-### TRB-Benchmark-074 - Publishing one cell on a large Solid floor
-
-**High.** Before any new guide request, [closing the 44 × 44 gate](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
-allocated 4,961,512 B on `e9ad1c26` and 4,954,440 B with #072. The
-median peak fell from 9.60 to 6.67 ms across four publication frames.
-Reopening peaked at 7.52 ms. The 12 × 12 closure took one frame and
-289,168 B with #072. Windows x64 .NET 10 Release, warm, same replay.
-
-Measure each frame from admitting the prepared overlay through
-`LateSimulate` until the receipt applies. Separate page copying,
-component rebuild and publication costs. Compare an isolated side
-edit with a gate closure. Preserve stale detection, held readers,
-atomic publication and frame budgets.
 
 ### TRB-Benchmark-073 - Separate periodic checks from Flow guide sampling
 
@@ -61,6 +36,20 @@ Observe direct checks separately from guide recovery. Keep the per-actor
 phase and restore assertions, compare instrumented and ordinary motion,
 and rerun both profiles. Use the [32-walker controls](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
 to distinguish a cheaper frame from a changed route.
+
+### TRB-Benchmark-075 - Reassigning large components after a split
+
+**Medium.** On the [#074 publication replay](done/benchmark-signal-evidence.md#trb-benchmark-074---publishing-one-cell-on-a-large-solid-floor)
+with Windows x64 .NET 10 Release, sealing the new memberships still
+allocated 1,004,544 B after closing the only door and 2,111,632 B
+after removing the representative. The same 44 × 44 closure with
+another door open needed 288 B for sealing. At 88 × 88, removing
+the representative allocated 10,476,880 B over the whole edit.
+
+Compare updating changed rows together with the current path copies.
+Keep the ordinary gate as a control. Preserve canonical keys, bounded
+scratch, exact work charges, held snapshots and atomic publication.
+Measure peak frame time as well as total bytes.
 
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
 
@@ -89,6 +78,26 @@ admission, timings and disposal checks in the competition replay.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-074 - Publishing one cell on a large Solid floor
+
+**Resolved 2026-12-31 (high).** Keeping unchanged memberships and
+indexing the rebuild queue cut the [44 × 44 gate closure](done/benchmark-signal-evidence.md#trb-benchmark-074---publishing-one-cell-on-a-large-solid-floor)
+from 4,954,440 to 159,888 B against `faedfbec`. Peak frame time fell
+from 7.76 to 3.73 ms. All four publication frames and work counts
+held. Reopen for a repeatable spike with a stable representative
+and unchanged connectivity. Track genuine reassignments in #075.
+
+### TRB-Benchmark-072 - Large Flow fields after publication
+
+**Resolved 2026-12-31 (medium).** Against `e9ad1c26`, [four 44 × 44 edits](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
+used 28–31% fewer cycles with 32 Scheduled readers and unchanged
+allocations. A lone walker started 19 frames earlier. With 32, start
+frames held. Accepted the [short burst during tiered startup](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#tiered-startup).
+Dense repair missed a dependency when a new start needed just five
+rows. Keep fresh rebuilds. Revisit repair only with matching frontier
+reads, bounded work for the new start and earlier movement under cache
+pressure.
 
 ### TRB-Benchmark-071 - Busy crowd frames
 

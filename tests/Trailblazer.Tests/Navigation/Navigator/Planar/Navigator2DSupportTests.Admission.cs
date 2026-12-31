@@ -128,8 +128,10 @@ public sealed partial class Navigator2DSupportTests
         }
     }
 
-    [Fact]
-    public void FirstPartialStepCanGoStaleBetweenPrepareAndCommit()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void PublicationBeforeCommitPreservesTheFirstPartialStepAndItsReturn(int invalidations)
     {
         using var context = GuidedStepScene(flat: true);
         using var actor = new NavSteering2D(context, "side", Guid.Parse("c310bf20-3988-42a8-9b4e-59dde47d6fad"),
@@ -137,18 +139,20 @@ public sealed partial class Navigator2DSupportTests
         Assert.Equal(NavigationGuideStatus.Success, actor.ApplySideViewGuidedTrekRequest(
             GuidedAddress(0), GuidedAddress(1), SideViewPolicy, PathAlgorithm.AStar, SideViewBudget));
 
-        bool changed = false;
+        int changes = 0;
         for (int i = 0; i < 64 && !actor.HasArrived; i++)
         {
             context.Simulate();
             var next = actor.Simulate(Fixed64.Quarter);
-            bool invalidate = !changed && next != actor.Pose.Center;
+            bool invalidate = changes < invalidations && next != actor.Pose.Center;
             if (invalidate)
             {
-                Assert.Equal(Vector2d.Right * Fixed64.Quarter, next);
+                // Interrupt the first step at X = 1/4, then the return as it reaches the original support.
+                Assert.Equal(changes == 0 ? Vector2d.Right * Fixed64.Quarter : Vector2d.Zero, next);
+                int x = 20 + 2 * changes;
                 Assert.True(context.World.TryAddGrid(
-                    new GridConfiguration(new Vector3d(20, 0, 20), new Vector3d(21, 1, 21)), out _));
-                changed = true;
+                    new GridConfiguration(new Vector3d(x, 0, 20), new Vector3d(x + 1, 1, 21)), out _));
+                changes++;
             }
             actor.LateSimulate(Grounded(next));
             context.LateSimulate();
@@ -156,8 +160,9 @@ public sealed partial class Navigator2DSupportTests
                 Assert.Equal(NavigationGuideStatus.Stale, actor.GuidanceStatus);
             Assert.NotEqual(NavigationGuideStatus.InvalidStart, actor.GuidanceStatus);
         }
-        Assert.True(changed);
+        Assert.Equal(invalidations, changes);
         Assert.True(actor.HasArrived);
+        Assert.Equal(Vector2d.Right, actor.Pose.Center);
     }
 
     private static NavigationMotionResult2D Grounded(Vector2d center) =>

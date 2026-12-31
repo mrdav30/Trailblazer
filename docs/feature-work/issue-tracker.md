@@ -7,7 +7,7 @@ design work.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Issue-197`. Check Git history before advancing
+- Assign the next unused ID, `TRB-Issue-198`. Check Git history before advancing
   the counter and keep retired IDs reserved.
 - Record priority, status, affected revision and profile, expected and actual
   behavior, impact, reproduction, and next action. Label unconfirmed reports.
@@ -22,7 +22,22 @@ design work.
 Order entries by priority, with simulation behavior
 and host contracts ahead of local tooling for ties.
 
-No active issues.
+### TRB-Issue-197 - Spatial slope predicates disagree at the Move limit
+
+**Confirmed 2026-12-30 (P2).** On `61d35bef`, Windows x64 Release,
+start a spatial motor on Solid with normal `new Vector3d(1, 1, 0).Normalized`
+and the default 45° Move limit, as in the
+[boundary test](../../tests/Trailblazer.Tests/Navigation/Motor/Core/NavMotorSlopeLimit.Tests.cs).
+At 45° both `IsOnSlope` and `IsTooSteep` return true. The former promises
+a slope that is safe to walk. The motor correctly reports `IsGrounded`
+false, so hosts using the two predicates can reach different decisions.
+
+**Next.** Review the public contract and slope speed curve together.
+[`IsOnSlope`](../../src/Trailblazer/Navigation/Motor/Spatial/NavMotor.cs)
+includes angles through limit + epsilon, while ordinary control stops
+above limit − epsilon. Verify both signs, the one-degree lower cutoff
+and profile replacement. Keep speed tuning separate from support selection
+in [Gravitas Phase 12](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-12).
 
 ## Resolved Issues
 

@@ -503,8 +503,10 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
             if (!entry.Payload.Key.Equals(key))
                 return NavigationFlowFieldStatus.Pending;
             if (preserveSourceProof) endpointProof = pin.EndpointProof;
+            // Reuse the payload check only for this immutable graph. A world
+            // edit or either reader's endpoint proof can still invalidate it.
             if (!IsPayloadCurrent(expectedGraph, entry.Payload)
-                || !IsPayloadCurrent(store.Current, entry.Payload)
+                || !IsPayloadCurrent(store.Current, entry.Payload, expectedGraph)
                 || !NavigationEndpointProofWork.IsCurrent(store, pin.EndpointProof)
                 || !NavigationEndpointProofWork.IsCurrent(store, endpointProof))
                 return NavigationFlowFieldStatus.Stale;
@@ -538,15 +540,15 @@ internal sealed partial class NavigationFlowFieldPayloadCache : IDisposable
                     SignalAvailability();
             }
         }
-        return CompleteSharedCheckoutValidation(store, endpointProof, status, ref lease, ref proof);
+        return CompleteSharedCheckoutValidation(store, endpointProof, status, ref lease, ref proof, expectedGraph);
     }
 
     internal NavigationFlowFieldStatus CompleteSharedCheckoutValidation(
         NavigationWorldGraphStore store, GraphDependencyStamp? endpointProof,
         NavigationFlowFieldStatus status, ref NavigationFlowFieldPayloadLease lease,
-        ref NavigationFlowFieldPayload? proof)
+        ref NavigationFlowFieldPayload? proof, NavigationWorldGraph validatedGraph)
     {
-        status = CompletePostLockValidation(store, proof!, status, ref lease);
+        status = CompletePostLockValidation(store, proof!, status, ref lease, validatedGraph);
         if (!NavigationEndpointProofWork.IsCurrent(store, endpointProof))
         {
             lease.Dispose();

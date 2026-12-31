@@ -22,33 +22,20 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-070 - Identical warm spatial Flow orders
-
-**Low.** Compared with `9bc2d3cd`, [M5E](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-each-phase-saved)
-used 1.52% more median thread cycles for 64 warm readers and 1.56%
-more for 1,000. Transfer frames and allocations matched. Windows x64,
-.NET 10 Release, logical CPU 2, tiering and concurrent GC off.
-Use the disposable line host with `dotnet Trailblazer.Benchmarks.dll line`.
-Schedule identical X = 10 to 0 orders on Solid X = 0…16, unit toll
-at 2, radius zero, height one, 256 nodes, eight endpoint candidates
-and 64 operations. Give tickets and leases four spare slots. Collect
-and dispose immediately. Warm up, then measure nine rounds of 80 or
-five waves respectively. Reverse launch order across four pairs.
-
-Passing the descriptor by readonly reference gave no consistent gain.
-Skipping the opening check on fresh followers changed Immediate
-admission in 204 of 2,040 competition cases and shifted 33 turnover
-timings without a reliable speedup. Keep the guard and accept the
-measured cost. [M6](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
-found 1.203 → 1.230 and 18.874 → 19.037 million median cycles.
-Individual pairs changed sign. With phase clocks all four pairs
-cost more, mostly inside the world step. Next isolate retained-byte
-calculation from live capacity reads on matched warm checkouts. Keep
-admission, timings and disposal checks in the competition replay.
+No active signals.
 
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-070 - Identical warm spatial Flow orders
+
+**Resolved 2026-12-31 (low).** Shared Flow checkout now checks the
+field's dependencies once when the graph stays identical. The live
+capacity guard stayed in place. [Eight paired replays](done/benchmark-signal-evidence.md#trb-benchmark-070---identical-warm-spatial-flow-orders)
+saved a median 3.6% of cycles at 64 readers and 3.8% at 1,000 with
+unchanged transfer frames and bytes. Reopen if matched waves again
+show sustained extra work during the world step.
 
 ### TRB-Benchmark-075 - Reassigning large components after a split
 

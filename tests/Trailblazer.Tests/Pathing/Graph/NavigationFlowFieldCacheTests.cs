@@ -1633,7 +1633,7 @@ public sealed class NavigationFlowFieldCacheTests
 
         NavigationFlowFieldPayload? returnedProof = payload;
         (sharedFinalization ? cache.CompleteSharedCheckoutValidation(fixture.Store, null,
-                NavigationFlowFieldStatus.Success, ref lease, ref returnedProof)
+                NavigationFlowFieldStatus.Success, ref lease, ref returnedProof, fixture.Graph)
             : cache.CompletePostLockValidation(
                 fixture.Store,
                 payload,

@@ -3266,7 +3266,7 @@ public sealed class NavigationEndpointResolutionTests
                 gate.PayloadCache.LeasedBytes.Should().Be(payload.RetainedBytes + 304 + endpointProof.RetainedBytes);
                 store.TryPublish(revised).Should().Be(NavigationCandidatePublication.Published);
                 gate.PayloadCache.CompleteSharedCheckoutValidation(store, endpointProof,
-                    NavigationFlowFieldStatus.Success, ref checkedOut, ref returnedProof)
+                    NavigationFlowFieldStatus.Success, ref checkedOut, ref returnedProof, graph)
                     .Should().Be(NavigationFlowFieldStatus.Stale);
                 checkedOut.Should().Be(default(NavigationFlowFieldPayloadLease));
                 returnedProof.Should().BeNull();

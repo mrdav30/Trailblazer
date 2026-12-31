@@ -4,6 +4,72 @@ Workloads, controls, and results for the [benchmark backlog](../benchmark-signal
 
 ## Closed Signals
 
+### TRB-Benchmark-070 - Identical warm spatial Flow orders
+
+Against `9bc2d3cd`, [M5E](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-each-phase-saved)
+used 1.52% more cycles at 64 readers and 1.56% more at 1,000.
+Passing the descriptor by readonly reference gave no consistent gain.
+Skipping the opening check on fresh followers changed Immediate
+admission in 204 of 2,040 cases and shifted 33 turnover timings.
+[M6](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
+found mixed results across launches. Phase clocks pointed to the world step.
+
+#### Separate capacity checks from graph validation
+
+Compare `dbb8f454` with #070 and its pinned siblings on Windows x64,
+.NET 10 Release. Run `dotnet Trailblazer.Benchmarks.dll line` in the
+disposable M6 host on logical CPU 2, tiering and concurrent GC off.
+Schedule identical X = 10 to 0 orders on Solid X = 0…16, unit toll
+at 2, radius zero, height one, 256 nodes, eight endpoint candidates
+and 64 operations. Give tickets and leases four spare slots and
+256 MiB of active Flow storage. Take and dispose as soon as ready.
+
+In four alternating pairs per experiment, substituting the measured
+69,056 B field and 49,264 B proof estimates saved no consistent time.
+Bypassing the live guard on this uncontended line also gave no reliable
+gain. Deferring payload sizing until a proof needed storage did not help.
+These trials could not attribute the historical difference to the guard.
+
+Shared checkout checked the same field against the expected graph,
+the current graph under the lock and the current graph after release.
+Reuse the first check only for that exact immutable graph and payload
+within the call, as direct checkout already does. Always check the raw
+world and the readers' own proofs. A new root requires fresh validation.
+Separate counters on a warm 1,000-reader wave showed 5,001 → 3,001
+field dependency walks. All 6,003 payload checks still tested the raw
+world and all 1,000 live capacity checks ran.
+
+#### Whole waves and controls
+
+Alternate launch order over eight pairs. After 20 or two warmup waves,
+take the median of nine rounds of 80 or five waves respectively per
+process. Report median wave times and median paired cycle savings.
+The interval includes submission, fixed steps, collection and disposal.
+
+| Readers | Transfer frames | Allocated B per wave | Time per wave | Cycles saved |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 2–17 | 23,040 | 331 → 320 µs | 3.6% |
+| 1,000 | 1–250 | 360,000 | 5.09 → 4.90 ms | 3.8% |
+
+Every pair improved at both sizes. Four separate pairs with phase
+clocks put the 1,000-reader world step at 4.64 → 4.54 ms per wave.
+Extending the line to X = 245 and starting at 240 saved 3.6% and 1.9%
+of cycles. With tiering on and unrestricted affinity, warm up for 240
+or 15 waves and take 13 rounds. Four pairs saved 5.7% at 64. At
+1,000 the paired changes straddled zero.
+Across eight fresh launches per build and size, the first wave took
+57.1 → 55.9 ms and 82.3 → 82.1 ms. Setup bytes varied by 12,336 B
+on both builds with tiering enabled. Measured wave allocations matched.
+
+Compare the complete [competition replay](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#who-gets-the-last-lease)
+outputs, including admission, transfers, disposal, work and storage.
+All 15,303 data rows matched, including 2,040 frozen waves, 1,680
+interleavings, 4,320 spare-capacity cases and 1,485 turnover cases.
+The old 13-reader phase probe assumed a 64-operation default and
+flagged frame five on the baseline. Set the limit explicitly and check
+against that setting. Both builds finished on frame seven at 64 and
+frame six at 96, the current default.
+
 ### TRB-Benchmark-075 - Reassigning large components after a split
 
 Closing the only door gives one fragment a new representative.

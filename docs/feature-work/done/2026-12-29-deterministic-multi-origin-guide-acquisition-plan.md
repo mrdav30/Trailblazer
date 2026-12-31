@@ -931,8 +931,7 @@ With 65 tickets both fields shared a search and spent 3,430 node
 credits. The larger wave fell back to separate builds at this ceiling.
 At eight candidates and 64 operations the near-first second start was
 195 versus 695 and the last 687 versus 1,193. Even the 170-frame wait is over
-five seconds. [#068](../benchmark-signal-hardening-backlog.md#trb-benchmark-068---cold-flow-crowd-starts)
-keeps cold search and endpoint pacing visible.
+five seconds. [#068 isolated both waits](#what-held-up-the-second-walker).
 
 Repeat the [100-walker wall](#starting-and-moving-together) after
 [#195](../issue-tracker.md#trb-issue-195---a-full-direct-ray-workspace-can-strand-a-scheduled-walker).
@@ -950,6 +949,88 @@ were 918 / 1,231 / 1,304 with caching and 918 / 2,153 / 3,162 without.
 All 299,925 rows matched the individual queries and all leases went
 stale on edit. The intermediate refusal did not recur with status
 logging. Reopen on a captured order, capacity snapshot and status.
+
+#### What held up the second walker
+
+For [#068](../benchmark-signal-hardening-backlog.md#trb-benchmark-068---cold-flow-crowd-starts)
+repeat the [wide gate](#how-much-of-the-crowd-has-moved) on `4924dc0c`
+with its CI pins, Windows x64, .NET 10 Release, i7-9700K. Use the M6
+disposable Navigator replay with 1,008 readers, 96 MiB active, 1 MiB
+descriptors, 96 operations and 32 candidates unless specified. Count
+from the order frame (1), after committing motion. Trace scheduler
+credits separately from timing.
+
+- **65 tickets, near first.** The first 163 expansions and 3,545 edges
+  produced a field on 15. One walker moved on 16. Flow checked the 64
+  followers on 15–22, then resumed on 22. The remaining 35,479 edges
+  alone need 139 frames at 256 per frame. Publication finished on 169.
+  Both fields together used 4,000 endpoint candidates and 3,430 node
+  credits. Far first needed the same totals in one field.
+- **1,008 tickets.** Near first checked 999 followers at four candidates
+  each on 16–140. At eight candidates and 64 operations it took 16–515.
+  The second starts differed by exactly those 375 frames. Raising only
+  operations from 96 to 1,024 moved queue discovery up front but left
+  the second start at 320. Raising only candidates to 128 reached 258,
+  with operations now limiting offers.
+- **Headroom.** At 96 MiB the large wave could not guarantee space for
+  continuation. The second build repeated the first 3,545 edges and
+  total candidate charges reached 7,996. Even far first spent 6,860
+  node credits on the ordinary publication path. At 512 MiB near first
+  recovered the single search and 4,000 candidates, but still needed
+  125 frames to offer the first field. The second walker moved on 287.
+
+**Opening wave.** Keep actor IDs fixed. Pick the 64 closest starts by
+Manhattan distance to (41, 3), breaking ties by ascending actor index.
+Send 991 first, then
+the other 63 by decreasing distance with the same tie break. Submit
+everyone else in index order, so the 65th ticket is the distant start
+0. Distance only predicts coverage on this uniform floor. Every start
+still needs proof. This host choice produced three fields in one search
+(1,715 expansions, 39,024 edges, 3,665 node credits). Changing just
+the first Navigator `Simulate()` order reproduced the full trajectory
+hash from changing both command and prepare order. Changing only command
+order reproduced the far-first control.
+
+Starting with the outermost of those 64 instead delivered the first
+two on 38 and all 64 by 45. Filling **all 65** places with nearby
+starts instead left no distant request in the cohort. Edges rose to
+47,889 and the last start moved from 297 to 334. Sorting nearest first
+and reversing every chunk of 65 (including ties) spent 420,221 edges
+by frame 2,000 with only 845 arrivals.
+
+**Cost and delivery.** Run the cold map after warming the process,
+with tiering and concurrent GC off on logical CPU 6. Include first
+commands through the world's late step, excluding setup, order sorting
+and instrumentation. Report median nearest-rank frame times across
+three trips including reversed case order. First movement counts
+include walkers who have since finished. Every listed trip matched
+its own replay hash and finished without a second wait.
+
+| Order | Tickets / edges | First / second / median / p95 / last start | Started by 64 / 512 | Last arrival | Frame p95 / p99 ms, 1–512 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Far | 65 / 256 | 164 / 164 / 231 / 292 / 298 | 0 / 1,000 | 756 | 19.43 / 22.45 |
+| Near | 65 / 256 | 16 / 170 / 233 / 294 / 300 | 1 / 1,000 | 762 | 19.78 / 22.95 |
+| Opening wave | 65 / 256 | 16 / 43 / 232 / 293 / 299 | 64 / 1,000 | 765 | 17.98 / 19.27 |
+| Far | 65 / 1,024 | 50 / 50 / 117 / 178 / 184 | 114 / 1,000 | 642 | 18.91 / 20.47 |
+| Near | 65 / 1,024 | 6 / 56 / 119 / 180 / 186 | 103 / 1,000 | 648 | 19.61 / 23.21 |
+| Near, 64 candidates | 65 / 4,096 | 4 / 24 / 67 / 109 / 113 | 462 / 1,000 | 616 | 22.77 / 25.48 |
+| Far | 1,008 / 256 | 182 / 182 / 244 / 300 / 306 | 0 / 1,000 | 774 | 21.55 / 24.04 |
+| Near | 1,008 / 256 | 17 / 320 / 382 / 438 / 444 | 1 / 1,000 | 912 | 21.39 / 25.17 |
+| Near, 8 candidates, 64 operations | 1,008 / 256 | 17 / 695 / 943 / 1,168 / 1,193 | 1 / 1 | 1,534 | 3.50 / 4.67 |
+
+Keep the [choice with the host](../../site/guides/Pathing.md#sizing-a-crowd).
+At 65 tickets near first, raising only edges to 1,024 kept frame
+allocations at 1,024,640 B over the trip. Frame p95 over the first 64
+rose from 5.28 to 5.91 ms. At 4,096 edges and 64 candidates it reached
+15.40 ms. Individual frames could exceed the 31.25 ms step even at
+256 edges. The opening wave added 4,656–8,264 B and three frames to the
+last arrival. The guide's 128 KiB descriptor setting reproduced the 65-ticket
+near and opening results at both 256 and 1,024 edges.
+
+The [split gate](#shared-rebuild-after-publication) reproduced all 192
+rows, including first moves beyond the gate on 13–14 for Flow and
+46–48 for A*. All 576 [competition cases](#who-gets-the-last-lease)
+matched the recorded control, including transfer frames and outcomes.
 
 ### Whole trips and busy frames
 

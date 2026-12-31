@@ -675,8 +675,28 @@ a 44 × 40 floor at 32 Hz, with local forces off. The walker nearest the
 opening went first. With the defaults, one walker moved on frame 16,
 257 had moved by frame 512 and the last started on 1,372. With the
 settings below, the first still moved on 16 and everyone had moved by
-300. The queue stayed at 65. Try sending a distant walker first too and budget
-for the extra walkers steering together.
+300. The queue stayed at 65.
+
+**If only one walker gets going**, time the second walker too. Here it
+waited until frame 170. The first field covered just one start and Flow
+needed another 35,479 edge checks to reach the distant walker next in
+line. With the same orders, changing only the scheduling argument below
+to `new NavigationSchedulingSettings(edgeStepLimit: 1_024)` moved the
+first two on frames 6 and 56. By frame 64, 103 had moved instead of one.
+This spends more time on search in the early frames. Measure the
+[shared frame cost](#shared-frame-allowances) with your other requests.
+
+If you have little time to spare per frame and can choose the order,
+try a small opening wave. For Scheduled Navigators, **the first
+`Simulate()` calls queue the requests**. Changing only the order of
+`ApplyGuidedTrekRequest` calls has no effect here.
+
+After the nearest walker, simulate someone near the far edge of the
+opening group, then their closer neighbors. Include a distant walker
+in that first batch so Flow can continue the search for the rest.
+Here that got 64 moving by frame 64 at the original allowances.
+Filling every ticket with nearby starts forced a fresh search for
+the next wave. Keep the original order when it carries gameplay priority.
 
 <details>
 <summary>Example showing how to size a world for 1,000 readers</summary>

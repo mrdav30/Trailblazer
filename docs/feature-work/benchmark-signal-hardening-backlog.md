@@ -22,25 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-068 - Cold Flow crowd starts
-
-**High.** Repeat the [M6 wide gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#start-the-second-walker-too)
-on Windows x64, .NET 10 Release. With 1,000 near-first orders, 1,008
-readers and 96 MiB, 65 tickets moved the first two walkers on 16 and
-170. At 1,008 tickets it was 17 and 320. At 64 operations and eight
-candidates, the latter waited until 695. A short queue helps, but 170
-frames still costs over five seconds at 32 Hz. The previous
-[512 MiB control](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-still-delays-a-crowd)
-also showed that more headroom alone cannot solve endpoint pacing.
-
-Separate discovery and endpoint checks from the 1,715 expansions and
-39,024 edges to reach the first distant origin. Compare both orders,
-fixed frame percentiles and the number actually moving by 64 and 512.
-Preserve early transfer, per-order budgets and competition outcomes.
-Keep [R6’s split crowd](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-needs-rebuilding)
-as a queue control. The 32 walkers past the gate needed no graph search
-but waited until frames 13–14 for Flow and 46–48 for A* behind the others.
-
 ### TRB-Benchmark-071 - Busy crowd frames
 
 **High.** On the [M6 gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes),
@@ -107,6 +88,17 @@ admission, timings and disposal checks in the competition replay.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-068 - Cold Flow crowd starts
+
+**Resolved 2026-12-31 (high).** On the [1,000-walker replay](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-held-up-the-second-walker),
+the large queue spent 125 frames checking starts against a short field.
+With 65 tickets, the distant start dominated instead. Raising only the
+edge allowance from 256 to 1,024 moved the second walker on 56 instead
+of 170. An optional [opening wave](../site/guides/Pathing.md#sizing-a-crowd)
+did it on 43 at the original limits. Keep submission priority, per-order
+checks and shared defaults. Reopen if a bounded way to overlap the search
+and endpoint checks preserves early delivery and competition results.
 
 ### TRB-Benchmark-069 - Late arrivals after earlier reacquisition
 

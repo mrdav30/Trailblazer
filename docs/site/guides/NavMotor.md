@@ -684,8 +684,27 @@ Disabling Move suppresses ordinary ground and air steering. Gravity, swimming,
 and flight still use their own rules.
 
 Grounded movement applies acceleration, friction, slope projection, and a small
-downward ground-stick bias. Slopes above the configured limit can enter the
-slide module when it is installed and enabled.
+downward ground-stick bias.
+
+#### Check a spatial slope
+
+Use `motor.IsGrounded` to decide whether the actor has walkable footing.
+On Solid, two other checks describe an angle in degrees. Both use its
+magnitude, so walking downhill cannot turn a steep ramp into a walkable one.
+
+- `IsTooSteep(angle)` is true above the cutoff returned by
+  `MoveLocomotion.GetMaximumWalkableAngle(move.SlopeLimit)`. With the default
+  45° limit, 45° is steep and 45° minus `Fixed64.Epsilon` is walkable.
+- `IsOnSlope(angle)` is true only for a walkable incline **over 1°**.
+  That lower bound keeps tiny tilts out of the speed curve. A walker on
+  level ground can be grounded while both angle checks return false.
+
+When `ModifySpeedOnSlope` is enabled, the speed curve uses the signed angle
+after directional limits and actor effects set the target speed. Raise the
+limit above 45° by at least one epsilon and the default curve scales a 45°
+climb to 80% and a descent to 120% of that target before friction and
+acceleration. [Side-view support](Navigator.md#slide-down-a-steep-ramp)
+uses an inclusive minimum up dot instead of degrees.
 
 Horizontal movement along the support normal's horizontal component is downhill;
 movement against it is uphill. The motor projects ground velocity onto the

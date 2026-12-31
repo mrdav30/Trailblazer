@@ -164,15 +164,16 @@ public partial class NavMotor : IRecordable
     /// </summary>
     public bool WasInLiquid => CurrentState.PreviousMedium == TraversalMedium.Liquid;
 
-    /// <summary>
-    /// Determines whether the current surface is too steep for normal movement.
-    /// </summary>
-    /// <remarks>A zero angle stays flat even with a zero slope limit. Inclines at the limit count as steep.</remarks>
+    private Fixed64 MaximumWalkableAngle => MoveLocomotion.GetMaximumWalkableAngle(Handler.Move.SlopeLimit);
+
+    /// <summary>Checks whether the supplied angle exceeds the active Move cutoff on Solid.</summary>
+    /// <param name="angle">Inclination in degrees. Uphill and downhill use the same magnitude.</param>
+    /// <remarks>Flat ground stays walkable at a zero limit. The cutoff itself is walkable.</remarks>
     public bool IsTooSteep(Fixed64 angle)
     {
         if (!IsOnSolid || angle == Fixed64.Zero) return false;
 
-        return FixedMath.Abs(angle) > MoveLocomotion.GetMaximumWalkableAngle(Handler.Move.SlopeLimit);
+        return FixedMath.Abs(angle) > MaximumWalkableAngle;
     }
 
     /// <summary>Gets whether the actor is using walkable solid support under the active Move slope limit.</summary>
@@ -182,16 +183,17 @@ public partial class NavMotor : IRecordable
     internal bool HasWalkableSupport =>
         IsOnSolid && CurrentState.SurfaceNormal.Y > Fixed64.Zero && !IsTooSteep(CurrentState.SlopeAngle);
 
-    /// <summary>
-    /// Checks if the object is on a sloped surface that is not considered too steep.
-    /// </summary>
-    /// <returns>True if the object is on a valid slope; otherwise, false.</returns>
+    /// <summary>Checks whether the supplied angle is in the walkable slope-speed range on Solid.</summary>
+    /// <param name="angle">Inclination in degrees. Uphill and downhill use the same magnitude.</param>
+    /// <remarks>The magnitude must exceed one degree and stay at or below
+    /// <see cref="MoveLocomotion.GetMaximumWalkableAngle"/> for the active Move limit.
+    /// Use <see cref="IsGrounded"/> to check the actor's actual support, including flat ground.</remarks>
     public bool IsOnSlope(Fixed64 angle)
     {
         if (!IsOnSolid) return false;
 
-        Fixed64 absAngle = FixedMath.Abs(angle); // Account for downhill slopes too
-        return absAngle > Fixed64.One && absAngle <= Handler.Move.SlopeLimit + Fixed64.Epsilon;
+        var magnitude = FixedMath.Abs(angle);
+        return magnitude > Fixed64.One && magnitude <= MaximumWalkableAngle;
     }
 
     /// <summary>

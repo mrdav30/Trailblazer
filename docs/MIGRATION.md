@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Check spatial footing at the Move limit
+
+`NavMotor.IsOnSlope(angle)` now stops at the same walkable cutoff as
+`IsTooSteep(angle)`. At the default 45° limit, a 45° ramp returns false
+from `IsOnSlope` and true from `IsTooSteep` on Solid. Use `IsGrounded`
+for actual footing, including flat ground. See [spatial slopes](site/guides/NavMotor.md#check-a-spatial-slope).
+Update peers together if host logic branches on this result. Speed
+curves and saved data are unchanged.
+
 ### Keep carrier and water callbacks read-only
 
 Rebuild the adapter against the matching Gravitas update. Move platform

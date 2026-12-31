@@ -130,6 +130,11 @@ internal sealed partial class NavigationWorldGraph
         return false;
     }
 
+    // Only pass a graph that already validated this exact stamp. A replacement
+    // root needs its own check. World and endpoint evidence stay independent.
+    internal bool IsDependencyCurrent(GraphDependencyStamp stamp, NavigationWorldGraph? validatedGraph) =>
+        ReferenceEquals(this, validatedGraph) || IsDependencyCurrent(stamp);
+
     internal bool IsDependencyCurrent(GraphDependencyStamp stamp)
     {
         if (stamp.RequiredGraphVersion >= 0 && stamp.RequiredGraphVersion != GraphVersion)

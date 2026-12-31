@@ -3883,7 +3883,8 @@ public sealed class NavigationEndpointResolutionTests
                             null, out var checkedOut, preserveSourceProof: true).Should().Be(NavigationAStarQueryStatus.Success);
                         gate.PayloadCache.LeasedBytes.Should().Be(payload.RetainedBytes + 608);
                         store.TryPublish(removed).Should().Be(NavigationCandidatePublication.Published);
-                        gate.PayloadCache.CompleteSharedCheckoutValidation(store, checkedOut!.EndpointProof, ref checkedOut)
+                        gate.PayloadCache.CompleteSharedCheckoutValidation(store, withOverlap,
+                            checkedOut!.EndpointProof, ref checkedOut)
                             .Should().Be(NavigationAStarQueryStatus.Stale);
                         checkedOut.Should().BeNull();
                         gate.PayloadCache.LeasedBytes.Should().Be(payload.RetainedBytes + 304);

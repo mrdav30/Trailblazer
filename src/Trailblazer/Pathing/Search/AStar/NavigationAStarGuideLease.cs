@@ -405,8 +405,7 @@ internal sealed class NavigationAStarGuideLease
                 // Read after the first world check: it can wait while a new root
                 // is published. Only an identical immutable root reuses this proof.
                 NavigationWorldGraph currentGraph = store.Current;
-                if ((ReferenceEquals(currentGraph, validatedGraph)
-                        || currentGraph.IsDependencyCurrent(payload.Dependencies))
+                if (currentGraph.IsDependencyCurrent(payload.Dependencies, validatedGraph)
                     && NavigationEndpointProofWork.IsCurrent(store, payloadLease.EndpointProof)
                     && payloadLease.Owner.IsWorldCurrent(payload))
                 {

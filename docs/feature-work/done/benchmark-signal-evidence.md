@@ -84,6 +84,64 @@ the complete frame containing each peak alongside typical frame time.
 
 ## Closed Signals
 
+### TRB-Benchmark-076 - Shared A* checkout validation
+
+Repeat [#070's line](#separate-capacity-checks-from-graph-validation)
+against `56b0a3b6` and its pinned siblings on Windows x64, .NET 10
+Release. Use A*, 4 MiB of active A* payload storage and the same
+ticket and lease counts. Check cost 11 on every take. Compare the
+whole wave from submission through the final late step and disposal.
+
+Count separately from timing. Each warm reader, including the leader,
+made one shared checkout and created one guide. [Checkout](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs#L419)
+walked the same stamp three times and [guide creation](../../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs#L166)
+twice. Each operation now walks it once when the immutable graph stays
+identical. Both still read the live graph at every validation point.
+Publication and take retain their own checks. At 1,000 readers, both
+builds made 6,001 world checks and 6,000 endpoint-proof checks.
+
+The timing trial used the same helper for A* and Flow. Use
+[#070's warmup and paired medians](#whole-waves-and-controls) on CPU 2
+with tiering off. All eight pairs improved at each size.
+
+| Readers | Dependency walks | Transfer frames | Allocated B per wave | Time per wave | Cycles saved |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 449 → 257 | 2–17 | 23,040 | 361 → 349 µs | 5.1% |
+| 1,000 | 7,001 → 4,001 | 1–250 | 360,000 | 5.75 → 5.31 ms | 5.1% |
+
+In six comparisons isolating each change, checkout saved 2.7% and
+3.7%. Guide creation saved 1.4% at 64 and was mixed at 1,000.
+Six pairs of Immediate waves saved 2.7% and 2.2% with 0 B allocated
+after warmup. On the longer Scheduled line (X = 240 to 0, cost 241),
+five pairs saved 6.5% and 8.1%.
+
+With tiering on and unrestricted affinity, the first 64-reader run
+was still speeding up after 240 warmup waves. Increase warmup to
+2,400 and 150 waves respectively, then measure 13 rounds. In eight
+pairs, median savings were 0.9% and 0.8% with mixed individual results.
+Across eight fresh launches per build and size, the first wave took
+93.4 → 91.8 ms and 119.7 → 117.3 ms. A 12,336 B variation appeared
+during setup or the first wave. Four pairs with tiering off matched
+exactly at 27,920 and 364,880 B for the first wave.
+
+Flow cycles rose about 1% in two comparisons. A third was mixed.
+Keep Flow's existing identity check. On the final build, the Flow
+cache and lease JIT listings matched the baseline. All 730 Trailblazer
+listings from the first 64-reader A* wave matched the timing trial
+(`DOTNET_JitDisasm=*`, `DOTNET_JitDisasmDiffable=1`, tiering off).
+Concurrent sibling workloads prevented a quiet timing repeat on the
+A*-only build. Treat the percentages as trial measurements.
+
+Replay the [gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-changed-after-the-first-start)
+through the guide service with 64 orders, eight endpoint candidates
+and 64 operations per frame. Cross Immediate and Scheduled, A* and
+Flow, cold and primed. Repeat start 56, alternate 31 and 56, or use
+reversed starts with the goal changed to (15, 5) for order index 32
+or every odd index. Prime only start 56 against (16, 5).
+All 2,048 results, 633 frame work records and 32 allocation totals
+matched. Tests cover compatible publication, stale checkout before
+transfer and loss of a component, voxel or endpoint proof after checkout.
+
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
 
 Against `9bc2d3cd`, [M5E](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-each-phase-saved)

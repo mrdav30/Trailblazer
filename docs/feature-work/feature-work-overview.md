@@ -25,14 +25,12 @@ instead of burying it in notes.
 Work through the [benchmark queue](benchmark-signal-hardening-backlog.md#active-signals)
 in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
 
-1. Check [shared A* validation](benchmark-signal-hardening-backlog.md#trb-benchmark-076)
-   while the matching Flow measurements are fresh.
-2. Investigate [goal-region acquisition and reuse](benchmark-signal-hardening-backlog.md#trb-benchmark-077).
+1. Investigate [goal-region acquisition and reuse](benchmark-signal-hardening-backlog.md#trb-benchmark-077).
    Separate repeated endpoint work from [invalidation after an unrelated edit](benchmark-signal-hardening-backlog.md#trb-benchmark-078).
-3. Coordinate [neighbor discovery](benchmark-signal-hardening-backlog.md#trb-benchmark-079)
+2. Coordinate [neighbor discovery](benchmark-signal-hardening-backlog.md#trb-benchmark-079)
    with GridForge, then refresh [world memory](benchmark-signal-hardening-backlog.md#trb-benchmark-080)
    and [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).
-4. Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
+3. Resume [Deterministic Formation Placement](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough).
    Test ordinary rallies and pursuit before deciding whether to reserve distinct places.
 
 The [Gravitas Phase 15 integration replay](https://github.com/mrdav30/Gravitas/blob/develop/docs/feature-work/2026-12-19-dimensional-physics-parity-and-hardening-plan.md#phase-15)

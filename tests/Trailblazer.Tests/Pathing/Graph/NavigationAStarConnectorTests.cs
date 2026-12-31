@@ -119,10 +119,12 @@ public class NavigationAStarConnectorTests
             using var source = new NavigationCohortSource { AStar = work.TakeResult(0) };
             var payload = source.AStar.Payload;
             payload.WorldChangeSequence.Should().Be(context.World.ChangeSequence);
-            cache.TryCheckoutShared(store, store.Current, payload.Key, source, null, out var checkout)
+            NavigationWorldGraph graph = store.Current;
+            cache.TryCheckoutShared(store, graph, payload.Key, source, null, out var checkout)
                 .Should().Be(NavigationAStarQueryStatus.Success);
             context.World.ActiveGrids[0].TryRemoveVoxel(new VoxelIndex(0, 0, 0)).Should().BeTrue();
-            cache.CompleteSharedCheckoutValidation(store, null, ref checkout).Should().Be(NavigationAStarQueryStatus.Stale);
+            cache.CompleteSharedCheckoutValidation(store, graph, null, ref checkout)
+                .Should().Be(NavigationAStarQueryStatus.Stale);
             checkout.Should().BeNull();
             cache.ActiveLeaseCount.Should().Be(1);
             cache.LeasedBytes.Should().Be(payload.RetainedBytes);

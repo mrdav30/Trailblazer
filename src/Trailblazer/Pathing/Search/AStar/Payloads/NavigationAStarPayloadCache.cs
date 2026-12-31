@@ -163,8 +163,9 @@ internal sealed partial class NavigationAStarPayloadCache
         }
         using (graphLease)
         {
-            if (!graphLease.Graph.IsDependencyCurrent(payload.Dependencies)
-                || !store.Current.IsDependencyCurrent(payload.Dependencies)
+            NavigationWorldGraph graph = graphLease.Graph;
+            if (!graph.IsDependencyCurrent(payload.Dependencies)
+                || !store.Current.IsDependencyCurrent(payload.Dependencies, graph)
                 || !NavigationEndpointProofWork.IsCurrent(store, payloadLease.EndpointProof)
                 || !IsWorldCurrent(payload))
             {
@@ -416,7 +417,7 @@ internal sealed partial class NavigationAStarPayloadCache
                 return NavigationAStarQueryStatus.Pending;
             if (preserveSourceProof) endpointProof = source.AStar!.EndpointProof;
             if (!expectedGraph.IsDependencyCurrent(entry.Payload.Dependencies)
-                || !store.Current.IsDependencyCurrent(entry.Payload.Dependencies)
+                || !store.Current.IsDependencyCurrent(entry.Payload.Dependencies, expectedGraph)
                 || !IsWorldCurrent(entry.Payload)
                 || !NavigationEndpointProofWork.IsCurrent(store, source.AStar!.EndpointProof)
                 || !NavigationEndpointProofWork.IsCurrent(store, endpointProof))
@@ -439,14 +440,14 @@ internal sealed partial class NavigationAStarPayloadCache
             lease.EndpointProof = endpointProof;
             _leasedBytes += proofBytes;
         }
-        return CompleteSharedCheckoutValidation(store, endpointProof, ref lease);
+        return CompleteSharedCheckoutValidation(store, expectedGraph, endpointProof, ref lease);
     }
 
     internal NavigationAStarQueryStatus CompleteSharedCheckoutValidation(
-        NavigationWorldGraphStore store, GraphDependencyStamp? endpointProof,
-        ref NavigationAStarPayloadLease? lease)
+        NavigationWorldGraphStore store, NavigationWorldGraph validatedGraph,
+        GraphDependencyStamp? endpointProof, ref NavigationAStarPayloadLease? lease)
     {
-        if (!store.Current.IsDependencyCurrent(lease!.Payload.Dependencies)
+        if (!store.Current.IsDependencyCurrent(lease!.Payload.Dependencies, validatedGraph)
             || !NavigationEndpointProofWork.IsCurrent(store, endpointProof)
             || !IsWorldCurrent(lease.Payload))
         {

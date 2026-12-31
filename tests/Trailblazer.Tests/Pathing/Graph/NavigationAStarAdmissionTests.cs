@@ -48,7 +48,7 @@ public sealed class NavigationAStarAdmissionTests
     }
 
     [Fact]
-    public void SharedCheckoutFinalization_StalePayloadMustReleaseOnlyCheckedOutOwnership()
+    public void SharedCheckout_ShouldRecheckReplacementGraphsBeforeAndAfterTakingOwnership()
     {
         using var world = new GridWorld();
         NavigationWorldGraph graph = CreateLineGraph(world, out Vector3d start, out Vector3d end);
@@ -60,14 +60,25 @@ public sealed class NavigationAStarAdmissionTests
         DrainQuery(seed);
         using var source = new NavigationCohortSource { AStar = seed.TakeResult() };
         NavigationAStarPayload payload = source.AStar.Payload;
+        // Publishing an unrelated change preserves the route on the new root.
+        store.TryPublish(graph.WithGraphVersion(graph.GraphVersion + 1))
+            .Should().Be(NavigationCandidatePublication.Published);
         cache.TryCheckoutShared(store, graph, payload.Key, source, null, out var checkout)
             .Should().Be(NavigationAStarQueryStatus.Success);
         cache.ActiveLeaseCount.Should().Be(2);
+
+        // A change after checkout releases only the reader, leaving the pin intact.
         store.TryPublish(graph.WithSurfaceComponents(NavigationSurfaceComponentIndex.Empty)
-            .WithGraphVersion(graph.GraphVersion + 1)).Should().Be(NavigationCandidatePublication.Published);
-        cache.CompleteSharedCheckoutValidation(store, null, ref checkout)
+            .WithGraphVersion(graph.GraphVersion + 2)).Should().Be(NavigationCandidatePublication.Published);
+        cache.CompleteSharedCheckoutValidation(store, graph, null, ref checkout)
             .Should().Be(NavigationAStarQueryStatus.Stale);
         checkout.Should().BeNull();
+
+        source.Transfer = true;
+        cache.TryCheckoutShared(store, graph, payload.Key, source, null, out var refused)
+            .Should().Be(NavigationAStarQueryStatus.Stale);
+        refused.Should().BeNull();
+        source.AStar!.Payload.Should().BeSameAs(payload);
         cache.ActiveLeaseCount.Should().Be(1);
         cache.LeasedBytes.Should().Be(payload.RetainedBytes);
         source.Dispose();

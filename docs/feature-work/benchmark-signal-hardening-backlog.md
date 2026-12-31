@@ -23,22 +23,8 @@ correctness defects.
 ## Active Signals
 
 Follow the [work order](feature-work-overview.md#active-coordination).
-Start with the small A* comparison while #070 is fresh. Use #077 and
-#078 to scope one goal-region acquisition and reuse plan before
+Use #077 and #078 to scope one goal-region acquisition and reuse plan before
 Formation Placement.
-
-<a id="trb-benchmark-076"></a>
-
-### TRB-Benchmark-076 - Shared A* checkout validation
-
-**Next.** [#070](done/benchmark-signal-evidence.md#trb-benchmark-070---identical-warm-spatial-flow-orders)
-removed two dependency walks per shared Flow checkout.
-[A*](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs#L418)
-also checks the expected, live and post-lock graphs. Its cost is unmeasured.
-Repeat the warm line with identical Scheduled A* orders at 64 and 1,000
-readers. Count shared checkouts and dependency walks before timing full
-waves. Keep a change only if it helps across launches and preserves graph
-replacement, raw-world and endpoint checks, admission and lease disposal.
 
 <a id="trb-benchmark-077"></a>
 
@@ -137,6 +123,16 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-076"></a>
+
+### TRB-Benchmark-076 - Shared A* checkout validation
+
+**Resolved 2026-12-31 (low).** Shared checkout and guide creation skip
+three dependency walks per reader on an unchanged graph. The [paired trial](done/benchmark-signal-evidence.md#trb-benchmark-076---shared-a-checkout-validation)
+saved 5.1% of cycles at both sizes with tiering off. Tiered results
+were mixed. The final change leaves Flow untouched. Reopen if
+matched waves repeat walks within either operation on the same root.
 
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
 

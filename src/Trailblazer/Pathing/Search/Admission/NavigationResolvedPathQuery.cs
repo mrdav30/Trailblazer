@@ -29,7 +29,8 @@ internal sealed class NavigationResolvedPathQuery : IDisposable
         NavigationWorkMeter meter,
         ulong worldChangeSequence,
         bool requiresWorldStamp,
-        ArraySegment<NavigationResolvedEndpoint> goals = default)
+        ArraySegment<NavigationResolvedEndpoint> goals = default,
+        bool canValidateRegionByPage = false)
     {
         ChronicleGuard.ThrowIfNull(lease, nameof(lease));
         ChronicleGuard.ThrowIfNull(areaPolicy, nameof(areaPolicy));
@@ -45,6 +46,7 @@ internal sealed class NavigationResolvedPathQuery : IDisposable
         WorldChangeSequence = worldChangeSequence;
         RequiresWorldStamp = requiresWorldStamp;
         Goals = goals;
+        RequiresGraphVersion = goals.Count != 0 && (query.AllowTransitions || !canValidateRegionByPage);
     }
 
     internal NavigationWorldGraph Graph => Planar?.Graph ?? _lease?.Graph
@@ -67,6 +69,7 @@ internal sealed class NavigationResolvedPathQuery : IDisposable
         WorldChangeSequence = sequence;
         RequiresWorldStamp = true;
         Goals = goals;
+        RequiresGraphVersion = goals.Count != 0;
     }
 
     internal PathQuery Query { get; private set; }
@@ -88,6 +91,8 @@ internal sealed class NavigationResolvedPathQuery : IDisposable
     internal ulong WorldChangeSequence { get; private set; }
 
     internal bool RequiresWorldStamp { get; private set; }
+
+    internal bool RequiresGraphVersion { get; private set; }
 
     internal void ReleaseLease()
     {
@@ -112,5 +117,6 @@ internal sealed class NavigationResolvedPathQuery : IDisposable
         Meter = null!;
         WorldChangeSequence = 0;
         RequiresWorldStamp = false;
+        RequiresGraphVersion = false;
     }
 }

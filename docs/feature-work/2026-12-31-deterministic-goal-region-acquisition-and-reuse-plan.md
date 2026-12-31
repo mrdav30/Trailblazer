@@ -1,9 +1,9 @@
 # Deterministic Goal-Region Acquisition and Reuse
 
-**Planned.** [#078](benchmark-signal-hardening-backlog.md#trb-benchmark-078)
+**D1 complete. D2 next.** [#078](benchmark-signal-hardening-backlog.md#trb-benchmark-078)
 and [#077](benchmark-signal-hardening-backlog.md#trb-benchmark-077) were
 investigated together on `da3cde1c`. The [experiments](done/benchmark-signal-evidence.md#goal-region-experiments)
-used disposable builds. Start with D1. No runtime change has shipped.
+used disposable builds. Only the published-guide change is implemented.
 
 When 64 walkers head for the same patch of ground, let them share the
 work of finding possible destinations. Each still needs a legal start,
@@ -27,31 +27,74 @@ ray to the nearest point can miss a cheaper goal. Keep graph selection.
 
 ## D1 — Validate named regions after publication
 
-Reproduce the [distant edit and local counterexamples](done/benchmark-signal-evidence.md#which-edits-matter)
-with live leases and fresh acquisition in Immediate and Scheduled A* and
-Flow. Compare each answer with a fresh world containing the final map.
+**Implemented.** A* and Flow now use the same decision from
+[spatial admission](../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs).
+A named Solid region can rely on its candidate pages when transitions
+are off, registrations cannot overlap, the graph has no closed structural
+scope and every enumerated address has a slot. Record the page before
+testing eligibility. Otherwise keep the exact graph version, including
+for planar regions. Keep raw world, policy, component and route checks.
 
-1. Trace [endpoint reads](../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs)
-   into [A* finalization](../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
-   and [Flow publication](../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs).
-   Keep the raw GridWorld stamp. Decide separately whether the graph
-   version must match exactly for a published result. Preserve the
-   current-graph check and both epoch checks in `Finish` while admission
-   is in progress. Default pooled state to strict validation on every
-   bind, abandon and return.
-2. Start with a named, non-overlapping spatial map, Solid only, transitions
-   disabled, no closed structural scope. Require complete page evidence
-   for every enumerated address, including rejected candidates. Retain
-   normal start, policy, component, route and epoch dependencies.
-3. Keep exact version checks on missing slots, ambiguous maps, unrestricted
-   regions, volume traversal and all unproved cases. Leave planar payload
-   validation intact. Test suppression, restoration, insertion, clearance
-   changes, policy replacement, competing maps, raw edits and reset.
-   Exercise one-below dependency capacity and publication mid-build.
+Each scan reads GridForge's overlap flag once. Registration changes advance
+the world sequence. Admission still rejects a graph change mid-scan and
+checks the raw sequence around dependency validation. Removing the redundant
+result flag recovered 128 B per 128-reader test world. D1 adds no cache or
+per-guide storage.
 
-Pass when the eligible distant edit causes zero rebuilds and all affected
-readers still reject stale answers. Verify repeated checkout, eviction,
-lease isolation and warm allocation before widening the fast path.
+### D1 replay
+
+Repeat the [gate and publication controls](done/benchmark-signal-evidence.md#goal-region-experiments)
+against `5184875d` with the same CI pins. All 24 trips repeated with the
+same movement hashes, step counts and final positions as the baseline.
+The table shows a distant overlay at radius three, A* / Flow.
+
+| 64 walkers | Baseline | D1 |
+| --- | ---: | ---: |
+| Stale leases | 64 / 64 | 0 / 0 |
+| New builds | 64 / 2 | 0 / 0 |
+| Frame when the last walker started | 76 / 93 | 74 / 74 |
+| Final arrival frame | 106 / 173 | 104 / 104 |
+
+Closing the actual gate still invalidated all 64 readers per algorithm
+and required 64 / 1 builds. All 40 combinations of edit, map qualification
+and algorithm matched fresh-world status and raw cost on reissue in both
+Immediate and Scheduled modes. Only the two fully covered named distant
+cases retained a guide. Rebaking the gate map invalidated both algorithms.
+With one cache entry, requesting radius one after the distant edit
+evicted the radius-three result. The original lease stayed valid and
+reissuing radius three rebuilt the route.
+The [regressions](../../tests/Trailblazer.Tests/Pathing/Graph/NavigationGuideSchedulingTests.RegionalPublication.cs)
+also cover a rejected page becoming usable, a blocked route reopening,
+a second Flow origin, one-below capacity, registration during discovery,
+policy changes and reuse of the same admission workspace.
+
+Use the [direct ticket timing method](done/benchmark-signal-evidence.md#delivery-and-frame-cost)
+on Windows x64, .NET 10.0.16 Release, four alternating pairs of tiered
+processes pinned to CPU 2. Prime 64 starts, then toggle (6, 5) on the
+distant map before each wave. Exclude publication itself. Measure 160
+waves after 350 warmups. For unchanged regional and exact controls,
+measure again after 2,390 warmups. Each entry is the median of process
+medians. Frame cost covers acquisition and transfer without movement.
+
+| Scheduled wave | Million cycles, baseline → D1 | Busiest frame, thousand cycles | Allocated bytes |
+| --- | ---: | ---: | ---: |
+| A* distant edit | 12.75 → 5.50 | 353 → 98 | 103,768 → 23,040 |
+| Flow distant edit | 8.81 → 4.74 | 273 → 87 | 43,392 → 23,040 |
+| A* unchanged | 4.57 → 4.17 | 71 → 65 | 23,040 → 23,040 |
+| Flow unchanged | 4.54 → 4.11 | 73 → 67 | 23,040 → 23,040 |
+
+Warm Immediate checkout allocated 0 B. Earlier short trials of the first
+implementation measured 69% more median cycles for exact Flow after repeated
+edits. The increase disappeared in exact-only and reversed runs. With
+the final scan and longer warmup, exact waves fell from 947 to 889
+thousand cycles for A* and 897 to 873 for Flow. Keep both warmup windows
+in D4. Avoid attributing startup variation to a specific JIT decision.
+
+Earlier delivery returned end-of-frame lease counts to the unchanged
+control. At radii ¼ and one that meant one more simultaneous A* reader
+than after a forced rebuild (up to 1,440 B more live payload). Keep
+reader pressure in D4. **D2 still has 2,304 candidate visits to address**
+at radius three. D1 shares no discovery work between orders.
 
 ## D2 — Share ordered spatial candidates
 

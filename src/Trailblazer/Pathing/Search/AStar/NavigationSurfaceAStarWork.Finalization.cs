@@ -398,7 +398,7 @@ internal sealed partial class NavigationSurfaceAStarWork
                 _workspace.EndpointPages,
                 _workspace.EndpointPageCount,
                 _workspace.EndpointWorkspace.Dependencies.HasTransitionDependency,
-                requireGraphVersion: _query.Goals.Count > 0,
+                requireGraphVersion: _query.RequiresGraphVersion,
                 candidate: cache?.PeekStorageCandidate(
                     (long)_workspace.EndpointComponentCount + _workspace.EndpointPageCount)?.Dependencies);
             int lookupBefore = _meter.LookupProbes;

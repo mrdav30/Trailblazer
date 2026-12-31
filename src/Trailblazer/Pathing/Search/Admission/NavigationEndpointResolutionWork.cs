@@ -35,8 +35,9 @@ internal sealed class NavigationEndpointResolutionWork
     private bool _discoveryComplete;
     private bool _cursorBegun;
     private bool _cursorComplete;
-    private bool _hasResult;
     private bool _requiresWorldStamp;
+    private bool _mayOverlap;
+    private bool _missingCandidateSlot;
     private Fixed64? _arrivalRadius;
     private int _goalCount;
 
@@ -99,10 +100,13 @@ internal sealed class NavigationEndpointResolutionWork
         _mapOrdinal = 0;
         _generationInputOrdinal = 0;
         _worldChangeSequence = _world.ChangeSequence;
+        // Registration changes advance the world sequence. Finish rejects an
+        // obsolete scan, so visibility and clearance can use one overlap check.
+        _mayOverlap = _world.MayHaveOverlappingRegistrations;
         _cursorBegun = false;
         _cursorComplete = false;
-        _hasResult = false;
         _requiresWorldStamp = arrivalRadius.HasValue;
+        _missingCandidateSlot = false;
         Result = default;
         _rayWork.Reset();
         _workspace.ResetResolution();
@@ -134,8 +138,9 @@ internal sealed class NavigationEndpointResolutionWork
         _discoveryComplete = false;
         _cursorBegun = false;
         _cursorComplete = false;
-        _hasResult = false;
         _requiresWorldStamp = false;
+        _mayOverlap = false;
+        _missingCandidateSlot = false;
         _rayWork.Reset();
         Status = default;
         Result = default;
@@ -147,10 +152,17 @@ internal sealed class NavigationEndpointResolutionWork
 
     internal bool RequiresWorldStamp => _requiresWorldStamp;
 
-    internal ArraySegment<NavigationResolvedEndpoint> TakeGoals()
+    internal ArraySegment<NavigationResolvedEndpoint> TakeGoals(out bool canValidateRegionByPage)
     {
+        canValidateRegionByPage = false;
         if (_goalCount == 0)
             return default;
+
+        // On a single visible Solid grid, every slotted candidate records its
+        // page before qualification. Closed components can hide eligible goals.
+        canValidateRegionByPage = !_missingCandidateSlot && _endpoint.MapId != null
+            && _media == TraversalMedia.Solid && !_mayOverlap
+            && !_graph.HasClosedStructuralScope;
         var goals = new ArraySegment<NavigationResolvedEndpoint>(_workspace.Goals, 0, _goalCount);
         _goalCount = 0;
         return goals;
@@ -179,7 +191,7 @@ internal sealed class NavigationEndpointResolutionWork
         if (_cursorComplete)
         {
             return Finish(NavigationSearchFinalizationRules.ResolveEndpointCursorStatus(
-                _hasResult));
+                Result.Node.IsValid));
         }
 
         int lookupRemaining = Math.Min(lookupStepLimit, _meter.RemainingLookupProbes);
@@ -258,7 +270,7 @@ internal sealed class NavigationEndpointResolutionWork
             if (cursorStatus == GridCoveredAddressCursorStatus.Complete)
             {
                 return Finish(NavigationSearchFinalizationRules.ResolveEndpointCursorStatus(
-                    _hasResult));
+                    Result.Node.IsValid));
             }
             if (consumedLookup == 0 && outputCount == 0)
                 break;
@@ -306,7 +318,7 @@ internal sealed class NavigationEndpointResolutionWork
     {
         // A map-qualified spatial request narrows discovery to that generation.
         // The candidate and its body still occupy the world's visible cells.
-        if (_world.MayHaveOverlappingRegistrations)
+        if (_mayOverlap)
         {
             var cell = new WorldVoxelIndex(_world.SpawnToken, candidate.GridIndex, candidate.GridSpawnToken, candidate.VoxelIndex);
             var visibility = _world.GetCellVisibility(cell, _meter.RemainingLookupProbes, out int probes);
@@ -325,6 +337,8 @@ internal sealed class NavigationEndpointResolutionWork
                 new NavigationCellAddress(mapId, candidate.VoxelIndex),
                 out NavigationNodeRef node))
         {
+            // An insertion here could add a goal without touching any recorded page.
+            _missingCandidateSlot = true;
             return true;
         }
         if (!_workspace.TryRecordPage(
@@ -369,12 +383,12 @@ internal sealed class NavigationEndpointResolutionWork
                 return false;
             }
             goals[_goalCount++] = resolved;
-            if (!_hasResult)
-                AcceptCandidate(resolved);
+            if (_goalCount == 1)
+                Result = resolved;
             return !consumedVolumeWork;
         }
         if (!SelectPreferredCandidate(
-                _hasResult,
+                Result.Node.IsValid,
                 Result,
                 resolved,
                 out _))
@@ -384,7 +398,7 @@ internal sealed class NavigationEndpointResolutionWork
         if (_endpoint.Resolution == EndpointResolutionPolicy.Strict
             || (qualifyingMedia & TraversalMedia.Solid) == 0)
         {
-            AcceptCandidate(resolved);
+            Result = resolved;
             return _endpoint.Resolution == EndpointResolutionPolicy.Strict
                 && resolutionMedium == TraversalMedium.Solid;
         }
@@ -424,7 +438,7 @@ internal sealed class NavigationEndpointResolutionWork
             if (!TryMergeRayDependencies())
                 return Finish(NavigationEndpointResolutionStatus.CapacityExceeded);
             if (rayStatus == NavigationRayStatus.Success)
-                AcceptCandidate(_pendingCandidate);
+                Result = _pendingCandidate;
             else
                 TryAcceptPendingVolumeFallback();
             _pendingCandidate = default;
@@ -476,11 +490,11 @@ internal sealed class NavigationEndpointResolutionWork
             footAnchor,
             distance);
         SelectPreferredCandidate(
-            _hasResult,
+            Result.Node.IsValid,
             Result,
             candidate,
             out NavigationResolvedEndpoint preferred);
-        AcceptCandidate(preferred);
+        Result = preferred;
     }
 
     internal static bool SelectPreferredCandidate(
@@ -495,12 +509,6 @@ internal sealed class NavigationEndpointResolutionWork
                 && candidate.Address.CompareTo(current.Address) < 0);
         preferred = selectCandidate ? candidate : current;
         return selectCandidate;
-    }
-
-    private void AcceptCandidate(NavigationResolvedEndpoint candidate)
-    {
-        Result = candidate;
-        _hasResult = true;
     }
 
     private bool TryGetBounds(out Vector3d minimum, out Vector3d maximum)
@@ -635,7 +643,7 @@ internal sealed class NavigationEndpointResolutionWork
                 prism, state.FootAnchor, _evaluator.Profile.Shape.Radius, _evaluator.Profile.Shape.Height, default)))
         {
             bool available = true;
-            if (_world.MayHaveOverlappingRegistrations)
+            if (_mayOverlap)
             {
                 var placement = _volumeEvaluator.EvaluateSurfaceSegment(node, node, state.FootAnchor, state.FootAnchor,
                     _meter, _workspace.Dependencies);

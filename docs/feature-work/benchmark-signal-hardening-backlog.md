@@ -102,11 +102,11 @@ condition holds.
 
 ### TRB-Benchmark-078 - Distant edits invalidate regional guides
 
-**Promoted 2026-12-31 (high).** Both spatial algorithms require an exact
-graph version for every region. A [named-map trial](done/benchmark-signal-evidence.md#which-edits-matter)
-avoided all 64 A* or two Flow rebuilds after an unrelated publication.
-Implement and prove [D1](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d1--validate-named-regions-after-publication)
-first. Preserve the raw world check and invalidate on newly eligible goals.
+**Resolved 2026-12-31 (high).** [D1](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d1--validate-named-regions-after-publication)
+removed all 64 A* or two Flow rebuilds after a distant overlay for fully
+tracked, named Solid regions. Reopen if the [same control](done/benchmark-signal-evidence.md#which-edits-matter)
+rebuilds again, or if broader reuse can prove missing or masked candidates
+within the existing budgets.
 
 <a id="trb-benchmark-077"></a>
 
@@ -116,7 +116,7 @@ first. Preserve the raw world check and invalidate on newly eligible goals.
 cut 2,304 checks to 99 in a prototype. More answers at once raised peak
 frame cost. Planar Flow also repeated admission for incompatible starts.
 [D2–D5](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d2--share-ordered-spatial-candidates)
-own bounded reuse, planar checks and pacing. Both optimizations await implementation.
+own bounded reuse, planar checks and pacing. D1 leaves discovery per order.
 
 <a id="trb-benchmark-076"></a>
 

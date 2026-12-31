@@ -303,7 +303,7 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
                     _workspace.DependencyPageCount,
                     _workspace.EndpointWorkspace.Dependencies
                         .HasTransitionDependency,
-                    requireGraphVersion: _query.Goals.Count > 0,
+                    requireGraphVersion: _query.RequiresGraphVersion,
                     candidate: cache?.PeekStorageCandidate(
                         (long)_workspace.DependencyComponentCount + _workspace.DependencyPageCount)?.Dependencies);
                 int lookupBefore = _meter.LookupProbes;

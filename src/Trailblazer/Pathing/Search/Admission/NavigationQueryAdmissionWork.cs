@@ -196,7 +196,7 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
                 if (_world.ChangeSequence != _worldChangeSequence)
                     return Finish(NavigationQueryAdmissionStatus.Stale);
                 var end = _endpointWork.Result;
-                var goals = _endpointWork.TakeGoals();
+                var goals = _endpointWork.TakeGoals(out bool canValidateRegionByPage);
                 _endpointWork.Reset();
                 NavigationWorldGraphLease lease = _lease!;
                 Result.Bind(
@@ -210,7 +210,8 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
                     Meter,
                     _worldChangeSequence,
                     _requiresWorldStamp,
-                    goals);
+                    goals,
+                    canValidateRegionByPage);
                 _lease = null;
                 Status = NavigationQueryAdmissionStatus.Success;
                 _endpointActive = false;

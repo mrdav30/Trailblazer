@@ -68,7 +68,9 @@ that support. A planar candidate must admit the requested destination medium.
 
 For positive spatial arrival radii, the radius supplies the destination search
 bounds and the destination map filter still applies. The start continues to use
-its own resolution policy.
+its own resolution policy. If the approach must end on one map, supply its
+ID on the destination. A [regional guide](MapPublication.md#cache-and-lease-effects)
+can then survive an unrelated map edit when all its dependencies still hold.
 
 Endpoint resolution evaluates physical presence, effective cell data, exact
 medium, body clearance, capabilities, area policy, and bounded ray evidence.

@@ -210,6 +210,33 @@ public sealed class NavigationSpatialArrivalRegionTests
     }
 
     [Theory]
+    [InlineData(TraversalMedium.Gas)]
+    [InlineData(TraversalMedium.Liquid)]
+    public void FullySlottedVolumeRegionsStillRequireTheOriginalGraph(TraversalMedium medium)
+    {
+        using var context = TrailblazerWorldContext.CreateOwned();
+        var grid = new GridConfiguration(Vector3d.Zero, new Vector3d(3, 0, 0));
+        Assert.True(context.World.TryAddGrid(grid, out _));
+        Assert.True(grid.TryNormalize(out var binding));
+        var media = NavigationCell.ToMedia(medium);
+        var builder = new NavigationMapBuilder(Map, binding);
+        for (int x = 0; x <= 3; x++)
+            builder.AddCell(new VoxelIndex(x, 0, 0), GuidedPathTestScene.Cell(media));
+        Publish(context, builder);
+        var start = new Vector3d(Fixed64.Zero, -Fixed64.Quarter, Fixed64.Zero);
+        var query = CreateQuery(start, start + new Vector3d(3, 0, 0), PathAlgorithm.FlowField,
+            medium, media, Fixed64.One);
+        Assert.Equal(NavigationGuideStatus.Success, context.Guides.RequestFlowField(query, out var result));
+        using var lease = result!.Value;
+        var other = new NavigationAreaPolicy(new NavigationAreaPolicyKey("other", 1),
+            [new NavigationAreaRule(true, Fixed64.Zero)]);
+        var operation = new NavigationAreaPolicyCommitOperation(other, 3, context.FrameCount + 1);
+        Assert.True(context.Pathing.Admit(operation));
+        GuidedPathTestScene.AdvanceUntilApplied(context, operation.Receipt);
+        Assert.Equal(NavigationGuideStatus.Stale, lease.Status);
+    }
+
+    [Theory]
     [InlineData(PathAlgorithm.AStar, 1, 8, false, false)]
     [InlineData(PathAlgorithm.AStar, 2, 1, false, false)]
     [InlineData(PathAlgorithm.AStar, 2, 8, false, true)]

@@ -169,6 +169,18 @@ exact pages, components, policy revision, transition-rule generation, and world
 sequence it used. Relevant changes make that proof stale; unrelated pages can
 remain reusable.
 
+For example, a walker approaching a gate within three cells can keep its
+spatial A* or Flow guide when a bridge on a distant map closes. This works
+when the destination names a map, the walker stays on Solid ground with
+transitions disabled, and the scan can account for every candidate. Even a
+cell rejected for low clearance matters. Raising that ceiling could make
+it a better destination.
+
+An unrestricted destination, missing navigation slots, overlapping grids
+or a temporary component closure during discovery keep the stricter graph
+version check. A raw GridWorld change still invalidates regional guides.
+Check the lease status after publication.
+
 Dispose stale leases promptly. A caller holding one still occupies
 capacity, even if another walker needs a replacement. Request a fresh
 guide for a direct query. Compatible [Scheduled Flow requests](Pathing.md#stale-requests-and-reset)

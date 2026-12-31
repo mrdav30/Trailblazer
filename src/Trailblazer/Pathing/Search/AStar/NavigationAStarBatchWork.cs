@@ -39,8 +39,8 @@ internal readonly struct NavigationAStarBatchWork : IDisposable
     internal void AdvanceAdmission(int lookupStepLimit, int endpointCandidateStepLimit) =>
         Owner.AdvanceAdmission(this, lookupStepLimit, endpointCandidateStepLimit);
 
-    internal void AdvanceAdmission(ref NavigationAcquisitionSlice remaining) =>
-        Owner.AdvanceAdmission(this, ref remaining);
+    internal void AdvanceAdmission(ref NavigationAcquisitionSlice remaining, NavigationRegionProof? region = null) =>
+        Owner.AdvanceAdmission(this, ref remaining, region);
 
     internal NavigationAStarQueryStatus AdvanceSearch(int inputIndex, ref NavigationAcquisitionSlice remaining) =>
         Owner.AdvanceSearch(this, inputIndex, ref remaining);

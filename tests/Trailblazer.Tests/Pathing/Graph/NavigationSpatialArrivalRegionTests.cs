@@ -20,6 +20,7 @@ public sealed class NavigationSpatialArrivalRegionTests
     [InlineData(PathAlgorithm.FlowField, false, TraversalMedium.Solid)]
     [InlineData(PathAlgorithm.FlowField, true, TraversalMedium.Solid)]
     [InlineData(PathAlgorithm.FlowField, false, TraversalMedium.Gas)]
+    [InlineData(PathAlgorithm.FlowField, true, TraversalMedium.Gas)]
     public void BlockedCenterSelectsReachableBoundaryInsteadOfCloserIsolatedGoal(
         PathAlgorithm algorithm, bool scheduled, TraversalMedium medium)
     {

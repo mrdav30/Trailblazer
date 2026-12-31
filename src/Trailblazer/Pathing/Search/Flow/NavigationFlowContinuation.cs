@@ -74,7 +74,7 @@ internal sealed class NavigationFlowContinuation
     {
         if (!_saved || _graphVersion != query.Graph.GraphVersion || _worldSequence != query.WorldChangeSequence
             || !_key.Equals(new NavigationFlowFieldPayloadKey(query.Query, query.End.Address, query.StartMedium, query.TargetMedia))
-            || !query.Meter.CanAffordFlowIntegration(_integration))
+            || !query.Meter.CanAffordReplay(_integration))
             return false;
 
         _saved = false;
@@ -132,5 +132,5 @@ internal sealed class NavigationFlowContinuation
         return true;
     }
 
-    internal void Charge(NavigationWorkMeter meter) => meter.DeductFlowIntegration(_integration);
+    internal void Charge(NavigationWorkMeter meter) => meter.DeductReplay(_integration);
 }

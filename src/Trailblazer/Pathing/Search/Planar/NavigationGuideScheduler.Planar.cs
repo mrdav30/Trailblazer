@@ -14,12 +14,29 @@ internal sealed partial class NavigationGuideScheduler
     private NavigationAgentProfile2D _cohortSideViewProfile;
     private NavigationPlanarRouteWork? _planarWork;
     private NavigationPlanarFlowContinuation? _planarContinuation;
+    private long _planarGraphVersion;
+    private NavigationPlanarRegionAdmission? _planarGoals;
+    private bool _usePlanarGoals;
     private bool _multiplePlanarStarts;
     private bool _clearPlanarRemainder;
     private int _cancelCheck;
 
+    // A region shares admission evidence only. Each builder still has to
+    // resolve its own goal set and start a fresh reverse search.
+    private bool HasPlanarContinuation => _planarGraphVersion != 0 && _cohortPlanarQuery.ArrivalRadius == 0;
     private NavigationPlanarFlowContinuation? PlanarContinuation =>
-        _flowReuseDisabled || _planarContinuation?.GraphVersion == 0 ? null : _planarContinuation;
+        !_flowReuseDisabled && HasPlanarContinuation ? _planarContinuation : null;
+
+    private void ResetPlanarCohort()
+    {
+        if (HasPlanarContinuation)
+        {
+            _clearPlanarRemainder = true;
+            _planarContinuation!.Reset();
+        }
+        _planarGraphVersion = 0;
+        _usePlanarGoals = false;
+    }
 
     internal NavigationGuideStatus SchedulePlanar(in NavigationPlanarRouteRequest query, PathAlgorithm algorithm,
         out NavigationGuideRequest? request, in NavigationAgentProfile2D sideViewProfile,
@@ -61,8 +78,6 @@ internal sealed partial class NavigationGuideScheduler
             long mismatch = PlanarMismatchVersion(request, planar);
             _planarWork = pathing.NavigationFlowAdmissionGate.BeginScheduledPlanar(world, planar.PlanarQuery,
                 out skipped, planar.SideViewProfile, mismatch);
-            if (_planarWork?.Status == NavigationGuideStatus.Pending)
-                BindPlanarContinuation(planar, _planarWork.GraphVersion);
         }
         else
             _planarWork = pathing.NavigationAStarAdmissionGate.BeginScheduledPlanar(world, planar.PlanarQuery, planar.SideViewProfile);
@@ -72,42 +87,62 @@ internal sealed partial class NavigationGuideScheduler
         else if (_planarWork == null)
             RejectGraphAdmission(request, NavigationGuideStatus.CapacityExceeded);
         else
+        {
+            if (_planarWork.Status == NavigationGuideStatus.Pending)
+                BindPlanarAdmission(planar, _planarWork.GraphVersion, request.Algorithm);
             SetPhase(NavigationGuideRequestPhase.Admission);
+        }
     }
 
-    private void BindPlanarContinuation(INavigationPlanarGuideRequest planar, long graphVersion)
+    private void BindPlanarAdmission(INavigationPlanarGuideRequest planar, long graphVersion, PathAlgorithm algorithm)
     {
-        if (!_multiplePlanarStarts || _flowReuseDisabled || planar.PlanarQuery.ArrivalRadius != 0)
+        _usePlanarGoals = false;
+        bool region = planar.PlanarQuery.ArrivalRadius != 0;
+        if (_flowReuseDisabled || (region ? _cohortCount < 2 : !_multiplePlanarStarts))
             return;
 
         // All admissions in this cohort must describe one publication.
         // Keep a live pin separate from the next builder's headroom check.
-        if ((PlanarContinuation is { } existing && existing.GraphVersion != graphVersion)
-            || (!_sharedAdmission && !HasPlanarHeadroom(planar)))
+        if ((_planarGraphVersion != 0 && _planarGraphVersion != graphVersion)
+            || (!_sharedAdmission && !HasPlanarHeadroom(planar, algorithm)))
         {
             _flowReuseDisabled = true;
             return;
         }
-        _planarContinuation ??= new NavigationPlanarFlowContinuation();
-        _planarContinuation.GraphVersion = graphVersion;
+        _planarGraphVersion = graphVersion;
+        if (!region)
+            _planarContinuation ??= new NavigationPlanarFlowContinuation();
+        else
+        {
+            // The cohort fixes the mode, profile and destination. A different
+            // source map can change the planar embedding, so resolve it in full.
+            _planarGoals ??= new NavigationPlanarRegionAdmission();
+            _usePlanarGoals = !_sharedAdmission ||
+                (_source.AStar!.Payload.GuidePoints[0].Address.MapId == planar.PlanarQuery.Start.MapId
+                && HasPlanarHeadroom(planar, algorithm));
+        }
     }
 
     // A match and a promotion always re-admit. When the pin fills the
     // last slot, keep ordinary pacing even for a known mismatch.
     private long PlanarMismatchVersion(NavigationGuideRequest request, INavigationPlanarGuideRequest planar) =>
-        _sharedAdmission && request.PlanarStartAdmitted && PlanarContinuation is { } continuation
-            && planar.PlanarQuery.Start != _source.AStar!.Payload.GuidePoints[0].Address && HasPlanarHeadroom(planar)
-            ? continuation.GraphVersion : 0;
+        _sharedAdmission && request.PlanarStartAdmitted && !_flowReuseDisabled
+            && planar.PlanarQuery.Start != _source.AStar!.Payload.GuidePoints[0].Address
+            && HasPlanarHeadroom(planar, request.Algorithm)
+            ? _planarGraphVersion : 0;
 
-    private bool HasPlanarHeadroom(INavigationPlanarGuideRequest planar)
+    private bool HasPlanarHeadroom(INavigationPlanarGuideRequest planar, PathAlgorithm algorithm)
     {
-        int nodes = System.Math.Min(_context.Settings.QueryLimits.FlowWorkspaceNodeCapacity,
-            planar.PlanarQuery.Budget.MaxExpandedNodes);
+        var limits = _context.Settings.QueryLimits;
+        int capacity = algorithm == PathAlgorithm.FlowField
+            ? limits.FlowWorkspaceNodeCapacity : limits.AStarWorkspaceNodeCapacity;
+        int nodes = System.Math.Min(capacity, planar.PlanarQuery.Budget.MaxExpandedNodes);
         // The workspace already bounds twice the node capacity for its index.
         int points = planar.SideViewProfile.Mode == NavigationMode2D.SideView ? checked(nodes * 2 - 1) : nodes;
         var cache = _context.Pathing.NavigationAStarAdmissionGate.PayloadCache;
         return nodes > 0 && cache.HasPlanarHeadroom(FrozenReaderCount(),
-            NavigationPlanarGuidePayload.MeasureBytes(points, planar.PlanarQuery.AllowTransitions ? nodes - 1 : 0));
+            NavigationPlanarGuidePayload.MeasureBytes(points, planar.PlanarQuery.AllowTransitions ? nodes - 1 : 0,
+                regional: planar.PlanarQuery.ArrivalRadius != 0));
     }
 
     private void DeferPlanar(NavigationGuideRequest request)
@@ -152,7 +187,8 @@ internal sealed partial class NavigationGuideScheduler
             return PublishPlanar(request, planar, work);
         var continuation = PlanarContinuation;
         work.Advance(ref _frameRemaining, out long blockedBytes, endpointOnly: _sharedAdmission, continuation,
-            request.IsSteering ? _context.Pathing.NavigationAStarAdmissionGate.PayloadCache : null);
+            request.IsSteering ? _context.Pathing.NavigationAStarAdmissionGate.PayloadCache : null,
+            _usePlanarGoals ? _planarGoals : null);
         if (continuation?.YieldRequested == true && (continuation.HasStop || work.Status != NavigationGuideStatus.Pending))
         {
             continuation.YieldRequested = false;
@@ -193,8 +229,11 @@ internal sealed partial class NavigationGuideScheduler
             FinishPublication(request, status, blockedBytes);
             return false;
         }
-        if (!retain)
-            _planarContinuation?.Reset();
+        if (!retain && HasPlanarContinuation)
+        {
+            _planarContinuation!.Reset();
+            _planarGraphVersion = 0;
+        }
         _source.AStar = pin;
         PublishLeader(request);
         return false;

@@ -320,10 +320,10 @@ public sealed partial class NavigationGuideSchedulingTests
             reduced == 6 ? 0 : 1, 0, reduced == 8 ? 0 : 1, reduced == 9 ? 0 : 1, 0);
         var spent = Budget(-1);
         var meter = new NavigationWorkMeter(Budget(index));
-        Assert.False(meter.CanAffordFlowIntegration(spent));
+        Assert.False(meter.CanAffordReplay(spent));
         meter.Reset(spent);
-        Assert.True(meter.CanAffordFlowIntegration(spent));
-        meter.DeductFlowIntegration(spent);
+        Assert.True(meter.CanAffordReplay(spent));
+        meter.DeductReplay(spent);
         Assert.Equal(default, meter.RemainingBudget);
         Assert.Equal(0, meter.ExpandedNodes);
         Assert.Equal(0, meter.LookupProbes);

@@ -124,7 +124,8 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
         return Advance(ref remaining);
     }
 
-    internal NavigationQueryAdmissionStatus Advance(ref NavigationAcquisitionSlice remaining)
+    internal NavigationQueryAdmissionStatus Advance(ref NavigationAcquisitionSlice remaining,
+        NavigationRegionProof? region = null)
     {
         if (Status != NavigationQueryAdmissionStatus.Pending)
             return Status;
@@ -164,6 +165,8 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
                     _stage == Stage.ResolveStart
                         ? NavigationEndpointRole.Start
                         : NavigationEndpointRole.Destination);
+                if (_stage == Stage.ResolveEnd && region != null)
+                    _endpointWork.BeginRegion(region, ref lookupRemaining);
                 _endpointActive = true;
             }
             int lookupBefore = Meter.LookupProbes;
@@ -196,7 +199,7 @@ internal sealed class NavigationQueryAdmissionWork : IDisposable
                 if (_world.ChangeSequence != _worldChangeSequence)
                     return Finish(NavigationQueryAdmissionStatus.Stale);
                 var end = _endpointWork.Result;
-                var goals = _endpointWork.TakeGoals(out bool canValidateRegionByPage);
+                var goals = _endpointWork.TakeGoals(out bool canValidateRegionByPage, ref lookupRemaining);
                 _endpointWork.Reset();
                 NavigationWorldGraphLease lease = _lease!;
                 Result.Bind(

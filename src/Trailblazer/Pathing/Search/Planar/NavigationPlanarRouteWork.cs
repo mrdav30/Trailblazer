@@ -133,7 +133,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
     }
 
     internal void Advance(ref NavigationAcquisitionSlice remaining, out long blockedBytes, bool endpointOnly = false,
-        NavigationPlanarFlowContinuation? continuation = null, NavigationAStarPayloadCache? retention = null)
+        NavigationPlanarFlowContinuation? continuation = null, NavigationAStarPayloadCache? retention = null,
+        NavigationPlanarRegionAdmission? region = null)
     {
         blockedBytes = 0;
         if (Status != NavigationGuideStatus.Pending)
@@ -143,7 +144,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
             return;
         if (!AdmissionComplete)
         {
-            Status = AdvanceAdmission(ref remaining);
+            Status = AdvanceAdmission(ref remaining, endpointOnly, region);
             if (Status == NavigationGuideStatus.CapacityExceeded)
                 blockedBytes = NavigationPayloadShortfall.Impossible;
             if (Status != NavigationGuideStatus.Success || endpointOnly)
@@ -151,7 +152,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
             // Both planar algorithms publish through the A* pool. Resolve
             // the anchors before checking the minimum possible reservation.
             if (retention != null && (blockedBytes = retention.GetPayloadShortfall(
-                NavigationPlanarGuidePayload.MeasureBytes(1, 0))) != 0)
+                NavigationPlanarGuidePayload.MeasureBytes(1, regional: _goalCount != 0))) != 0)
             {
                 Status = NavigationGuideStatus.CapacityExceeded;
                 return;
@@ -163,7 +164,8 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
             blockedBytes = NavigationPayloadShortfall.Impossible;
     }
 
-    private NavigationGuideStatus AdvanceAdmission(ref NavigationAcquisitionSlice remaining)
+    private NavigationGuideStatus AdvanceAdmission(ref NavigationAcquisitionSlice remaining, bool endpointOnly,
+        NavigationPlanarRegionAdmission? region)
     {
         NavigationPlanarSearch planar = _planar!;
         NavigationWorkMeter meter = _meter!;
@@ -180,29 +182,37 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
                 _startResolved = status == NavigationGuideStatus.Success;
             }
             else
-            {
-                if (planar.Request.ArrivalRadius > Fixed64.Zero)
-                {
-                    _goals ??= (_aStar?.EndpointWorkspace ?? _flow!.EndpointWorkspace).Goals;
-                    status = planar.AdvanceGoalCandidates(_goals, ref _goalCount);
-                    if (status == NavigationGuideStatus.Success)
-                        _query.BindPlanar(planar, _start, _goals[0], _policy!, meter, _epoch.Sequence,
-                            new ArraySegment<NavigationResolvedEndpoint>(_goals, 0, _goalCount));
-                }
-                else
-                {
-                    status = planar.ResolveEnd(out var end);
-                    if (status == NavigationGuideStatus.Success)
-                        _query.BindPlanar(planar, _start, end, _policy!, meter, _epoch.Sequence);
-                }
-            }
+                status = AdvanceDestination(planar, meter, endpointOnly ? null : region);
             NavigationAcquisitionSlice.ConsumeAtomicLookups(ref remaining.LookupRemaining, meter, lookups);
             remaining.EndpointCandidateRemaining -= meter.EndpointCandidates - candidates;
             status = ResolveSnapshotStatus(status);
             if (AdmissionComplete || status is not (NavigationGuideStatus.Success or NavigationGuideStatus.Pending))
                 return status;
+            if (status == NavigationGuideStatus.Success && region?.AfterStart(meter, endpointOnly) == true)
+                return status;
         }
         return NavigationGuideStatus.Pending;
+    }
+
+    private NavigationGuideStatus AdvanceDestination(NavigationPlanarSearch planar, NavigationWorkMeter meter,
+        NavigationPlanarRegionAdmission? capture)
+    {
+        if (planar.Request.ArrivalRadius == Fixed64.Zero)
+        {
+            var status = planar.ResolveEnd(out var end);
+            if (status == NavigationGuideStatus.Success)
+                _query.BindPlanar(planar, _start, end, _policy!, meter, _epoch.Sequence);
+            return status;
+        }
+        _goals ??= (_aStar?.EndpointWorkspace ?? _flow!.EndpointWorkspace).Goals;
+        var result = planar.AdvanceGoalCandidates(_goals, ref _goalCount);
+        if (result == NavigationGuideStatus.Success)
+        {
+            capture?.Finish(meter);
+            _query.BindPlanar(planar, _start, _goals[0], _policy!, meter, _epoch.Sequence,
+                new ArraySegment<NavigationResolvedEndpoint>(_goals, 0, _goalCount));
+        }
+        return result;
     }
 
     private NavigationGuideStatus AdvanceAStar(ref NavigationAcquisitionSlice remaining)
@@ -292,9 +302,7 @@ internal sealed partial class NavigationPlanarRouteWork : IDisposable
             }
             if (remaining.NodeRemaining == 0)
                 return NavigationGuideStatus.Pending;
-            long bytes = NavigationPlanarGuidePayload.MeasureBytes(pointCount, _actionCount);
-            if (_goalCount != 0)
-                bytes += NavigationPlanarRegionGuidePayload.GoalCenterBytes;
+            long bytes = NavigationPlanarGuidePayload.MeasureBytes(pointCount, _actionCount, regional: _goalCount != 0);
             if (!retention.TryReservePayload(bytes, out _payloadReservation, out blockedBytes))
                 return NavigationGuideStatus.CapacityExceeded;
             _points = new NavigationAStarGuidePoint[pointCount];

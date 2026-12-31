@@ -119,7 +119,7 @@ internal sealed class NavigationAStarQueryWork : IDisposable
     }
 
     internal NavigationAStarQueryStatus PrepareSearchOrCheckout(ref NavigationAcquisitionSlice remaining,
-        ref NavigationPayloadShortfall shortfall, long deferredMaximum)
+        ref NavigationPayloadShortfall shortfall, long deferredMaximum, NavigationRegionProof? region = null)
     {
         if (!_started || Status != NavigationAStarQueryStatus.Pending || IsPrepared)
             return Status;
@@ -127,7 +127,7 @@ internal sealed class NavigationAStarQueryWork : IDisposable
         if (_admission.Status == NavigationQueryAdmissionStatus.Pending && shortfall.Controller?.FlowProof is { } saved
             && !_admission.Restore(saved, ref remaining))
             return Status;
-        NavigationQueryAdmissionStatus admissionStatus = _admission.Advance(ref remaining);
+        NavigationQueryAdmissionStatus admissionStatus = _admission.Advance(ref remaining, region);
         if (admissionStatus == NavigationQueryAdmissionStatus.Pending)
             return Status;
         if (admissionStatus != NavigationQueryAdmissionStatus.Success)

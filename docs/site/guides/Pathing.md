@@ -388,8 +388,15 @@ destination. Give each walker enough budget to find its route alone,
 including both anchors of a side-view jump. Each start is checked before
 sharing. A different start gets checked again when its turn to build
 arrives. A graph publication or raw world change invalidates an active
-result before transfer. A positive arrival radius keeps the ordinary
-per-start search.
+result before transfer.
+
+With a positive arrival radius, both algorithms can reuse the destination
+check while offering a live route to compatible walkers on the same map.
+Each walker still proves its own start and pays the full query budget for
+the destination. Once Flow knows that a waiting walker starts elsewhere,
+it can skip repeated offers of the wrong route. When that walker gets its
+turn to build, it checks the region again and starts a fresh search.
+With too little room for readers, the scheduler uses ordinary admission.
 
 Top-down and side-view guides use active A* lease capacity for both
 algorithms. They can share a live result within a cohort. Once the last
@@ -397,6 +404,25 @@ lease is released, there is no idle planar route for the next trip.
 Collect results promptly. With every slot occupied by readers and the
 shared result, the scheduler can spend more frames checking starts.
 It can also restart a search if another query uses the workspace.
+
+### Sharing a spatial destination
+
+Suppose two walkers approach a plaza from opposite sides. Give each the
+same named destination and arrival radius. The scheduler can scan the plaza
+once and let each walker find its own cheapest reachable finish. They can
+stop on different edges. Neither walker reserves a place.
+
+This works for scheduled A* and Flow orders on a single visible Solid
+grid with transitions off. The scheduler keeps up to two scans for orders
+already in the queue. Different starts are fine. Match the algorithm,
+destination, body, traversal, policy and field settings. Every order needs
+enough budget to scan the region on its own, even on a cache hit.
+
+Publication or a change in the underlying world discards the scans.
+Existing guides follow their own [validity rules](#status-and-staleness).
+Large or partially mapped regions and tight frame allowances can require
+another scan. Reuse can make several results ready together. Collect
+them promptly and measure the busiest frame as well as the last wait.
 
 ### Ordering, capacity and latency
 
@@ -788,8 +814,14 @@ time. A lower limit can improve one and worsen another.
 Try the same orders twice in a stable world. If even the second burst
 waits, check `EndpointCandidateStepLimit`. The default allows 32
 candidates per frame. A cached guide still needs endpoint checks.
-At two checks per order, 64 orders need at least four frames just for
-endpoints. Lower this limit to spread the work and measure the busiest
+At two checks per exact order, 64 orders need at least four frames
+just for endpoints. For a [shared region](#sharing-a-spatial-destination),
+the scheduler counts new candidates and uses lookup credits to copy
+spatial results. A spatial scan can pause before its next candidate or
+finish checking empty hex addresses after its last one. Neither pause
+alone exhausts a query budget.
+
+Lower the frame allowance to spread the work and measure the busiest
 frames as well as the last start. Walkers that start together can also
 spend more time avoiding each other.
 

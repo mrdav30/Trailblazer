@@ -342,7 +342,8 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
         AdvanceAdmission(work, ref remaining);
     }
 
-    internal void AdvanceAdmission(NavigationAStarBatchWork work, ref NavigationAcquisitionSlice remaining)
+    internal void AdvanceAdmission(NavigationAStarBatchWork work, ref NavigationAcquisitionSlice remaining,
+        NavigationRegionProof? region = null)
     {
         lock (_sync)
         {
@@ -350,7 +351,7 @@ internal sealed class NavigationAStarAdmissionGate : IDisposable
             while (_nextAdmission < _activeAdmittedCount)
             {
                 NavigationAStarQueryWork query = _queries[_nextAdmission];
-                query.PrepareSearchOrCheckout(ref remaining, ref _shortfall, _deferredMaximum);
+                query.PrepareSearchOrCheckout(ref remaining, ref _shortfall, _deferredMaximum, region);
                 if (!query.IsPrepared)
                     return;
                 _nextAdmission++;

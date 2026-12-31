@@ -34,8 +34,9 @@ internal class NavigationPlanarGuidePayload : NavigationAStarPayload
 
     internal override long RetainedBytes => MeasureBytes(GuidePoints.Length, TransitionInstructions.Length);
 
-    internal static long MeasureBytes(int points, int transitions = 0) =>
-        GetMaximumRetainedBytes(points, transitions, 0, 0) + SnapshotBytes;
+    internal static long MeasureBytes(int points, int transitions = 0, bool regional = false) =>
+        GetMaximumRetainedBytes(points, transitions, 0, 0) + SnapshotBytes
+        + (regional ? NavigationPlanarRegionGuidePayload.GoalCenterBytes : 0);
 
     internal bool IsCurrent(GridWorld world, NavigationWorldGraphStore store) =>
         (_spawn, _worldVersion, WorldChangeSequence.GetValueOrDefault()).Equals(

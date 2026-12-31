@@ -40,6 +40,7 @@ internal sealed class NavigationEndpointResolutionWork
     private bool _missingCandidateSlot;
     private Fixed64? _arrivalRadius;
     private int _goalCount;
+    private NavigationRegionProof? _capture;
 
     internal NavigationEndpointResolutionWork(
         GridWorld world,
@@ -124,6 +125,7 @@ internal sealed class NavigationEndpointResolutionWork
         if (_goalCount > 0)
             Array.Clear(_workspace.Goals, 0, _goalCount);
         _goalCount = 0;
+        _capture = null;
         _arrivalRadius = null;
         _graph = null!;
         _endpoint = default;
@@ -152,7 +154,32 @@ internal sealed class NavigationEndpointResolutionWork
 
     internal bool RequiresWorldStamp => _requiresWorldStamp;
 
-    internal ArraySegment<NavigationResolvedEndpoint> TakeGoals(out bool canValidateRegionByPage)
+    private bool HasStableRegionScope =>
+        _endpoint.MapId != null && _media == TraversalMedia.Solid && !_mayOverlap
+        && !_graph.HasClosedStructuralScope;
+
+    internal void BeginRegion(NavigationRegionProof region, ref int remaining)
+    {
+        if (!HasStableRegionScope)
+            return;
+
+        region.CheckPublication(_graph.GraphVersion, _worldChangeSequence);
+        if (!region.HasGoals)
+        {
+            _capture = region;
+            region.Begin(_graph.GraphVersion, _worldChangeSequence, _meter);
+            return;
+        }
+
+        _goalCount = region.Replay(_workspace, ref remaining);
+        if (_goalCount > 0)
+        {
+            Result = _workspace.Goals[0];
+            _cursorComplete = true;
+        }
+    }
+
+    internal ArraySegment<NavigationResolvedEndpoint> TakeGoals(out bool canValidateRegionByPage, ref int remaining)
     {
         canValidateRegionByPage = false;
         if (_goalCount == 0)
@@ -160,10 +187,10 @@ internal sealed class NavigationEndpointResolutionWork
 
         // On a single visible Solid grid, every slotted candidate records its
         // page before qualification. Closed components can hide eligible goals.
-        canValidateRegionByPage = !_missingCandidateSlot && _endpoint.MapId != null
-            && _media == TraversalMedia.Solid && !_mayOverlap
-            && !_graph.HasClosedStructuralScope;
+        canValidateRegionByPage = !_missingCandidateSlot && HasStableRegionScope;
         var goals = new ArraySegment<NavigationResolvedEndpoint>(_workspace.Goals, 0, _goalCount);
+        if (canValidateRegionByPage)
+            _capture?.Save(goals, _meter, ref remaining);
         _goalCount = 0;
         return goals;
     }
@@ -234,6 +261,11 @@ internal sealed class NavigationEndpointResolutionWork
         {
             bool binding = _generationInputOrdinal
                 < _workspace.CoveredAddressGenerationCount;
+            // Never spend the last query lookup buffering an output that
+            // this frame cannot accept. If the query itself has no candidates
+            // left, a hex cursor can still finish on empty address probes.
+            if (candidateRemaining == 0 && _meter.RemainingEndpointCandidates > 0 && !binding)
+                return Status;
             ReadOnlySpan<GridCoveredAddressGeneration> input = binding
                 ? _workspace.CoveredAddressGenerations.AsSpan(
                     _generationInputOrdinal,
@@ -272,17 +304,15 @@ internal sealed class NavigationEndpointResolutionWork
                 return Finish(NavigationSearchFinalizationRules.ResolveEndpointCursorStatus(
                     Result.Node.IsValid));
             }
+            // With probes available, only a real pending output can
+            // block the cursor. It would exceed the query's total budget.
             if (consumedLookup == 0 && outputCount == 0)
-                break;
+                return Finish(NavigationEndpointResolutionStatus.BudgetExceeded);
         }
 
-        if (_meter.RemainingLookupProbes == 0
-            || (_generationInputOrdinal >= _workspace.CoveredAddressGenerationCount
-                && _meter.RemainingEndpointCandidates == 0))
-        {
-            return Finish(NavigationEndpointResolutionStatus.BudgetExceeded);
-        }
-        return Status;
+        return _meter.RemainingLookupProbes == 0
+            ? Finish(NavigationEndpointResolutionStatus.BudgetExceeded)
+            : Status;
     }
 
     private void DiscoverGeneration()
@@ -296,7 +326,9 @@ internal sealed class NavigationEndpointResolutionWork
                 _workspace.CoveredAddressGenerations[0] = generation;
                 _workspace.CoveredAddressGenerationCount = 1;
             }
-            _mapOrdinal = 1;
+            // A named scan binds exactly one generation. Keep its graph
+            // ordinal for all of the addresses the cursor will emit.
+            _mapOrdinal = _graph.FindMapOrdinal(_endpoint.MapId);
             _discoveryComplete = true;
             return;
         }
@@ -332,22 +364,29 @@ internal sealed class NavigationEndpointResolutionWork
             if (visibility != GridCellVisibility.Visible)
                 return true;
         }
-        _graph.TryGetMapId(candidate.ConfigurationKey, candidate.GridIndex, candidate.GridSpawnToken, out string mapId);
-        if (!_graph.TryGetNodeRef(
-                new NavigationCellAddress(mapId, candidate.VoxelIndex),
-                out NavigationNodeRef node))
+        string? mapId = _endpoint.MapId;
+        int ordinal = _mapOrdinal;
+        if (mapId == null)
+        {
+            _graph.TryGetMapId(candidate.ConfigurationKey, candidate.GridIndex, candidate.GridSpawnToken, out mapId);
+            ordinal = _graph.FindMapOrdinal(mapId);
+        }
+        if (!_graph.TryGetNodeRef(ordinal, candidate.VoxelIndex, out NavigationNodeRef node))
         {
             // An insertion here could add a goal without touching any recorded page.
             _missingCandidateSlot = true;
             return true;
         }
-        if (!_workspace.TryRecordPage(
-                mapId,
-                node.CellSlot / NavigationSemanticPage.SlotCount))
+        int page = node.CellSlot / NavigationSemanticPage.SlotCount;
+        if (!_workspace.TryRecordPage(mapId, page))
         {
             Finish(NavigationEndpointResolutionStatus.CapacityExceeded);
             return false;
         }
+        // Mirror even rejected reads and identities already seen by this
+        // start. Flow's separate search recorder can grow and owns its lifetime.
+        if (_capture != null && !_capture.RecordPage(page))
+            _capture = null;
         bool consumedVolumeWork = false;
         bool qualified = TryQualifyCandidate(
                 node,
@@ -377,6 +416,8 @@ internal sealed class NavigationEndpointResolutionWork
                 Finish(NavigationEndpointResolutionStatus.CapacityExceeded);
                 return false;
             }
+            if (_goalCount == NavigationRegionProof.MaxGoals)
+                _capture = null;
             if (!TryRecordComponents(resolved))
             {
                 Finish(NavigationEndpointResolutionStatus.CapacityExceeded);
@@ -755,6 +796,8 @@ internal sealed class NavigationEndpointResolutionWork
                 medium,
                 out NavigationSurfaceComponentKey componentKey,
                 out _);
+            if (_capture != null && !_capture.RecordComponent(componentKey))
+                _capture = null;
             if (!_workspace.TryRecordComponent(componentKey))
                 return false;
         }

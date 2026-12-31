@@ -15,7 +15,6 @@ internal sealed class NavigationPlanarFlowContinuation
     private NavigationWorkBudget _budget;
     private int _slot = -1;
 
-    internal long GraphVersion { get; set; }
     internal bool YieldRequested { get; set; }
     internal bool HasStop => _slot >= 0;
 
@@ -23,7 +22,6 @@ internal sealed class NavigationPlanarFlowContinuation
 
     internal void Reset()
     {
-        GraphVersion = 0;
         YieldRequested = false;
         _slot = -1;
     }
@@ -35,7 +33,7 @@ internal sealed class NavigationPlanarFlowContinuation
     {
         var meter = query.Meter;
         resumeSlot = _slot;
-        if (!HasStop || !meter.CanAffordFlowIntegration(_budget))
+        if (!HasStop || !meter.CanAffordReplay(_budget))
             return false;
 
         if (workspace.TryGetSlot(new NavigationMediumStateRef(query.Start.Node, query.StartMedium), out int start)
@@ -51,7 +49,7 @@ internal sealed class NavigationPlanarFlowContinuation
         var charge = _budget;
         if (resumeSlot >= 0)
             BeginExpansion(meter);
-        meter.DeductFlowIntegration(charge);
+        meter.DeductReplay(charge);
         return true;
     }
 

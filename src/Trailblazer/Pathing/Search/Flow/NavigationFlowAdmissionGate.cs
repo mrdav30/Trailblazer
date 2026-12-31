@@ -340,7 +340,8 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
         AdvanceAdmission(work, ref remaining);
     }
 
-    internal void AdvanceAdmission(NavigationFlowBatchWork work, ref NavigationAcquisitionSlice remaining)
+    internal void AdvanceAdmission(NavigationFlowBatchWork work, ref NavigationAcquisitionSlice remaining,
+        NavigationRegionProof? region = null)
     {
         lock (_sync)
         {
@@ -348,7 +349,7 @@ internal sealed class NavigationFlowAdmissionGate : IDisposable
             while (_nextAdmission < _activeAdmittedCount)
             {
                 NavigationFlowQueryWork query = _queries[_nextAdmission];
-                query.PrepareSearchOrCheckout(ref remaining, ref _shortfall);
+                query.PrepareSearchOrCheckout(ref remaining, ref _shortfall, region);
                 if (!query.IsPrepared)
                     return;
                 if (query.ReservationRejected)

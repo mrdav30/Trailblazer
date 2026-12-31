@@ -39,6 +39,7 @@ internal sealed partial class NavigationGuideScheduler
     private bool _sharedAdmission;
     private long _submissionSequence;
     private long _freezeSequence;
+    private NavigationRegionWindow? _regions;
     private ulong _cohortWorldSequence;
     private NavigationGuideRequestPhase _phase;
 
@@ -122,6 +123,7 @@ internal sealed partial class NavigationGuideScheduler
                 _settings.EndpointCandidateStepLimit, _settings.NodeStepLimit,
                 _settings.EdgeStepLimit, _settings.ConnectionStepLimit);
             LastFrameOperationCount = 0;
+            _regions?.CheckPublication(_context);
             GrantValidationTurns();
             GrantAdmissionTurns();
             while (LastFrameOperationCount < _settings.OperationStepLimit)
@@ -186,6 +188,8 @@ internal sealed partial class NavigationGuideScheduler
                     // Every inspected ticket costs one operation. Never restart at a retained prefix.
                     LastFrameOperationCount++;
                     _scan = queued.Next;
+                    if (_regions is { Horizon: > 0 } && queued.SubmissionSequence > _regions.Horizon)
+                        _regions.Reset();
                     _cohortQuery = queued.Query;
                     if (queued is INavigationPlanarGuideRequest planarQuery)
                     {
@@ -247,13 +251,13 @@ internal sealed partial class NavigationGuideScheduler
                 {
                     if (flow)
                     {
-                        _flowWork.AdvanceAdmission(ref _frameRemaining);
+                        _flowWork.AdvanceAdmission(ref _frameRemaining, _regions?.Selected);
                         if (_flowWork.IsAdmissionComplete)
                             SetPhase(NavigationGuideRequestPhase.Search);
                     }
                     else
                     {
-                        _aStarWork.AdvanceAdmission(ref _frameRemaining);
+                        _aStarWork.AdvanceAdmission(ref _frameRemaining, _regions?.Selected);
                         if (_aStarWork.IsAdmissionComplete)
                             SetPhase(NavigationGuideRequestPhase.Search);
                     }
@@ -281,7 +285,14 @@ internal sealed partial class NavigationGuideScheduler
                 if (_phase == phase && _frameRemaining.HasSameRemaining(before))
                     break;
             }
+            ClearIdleRegions();
         }
+    }
+
+    private void ClearIdleRegions()
+    {
+        if (_scan == null && _cohortPending == 0 && _regions is { Horizon: > 0 })
+            _regions.Reset();
     }
 
     private bool ShouldDiscoverMember()
@@ -359,7 +370,24 @@ internal sealed partial class NavigationGuideScheduler
                 return;
             }
         }
+        SelectRegion(request);
         SetPhase(NavigationGuideRequestPhase.Admission);
+    }
+
+    private void SelectRegion(NavigationGuideRequest request)
+    {
+        // Different starts can occupy separate cohorts. Never extend the
+        // original submission horizon as later groups reach admission.
+        if (request.Query.ArrivalRadius.HasValue && !_resuming
+            && request.Query.End.MapId != null && !request.Query.AllowTransitions
+            && request.Query.Traversal.StartMedium == TraversalMedium.Solid
+            && (_regions is { Horizon: > 0 } window
+                ? request.SubmissionSequence <= window.Horizon
+                : _scan != null || _cohortPending > 1))
+        {
+            _regions ??= new NavigationRegionWindow();
+            _regions.Select(request.Query, _freezeSequence);
+        }
     }
 
     private void RejectGraphAdmission(NavigationGuideRequest request, NavigationGuideStatus status)
@@ -524,11 +552,7 @@ internal sealed partial class NavigationGuideScheduler
     {
         _cohortCount = _cohortPending = _nextBuild = _fanout = _clearIndex = 0;
         _flowContinuation?.InvalidateFrontier();
-        if (_planarContinuation?.GraphVersion > 0)
-        {
-            _clearPlanarRemainder = true;
-            _planarContinuation.Reset();
-        }
+        ResetPlanarCohort();
         _flowReuseDisabled = false;
         if (_proofSlots != null)
             System.Array.Clear(_proofSlots, 0, _proofSlots.Length);
@@ -542,12 +566,7 @@ internal sealed partial class NavigationGuideScheduler
 
     private static bool Compatible(PathQuery first, PathQuery candidate) =>
         first.Algorithm == PathAlgorithm.AStar ? first == candidate
-        : candidate.Algorithm == PathAlgorithm.FlowField
-            && first.End == candidate.End && first.Agent == candidate.Agent
-            && first.AreaPolicy == candidate.AreaPolicy && first.Traversal == candidate.Traversal
-            && first.Budget == candidate.Budget && first.AllowTransitions == candidate.AllowTransitions
-            && first.FlowField == candidate.FlowField
-            && first.ArrivalRadius.GetValueOrDefault() == candidate.ArrivalRadius.GetValueOrDefault();
+        : first.Budget == candidate.Budget && first.MatchesDestination(candidate);
 
     private bool MatchesCohort(NavigationGuideRequest request) =>
         request is INavigationPlanarGuideRequest planar
@@ -558,6 +577,7 @@ internal sealed partial class NavigationGuideScheduler
 
     private void ReleaseActiveWork()
     {
+        _regions?.EndAdmission();
         _aStarWork.Dispose();
         _flowWork.Dispose();
         _aStarWork = default;
@@ -662,6 +682,7 @@ internal sealed partial class NavigationGuideScheduler
                 ReleaseActiveWork();
                 ClearCohort();
             }
+            ClearIdleRegions();
         }
     }
 
@@ -689,6 +710,7 @@ internal sealed partial class NavigationGuideScheduler
                 Release(request);
             ReleaseActiveWork();
             ClearCohort();
+            _regions?.Reset();
         }
     }
 

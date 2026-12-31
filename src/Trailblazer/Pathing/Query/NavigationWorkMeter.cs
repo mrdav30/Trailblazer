@@ -49,7 +49,7 @@ internal sealed class NavigationWorkMeter
 
     internal int SimplificationRays { get; private set; }
 
-    // Replayed Flow work reduces the remaining cold-query allowance. It
+    // Replayed work reduces the remaining cold-query allowance. It
     // must never appear as new work in physical frame or diagnostic counts.
     internal NavigationWorkBudget RemainingBudget => new(
         RemainingLookupProbes, RemainingEndpointCandidates, RemainingExpandedNodes,
@@ -57,7 +57,7 @@ internal sealed class NavigationWorkMeter
         RemainingTransitionPairs, _budget.MaxStagedLegAttempts, RemainingTraceIntervals,
         RemainingCoveredVoxelIntervals, RemainingSimplificationRays);
 
-    internal bool CanAffordFlowIntegration(in NavigationWorkBudget integration) =>
+    internal bool CanAffordReplay(in NavigationWorkBudget integration) =>
         integration.MaxLookupProbes <= RemainingLookupProbes
         && integration.MaxEndpointCandidates <= RemainingEndpointCandidates
         && integration.MaxExpandedNodes <= RemainingExpandedNodes
@@ -68,7 +68,7 @@ internal sealed class NavigationWorkMeter
         && integration.MaxTraceIntervals <= RemainingTraceIntervals
         && integration.MaxCoveredVoxelIntervals <= RemainingCoveredVoxelIntervals;
 
-    internal void DeductFlowIntegration(in NavigationWorkBudget integration) =>
+    internal void DeductReplay(in NavigationWorkBudget integration) =>
         _budget = Difference(_budget, integration);
 
     internal static NavigationWorkBudget Difference(in NavigationWorkBudget before, in NavigationWorkBudget after) => new(

@@ -112,11 +112,11 @@ within the existing budgets.
 
 ### TRB-Benchmark-077 - Repeated discovery of a shared goal region
 
-**Promoted 2026-12-31 (high).** Sharing the [ordered goal candidates](done/benchmark-signal-evidence.md#sharing-destination-work)
-cut 2,304 checks to 99 in a prototype. More answers at once raised peak
-frame cost. Planar Flow also repeated admission for incompatible starts.
-[D2–D5](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d2--share-ordered-spatial-candidates)
-own bounded reuse, planar checks and pacing. D1 leaves discovery per order.
+**Promoted 2026-12-31 (high).** [D2 and D3](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d2--share-ordered-spatial-candidates)
+cut 2,304 spatial checks to 99. The 64-reader planar Flow waves finished
+on frame 9 instead of 117 or 144. Earlier delivery concentrated work.
+[D4 and D5](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d4--bound-the-work-in-a-busy-frame)
+own frame pacing and whole-crowd verification.
 
 <a id="trb-benchmark-076"></a>
 

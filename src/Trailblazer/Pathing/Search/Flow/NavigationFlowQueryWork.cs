@@ -121,7 +121,7 @@ internal sealed class NavigationFlowQueryWork : IDisposable
     }
 
     internal NavigationFlowQueryStatus PrepareSearchOrCheckout(ref NavigationAcquisitionSlice remaining,
-        ref NavigationPayloadShortfall shortfall)
+        ref NavigationPayloadShortfall shortfall, NavigationRegionProof? region = null)
     {
         if (!_started || Status != NavigationFlowQueryStatus.Pending || IsPrepared)
             return Status;
@@ -129,7 +129,7 @@ internal sealed class NavigationFlowQueryWork : IDisposable
         if (_admission.Status == NavigationQueryAdmissionStatus.Pending && (shortfall.Controller ?? _ticket)?.FlowProof is { } saved
             && !_admission.Restore(saved, ref remaining))
             return Status;
-        NavigationQueryAdmissionStatus admissionStatus = _admission.Advance(ref remaining);
+        NavigationQueryAdmissionStatus admissionStatus = _admission.Advance(ref remaining, region);
         if (admissionStatus == NavigationQueryAdmissionStatus.Pending)
             return Status;
         if (admissionStatus != NavigationQueryAdmissionStatus.Success)

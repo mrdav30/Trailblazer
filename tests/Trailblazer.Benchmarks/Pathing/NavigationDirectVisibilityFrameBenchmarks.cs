@@ -24,7 +24,6 @@ public class NavigationDirectVisibilityFrameBenchmarks
 {
     private int Width;
     private int Length;
-    private const int MaximumAgentCount = 500;
     private const int PreparationFrames = 32;
     private const int MeasuredFrames = 64;
     private string MapId => "direct-visibility-" + Case;
@@ -36,13 +35,9 @@ public class NavigationDirectVisibilityFrameBenchmarks
     private readonly int[] _collections = new int[MeasuredFrames];
     private readonly long[] _checksums = new long[MeasuredFrames];
     private readonly long[] _expectedChecksums = new long[MeasuredFrames];
-    private readonly int?[] _phaseAssignments = new int?[MaximumAgentCount];
-    private readonly int[] _preparationRayCounts = new int[PreparationFrames];
-    private readonly int[] _periodicRayCounts = new int[MeasuredFrames];
-    private readonly byte[] _preparationRayObservations =
-        new byte[PreparationFrames * MaximumAgentCount];
-    private readonly byte[] _periodicRayObservations =
-        new byte[MeasuredFrames * MaximumAgentCount];
+    private int?[] _phaseAssignments;
+    private DirectCheckBlock _preparationChecks;
+    private DirectCheckBlock _periodicChecks;
     private BenchmarkPathFixture _fixture;
     private BenchmarkNavigator[] _agents;
     private PathQuery[] _queries;
@@ -143,6 +138,9 @@ public class NavigationDirectVisibilityFrameBenchmarks
             maxStagedLegAttempts: 0, maxTraceIntervals: 160_000,
             maxCoveredVoxelIntervals: 320_000, maxSimplificationRays: 1_024);
         _agents = new BenchmarkNavigator[AgentCount];
+        _phaseAssignments = new int?[AgentCount];
+        _preparationChecks = new DirectCheckBlock(PreparationFrames, AgentCount);
+        _periodicChecks = new DirectCheckBlock(MeasuredFrames, AgentCount);
         _queries = new PathQuery[AgentCount];
         _movement = new long[AgentCount];
         for (int i = 0; i < AgentCount; i++)
@@ -286,13 +284,11 @@ public class NavigationDirectVisibilityFrameBenchmarks
         ReleaseAgentsAndValidateDrained();
         _frames = 0;
         Array.Clear(_movement);
-        Array.Clear(_preparationRayCounts);
-        Array.Clear(_periodicRayCounts);
-        Array.Clear(_preparationRayObservations);
-        Array.Clear(_periodicRayObservations);
+        _preparationChecks.Clear();
+        _periodicChecks.Clear();
         for (int i = 0; i < AgentCount; i++)
         {
-            _agents[i].PrepareFrame();
+            _agents[i].PrepareFrame(observeDirectChecks: true);
             _phaseAssignments[i] = _mode == "BalancedPhases" ? i % 16 : null;
             _agents[i].Steering.ConfigurePathRechecks(16, _phaseAssignments[i]);
             _agents[i].ApplyGuidedTrekRequest(_queries[i], TrekSpeed.Slow);
@@ -302,7 +298,7 @@ public class NavigationDirectVisibilityFrameBenchmarks
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1), gen2 = GC.CollectionCount(2);
             long started = Stopwatch.GetTimestamp();
-            _preparationRayCounts[frame] = SimulateAgentsInstrumented(_preparationRayObservations, frame);
+            _preparationChecks.Simulate(_fixture.Context, _agents, frame);
             if (frame == 0)
             {
                 _firstAdmissionTicks = Stopwatch.GetTimestamp() - started;
@@ -312,9 +308,9 @@ public class NavigationDirectVisibilityFrameBenchmarks
             }
             ValidateAgentFrame(frame);
         }
-        _mandatoryRayCount = _preparationRayCounts[0];
+        _mandatoryRayCount = _preparationChecks.Counts[0];
         _clockOrigin = checked(_fixture.Context.FrameCount + 1);
-        ValidateRaySchedule(_preparationRayCounts, _preparationRayObservations, preparation: true);
+        _preparationChecks.Validate(_mode, _phaseAssignments, _clockOrigin, preparation: true);
     }
 
     [Benchmark]
@@ -333,9 +329,7 @@ public class NavigationDirectVisibilityFrameBenchmarks
             int gen1 = GC.CollectionCount(1);
             int gen2 = GC.CollectionCount(2);
             long started = Stopwatch.GetTimestamp();
-            _periodicRayCounts[frame] = SimulateAgentsInstrumented(
-                _periodicRayObservations,
-                frame);
+            _periodicChecks.Simulate(_fixture.Context, _agents, frame);
             _elapsedTicks[frame] = Stopwatch.GetTimestamp() - started;
             _allocatedBytes[frame] = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             _collections[frame] = (GC.CollectionCount(0) != gen0 ? 1 : 0)
@@ -345,7 +339,7 @@ public class NavigationDirectVisibilityFrameBenchmarks
 
             checksum = ValidateAndHashFrame(frame, checksum);
         }
-        ValidateRaySchedule(_periodicRayCounts, _periodicRayObservations, preparation: false);
+        _periodicChecks.Validate(_mode, _phaseAssignments, _clockOrigin, preparation: false);
         return checksum;
     }
 
@@ -373,79 +367,6 @@ public class NavigationDirectVisibilityFrameBenchmarks
     }
 
     private static long Fold(long checksum, long value) => unchecked((checksum ^ value) * 1_099_511_628_211L);
-
-    private int SimulateAgentsInstrumented(byte[] observations, int frame)
-    {
-        _fixture.Context.Simulate();
-        NavigationWorkMeter meter = _fixture.Context.Pathing.ImmediateRayWorkspace.WorkMeter;
-        int rayCount = 0;
-        for (int i = 0; i < AgentCount; i++)
-        {
-            meter.Reset(default);
-            _agents[i].Simulate();
-            ChronicleGuard.ThrowIfTrue(
-                meter.IsGuideSampleBridge,
-                $"Direct visibility {Case}/{_mode}: Flow recovery ray contaminated direct LOS attribution for agent {i}.");
-            bool observed = meter.TraceIntervals > 0;
-            observations[frame * MaximumAgentCount + i] = observed ? (byte)1 : (byte)0;
-            if (observed)
-                rayCount++;
-            _agents[i].LateSimulate();
-        }
-        return rayCount;
-    }
-
-    private void ValidateRaySchedule(int[] counts, byte[] observations, bool preparation)
-    {
-        int length = preparation ? PreparationFrames : MeasuredFrames;
-        int total = 0;
-        for (int frame = 0; frame < length; frame++)
-        {
-            long logicalFrame = preparation
-                ? _clockOrigin - PreparationFrames + frame
-                : _clockOrigin + frame;
-            int remainder = (int)(logicalFrame % 16);
-            int expected = 0;
-            int observed = 0;
-            for (int agent = 0; agent < AgentCount; agent++)
-            {
-                bool expectedAgent = preparation && frame == 0
-                    || _mode == "Unphased" && frame % 16 == 0
-                    || _mode != "Unphased" && _phaseAssignments[agent] == remainder;
-                bool observedAgent = observations[frame * MaximumAgentCount + agent] != 0;
-                if (expectedAgent)
-                    expected++;
-                if (observedAgent)
-                    observed++;
-                ChronicleGuard.ThrowIfTrue(
-                    observedAgent != expectedAgent,
-                    $"Guided frame {_mode} {(preparation ? "preparation" : "measured")} per-agent LOS schedule "
-                    + $"mismatch at frame {frame}, agent {agent}: expected={expectedAgent}, actual={observedAgent}.");
-            }
-            ChronicleGuard.ThrowIfTrue(
-                counts[frame] != observed || observed != expected,
-                $"Guided frame {_mode} {(preparation ? "preparation" : "measured")} LOS schedule "
-                + $"mismatch at frame {frame}: expected={expected}, observed={observed}, actual={counts[frame]}.");
-            if (!preparation)
-                total += observed;
-        }
-        if (!preparation)
-        {
-            ChronicleGuard.ThrowIfTrue(
-                total != AgentCount * 4,
-                $"Guided frame {_mode} measured {total} periodic rays instead of {AgentCount * 4}.");
-            for (int agent = 0; agent < AgentCount; agent++)
-            {
-                int agentTotal = 0;
-                for (int frame = 0; frame < MeasuredFrames; frame++)
-                    agentTotal += observations[frame * MaximumAgentCount + agent];
-                ChronicleGuard.ThrowIfTrue(
-                    agentTotal != 4,
-                    $"Guided frame {_mode} agent {agent} measured {agentTotal} periodic rays instead of 4.");
-            }
-        }
-    }
-
 
     private void ValidateAgentFrame(int frame)
     {
@@ -560,11 +481,11 @@ public class NavigationDirectVisibilityFrameBenchmarks
             checksums = _checksums,
             mode = _mode,
             intervalFrames = 16,
-            phaseAssignments = _phaseAssignments.AsSpan(0, AgentCount).ToArray(),
+            phaseAssignments = _phaseAssignments,
             clockOrigin = _clockOrigin,
             mandatoryRayCount = _mandatoryRayCount,
-            preparationRayCounts = _preparationRayCounts,
-            periodicRayCounts = _periodicRayCounts,
+            preparationRayCounts = _preparationChecks.Counts,
+            periodicRayCounts = _periodicChecks.Counts,
             firstAdmissionTicks = _firstAdmissionTicks,
             firstAdmissionAllocatedBytes = _firstAdmissionAllocatedBytes,
             firstAdmissionCollectionMask = _firstAdmissionCollectionMask

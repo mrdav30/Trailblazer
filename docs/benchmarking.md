@@ -483,9 +483,15 @@ instrumented identities use interval 16:
 | `Simulate64GuidedFramesInstrumentedBalancedPhases`  | `BalancedPhases`  | stable agent index modulo 16 |
 | `Simulate64GuidedFramesInstrumentedUnbalancedPhase` | `UnbalancedPhase` | zero for every agent         |
 
-Instrumented cases observe each agent's real direct ray immediately around its
-ordered `Navigator.Simulate()` call, inside the same containing-frame timer.
-Per-agent schedule validation and aggregate reconciliation run afterward. The
+Instrumented cases count actors that checked direct visibility during
+`Navigator.Simulate()`. A benchmark-only steering override reads the
+immediate ray meter on entry to `FindTargetDirection`, after direct
+validation and before sampling a guide. Reading it at the end of the step
+can pick up a later guide or motion check. The observer clears its reading
+before each actor, including paused actors that skip the hook.
+
+Observation stays inside the frame timer. The [shared validator](../tests/Trailblazer.Benchmarks/Support/DirectCheckBlock.cs)
+checks each actor's schedule and reconciles frame totals afterward. The
 instrumented `NAVIGATION_GUIDED_SAMPLES` payload adds `mode`, `intervalFrames`,
 `phaseAssignments`, `clockOrigin`, `mandatoryRayCount`, `preparationRayCounts`,
 `periodicRayCounts`, `firstAdmissionTicks`, `firstAdmissionAllocatedBytes`, and
@@ -549,9 +555,16 @@ For a bounded end-to-end semantic lifecycle smoke, use:
 dotnet tests/Trailblazer.Benchmarks/bin/Release/net10.0/Trailblazer.Benchmarks.dll guided-phase-smoke
 ```
 
-Its `json-end-to-end-restore-preparation` sample includes serialization, source
-Navigator reset, restored-shell construction, prepare/populate, and assertions.
-It is not a population-only timing label or an acceptance benchmark.
+Expect 100 checks on admission, none during the 17 paused frames and
+100 on resume. The next 16 frames spread one check per actor across
+the assigned phases. The smoke also verifies a map rebake and retry,
+profile replacement and JSON restore. Restoring the actors acquires no
+leases. All 100 must check and reacquire guidance on the next step.
+
+The `json-end-to-end-restore-preparation` sample includes serialization,
+source Navigator reset, restored-shell construction, installation of the
+observing steering peer, population and assertions. Use it as a lifecycle
+diagnostic. Use the ordinary benchmark for uninstrumented frame costs.
 
 Preserve the **executed child runtime**, not just the parent benchmark output.
 With `--keepFiles`, each `// Execute: dotnet ... in ...` log line identifies the
@@ -806,8 +819,8 @@ and detour connectors, with a missing physical wall. Setup validates captured
 physical pages, one Solid component, materialization, and workspace headroom.
 Every invocation resets the same formation; each 32-frame block must move, every
 frame checks fresh physical/semantic committed cells, and full replay hashes
-must match. Only existing immediate-meter observations run inside the timer; no
-second diagnostic ray is issued in a timed frame.
+must match. These controls use the same steering observation point as
+the guided frames. They issue no extra diagnostic ray in a timed frame.
 
 Run semantic validation before accepting or freezing any timing protocol:
 

@@ -22,21 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-073 - Separate periodic checks from Flow guide sampling
-
-**Medium.** On `e9ad1c26` and the #072 candidate, Windows x64 .NET 10,
-the [guided phase smoke](../benchmarking.md) stops in preparation on
-agent 0 of 100. Run `dotnet Trailblazer.Benchmarks.dll guided-phase-smoke`
-from the benchmark output folder. Both candidate profiles failed.
-`SimulateAgentsInstrumented` inspects the immediate ray meter after
-the step, when Flow sampling has already reused it. That cannot tell
-which direct visibility check ran earlier in the step.
-
-Observe direct checks separately from guide recovery. Keep the per-actor
-phase and restore assertions, compare instrumented and ordinary motion,
-and rerun both profiles. Use the [32-walker controls](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
-to distinguish a cheaper frame from a changed route.
-
 ### TRB-Benchmark-075 - Reassigning large components after a split
 
 **Medium.** On the [#074 publication replay](done/benchmark-signal-evidence.md#trb-benchmark-074---publishing-one-cell-on-a-large-solid-floor)
@@ -78,6 +63,26 @@ admission, timings and disposal checks in the competition replay.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-073 - Separate periodic checks from Flow guide sampling
+
+**Resolved 2026-12-31 (medium).** On `327599ed`, both profiles repeated
+the agent 0 failure seen during #072. All ten direct-visibility controls
+also failed in Release. Guide and motion checks reused the immediate
+ray meter before the benchmark read it. Both fixtures now [observe
+direct checks before sampling](../benchmarking.md#complete-guided-host-frames)
+and validate every actor against its assigned schedule.
+
+On Windows x64 .NET 10, run `dotnet Trailblazer.Benchmarks.dll` with
+`guided-phase-smoke` and `direct-visibility-smoke` from each profile's
+output folder. Both passed all 40 lifecycle samples and ten controls.
+A disposable Release replay repeated the orders with ordinary steering
+and identical phases. All 64 position, velocity and cell hashes matched
+in each of 22 cases (A* and Flow at 100 and 500 in three modes, plus
+the ten controls). Swapping actors 0 and 1 kept totals intact and
+failed preparation at frame 12. The [32-reader Flow controls](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
+retained their field hashes and transfer frames. Reopen if guidance
+changes the observation order or ordinary replay diverges.
 
 ### TRB-Benchmark-074 - Publishing one cell on a large Solid floor
 

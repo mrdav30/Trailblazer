@@ -32,7 +32,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     private readonly Fixed64 _supportProbeDistance;
     private readonly Func<LSCollider2D, (int StableId, long Lifetime)?>? _carrierIdentity;
     private readonly Func<NavigationPose2D, NavigationWaterContact2D?>? _waterContact;
-    private Physics2DSupportHit _carrierHit;
+    private ColliderLifetimeToken2D _carrierRegistration;
     private FixedQuaternion _submittedRotation;
     private GravitasMotionFrame _physicsFrame;
     private SupportQueryPolicy _supportQuery;
@@ -181,18 +181,18 @@ public sealed class GravitasNavigator2D : Navigator2D
         if (request.HasValue)
             _physicsFrame.Validate(_navigation, physics, physics.Collisions2D.Version);
 
-        var sample = SampleContact(out var carrierHit);
+        var sample = SampleContact(out var carrierRegistration);
         // A host lookup can invalidate the physics step. Keep the previous carrier
         // available until all callbacks finish on the expected distribution.
         if (request.HasValue)
             _physicsFrame.Validate(_navigation, physics, physics.Collisions2D.Version);
-        _carrierHit = carrierHit;
+        _carrierRegistration = carrierRegistration;
         return sample;
     }
 
-    private NavigationMotionResult2D SampleContact(out Physics2DSupportHit carrierHit)
+    private NavigationMotionResult2D SampleContact(out ColliderLifetimeToken2D carrierRegistration)
     {
-        carrierHit = default;
+        carrierRegistration = default;
         var accepted = new NavigationPose2D(Body.Position, Body.Rotation);
         var water = _waterContact?.Invoke(accepted);
         if (NavigationProfile.Mode == NavigationMode2D.TopDown)
@@ -221,11 +221,11 @@ public sealed class GravitasNavigator2D : Navigator2D
                 pose.RotationRadians, out Vector2d localAnchor),
                 message: "The support witness must fit in the registered carrier's rigid frame.");
             carrier = new NavigationCarrier2D(identity.StableId, identity.Lifetime, pose, localAnchor);
-            carrierHit = support;
+            carrierRegistration = support.Registration;
         }
 
         return new NavigationMotionResult2D(accepted, NavigationSupportStatus.Found,
-            new NavigationSupport2D(point, support.Hit.Normal, collider.Material.DynamicFriction, carrier), water);
+            new NavigationSupport2D(point, support.Hit.Normal, support.Material.DynamicFriction, carrier), water);
     }
 
     // A host-propelled capsule can move out of contact while its downward probe
@@ -237,10 +237,10 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// <inheritdoc/>
     protected override bool TryReadCarrierPose(int stableId, long lifetime, out NavigationPose2D pose)
     {
-        if (_carrierHit.IsCurrentLifetime && _carrierIdentity!(_carrierHit.Hit.Collider) is { } identity
+        if (_carrierRegistration.CurrentCollider is { } collider && _carrierIdentity!(collider) is { } identity
             && ((identity.StableId == stableId) & (identity.Lifetime == lifetime)))
         {
-            pose = ReadCarrierPose(_carrierHit.Hit.Collider);
+            pose = ReadCarrierPose(collider);
             return true;
         }
         pose = default;
@@ -250,7 +250,7 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// <inheritdoc/>
     protected override void ClearHostSupport()
     {
-        _carrierHit = default;
+        _carrierRegistration = default;
         _supportQuery.ResetDiagnostics();
     }
 
@@ -272,12 +272,7 @@ public sealed class GravitasNavigator2D : Navigator2D
             };
 
         var status = query.QuerySupport(probe, _supportQuery.Budget, scratch, out var sampled, out var work);
-        _supportQuery.Record(status, work);
-        support = sampled.GetValueOrDefault();
-        if (status != PhysicsQueryExecutionStatus.Completed)
-            return NavigationSupportStatus.Unavailable;
-
-        return sampled.HasValue ? NavigationSupportStatus.Found : NavigationSupportStatus.NoSupport;
+        return _supportQuery.Complete(status, work, sampled, out support);
     }
 
     /// <inheritdoc/>
@@ -362,7 +357,7 @@ public sealed class GravitasNavigator2D : Navigator2D
         var collider = body.Collider;
         ChronicleGuard.ThrowIfArgument(!ReferenceEquals(context.World, physics.World) | physics.IsDisposed
             | (physics.Settings.RuntimeMode != PhysicsRuntimeMode.TwoD) | !physics.Physics2D.SimulatePhysics
-            | !body.Active | !body.IsKinematic | (body.DynamicId < 0) | !collider.IsActive | (collider.Id < 0)
+            | !body.Active | !body.IsKinematic | (body.DynamicId < 0) | !physics.Query2D.IsSupportSource(collider)
             | !ReferenceEquals(collider.Body, body), nameof(body),
             "An active native 2D kinematic body in the navigation world is required.");
 

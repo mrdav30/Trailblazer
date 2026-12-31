@@ -20,7 +20,7 @@ public sealed partial class GravitasNavigator2DSupportTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void SideViewSupport_PrefersTheFloorButCurrentlyReadsOwnerFriction(bool bounded, bool withFloor)
+    public void SideViewSupport_UsesTheChosenSurfaceFrictionInsideACompound(bool bounded, bool withFloor)
     {
         var separate = StepOnRamp(bounded, withFloor, compound: false);
         var compound = StepOnRamp(bounded, withFloor, compound: true);
@@ -28,22 +28,53 @@ public sealed partial class GravitasNavigator2DSupportTests
         compound.Support.Normal.Should().Be(separate.Support.Normal);
         separate.Support.Friction.Should().Be(withFloor ? Fixed64.Half : Fixed64.Zero);
 
-        // Phase 12A baseline. In 12B both reported friction and travel should match the separate surface.
-        compound.Support.Friction.Should().Be(Fixed64.One);
+        compound.Support.Friction.Should().Be(separate.Support.Friction);
+        compound.Travel.Should().Be(separate.Travel);
         if (withFloor)
         {
             separate.Support.Point.Should().Be(Vector2d.Zero);
             separate.Support.Normal.Should().Be(Vector2d.Forward);
             separate.Travel.Should().Be(Vector2d.Zero);
-            compound.Travel.Should().Be(Vector2d.Zero);
         }
         else
         {
-            // With no input at 16 Hz, friction halves the downhill step from 1/8 to 1/16.
+            // At 16 Hz the frictionless part allows the full 1/8-unit downhill step.
             separate.Support.Normal.Should().Be(new Vector2d(Fixed64.FromFraction(4, 5), Fixed64.FromFraction(3, 5)));
             separate.Travel.Should().Be(new Vector2d(Fixed64.FromRaw(322122546), Fixed64.FromRaw(-429496729)));
-            compound.Travel.Should().Be(new Vector2d(Fixed64.FromRaw(161061273), Fixed64.FromRaw(-214748364)));
         }
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void RotatingRamp_CarriesTheRiderAtTheContactRegardlessOfFaceLength(int scale, bool bounded)
+    {
+        using var world = new GridWorld();
+        using var navigation = TrailblazerWorldContext.Attach(world);
+        using var physics = GravitasWorldContext.Attach(world);
+        PublishFloorMap(world, navigation, physics);
+        var owner = new LSPolygonCollider2D(new[]
+        {
+            new Vector2d(-3 * scale, -4 * scale), new Vector2d(3 * scale, -4 * scale),
+            new Vector2d(-3 * scale, 4 * scale)
+        })
+        { Material = PhysicsMaterial.Frictionless };
+        owner.InitializeWithNoBody(CreateAgent(physics, Vector2d.Zero));
+        var start = Vector2d.Forward * Fixed64.FromFraction(11, 8);
+        using var actor = CreateNavigator(navigation, CreateCapsule(physics, start, Standing), Standing,
+            collider => ReferenceEquals(collider, owner) ? (19, 1L) : null);
+        if (bounded)
+            actor.ConfigureSupportQueryBudget(SupportBudget, new PhysicsQueryScratch(128, 16));
+        actor.RefreshSupport();
+        var contact = actor.Support!.Value;
+        contact.Point.Should().Be(new Vector2d(Fixed64.FromRaw(-1717986918), Fixed64.FromRaw(2290649224)));
+        contact.Carrier!.Value.LocalAnchor.Should().Be(contact.Point);
+
+        owner.Agent.Transform.LocalRotation = FixedQuaternion.FromAxisAngle(Vector3d.Up, Fixed64.FromFraction(1, 128));
+        owner.Simulate();
+        AdvanceRider(navigation, physics, actor);
+        (actor.Pose.Center - start).Should().Be(new Vector2d(Fixed64.FromRaw(17947943), Fixed64.FromRaw(13351731)));
     }
 
     [Theory]

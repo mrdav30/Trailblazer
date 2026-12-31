@@ -36,4 +36,17 @@ internal struct SupportQueryPolicy
         ExecutionStatus = status;
         Work = work;
     }
+
+    internal NavigationSupportStatus Complete<T>(PhysicsQueryExecutionStatus status, in PhysicsQueryWork work,
+        in T? sampled, out T support) where T : struct
+    {
+        Record(status, work);
+        if (status != PhysicsQueryExecutionStatus.Completed)
+        {
+            support = default;
+            return NavigationSupportStatus.Unavailable;
+        }
+        support = sampled.GetValueOrDefault();
+        return sampled.HasValue ? NavigationSupportStatus.Found : NavigationSupportStatus.NoSupport;
+    }
 }

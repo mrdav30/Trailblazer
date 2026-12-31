@@ -160,6 +160,12 @@ public class MoveLocomotion : LocomotionModule
     /// </summary>
     public Fixed64 SlopeLimit = DefaultSlopeLimit;
 
+    /// <summary>Gets the inclusive slope angle in degrees that a support probe should prefer.</summary>
+    /// <remarks>Use the live <see cref="SlopeLimit"/> or <see cref="DefaultSlopeLimit"/> without a motor.
+    /// Flat ground always qualifies. Inclines need one epsilon of clearance below the authored limit.</remarks>
+    public static Fixed64 GetMaximumWalkableAngle(Fixed64 slopeLimit) =>
+        FixedMath.Clamp(slopeLimit, Fixed64.Epsilon, Fixed64.OneEighty + Fixed64.Epsilon) - Fixed64.Epsilon;
+
     #endregion
 
     #region Transient State

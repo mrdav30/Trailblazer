@@ -2,7 +2,6 @@ using FixedMathSharp;
 using Gravitas.Colliders;
 using Gravitas.Materials;
 using Gravitas.Queries;
-using Gravitas.Support;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
 using Trailblazer.Navigation.Motor;
@@ -13,24 +12,67 @@ namespace Trailblazer.Gravitas.Tests;
 
 public sealed class GravitasNavigator3DSurfaceSelectionTests
 {
-    private enum Scene { Floor, Separate, Compound, Slope }
+    private enum Scene { Floor, Separate, Compound, Slope, CompoundSlope }
 
     private static readonly PhysicsMaterial FloorMaterial = new(Fixed64.Half, Fixed64.Quarter, Fixed64.Zero);
+    private static readonly Vector3d Root = Vector3d.Up * Fixed64.FromFraction(5, 16);
+    private static readonly NavigationAgentProfile Profile = new(
+        new KinematicBodyShape(Fixed64.Quarter, Fixed64.Half, Fixed64.Quarter),
+        Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NearerSteepSurfaceHidesFloorAndChangesTheNextAcceptedStep(bool bounded)
+    public void ReachableFloorWinsOverNearerSteepSurfaceAcrossOwnersAndParts(bool bounded)
+    {
+        Assert.Equal(Vector3d.Zero, Observe(Scene.Floor, bounded));
+        Assert.Equal(Vector3d.Zero, Observe(Scene.Separate, bounded));
+        Assert.Equal(Vector3d.Zero, Observe(Scene.Compound, bounded));
+        Assert.Equal(Vector3d.Zero, Observe(Scene.Separate, bounded, motorless: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplacingMoveAtTheWalkableBoundaryChangesWhichSurfaceWins(bool bounded)
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        var (floor, sphere) = RegisterSurfaces(world, Scene.Separate);
+        using var actor = world.CreateActor(position: Root, profile: Profile, supportProbeOffset: Fixed64.Quarter);
+        var navigator = actor.Navigator;
+        if (bounded)
+            navigator.ConfigureSupportQueryBudget(new PhysicsQueryBudget(8192, 8192, 8192),
+                new PhysicsQueryScratch(128, 16));
+
+        var motor = navigator.Motor!;
+        // Divide the authored center separation by the sum of the radii.
+        // Rounding -4/5 directly would move X by one raw unit.
+        var normal = new Vector3d(Fixed64.FromFraction(-2, 5), Fixed64.FromFraction(3, 10), Fixed64.Zero)
+            / Fixed64.Half;
+        var limit = Vector3d.Angle(Vector3d.Up, normal) + Fixed64.Epsilon;
+        motor.Handler.Move.SlopeLimit = limit - Fixed64.MinIncrement;
+        world.Step(actor);
+        Assert.Equal(Vector3d.Up, motor.CurrentState.GroundState!.Value.SurfaceNormal);
+        Assert.True(motor.IsGrounded);
+
+        motor.Handler.Replace(new MoveLocomotion { SlopeLimit = limit });
+        world.Step(actor);
+        Assert.Equal(normal, motor.CurrentState.GroundState!.Value.SurfaceNormal);
+        Assert.True(motor.IsGrounded);
+        Assert.False(motor.Handler.Slide!.IsSliding);
+        floor!.Deactivate();
+        sphere!.Deactivate();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SteepOnlySlideUsesTheSameFrictionOnAPrimitiveAndACompoundPart(bool bounded)
     {
         // At 32 Hz, Slide targets one unit/s along (-3/5, -4/5, 0).
-        // The compound parent currently halves that speed despite a frictionless part.
-        Assert.Equal(Vector3d.Zero, Observe(Scene.Floor, bounded));
-        Assert.Equal(DownhillStep(160), Observe(Scene.Separate, bounded));
-        Assert.Equal(DownhillStep(320), Observe(Scene.Compound, bounded));
-        Assert.Equal(Vector3d.Zero, Observe(Scene.Separate, bounded, motorless: true));
-
-        static Vector3d DownhillStep(int denominator) =>
-            new(Fixed64.FromFraction(-3, denominator), Fixed64.FromFraction(-4, denominator), Fixed64.Zero);
+        var downhill = new Vector3d(Fixed64.FromFraction(-3, 160), Fixed64.FromFraction(-4, 160), Fixed64.Zero);
+        Assert.Equal(downhill, Observe(Scene.Slope, bounded));
+        Assert.Equal(downhill, Observe(Scene.CompoundSlope, bounded));
     }
 
     [Theory]
@@ -48,15 +90,10 @@ public sealed class GravitasNavigator3DSurfaceSelectionTests
         var (floor, sphere) = RegisterSurfaces(world, scene);
 
         // Match the probe to the actor sphere. Both surfaces are clear of its initial pose.
-        var radius = Fixed64.Quarter;
-        var root = Vector3d.Up * Fixed64.FromFraction(5, 16);
-        var profile = new NavigationAgentProfile(new KinematicBodyShape(radius, Fixed64.Half, radius),
-            Fixed64.Zero, Fixed64.Zero, TraversalMedia.Solid, TraversalCapability.None);
         LSCollider? carrier = null;
-        using var actor = world.CreateActor(position: root, profile: profile,
-            carrierIdResolver: Resolve, supportProbeOffset: radius,
+        using var actor = world.CreateActor(position: Root, profile: Profile,
+            carrierIdResolver: Resolve, supportProbeOffset: Fixed64.Quarter,
             modules: motorless ? NavigatorModules.Turning : NavigatorModules.All);
-        actor.Body.Collider.IgnoredCollisionLayers = PhysicsLayerMask.None;
         var navigator = actor.Navigator;
         if (navigator.Motor is { } motor)
         {
@@ -71,7 +108,7 @@ public sealed class GravitasNavigator3DSurfaceSelectionTests
 
         world.Step(actor);
         Assert.Equal(NavigationSupportStatus.Found, navigator.SupportStatus);
-        Assert.Equal(root, navigator.Position);
+        Assert.Equal(Root, navigator.Position);
         Assert.Equal(bounded ? PhysicsQueryExecutionStatus.Completed : (PhysicsQueryExecutionStatus?)null,
             navigator.LastSupportQueryExecutionStatus);
 
@@ -89,7 +126,8 @@ public sealed class GravitasNavigator3DSurfaceSelectionTests
             if (floor is LSCompoundCollider compound)
                 Assert.Equal(compound.GetPartIdAt(0), nearest.PartId);
         }
-        if (floor != null)
+        bool hasFloor = scene is not (Scene.Slope or Scene.CompoundSlope);
+        if (hasFloor)
         {
             Assert.Same(floor, preferred.Hit.Collider);
             Assert.Equal(Vector3d.Up, preferred.Hit.Normal);
@@ -102,24 +140,23 @@ public sealed class GravitasNavigator3DSurfaceSelectionTests
         else
             Assert.Equal(nearest, preferred);
 
-        // Phase 12A baseline. In 12B compare the accepted sample with the preferred supplier.
-        Assert.Same(nearest.Hit.Collider, carrier);
+        Assert.Same(preferred.Hit.Collider, carrier);
         if (navigator.Motor is { } observed)
         {
             var contact = observed.CurrentState.GroundState!.Value;
-            Assert.Equal(nearest.Hit.Normal, contact.SurfaceNormal);
-            Assert.Equal(nearest.Hit.Point.Y, observed.CurrentState.SurfaceLevel);
-            Assert.Equal(carrier!.Material.DynamicFriction, contact.SurfaceFriction);
+            Assert.Equal(preferred.Hit.Normal, contact.SurfaceNormal);
+            Assert.Equal(preferred.Hit.Point.Y, observed.CurrentState.SurfaceLevel);
+            Assert.Equal(preferred.Material.DynamicFriction, contact.SurfaceFriction);
             Assert.Equal(carrier == floor ? 7 : 8, contact.Platform.Id);
-            Assert.Equal(scene == Scene.Floor, observed.IsGrounded);
-            Assert.Equal(slide && scene != Scene.Floor, observed.Handler.Slide!.IsSliding);
+            Assert.Equal(hasFloor, observed.IsGrounded);
+            Assert.Equal(slide && !hasFloor, observed.Handler.Slide!.IsSliding);
         }
 
         world.Step(actor);
         Assert.Equal(navigator.Position, actor.Body.Position3d);
         floor?.Deactivate();
         sphere?.Deactivate();
-        return navigator.Position - root;
+        return navigator.Position - Root;
 
         int Resolve(LSCollider collider)
         {
@@ -129,7 +166,7 @@ public sealed class GravitasNavigator3DSurfaceSelectionTests
 
         Physics3DSupportHit Probe(Fixed64 preference)
         {
-            var query = new Physics3DSupportQuery(actor.Body.Collider, root, radius,
+            var query = new Physics3DSupportQuery(actor.Body.Collider, Root, Fixed64.Quarter,
                 Vector3d.Up, Fixed64.Quarter, Fixed64.Half, preference, navigator.SupportLayers);
             if (!bounded)
             {
@@ -152,11 +189,13 @@ public sealed class GravitasNavigator3DSurfaceSelectionTests
         var size = new Vector3d(3, 1, 3);
         var center = Vector3d.Down * Fixed64.Half;
         var ledge = new Vector3d(Fixed64.FromFraction(2, 5), Fixed64.FromFraction(-1, 32), Fixed64.Zero);
-        if (scene == Scene.Compound)
+        if (scene is Scene.Compound or Scene.CompoundSlope)
         {
-            var owner = new LSCompoundCollider(
-                CompoundColliderPart.Sphere(Fixed64.Quarter, ledge, PhysicsMaterial.Frictionless),
-                CompoundColliderPart.Cuboid(size, center, FloorMaterial)) { Material = PhysicsMaterial.Default };
+            var slope = CompoundColliderPart.Sphere(Fixed64.Quarter, ledge, PhysicsMaterial.Frictionless);
+            var owner = scene == Scene.CompoundSlope
+                ? new LSCompoundCollider(slope)
+                : new LSCompoundCollider(slope, CompoundColliderPart.Cuboid(size, center, FloorMaterial));
+            owner.Material = PhysicsMaterial.Default;
             Register(owner, Vector3d.Zero);
             return (owner, null);
         }

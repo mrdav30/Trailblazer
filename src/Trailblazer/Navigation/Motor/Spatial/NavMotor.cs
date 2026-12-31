@@ -172,8 +172,7 @@ public partial class NavMotor : IRecordable
     {
         if (!IsOnSolid || angle == Fixed64.Zero) return false;
 
-        Fixed64 absAngle = FixedMath.Abs(angle); // Handle both positive (uphill) and negative (downhill) slopes
-        return absAngle > Handler.Move.SlopeLimit - Fixed64.Epsilon;
+        return FixedMath.Abs(angle) > MoveLocomotion.GetMaximumWalkableAngle(Handler.Move.SlopeLimit);
     }
 
     /// <summary>Gets whether the actor is using walkable solid support under the active Move slope limit.</summary>

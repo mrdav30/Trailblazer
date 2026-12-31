@@ -7,6 +7,15 @@ namespace Trailblazer.Tests.Navigation.Motor;
 public sealed class NavMotorSlopeLimitTests
 {
     [Fact]
+    public void ProbeCutoffAlwaysFitsTheAngleDomain()
+    {
+        Assert.Equal(Fixed64.Zero, MoveLocomotion.GetMaximumWalkableAngle(Fixed64.MinValue));
+        Assert.Equal(Fixed64.Zero, MoveLocomotion.GetMaximumWalkableAngle(Fixed64.Epsilon));
+        Assert.Equal(Fixed64.OneEighty - Fixed64.Epsilon, MoveLocomotion.GetMaximumWalkableAngle(Fixed64.OneEighty));
+        Assert.Equal(Fixed64.OneEighty, MoveLocomotion.GetMaximumWalkableAngle(Fixed64.MaxValue));
+    }
+
+    [Fact]
     public void ReplacingMoveReclassifiesTheSameInclineAtTheEffectiveLimit()
     {
         using var world = TrailblazerWorldContext.CreateOwned();

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Let walkers collide with their floor
+
+Rebuild `Trailblazer.Gravitas` with the matching Gravitas update. Check the
+actor and floor ignore masks, layer matrix and support mask together.
+`GravitasNavigator3D` now requires an active registered collider and a
+probe radius in (0, 4,096]. Use a generic sweep for sensors. Walkable
+surfaces take priority over steep ones, with live registration order
+breaking distance ties. Both adapters use the selected part's friction.
+
+Check [`SupportStatus`](site/guides/Gravitas.md#opt-into-bounded-support-sampling)
+before using contact. A synchronous spatial probe with an unrepresentable
+point now reports `Unavailable`. A completed miss clears old ground and
+carrier data. Upgrade lockstep peers together and regenerate motion
+baselines. Save layouts are unchanged.
+
 ### Keep reporting side-view contact after a map edit
 
 A grounded walker between support anchors can now resume its current

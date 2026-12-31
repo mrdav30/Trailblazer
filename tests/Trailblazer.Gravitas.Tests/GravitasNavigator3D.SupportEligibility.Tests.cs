@@ -6,7 +6,6 @@ using Gravitas.Queries;
 using Gravitas.Support;
 using Trailblazer.Gravitas.Tests.Support;
 using Trailblazer.Navigation;
-using Trailblazer.Navigation.Motor;
 using Trailblazer.Pathing;
 using Xunit;
 
@@ -47,7 +46,6 @@ public sealed class GravitasNavigator3DSupportEligibilityTests
                 carrier = collider;
                 return 7;
             });
-            actor.Body.Collider.IgnoredCollisionLayers = PhysicsLayerMask.None;
             if (bounded)
                 actor.Navigator.ConfigureSupportQueryBudget(Ample, new PhysicsQueryScratch(128, 16));
 
@@ -60,22 +58,16 @@ public sealed class GravitasNavigator3DSupportEligibilityTests
             Assert.Equal(foot + Vector3d.Down * Fixed64.FromFraction(neighbor == Neighbor.Solid ? 3 : 5, 16),
                 support.Hit.Point);
 
-            // Phase 12A records the generic sweep. In 12B the carrier should match the physical hit.
-            Assert.Equal(neighbor == Neighbor.Wall ? NavigationSupportStatus.NoSupport : NavigationSupportStatus.Found,
-                actor.Navigator.SupportStatus);
-            Assert.Same(neighbor switch
-            {
-                Neighbor.Wall => null,
-                Neighbor.OutsideMask or Neighbor.Linked => floor,
-                _ => near
-            }, carrier);
+            Assert.Equal(NavigationSupportStatus.Found, actor.Navigator.SupportStatus);
+            Assert.Same(support.Hit.Collider, carrier);
+            Assert.Equal(support.Hit.Point.Y, actor.Navigator.Motor!.CurrentState.SurfaceLevel);
         }
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TiedFloors_ReusingLowerIdChangesOnlyTheSweepWinner(bool bounded)
+    public void TiedFloors_KeepTheOldestLiveRegistrationWhenALowerIdIsRecycled(bool bounded)
     {
         using var scene = new GravitasNavigatorScenarioFixture(addWall: false);
         var center = scene.StartFoot + Vector3d.Down * Fixed64.Quarter;
@@ -87,7 +79,6 @@ public sealed class GravitasNavigator3DSupportEligibilityTests
             carrier = collider;
             return 0;
         });
-        actor.Body.Collider.IgnoredCollisionLayers = PhysicsLayerMask.None;
         if (bounded)
             actor.Navigator.ConfigureSupportQueryBudget(Ample, new PhysicsQueryScratch(128, 16));
         scene.Step(actor);
@@ -102,29 +93,34 @@ public sealed class GravitasNavigator3DSupportEligibilityTests
         Assert.False(initial.IsCurrentLifetime);
         scene.Step(actor);
         Assert.Same(second, PhysicalSupport(scene, actor, scene.StartFoot, bounded)?.Hit.Collider);
-        // SweepSphere breaks the tie by ID. QuerySupport preserves live registration order.
-        Assert.Same(replacement, carrier);
+        Assert.Same(second, carrier);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SupportMaskIncludesFloorThatActorIgnoresForCollisions(bool bounded)
+    public void SupportMaskCannotRestoreAPhysicallyIgnoredFloor(bool bounded)
     {
         using var scene = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
-        using var actor = scene.CreateActor();
+        using var actor = scene.CreateActor(carrierIdResolver: _ => 7);
         if (bounded)
             actor.Navigator.ConfigureSupportQueryBudget(Ample, new PhysicsQueryScratch(128, 16));
-
-        // This fixture intentionally separates collision layers from support layers.
         scene.Step(actor);
-        Assert.Equal(NavigationSupportStatus.Found, actor.Navigator.SupportStatus);
+        var motor = actor.Navigator.Motor!;
+        Assert.Equal(7, motor.Handler.Platform.ActivePlatform!.Value.Id);
+
+        actor.Body.Collider.IgnoredCollisionLayers = PhysicsLayerMask.FromLayer(0);
+        scene.Step(actor);
+        Assert.Equal(NavigationSupportStatus.NoSupport, actor.Navigator.SupportStatus);
         Assert.Null(PhysicalSupport(scene, actor, scene.StartFoot, bounded));
+        Assert.Null(motor.CurrentState.GroundState);
+        Assert.Null(motor.Handler.Platform.ActivePlatform);
 
         actor.Body.Collider.IgnoredCollisionLayers = PhysicsLayerMask.None;
         scene.Step(actor);
         Assert.Equal(NavigationSupportStatus.Found, actor.Navigator.SupportStatus);
         Assert.NotNull(PhysicalSupport(scene, actor, scene.StartFoot, bounded));
+        Assert.Equal(7, motor.Handler.Platform.ActivePlatform!.Value.Id);
     }
 
     private static LSCuboidCollider AddNeighbor(GravitasNavigatorScenarioFixture scene,

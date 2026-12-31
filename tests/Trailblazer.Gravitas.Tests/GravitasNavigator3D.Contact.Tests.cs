@@ -74,13 +74,16 @@ public sealed class GravitasNavigator3DContactTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DownwardFacingSweepHit_ShouldRemainAirborneWithoutReplacingLaunchContact(bool bounded)
+    public void DownwardFacingContactShouldClearOldSupportOnACompleteMiss(bool bounded)
     {
         using var fixture = new GravitasNavigatorScenarioFixture(
             addWall: false,
             addSupport: true,
             supportCenterY: Fixed64.Zero);
+        // Probe from beneath the slab without embedding the actor in it.
         using GravitasNavigatorActor actor = fixture.CreateActor(
+            position: Vector3d.Down * Fixed64.One,
+            supportProbeOffset: Fixed64.One,
             carrierIdResolver: _ => 3);
         if (bounded)
             actor.Navigator.ConfigureSupportQueryBudget(new PhysicsQueryBudget(8192, 8192, 8192),
@@ -92,9 +95,7 @@ public sealed class GravitasNavigator3DContactTests
         actor.Navigator.LastSupportQueryExecutionStatus.Should().Be(bounded
             ? PhysicsQueryExecutionStatus.Completed : null);
         actor.Navigator.Motor!.IsInGas.Should().BeTrue();
-        GroundCondition launchContact = actor.Navigator.Motor.CurrentState.GroundState.GetValueOrDefault();
-        launchContact.SurfaceNormal.Should().Be(Vector3d.Up);
-        launchContact.Platform.Inert.Should().BeTrue();
+        actor.Navigator.Motor.CurrentState.GroundState.Should().BeNull();
         actor.Navigator.Motor.Handler.Platform.ActivePlatform.Should().BeNull();
     }
 
@@ -120,7 +121,7 @@ public sealed class GravitasNavigator3DContactTests
     }
 
     [Fact]
-    public void SupportSweep_ShouldPublishTheResolvedGroundContactAndCarrier()
+    public void SupportProbe_ShouldPublishTheResolvedGroundContactAndCarrier()
     {
         using var fixture = new GravitasNavigatorScenarioFixture(
             addWall: false,

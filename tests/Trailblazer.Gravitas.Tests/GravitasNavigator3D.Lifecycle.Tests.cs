@@ -315,6 +315,51 @@ public sealed class GravitasNavigator3DLifecycleTests
     }
 
     [Fact]
+    public void DisabledSupportSourceCannotSubmitOrCommitEvenWhileTheBodyIsActive()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = world.CreateActor();
+        var navigator = actor.Navigator;
+        navigator.ApplyInputTrekRequest(Vector3d.Right, TrekSpeed.Fast);
+        actor.Body.Collider.IsActive = false;
+        Assert.True(actor.Body.Active);
+        Assert.Throws<InvalidOperationException>(() => world.Prepare(actor));
+        Assert.False(navigator.HasPreparedFrame);
+        Assert.False(navigator.Motor!.TraversalInProgress);
+        Assert.Equal(world.StartRoot, actor.Body.PositionTransform.WorldPosition);
+
+        actor.Body.Collider.IsActive = true;
+        navigator.Simulate();
+        world.Gravitas.LateSimulate();
+        actor.Body.Collider.IsActive = false;
+        Assert.Throws<InvalidOperationException>(navigator.LateSimulate);
+        Assert.Equal(world.StartRoot, navigator.Position);
+        Assert.True(navigator.HasPreparedFrame);
+        navigator.AbortFrameMotion();
+        world.Trailblazer.LateSimulate();
+    }
+
+    [Fact]
+    public void SourceDisabledBySteeringPreventsTransformSubmission()
+    {
+        using var world = new GravitasNavigatorScenarioFixture(addWall: false);
+        using var actor = world.CreateActor(rotation: FixedQuaternion.Identity);
+        var navigator = actor.Navigator;
+        navigator.Steering!.CanPathfind = false;
+        navigator.Steering.Events.OnInvalidPath += () => actor.Body.Collider.IsActive = false;
+        navigator.Turning!.RequestTurnDirection(navigator.Forward, Vector3d.Right, Fixed64.One);
+        navigator.ApplyGuidedTrekRequest(world.CreateQuery());
+
+        Assert.Throws<InvalidOperationException>(() => world.Prepare(actor));
+        Assert.False(actor.Body.Collider.IsActive);
+        Assert.False(navigator.HasPreparedFrame);
+        Assert.False(navigator.Motor!.TraversalInProgress);
+        Assert.Equal(FixedQuaternion.Identity, actor.Body.RotationTransform.WorldRotation);
+        Assert.True(navigator.Turning.HasPendingTurn);
+        world.Resolve();
+    }
+
+    [Fact]
     public void ConstructionContract_ShouldValidateBindingsProbeGeometryAndSafeReset()
     {
         using var first = new GravitasNavigatorScenarioFixture(addWall: false);
@@ -368,6 +413,8 @@ public sealed class GravitasNavigator3DLifecycleTests
         crossWorld.Should().Throw<ArgumentException>();
         nullContext.Should().Throw<ArgumentNullException>();
         zeroProbeRadius.Should().Throw<ArgumentOutOfRangeException>();
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GravitasNavigator3D(first.Trailblazer,
+            actor.Body, PhysicsLayerMask.None, (Fixed64)4096 + Fixed64.MinIncrement, Fixed64.Zero, Fixed64.Quarter));
         negativeProbeOffset.Should().Throw<ArgumentOutOfRangeException>();
         zeroProbeDistance.Should().Throw<ArgumentOutOfRangeException>();
 
@@ -375,7 +422,7 @@ public sealed class GravitasNavigator3DLifecycleTests
             first.Trailblazer,
             actor.Body,
             PhysicsLayerMask.FromLayer(3),
-            Fixed64.Quarter,
+            (Fixed64)4096,
             Fixed64.FromFraction(1, 8),
             Fixed64.Quarter);
         uninitialized.Body.Should().BeSameAs(actor.Body);

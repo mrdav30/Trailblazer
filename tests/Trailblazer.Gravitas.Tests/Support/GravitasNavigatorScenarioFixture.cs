@@ -27,7 +27,7 @@ internal class GravitasNavigatorScenarioFixture : IDisposable
     private string _startMapId = MapId;
     private string _endMapId = MapId;
     private PhysicsLayerMask _supportLayers = PhysicsLayerMask.FromLayer(0);
-    private PhysicsLayerMask _actorIgnoredCollisionLayers = PhysicsLayerMask.FromLayer(0);
+    private PhysicsLayerMask _actorIgnoredCollisionLayers = PhysicsLayerMask.None;
 
     internal GravitasNavigatorScenarioFixture(
         bool addWall = true,

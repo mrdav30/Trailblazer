@@ -62,6 +62,9 @@ public sealed class GravitasNavigator3DPlatformReplayTests
         Assert.Equal(world.EndRoot + takeoff, free.Body.Position3d);
         Assert.Equal(1, rising.JumpCount);
         Assert.Null(rising.Platform.ActivePlatform);
+        var launch = free.Navigator.Motor!.CurrentState;
+        Assert.Null(launch.GroundState);
+        Assert.Equal(71, launch.PreviousState?.GroundState?.Platform.Id);
         Assert.Equal(Vector3d.Right, rising.Platform.FramePlatformVelocity);
 
         // Resume a detached actor in a world without the original collider.

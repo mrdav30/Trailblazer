@@ -53,8 +53,8 @@ public sealed class GravitasNavigator3D : Navigator
     /// </summary>
     /// <param name="context">The Trailblazer context that owns navigation state.</param>
     /// <param name="body">The active, host-owned Gravitas kinematic body.</param>
-    /// <param name="supportLayers">Non-trigger layers eligible to provide support.</param>
-    /// <param name="supportProbeRadius">Positive radius of the downward support sweep.</param>
+    /// <param name="supportLayers">Additional layer filter for physically eligible support surfaces.</param>
+    /// <param name="supportProbeRadius">Positive radius of the downward probe, at most <see cref="ColliderSettings.MaximumGeometryReach"/>.</param>
     /// <param name="supportProbeOffset">Non-negative height above the accepted foot point where the sweep starts.</param>
     /// <param name="supportProbeDistance">Positive downward sweep distance.</param>
     /// <param name="carrierIdResolver">
@@ -75,10 +75,10 @@ public sealed class GravitasNavigator3D : Navigator
     {
         ChronicleGuard.ThrowIfNull(body, nameof(body));
         ChronicleGuard.ThrowIfArgumentOutOfRange(
-            supportProbeRadius <= Fixed64.Zero,
+            supportProbeRadius <= Fixed64.Zero || supportProbeRadius > ColliderSettings.MaximumGeometryReach,
             actualValue: null,
             nameof(supportProbeRadius),
-            "Support probe radius must be positive.");
+            "Support probe radius must be positive and within the Gravitas geometry limit.");
         ChronicleGuard.ThrowIfArgumentOutOfRange(
             supportProbeOffset < Fixed64.Zero,
             actualValue: null,
@@ -120,7 +120,9 @@ public sealed class GravitasNavigator3D : Navigator
         }
     }
 
-    /// <summary>Gets the physical support sample from the last accepted motion commit.</summary>
+    /// <summary>Gets the physical support outcome from the last accepted motion commit.</summary>
+    /// <remarks>A steep contact can be found without grounding the motor. Incomplete probes
+    /// and unrepresentable witnesses report <see cref="NavigationSupportStatus.Unavailable"/>.</remarks>
     public NavigationSupportStatus SupportStatus { get; private set; }
 
     /// <summary>Gets the execution status of the last bounded support probe, if one was issued.</summary>
@@ -225,6 +227,7 @@ public sealed class GravitasNavigator3D : Navigator
             // A steering or collision predicate can advance the clock.
             // Validate again before writing to the host transform.
             ValidatePendingFrameMotion();
+            ValidateBody();
             var physics = _body.Context;
             _physicsFrame = new GravitasMotionFrame(Context!, physics, physics.Collisions.Version);
             Vector3d requestedPosition = Position + _positionDelta + _locomotionDisplacement;
@@ -295,6 +298,7 @@ public sealed class GravitasNavigator3D : Navigator
             _supportProbeRadius,
             _supportProbeOffset,
             _supportProbeDistance,
+            Motor?.Handler.Move.SlopeLimit ?? MoveLocomotion.DefaultSlopeLimit,
             _carrierIdResolver,
             ref _supportQuery,
             out var supportStatus);
@@ -368,11 +372,8 @@ public sealed class GravitasNavigator3D : Navigator
 
         if (_acceptedSurface.HasValue)
             SetWaterContact(_acceptedSurface.Value);
-        // A submerged floor is never the launch platform for a breach.
-        else if (SupportStatus == NavigationSupportStatus.Unavailable || _frameCondition.Medium == TraversalMedium.Liquid)
-            SetTrekCondition(medium: TraversalMedium.Gas, surfaceLevel: FootPosition.Y);
         else
-            SetAirborne(surfaceLevel: FootPosition.Y, updateMotorState: false);
+            SetTrekCondition(medium: TraversalMedium.Gas, surfaceLevel: FootPosition.Y);
     }
 
     /// <inheritdoc/>
@@ -510,6 +511,10 @@ public sealed class GravitasNavigator3D : Navigator
             !_body.IsKinematic,
             nameof(SolidBody),
             "GravitasNavigator3D requires a kinematic body.");
+        ChronicleGuard.ThrowIfTrue(
+            !_body.Context.Query3D.IsSupportSource(_body.Collider),
+            nameof(SolidBody),
+            "The body collider must be active and registered in its physics world.");
     }
 
     private void RequireOutsideMotionCallback() => ChronicleGuard.ThrowIfTrue(

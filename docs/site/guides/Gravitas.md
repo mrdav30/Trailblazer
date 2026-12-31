@@ -51,8 +51,10 @@ platform motion. Do not also apply Gravitas ground snap, a second gravity
 calculation, or a second platform velocity transfer.
 
 Create `GravitasNavigator3D` with that body and the same-world Trailblazer
-context. Supply the support layer mask, positive sweep radius/distance, and
-non-negative foot-relative origin offset. Then call `Setup(...)` with a matching
+context. Supply a support layer mask, a probe radius greater than zero and
+at most 4,096 units, a positive distance and a non-negative offset above the
+foot. Keep the collider active and registered through submission and commit.
+Then call `Setup(...)` with a matching
 `NavigationAgentProfile` and body pose, followed by `Initialize(...)` with the
 host's initial traversal condition. Configure motor behavior before movement.
 The adapter validates an active kinematic body, but does not author its shape,
@@ -397,18 +399,26 @@ cover the fixed-frame boundary.
 
 ## Contacts and moving platforms
 
-After resolution, the 3D adapter sweeps a sphere downward from the accepted foot
-plus the configured origin offset. It excludes the mover and uses the supplied
-support mask. The closest hit must have a positive-Y normal and a representable
-contact point. Without support or water contact, the Navigator reports airborne.
-The probe samples support without snapping the actor to the ground or solving
-collisions again.
+Imagine a ramp beside a floor, with a trigger just above them. After resolution
+the 3D adapter probes downward from the accepted foot plus the configured
+offset. The trigger cannot support a walker. Both the physical collision
+rules and the support mask must allow the floor. Use a separate generic
+sweep for sensing objects the actor ignores.
 
-Use non-trigger support geometry on those layers. Closest-hit distance and
-Gravitas collider-ID ordering decide ties. A nearer unsuitable hit is not
-skipped to search for a different floor. Physical collision filtering and
-support-query filtering are distinct: including a floor in the support mask does
-not make the actor collide with it.
+The sphere probe considers upward-facing surfaces on bodyless, static and
+kinematic colliders. Walkable ground wins over a nearer steep ramp, even
+inside one compound or mesh. The cutoff is
+`MoveLocomotion.GetMaximumWalkableAngle(move.SlopeLimit)`, one epsilon
+below the live limit with flat ground always allowed. Motorless walkers
+use the default Move limit. Within a tier, nearest wins, then live
+registration order, part order and triangle order.
+
+If only the steep ramp remains, the same probe reports `Found`. Contact
+alone grants no movement. A side-view walker needs Slide enabled to accept
+steep ground below its profile threshold. Both adapters read friction from
+the selected surface and track the registered owner for carrier motion.
+The probe never snaps the actor to the ground. Leaving a surface clears
+current contact. Read the previous motor state for the launch surface.
 
 Support preserves the actual world-space normal independently from the carrier
 transform. An optional `carrierIdResolver` returns a stable positive host ID for
@@ -451,7 +461,9 @@ the same heights.
 
 ### Opt into bounded support sampling
 
-Both adapters use synchronous support sampling by default. To bound the work of
+Both adapters use synchronous support sampling by default. Spatial probes
+use the native 3D index in `ThreeD`, `Both` and `Mixed`. A bounded probe
+in a combined world reports `UnsupportedRuntimeMode`. To bound the work of
 each support probe in a pure 2D or pure 3D world, call
 `ConfigureSupportQueryBudget(budget, scratch)` between motion operations. The
 host supplies a `Gravitas.Queries.PhysicsQueryBudget` and a
@@ -471,13 +483,12 @@ attempts and are null before an attempt and after a policy change, reset, or
 successful load. The host supplies the policy and scratch on a new navigator
 before resuming a bounded replay.
 
-Both adapters expose the core `NavigationSupportStatus` enum through
-`SupportStatus`. For bounded probes it distinguishes a support witness, a
-completed miss, and an unavailable sample. Synchronous 3D sampling reports
-`NoSupport` when its sweep provides no usable witness. An incomplete bounded
-probe leaves the resolved body pose eligible for commit. The adapter releases
-its support and carrier evidence and continues the existing airborne motor
-rules. A later committed frame can reacquire support. The adapter issues no
+Read `SupportStatus` after either kind of probe. A usable contact reports
+`Found`, a completed miss or departure reports `NoSupport`, and incomplete
+work or an unrepresentable point reports `Unavailable`. Top-down reports
+`NotApplicable`. A miss or unavailable sample clears old contact and
+carrier evidence. The resolved body pose can still commit and a later
+frame can reacquire support. The adapter issues no
 automatic retry or synchronous fallback. The allowance limits counted work for
 the entire support sample. The rest of the shared physics and navigation step
 has its own costs.

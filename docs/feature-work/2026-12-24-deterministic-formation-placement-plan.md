@@ -54,6 +54,13 @@ Start from the [G6 crowd controls](done/2026-12-22-movement-groups-and-local-ste
 Run the same orders through standalone modules and both Navigators. Keep
 the same starting poses, stable actor IDs, fixed step and obstacle layout.
 
+First repeat the [warm goal-region replay](done/benchmark-signal-evidence.md#warm-goal-regions)
+after [#077](benchmark-signal-hardening-backlog.md#trb-benchmark-077)
+and [#078](benchmark-signal-hardening-backlog.md#trb-benchmark-078).
+Compare no edit, an unrelated publication and closure of the actual gate.
+Record time to first committed movement separately from time spent finding
+a place on arrival. An actor can wait for endpoint checks even on a cache hit.
+
 1. Give ten actors one stationary goal. Retain the first arrival. Compare
    exact travel, positive radii of one and three cell widths and existing
    formation offsets. Hold the body radius at ⅜ of a cell for the first

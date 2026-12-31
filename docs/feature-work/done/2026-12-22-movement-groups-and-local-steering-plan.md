@@ -735,7 +735,7 @@ Each dimension owns its geometry. Top-down weights default to zero.
 Side-view retains its authored traversal. See
 [spatial clearance](../benchmark-signal-hardening-backlog.md#trb-benchmark-047---reuse-spatial-step-clearance),
 [top-down clearance](../benchmark-signal-hardening-backlog.md#trb-benchmark-048---reuse-top-down-clearance-work-across-a-dodge)
-and [registration-aware queries](../feature-work-overview.md#deferred--evidence-gated)
+and [registration-aware queries](../benchmark-signal-hardening-backlog.md#trb-benchmark-079)
 for the remaining performance work.
 
 Run `group-capture 1` with the [movement-group fixture](../../../tests/Trailblazer.Benchmarks/Pathing/NavigationMovementGroupFrameBenchmarks.cs).

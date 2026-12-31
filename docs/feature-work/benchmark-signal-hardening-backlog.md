@@ -7,8 +7,11 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-076`. Check Git history and keep
-  IDs reserved after closure or promotion.
+- Check Git history before assigning the next ID, `TRB-Benchmark-083`.
+  Keep the ID and anchor through promotion and closure.
+- Put investigations we intend to run in **Active Signals**. Put work
+  that needs more evidence in **Experimental Signals** and say what
+  would move it into the queue.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
   impact, priority, and next isolation step.
@@ -19,10 +22,117 @@ correctness defects.
 
 ## Active Signals
 
-Highest priority first. Break ties by likely savings on representative
-workloads, relevance to upcoming work and confidence in the signal.
+Follow the [work order](feature-work-overview.md#active-coordination).
+Start with the small A* comparison while #070 is fresh. Use #077 and
+#078 to scope one goal-region acquisition and reuse plan before
+Formation Placement.
 
-No active signals.
+<a id="trb-benchmark-076"></a>
+
+### TRB-Benchmark-076 - Shared A* checkout validation
+
+**Next.** [#070](done/benchmark-signal-evidence.md#trb-benchmark-070---identical-warm-spatial-flow-orders)
+removed two dependency walks per shared Flow checkout.
+[A*](../../src/Trailblazer/Pathing/Search/AStar/Payloads/NavigationAStarPayloadCache.cs#L418)
+also checks the expected, live and post-lock graphs. Its cost is unmeasured.
+Repeat the warm line with identical Scheduled A* orders at 64 and 1,000
+readers. Count shared checkouts and dependency walks before timing full
+waves. Keep a change only if it helps across launches and preserves graph
+replacement, raw-world and endpoint checks, admission and lease disposal.
+
+<a id="trb-benchmark-077"></a>
+
+### TRB-Benchmark-077 - Repeated discovery of a shared goal region
+
+**High.** With [64 warm guides](done/benchmark-signal-evidence.md#warm-goal-regions),
+a three-cell radius took 2,304 candidate checks. The last walker moved
+on frame 74 with either algorithm, versus 6 for exact Flow and 8 for
+exact A*. No new searches ran. Measure destination discovery separately
+from each actor's start, reachability and clearance. Test bounded reuse
+and a proved direct approach with blocked centers and mixed starts.
+Check per-order limits, early delivery and both planar modes before
+changing shared rules. Use [F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
+to judge responsiveness and spacing separately.
+
+<a id="trb-benchmark-078"></a>
+
+### TRB-Benchmark-078 - Distant edits invalidate regional guides
+
+**High.** An [edit on a separate map](done/benchmark-signal-evidence.md#distant-publication)
+invalidated all 64 ranged results. Reissuing produced 64 A* builds or
+two Flow builds. Exact orders needed none. Identify which reads require
+the world stamp. Compare a named map with an unrestricted endpoint.
+Prove that adding a previously absent candidate, changing clearance or
+publishing a competing map still invalidates every affected result.
+Keep the conservative check unless that proof fits the work and storage limits.
+
+<a id="trb-benchmark-079"></a>
+
+### TRB-Benchmark-079 - Registration-aware neighbor discovery
+
+**High, coordinate with [GF-Benchmark-018](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).**
+[#044](#trb-benchmark-044---isolate-ungrouped-spatial-avoidance) attributed
+about 3% of an ungrouped 64-actor frame to checking tickets. The
+[M6 scan breakdown](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
+also found substantial registration work in groups.
+Repeat the [post-#071 gates](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-separation-costs)
+at 64 and 128 actors. Measure returning exact registration and squared
+distance separately. Verify positions, axes, inclusive scan radius and
+strict group cutoff. Keep ownership checks in Trailblazer. Require faster
+complete spatial and top-down trips with identical order, stale-ticket
+rejection and warm allocations. Profile group lookups and repeated pair
+visits before considering shared scans or extra storage.
+
+<a id="trb-benchmark-080"></a>
+
+### TRB-Benchmark-080 - World memory at current reader limits
+
+**Medium.** [#010](#trb-benchmark-010---query-concurrency-sets-the-up-front-cost-of-a-navigation-context)
+measured about 7.41 MiB per additional query slot.
+[#067](#trb-benchmark-067---spatial-flow-sampling-scratch) measured
+49,206,832 B at setup with 1,300 readers. Refresh both on one revision.
+Start with [query-capacity-capture](../benchmarking.md#query-slot-reservation)
+in both profiles. Vary query concurrency independently of 100, 500 and
+1,000 readers. Compare minimal and default worlds, two live worlds and
+replacement. Separate logical reservations, allocations and peak live
+memory. Identify the largest avoidable cost before changing ownership.
+
+<a id="trb-benchmark-081"></a>
+
+### TRB-Benchmark-081 - Repeatable full-crowd baselines
+
+**Medium.** Bring the recurring [replays](done/benchmark-signal-evidence.md#crowd-baselines)
+into the [existing benchmark project](../../tests/Trailblazer.Benchmarks/README.md)
+where current commands lack coverage. Start by replaying the same
+revision twice and verifying identical outcomes. Refresh the historical
+[Flow/500 result](#trb-benchmark-005---guided-frames-spend-most-time-in-long-blocked-segment-tracing)
+before comparing optimizations. The 2 ms navigation target remains
+unmet. Keep that accepted decision separate from this measurement work.
+
+## Experimental Signals
+
+<a id="trb-benchmark-082"></a>
+
+### TRB-Benchmark-082 - Retain planar Flow across cohorts
+
+[M5's planar trials](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#keep-planar-routes-independent)
+cut settled states from 92 to 19 on the line, but each route still
+needed extraction. Finishing the whole search first delayed the first
+answer by 17 frames. Promote only if later top-down or side-view orders
+repeatedly need the same valid field. Compare storage, extraction,
+first movement and independent action progress against on-demand delivery.
+
+### Conditions for another experiment
+
+Keep the original decisions and IDs. Reopen only when the corresponding
+condition holds.
+
+| Investigation | What would justify another run |
+| --- | --- |
+| [Cold Flow starts #068](#trb-benchmark-068---cold-flow-crowd-starts) | A bounded way to overlap endpoint checks with search can preserve early answers, submission order and competition for the last lease. Compare the 65-ticket and 1,008-ticket crowds against host pacing. |
+| [Joining nearby A* routes](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#c4--join-a-nearby-a-route) | A bounded join preserves cold failures, ties, dependencies and work charges on hits and misses. Revisit [tail storage](done/2026-12-28-deterministic-guide-cache-lifecycle-and-reuse-plan.md#why-keep-flat-points) only if long unsimplified routes dominate retained bytes. |
+| [Field repair #072](#trb-benchmark-072---large-flow-fields-after-publication) | A candidate covers [reads beyond returned rows](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#why-repair-stays-experimental), fits the new start's budget and beats fresh builds under cache pressure. |
+| [Movement while awaiting a guide](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#b4--keep-safe-movement-available) | A host still measures long waits after pacing and can prove a safe stop and handoff without stale actions, false arrival or dead-end reversals. |
 
 ## Resolved Signals
 
@@ -95,7 +205,7 @@ Faster exact Fixed64 products and reciprocals plus less work for level
 peers cut default 64- and 128-walker trip cycles by 12–13% against
 `2addd2f6`. Movement, registration checks and allocation totals held.
 Reopen if a cheaper scan improves complete trips with the same peer
-order and registration evidence. Compare [registration-aware queries](feature-work-overview.md#deferred--evidence-gated)
+order and registration evidence. Compare [registration-aware queries](#trb-benchmark-079)
 before adding per-workspace storage.
 
 ### TRB-Benchmark-068 - Cold Flow crowd starts

@@ -2,6 +2,86 @@
 
 Workloads, controls, and results for the [benchmark backlog](../benchmark-signal-hardening-backlog.md).
 
+## Warm goal regions
+
+For [#077](../benchmark-signal-hardening-backlog.md#trb-benchmark-077)
+and [#078](../benchmark-signal-hardening-backlog.md#trb-benchmark-078),
+compare 64 Scheduled walkers on `0afb840e` with its pinned siblings,
+Windows x64, .NET 10 Release. These are simulation frames and work
+counts. Other benchmarks were running, so no CPU timings are reported.
+
+Use the disposable [M6 publication replay](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#shared-rebuild-after-publication)
+with `dotnet Trailblazer.Benchmarks.dll mixed`. Keep both doors open
+initially. Place a second full 12 × 12 floor at (100, 0, 100). Name
+the gate map on both endpoints. Run A* and Flow separately, with
+an exact goal or an inclusive radius of ¼, one or three cells.
+Use the same starts and order at 32 Hz, speed four, zero local
+weights and no physics. Prime all 64 queries through Immediate, check
+lease status after any edit and release before submitting the wave.
+Count from submission through each actor's first committed movement.
+
+With no edit, **neither algorithm started a search**. Each row shows
+the total candidate count per algorithm. Frame pairs give A* then Flow.
+
+| Radius | Candidates | Last start | Last arrival | Distinct final positions |
+| --- | ---: | ---: | ---: | ---: |
+| Exact | 56 | 8 / 6 | 108 / 108 | 1 |
+| ¼ | 640 | 22 / 22 | 109 / 109 | 4 |
+| 1 | 640 | 22 / 22 | 103 / 103 | 4 |
+| 3 | 2,304 | 74 / 74 | 104 / 104 | 24 |
+
+Exact orders can take a [direct leg](../../../src/Trailblazer/Pathing/Search/Guide/TrailblazerGuideService.cs#L88).
+Ranged orders use graph guidance and [collect candidate goals](../../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs#L358).
+The [scheduler](../../../src/Trailblazer/Pathing/Search/Guide/NavigationGuideScheduler.cs#L344)
+keeps them outside spatial Flow's admission-proof reuse and continuation.
+At 32 candidates per frame, 2,304 checks alone require 72 frames.
+
+Change only `EndpointCandidateStepLimit` from 32 to 128 and 512.
+For radius three the last start moved from 74 to 20 to 8 for A*
+and 74 to 20 to 7 for Flow. Total candidates and each run's aggregate
+moving-position hash stayed the same as its control. Larger allowances
+concentrate the work into fewer frames. Measure peak frame cost and
+competing orders before recommending any change to defaults.
+
+### Distant publication
+
+Suppress (6, 5) on the second map before releasing the primed results.
+All exact leases stayed valid. All 64 ranged leases became stale for
+each radius and algorithm. [Regional resolution](../../../src/Trailblazer/Pathing/Search/Admission/NavigationEndpointResolutionWork.cs#L105)
+requests a world stamp even when the destination names a map.
+
+| Radius | New builds A* / Flow | Last start A* / Flow | Last arrival A* / Flow |
+| --- | ---: | ---: | ---: |
+| Exact | 0 / 0 | 8 / 6 | 108 / 108 |
+| ¼ | 64 / 2 | 58 / 40 | 132 / 142 |
+| 1 | 64 / 2 | 50 / 40 | 121 / 136 |
+| 3 | 64 / 2 | 76 / 93 | 106 / 173 |
+
+As a positive control, close the actual gate instead. Exact orders
+needed 32 A* builds or one Flow build. Ranged orders needed 64 or one.
+All walkers arrived. The unchanged and distant-edit runs repeated
+byte for byte at default limits. Distinct positions say nothing about
+exclusive ownership or physical separation.
+
+## Crowd baselines
+
+For [#081](../benchmark-signal-hardening-backlog.md#trb-benchmark-081),
+check the [available commands](../../benchmarking.md#running) first.
+Keep comparable scenarios in the existing benchmark project. Capture
+revisions, profile, runtime, settings and replay hashes. Compare cold
+setup, first use and warm trips separately. Measure allocations and
+the complete frame containing each peak alongside typical frame time.
+
+| Workload | What to retain across revisions |
+| --- | --- |
+| [64 and 128 walkers at a gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes) | Movement counts, neighbor work, p99 frame cost and arrival tail with default and zero weights |
+| [100 walkers at a wall](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#starting-and-moving-together) | Cold search work, guide size, sharing, readiness and travel |
+| [1,000 walkers at a wide gate](2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-held-up-the-second-walker) | First, second, median and last committed start, refusals and starvation under sustained demand |
+| [Stationary and moving goals](../2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough) | Candidate counts, order replacements, distinct positions and turnbacks |
+| [Gate closure and reopening](2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs) | Publication, invalidation, recovery time and held-reader storage |
+| [World capacity](../../benchmarking.md#query-slot-reservation) | Query slots versus readers, retained memory and two-world peak |
+| [Warm identical orders](#trb-benchmark-070---identical-warm-spatial-flow-orders) | Shared checkouts, validation, collection and disposal for A* and Flow |
+
 ## Closed Signals
 
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
@@ -1118,7 +1198,7 @@ Inclusive instrumented times were about 146 ms for neighbor scans,
 5 ms for returns and 26 ms for direct headings. Treat these as
 attribution only. With slots, candidates rose to 392,982 and returns
 to 1,348. With zero weights, neither contributed and the default trip
-used 281 million cycles. Keep [registration identity](../feature-work-overview.md#deferred--evidence-gated)
+used 281 million cycles. Keep [registration identity](../benchmark-signal-hardening-backlog.md#trb-benchmark-079)
 and [return clearance](#trb-benchmark-047---spatial-step-clearance)
 even when timing a cheaper scan.
 

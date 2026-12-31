@@ -63,6 +63,147 @@ All walkers arrived. The unchanged and distant-edit runs repeated
 byte for byte at default limits. Distinct positions say nothing about
 exclusive ownership or physical separation.
 
+## Goal-region experiments
+
+On `da3cde1c` and its CI pins, rerun [mixed](#warm-goal-regions) on
+Windows x64, .NET 10.0.16 Release, `UseLocalLsfStack=true`. These
+are disposable probes in the benchmark assembly. The [implementation
+plan](../2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md)
+separates guide validity from discovery.
+
+Use 128 cache entries and 128 lease slots per algorithm. The 12 × 12
+gate floor has openings at (6, 5) and (6, 11) in the wall at x = 6.
+Aim at (10, 5) with Solid walkers of radius ¼ and height one, transitions
+off. For actor i from 0 to 63 take `j = (5 * i) % 32` and z = 2 + ⌊j/4⌋.
+Index by `j % 4` into [1, 2, 3, 4] for the first half and [7, 8, 9, 11]
+for the second. Close (6, 5) locally or on the distant map.
+
+### Which edits matter
+
+Ranged spatial queries preserve the raw GridWorld stamp. Independently,
+[A*](../../../src/Trailblazer/Pathing/Search/AStar/NavigationSurfaceAStarWork.Finalization.cs)
+and [Flow](../../../src/Trailblazer/Pathing/Search/Flow/NavigationFlowFieldWork.cs)
+require the exact graph version for any nonempty regional goal set.
+The unrelated overlay changed that version.
+Keeping the raw check and using recorded dependencies for fully covered
+named Solid regions alone removed all distant rebuilds. At radius three
+the last start still took 74 frames and discovery still cost 2,304 checks.
+
+Hold one Immediate lease from (2, 5) at radius three through each edit.
+For this single-reader control the distant suppression is at (7, 5).
+Check status, release and reissue, retrying a stale Flow cache hit.
+Cross both algorithms with named and unrestricted destinations. Of 40
+cases only the two named, fully covered distant edits retained the lease.
+All reissued costs matched the original implementation.
+
+- Suppressing (7, 5), lowering its clearance or closing (6, 5) changed
+  cost 5 → 16. Restoring (7, 5), inserting the missing cell or raising
+  clearance changed 16 → 5. Rejected reads matter even off the old route.
+- Registering a raw grid, publishing a competing map or editing the
+  distant map with a hole in the candidate set still invalidated the
+  result. A missing slot kept the conservative graph check.
+
+### Sharing destination work
+
+Count calls to `ConsiderCandidate` by endpoint. Warm radius three used
+64 starts and 64 × 35 destination visits. The trial reused the ordered
+legal destinations and their dependencies for the same graph and wave,
+leaving **64 + 35 = 99** visits. The combined trial includes the named
+region change above. Frame pairs show A* / Flow.
+
+| Radius three | Last committed start, original → trial | Last arrival, original → trial | New builds, original → trial |
+| --- | ---: | ---: | ---: |
+| Unchanged | 74 / 74 → 9 / 7 | 104 / 104 → 85 / 84 | 0 / 0 → 0 / 0 |
+| Distant overlay | 76 / 93 → 9 / 7 | 106 / 173 → 85 / 84 | 64 / 2 → 0 / 0 |
+| Gate closed | 102 / 83 → 51 / 16 | 200 / 186 → 183 / 172 | 64 / 1 → 64 / 1 |
+
+All 64 leases still went stale per algorithm at gate closure. Sixteen
+actors started in range, so the last start measures the other 48.
+All 24 combinations of radius, algorithm and edit yielded 1,536 arrivals
+per build. The baseline repeated byte for byte, as did the results across
+four combined variants. Moving-position hashes, step counts and distinct
+finishes matched across builds, including 24 positions at radius three.
+Frame timing changed. Warm radii ¼ and one went from 640 visits to 73
+and last starts from 22 / 22 to 8 / 6. Exact stayed at 56 and 8 / 6.
+
+A straight approach cannot choose the winner. From (8, 11) with radius
+four, the nearer candidate (10, 9) has a clear ray but graph cost four.
+The route to (8, 8) costs three. Both algorithms reproduced this with
+the center open and suppressed. Even granting prior knowledge of the
+selected terminal, only 20 of 48 movers had a clear direct approach at
+radius three. Substituting those exact orders moved the last start to
+52 and reduced distinct finishes to 18. This omits discovery cost.
+
+### Delivery and frame cost
+
+Schedule the same 64 warm orders directly and take and release results
+as soon as ready. With 32 candidate credits per frame the first result
+still took two frames. The last moved from 72 / 72 to 7 / 4. At one
+credit, first stayed at 36 and last fell from 2,304 to 99 for both.
+Compare three waves per algorithm and allowance across nine cases
+(6,912 orders per build). Include reversed order, alternating radii,
+leader cancellation after frame one, suppressed center, unrestricted
+goal, exact orders, tight lookups and alternating candidate budgets
+of 35 and 36. Per-ticket statuses and costs matched. The latter split
+still gave 32 failures and 32 successes.
+
+Alternating radius three and one defeated replacement on every miss
+(1,472 checks in 46 frames). Keeping the first entry took 387 in 13.
+A lazy second selected by radius took 108 in seven. This tests two
+alternating radii only. Each entry used 4,360 B of scratch.
+First mixed wave allocation rose 6,160 / 4,360 B. Warm waves remained
+at 23,040 B each. In the warm Navigator trip at radius three, sample
+after each `LateSimulate`. End-of-frame peak active leases rose 37 → 53
+for A* and 38 → 59 for Flow. Peak leased bytes rose 51,320 → 65,400
+for A* and stayed at 10,232 for Flow.
+
+For the direct radius-three wave, alternate four pairs of tiered processes
+on CPU 2 with concurrent GC off, 400 warm waves then 200 measured.
+Compare medians of process medians in thread cycles. Include submission
+in the wave. Measure each frame from `Simulate` through transfers and
+`LateSimulate` and take the busiest frame per wave.
+
+| Algorithm | Whole wave, millions of cycles | Busiest frame, thousands of cycles |
+| --- | ---: | ---: |
+| A* | 4.78 → 1.75 | 100 → 307 |
+| Flow | 4.86 → 1.48 | 128 → 520 |
+
+A separate pacing sweep (700 warm, 200 measured) at 96, 32 and 16
+operations per frame put the trial's busiest frame at 238, 95 and 93
+thousand cycles for A* and 511, 142 and 98 for Flow. At 32 the Navigator
+last starts were 21 / 15 and last arrivals 87 / 86. At 16 they were
+35 / 27 and 90 / 88. The cycle measurements exclude movement and physics.
+
+**Exact-order cost remains open.** After the two regional workloads,
+exact waves used 17% / 13% more cycles. In fresh processes with 2,200
+exact warmups and 200 measured waves, the first four pairs showed
+4% / 2% more. Five further pairs showed +0.1% / −1.5% with swings in
+both directions. Vary order and warmup independently before attributing
+the difference to the scheduler.
+
+### Planar fan-out
+
+At 16 Hz schedule 64 planar tickets on a flat Solid line x = 0…18,
+layer one, with authored side-view support. Start at `i % 8` and aim at
+18. Take and release on readiness. Compare exact with radius three.
+The first answer arrived on frame one throughout this comparison.
+
+| Mode | Exact checks / last transfer | Ranged checks / last transfer | Trial checks / last transfer |
+| --- | ---: | ---: | ---: |
+| Top-down A* | 128 / 15 | 832 / 26 | — |
+| Side-view A* | 128 / 19 | 1,024 / 32 | — |
+| Top-down Flow | 240 / 10 | 3,744 / 117 | 1,560 / 49 |
+| Side-view Flow | 240 / 10 | 4,608 / 144 | 1,920 / 60 |
+
+[Planar Flow](../../../src/Trailblazer/Pathing/Search/Planar/NavigationGuideScheduler.Planar.cs)
+repeated admission against routes starting elsewhere. Eight origins
+gave 64 + 56 + … + 8 = 288 admissions at 13 or 16 checks each.
+One origin needed 64. Reversing or grouping the eight starts did not
+help. Skipping known mismatches after first admission took 120 admissions
+and preserved terminals, summed cost 736 and edge counts 224 / 340.
+The trial kept regional frontier continuation disabled. Verify changed
+graphs, capacity and promotion separately before relying on that skip.
+
 ## Crowd baselines
 
 For [#081](../benchmark-signal-hardening-backlog.md#trb-benchmark-081),

@@ -55,11 +55,12 @@ Run the same orders through standalone modules and both Navigators. Keep
 the same starting poses, stable actor IDs, fixed step and obstacle layout.
 
 First repeat the [warm goal-region replay](done/benchmark-signal-evidence.md#warm-goal-regions)
-after [#077](benchmark-signal-hardening-backlog.md#trb-benchmark-077)
-and [#078](benchmark-signal-hardening-backlog.md#trb-benchmark-078).
+after [goal-region acquisition and reuse](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d5--verify-whole-crowds-and-hand-off-to-f1).
 Compare no edit, an unrelated publication and closure of the actual gate.
-Record time to first committed movement separately from time spent finding
-a place on arrival. An actor can wait for endpoint checks even on a cache hit.
+Separate guide delivery, first committed movement and time spent finding
+a place on arrival. Count actors already in range separately. Check peak
+simultaneous readers and frame cost when many actors start together.
+Distinct final positions alone cannot prove physical separation.
 
 1. Give ten actors one stationary goal. Retain the first arrival. Compare
    exact travel, positive radii of one and three cell widths and existing

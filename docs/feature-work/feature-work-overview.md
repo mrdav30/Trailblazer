@@ -22,11 +22,10 @@ instead of burying it in notes.
 
 ## Active Coordination
 
-Work through the [benchmark queue](benchmark-signal-hardening-backlog.md#active-signals)
-in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
+Work in this order. Record correctness defects in the [issue tracker](issue-tracker.md).
 
-1. Investigate [goal-region acquisition and reuse](benchmark-signal-hardening-backlog.md#trb-benchmark-077).
-   Separate repeated endpoint work from [invalidation after an unrelated edit](benchmark-signal-hardening-backlog.md#trb-benchmark-078).
+1. Start [Deterministic Goal-Region Acquisition and Reuse](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md).
+   Validate named regions across edits, then share destination work within a wave.
 2. Coordinate [neighbor discovery](benchmark-signal-hardening-backlog.md#trb-benchmark-079)
    with GridForge, then refresh [world memory](benchmark-signal-hardening-backlog.md#trb-benchmark-080)
    and [crowd baselines](benchmark-signal-hardening-backlog.md#trb-benchmark-081).

@@ -23,34 +23,8 @@ correctness defects.
 ## Active Signals
 
 Follow the [work order](feature-work-overview.md#active-coordination).
-Use #077 and #078 to scope one goal-region acquisition and reuse plan before
-Formation Placement.
-
-<a id="trb-benchmark-077"></a>
-
-### TRB-Benchmark-077 - Repeated discovery of a shared goal region
-
-**High.** With [64 warm guides](done/benchmark-signal-evidence.md#warm-goal-regions),
-a three-cell radius took 2,304 candidate checks. The last walker moved
-on frame 74 with either algorithm, versus 6 for exact Flow and 8 for
-exact A*. No new searches ran. Measure destination discovery separately
-from each actor's start, reachability and clearance. Test bounded reuse
-and a proved direct approach with blocked centers and mixed starts.
-Check per-order limits, early delivery and both planar modes before
-changing shared rules. Use [F1](2026-12-24-deterministic-formation-placement-plan.md#f1--establish-when-a-radius-is-enough)
-to judge responsiveness and spacing separately.
-
-<a id="trb-benchmark-078"></a>
-
-### TRB-Benchmark-078 - Distant edits invalidate regional guides
-
-**High.** An [edit on a separate map](done/benchmark-signal-evidence.md#distant-publication)
-invalidated all 64 ranged results. Reissuing produced 64 A* builds or
-two Flow builds. Exact orders needed none. Identify which reads require
-the world stamp. Compare a named map with an unrestricted endpoint.
-Prove that adding a previously absent candidate, changing clearance or
-publishing a competing map still invalidates every affected result.
-Keep the conservative check unless that proof fits the work and storage limits.
+The [joint plan](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md)
+for #077 and #078 precedes the next investigation.
 
 <a id="trb-benchmark-079"></a>
 
@@ -123,6 +97,26 @@ condition holds.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+<a id="trb-benchmark-078"></a>
+
+### TRB-Benchmark-078 - Distant edits invalidate regional guides
+
+**Promoted 2026-12-31 (high).** Both spatial algorithms require an exact
+graph version for every region. A [named-map trial](done/benchmark-signal-evidence.md#which-edits-matter)
+avoided all 64 A* or two Flow rebuilds after an unrelated publication.
+Implement and prove [D1](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d1--validate-named-regions-after-publication)
+first. Preserve the raw world check and invalidate on newly eligible goals.
+
+<a id="trb-benchmark-077"></a>
+
+### TRB-Benchmark-077 - Repeated discovery of a shared goal region
+
+**Promoted 2026-12-31 (high).** Sharing the [ordered goal candidates](done/benchmark-signal-evidence.md#sharing-destination-work)
+cut 2,304 checks to 99 in a prototype. More answers at once raised peak
+frame cost. Planar Flow also repeated admission for incompatible starts.
+[D2–D5](2026-12-31-deterministic-goal-region-acquisition-and-reuse-plan.md#d2--share-ordered-spatial-candidates)
+own bounded reuse, planar checks and pacing. Both optimizations await implementation.
 
 <a id="trb-benchmark-076"></a>
 

@@ -59,7 +59,8 @@ public sealed partial class NavSteering2D
         for (int i = 0; i < bodies.Count; i++)
         {
             var body = bodies[i];
-            if (body.GlobalId == GlobalId || body.Radius <= Fixed64.Zero)
+            Guid otherId = body.GlobalId;
+            if (otherId == GlobalId || body.Radius <= Fixed64.Zero)
                 continue;
 
             Vector3d position = body.Position;
@@ -68,10 +69,10 @@ public sealed partial class NavSteering2D
                 continue;
 
             var peer = distanceSquared < squaredRange
-                ? _groupCoordinator!.FindNeighbor(_groupSession!, body.GlobalId,
+                ? _groupCoordinator!.FindNeighbor(_groupSession!, otherId,
                     _groupSession!.Member!.RequestedDestination, _context.FrameCount)
                 : null;
-            bool closer = nearest.WouldSelect(body.GlobalId, distanceSquared);
+            bool closer = nearest.WouldSelect(otherId, distanceSquared);
             if ((peer == null && !closer) || !IsRegistered(body, position, map, layer))
                 continue;
 

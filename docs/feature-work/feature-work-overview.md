@@ -44,11 +44,12 @@ instead of burying it in notes.
 to evaluate [GF-Benchmark-018](https://github.com/mrdav30/GridForge/blob/develop/docs/feature-work/benchmark-signal-hardening-backlog.md#gf-benchmark-018--registration-aware-spatial-queries).
 [TRB-Benchmark-044](benchmark-signal-hardening-backlog.md#trb-benchmark-044---isolate-ungrouped-spatial-avoidance)
 attributed about 3% of the 64-actor ungrouped spatial frame to checking
-registration tickets. The [grouped M6 replay](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
-also found substantial work in group forces. Isolate that shared math
-under [#071](benchmark-signal-hardening-backlog.md#trb-benchmark-071---busy-crowd-frames)
-before changing query ownership. GridForge could return the exact registration with
-each hit. Navigator would still verify ownership and steering would still
+registration tickets. [#071](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-separation-costs)
+reduced the cost of group forces. Next measure returning the exact
+registration and squared distance with each GridForge hit. Check that
+the inclusive radius filter and Trailblazer’s strict group cutoff use
+the same positions and axes before reusing a distance.
+Navigator would still verify ownership and steering would still
 select eligible neighbors. Adopt only if complete frames improve without
 changing replay, stale-ticket rejection or warm allocations.
 

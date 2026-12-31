@@ -33,8 +33,14 @@ internal struct LocalSteering
         Vector3d direction, Fixed64 range, Fixed64 inverseRange)
     {
         Fixed64 distance = FixedMath.Sqrt(squaredDistance);
-        Vector3d normal = offset * (Fixed64.One / distance);
-        _separation -= normal * ((range - distance) * inverseRange);
+        Fixed64 reciprocal = Fixed64.One / distance;
+        Fixed64 strength = (range - distance) * inverseRange;
+        // Normalize before applying strength to preserve both rounding steps.
+        // Level peers contribute no vertical separation, even in mixed groups.
+        _separation.X -= offset.X * reciprocal * strength;
+        if (offset.Y != Fixed64.Zero)
+            _separation.Y -= offset.Y * reciprocal * strength;
+        _separation.Z -= offset.Z * reciprocal * strength;
         _alignment += direction;
         _center += position - _origin;
         _count++;

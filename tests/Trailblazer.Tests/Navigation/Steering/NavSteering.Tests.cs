@@ -22,6 +22,30 @@ public class NavSteeringTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void SeparationPreservesBothRoundedProductsAndMixedHeights(bool elevatedFirst)
+    {
+        var forces = new LocalSteering(Vector3d.Zero);
+        var flat = new Vector3d(Fixed64.FromFraction(9, 8), Fixed64.Zero, Fixed64.FromFraction(3, 2));
+        var elevated = new Vector3d(flat.X, flat.Z, Fixed64.Zero);
+        Add(elevatedFirst ? elevated : flat);
+        Add(elevatedFirst ? flat : elevated);
+
+        // Both distances are 15/8. Folding the reciprocal into the falloff
+        // before multiplying by the offset changes the last raw bit.
+        var expected = new Vector3d(Fixed64.FromRaw(-2_576_980_378L),
+            Fixed64.FromRaw(-1_717_986_919L), Fixed64.FromRaw(-1_717_986_919L));
+        Assert.Equal(expected, forces.Force(Vector3d.Zero, new GroupBehaviorWeights { Separation = Fixed64.One }));
+
+        void Add(Vector3d offset)
+        {
+            var range = Fixed64.FromFraction(15, 4);
+            forces.Add(offset, offset, offset.MagnitudeSquared, default, range, Fixed64.One / range);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void CohesionKeepsNearbyPeersInFrontAtLargeWorldCoordinates(bool reverse)
     {
         var observer = new Vector3d(1_200_000_000, 1_200_000_000, 0);

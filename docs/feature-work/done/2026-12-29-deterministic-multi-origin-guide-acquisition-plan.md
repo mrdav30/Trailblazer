@@ -1100,10 +1100,8 @@ indicate where to investigate. They cannot be added or taken as savings.
 | 128 Flow | 3,230 | 2,570 | 1,592 | 1,037 | 659 |
 | 128 A* | 5,025 | 3,736 | 2,230 | 1,392 | 800 |
 
-Start [#071](../benchmark-signal-hardening-backlog.md#trb-benchmark-071---busy-crowd-frames)
-with the shared group calculation. Keep registration checks in every
-real step. Compare both spatial and top-down movement before adopting
-any change.
+[#071](#what-separation-costs) isolated the shared group calculation
+with registration checks enabled in every real step.
 
 **Physics control.** With floor support enabled and
 actor-to-actor collisions disabled, toggle a physical blocker in the
@@ -1123,7 +1121,7 @@ trip cycles from 903 to 922 million (+2.1%). With 96 / 32 it was
 arrival 192 versus 348 and distance 1,018 versus 989. Every pair
 showed the increase. At 64 / 16 with zero weights, cycles fell 33%
 overall and improved in all six pairs. Keep the earlier starts and
-track the accepted cost in #071.
+compare the accepted cost in [#071](#what-separation-costs).
 
 The [warm line](../benchmark-signal-hardening-backlog.md#trb-benchmark-070---identical-warm-spatial-flow-orders)
 kept transfer frames 2–17 and 1–250 for 64 and 1,000 readers,
@@ -1134,6 +1132,90 @@ all four pairs cost more. At 1,000, median submit / world step /
 collect and dispose went from 98 / 4,963 / 298 to 103 / 5,175 / 309 µs.
 The world step dominates. Keep the live capacity guard. The small
 difference still needs attribution before changing it.
+
+#### What separation costs
+
+For [#071](../benchmark-signal-hardening-backlog.md#trb-benchmark-071---busy-crowd-frames)
+repeat the [reversed gate](#whole-trips-and-busy-frames) on `2addd2f6`
+and its CI pins. Keep every real movement calculation intact. After
+each one, repeat local steering on warm data and discard its answer.
+Time frames with at least 75% moving across two trips after warmup.
+Each column removes another part of the repeat only. All four runs
+matched on movement, route work and arrival.
+
+| Walkers | Full repeat µs | Without separation | Also omit alignment and center sums | Also omit peer direction and count |
+| --- | ---: | ---: | ---: | ---: |
+| 64 Flow | 713 | 461 | 445 | 415 |
+| 64 A* | 853 | 544 | 525 | 485 |
+| 128 Flow | 2,496 | 1,642 | 1,579 | 1,492 |
+| 128 A* | 3,580 | 2,309 | 2,248 | 2,096 |
+
+Separation dominated the group arithmetic. Keep the two rounded
+products per component. With range 15/4 and offset (9/8, 0, 3/2),
+combining the scales first changes both horizontal components by one
+raw unit. A disposable 1,024-entry distance and reciprocal cache saved
+another 2–4% in early trials but cost 24 KiB per pooled workspace.
+Prefer the arithmetic improvement without retained storage.
+
+**Whole trips.** Repeat the balanced launch pairs above on an i7-9700K,
+.NET 10.0.16, with the pinned FixedMathSharp `13911fc0` and then both
+changes together. FixedMathSharp rounds the signed product to even and
+computes a unit reciprocal with one ordinary quotient and remainder.
+Trailblazer skips zero vertical terms for level neighbors and reuses
+the planar candidate ID for group lookup and ranking. The full scan ran.
+Each row gives the median of four measured trips after warmup.
+
+| Defaults | First / last start | Last arrival | Trip M cycles | Frame p99 M cycles | Frame p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 Flow | 17 / 32 | 192 | 858 → 752 | 8.27 → 7.81 | 3.13 → 3.06 |
+| 64 A* | 3 / 34 | 184 | 911 → 803 | 10.58 → 10.47 | 4.05 → 3.56 |
+| 128 Flow | 34 / 56 | 299 | 2,733 → 2,367 | 19.77 → 17.31 | 6.68 → 5.92 |
+| 128 A* | 4 / 126 | 281 | 3,200 → 2,771 | 24.09 → 21.29 | 7.95 → 7.91 |
+
+At the fixed 64-walker Flow limits, 96 / 32 and 64 / 16 fell from
+861 to 757 and 837 to 736 million cycles. Zero weights at 64 / 16
+fell from 230 to 228 million. The earlier M6 percentages used an
+older scheduler as the baseline. These comparisons keep the scheduler
+fixed. Position hashes, arrival frames, turns, holds, offset finishes,
+search work and median allocation totals matched. A separate pair
+with tiered compilation enabled saved 14–18% on the default trips.
+With only FixedMathSharp updated as the control, the steering edits
+saved another 3–4% across the defaults in one pair of three trips.
+
+**Arithmetic control.** On this x64 JIT, asking for both quotient and
+remainder emitted two hardware divides. Subtracting quotient times
+divisor from the numerator needs just one. That product always fits.
+In FixedMathSharp run `fixed64-arithmetic -j Short -i` and compare
+`AddSubtractMultiply`, `Divide` and `MultiplyDivideOperatorChainOrdinary`.
+Mean times went from 1.63 to 0.99, 4.62 to 3.31 and 4.86 to 3.51 µs
+respectively with no measured allocations. Use the complete trips
+above to judge the effect on navigation.
+
+**First use.** In a separate process, divide 1,024 signed values by
+two before doing any other division. Alternate launch order over 20
+pairs. On the .NET 10 JIT the portable `netstandard2.1` build took
+4.04 → 4.10 million median cycles, slower in 16 pairs. Keep the
+power-of-two helper and accept this one-time cost of about 67,000
+cycles (1.7%, roughly 20 µs here). The `net10.0` build took 3.89 →
+3.75 million. After warmup, cycling through the same inputs for a
+million divisions saved 24% and 36% respectively and 19% under
+Windows x64 NativeAOT. This measures scalar arithmetic only.
+
+**Other hosts.** On a flat top-down map, start 64 or 128 steering-only
+Navigators in eight columns at (2, 1), radius ¼, with a group 7 Flow
+order to cell (22, 1, 9). Accept each ⅛-unit proposal. Over frames
+17–80, enabling default local weights gave 349 → 311 and 861 → 753
+million cycles. Target hashes and movement counts matched, including
+when vetoing all steps or disabling weights. Frame allocations stayed
+at 0 and 1,632 B over those 64 accepted frames respectively.
+
+Repeat the 96-frame physics control with the floor enabled in both
+the body collision filter and the support mask. With the blocker,
+median total time fell from 366 to 335 ms for A* and 271 to 250 ms
+for Flow. With the opening clear it fell from 350 to 314 and 271 to
+249 ms. Requested and accepted X/Z hashes and counts of bodies with
+at least one CCD iteration matched frame by frame. Every body had
+support throughout.
 
 ### Recovery and spacing
 

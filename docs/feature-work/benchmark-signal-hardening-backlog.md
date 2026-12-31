@@ -22,29 +22,6 @@ correctness defects.
 Highest priority first. Break ties by likely savings on representative
 workloads, relevance to upcoming work and confidence in the signal.
 
-### TRB-Benchmark-071 - Busy crowd frames
-
-**High.** On the [M6 gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes),
-new defaults finish sooner and use fewer cycles than old defaults.
-At equal capacity and 96 operations / 32 candidates, 64 grouped Flow
-walkers started by 32 versus 174 but cost 6.5% more total cycles.
-At 64 / 16 they cost 2.1% more. We accepted both costs for earlier
-movement. Zero weights saved 33% at that pacing.
-With at least three quarters moving, the scan alone took a median 0.94 ms
-for 64 and 3.15 ms for 128 in the instrumented runs. Compare A*
-separately. The world step still accounted for nearly half its 64-walker
-p99 frame by cycles.
-
-In a discarded second calculation for 128 Flow walkers, omitting
-the group sum including peer direction cut the median from 3,230 to
-1,592 µs. Omitting registration checks alone gave 2,570 µs. First
-isolate separation math in [LocalSteering.Add](../../src/Trailblazer/Navigation/Steering/LocalSteering.cs)
-from direction and center accumulation. Compare spatial and top-down
-frames before pursuing [registration-aware queries](feature-work-overview.md#deferred--evidence-gated).
-Preserve fixed-point rounding, heading, neighbor order, spacing,
-registration identity and early movement. Repeat the free-running
-trips and the separate Gravitas control.
-
 ### TRB-Benchmark-072 - Large Flow fields after publication
 
 **Medium.** On `48e7fe91`, Windows x64 .NET 10 Release, the
@@ -88,6 +65,18 @@ admission, timings and disposal checks in the competition replay.
 ## Resolved Signals
 
 <a id="closed-signals"></a>
+
+### TRB-Benchmark-071 - Busy crowd frames
+
+**Resolved 2026-12-31 (high).** Earlier starts on the [M6 gate](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#where-the-frame-goes)
+cost 6.5% more cycles at matched Flow capacity. [Separation](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#what-separation-costs)
+accounted for about a third of the busy local steering calculation.
+Faster exact Fixed64 products and reciprocals plus less work for level
+peers cut default 64- and 128-walker trip cycles by 12–13% against
+`2addd2f6`. Movement, registration checks and allocation totals held.
+Reopen if a cheaper scan improves complete trips with the same peer
+order and registration evidence. Compare [registration-aware queries](feature-work-overview.md#deferred--evidence-gated)
+before adding per-workspace storage.
 
 ### TRB-Benchmark-068 - Cold Flow crowd starts
 

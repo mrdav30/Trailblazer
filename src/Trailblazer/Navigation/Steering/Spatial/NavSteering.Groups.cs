@@ -128,7 +128,7 @@ public partial class NavSteering
 
             Vector3d otherPosition = other.Position;
             Vector3d offset = otherPosition - position;
-            Fixed64 distSq = offset.MagnitudeSquared;
+            Fixed64 distSq = offset.Y == Fixed64.Zero ? offset.ToVector2d().MagnitudeSquared : offset.MagnitudeSquared;
             if (distSq <= Fixed64.Epsilon)
                 continue;
 

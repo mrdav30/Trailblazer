@@ -58,8 +58,8 @@ public sealed class GravitasNavigator3D : Navigator
     /// <param name="supportProbeOffset">Non-negative height above the accepted foot point where the sweep starts.</param>
     /// <param name="supportProbeDistance">Positive downward sweep distance.</param>
     /// <param name="carrierIdResolver">
-    /// Optional host resolver for stable non-zero moving-platform identities.
-    /// Returning zero records an inert surface contact.
+    /// Optional deterministic, read-only lookup of a positive moving-platform identity.
+    /// Return zero for inert support. Changing the sampled body or platform during lookup invalidates the commit.
     /// </param>
     /// <param name="waterSurface">Optional deterministic, read-only lookup at the accepted root position.
     /// Return the water height while wet, or null when dry. Liquid takes precedence over support.</param>
@@ -289,7 +289,13 @@ public sealed class GravitasNavigator3D : Navigator
         Vector3d acceptedPosition = _body.Position3d;
         FixedQuaternion acceptedRotation = _body.Rotation;
 
-        var surface = _waterSurface?.Invoke(acceptedPosition);
+        Fixed64? surface = null;
+        if (_waterSurface != null)
+        {
+            var source = new Physics3DSupportState(_body.Collider);
+            surface = _waterSurface(acceptedPosition);
+            ChronicleGuard.ThrowIfTrue(!source.IsCurrent, message: "Water lookup changed the resolved body.");
+        }
         var contact = GravitasContactTranslator.Sample(
             _body,
             acceptedPosition,
@@ -306,6 +312,9 @@ public sealed class GravitasNavigator3D : Navigator
         // until the controller confirms the same clock and step.
         ValidatePendingFrameMotion();
         _physicsFrame.Validate(Context!, _body.Context, _body.Context.Collisions.Version);
+        if ((_waterSurface != null) | (_carrierIdResolver != null))
+            ChronicleGuard.ThrowIfTrue(!_body.IsKinematic | (_body.Position3d != acceptedPosition)
+                | (_body.Rotation != acceptedRotation), message: "A contact lookup changed the resolved body.");
         _contact = contact;
         _acceptedSurface = surface;
         SupportStatus = supportStatus;

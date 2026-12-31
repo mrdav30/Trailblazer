@@ -17,6 +17,68 @@ public sealed class GravitasNavigator3DPlatformReplayTests
 
     public GravitasNavigator3DPlatformReplayTests(ITestOutputHelper output) => _output = output;
 
+    [Fact]
+    public void InterleavedWorldsCarryEachRiderOnceAndLeaveMotorlessTravelToTheHost()
+    {
+        using var first = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        using var second = new GravitasNavigatorScenarioFixture(addWall: false, addSupport: true);
+        second.Trailblazer.SetFrameRate(16);
+        second.Gravitas.SetFrameRate(16);
+        using var rider = first.CreateActor(carrierIdResolver: _ => 71);
+        using var vehicle = first.CreateActor(first.EndRoot, carrierIdResolver: _ => 71, modules: NavigatorModules.Turning);
+        using var peer = second.CreateActor(carrierIdResolver: _ => 71);
+        using var truck = second.CreateActor(second.EndRoot, carrierIdResolver: _ => 71, modules: NavigatorModules.Turning);
+        var scratch = new PhysicsQueryScratch(128, 16);
+        var budget = new PhysicsQueryBudget(8192, 8192, 8192);
+        peer.Navigator.ConfigureSupportQueryBudget(budget, scratch);
+        truck.Navigator.ConfigureSupportQueryBudget(budget, scratch);
+        var actors = new[] { rider, vehicle, peer, truck };
+        foreach (var actor in actors)
+        {
+            var navigator = actor.Navigator;
+            navigator.Turning!.RetargetTurnDirection(navigator.Forward, Vector3d.Forward, Fixed64.One);
+        }
+
+        Step();
+        var east = Vector3d.Right * first.Trailblazer.DeltaTime;
+        var west = Vector3d.Left * second.Trailblazer.DeltaTime;
+        first.SupportTransform!.LocalPosition += east;
+        second.SupportTransform!.LocalPosition += west;
+        Step();
+        Assert.Equal(first.StartRoot, rider.Navigator.Position);
+        Assert.Equal(second.StartRoot, peer.Navigator.Position);
+
+        // The motors consume the sampled carry on the next proposal.
+        // Only the first host supplies that travel to its motorless peer.
+        vehicle.Navigator.SelectHostDisplacement = _ => east;
+        Step();
+        Assert.Equal(first.StartRoot + east, rider.Navigator.Position);
+        Assert.Equal(first.EndRoot + east, vehicle.Navigator.Position);
+        Assert.Equal(second.StartRoot + west, peer.Navigator.Position);
+        Assert.Equal(second.EndRoot, truck.Navigator.Position);
+        Assert.Null(vehicle.Navigator.LastSupportQueryExecutionStatus);
+        Assert.Equal(PhysicsQueryExecutionStatus.Completed, truck.Navigator.LastSupportQueryExecutionStatus);
+
+        void Step()
+        {
+            first.Prepare(rider, vehicle);
+            second.Prepare(peer, truck);
+            second.Resolve(truck, peer);
+            Assert.True(rider.Navigator.HasPreparedFrame);
+            Assert.True(vehicle.Navigator.HasPreparedFrame);
+            first.Resolve(rider, vehicle);
+            foreach (var actor in actors)
+            {
+                Assert.Equal(NavigationSupportStatus.Found, actor.Navigator.SupportStatus);
+                Assert.Equal(actor.Body.Position3d, actor.Navigator.Position);
+                Assert.Equal(actor.Body.Rotation, actor.Navigator.Rotation);
+                Assert.Equal(FixedQuaternion.Identity, actor.Navigator.Rotation);
+                Assert.True(actor.Navigator.Turning!.TargetReached);
+                Assert.False(actor.Navigator.HasPreparedFrame);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
 #if !TRAILBLAZER_DISABLE_MEMORYPACK

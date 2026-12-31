@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Keep carrier and water callbacks read-only
+
+Rebuild the adapter against the matching Gravitas update. Move platform
+edits out of the identity lookup and change frame rates between complete
+steps. Both adapters now reject changes to the prepared rate,
+sampled registrations or contact data during a lookup. Side-view riders
+also drop prior carry when a platform becomes ineligible between frames.
+Follow the [retry and rollback rules](site/guides/Gravitas.md#keep-contact-lookups-read-only)
+before resuming a failed frame.
+
+Custom adapters can capture `NavigatorFrame.Capture(context)` before a
+lookup and check `frame.IsCurrent(context)` before publishing. Keep this
+value local to the operation. Upgrade peers together for replay. Existing
+save layouts are unchanged.
+
 ### Let walkers collide with their floor
 
 Rebuild `Trailblazer.Gravitas` with the matching Gravitas update. Check the

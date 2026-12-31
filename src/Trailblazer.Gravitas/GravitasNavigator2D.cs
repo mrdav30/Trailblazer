@@ -49,7 +49,8 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// <param name="supportProbeDistance">The positive side-view probe travel from the lower cap center.</param>
     /// <param name="carrierIdentity">
     /// Optional lookup of a supporting collider's positive host-stable ID and registration lifetime.
-    /// Return null for inert support. The lookup must be deterministic and must not mutate the world.
+    /// Return null for inert support. Keep both worlds unchanged during lookup, including on refresh.
+    /// A previously selected platform that no longer passes the support filters stops carrying the rider.
     /// </param>
     /// <param name="waterContact">Optional deterministic, read-only liquid lookup at the accepted pose on commit or refresh.
     /// Return null when unavailable or <see cref="NavigationWaterContact2D.Dry"/> for a confirmed exit.</param>
@@ -180,12 +181,23 @@ public sealed class GravitasNavigator2D : Navigator2D
         ValidateBody(_navigation, Body, NavigationProfile);
         if (request.HasValue)
             _physicsFrame.Validate(_navigation, physics, physics.Collisions2D.Version);
+        else
+            ValidateNavigationPose();
 
+        bool hasLookup = (_carrierIdentity != null) | (_waterContact != null);
+        var epoch = hasLookup ? NavigatorFrame.Capture(_navigation) : default;
+        var frame = request.HasValue ? _physicsFrame : new GravitasMotionFrame(physics, physics.Collisions2D.Version);
         var sample = SampleContact(out var carrierRegistration);
         // A host lookup can invalidate the physics step. Keep the previous carrier
         // available until all callbacks finish on the expected distribution.
         if (request.HasValue)
-            _physicsFrame.Validate(_navigation, physics, physics.Collisions2D.Version);
+            frame.Validate(_navigation, physics, physics.Collisions2D.Version);
+        else
+            frame.ValidateLookup(physics, physics.Collisions2D.Version);
+        if (hasLookup)
+            ChronicleGuard.ThrowIfTrue(!epoch.IsCurrent(_navigation) | !Body.IsKinematic
+                | (Body.Position != sample.Accepted.Center) | (Body.Rotation != sample.Accepted.RotationRadians),
+                message: "A contact lookup changed the navigation step or resolved body.");
         _carrierRegistration = carrierRegistration;
         return sample;
     }
@@ -194,7 +206,13 @@ public sealed class GravitasNavigator2D : Navigator2D
     {
         carrierRegistration = default;
         var accepted = new NavigationPose2D(Body.Position, Body.Rotation);
-        var water = _waterContact?.Invoke(accepted);
+        NavigationWaterContact2D? water = null;
+        if (_waterContact != null)
+        {
+            var source = new Physics2DSupportState(Body.Collider);
+            water = _waterContact(accepted);
+            ChronicleGuard.ThrowIfTrue(!source.IsCurrent, message: "Water lookup changed the resolved body.");
+        }
         if (NavigationProfile.Mode == NavigationMode2D.TopDown)
             return new NavigationMotionResult2D(accepted, NavigationSupportStatus.NotApplicable, water: water);
 
@@ -214,7 +232,7 @@ public sealed class GravitasNavigator2D : Navigator2D
 
         var collider = support.Hit.Collider;
         NavigationCarrier2D? carrier = null;
-        if (_carrierIdentity?.Invoke(collider) is { } identity)
+        if (_carrierIdentity != null && ResolveCarrier(collider) is { } identity)
         {
             var pose = ReadCarrierPose(collider);
             ChronicleGuard.ThrowIfTrue(!Vector2d.TryInverseTransformScaledPoint(pose.Center, point, Vector2d.One,
@@ -237,14 +255,32 @@ public sealed class GravitasNavigator2D : Navigator2D
     /// <inheritdoc/>
     protected override bool TryReadCarrierPose(int stableId, long lifetime, out NavigationPose2D pose)
     {
-        if (_carrierRegistration.CurrentCollider is { } collider && _carrierIdentity!(collider) is { } identity
-            && ((identity.StableId == stableId) & (identity.Lifetime == lifetime)))
+        if (_carrierRegistration.CurrentCollider is { } collider)
         {
-            pose = ReadCarrierPose(collider);
-            return true;
+            var physics = Body.Context;
+            var frame = new GravitasMotionFrame(physics, physics.Collisions2D.Version);
+            var identity = ResolveCarrier(collider, previous: true);
+            frame.ValidateLookup(physics, physics.Collisions2D.Version);
+            if (identity is { } found && ((found.StableId == stableId) & (found.Lifetime == lifetime)))
+            {
+                pose = ReadCarrierPose(collider);
+                return true;
+            }
         }
         pose = default;
         return false;
+    }
+
+    private (int StableId, long Lifetime)? ResolveCarrier(LSCollider2D collider, bool previous = false)
+    {
+        var state = new Physics2DSupportState(Body.Collider, collider);
+        // A filter can legitimately change between frames. Drop old carry before
+        // asking the host for an identity. A change during the lookup is an error.
+        if (previous && (!state.IsCurrent | !_supportLayers.Includes(collider.Layer)))
+            return null;
+        var identity = _carrierIdentity!(collider);
+        ChronicleGuard.ThrowIfTrue(!state.IsCurrent, message: "Carrier lookup changed the sampled support.");
+        return identity;
     }
 
     /// <inheritdoc/>
@@ -336,6 +372,11 @@ public sealed class GravitasNavigator2D : Navigator2D
     private void ValidateBodyAtNavigationPose()
     {
         ValidateBody(_navigation, Body, NavigationProfile);
+        ValidateNavigationPose();
+    }
+
+    private void ValidateNavigationPose()
+    {
         ChronicleGuard.ThrowIfTrue((Body.Position != Pose.Center) | (Body.Rotation != Pose.RotationRadians),
             message: "The accepted body pose must match the navigator.");
     }

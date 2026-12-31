@@ -164,6 +164,37 @@ frame. A planar commit consumes its request before reading the result, even if
 that read fails. Restore the host checkpoint after a failed planar commit or a
 discarded physics frame.
 
+### Keep contact lookups read-only
+
+Suppose two riders share a ferry. Move the ferry before the shared solve.
+During commit, return its stable ID from the carrier lookup. Let the motor
+apply carry once. A rider with only turning installed can still report the
+same deck, but the host supplies that rider's travel.
+
+Change frame rates only between complete steps. Switching both clocks
+from 32 to 16 Hz during commit would halve the reported velocity, so
+the adapters reject the change even though the two rates agree.
+
+Keep both worlds fixed while looking up water or a carrier. Reusing the
+same collider object for a new ferry, moving the deck or replacing its
+material can invalidate a contact even when the host returns the same ID.
+The adapters check the resolved body and sampled owner without repeating
+the probe. These checks cannot detect every world edit, such as inserting
+a different floor nearby. Queue edits for the next step.
+
+If a spatial lookup fails before publication, restore the resolved state
+and retry `LateSimulate()` on that rider in the same frame. Leave the
+other riders alone. After a failed planar `RefreshSupport()`, correct the
+lookup and refresh again. A failed planar **commit** still consumes the
+request. Follow the rollback rule above.
+
+On load, restore the bodies before the controllers. Supply the new world's
+identity callbacks and query scratch. Refresh side-view contact before the
+deck moves again. The [side-view replay](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Support.Continuation.Tests.cs)
+changes the ferry's registration lifetime and checks the next two steps.
+The [spatial replay](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/GravitasNavigator3D.PlatformReplay.Tests.cs)
+checks carry, turning and takeoff across a shared solve.
+
 See the shared step in the
 [side-view ladder](https://github.com/mrdav30/Trailblazer/blob/develop/tests/Trailblazer.Gravitas.Tests/Planar/GravitasNavigator2D.Traversal.Tests.cs)
 and

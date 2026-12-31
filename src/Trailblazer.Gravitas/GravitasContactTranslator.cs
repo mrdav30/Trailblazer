@@ -59,15 +59,22 @@ internal static class GravitasContactTranslator
 
         // Identity and motion belong to the registration, friction to the sampled part.
         LSCollider collider = hit.Collider!;
-        int carrierId = carrierIdResolver?.Invoke(collider) ?? 0;
-        ChronicleGuard.ThrowIfArgument(
-            carrierId < 0,
-            nameof(carrierIdResolver),
-            "Carrier identifiers must be zero or positive.");
         ChronicleGuard.ThrowIfTrue(
             !collider.Transform.TryGetLocalToWorldMatrix(out Fixed4x4 transform),
             nameof(FixedTransform),
             "Supporting transform cannot be represented as a deterministic matrix.");
+
+        int carrierId = 0;
+        if (carrierIdResolver != null)
+        {
+            var state = new Physics3DSupportState(body.Collider, collider);
+            carrierId = carrierIdResolver(collider);
+            ChronicleGuard.ThrowIfArgument(carrierId < 0, nameof(carrierIdResolver),
+                "Carrier identifiers must be zero or positive.");
+            // The host transform can change before the collider publishes its next pose.
+            ChronicleGuard.ThrowIfTrue(!state.IsCurrent || !collider.Transform.TryGetLocalToWorldMatrix(out var current)
+                || current != transform, message: "Carrier lookup changed the sampled support.");
+        }
 
         PlatformSnapshot platform = new(
             carrierId,

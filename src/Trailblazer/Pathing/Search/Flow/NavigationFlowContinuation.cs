@@ -25,7 +25,6 @@ internal sealed class NavigationFlowContinuation
     internal bool RequiresWorldStamp { get; set; }
     internal NavigationFlowFieldPayload? Prefix { get; set; }
     internal NavigationFlowLookupMerge Merge;
-    internal bool VerifyCostOrder { get; set; }
 
     internal NavigationFlowContinuation(NavigationFlowFieldWorkspace workspace)
     {
@@ -50,7 +49,6 @@ internal sealed class NavigationFlowContinuation
         Prefix = null;
         _reads.Reset();
         RequiresWorldStamp = false;
-        VerifyCostOrder = false;
     }
 
     internal void Begin(NavigationResolvedPathQuery query, NavigationDependencyWorkspace admission)

@@ -294,8 +294,8 @@ public sealed class NavigationMap : IEquatable<NavigationMap>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal GridNavigationPortal GetNativePortalTemplate(int directionIndex) =>
-        _nativePortalTemplates[directionIndex];
+    internal ref readonly GridNavigationPortal GetNativePortalTemplate(int directionIndex) =>
+        ref _nativePortalTemplates[directionIndex];
 
     internal static int GetNativeSurfaceDirectionCount(GridTopologyKind topology) =>
         topology == GridTopologyKind.HexPrism

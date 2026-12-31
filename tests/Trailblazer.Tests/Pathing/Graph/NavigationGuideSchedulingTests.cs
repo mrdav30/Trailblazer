@@ -775,9 +775,9 @@ public sealed partial class NavigationGuideSchedulingTests
     {
         // Three cells: A* spends 3 expansions + 3 reconstruction + 1 reverse + 1 initial
         // guide point + 6 replay points (including repeated source feet) + 5 payload points = 19. Flow spends 3 each
-        // for expansion, transition count, replay scan and payload copy = 12.
+        // for expansion and payload copy = 6 with transitions disabled.
         using TrailblazerWorldContext context = CreateContext(firstAlgorithm, out PathQuery query,
-            new NavigationSchedulingSettings(endpointCandidateStepLimit: 16, nodeStepLimit: 30));
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 16, nodeStepLimit: 24));
         using NavigationGuideRequest first = Schedule(context, query);
         using NavigationGuideRequest second = Schedule(context, WithAlgorithm(query,
             firstAlgorithm == PathAlgorithm.AStar ? PathAlgorithm.FlowField : PathAlgorithm.AStar));
@@ -786,7 +786,7 @@ public sealed partial class NavigationGuideSchedulingTests
 
         first.Status.Should().Be(NavigationGuideStatus.Success);
         second.Status.Should().Be(NavigationGuideStatus.Pending);
-        context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(30);
+        context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(24);
         context.Guides.Scheduler.LastFrameRemaining.NodeRemaining.Should().Be(0);
         context.Simulate();
         second.Status.Should().Be(NavigationGuideStatus.Success);
@@ -833,7 +833,7 @@ public sealed partial class NavigationGuideSchedulingTests
     public void ReusedFlowWorkspace_OneBelowClearSearchAndCopyAllowance_ShouldYieldWithoutRefilling()
     {
         using TrailblazerWorldContext context = CreateContext(PathAlgorithm.FlowField, out PathQuery query,
-            new NavigationSchedulingSettings(endpointCandidateStepLimit: 16, nodeStepLimit: 14));
+            new NavigationSchedulingSettings(endpointCandidateStepLimit: 16, nodeStepLimit: 8));
         RequestSynchronously(context, query).Should().Be(NavigationGuideStatus.Success);
         var profile = new NavigationAgentProfile(query.Agent.Shape, query.Agent.MaxStepUp + Fixed64.MinIncrement,
             query.Agent.MaxDropDown, query.Agent.AllowedMedia, query.Agent.Capabilities);
@@ -843,9 +843,9 @@ public sealed partial class NavigationGuideSchedulingTests
 
         context.Simulate();
 
-        // Three retained records to clear, then 12 search/count/replay/copy node steps.
+        // Three retained records to clear, then six steps to search and copy.
         request.Status.Should().Be(NavigationGuideStatus.Pending);
-        context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(14);
+        context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(8);
         context.Simulate();
         request.Status.Should().Be(NavigationGuideStatus.Success);
         context.Guides.Scheduler.LastFrameCountedWork.NodeRemaining.Should().Be(1);

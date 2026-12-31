@@ -14,6 +14,7 @@ namespace Trailblazer.Pathing;
 internal static partial class NavigationSelectedEdgeProgressWork
 {
     private static NavigationGuideStatus TryResolvePortal(
+        NavigationWorldGraph graph,
         NavigationGraphEdge edge,
         NavigationNodeState sourceState,
         KinematicBodyShape shape,
@@ -30,7 +31,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
         bool reverse = false;
         if (edge.Kind == NavigationGraphEdgeKind.Native)
         {
-            edge.NativePortal.TryTranslate(sourceState.Center, out resolvedPortal);
+            graph.GetNativePortal(edge).TryTranslate(sourceState.Center, out resolvedPortal);
         }
         else
         {

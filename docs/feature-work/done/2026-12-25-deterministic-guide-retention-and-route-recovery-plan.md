@@ -1204,8 +1204,131 @@ widths 12 and 24, cost margins 0 and 100. Include a corner edit, toll,
 discount and sealed wall. The 84 reachable cases matched fresh costs,
 goals, exits, ordinals, sorted lookups, first excluded cost and stamps.
 Twelve seals returned `NoPath`. Both 12-wide hex gates still needed
-127 expansions and 4,664 edges. [#072](../benchmark-signal-hardening-backlog.md#trb-benchmark-072---large-flow-fields-after-publication)
-tracks selective repair where the field is large and demand repeats.
+127 expansions and 4,664 edges.
+
+### What a shared Flow rebuild costs
+
+[#072](../benchmark-signal-hardening-backlog.md#trb-benchmark-072---large-flow-fields-after-publication)
+keeps fresh acquisition. Native edges carry a direction and read the
+portal from the current map. Empty connection rows require no lookahead.
+An established exit already proves its source page and component for
+this search. Goal seeds still need that check. Orders without transitions
+skip counting and replay. A lone reader now gets the same metered check
+for sorted rows as a cohort when the budget can also fund both sorts.
+
+Repeat the four edits above against `e9ad1c26` on Windows x64, .NET 10
+Release, CPU 6, tiering and concurrent GC off. Use default scheduling,
+zero extra cost, 4M lookups, 4,096 nodes and 500,000 edges. Release the
+old lease, publish, then submit identical orders together. Measure from
+submission through transfer, including both world steps. Reverse case
+order each round and run baseline, candidate, candidate, baseline.
+Discard round zero. Medians below cover eight trips per build. Time the
+preceding [overlay publication](../benchmark-signal-hardening-backlog.md#trb-benchmark-074---publishing-one-cell-on-a-large-solid-floor)
+separately. Its worst frame on closure fell from 9.60 to 6.67 ms.
+
+| 44 × 44 edit | One reader, ms | 32 readers, ms | 32 readers, cycles saved | Last transfer frame, 32 |
+| --- | ---: | ---: | ---: | ---: |
+| Close | 17.52 → 12.01 | 17.59 → 12.57 | 28.5% | 188 |
+| Reopen | 17.68 → 11.87 | 17.95 → 12.46 | 30.5% | 187 |
+| Side | 17.43 → 11.90 | 17.59 → 12.50 | 28.9% | 187 |
+| Near goal | 17.55 → 11.86 | 17.51 → 12.57 | 28.3% | 187 |
+
+All 32 shared one build and 31 follower transfers. Across the 12 × 12
+edits the 32-reader median fell from 1.15 to 0.86 ms. On the large closure,
+one ticket took 36,397 instead of 71,341 probes and 187 instead of 206
+frames. The shared search already skipped those passes. Its 43,014
+edge evaluations alone need at least 169 frames at 256 per frame.
+Allocation held at 146,312 B for one and 160,448 B for 32. Holding the stale field
+raised peak leased plus reserved bytes from 360,896 to 505,792.
+Cancellation on frame 30 drained the search and its reservations.
+With no requests, 256 frames caused no rebuild. Across 80 cases, Release
+and Lean matched field contents, charges, delivery frames and allocations
+for both target assemblies hosted on .NET 10.
+
+Run the same orders through motor and steering at 32 Hz, speed four,
+zero local weights, with old leases held and released. Twelve measured
+trips per edit and crowd size matched moving X/Z hashes and passed
+every gate-crossing check.
+On closure one walker first moved on frame 189 instead of 208 and
+arrived on 928 instead of 947. With 32 walkers both builds started on
+189–190 and finished on 929. Full trip p99 fell from 446 to 434 µs and
+the median worst frame from 674 to 648 µs. Across 144 smaller publication
+controls, 12 Scheduled regional Flow trips finished one or two frames
+earlier. The rest tied.
+
+The largest near-goal frame came well after transfer, on frame 348.
+At 32 walkers, acquisition peaked around 0.5 ms but movement peaked at
+4.42 → 4.29 ms. In a separate four-trip control, spreading the 16-frame
+rechecks by actor index cut that movement peak from 4.18 to 0.68 ms.
+Both finished on 685. On closure the same change delayed the last
+arrival from 929 to 1,022 in both builds. Keep phasing opt-in.
+[#073](../benchmark-signal-hardening-backlog.md#trb-benchmark-073---separate-periodic-checks-from-flow-guide-sampling)
+tracks a separate attribution failure in the guided benchmark.
+
+#### Tiered startup
+
+With .NET 10 tiering enabled and no affinity restriction, alternate one
+and 32 tickets for closure and side edits in fresh worlds. Use two
+launches per build with no forced collections. During rounds 1–6 after
+round zero, 32-reader median trip time fell from 15.00 to 10.41 ms but
+median frame p99 rose from 145 to 303 µs. In rounds 7–11 the same p99
+fell from 122 to 89 µs. Running just 32-reader waves narrowed the early
+difference to 617 → 629 µs. Allowing 65 ms between mixed orders with
+collections between trials gave 121 → 117 µs in rounds 1–6. Forcing
+optimized compilation of the heap loop alone did not remove the effect.
+On closure both builds spent 8,192 probes on each of frames 183–186
+and delivered 17 tickets on 187 and the remaining 15 on 188.
+Keep startup samples separate from sustained costs.
+
+#### When an old field is available
+
+Warm eight goals at X = 42, Z = 18…25, then close the gate. All eight
+fields (1,161,224 B) became stale. Request each again in waves of 32.
+With eight cache entries, all eight were available before eviction.
+Inserting four new destinations at X = 43 first left zero available
+on oldest-first replay and four on newest-first replay. Interleaving
+eight new keys with the old ones left three. Repeating just two hot keys
+needed two fields. With 16 slots every requested old key survived.
+These are controlled demand patterns, not an estimate of live hit rate.
+
+#### Why repair stays experimental
+
+Before admission, try repair only for a cached field of at least 1,024
+rows on a dense map of at most 2,048 slots, with at most 32 page stamps.
+Require one changed page outside the goal page and its immediate page
+neighbors, plus room for the field and about 127 KiB of scratch. This
+heuristic fell back at 128 KiB spare and chose three repairs at 320 KiB.
+Page numbers alone cannot prove which routes changed.
+
+Using the R6 timing boundary above, fresh versus selected repair took
+11.50 / 8.43 ms on closure, 11.40 / 8.33 on reopening and 11.63 / 3.71
+on the side edit. Near the goal the rule rebuilt in 11.55 ms. Forced
+repair took 12.84 ms. These optimistic times exclude scheduling and the
+prototype had no frame budget for scanning and rebinding the old field.
+
+The closure exposed the problem. With a tight limit the fresh build skips
+the optional order check and pays for both sorts. It still succeeded at
+1,887 nodes, 43,014 edges and 71,341 probes. Removing one from any limit
+failed. Repair matched exits, costs, order, cutoff and stamps with a
+generous budget, but sorting and admission alone used 68,924 probes.
+Charging just one lookup for each of 4,916 address resolutions exhausted
+the exact budget before the address index finished.
+
+On this dense, single-map Solid floor, reuse the scratch cost array
+after sorting by cost. Clear it, store each row ordinal at X × width + Z
+and scan in address order. Charging all three passes and rebinding
+reduced the closure to 45,321 probes. The exact budget passed. With
+the same selection rule the closure took 8.03 versus 11.36 ms fresh,
+and the side edit took 3.33 versus 11.65 ms.
+
+Changing only the new start to (42,22) exposed a missing dependency.
+The old 1,878-row field still qualified because the cache key omits
+the start. After either closure or the side edit, both builds returned
+the same five rows and exits. Fresh expansion read pages 26–29 with
+34 probes. Repair recorded only 27–29 with 5,830 or 6,083 probes.
+A later change to page 26 could escape validation. A future repair
+must account for reads beyond the returned rows and bound its work
+for the actual start before taking credit from a shared search.
 
 ### Recover from accepted support
 

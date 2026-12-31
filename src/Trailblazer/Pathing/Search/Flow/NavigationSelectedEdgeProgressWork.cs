@@ -292,6 +292,7 @@ internal static partial class NavigationSelectedEdgeProgressWork
             }
 
             NavigationGuideStatus portalStatus = TryResolvePortal(
+                graph,
                 edge,
                 sourceState,
                 payload.Key.Agent.Shape,

@@ -48,8 +48,8 @@ internal struct NavigationSurfaceEdgeEnumerator
         _incoming = incoming;
         _structural = structural;
         _nativeComplete = !includeNative;
-        _explicitComplete = false;
-        _seamComplete = !includeAutomaticSeams;
+        _explicitComplete = true;
+        _seamComplete = true;
         _hasNative = false;
         _hasExplicit = false;
         _hasSeam = false;
@@ -82,10 +82,14 @@ internal struct NavigationSurfaceEdgeEnumerator
         }
         NavigationPagedSequence<NavigationConnectionOwnerKey> endpoints =
             graph.ExplicitConnections.GetEndpointOwnerRow(_origin);
+        var seams = includeAutomaticSeams
+            ? graph.AutomaticSeams.GetActiveRow(_origin)
+            : NavigationPagedSequence<NavigationAutomaticSeamPair>.Empty;
+        // Empty rows need no lookahead before emitting the first native edge.
+        _explicitComplete = endpoints.Count == 0;
+        _seamComplete = seams.Count == 0;
         _incident = endpoints.GetEnumerator();
-        _seam = includeAutomaticSeams
-            ? graph.AutomaticSeams.GetActiveEndpointEnumerator(_origin)
-            : default;
+        _seam = new EndpointEnumerator(_origin, seams);
         _native = includeNative
             ? structural
                 ? graph.EnumerateStructuralNativeSurfaceEdges(origin)

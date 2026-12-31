@@ -81,7 +81,7 @@ during simultaneous guided starts.
   - Walkers can rejoin an active route after a displacement. After a
     relevant publication, request a fresh route and share compatible
     Scheduled Flow work. [#072](benchmark-signal-hardening-backlog.md#trb-benchmark-072---large-flow-fields-after-publication)
-    tracks when repairing a large field might pay off.
+    reduced rebuild work without retaining invalid fields for repair.
 
 - [Deterministic Multi-Origin Guide Acquisition](done/2026-12-29-deterministic-multi-origin-guide-acquisition-plan.md#m6--verify-the-whole-crowd)
   - Scheduled Flow shares a search across compatible origins while

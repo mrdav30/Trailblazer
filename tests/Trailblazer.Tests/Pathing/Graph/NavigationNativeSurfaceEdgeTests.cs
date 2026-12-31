@@ -900,7 +900,7 @@ public sealed class NavigationNativeSurfaceEdgeTests
         while (edges.MoveNext())
         {
             edges.Current.Kind.Should().Be(NavigationGraphEdgeKind.Native);
-            edges.Current.NativePortal.IsValid.Should().BeTrue();
+            graph.GetNativePortal(edges.Current).IsValid.Should().BeTrue();
             graph.TryGetNodeAddress(edges.Current.Target, out NavigationCellAddress address)
                 .Should().BeTrue();
             targets.Add(address);

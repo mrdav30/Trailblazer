@@ -244,7 +244,7 @@ public sealed class TraversalEvaluatorTests
         // The anisotropic cells are two world units apart; native portal legs sum to two.
         forward.Cost.Should().Be((Fixed64)12);
         reverse.Cost.Should().Be((Fixed64)3);
-        westToEast.NativePortal.IsValid.Should().BeTrue();
+        lease.Graph.GetNativePortal(westToEast).IsValid.Should().BeTrue();
     }
 
     [Theory]
@@ -268,7 +268,7 @@ public sealed class TraversalEvaluatorTests
         var source = Resolve(graph, a);
         var target = Resolve(graph, b);
         var edge = FindEdge(graph, source, target);
-        var limit = edge.NativePortal.MaximumHorizontalRadius;
+        var limit = graph.GetNativePortal(edge).MaximumHorizontalRadius;
         var policy = CreatePolicy(default, new NavigationAreaRule(true, Fixed64.MinIncrement));
         var meter = new NavigationWorkMeter(default);
 
@@ -763,7 +763,7 @@ public sealed class TraversalEvaluatorTests
             .Should().BeTrue();
         crossing.Should().NotBe(Fixed64.Zero);
         body.Cost.Should().Be(approach + crossing + departure);
-        edge.NativePortal.TryTranslate(sourcePrism.Center, out GridNavigationPortal portal)
+        lease.Graph.GetNativePortal(edge).TryTranslate(sourcePrism.Center, out GridNavigationPortal portal)
             .Should().BeTrue();
         portal.TryResolveProfile(
                 Fixed64.Zero,
@@ -841,10 +841,7 @@ public sealed class TraversalEvaluatorTests
         using NavigationWorldGraphLease blockedLease = context.Pathing.TryAcquireNavigationGraph()!;
         NavigationNodeRef blockedSource = Resolve(blockedLease.Graph, default);
         NavigationNodeRef blockedTarget = Resolve(blockedLease.Graph, new VoxelIndex(1, 0, 0));
-        var blockedEdge = new NavigationGraphEdge(
-            blockedTarget,
-            NavigationGraphEdgeKind.Native,
-            blockedLease.Graph.GetInstance(0).Map.GetNativePortalTemplate(3));
+        var blockedEdge = new NavigationGraphEdge(blockedTarget, nativeDirectionOrdinal: 3);
         new TraversalEvaluator(
                 blockedLease.Graph,
                 Profile(),
@@ -867,10 +864,7 @@ public sealed class TraversalEvaluatorTests
         using NavigationWorldGraphLease lease = context.Pathing.TryAcquireNavigationGraph()!;
         NavigationNodeRef source = Resolve(lease.Graph, default);
         NavigationNodeRef target = Resolve(lease.Graph, new VoxelIndex(1, 0, 0));
-        var edge = new NavigationGraphEdge(
-            target,
-            NavigationGraphEdgeKind.Native,
-            lease.Graph.GetInstance(0).Map.GetNativePortalTemplate(3));
+        var edge = new NavigationGraphEdge(target, nativeDirectionOrdinal: 3);
 
         new TraversalEvaluator(
                 lease.Graph,

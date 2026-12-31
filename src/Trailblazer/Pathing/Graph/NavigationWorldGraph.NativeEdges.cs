@@ -308,6 +308,11 @@ internal sealed partial class NavigationWorldGraph
         return TryGetNodeRef(address, out neighbor);
     }
 
+    // Native edges stay within one map. The direction indexes its templates
+    // even when a sparse row omits earlier neighbors.
+    internal ref readonly GridNavigationPortal GetNativePortal(in NavigationGraphEdge edge) =>
+        ref GetInstance(edge.Target.MapOrdinal).Map.GetNativePortalTemplate(edge.NativeDirectionOrdinal);
+
     private bool HasOnlyNativeSurfaceEdges(NavigationCellAddress source) =>
         ExplicitConnections.GetEndpointOwnerRow(source).Count == 0
         && AutomaticSeams.GetActiveRow(source).Count == 0;
@@ -360,8 +365,7 @@ internal sealed partial class NavigationWorldGraph
 
         NavigationMap map = instance.Map;
         int direction = map.NativePortalTemplateCount - 1 - incoming.NativeDirectionOrdinal;
-        forward = new NavigationGraphEdge(destination, NavigationGraphEdgeKind.Native,
-            map.GetNativePortalTemplate(direction), direction);
+        forward = new NavigationGraphEdge(destination, direction);
 
         // The destination is known present. Only earlier physical neighbors
         // affect its rank. Agent traversal keeps its own structural ordinal.

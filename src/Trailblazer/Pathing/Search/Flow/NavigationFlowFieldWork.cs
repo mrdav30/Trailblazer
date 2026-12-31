@@ -29,6 +29,13 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
         RestoreSearch = 10
     }
 
+    private enum PayloadOrder : byte
+    {
+        Sort,
+        Verify,
+        Shared
+    }
+
     private NavigationResolvedPathQuery? _query;
     private GridWorld? _world;
     private NavigationWorldGraph? _graph;
@@ -54,7 +61,7 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
     private bool _replayActive;
     private bool _originSettled;
     private bool _requiresWorldStamp;
-    private bool _sharedNodes;
+    private PayloadOrder _payloadOrder;
     private Fixed64 _coverageThreshold;
 
     internal NavigationFlowFieldWork(
@@ -317,12 +324,12 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
             {
                 if (!AdvancePayloadRows(ref nodeRemaining, ref lookupRemaining))
                     return Status;
-                bool ordered = _continuation?.VerifyCostOrder == true;
+                bool ordered = _payloadOrder == PayloadOrder.Verify;
                 _payloadSort = new NavigationFlowPayloadSortWork(
                     _payloadNodes!,
                     SortOrdinals,
                     sortByCost: !ordered,
-                    sharedNodes: _sharedNodes,
+                    sharedNodes: _payloadOrder == PayloadOrder.Shared,
                     copiedRows: ordered ? CopiedRows : 0);
                 _stage = ordered ? Stage.SortPayloadLookup : Stage.SortPayloadNodes;
                 continue;
@@ -363,7 +370,7 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
                 : Fixed64.Zero;
             // Equal-cost nodes can settle in a different order. Even a
             // private build may match after both metered sorts finish.
-            if (!_sharedNodes && prefix == null)
+            if (_payloadOrder != PayloadOrder.Shared && prefix == null)
                 NavigationFlowFieldPayloadCache.ShareStorage(
                     cache?.PeekStorageCandidate(_payloadNodes!.Length), ref _payloadNodes!, ref _payloadLookup!);
             System.Diagnostics.Debug.Assert(SortOrdinals.AsSpan(0, _workspace.SettledCount).SequenceEqual(_payloadLookup));
@@ -662,6 +669,11 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
 
     private bool TryRecordStateDependencies(NavigationMediumStateRef state)
     {
+        // Selecting an exit already recorded this state in the current search.
+        // Goal seeds have no exit and can still need their page recorded.
+        if (_workspace.TryGetSlot(state, out int slot) && _workspace.GetRecord(slot).SelectedEdge.IsValid)
+            return true;
+
         _graph!.TryGetNodeAddress(state.Node, out NavigationCellAddress address);
         if (!_workspace.TryRecordPage(
                 address.MapId,
@@ -693,7 +705,8 @@ internal sealed partial class NavigationFlowFieldWork : IDisposable
             if (_heap.TryPeek(out _))
                 _continuation.Save(_meter);
         }
-        if (_continuation != null && !_query!.Query.AllowTransitions)
+        // A field with transitions disabled needs neither the count nor replay pass.
+        if (!_query!.Query.AllowTransitions)
         {
             _payloadTransitionInstructions = Array.Empty<NavigationTransitionInstruction>();
             return TryBeginDependencySort();

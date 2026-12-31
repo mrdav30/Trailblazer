@@ -3727,8 +3727,9 @@ public sealed class NavigationFlowFieldGuideTests
             if (edges.CurrentOrdinal == flowNode.SelectedEdge.CanonicalOutgoingOrdinal)
                 selectedEdge = edges.Current;
         }
+        selectedEdge.Target.Should().Be(targetRef);
         selectedEdge.Kind.Should().Be(NavigationGraphEdgeKind.Native);
-        selectedEdge.NativePortal.TryTranslate(
+        fixture.Graph.GetNativePortal(selectedEdge).TryTranslate(
                 source.Center,
                 out GridNavigationPortal translatedPortal)
             .Should().BeTrue();

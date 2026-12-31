@@ -12,7 +12,7 @@ namespace Trailblazer.Pathing;
 /// <content>Publishes canonical rows and an independent index without modifying earlier answers.</content>
 internal sealed partial class NavigationFlowFieldWork
 {
-    private int[] SortOrdinals => _sharedNodes ? _workspace.SettledSlots : _payloadLookup!;
+    private int[] SortOrdinals => _payloadOrder == PayloadOrder.Shared ? _workspace.SettledSlots : _payloadLookup!;
 
     private int CopiedRows => _continuation?.Prefix?.PrivateTail.Length ?? 0;
 
@@ -24,22 +24,24 @@ internal sealed partial class NavigationFlowFieldWork
             // The equal-size reuse path sorts in SettledSlots. Even a late
             // mismatch will have overwritten the start of the settled order.
             _continuation?.InvalidateFrontier();
-            _sharedNodes = true;
+            _payloadOrder = PayloadOrder.Shared;
             _payloadNodes = candidate.Nodes;
             _payloadLookup = candidate.AddressLookupOrdinals;
             return;
         }
 
         int offset = 0;
+        // Settlement often produces canonical order already, even for one reader.
+        // Leave enough credit to sort both indexes if any comparison disagrees.
+        if (!_query!.Query.AllowTransitions
+            && CanAffordFullSort(count, _meter.RemainingLookupProbes))
+            _payloadOrder = PayloadOrder.Verify;
         if (_continuation != null)
         {
-            _continuation.VerifyCostOrder = !_query!.Query.AllowTransitions
-                && CanAffordFullSort(count, _meter.RemainingLookupProbes);
-
             // A spare row in the existing reservation covers the tail's array
             // header. A full reservation uses ordinary contiguous storage.
             int limit = Math.Min(_workspace.NodeCapacity, _query.Query.Budget.MaxExpandedNodes);
-            if (_continuation.VerifyCostOrder && count < limit && _continuation.Prefix is { } prefix)
+            if (_payloadOrder == PayloadOrder.Verify && count < limit && _continuation.Prefix is { } prefix)
             {
                 offset = prefix.Nodes.Length;
                 _continuation.Merge = new NavigationFlowLookupMerge(prefix, count);
@@ -92,14 +94,15 @@ internal sealed partial class NavigationFlowFieldWork
                 record.SelectedIsTransition ? _transitionOrdinal++ : -1,
                 record.SelectedTargetIsGoal);
 
-            if (_continuation is { VerifyCostOrder: true } continuation && _postNodeOrdinal > copied)
+            if (_payloadOrder == PayloadOrder.Verify && _postNodeOrdinal > copied)
             {
                 if (lookupRemaining == 0)
                     return false;
                 lookupRemaining--;
                 bool charged = _meter.TryConsumeLookupProbes(1);
                 System.Diagnostics.Debug.Assert(charged);
-                continuation.VerifyCostOrder = _payloadNodes[_postNodeOrdinal - 1].CompareCost(node) <= 0;
+                if (_payloadNodes[_postNodeOrdinal - 1].CompareCost(node) > 0)
+                    _payloadOrder = PayloadOrder.Sort;
             }
 
             StoreNode(_postNodeOrdinal, node, copied);
@@ -111,7 +114,7 @@ internal sealed partial class NavigationFlowFieldWork
 
     private void StoreNode(int index, in NavigationFlowFieldNode node, int copied)
     {
-        if (_sharedNodes)
+        if (_payloadOrder == PayloadOrder.Shared)
         {
             if (NavigationFlowFieldPayloadCache.SameNode(node, _payloadNodes![index]))
             {
@@ -123,7 +126,7 @@ internal sealed partial class NavigationFlowFieldWork
 
             // Copy only the verified prefix (at most 255 rows) on divergence.
             var matched = _payloadNodes;
-            _sharedNodes = false;
+            _payloadOrder = PayloadOrder.Sort;
             _payloadNodes = new NavigationFlowFieldNode[matched.Length];
             _payloadLookup = new int[matched.Length];
             matched.AsSpan(0, index).CopyTo(_payloadNodes);

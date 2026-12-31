@@ -254,7 +254,7 @@ internal readonly struct TraversalEvaluator
         // clearance and the sum of the two straight half-steps survive translation.
         // Only those facts come from the template. Both cells and the toll are live.
         cost = default;
-        ref readonly GridNavigationPortal portal = ref edge.NativePortal;
+        ref readonly GridNavigationPortal portal = ref map.Map.GetNativePortalTemplate(edge.NativeDirectionOrdinal);
         if (!FitsPortal(portal)
             || !_graph.TryGetOpenSolidCell(map, source.CellSlot, origin, out var from)
             || !IsCellPassable(from, out _)
@@ -302,7 +302,7 @@ internal readonly struct TraversalEvaluator
             edge.Target,
             out NavigationCellAddress targetAddress);
         System.Diagnostics.Debug.Assert(hasSourceAddress && hasTargetAddress);
-        if (!TryResolveNativePortal(sourcePrism, targetPrism, edge.NativePortal, _profile.Shape,
+        if (!TryResolveNativePortal(sourcePrism, targetPrism, _graph.GetNativePortal(edge), _profile.Shape,
                 out GridNavigationPortal portal, out Vector3d sourcePortalFoot, out Vector3d targetPortalFoot))
         {
             return TraversalEvaluationStatus.Impassable;

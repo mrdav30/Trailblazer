@@ -181,7 +181,7 @@ public sealed class NavigationFlowFieldNativeReuseTests
         edge.Kind.Should().Be(NavigationGraphEdgeKind.Native);
         fixture.Graph.TryGetNodeAddress(edge.Target, out NavigationCellAddress target).Should().BeTrue();
         target.Should().Be(ordinal == 0 ? fixture.NearOrigin : fixture.FarOrigin);
-        edge.NativePortal.SourceToTarget.Should().Be(ordinal == 0 ? Vector3d.Left : Vector3d.Right);
+        fixture.Graph.GetNativePortal(edge).SourceToTarget.Should().Be(ordinal == 0 ? Vector3d.Left : Vector3d.Right);
         meter.Should().Be(enumeratedMeter);
         var exactMeter = new GuideSampleWorkMeter(budget);
         exactMeter.TryConsumeCursorLegScans(ordinal + 1).Should().BeTrue();

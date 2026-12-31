@@ -759,6 +759,12 @@ phase change or cache hit. Node credits include reused Flow-record clearing,
 reconstruction, replay and payload copying, not just search expansions. Several
 requests can complete in one frame when the remaining allowances permit.
 
+Spatial Flow skips two passes over the field when the order disallows
+transitions. It can also check whether the rows are already in cost order
+as it copies them. With a tight lookup budget it goes straight to sorting
+so an unsuccessful check cannot exhaust the request. A single order can
+therefore finish earlier. Poll for completion each frame.
+
 Spatial A* can finish a guide in the same frame that it spends its last
 simplification ray. It skips the action scan when the selected route
 has no transitions. When a straight ray hits a wall, finding a useful

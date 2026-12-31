@@ -7,7 +7,7 @@ correctness defects.
 
 ## Intake rules
 
-- Assign the next unused ID, `TRB-Benchmark-073`. Check Git history and keep
+- Assign the next unused ID, `TRB-Benchmark-075`. Check Git history and keep
   IDs reserved after closure or promotion.
 - Cite a completed benchmark, allocation guard, profile, or repeatable run.
   Record workload, revision, environment, profile, command, comparison,
@@ -24,19 +24,43 @@ workloads, relevance to upcoming work and confidence in the signal.
 
 ### TRB-Benchmark-072 - Large Flow fields after publication
 
-**Medium.** On `48e7fe91`, Windows x64 .NET 10 Release, the
-[R6 experiment](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#when-flow-repair-helped)
-cut a 44 × 44 gate rebuild from 17.30 to 11.29 ms and a side edit
-from 17.26 to 4.63 ms. Near the goal it added 0.62 ms. The 12 × 12 gate
-also got slower. The prototype needed the old field plus 129,928 B of
-scratch on the larger map.
+**In review (medium).** Against `e9ad1c26`, [four 44 × 44 edits](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
+used 28–31% fewer cycles with 32 Scheduled readers and unchanged
+allocations. A lone walker started 19 frames earlier. With 32, start
+frames held. Dense repair met the exact gate budget but missed a
+dependency when a new start needed just five rows. Keep fresh rebuilds. Review the
+[short burst during tiered startup](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#tiered-startup)
+before closing. Revisit repair only with matching frontier reads,
+bounded work for the new start and earlier movement under cache pressure.
 
-Repeat those edits against one shared Scheduled build. Measure the
-fraction of invalidated fields requested again before eviction. Try a
-bounded choice using only changed pages and available storage before
-spending any query credits. Count retained bytes, cancellation, first
-movement and full frame peaks. Reject different exits, weaker dependency
-checks or a failure at a budget where rebuilding succeeds.
+### TRB-Benchmark-074 - Publishing one cell on a large Solid floor
+
+**High.** Before any new guide request, [closing the 44 × 44 gate](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
+allocated 4,961,512 B on `e9ad1c26` and 4,954,440 B with #072. The
+median peak fell from 9.60 to 6.67 ms across four publication frames.
+Reopening peaked at 7.52 ms. The 12 × 12 closure took one frame and
+289,168 B with #072. Windows x64 .NET 10 Release, warm, same replay.
+
+Measure each frame from admitting the prepared overlay through
+`LateSimulate` until the receipt applies. Separate page copying,
+component rebuild and publication costs. Compare an isolated side
+edit with a gate closure. Preserve stale detection, held readers,
+atomic publication and frame budgets.
+
+### TRB-Benchmark-073 - Separate periodic checks from Flow guide sampling
+
+**Medium.** On `e9ad1c26` and the #072 candidate, Windows x64 .NET 10,
+the [guided phase smoke](../benchmarking.md) stops in preparation on
+agent 0 of 100. Run `dotnet Trailblazer.Benchmarks.dll guided-phase-smoke`
+from the benchmark output folder. Both candidate profiles failed.
+`SimulateAgentsInstrumented` inspects the immediate ray meter after
+the step, when Flow sampling has already reused it. That cannot tell
+which direct visibility check ran earlier in the step.
+
+Observe direct checks separately from guide recovery. Keep the per-actor
+phase and restore assertions, compare instrumented and ordinary motion,
+and rerun both profiles. Use the [32-walker controls](done/2026-12-25-deterministic-guide-retention-and-route-recovery-plan.md#what-a-shared-flow-rebuild-costs)
+to distinguish a cheaper frame from a changed route.
 
 ### TRB-Benchmark-070 - Identical warm spatial Flow orders
 
@@ -325,7 +349,7 @@ separated lost shortcuts from displaced cursors. [The final replay](done/2026-12
 reduced waits and eliminated stuck retries across the 96 crowds.
 Keep the active guide when recovery succeeds. Rebuild on demand after
 invalidation. [#072](#trb-benchmark-072---large-flow-fields-after-publication)
-tracks large fields. Reopen #050 if repeated reacquisition returns on
+records the large-field results. Reopen #050 if repeated reacquisition returns on
 a still-valid route.
 
 ### TRB-Benchmark-046 - Separate spatial crowd density from steering cost

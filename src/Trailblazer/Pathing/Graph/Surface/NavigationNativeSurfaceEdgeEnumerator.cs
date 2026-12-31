@@ -76,8 +76,6 @@ internal struct NavigationNativeSurfaceEdgeEnumerator
 
         Current = new NavigationGraphEdge(
             new NavigationNodeRef(_mapOrdinal, slot),
-            NavigationGraphEdgeKind.Native,
-            _instance!.Map.GetNativePortalTemplate(direction),
             direction);
         return true;
     }

@@ -5,22 +5,15 @@
 // See LICENSE file in the project root for full license information.
 //=======================================================================
 
-using GridForge.Grids.Topology;
-
 namespace Trailblazer.Pathing;
 
 /// <summary>Describes one allocation-free graph edge result.</summary>
 internal readonly struct NavigationGraphEdge
 {
-    internal NavigationGraphEdge(
-        NavigationNodeRef target,
-        NavigationGraphEdgeKind kind,
-        GridNavigationPortal nativePortal,
-        int nativeDirectionOrdinal = -1)
+    internal NavigationGraphEdge(NavigationNodeRef target, int nativeDirectionOrdinal)
     {
         Target = target;
-        Kind = kind;
-        NativePortal = nativePortal;
+        Kind = NavigationGraphEdgeKind.Native;
         NativeDirectionOrdinal = nativeDirectionOrdinal;
         ExplicitConnection = null!;
         AutomaticSeam = default;
@@ -32,7 +25,6 @@ internal readonly struct NavigationGraphEdge
     {
         Target = target;
         Kind = NavigationGraphEdgeKind.Explicit;
-        NativePortal = default;
         NativeDirectionOrdinal = -1;
         ExplicitConnection = explicitConnection;
         AutomaticSeam = default;
@@ -44,7 +36,6 @@ internal readonly struct NavigationGraphEdge
     {
         Target = target;
         Kind = NavigationGraphEdgeKind.Seam;
-        NativePortal = default;
         NativeDirectionOrdinal = -1;
         ExplicitConnection = null!;
         AutomaticSeam = automaticSeam;
@@ -54,9 +45,8 @@ internal readonly struct NavigationGraphEdge
 
     internal NavigationGraphEdgeKind Kind { get; }
 
-    // Let the shared portal resolver read the template by reference on every expansion.
-    internal readonly GridNavigationPortal NativePortal;
-
+    // The owning map has one immutable portal template per direction.
+    // Keep cursors and cached selections independent of the template storage.
     internal int NativeDirectionOrdinal { get; }
 
     internal NavigationExplicitConnectionRecord ExplicitConnection { get; }

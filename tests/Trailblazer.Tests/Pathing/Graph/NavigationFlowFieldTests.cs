@@ -404,7 +404,7 @@ public sealed class NavigationFlowFieldTests
     }
 
     [Fact]
-    public void ThreeNodePayloadOrdering_ShouldRequireEightLookupProbes()
+    public void ThreeNodePayloadOrdering_WithTightBudget_ShouldRequireEightLookupProbes()
     {
         using var world = new GridWorld();
         VoxelIndex[] cells =
@@ -905,7 +905,7 @@ public sealed class NavigationFlowFieldTests
         exact.Status.Should().Be(NavigationFlowFieldStatus.Success);
         exact.ExpandedNodes.Should().Be(3);
         exact.EvaluatedEdges.Should().Be(14);
-        exact.LookupProbes.Should().Be(8);
+        exact.LookupProbes.Should().Be(7, "two adjacent comparisons establish cost order with room for fallback");
         nodeBudgetShort.Status.Should().Be(NavigationFlowFieldStatus.BudgetExceeded);
         edgeBudgetShort.Status.Should().Be(NavigationFlowFieldStatus.BudgetExceeded);
         nodeCapacityShort.Status.Should().Be(NavigationFlowFieldStatus.CapacityExceeded);
@@ -1293,15 +1293,16 @@ public sealed class NavigationFlowFieldTests
             world,
             Resolve(store, fixture.Graph, query, origin, destination, out NavigationWorkMeter meter),
             workspace);
-        // Clear the reused search, expand/count every cell and replay all but the final
-        // non-transition node. The measured call then enters dependency sorting with no lookup credit.
-        work.Advance(1, CellCount * 4 - 1, 4096, 0).Should().Be(NavigationFlowFieldStatus.Pending);
-        meter.ExpandedNodes.Should().Be(CellCount);
+        // Clear the reused records and leave one expansion. With transitions
+        // disabled the last expansion leads straight into dependency sorting.
+        work.Advance(1, CellCount * 2 - 1, 4096, 0).Should().Be(NavigationFlowFieldStatus.Pending);
+        meter.ExpandedNodes.Should().Be(CellCount - 1);
         NavigationFlowFieldStatus status = default;
         long allocated = AllocationTestUtility.MeasureAllocatedBytes(() =>
             status = work.Advance(0, CellCount, 512, 0));
 
         status.Should().Be(NavigationFlowFieldStatus.Pending);
+        meter.ExpandedNodes.Should().Be(CellCount);
         allocated.Should().Be(0);
         work.Result.Should().BeNull();
     }
@@ -1343,7 +1344,8 @@ public sealed class NavigationFlowFieldTests
                     fixture.DefaultProfile),
                 Fixed64.Zero),
             maxLookupProbes: maxLookupProbes,
-            maxExpandedNodes: CellCount);
+            maxExpandedNodes: CellCount,
+            allowTransitions: true);
         var origin = new NavigationCellAddress(fixture.MapId, cells[0]);
         var destination = new NavigationCellAddress(
             fixture.MapId,
@@ -1698,7 +1700,8 @@ public sealed class NavigationFlowFieldTests
         int? maxLookupProbes = null,
         int? maxConnectionLegs = null,
         int? maxExpandedNodes = null,
-        int? maxEvaluatedEdges = null) =>
+        int? maxEvaluatedEdges = null,
+        bool? allowTransitions = null) =>
         new(
             query.Start,
             query.End,
@@ -1718,7 +1721,7 @@ public sealed class NavigationFlowFieldTests
                 query.Budget.MaxTraceIntervals,
                 query.Budget.MaxCoveredVoxelIntervals,
                 query.Budget.MaxSimplificationRays),
-            query.AllowTransitions,
+            allowTransitions ?? query.AllowTransitions,
             query.FlowField);
 
     private static NavigationResolvedPathQuery Resolve(
